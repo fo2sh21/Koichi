@@ -1,0 +1,13 @@
+node_modules/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+evals/baseline.json
+dist/
+build/
+coverage/
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,121 @@
+import { openSync, readSync, closeSync, statSync, lstatSync, fstatSync } from "node:fs";
+import {
+  resolveInAllowedRoots,
+  sanitizePathInput,
+  isSecretPath,
+  isSelfConfigPath,
+  statRegular,
+  type ToolDef,
+  type ResolvedTarget,
+} from "./contracts.ts";
+
+const MAX_BYTES = 65536;
+
+function checkReadPath(
+  args: unknown,
+  projectRoot: string,
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
+): ResolvedTarget | { reason: string } {
+  if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
+  const p = (args as Record<string, unknown>).path;
+  if (typeof p !== "string" || p.length === 0) return { reason: "path must be a non-empty string" };
+  const sanitized = sanitizePathInput(p);
+  if (!sanitized.ok) return { reason: sanitized.reason };
+  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p);
+  if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
+  if (r.status === "missing") return { reason: `path not found: ${p}` };
+  if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
+  const base = r.abs.split(/[/\\]/).pop() ?? "";
+  if (isSecretPath(r.abs, opts?.stateDir)) return { reason: `secret file refused: ${base}` };
+  if (isSelfConfigPath(r.abs, opts?.harnessRoot)) return { reason: `self-config path refused for read: ${base}` };
+  let lst;
+  let st;
+  try {
+    lst = lstatSync(r.abs);
+    st = statSync(r.abs);
+  } catch {
+    return { reason: `path not found: ${p}` };
+  }
+  if (lst.isSymbolicLink()) return { reason: `symlink file refused: ${p}` };
+  if (st.isDirectory()) return { reason: `path is a directory: ${p}` };
+  if (!st.isFile()) return { reason: `not a regular file: ${p}` };
+  if (st.nlink > 1) return { reason: `hardlinked file refused (nlink=${st.nlink}): ${p}` };
+  return { abs: r.abs, size: st.size, mtimeMs: st.mtimeMs, exists: true, effectiveEffectClass: "read" };
+}
+
+function trimCharBoundary(buf: Buffer, end: number, total: number): number {
+  while (end > 0 && end < total && (buf[end] & 0xc0) === 0x80) end--;
+  if (end < total && end > 0 && (buf[end - 1] & 0xc0) === 0xc0) end--;
+  return end;
+}
+
+function fitJson(content: string, cap: number): string {
+  if (Buffer.byteLength(JSON.stringify(content), "utf8") <= cap) return content;
+  let lo = 0;
+  let hi = content.length;
+  const clean = (s: string): string => {
+    const last = s.charCodeAt(s.length - 1);
+    return last >= 0xd800 && last <= 0xdbff ? s.slice(0, -1) : s;
+  };
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (Buffer.byteLength(JSON.stringify(clean(content.slice(0, mid))), "utf8") <= cap) lo = mid;
+    else hi = mid - 1;
+  }
+  return clean(content.slice(0, lo));
+}
+
+function readBounded(
+  abs: string,
+  expectedSize: number,
+  expectedMtimeMs: number,
+): { content: string; bytesRead: number; truncated: boolean } {
+  const fd = openSync(abs, "r");
+  try {
+    const fst = fstatSync(fd);
+    if (!fst.isFile() || fst.nlink > 1 || fst.size !== expectedSize || fst.mtimeMs !== expectedMtimeMs) {
+      throw new Error("file changed between check and read");
+    }
+    const buf = Buffer.alloc(MAX_BYTES + 1);
+    const n = readSync(fd, buf, 0, MAX_BYTES + 1, 0);
+    if (buf.subarray(0, n).includes(0)) throw new Error("binary file refused: NUL byte detected");
+    const truncated = n > MAX_BYTES;
+    const end = truncated ? trimCharBoundary(buf, MAX_BYTES, n) : n;
+    return { content: fitJson(buf.subarray(0, end).toString("utf8"), 262144), bytesRead: end, truncated };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export const readFileTool: ToolDef = {
+  name: "read_file",
+  version: "1.0.0",
+  tier: "read",
+  effectClass: "read",
+  reversibility: "reversible",
+  paths: ["path"],
+  validate: (args, projectRoot) => {
+    const r = checkReadPath(args, projectRoot);
+    return "reason" in r ? r.reason : null;
+  },
+  resolve: (args, projectRoot, opts) => checkReadPath(args, projectRoot, opts),
+  run: (args, ctx) => {
+    const p = (args as { path: string }).path;
+    if (ctx.abs) {
+      const s = statRegular(ctx.abs);
+      if (!s) throw new Error(`file changed or vanished between check and read: ${p}`);
+      const { content, bytesRead, truncated } = readBounded(ctx.abs, s.size, s.mtimeMs);
+      return { path: p, abs: ctx.abs, size_at_check: s.size, bytes_read: bytesRead, truncated, content };
+    }
+    const r = checkReadPath(args, ctx.projectRoot, {
+      allowedRoots: ctx.allowedRoots,
+      stateDir: ctx.stateDir,
+      harnessRoot: ctx.harnessRoot,
+    });
+    if ("reason" in r) throw new Error(r.reason);
+    if (r.mtimeMs === undefined) throw new Error(`file changed or vanished between check and read: ${p}`);
+    const { content, bytesRead, truncated } = readBounded(r.abs, r.size, r.mtimeMs);
+    return { path: p, abs: r.abs, size_at_check: r.size, bytes_read: bytesRead, truncated, content };
+  },
+};
+export type { ToolDef } from "./contracts.ts";

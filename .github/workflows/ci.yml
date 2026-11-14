@@ -1,0 +1,18 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      matrix:
+        runtime: [bun, node]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install
+        run: bun install --cwd harness
+      - name: Test (bun test)
+        run: bun test ./harness/tests
+      - name: Overhead benchmark
+        run: bun ./harness/src/runtime/bench-overhead.ts

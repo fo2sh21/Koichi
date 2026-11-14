@@ -1,0 +1,804 @@
+import { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun } from "./event-log.ts";
+import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
+import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest } from "./state-dir.ts";
+import {
+  containedIn,
+  hashCanonicalPath,
+  isSecretPath,
+  isSelfConfigPath,
+  norm,
+  resolveInAllowedRoots,
+  rootRealOf,
+  verifyCanonicalExistingChain,
+  type Reversibility,
+} from "../tools/contracts.ts";
+import { tools } from "../tools/registry.ts";
+
+const realpath = realpathSync.native;
+const IGNORED_DIRS = new Set([".git", "node_modules", ".harness-state", ".local-model-agent"]);
+
+export interface CheckpointFileEntry {
+  abs: string;
+  absHash: string;
+  existed: boolean;
+  sha256: string | null;
+  size: number | null;
+  mtimeMs: number | null;
+  blobRef: string | null;
+  excludedReason?: "secret_value_pattern";
+}
+
+export interface CheckpointManifest {
+  runId: string;
+  label: string;
+  scopedToPaths: boolean;
+  projectRootReal: string;
+  entries: CheckpointFileEntry[];
+  worldFingerprint: string;
+  createdAtMs: number;
+}
+
+export interface CreateCheckpointOptions {
+  label?: string;
+  projectRoot: string;
+  allowedRoots?: readonly string[];
+  paths?: readonly string[];
+  reversible?: boolean;
+  stateDir?: string;
+  harnessRoot?: string;
+}
+
+export interface CreatedCheckpoint {
+  checkpointId: number;
+  eventId: number;
+  seq: number;
+  manifestRef: string;
+  worldFingerprint: string;
+  fileCount: number;
+}
+
+function walkWorkspaceRegularFiles(
+  dirReal: string,
+  rootReal: string,
+  stateDir: string | undefined,
+  harnessRoot: string | undefined,
+  out: string[],
+): void {
+  let entries: string[];
+  try {
+    entries = readdirSync(dirReal);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (IGNORED_DIRS.has(name.toLowerCase())) continue;
+    const full = join(dirReal, name);
+    try {
+      const lst = lstatSync(full);
+      if (lst.isSymbolicLink()) continue;
+      if (lst.isDirectory()) {
+        const subReal = realpath(full);
+        if (containedIn(rootReal, subReal)) {
+          walkWorkspaceRegularFiles(subReal, rootReal, stateDir, harnessRoot, out);
+        }
+        continue;
+      }
+      if (!lst.isFile() || lst.nlink > 1 || lst.size > MAX_BLOB_BYTES) continue;
+      if (isSecretPath(full, stateDir) || isSelfConfigPath(full, harnessRoot)) continue;
+      out.push(full);
+    } catch {}
+  }
+}
+
+export function createCheckpoint(
+  db: Database,
+  runId: string,
+  opts: CreateCheckpointOptions,
+): CreatedCheckpoint {
+  const rootReal = rootRealOf(opts.projectRoot);
+  if (!rootReal) throw new Error(`checkpoint projectRoot unreachable: ${opts.projectRoot}`);
+
+  const label = opts.label ?? `ckpt-${Date.now()}`;
+  const scopedToPaths = Boolean(opts.paths && opts.paths.length > 0);
+  const candidateFiles: string[] = [];
+
+  if (scopedToPaths && opts.paths) {
+    for (const p of opts.paths) {
+      const resolved = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], p);
+      if (resolved.status === "ok") {
+        candidateFiles.push(resolved.abs);
+      } else if (resolved.status === "missing") {
+        candidateFiles.push(resolved.candidateAbs);
+      }
+    }
+  } else {
+    walkWorkspaceRegularFiles(rootReal, rootReal, opts.stateDir, opts.harnessRoot, candidateFiles);
+  }
+
+  const uniqueFiles = Array.from(new Set(candidateFiles)).sort((a, b) => norm(a).localeCompare(norm(b)));
+  const entries: CheckpointFileEntry[] = [];
+
+  for (const abs of uniqueFiles) {
+    if (isSecretPath(abs, opts.stateDir) || isSelfConfigPath(abs, opts.harnessRoot)) continue;
+    const absHash = hashCanonicalPath(abs);
+    if (!existsSync(abs)) {
+      entries.push({
+        abs,
+        absHash,
+        existed: false,
+        sha256: null,
+        size: null,
+        mtimeMs: null,
+        blobRef: null,
+      });
+      continue;
+    }
+    const lst = lstatSync(abs);
+    if (lst.isSymbolicLink() || !lst.isFile() || lst.nlink > 1 || lst.size > MAX_BLOB_BYTES) continue;
+    const st = statSync(abs);
+    const buf = readFileSync(abs);
+    if (buf.includes(0)) continue;
+    const fileSha = sha256Hex(buf);
+    if (containsSecretValue(buf.toString("utf8"))) {
+      entries.push({
+        abs,
+        absHash,
+        existed: true,
+        sha256: fileSha,
+        size: st.size,
+        mtimeMs: st.mtimeMs,
+        blobRef: null,
+        excludedReason: "secret_value_pattern",
+      });
+      continue;
+    }
+    const blobRef = storeBlob(opts.stateDir, buf, {
+      sourcePath: abs,
+      harnessRootReal: opts.harnessRoot,
+    });
+    entries.push({
+      abs,
+      absHash,
+      existed: true,
+      sha256: blobRef,
+      size: st.size,
+      mtimeMs: st.mtimeMs,
+      blobRef,
+    });
+  }
+
+  const worldFingerprint = sha256Hex(
+    JSON.stringify(entries.map((e) => ({ absHash: e.absHash, existed: e.existed, sha256: e.sha256, size: e.size }))),
+  );
+
+  const manifest: CheckpointManifest = {
+    runId,
+    label,
+    scopedToPaths,
+    projectRootReal: rootReal,
+    entries,
+    worldFingerprint,
+    createdAtMs: Date.now(),
+  };
+
+  const manifestRef = writeManifest(opts.stateDir, manifest);
+  const reversibleInt = opts.reversible === false ? 0 : 1;
+
+  const ev = appendEvent(
+    db,
+    runId,
+    "checkpoint.created",
+    {
+      label,
+      manifestRef,
+      worldFingerprint,
+      fileCount: entries.length,
+      scopedToPaths,
+      reversible: reversibleInt === 1,
+    },
+    { actor: "kernel" },
+  );
+
+  db.query("INSERT INTO checkpoints (run_id, label, event_id, reversible) VALUES (?, ?, ?, ?)").run(
+    runId,
+    label,
+    ev.id,
+    reversibleInt,
+  );
+  const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
+    id: number;
+  };
+
+  return {
+    checkpointId: row.id,
+    eventId: ev.id,
+    seq: ev.seq,
+    manifestRef,
+    worldFingerprint,
+    fileCount: entries.length,
+  };
+}
+
+export interface NodeCompensateSpec {
+  description: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+}
+
+export type NodeCompensatorFn = (comp: NodeCompensateSpec, payload: unknown) => Promise<void> | void;
+
+export interface RollbackOptions {
+  projectRoot: string;
+  allowedRoots?: readonly string[];
+  stateDir?: string;
+  harnessRoot?: string;
+  existingLease?: AcquiredWorkspaceLease | null;
+  force?: boolean;
+  nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
+}
+
+export interface RollbackResult {
+  ok: boolean;
+  blocked?: boolean;
+  reason?: string;
+  rolledBackAfterSeq?: number;
+  restoredPaths?: string[];
+}
+
+interface PostCheckpointWrite {
+  eventId: number;
+  seq: number;
+  tool: string;
+  reversibility: Reversibility;
+  abs: string;
+  absHash: string;
+  existedBefore: boolean;
+  preSha256: string | null;
+  postSha256: string;
+  backupBlobRef: string | null;
+  createdDirs: string[];
+  rawOutput: unknown;
+}
+
+function restoreSingleFileSafe(
+  rootReal: string,
+  allowedRoots: readonly string[],
+  targetAbs: string,
+  contentBuf: Buffer,
+): void {
+  const allRoots = [rootReal, ...allowedRoots.map((r) => rootRealOf(r)).filter((x): x is string => Boolean(x))];
+  const matchedRoot = allRoots.find((r) => containedIn(r, targetAbs));
+  if (!matchedRoot) {
+    throw new Error(`rollback target ${targetAbs} is outside all allowed roots`);
+  }
+  const parentTarget = dirname(targetAbs);
+  const relParent = parentTarget.slice(matchedRoot.length).replace(/^[/\\]+/, "");
+  const segments = relParent.length > 0 ? relParent.split(/[/\\]/) : [];
+  let curDir = matchedRoot;
+  for (const seg of segments) {
+    const nextDir = join(curDir, seg);
+    if (!existsSync(nextDir)) {
+      mkdirSync(nextDir, 0o755);
+    }
+    const lst = lstatSync(nextDir);
+    if (lst.isSymbolicLink() || !lst.isDirectory()) {
+      throw new Error(`rollback refuses symlink or non-directory parent segment: ${seg}`);
+    }
+    curDir = realpath(nextDir);
+  }
+  if (existsSync(targetAbs)) {
+    const lstLeaf = lstatSync(targetAbs);
+    if (lstLeaf.isSymbolicLink() || lstLeaf.isDirectory() || lstLeaf.nlink > 1) {
+      throw new Error(`rollback refuses symlink, directory, or hardlink target: ${targetAbs}`);
+    }
+  }
+  const tmpPath = join(curDir, `.lma-rb-${randomBytes(8).toString("hex")}.tmp`);
+  const fd = openSync(tmpPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o644);
+  try {
+    writeSync(fd, contentBuf, 0, contentBuf.byteLength);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmpPath, targetAbs);
+}
+
+export async function rollbackToCheckpoint(
+  db: Database,
+  runId: string,
+  checkpointId: number,
+  opts: RollbackOptions,
+): Promise<RollbackResult> {
+  const ckptRow = db
+    .query("SELECT id, run_id, label, event_id, reversible FROM checkpoints WHERE id = ? AND run_id = ?")
+    .get(checkpointId, runId) as {
+    id: number;
+    run_id: string;
+    label: string;
+    event_id: number;
+    reversible: number;
+  } | null;
+
+  if (!ckptRow) {
+    throw new Error(`checkpoint ${checkpointId} not found for run ${runId}`);
+  }
+
+  const events = readRun(db, runId);
+  const ckptEvent = events.find((e) => e.id === ckptRow.event_id);
+  if (!ckptEvent) {
+    throw new Error(`checkpoint event ${ckptRow.event_id} missing for checkpoint ${checkpointId}`);
+  }
+
+  const ckptPayload = JSON.parse(ckptEvent.payload) as { manifestRef?: string };
+  if (!ckptPayload.manifestRef) {
+    throw new Error(`checkpoint ${checkpointId} has no manifestRef`);
+  }
+
+  const manifest = readManifest<CheckpointManifest>(opts.stateDir, ckptPayload.manifestRef);
+  const ckptByHash = new Map<string, CheckpointFileEntry>(manifest.entries.map((e) => [e.absHash, e]));
+
+  const emitBlocked = (reason: string): RollbackResult => {
+    appendEvent(db, runId, "rollback.blocked", { checkpointId, reason }, { actor: "kernel" });
+    const runRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+    if (
+      runRow &&
+      !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "paused"].includes(runRow.status)
+    ) {
+      if (opts.stateDir) {
+        capturePauseSnapshot(
+          db,
+          runId,
+          manifest.entries.map((e) => e.abs),
+          opts.stateDir,
+          opts.harnessRoot,
+        );
+      }
+      finishRun(
+        db,
+        runId,
+        "run.paused",
+        { reason: "awaiting-ask", detail: `rollback blocked: ${reason}`, checkpointId },
+        "paused",
+        { actor: "kernel" },
+      );
+    }
+    return { ok: false, blocked: true, reason };
+  };
+
+  if (ckptRow.reversible === 0) {
+    return emitBlocked(`checkpoint ${checkpointId} is marked irreversible`);
+  }
+
+  const allRootReals = [
+    manifest.projectRootReal,
+    ...(opts.allowedRoots ?? []).map((r) => rootRealOf(r)).filter((x): x is string => Boolean(x)),
+  ];
+  const findMatchedRootReal = (absPath: string): string =>
+    allRootReals.find((r) => containedIn(r, absPath)) ?? manifest.projectRootReal;
+
+  const intervals = getRollbackIntervals(events);
+  const postEvents = events.filter((e) => e.seq > ckptEvent.seq && !isSeqRolledBack(e.seq, intervals));
+  for (const e of postEvents) {
+    if (e.kind === "unconfirmed_effect") {
+      return emitBlocked(`post-checkpoint unconfirmed_effect (event ${e.id}) blocks rollback`);
+    }
+  }
+
+  // Load any persisted node-level compensate specs from plan.state so GraphNodeSpec.compensate works across processes.
+  const nodeCompensateMap = new Map<string, NodeCompensateSpec>();
+  if (opts.stateDir) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].kind === "plan.state" && events[i].actor === "kernel") {
+        try {
+          const ps = JSON.parse(events[i].payload) as { planRef?: string };
+          if (typeof ps.planRef === "string") {
+            const loaded = readManifest<{
+              manifest?: { nodes?: { id?: string; compensate?: NodeCompensateSpec }[] };
+            }>(opts.stateDir, ps.planRef);
+            for (const n of loaded.manifest?.nodes ?? []) {
+              if (n.id && n.compensate) nodeCompensateMap.set(n.id, n.compensate);
+            }
+            break;
+          }
+        } catch {}
+      }
+    }
+  }
+
+  const postWrites: PostCheckpointWrite[] = [];
+  const compensableEvents: { tool: string; nodeId: string | null; payload: unknown; seq: number }[] = [];
+
+  for (const e of postEvents) {
+    if (e.kind === "tool.result") {
+      try {
+        const p = JSON.parse(e.payload) as {
+          ok?: boolean;
+          nodeId?: string;
+          tool?: string;
+          reversibility?: Reversibility;
+          output?: {
+            abs?: string;
+            existedBefore?: boolean;
+            preSha256?: string | null;
+            postSha256?: string;
+            backupBlobRef?: string | null;
+            createdDirs?: string[];
+          };
+        };
+        if (p.ok !== true) continue;
+        const toolName = typeof p.tool === "string" ? p.tool : "unknown";
+        const def = tools[toolName];
+        if (def?.tier === "read" || toolName === "read_file") continue;
+        const rev: Reversibility = p.reversibility ?? def?.reversibility ?? "reversible";
+        if (rev === "irreversible") {
+          return emitBlocked(`post-checkpoint irreversible effect (${toolName} at seq=${e.seq}) blocks rollback`);
+        }
+        if (rev === "compensable") {
+          compensableEvents.push({
+            tool: toolName,
+            nodeId: typeof p.nodeId === "string" ? p.nodeId : null,
+            payload: p.output ?? p,
+            seq: e.seq,
+          });
+        }
+        if (p.output && typeof p.output.abs === "string" && typeof p.output.postSha256 === "string") {
+          let unScrubbedAbs: string | null = null;
+          if (opts.stateDir && typeof (p as { targetManifestRef?: unknown }).targetManifestRef === "string") {
+            try {
+              unScrubbedAbs = readManifest<{ abs: string }>(
+                opts.stateDir,
+                (p as { targetManifestRef: string }).targetManifestRef,
+              ).abs;
+            } catch {}
+          }
+          const rawPath =
+            unScrubbedAbs ??
+            (typeof (p.output as { path?: unknown }).path === "string"
+              ? ((p.output as { path: string }).path)
+              : p.output.abs);
+          const resolved = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], rawPath);
+          const realAbs =
+            unScrubbedAbs ??
+            (resolved.status === "ok"
+              ? resolved.abs
+              : resolved.status === "missing"
+                ? resolved.candidateAbs
+                : p.output.abs);
+          const writeRootReal = findMatchedRootReal(realAbs);
+          const resolvedCreatedDirs = Array.isArray(p.output.createdDirs)
+            ? p.output.createdDirs
+                .map((cd) => {
+                  const rCd = resolveInAllowedRoots(writeRootReal, opts.allowedRoots ?? [], cd);
+                  return rCd.status === "ok" ? rCd.abs : rCd.status === "missing" ? rCd.candidateAbs : null;
+                })
+                .filter((x): x is string => typeof x === "string")
+            : [];
+          postWrites.push({
+            eventId: e.id,
+            seq: e.seq,
+            tool: toolName,
+            reversibility: rev,
+            abs: realAbs,
+            absHash:
+              typeof (p as { targetHash?: unknown }).targetHash === "string"
+                ? ((p as { targetHash: string }).targetHash)
+                : hashCanonicalPath(realAbs),
+            existedBefore: Boolean(p.output.existedBefore),
+            preSha256: p.output.preSha256 ?? null,
+            postSha256: p.output.postSha256,
+            backupBlobRef: p.output.backupBlobRef ?? null,
+            createdDirs: resolvedCreatedDirs,
+            rawOutput: p.output,
+          });
+        }
+      } catch {}
+    }
+  }
+
+  const rootsToLock = new Set<string>([opts.projectRoot]);
+  for (const w of postWrites) {
+    const matchedAllowed = (opts.allowedRoots ?? []).find((ar) => {
+      const rReal = rootRealOf(ar);
+      return rReal ? containedIn(rReal, w.abs) : false;
+    });
+    if (matchedAllowed) rootsToLock.add(matchedAllowed);
+  }
+  for (const entry of manifest.entries) {
+    const matchedAllowed = (opts.allowedRoots ?? []).find((ar) => {
+      const rReal = rootRealOf(ar);
+      return rReal ? containedIn(rReal, entry.abs) : false;
+    });
+    if (matchedAllowed) rootsToLock.add(matchedAllowed);
+  }
+
+  let acquiredLease: AcquiredWorkspaceLease | null = null;
+  if (!opts.existingLease) {
+    acquiredLease = acquireWorkspaceLease(db, runId, Array.from(rootsToLock), { stateDir: opts.stateDir });
+  }
+
+  try {
+    const writesByHash = new Map<string, PostCheckpointWrite[]>();
+    for (const w of postWrites) {
+      let arr = writesByHash.get(w.absHash);
+      if (!arr) {
+        arr = [];
+        writesByHash.set(w.absHash, arr);
+      }
+      arr.push(w);
+    }
+
+    const restorePlan: {
+      abs: string;
+      action: "restore_bytes" | "unlink";
+      blobRef?: string;
+    }[] = [];
+    const allCreatedDirs: string[] = [];
+
+    for (const [absHash, chain] of writesByHash.entries()) {
+      const earliest = chain[0];
+      const latest = chain[chain.length - 1];
+      const ckptEntry = ckptByHash.get(absHash);
+
+      for (const item of chain) {
+        for (const d of item.createdDirs) {
+          if (!allCreatedDirs.includes(d)) allCreatedDirs.push(d);
+        }
+      }
+
+      if (!opts.force) {
+        if (!existsSync(latest.abs)) {
+          return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
+        }
+        const lstNow = lstatSync(latest.abs);
+        if (lstNow.isSymbolicLink() || !lstNow.isFile() || lstNow.nlink > 1) {
+          return emitBlocked(`drift detected: mutated path ${latest.abs} is now a symlink/directory/hardlink`);
+        }
+        const currentSha = sha256Hex(readFileSync(latest.abs));
+        if (currentSha !== latest.postSha256) {
+          return emitBlocked(
+            `drift detected on ${latest.abs}: disk sha256 ${currentSha.slice(0, 12)} != expected postSha256 ${latest.postSha256.slice(0, 12)}`,
+          );
+        }
+      } else if (existsSync(latest.abs)) {
+        const lstNow = lstatSync(latest.abs);
+        if (lstNow.isSymbolicLink() || !lstNow.isFile() || lstNow.nlink > 1) {
+          return emitBlocked(`mutated path ${latest.abs} is now a symlink/directory/hardlink even with force=true`);
+        }
+      }
+
+      if (ckptEntry) {
+        if (!ckptEntry.existed) {
+          restorePlan.push({ abs: latest.abs, action: "unlink" });
+        } else {
+          if (!ckptEntry.blobRef) {
+            return emitBlocked(
+              `checkpoint baseline for ${latest.abs} is missing blobRef${ckptEntry.excludedReason ? ` (${ckptEntry.excludedReason})` : ""}`,
+            );
+          }
+          restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: ckptEntry.blobRef });
+        }
+      } else if (manifest.scopedToPaths) {
+        return emitBlocked(
+          `scoped checkpoint ${checkpointId} does not cover post-checkpoint mutated path ${latest.abs}`,
+        );
+      } else {
+        if (!earliest.existedBefore) {
+          restorePlan.push({ abs: latest.abs, action: "unlink" });
+        } else if (earliest.backupBlobRef) {
+          restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+        } else {
+          return emitBlocked(`mutated path ${latest.abs} lacks checkpoint entry and pre-write backupBlobRef`);
+        }
+      }
+    }
+
+    if (!opts.force) {
+      for (const entry of manifest.entries) {
+        if (writesByHash.has(entry.absHash)) continue;
+        if (entry.existed) {
+          if (!existsSync(entry.abs)) {
+            return emitBlocked(`drift detected: checkpointed file ${entry.abs} was externally deleted`);
+          }
+          const lst = lstatSync(entry.abs);
+          if (lst.isSymbolicLink() || !lst.isFile() || lst.nlink > 1) {
+            return emitBlocked(`drift detected: checkpointed file ${entry.abs} is no longer a regular file`);
+          }
+          const nowSha = sha256Hex(readFileSync(entry.abs));
+          if (nowSha !== entry.sha256) {
+            return emitBlocked(`drift detected: checkpointed file ${entry.abs} was externally modified`);
+          }
+        } else if (existsSync(entry.abs)) {
+          return emitBlocked(`drift detected: path ${entry.abs} did not exist at checkpoint but now exists externally`);
+        }
+      }
+    }
+
+    const trackedAbsHashes = new Set<string>(writesByHash.keys());
+    const sortedDirsDeepestFirst = [...allCreatedDirs].sort((a, b) => b.length - a.length);
+    if (!opts.force) {
+      for (const dir of sortedDirsDeepestFirst) {
+        if (!existsSync(dir)) continue;
+        const lst = lstatSync(dir);
+        if (lst.isSymbolicLink() || !lst.isDirectory()) {
+          return emitBlocked(`drift detected: createdDir ${dir} became a symlink or non-directory`);
+        }
+        const children = readdirSync(dir);
+        for (const child of children) {
+          const childFull = join(dir, child);
+          const childHash = hashCanonicalPath(childFull);
+          const isTrackedSubdir = allCreatedDirs.some((d) => hashCanonicalPath(d) === childHash);
+          const isTrackedFile = trackedAbsHashes.has(childHash);
+          if (!isTrackedSubdir && !isTrackedFile) {
+            return emitBlocked(`drift detected: createdDir ${dir} contains untracked entry '${child}'`);
+          }
+        }
+      }
+    }
+
+    if (opts.force) {
+      appendEvent(
+        db,
+        runId,
+        "ask.resolved",
+        { rollbackForce: true, checkpointId },
+        { actor: "user" },
+      );
+    }
+
+    const preRestore = createCheckpoint(db, runId, {
+      label: `PRE_RESTORE_${checkpointId}`,
+      projectRoot: opts.projectRoot,
+      allowedRoots: opts.allowedRoots,
+      paths: restorePlan.map((r) => r.abs),
+      stateDir: opts.stateDir,
+      harnessRoot: opts.harnessRoot,
+    });
+
+    const restoredPaths: string[] = [];
+    for (const item of restorePlan) {
+      if (item.action === "unlink") {
+        if (existsSync(item.abs)) {
+          const lst = lstatSync(item.abs);
+          if (lst.isSymbolicLink() || lst.isDirectory()) {
+            throw new Error(`refusing to unlink symlink or directory during rollback: ${item.abs}`);
+          }
+          unlinkSync(item.abs);
+        }
+        restoredPaths.push(item.abs);
+      } else {
+        const buf = readBlob(opts.stateDir, item.blobRef!);
+        restoreSingleFileSafe(manifest.projectRootReal, opts.allowedRoots ?? [], item.abs, buf);
+        restoredPaths.push(item.abs);
+      }
+    }
+
+    for (const dir of sortedDirsDeepestFirst) {
+      if (!existsSync(dir)) continue;
+      const matchedRoot = findMatchedRootReal(dir);
+      if (!containedIn(matchedRoot, dir) || norm(matchedRoot) === norm(dir)) continue;
+      const chainCheck = verifyCanonicalExistingChain(matchedRoot, dir);
+      if (!chainCheck.ok || !chainCheck.existed) continue;
+      const lst = lstatSync(dir);
+      if (lst.isSymbolicLink() || !lst.isDirectory()) continue;
+      if (readdirSync(dir).length === 0) {
+        rmdirSync(dir);
+      }
+    }
+
+    for (let i = compensableEvents.length - 1; i >= 0; i--) {
+      const comp = compensableEvents[i];
+      const def = tools[comp.tool];
+      const nodeComp = comp.nodeId ? nodeCompensateMap.get(comp.nodeId) : undefined;
+      const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
+      try {
+        let ranComp = false;
+        if (def?.compensate) {
+          await def.compensate.run(comp.payload, {
+            projectRoot: opts.projectRoot,
+            allowedRoots: opts.allowedRoots,
+            stateDir: opts.stateDir,
+            harnessRoot: opts.harnessRoot,
+          });
+          ranComp = true;
+        }
+        if (customComp && nodeComp) {
+          await customComp(nodeComp, comp.payload);
+          ranComp = true;
+        } else if (nodeComp?.tool) {
+          const compTool = tools[nodeComp.tool];
+          if (!compTool) {
+            throw new Error(`node compensate tool '${nodeComp.tool}' is not registered`);
+          }
+          await compTool.run(nodeComp.args ?? {}, {
+            projectRoot: opts.projectRoot,
+            allowedRoots: opts.allowedRoots,
+            stateDir: opts.stateDir,
+            harnessRoot: opts.harnessRoot,
+          });
+          ranComp = true;
+        }
+        if (!ranComp) {
+          throw new Error(
+            `no executable compensator registered for compensable ${comp.tool}${comp.nodeId ? ` (node=${comp.nodeId})` : ""}`,
+          );
+        }
+        appendEvent(
+          db,
+          runId,
+          "compensation.succeeded",
+          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq },
+          { actor: "kernel" },
+        );
+      } catch (e) {
+        const errMsg = e instanceof Error ? e.message : String(e);
+        appendEvent(
+          db,
+          runId,
+          "compensation.failed",
+          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, error: errMsg },
+          { actor: "kernel" },
+        );
+        appendEvent(
+          db,
+          runId,
+          "unconfirmed_effect",
+          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, reason: "compensation_failed", error: errMsg },
+          { actor: "kernel" },
+        );
+        return emitBlocked(`compensation failed for ${comp.tool} (seq=${comp.seq}): ${errMsg}`);
+      }
+    }
+
+    appendEvent(
+      db,
+      runId,
+      "checkpoint.restored",
+      { checkpointId, label: ckptRow.label, restoredCount: restoredPaths.length },
+      { actor: "kernel" },
+    );
+
+    appendEvent(
+      db,
+      runId,
+      "rollback.completed",
+      {
+        checkpointId,
+        rolledBackAfterSeq: ckptEvent.seq,
+        preRestoreCheckpointId: preRestore.checkpointId,
+        preRestoreEventSeq: preRestore.seq,
+        restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
+      },
+      { actor: "kernel" },
+    );
+
+    return {
+      ok: true,
+      rolledBackAfterSeq: ckptEvent.seq,
+      restoredPaths,
+    };
+  } finally {
+    if (acquiredLease) {
+      releaseWorkspaceLease(db, runId, acquiredLease);
+    }
+  }
+}

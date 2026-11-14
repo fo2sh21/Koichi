@@ -1,0 +1,35 @@
+import { describe, test, expect } from "bun:test";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+import { readFileTool } from "../src/tools/read_file.ts";
+
+describe("read_file", () => {
+  test("large file reports size and truncates to byte cap", () => {
+    const dir = tmpdir();
+    const path = join(dir, `lma-big-${Date.now()}.txt`);
+    writeFileSync(path, "x".repeat(200 * 1024));
+    const out = readFileTool.run({ path }, { projectRoot: dir }) as {
+      size_at_check: number;
+      bytes_read: number;
+      truncated: boolean;
+      content: string;
+    };
+    expect(out.size_at_check).toBe(200 * 1024);
+    expect(out.bytes_read).toBe(65536);
+    expect(out.truncated).toBe(true);
+    expect(Buffer.byteLength(out.content, "utf8")).toBeLessThanOrEqual(65536);
+  });
+
+  test("device names rejected on Windows", () => {
+    if (process.platform !== "win32") return;
+    expect(typeof readFileTool.validate({ path: "NUL" }, "D:\\local-model-agent\\harness")).toBe("string");
+  });
+
+  test("alternate data streams rejected on Windows", () => {
+    if (process.platform !== "win32") return;
+    const err = readFileTool.validate({ path: "package.json:hidden" }, "D:\\local-model-agent\\harness");
+    expect(typeof err).toBe("string");
+    expect(err as string).toContain("alternate data streams");
+  });
+});
