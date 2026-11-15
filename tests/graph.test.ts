@@ -7,6 +7,15 @@ import { desugarManifest } from "../src/graph/desugar.ts";
 import { compactContext, validateConstraintNarrowing } from "../src/graph/gate.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { evaluateConditionExpr, validateConditionExpr, type GraphManifestSpec } from "../src/graph/nodes.ts";
+import {
+  BaseNode,
+  buildDirectGraph,
+  buildPlanVerifyRepairGraph,
+  buildReActGraph,
+  hydrateGraphNode,
+  MergeNode,
+  SpawnNode,
+} from "../src/graph/nodes.ts";
 import { createDeterministicPrng, createSealedNodeRuntime } from "../src/graph/runtime.ts";
 
 function scratch(name: string): { root: string; stateDir: string } {
@@ -398,5 +407,594 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
         [{ id: "c-safe", noDestructive: true, maxFiles: 1 }],
       ).ok,
     ).toBe(true);
+  });
+
+  test("BaseNode 12 subclasses, first-party builders (Direct, ReAct, PlanVerifyRepair), ConditionNode branching & RepairNode amendment", async () => {
+    const { root, stateDir } = scratch("basenodes-builders");
+    writeFileSync(join(root, "in.txt"), "hello-base");
+    const db = openLog(":memory:");
+
+    // 1. All 12 primitive classes hydrate as BaseNode subclasses; SpawnNode/MergeNode fail closed in Phase 2
+    const kinds: GraphManifestSpec["nodes"] = [
+      { id: "r1", kind: "retrieve", tool: "read_file", args: { path: "in.txt" } },
+      { id: "rs1", kind: "reason", declaredEffectClass: "read" },
+      { id: "a1", kind: "act", tool: "write_file", args: { path: "o.txt", content: "ok" } },
+      { id: "v1", kind: "verify", verifier: { verifierKind: "noop_read_only" } },
+      { id: "rp1", kind: "repair", declaredEffectClass: "file_write" },
+      { id: "ak1", kind: "ask", question: "q?" },
+      { id: "ck1", kind: "checkpoint", label: "c" },
+      { id: "lp1", kind: "loop", declaredEffectClass: "read", maxIterations: 2 },
+      { id: "cd1", kind: "condition", condition: { op: "exists", path: "done" } },
+      { id: "st1", kind: "stop", stopDisposition: "succeeded" },
+    ];
+    for (const spec of kinds) {
+      const inst = hydrateGraphNode(spec);
+      expect(inst).toBeInstanceOf(BaseNode);
+      expect(inst.kind).toBe(spec.kind);
+    }
+
+    const standInRt = createSealedNodeRuntime({
+      runId: "standin",
+      nodeId: "sp1",
+      nowMs: 1,
+      seed: 1,
+      stateMap: new Map(),
+      getConstraints: () => [],
+      dispatchTool: async () => ({ ok: true }),
+    });
+    const spawnNode = new SpawnNode({ id: "sp1", kind: "spawn" });
+    const mergeNode = new MergeNode({ id: "mg1", kind: "merge" });
+    expect(spawnNode).toBeInstanceOf(BaseNode);
+    expect(mergeNode).toBeInstanceOf(BaseNode);
+    await expect(spawnNode.execute({}, standInRt)).rejects.toThrow(/Phase 2/);
+    await expect(mergeNode.execute({}, standInRt)).rejects.toThrow(/Phase 2/);
+    expect(() =>
+      desugarManifest({ id: "sp-bad", version: "1.0.0", entryNodeId: "sp1", nodes: [{ id: "sp1", kind: "spawn" }], edges: [] }, { projectRoot: root }),
+    ).toThrow(/Phase 2/);
+
+    // 2. buildDirectGraph read & write
+    const directRead = buildDirectGraph({ id: "dir-r", tool: "read_file", args: { path: "in.txt" } });
+    const drOut = await runGraph(db, "dir-read-run", directRead, { mode: "build", projectRoot: root, stateDir });
+    expect(drOut.status).toBe("succeeded");
+    expect((drOut.state.lastToolOutput as { content?: string }).content).toBe("hello-base");
+
+    const directWrite = buildDirectGraph({
+      id: "dir-w",
+      tool: "write_file",
+      args: { path: "built.txt", content: "v-built" },
+    });
+    const dwOut = await runGraph(db, "dir-write-run", directWrite, { mode: "build", projectRoot: root, stateDir });
+    expect(dwOut.status).toBe("succeeded");
+    expect(readFileSync(join(root, "built.txt"), "utf8")).toBe("v-built");
+
+    // 3. buildReActGraph
+    let rTurn = 0;
+    const reactManifest = buildReActGraph({
+      id: "react-b",
+      tier: "plan",
+      declaredEffectClass: "file_write",
+      verify: { verifierKind: "file_hash", path: "react-out.txt" },
+    });
+    const rOut = await runGraph(db, "react-builder-run", reactManifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approvePlan: true,
+      modelHandler: async () => {
+        rTurn++;
+        return {
+          proposals: [{ tool: "write_file", args: { path: "react-out.txt", content: "react-ok" } }],
+          stopReason: "completed",
+        };
+      },
+    });
+    expect(rOut.status).toBe("succeeded");
+    expect(rTurn).toBe(1);
+
+    // 4. buildPlanVerifyRepairGraph with initial hash mismatch triggering RepairNode (plus RepairNode amendment check)
+    const targetPvr = join(root, "pvr.txt");
+    const extRoot = join(root, "..", "pvr-ext");
+    mkdirSync(extRoot, { recursive: true });
+    const pvrManifest = buildPlanVerifyRepairGraph({
+      id: "pvr-b",
+      tier: "plan",
+      steps: [{ tool: "write_file", args: { path: "pvr.txt", content: "initial-wrong" } }],
+      verify: {
+        verifierKind: "host_hook",
+        hookName: "checkPvrContent",
+        path: "pvr.txt",
+      },
+      repairPrompt: "Fix pvr.txt content",
+      repairEffectClass: "file_write",
+      maxRepairRounds: 2,
+    });
+    const hooks = new Map([
+      [
+        "checkPvrContent",
+        () => {
+          const cur = readFileSync(targetPvr, "utf8");
+          return cur === "fixed-pvr"
+            ? { passed: true, reason: "content matches fixed-pvr" }
+            : { passed: false, reason: `got '${cur}'` };
+        },
+      ],
+    ]);
+    let repCalls = 0;
+    const pvrPaused = await runGraph(db, "pvr-run", pvrManifest, {
+      mode: "build",
+      projectRoot: root,
+      outsideRootPolicy: { allowedRoots: [extRoot] },
+      stateDir,
+      approvePlan: true,
+      verifierHooks: hooks,
+      modelHandler: async () => {
+        repCalls++;
+        // First repair turn attempts outside-root write -> pauses RepairNode on awaiting-amendment!
+        if (repCalls === 1) {
+          return {
+            proposals: [{ tool: "write_file", args: { path: join(extRoot, "notes.txt"), content: "note" } }],
+            stopReason: "continue",
+          };
+        }
+        return {
+          proposals: [{ tool: "write_file", args: { path: "pvr.txt", content: "fixed-pvr" } }],
+          stopReason: "completed",
+        };
+      },
+    });
+    expect(pvrPaused.status).toBe("paused");
+    expect(pvrPaused.pauseReason).toBe("awaiting-amendment");
+
+    const pvrBeforeEnd = await resumeGraph(db, "pvr-run", {
+      mode: "build",
+      projectRoot: root,
+      outsideRootPolicy: { allowedRoots: [extRoot] },
+      stateDir,
+      verifierHooks: hooks,
+      approveAmendment: true,
+      humanApprovalId: "approve-repair-amend",
+      modelHandler: async () => ({
+        proposals: [{ tool: "write_file", args: { path: "pvr.txt", content: "fixed-pvr" } }],
+        stopReason: "completed",
+      }),
+    });
+    expect(pvrBeforeEnd.status).toBe("paused");
+    expect(pvrBeforeEnd.pauseReason).toBe("awaiting-ask");
+    const pvrResumed = await resumeGraph(db, "pvr-run", {
+      mode: "build",
+      projectRoot: root,
+      outsideRootPolicy: { allowedRoots: [extRoot] },
+      stateDir,
+      verifierHooks: hooks,
+      humanApprovalId: "ack-ext-notes",
+    });
+    expect(pvrResumed.status).toBe("succeeded");
+    expect(readFileSync(targetPvr, "utf8")).toBe("fixed-pvr");
+
+    // 5. ConditionNode runtime branching selects false branch
+    const branchManifest: GraphManifestSpec = {
+      id: "cond-branch",
+      version: "1.0.0",
+      entryNodeId: "r-in",
+      nodes: [
+        { id: "r-in", kind: "retrieve", tool: "read_file", args: { path: "in.txt" } },
+        { id: "cond", kind: "condition", condition: { op: "eq", path: "lastToolOutput.content", value: "WRONG" } },
+        { id: "w-true", kind: "act", tool: "write_file", args: { path: "branch.txt", content: "TRUE_BRANCH" } },
+        { id: "w-false", kind: "act", tool: "write_file", args: { path: "branch.txt", content: "FALSE_BRANCH" } },
+        { id: "v-end", kind: "verify", verifier: { verifierKind: "file_hash", path: "branch.txt" } },
+        { id: "stop", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "r-in", to: "cond" },
+        { from: "cond", to: "w-true", when: "true" },
+        { from: "cond", to: "w-false", when: "false" },
+        { from: "w-true", to: "v-end" },
+        { from: "w-false", to: "v-end" },
+        { from: "v-end", to: "stop", when: "pass" },
+      ],
+    };
+    const brOut = await runGraph(db, "cond-branch-run", branchManifest, { mode: "build", projectRoot: root, stateDir });
+    expect(brOut.status).toBe("succeeded");
+    expect(readFileSync(join(root, "branch.txt"), "utf8")).toBe("FALSE_BRANCH");
+  });
+
+  test("§5.1 caps (maxFanout, maxTotalRetry, maxToolsPerTurn, maxIterations) & emitSubgraph amendment with trailing proposals", async () => {
+    const { root, stateDir } = scratch("caps-subgraph");
+    writeFileSync(join(root, "f.txt"), "seed");
+    const db = openLog(":memory:");
+
+    // maxFanout exceeded
+    expect(() =>
+      desugarManifest(
+        {
+          id: "fanout-over",
+          version: "1.0.0",
+          entryNodeId: "s",
+          caps: { maxFanout: 1 },
+          nodes: [
+            { id: "s", kind: "retrieve", tool: "read_file", args: { path: "f.txt" } },
+            { id: "a", kind: "stop", stopDisposition: "succeeded" },
+            { id: "b", kind: "stop", stopDisposition: "succeeded" },
+          ],
+          edges: [
+            { from: "s", to: "a" },
+            { from: "s", to: "b" },
+          ],
+        },
+        { projectRoot: root },
+      ),
+    ).toThrow(/maxFanout/);
+
+    // maxTotalRetry exceeded
+    expect(() =>
+      desugarManifest(
+        {
+          id: "total-retry-over",
+          version: "1.0.0",
+          entryNodeId: "lp",
+          caps: { maxTotalRetry: 3 },
+          nodes: [
+            { id: "lp", kind: "loop", declaredEffectClass: "read", maxIterations: 5 },
+            { id: "st", kind: "stop", stopDisposition: "succeeded" },
+          ],
+          edges: [{ from: "lp", to: "st" }],
+        },
+        { projectRoot: root },
+      ),
+    ).toThrow(/maxTotalRetry/);
+
+    // maxToolsPerTurn exceeded -> canonical cap_exceeded + subReason max_tools_per_turn
+    const tooManyToolsManifest: GraphManifestSpec = {
+      id: "tools-per-turn",
+      version: "1.0.0",
+      caps: { maxToolsPerTurn: 1 },
+      entryNodeId: "rs",
+      nodes: [
+        { id: "rs", kind: "reason", declaredEffectClass: "read" },
+        { id: "st", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [{ from: "rs", to: "st" }],
+    };
+    const mtOut = await runGraph(db, "max-tools-run", tooManyToolsManifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      modelHandler: async () => ({
+        proposals: [
+          { tool: "read_file", args: { path: "f.txt" } },
+          { tool: "read_file", args: { path: "f.txt" } },
+        ],
+        stopReason: "completed",
+      }),
+    });
+    expect(mtOut.status).toBe("failed");
+    expect(mtOut.reason).toBe("cap_exceeded");
+    expect(mtOut.subReason).toBe("max_tools_per_turn");
+
+    // LoopNode exhaustion -> canonical cap_exceeded + subReason max_iterations_exceeded
+    const exhaustManifest = buildReActGraph({
+      id: "exhaust-lp",
+      tier: "direct",
+      maxIterations: 2,
+      declaredEffectClass: "read",
+      planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+    });
+    const exOut = await runGraph(db, "loop-exhaust-run", exhaustManifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      modelHandler: async () => ({ stopReason: "continue", proposals: [{ tool: "read_file", args: { path: "f.txt" } }] }),
+    });
+    expect(exOut.status).toBe("failed");
+    expect(exOut.reason).toBe("cap_exceeded");
+    expect(exOut.subReason).toBe("max_iterations_exceeded");
+
+    // emitSubgraph exceeding maxSurface pauses for amendment AND preserves trailing proposals across resume
+    const parentSubManifest: GraphManifestSpec = {
+      id: "parent-sub",
+      version: "1.0.0",
+      tier: "plan",
+      entryNodeId: "rs",
+      nodes: [
+        {
+          id: "rs",
+          kind: "reason",
+          declaredEffectClass: "read",
+          maxSurface: {
+            maxNodes: 2,
+            maxEdges: 1,
+            maxDepth: 2,
+            allowedTools: ["read_file"],
+            maxEffectClass: "read",
+          },
+        },
+        { id: "vf", kind: "verify", verifier: { verifierKind: "file_hash", path: "after-sub.txt" } },
+        { id: "st", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "rs", to: "vf" },
+        { from: "vf", to: "st", when: "pass" },
+      ],
+    };
+    const subPause = await runGraph(db, "subgraph-amend-run", parentSubManifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approvePlan: true,
+      modelHandler: async () => ({
+        emitSubgraph: {
+          id: "child-sub",
+          version: "1.0.0",
+          entryNodeId: "cw",
+          nodes: [
+            { id: "cw", kind: "act", tool: "write_file", args: { path: "sub.txt", content: "from-sub" } },
+            { id: "cv", kind: "verify", verifier: { verifierKind: "file_hash", path: "sub.txt" } },
+          ],
+          edges: [{ from: "cw", to: "cv" }],
+        },
+        proposals: [{ tool: "write_file", args: { path: "after-sub.txt", content: "trailing-prop" } }],
+        stopReason: "completed",
+      }),
+    });
+    expect(subPause.status).toBe("paused");
+    expect(subPause.pauseReason).toBe("awaiting-amendment");
+
+    const subResumed = await resumeGraph(db, "subgraph-amend-run", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approveAmendment: true,
+    });
+    expect(subResumed.status).toBe("succeeded");
+    expect(readFileSync(join(root, "sub.txt"), "utf8")).toBe("from-sub");
+    expect(readFileSync(join(root, "after-sub.txt"), "utf8")).toBe("trailing-prop");
+    expect(subResumed.events.some((e) => e.kind === "subgraph.emitted")).toBe(true);
+  });
+
+  test("§21.4 real mid-wait pause -> compactContext -> fresh DB resume enforces surviving pinned constraints", async () => {
+    const { root, stateDir } = scratch("midwait-compact");
+    const dbPath = join(stateDir, "compact.db");
+    const db = openLog(dbPath);
+
+    const manifest: GraphManifestSpec = {
+      id: "midwait-c",
+      version: "1.0.0",
+      tier: "plan",
+      entryNodeId: "w1",
+      constraints: [{ id: "c-mid", noDestructive: true, maxFiles: 1 }],
+      nodes: [
+        { id: "w1", kind: "act", tool: "write_file", args: { path: "f1.txt", content: "v1" } },
+        { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "f1.txt" } },
+        { id: "ask1", kind: "ask", question: "Continue?" },
+        { id: "lp", kind: "loop", declaredEffectClass: "file_write", maxIterations: 2 },
+        { id: "st", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "w1", to: "v1" },
+        { from: "v1", to: "ask1", when: "pass" },
+        { from: "ask1", to: "lp" },
+        { from: "lp", to: "st" },
+      ],
+    };
+
+    const pOut = await runGraph(db, "midwait-run", manifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approvePlan: true,
+    });
+    expect(pOut.status).toBe("paused");
+    expect(pOut.pauseReason).toBe("awaiting-ask");
+
+    const compact = compactContext(db, "midwait-run", "compact while paused at ask1");
+    expect(compact.pinnedConstraints[0].maxFiles).toBe(1);
+    db.close();
+
+    // Open fresh SQLite connection simulating cross-process resume
+    const db2 = openLog(dbPath);
+    let turns = 0;
+    const resOut = await resumeGraph(db2, "midwait-run", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      answer: "go",
+      modelHandler: async () => {
+        turns++;
+        if (turns === 1) {
+          return {
+            proposals: [
+              // Violates noDestructive (f1.txt exists) AND maxFiles=1 (f2.txt is 2nd distinct target)
+              { tool: "write_file", args: { path: "f1.txt", content: "clobber" } },
+              { tool: "write_file", args: { path: "f2.txt", content: "second-file" } },
+            ],
+            stopReason: "completed",
+          };
+        }
+        return { stopReason: "completed" };
+      },
+    });
+    db2.close();
+    expect(resOut.status).toBe("succeeded");
+    expect(readFileSync(join(root, "f1.txt"), "utf8")).toBe("v1");
+    const denied = resOut.events
+      .filter((e) => e.kind === "tool.denied")
+      .map((e) => JSON.parse(e.payload).reason as string);
+    expect(denied.some((r) => r.includes("no_destructive"))).toBe(true);
+    expect(denied.some((r) => r.includes("max_files"))).toBe(true);
+  });
+
+  test("emitSubgraph internal pauses (AskNode + outside-root ActNode) unwind cleanly to trailing proposals and parent post-nodes", async () => {
+    const { root, stateDir } = scratch("subgraph-stack");
+    const extDir = join(root, "..", "ext-sub");
+    mkdirSync(extDir, { recursive: true });
+    const db = openLog(":memory:");
+
+    const manifest: GraphManifestSpec = {
+      id: "sub-stack-parent",
+      version: "1.0.0",
+      tier: "plan",
+      entryNodeId: "reason-emit",
+      planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write" },
+      nodes: [
+        {
+          id: "reason-emit",
+          kind: "reason",
+          declaredEffectClass: "file_write",
+          maxSurface: {
+            maxNodes: 6,
+            maxEdges: 6,
+            maxDepth: 2,
+            allowedTools: ["write_file"],
+            maxEffectClass: "file_write",
+            allowOutsideRoot: true,
+          },
+        },
+        { id: "v-parent", kind: "verify", verifier: { verifierKind: "file_hash", path: "after-sub-prop.txt" } },
+        { id: "st-parent", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "reason-emit", to: "v-parent" },
+        { from: "v-parent", to: "st-parent", when: "pass" },
+      ],
+    };
+
+    const p1 = await runGraph(db, "sub-stack-1", manifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approvePlan: true,
+      outsideRootPolicy: { allowReads: true, allowedRoots: [extDir] },
+      modelHandler: async () => ({
+        stopReason: "continue",
+        emitSubgraph: {
+          id: "sub-child",
+          version: "1.0.0",
+          tier: "plan",
+          entryNodeId: "child-act",
+          nodes: [
+            {
+              id: "child-act",
+              kind: "act",
+              tool: "write_file",
+              args: { path: join(extDir, "ext-child.txt"), content: "child-ext-ok" },
+            },
+            {
+              id: "v-child-ext",
+              kind: "verify",
+              verifier: { verifierKind: "file_hash", path: join(extDir, "ext-child.txt") },
+            },
+            { id: "child-ask", kind: "ask", question: "approve child tail?" },
+            { id: "child-write", kind: "act", tool: "write_file", args: { path: "child-tail.txt", content: "tail-ok" } },
+            { id: "v-child-tail", kind: "verify", verifier: { verifierKind: "file_hash", path: "child-tail.txt" } },
+          ],
+          edges: [
+            { from: "child-act", to: "v-child-ext" },
+            { from: "v-child-ext", to: "child-ask", when: "pass" },
+            { from: "child-ask", to: "child-write" },
+            { from: "child-write", to: "v-child-tail" },
+          ],
+        },
+        proposals: [{ tool: "write_file", args: { path: "after-sub-prop.txt", content: "trailing-prop" } }],
+      }),
+    });
+    // child-act writes outside root while planEnvelope has allowOutsideRoot=false -> awaiting-amendment
+    expect(p1.status).toBe("paused");
+    expect(p1.pauseReason).toBe("awaiting-amendment");
+
+    const p2 = await resumeGraph(db, "sub-stack-1", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      approveAmendment: true,
+      humanApprovalId: "app-sub-ext",
+      outsideRootPolicy: { allowReads: true, allowedRoots: [extDir] },
+    });
+    // Now pauses at child-ask inside child subgraph!
+    expect(p2.status).toBe("paused");
+    expect(p2.pauseReason).toBe("awaiting-ask");
+    expect(readFileSync(join(extDir, "ext-child.txt"), "utf8")).toBe("child-ext-ok");
+
+    const p3 = await resumeGraph(db, "sub-stack-1", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      answer: "yes-finish-child",
+      outsideRootPolicy: { allowReads: true, allowedRoots: [extDir] },
+    });
+    expect(p3.status).toBe("succeeded");
+    expect(readFileSync(join(root, "child-tail.txt"), "utf8")).toBe("tail-ok");
+    expect(readFileSync(join(root, "after-sub-prop.txt"), "utf8")).toBe("trailing-prop");
+    const emitEv = p3.events.find((e) => e.kind === "subgraph.emitted");
+    expect(emitEv).toBeDefined();
+    expect((JSON.parse(emitEv!.payload) as { manifestRef?: string }).manifestRef).toBeTruthy();
+  });
+
+  test("LoopNode paused at LAST body node advances to next iteration instead of restarting iteration body", async () => {
+    const { root, stateDir } = scratch("loop-last-body");
+    const db = openLog(":memory:");
+    let bodyReasonCalls = 0;
+
+    const manifest: GraphManifestSpec = {
+      id: "loop-last-body-m",
+      version: "1.0.0",
+      tier: "direct",
+      entryNodeId: "lp",
+      nodes: [
+        {
+          id: "lp",
+          kind: "loop",
+          maxIterations: 2,
+          terminationCondition: { op: "eq", path: "done", value: true },
+          bodyEntryNodeId: "b-reason",
+          bodyNodes: [
+            { id: "b-reason", kind: "reason", declaredEffectClass: "read" },
+            { id: "b-ask", kind: "ask", question: "confirm iteration?" },
+          ],
+          bodyEdges: [{ from: "b-reason", to: "b-ask" }],
+        },
+        { id: "st", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [{ from: "lp", to: "st" }],
+    };
+
+    const modelHandler = async (req: { iteration: number }) => {
+      bodyReasonCalls++;
+      return {
+        proposals: [],
+        stopReason: (req.iteration >= 1 ? "completed" : "continue") as "completed" | "continue",
+      };
+    };
+
+    const p1 = await runGraph(db, "loop-last-1", manifest, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      modelHandler,
+    });
+    expect(p1.status).toBe("paused");
+    expect(p1.pauseReason).toBe("awaiting-ask");
+    expect(bodyReasonCalls).toBe(1);
+
+    const p2 = await resumeGraph(db, "loop-last-1", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      answer: "done-iter-0",
+      modelHandler,
+    });
+    expect(p2.status).toBe("paused");
+    expect(p2.pauseReason).toBe("awaiting-ask");
+    expect(bodyReasonCalls).toBe(2);
+
+    const p3 = await resumeGraph(db, "loop-last-1", {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      answer: "done-iter-1",
+      modelHandler,
+    });
+    expect(p3.status).toBe("succeeded");
+    expect(bodyReasonCalls).toBe(2);
+    expect(p3.events.filter((e) => e.kind === "ask.resolved").length).toBe(2);
   });
 });

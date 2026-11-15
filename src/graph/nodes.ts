@@ -52,7 +52,7 @@ export interface NodeExecutionContextInput {
   loopHasBody?: boolean;
   onEnterLoopIteration?: (iter: number, maxIter: number) => void;
   onExitLoopIteration?: () => void;
-  runLoopBody?: (iter: number, startBodyNodeId: string | null) => Promise<{ outcome?: unknown }>;
+  runLoopBody?: (iter: number, resumedBodyNodeId: string | null | undefined) => Promise<{ outcome?: unknown }>;
   onLoopContinue?: (nextIter: number) => Promise<unknown | null> | unknown | null;
   onLoopExhausted?: (maxIter: number) => unknown;
   onGetLoopFrameCursor?: (iter: number, maxIter: number, isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
@@ -288,11 +288,13 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
       input?.onEnterLoopIteration?.(iter, maxIter);
 
       if (input?.loopHasBody && input.runLoopBody) {
-        const startBodyNode = resumedBodyNodeId !== undefined ? resumedBodyNodeId : null;
+        const startBodyNode = resumedBodyNodeId;
         resumedBodyNodeId = undefined;
-        const bodyRes = await input.runLoopBody(iter, startBodyNode);
-        if (bodyRes.outcome !== undefined) {
-          return { outcome: bodyRes.outcome };
+        if (startBodyNode !== null) {
+          const bodyRes = await input.runLoopBody(iter, startBodyNode);
+          if (bodyRes.outcome !== undefined) {
+            return { outcome: bodyRes.outcome };
+          }
         }
       } else {
         const turn = await rt.proposeModelTurn({

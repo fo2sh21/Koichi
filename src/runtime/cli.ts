@@ -1,14 +1,19 @@
 import { Database } from "bun:sqlite";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { budgetStatus, openLog, readRun, rebuildProjections } from "../core/event-log.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { runSlice } from "../executor/executor.ts";
+import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
 import { resumeGraph, runGraph } from "../graph/executor.ts";
-import type { GraphManifestSpec } from "../graph/nodes.ts";
+import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
+import { createOpenCodeGoHandler } from "./opencode-go.ts";
 import { SECRET_VALUE_PATTERNS, type EffectClass } from "../tools/contracts.ts";
 import { tools } from "../tools/registry.ts";
+
+export type ToolRegistry = typeof tools;
 
 export interface ReplayNodeSeed {
   nodeId: string;
@@ -93,10 +98,10 @@ export interface AuditReport {
   findings: string[];
 }
 
-const TIER_ALLOWED_EFFECT_CLASSES: Readonly<Record<string, ReadonlySet<EffectClass>>> = Object.freeze({
+export const TIER_ALLOWED_EFFECT_CLASSES: Readonly<Record<string, ReadonlySet<EffectClass>>> = Object.freeze({
   read: new Set<EffectClass>(["read"]),
-  write: new Set<EffectClass>(["file_write", "git_commit", "self_config"]),
-  spawn: new Set<EffectClass>(["process_spawn", "spawn"]),
+  write: new Set<EffectClass>(["file_write", "git_commit"]),
+  spawn: new Set<EffectClass>(["process_spawn", "spawn", "opaque"]),
   network: new Set<EffectClass>(["network_call", "external_service"]),
   gui: new Set<EffectClass>(["gui_action"]),
   opaque: new Set<EffectClass>(["opaque"]),
@@ -104,7 +109,72 @@ const TIER_ALLOWED_EFFECT_CLASSES: Readonly<Record<string, ReadonlySet<EffectCla
   persistent: new Set<EffectClass>(["persistent_effect"]),
 });
 
-export function auditRun(db: Database, runId: string, stateDir?: string): AuditReport {
+export interface TierMatrixAuditResult {
+  ok: boolean;
+  checkedTools: string[];
+  findings: string[];
+}
+
+/** Validates static tier->effectClass compatibility and runtime Gateway check() behavior across registered tools (37 §12 #7). */
+export function auditToolsTierMatrix(
+  registry: ToolRegistry = tools,
+  probeOpts?: { projectRoot?: string; stateDir?: string },
+): TierMatrixAuditResult {
+  const findings: string[] = [];
+  const checkedTools: string[] = [];
+
+  for (const [toolName, def] of Object.entries(registry)) {
+    checkedTools.push(toolName);
+    const allowedSet = TIER_ALLOWED_EFFECT_CLASSES[def.tier];
+    const eff = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+    if (!allowedSet || !allowedSet.has(eff)) {
+      findings.push(`registered tool '${toolName}' has invalid tier=${def.tier} -> effectClass=${eff} mapping`);
+    }
+  }
+
+  if (probeOpts?.projectRoot && registry === tools) {
+    const planReadVerdict = check("read_file", { path: "package.json" }, {
+      mode: "plan",
+      projectRoot: probeOpts.projectRoot,
+      stateDir: probeOpts.stateDir,
+    });
+    if (planReadVerdict.verdict === "deny" && !planReadVerdict.reason.includes("not found")) {
+      findings.push(`read_file unexpectedly denied in plan mode: ${planReadVerdict.reason}`);
+    }
+    const planWriteVerdict = check("write_file", { path: "probe.txt", content: "x" }, {
+      mode: "plan",
+      projectRoot: probeOpts.projectRoot,
+      stateDir: probeOpts.stateDir,
+    });
+    if (planWriteVerdict.verdict !== "deny") {
+      findings.push(`write_file must be denied in plan mode, got '${planWriteVerdict.verdict}'`);
+    }
+    const selfCfgVerdict = check(
+      "write_file",
+      { path: ".git/hooks/pre-commit", content: "#!/bin/sh\n" },
+      {
+        mode: "build",
+        projectRoot: probeOpts.projectRoot,
+        stateDir: probeOpts.stateDir,
+        planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write", allowOutsideRoot: false },
+      },
+    );
+    if (selfCfgVerdict.verdict !== "ask" || selfCfgVerdict.effectiveEffectClass !== "self_config") {
+      findings.push(
+        `write_file on .git/hooks must elevate to self_config+ask, got ${selfCfgVerdict.verdict}/${selfCfgVerdict.effectiveEffectClass}`,
+      );
+    }
+  }
+
+  return { ok: findings.length === 0, checkedTools, findings };
+}
+
+export function auditRun(
+  db: Database,
+  runId: string,
+  stateDir?: string,
+  registry: ToolRegistry = tools,
+): AuditReport {
   const runRow = db.query("SELECT status, tier, profile FROM runs WHERE id = ?").get(runId) as {
     status: string;
     tier: string;
@@ -132,19 +202,13 @@ export function auditRun(db: Database, runId: string, stateDir?: string): AuditR
     );
   }
 
-  let tierAnnotationsValid = true;
+  const matrixCheck = auditToolsTierMatrix(registry);
+  let tierAnnotationsValid = matrixCheck.ok;
+  findings.push(...matrixCheck.findings);
+
   let unconfirmedEffectsCount = 0;
   let secretSuspectCount = 0;
   let unredactedSecretsFound = 0;
-
-  for (const [toolName, def] of Object.entries(tools)) {
-    const allowedSet = TIER_ALLOWED_EFFECT_CLASSES[def.tier];
-    const eff = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
-    if (!allowedSet || !allowedSet.has(eff)) {
-      tierAnnotationsValid = false;
-      findings.push(`registered tool '${toolName}' has invalid tier=${def.tier} -> effectClass=${eff} mapping`);
-    }
-  }
 
   for (const e of events) {
     if (e.kind === "unconfirmed_effect") {
@@ -163,16 +227,29 @@ export function auditRun(db: Database, runId: string, stateDir?: string): AuditR
     }
     if (e.kind === "tool.approved") {
       try {
-        const p = JSON.parse(e.payload) as { tool?: string; tier?: string; effectClass?: EffectClass };
-        if (typeof p.tool === "string" && Object.prototype.hasOwnProperty.call(tools, p.tool)) {
-          const def = tools[p.tool];
+        const p = JSON.parse(e.payload) as {
+          tool?: string;
+          tier?: string;
+          effectClass?: EffectClass;
+          promotedFromEffectClass?: EffectClass;
+          humanApprovalId?: string | null;
+        };
+        if (typeof p.tool === "string" && Object.prototype.hasOwnProperty.call(registry, p.tool)) {
+          const def = registry[p.tool];
           if (p.tier && p.tier !== def.tier) {
             tierAnnotationsValid = false;
             findings.push(`tool.approved at seq=${e.seq} has mismatched tier ${p.tier} vs registry ${def.tier}`);
           }
           if (p.tier && p.effectClass) {
             const allowedSet = TIER_ALLOWED_EFFECT_CLASSES[p.tier];
-            if (!allowedSet || !allowedSet.has(p.effectClass)) {
+            const isLegitPromotedSelfConfig =
+              p.tier === "write" &&
+              p.effectClass === "self_config" &&
+              p.promotedFromEffectClass === "file_write" &&
+              allowedSet?.has(p.promotedFromEffectClass) &&
+              typeof p.humanApprovalId === "string" &&
+              p.humanApprovalId.length > 0;
+            if ((!allowedSet || !allowedSet.has(p.effectClass)) && !isLegitPromotedSelfConfig) {
               tierAnnotationsValid = false;
               findings.push(`tool.approved at seq=${e.seq} has incompatible tier=${p.tier} and effectClass=${p.effectClass}`);
             }
@@ -182,7 +259,9 @@ export function auditRun(db: Database, runId: string, stateDir?: string): AuditR
     }
   }
 
-  const integrity = verifyCompletionIntegrity(db, runId, stateDir);
+  const normalizedTier =
+    runRow.tier === "direct" || runRow.tier === "plan" || runRow.tier === "auto" ? runRow.tier : undefined;
+  const integrity = verifyCompletionIntegrity(db, runId, stateDir, { tier: normalizedTier });
   const completionIntegrityOk = runRow.status === "succeeded" ? integrity.ok : true;
   if (!completionIntegrityOk && !integrity.ok) {
     findings.push(integrity.reason);
@@ -216,9 +295,29 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   };
   const hasFlag = (name: string): boolean => args.includes(name);
 
-  const dbPath = getFlag("--db") ?? ":memory:";
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
+  mkdirSync(stateDir, { recursive: true });
+  const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
   const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
+  const harnessRoot = getFlag("--harness-root") ? resolve(getFlag("--harness-root")!) : undefined;
+  const allowedRootsRaw = getFlag("--allowed-roots");
+  const outsideRootPolicy: OutsideRootPolicy | undefined = allowedRootsRaw
+    ? {
+        allowedRoots: allowedRootsRaw
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => resolve(s)),
+        allowReads: !hasFlag("--no-outside-reads"),
+      }
+    : undefined;
+  const parseOptNum = (flag: string): number | undefined => {
+    const raw = getFlag(flag);
+    if (raw === undefined) return undefined;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) throw new Error(`invalid numeric flag ${flag}=${raw}`);
+    return n;
+  };
   const cmd = args[0];
 
   const db = openLog(dbPath);
@@ -244,7 +343,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const ckpt = createCheckpoint(db, runId, {
         label,
         projectRoot,
+        allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
+        harnessRoot,
       });
       return { exitCode: 0, output: ckpt };
     }
@@ -253,13 +354,54 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const runId = args[1];
       const ckptIdStr = args[2];
       if (!runId || !ckptIdStr) {
-        throw new Error("usage: cli.ts rollback <runId> <ckptId> [--db path] [--state-dir dir] [--project-root dir]");
+        throw new Error(
+          "usage: cli.ts rollback <runId> <ckptId> [--db path] [--state-dir dir] [--project-root dir] [--force] [--approval-id id]",
+        );
       }
       const res = await rollbackToCheckpoint(db, runId, Number(ckptIdStr), {
         projectRoot,
+        allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
+        harnessRoot,
+        force: hasFlag("--force"),
+        humanApprovalId: getFlag("--approval-id"),
       });
       return { exitCode: res.ok ? 0 : 1, output: res };
+    }
+
+    if (cmd === "set-always-allow") {
+      const runId = args[1];
+      const valStr = args[2];
+      if (!runId || (valStr !== "true" && valStr !== "false")) {
+        throw new Error("usage: cli.ts set-always-allow <runId> <true|false> [--db path] [--scope scope]");
+      }
+      const ev = setAlwaysAllow(db, runId, valStr === "true", "user", getFlag("--scope") ?? "outside_root");
+      return { exitCode: 0, output: ev };
+    }
+
+    if (cmd === "run") {
+      const manifestPath = args[1];
+      if (!manifestPath) {
+        throw new Error("usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--approve-plan]");
+      }
+      const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
+      const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
+      const modelHandler = process.env.OPENCODE_GO_API_KEY ? createOpenCodeGoHandler() : undefined;
+      const out = await runGraph(db, runId, manifest, {
+        mode: (getFlag("--mode") as "plan" | "build") ?? "build",
+        projectRoot,
+        outsideRootPolicy,
+        alwaysAllow: hasFlag("--always-allow"),
+        approvePlan: hasFlag("--approve-plan"),
+        maxSteps: parseOptNum("--max-steps"),
+        maxTokens: parseOptNum("--max-tokens"),
+        maxCostUsd: parseOptNum("--max-cost-usd"),
+        notifyOnly: hasFlag("--notify-only"),
+        stateDir,
+        harnessRoot,
+        modelHandler,
+      });
+      return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
 
     if (cmd === "resume") {
@@ -268,26 +410,38 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const approvePlan = hasFlag("--approve-plan");
       const approveAmendment = hasFlag("--approve-amendment");
       const ackDrift = hasFlag("--ack-drift");
+      const rejectUnverified = hasFlag("--reject-unverified");
       const notifyOnly = hasFlag("--notify-only");
-      const grantStepsStr = getFlag("--grant-steps");
+      const grantSteps = parseOptNum("--grant-steps");
+      const grantTokens = parseOptNum("--grant-tokens");
+      const grantCostUsd = parseOptNum("--grant-cost-usd");
       const answer = getFlag("--answer");
-      const humanApprovalId = getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
+      const humanApprovalId =
+        getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
+      const modelHandler = process.env.OPENCODE_GO_API_KEY ? createOpenCodeGoHandler() : undefined;
 
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
+        outsideRootPolicy,
+        alwaysAllow: hasFlag("--always-allow"),
         stateDir,
+        harnessRoot,
         approvePlan,
         approveAmendment,
         ackDrift,
+        rejectUnverified,
         answer,
         humanApprovalId,
+        modelHandler,
         budgetGrant: {
-          ...(grantStepsStr !== undefined ? { grantSteps: Number(grantStepsStr) } : {}),
+          ...(grantSteps !== undefined ? { grantSteps } : {}),
+          ...(grantTokens !== undefined ? { grantTokens } : {}),
+          ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
           ...(notifyOnly ? { notifyOnly: true } : {}),
         },
       });
-      return { exitCode: res.status === "failed" ? 1 : 0, output: res };
+      return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };
     }
 
     if (cmd === "slice") {
@@ -299,35 +453,18 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const def = tools[tool];
 
       if (def && def.tier !== "read") {
-        const manifest: GraphManifestSpec = {
+        const manifest = buildDirectGraph({
           id: `direct-${runId}`,
-          version: "1.0.0",
-          tier: "direct",
-          entryNodeId: tool === "write_file" ? "act-1" : "node-1",
-          nodes:
-            tool === "write_file"
-              ? [
-                  { id: "act-1", kind: "act", tool, args: parsedArgs },
-                  {
-                    id: "verify-1",
-                    kind: "verify",
-                    verifier: { verifierKind: "file_hash", targetNodeId: "act-1" },
-                  },
-                  { id: "stop-1", kind: "stop", stopDisposition: "succeeded" },
-                ]
-              : [{ id: "node-1", kind: "act", tool, args: parsedArgs }],
-          edges:
-            tool === "write_file"
-              ? [
-                  { from: "act-1", to: "verify-1" },
-                  { from: "verify-1", to: "stop-1", when: "pass" },
-                ]
-              : [],
-        };
+          tool,
+          args: parsedArgs,
+        });
         const out = await runGraph(db, runId, manifest, {
           mode,
           projectRoot,
+          outsideRootPolicy,
+          alwaysAllow: hasFlag("--always-allow"),
           stateDir,
+          harnessRoot,
         });
         return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
       }
@@ -341,7 +478,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return { exitCode: out.outcome === "succeeded" ? 0 : 1, output: out };
     }
 
-    throw new Error(`unknown cli command '${String(cmd)}': expected replay | audit | checkpoint | rollback | resume | slice`);
+    throw new Error(
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | slice`,
+    );
   } finally {
     db.close();
   }

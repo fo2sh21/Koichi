@@ -1,18 +1,25 @@
-# Harness (Phase 0 — baseline)
+# Harness (Phase 2 — Graph Runtime, Security Gateway & Recovery)
 
-Local-first agent harness. TypeScript + Bun. No Python anywhere in this tree.
+Local-first agent harness. TypeScript + Bun (uses `bun:sqlite` natively). No Python anywhere in this tree.
 
 ## Commands (run from this directory)
 
 - `bun install`
-- `bun test` — full suite (must stay green; Phase 0 gate)
-- `bun src/runtime/bench-overhead.ts` — per-step overhead benchmark (provisional number, no strict gate yet)
-- `bun evals/baseline.ts` — record baseline metrics (run twice; numbers must reproduce)
+- `bun run typecheck` — strict TypeScript check (`tsc --noEmit`)
+- `bun test` — full suite (`bun:test`, 12 test files)
+- `bun run bench` — Phase 0/1/2 overhead benchmark (`src/runtime/bench-overhead.ts`)
+- `bun run baseline` — record baseline metrics (`evals/baseline.ts`)
+- `bun run slice` — Phase 1 single-slice allow/deny demo (`src/runtime/run-slice.ts`)
+- `bun run cli <cmd>` — operator CLI (`run | replay | audit | checkpoint | rollback | resume | set-always-allow | slice`)
 
 ## Layout
 
-- `src/core/` — kernel-adjacent foundations: event log (source of truth), schema
-- `src/runtime/` — benchmarks and runtime probes
-- `tests/` — `bun:test` suites, one per core module
-- `evals/` — baseline recorder + outputs (outputs gitignored except committed baselines)
+- `src/core/` — frozen `schema.sql` v1, append-only `event-log.ts`, external `state-dir.ts` (blobs/manifests/locks/staging), `lease.ts` (workspace mutex & fencing), `checkpoints.ts` (non-git snapshot & chronological overlay rollback)
+- `src/tools/` — tool contracts (`contracts.ts`), registry (`registry.ts`), root-confined `read_file.ts` and CAS-atomic `write_file.ts`
+- `src/gateway/` — mode/root/effect/alwaysAllow gate (`gateway.ts`)
+- `src/executor/` — Phase 1 thin slice runner (`executor.ts`, `stub.ts`)
+- `src/graph/` — `nodes.ts` (12 `BaseNode` primitives + Direct/ReAct/PlanVerifyRepair builders), `runtime.ts` (`SealedNodeRuntime`), `desugar.ts` (static structural caps & registry snapshot), `gate.ts` (`PlanGate`, `verifyStaticMaxSurface`), `verifier.ts` (per-effect & completion integrity verification), `executor.ts` (pausable checkpoint/resume runtime, breakers, watchdogs, read-only maintenance fail-closed)
+- `src/runtime/` — `bench-overhead.ts`, `cli.ts`, `opencode-go.ts` (OpenCode GO model adapter with bounded retries/timeout), `run-slice.ts`
+- `tests/` — `bun:test` suites across `src/core`, `src/tools`, `src/gateway`, `src/executor`, `src/graph`, and `src/runtime`
+- `evals/` — baseline recorder + gitignored `baseline.json`
 - `configs/` — profiles, router, policy (Phase 3+)

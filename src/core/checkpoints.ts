@@ -33,6 +33,7 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { tools } from "../tools/registry.ts";
+import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
 
 const realpath = realpathSync.native;
 const IGNORED_DIRS = new Set([".git", "node_modules", ".harness-state", ".local-model-agent"]);
@@ -254,6 +255,8 @@ export interface RollbackOptions {
   harnessRoot?: string;
   existingLease?: AcquiredWorkspaceLease | null;
   force?: boolean;
+  humanApprovalId?: string;
+  constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
 }
 
@@ -404,8 +407,25 @@ export async function rollbackToCheckpoint(
     }
   }
 
-  // Load any persisted node-level compensate specs from plan.state so GraphNodeSpec.compensate works across processes.
+  // Load any persisted node-level compensate specs (recursing nested bodyNodes and emitted subgraphs) so GraphNodeSpec.compensate works across processes.
   const nodeCompensateMap = new Map<string, NodeCompensateSpec>();
+  interface RawManifestNodeLike {
+    id?: string;
+    compensate?: NodeCompensateSpec;
+    bodyNodes?: readonly RawManifestNodeLike[];
+  }
+  const collectNodeCompensates = (nodes: readonly RawManifestNodeLike[] | undefined) => {
+    if (!Array.isArray(nodes)) return;
+    for (const n of nodes) {
+      if (n.id && n.compensate) nodeCompensateMap.set(n.id, n.compensate);
+      if (Array.isArray(n.bodyNodes)) collectNodeCompensates(n.bodyNodes);
+    }
+  };
+  let initialConstraints: readonly ConstraintSpec[] | undefined = opts.constraints;
+  let compPlanEnvelope: PlanEnvelope | undefined;
+  const runRow = db.query("SELECT tier FROM runs WHERE id = ?").get(runId) as { tier: string } | null;
+  const runTier = runRow?.tier ?? "direct";
+
   if (opts.stateDir) {
     for (let i = events.length - 1; i >= 0; i--) {
       if (events[i].kind === "plan.state" && events[i].actor === "kernel") {
@@ -413,12 +433,26 @@ export async function rollbackToCheckpoint(
           const ps = JSON.parse(events[i].payload) as { planRef?: string };
           if (typeof ps.planRef === "string") {
             const loaded = readManifest<{
-              manifest?: { nodes?: { id?: string; compensate?: NodeCompensateSpec }[] };
+              manifest?: { nodes?: readonly RawManifestNodeLike[]; constraints?: readonly ConstraintSpec[] };
+              planEnvelope?: PlanEnvelope;
             }>(opts.stateDir, ps.planRef);
-            for (const n of loaded.manifest?.nodes ?? []) {
-              if (n.id && n.compensate) nodeCompensateMap.set(n.id, n.compensate);
+            collectNodeCompensates(loaded.manifest?.nodes);
+            if (!initialConstraints && Array.isArray(loaded.manifest?.constraints)) {
+              initialConstraints = loaded.manifest.constraints;
             }
+            if (loaded.planEnvelope) compPlanEnvelope = loaded.planEnvelope;
             break;
+          }
+        } catch {}
+      }
+    }
+    for (const e of events) {
+      if (e.kind === "subgraph.emitted" && e.actor === "kernel" && !isSeqRolledBack(e.seq, intervals)) {
+        try {
+          const ps = JSON.parse(e.payload) as { manifestRef?: string };
+          if (typeof ps.manifestRef === "string") {
+            const subManifest = readManifest<{ nodes?: readonly RawManifestNodeLike[] }>(opts.stateDir, ps.manifestRef);
+            collectNodeCompensates(subManifest.nodes);
           }
         } catch {}
       }
@@ -516,19 +550,46 @@ export async function rollbackToCheckpoint(
   }
 
   const rootsToLock = new Set<string>([opts.projectRoot]);
-  for (const w of postWrites) {
+  const addMatchingAllowedRoot = (absPath: string): void => {
     const matchedAllowed = (opts.allowedRoots ?? []).find((ar) => {
       const rReal = rootRealOf(ar);
-      return rReal ? containedIn(rReal, w.abs) : false;
+      return rReal ? containedIn(rReal, absPath) : false;
     });
     if (matchedAllowed) rootsToLock.add(matchedAllowed);
+  };
+  for (const w of postWrites) {
+    addMatchingAllowedRoot(w.abs);
   }
   for (const entry of manifest.entries) {
-    const matchedAllowed = (opts.allowedRoots ?? []).find((ar) => {
-      const rReal = rootRealOf(ar);
-      return rReal ? containedIn(rReal, entry.abs) : false;
-    });
-    if (matchedAllowed) rootsToLock.add(matchedAllowed);
+    addMatchingAllowedRoot(entry.abs);
+  }
+  for (const comp of compensableEvents) {
+    const nodeComp = comp.nodeId ? nodeCompensateMap.get(comp.nodeId) : undefined;
+    if (!nodeComp?.args) continue;
+    const argsRec = nodeComp.args as Record<string, unknown>;
+    const pathKeys =
+      nodeComp.tool && Object.prototype.hasOwnProperty.call(tools, nodeComp.tool) && tools[nodeComp.tool].paths?.length
+        ? tools[nodeComp.tool].paths!
+        : ["path"];
+    for (const key of pathKeys) {
+      const rawVal = argsRec[key];
+      const candidates = typeof rawVal === "string" ? [rawVal] : Array.isArray(rawVal) ? rawVal : [];
+      for (const rawCompPath of candidates) {
+        if (typeof rawCompPath !== "string" || !rawCompPath) continue;
+        try {
+          const resolved = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], rawCompPath);
+          const targetAbs =
+            resolved.status === "ok"
+              ? resolved.abs
+              : resolved.status === "missing"
+                ? resolved.candidateAbs
+                : null;
+          if (targetAbs) addMatchingAllowedRoot(targetAbs);
+        } catch {
+          // Invalid or outside-root paths are rejected by Gateway.check during compensation after lease acquisition
+        }
+      }
+    }
   }
 
   let acquiredLease: AcquiredWorkspaceLease | null = null;
@@ -712,6 +773,7 @@ export async function rollbackToCheckpoint(
       const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
       try {
         let ranComp = false;
+        let compMeta: Record<string, unknown> = {};
         if (def?.compensate) {
           await def.compensate.run(comp.payload, {
             projectRoot: opts.projectRoot,
@@ -725,16 +787,56 @@ export async function rollbackToCheckpoint(
           await customComp(nodeComp, comp.payload);
           ranComp = true;
         } else if (nodeComp?.tool) {
-          const compTool = tools[nodeComp.tool];
-          if (!compTool) {
+          if (!Object.prototype.hasOwnProperty.call(tools, nodeComp.tool)) {
             throw new Error(`node compensate tool '${nodeComp.tool}' is not registered`);
+          }
+          const compTool = tools[nodeComp.tool];
+          const compVerdict = check(nodeComp.tool, nodeComp.args ?? {}, {
+            mode: "build",
+            projectRoot: opts.projectRoot,
+            outsideRootPolicy: opts.allowedRoots
+              ? { allowedRoots: opts.allowedRoots, allowReads: true }
+              : undefined,
+            db,
+            runId,
+            planEnvelope: compPlanEnvelope,
+            constraints: initialConstraints,
+            humanApprovalId: opts.humanApprovalId,
+            stateDir: opts.stateDir,
+            harnessRoot: opts.harnessRoot,
+          });
+          if (compVerdict.verdict === "deny") {
+            throw new Error(`node compensate tool '${nodeComp.tool}' denied by gateway: ${compVerdict.reason}`);
+          }
+          if (
+            runTier === "auto" &&
+            (compVerdict.effectiveEffectClass === "self_config" ||
+              compVerdict.effectiveEffectClass === "persistent_effect")
+          ) {
+            throw new Error(
+              `auto tier forbids '${compVerdict.effectiveEffectClass}' in compensate tool '${nodeComp.tool}'`,
+            );
+          }
+          if (compVerdict.verdict === "ask" && !opts.humanApprovalId) {
+            throw new Error(
+              `node compensate tool '${nodeComp.tool}' requires explicit humanApprovalId (${compVerdict.reason})`,
+            );
           }
           await compTool.run(nodeComp.args ?? {}, {
             projectRoot: opts.projectRoot,
+            abs: compVerdict.abs,
             allowedRoots: opts.allowedRoots,
             stateDir: opts.stateDir,
             harnessRoot: opts.harnessRoot,
           });
+          compMeta = {
+            compensationTool: nodeComp.tool,
+            effectClass: compVerdict.effectiveEffectClass ?? compTool.effectClass ?? "file_write",
+            absHash: compVerdict.abs ? hashCanonicalPath(compVerdict.abs) : null,
+            targetManifestRef:
+              compVerdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: compVerdict.abs }) : null,
+            humanApprovalId: opts.humanApprovalId ?? null,
+          };
           ranComp = true;
         }
         if (!ranComp) {
@@ -746,7 +848,7 @@ export async function rollbackToCheckpoint(
           db,
           runId,
           "compensation.succeeded",
-          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq },
+          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, ...compMeta },
           { actor: "kernel" },
         );
       } catch (e) {

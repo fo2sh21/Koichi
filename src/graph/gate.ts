@@ -64,21 +64,24 @@ export function evaluatePlanGate(
     return { status: "failed", reason: "registry_invalidated" };
   }
 
-  let hasSelfOrPersistent =
-    graph.maxEffectClass === "self_config" || graph.maxEffectClass === "persistent_effect";
-  if (!hasSelfOrPersistent) {
-    for (const n of graph.nodes.values()) {
+  const isSelfOrPersistent = (ec?: string): boolean => ec === "self_config" || ec === "persistent_effect";
+  const graphHasSelfOrPersistent = (g: typeof graph): boolean => {
+    if (isSelfOrPersistent(g.maxEffectClass)) return true;
+    for (const n of g.nodes.values()) {
       if (
-        n.declaredEffectClass === "self_config" ||
-        n.declaredEffectClass === "persistent_effect" ||
-        n.effectiveEffectClass === "self_config" ||
-        n.effectiveEffectClass === "persistent_effect"
+        isSelfOrPersistent(n.declaredEffectClass) ||
+        isSelfOrPersistent(n.effectiveEffectClass) ||
+        isSelfOrPersistent(n.spec.maxSurface?.maxEffectClass)
       ) {
-        hasSelfOrPersistent = true;
-        break;
+        return true;
+      }
+      if (n.desugaredBody && graphHasSelfOrPersistent(n.desugaredBody)) {
+        return true;
       }
     }
-  }
+    return false;
+  };
+  const hasSelfOrPersistent = graphHasSelfOrPersistent(graph);
   if (graph.tier === "auto" && hasSelfOrPersistent) {
     finishRun(
       db,
@@ -187,16 +190,29 @@ export function verifyStaticMaxSurface(
   if (!declaredSurface) {
     return { ok: false, reason: "node emitted a dynamic subgraph without declaring static maxSurface" };
   }
-  if (emittedGraph.nodes.size > declaredSurface.maxNodes) {
+  const countTotals = (g: DesugaredGraph): { nodes: number; edges: number } => {
+    let nodes = g.nodes.size;
+    let edges = g.allEdges.length;
+    for (const n of g.nodes.values()) {
+      if (n.desugaredBody) {
+        const sub = countTotals(n.desugaredBody);
+        nodes += sub.nodes;
+        edges += sub.edges;
+      }
+    }
+    return { nodes, edges };
+  };
+  const totals = countTotals(emittedGraph);
+  if (totals.nodes > declaredSurface.maxNodes) {
     return {
       ok: false,
-      reason: `emitted subgraph node count (${emittedGraph.nodes.size}) exceeds maxSurface.maxNodes (${declaredSurface.maxNodes})`,
+      reason: `emitted subgraph node count (${totals.nodes}) exceeds maxSurface.maxNodes (${declaredSurface.maxNodes})`,
     };
   }
-  if (emittedGraph.allEdges.length > declaredSurface.maxEdges) {
+  if (totals.edges > declaredSurface.maxEdges) {
     return {
       ok: false,
-      reason: `emitted subgraph edge count (${emittedGraph.allEdges.length}) exceeds maxSurface.maxEdges (${declaredSurface.maxEdges})`,
+      reason: `emitted subgraph edge count (${totals.edges}) exceeds maxSurface.maxEdges (${declaredSurface.maxEdges})`,
     };
   }
   if (emittedGraph.maxPathDepth > declaredSurface.maxDepth) {
@@ -226,13 +242,47 @@ export function verifyStaticMaxSurface(
       };
     }
   }
-  for (const n of emittedGraph.nodes.values()) {
-    if (n.spec.tool && !allowedSet.has(n.spec.tool)) {
-      return {
-        ok: false,
-        reason: `emitted subgraph node '${n.id}' uses tool '${n.spec.tool}' outside maxSurface.allowedTools`,
-      };
+  const findViolationInGraph = (g: DesugaredGraph): string | null => {
+    for (const n of g.nodes.values()) {
+      if (n.spec.tool && !allowedSet.has(n.spec.tool)) {
+        return `emitted subgraph node '${n.id}' uses tool '${n.spec.tool}' outside maxSurface.allowedTools`;
+      }
+      if (n.spec.compensate?.tool && !allowedSet.has(n.spec.compensate.tool)) {
+        return `emitted subgraph node '${n.id}' uses compensate '${n.spec.compensate.tool}' outside maxSurface.allowedTools`;
+      }
+      if (n.spec.maxSurface) {
+        const cs = n.spec.maxSurface;
+        if (cs.maxNodes > declaredSurface.maxNodes) {
+          return `emitted subgraph node '${n.id}' maxSurface.maxNodes (${cs.maxNodes}) exceeds parent maxSurface.maxNodes (${declaredSurface.maxNodes})`;
+        }
+        if (cs.maxEdges > declaredSurface.maxEdges) {
+          return `emitted subgraph node '${n.id}' maxSurface.maxEdges (${cs.maxEdges}) exceeds parent maxSurface.maxEdges (${declaredSurface.maxEdges})`;
+        }
+        if (cs.maxDepth > declaredSurface.maxDepth) {
+          return `emitted subgraph node '${n.id}' maxSurface.maxDepth (${cs.maxDepth}) exceeds parent maxSurface.maxDepth (${declaredSurface.maxDepth})`;
+        }
+        if (!isValidDeclaredEffectClass(declaredSurface.maxEffectClass, cs.maxEffectClass)) {
+          return `emitted subgraph node '${n.id}' maxSurface.maxEffectClass (${cs.maxEffectClass}) exceeds parent maxSurface.maxEffectClass (${declaredSurface.maxEffectClass})`;
+        }
+        if (cs.allowOutsideRoot && !declaredSurface.allowOutsideRoot) {
+          return `emitted subgraph node '${n.id}' maxSurface.allowOutsideRoot exceeds parent maxSurface.allowOutsideRoot`;
+        }
+        for (const t of cs.allowedTools) {
+          if (!allowedSet.has(t)) {
+            return `emitted subgraph node '${n.id}' maxSurface tool '${t}' is outside parent maxSurface.allowedTools`;
+          }
+        }
+      }
+      if (n.desugaredBody) {
+        const nested = findViolationInGraph(n.desugaredBody);
+        if (nested) return nested;
+      }
     }
+    return null;
+  };
+  const violation = findViolationInGraph(emittedGraph);
+  if (violation) {
+    return { ok: false, reason: violation };
   }
   return { ok: true };
 }

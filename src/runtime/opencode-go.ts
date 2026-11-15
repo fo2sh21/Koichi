@@ -105,6 +105,10 @@ export function parseOpenCodeGoWireResponse(
   const proposals: ModelToolProposal[] = [];
   let rawError: string | undefined;
 
+  if (!choice || !msg) {
+    rawError = "malformed_wire_response: missing choices[0].message";
+  }
+
   if (Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0) {
     for (const tc of msg.tool_calls) {
       const fnName = tc.function?.name;

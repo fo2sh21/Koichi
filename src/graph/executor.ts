@@ -34,7 +34,7 @@ import {
 } from "../core/state-dir.ts";
 import { deepFreeze } from "../executor/executor.ts";
 import { check, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
-import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass } from "../tools/contracts.ts";
+import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass, type Reversibility } from "../tools/contracts.ts";
 import { tools } from "../tools/registry.ts";
 import { formatProposalArgsForLog } from "../tools/write_file.ts";
 import {
@@ -89,15 +89,33 @@ export interface PendingProposalState {
   stopReasonAfterPending?: "completed" | "abstain" | "continue";
   remainingProposals?: ModelToolProposal[];
   canonicalAbs?: string;
+  nodeReversibility?: Reversibility;
 }
 
 export interface PendingSubgraphState {
   nodeId: string;
+  pathPrefix?: string;
   manifest: GraphManifestSpec;
   nestingDepth?: number;
   parentRetryMultiplier?: number;
   remainingProposals?: ModelToolProposal[];
   stopReasonAfterSubgraph?: "completed" | "abstain" | "continue";
+  outerNodeReversibility?: Reversibility;
+}
+
+export interface SubgraphStackFrame {
+  nodeId: string;
+  pathPrefix: string;
+  manifest: GraphManifestSpec;
+  nestingDepth: number;
+  parentRetryMultiplier: number;
+  currentNodeId: string | null;
+  frames: CursorFrame[];
+  parentCurrentNodeId: string | null;
+  parentFrames: CursorFrame[];
+  remainingProposals?: ModelToolProposal[];
+  stopReasonAfterSubgraph?: "completed" | "abstain" | "continue";
+  outerNodeReversibility?: Reversibility;
 }
 
 export interface PersistedGraphState {
@@ -116,6 +134,7 @@ export interface PersistedGraphState {
     repairCounts: [string, number][];
     pendingProposal: PendingProposalState | null;
     pendingSubgraph?: PendingSubgraphState | null;
+    subgraphStack?: SubgraphStackFrame[];
     pendingUnverifiedEventIds?: number[] | null;
   };
 }
@@ -570,6 +589,7 @@ export async function resumeGraph(
     }
 
     let effectiveApprovalId = opts.humanApprovalId;
+    let amendmentApproved = false;
 
     if (lastPauseReason === "awaiting-plan-approval") {
       if (!opts.approvePlan) {
@@ -605,9 +625,9 @@ export async function resumeGraph(
         }
         throw new Error(`run ${runId} is paused at awaiting-amendment: pass approveAmendment=true to resume`);
       }
+      amendmentApproved = persisted.cursor.pendingProposal !== null;
       const generatedAmendId = effectiveApprovalId ?? `amend-${Date.now()}-${randomBytes(4).toString("hex")}`;
       if (persisted.cursor.pendingProposal) {
-        effectiveApprovalId = generatedAmendId;
         const pending = persisted.cursor.pendingProposal;
         const widenedTools = Array.from(new Set([...persisted.planEnvelope.allowedTools, pending.tool]));
         let nextMaxEffect: EffectClass = persisted.planEnvelope.maxEffectClass;
@@ -629,7 +649,13 @@ export async function resumeGraph(
         };
       }
       if (persisted.cursor.pendingSubgraph) {
-        const subDesugared = desugarManifest(persisted.cursor.pendingSubgraph.manifest, {
+        const effectiveSubTier =
+          desugared.tier === "auto" ? "auto" : (persisted.cursor.pendingSubgraph.manifest.tier ?? desugared.tier);
+        const coercedPendingSub: GraphManifestSpec = {
+          ...persisted.cursor.pendingSubgraph.manifest,
+          tier: effectiveSubTier,
+        };
+        const subDesugared = desugarManifest(coercedPendingSub, {
           projectRoot: opts.projectRoot,
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
@@ -637,6 +663,7 @@ export async function resumeGraph(
           nestingDepth: persisted.cursor.pendingSubgraph.nestingDepth ?? 1,
           parentRetryMultiplier:
             persisted.cursor.pendingSubgraph.parentRetryMultiplier ?? desugared.maxRetryProduct,
+          pathPrefix: persisted.cursor.pendingSubgraph.pathPrefix ?? persisted.cursor.pendingSubgraph.nodeId,
         });
         const widenedTools = Array.from(
           new Set([...persisted.planEnvelope.allowedTools, ...subDesugared.planEnvelope.allowedTools]),
@@ -712,6 +739,7 @@ export async function resumeGraph(
         stateMap.set("lastAskAnswer", opts.answer);
         persisted.cursor.stateEntries = Array.from(stateMap.entries());
       }
+      effectiveApprovalId = undefined;
     } else if (lastPauseReason === "awaiting-ask") {
       if (persisted.cursor.pendingProposal !== null) {
         if (!opts.humanApprovalId) {
@@ -792,13 +820,22 @@ export async function resumeGraph(
           stateMap.set("lastAskAnswer", opts.answer);
           persisted.cursor.stateEntries = Array.from(stateMap.entries());
         }
+        effectiveApprovalId = undefined;
       }
+    }
+
+    const hasPendingSubgraphAmendment =
+      lastPauseReason === "awaiting-amendment" && Boolean(persisted.cursor.pendingSubgraph);
+    if (!persisted.cursor.pendingProposal && !hasPendingSubgraphAmendment) {
+      effectiveApprovalId = undefined;
+      amendmentApproved = false;
     }
 
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "user"));
     leaseHandedOff = true;
     return await executeFromState(db, desugared, persisted, opts, {
       humanApprovalId: effectiveApprovalId,
+      amendmentApproved,
       heldLease,
     });
   } catch (err) {
@@ -831,7 +868,11 @@ async function executeFromState(
   desugared: DesugaredGraph,
   persisted: PersistedGraphState,
   opts: GraphExecutorOptions,
-  resumeCtx: { humanApprovalId?: string; heldLease?: AcquiredWorkspaceLease | null },
+  resumeCtx: {
+    humanApprovalId?: string;
+    amendmentApproved?: boolean;
+    heldLease?: AcquiredWorkspaceLease | null;
+  },
 ): Promise<GraphRunOutcome> {
   const runId = persisted.runId;
   const stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
@@ -842,6 +883,14 @@ async function executeFromState(
   let consecutiveFailures = persisted.cursor.consecutiveFailures;
   let currentEnvelope: PlanEnvelope = persisted.planEnvelope;
   let singleUseApprovalId: string | undefined = resumeCtx.humanApprovalId;
+  let singleUseAmendmentApproved: boolean = Boolean(resumeCtx.amendmentApproved);
+  const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
+  const cloneSubStackFrame = (s: SubgraphStackFrame): SubgraphStackFrame => ({
+    ...s,
+    frames: cloneFramesList(s.frames),
+    parentFrames: cloneFramesList(s.parentFrames),
+  });
+  const activeSubgraphs: SubgraphStackFrame[] = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
 
   const repeatedWarnCap = opts.repeatedCallWarn ?? 3;
   const repeatedPauseCap = opts.repeatedCallPause ?? 5;
@@ -879,14 +928,25 @@ async function executeFromState(
     pendingSubgraph?: PendingSubgraphState | null,
     pendingUnverifiedEventIds?: number[] | null,
   ): GraphRunOutcome => {
+    let savedTopNodeId = currentNodeId;
+    let savedTopFrames = frames;
+    let savedSubgraphStack: SubgraphStackFrame[] | undefined;
+    if (activeSubgraphs.length > 0) {
+      savedSubgraphStack = activeSubgraphs.map(cloneSubStackFrame);
+      const top = savedSubgraphStack[savedSubgraphStack.length - 1];
+      top.currentNodeId = currentNodeId;
+      top.frames = cloneFramesList(frames);
+      savedTopNodeId = savedSubgraphStack[0].parentCurrentNodeId;
+      savedTopFrames = cloneFramesList(savedSubgraphStack[0].parentFrames);
+    }
     const nextPersisted: PersistedGraphState = {
       runId,
       manifest: persisted.manifest,
       registrySnapshot: persisted.registrySnapshot,
       planEnvelope: currentEnvelope,
       cursor: {
-        currentNodeId,
-        frames,
+        currentNodeId: savedTopNodeId,
+        frames: savedTopFrames,
         stateEntries: Array.from(stateMap.entries()),
         observations,
         trackedPaths: Array.from(trackedPaths),
@@ -895,6 +955,7 @@ async function executeFromState(
         repairCounts: Array.from(repairCounts.entries()),
         pendingProposal,
         pendingSubgraph: pendingSubgraph ?? null,
+        ...(savedSubgraphStack ? { subgraphStack: savedSubgraphStack } : {}),
         pendingUnverifiedEventIds: pendingUnverifiedEventIds ?? null,
       },
     };
@@ -1135,12 +1196,17 @@ async function executeFromState(
     nextCursorNodeId?: string | null,
     stopReasonAfterPending?: "completed" | "abstain" | "continue",
     retryCursorNodeId?: string | null,
+    nodeReversibility?: Reversibility,
+    deferredResumeMeta?: { proposalEventId: number; contentSha256: string; canonicalAbs?: string },
+    retryFrames?: CursorFrame[],
   ): Promise<{
     result: ToolDispatchResult;
     earlyReturn?: GraphRunOutcome;
   }> => {
     const frozenArgs = deepFreeze(structuredClone(rawArgs));
     const formatted = formatProposalArgsForLog(toolName, frozenArgs);
+    const isDeferred = Boolean(deferredResumeMeta) || formatted.deferred;
+    const deferredSha256 = deferredResumeMeta?.contentSha256 ?? formatted.contentSha256;
     let proposalEventId = existingProposalEventId;
 
     if (proposalEventId === undefined) {
@@ -1162,9 +1228,13 @@ async function executeFromState(
       );
       proposalEventId = propEv.id;
     }
+    const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
+    const breakerFrames = retryCursorNodeId !== undefined && retryFrames ? retryFrames : frames;
 
     const approvalToUse = singleUseApprovalId;
     singleUseApprovalId = undefined;
+    const amendToUse = singleUseAmendmentApproved;
+    singleUseAmendmentApproved = false;
 
     const verdict = check(toolName, frozenArgs, {
       mode: opts.mode,
@@ -1175,12 +1245,14 @@ async function executeFromState(
       planEnvelope: currentEnvelope,
       constraints: desugared.constraints,
       humanApprovalId: approvalToUse,
+      amendmentApproved: amendToUse,
+      nodeReversibility,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
     });
 
     const stageDeferredIfNeeded = (): void => {
-      if (formatted.deferred && opts.stateDir) {
+      if (!deferredResumeMeta && formatted.deferred && opts.stateDir) {
         const rec = frozenArgs as {
           path: string;
           content: string;
@@ -1217,19 +1289,23 @@ async function executeFromState(
       nodeId,
       tool: toolName,
       args: formatted.deferred ? formatted.logArgs : frozenArgs,
-      deferred: formatted.deferred,
-      contentSha256: formatted.contentSha256,
+      deferred: isDeferred,
+      contentSha256: deferredSha256,
       askScope: verdict.askScope,
       amendmentRequired: verdict.amendmentRequired,
       effectiveEffectClass: verdict.effectiveEffectClass,
       inProjectRoot: verdict.inProjectRoot,
       stopReasonAfterPending,
       remainingProposals,
-      canonicalAbs: verdict.abs,
+      canonicalAbs: deferredResumeMeta?.canonicalAbs ?? verdict.abs,
+      nodeReversibility,
     });
 
     if (verdict.verdict === "ask") {
       if (desugared.tier === "auto") {
+        if (isDeferred && opts.stateDir && deferredProposalId !== undefined) {
+          discardStagingPayload(opts.stateDir, deferredProposalId);
+        }
         const autoReason =
           verdict.effectiveEffectClass === "self_config" || verdict.effectiveEffectClass === "persistent_effect"
             ? "self_config_blocked"
@@ -1275,8 +1351,8 @@ async function executeFromState(
     }
 
     if (verdict.verdict === "deny") {
-      if (formatted.deferred && opts.stateDir) {
-        discardStagingPayload(opts.stateDir, proposalEventId);
+      if (isDeferred && opts.stateDir && deferredProposalId !== undefined) {
+        discardStagingPayload(opts.stateDir, deferredProposalId);
       }
       const deniedEv = withLogWriteRetry("tool.denied", () =>
         appendEvent(
@@ -1296,7 +1372,7 @@ async function executeFromState(
           `${consecutiveFailures} consecutive failures`,
           { nodeId, tool: toolName, failures: consecutiveFailures },
           retryCursor,
-          frames,
+          breakerFrames,
           deniedEv.id,
         );
         return {
@@ -1309,25 +1385,13 @@ async function executeFromState(
       };
     }
 
-    let effectiveArgs = frozenArgs;
-    if (formatted.deferred && opts.stateDir) {
-      const rec = frozenArgs as { content?: string; path: string };
-      if (rec.content === "[deferred-over-64k]" && formatted.contentSha256) {
-        const promoted = promoteStagingToBlob(opts.stateDir, proposalEventId, formatted.contentSha256, {
-          canonicalAbs: verdict.abs,
-          harnessRootReal: opts.harnessRoot,
-        });
-        effectiveArgs = deepFreeze({
-          path: promoted.path,
-          content: promoted.content,
-          mode: promoted.mode,
-          ...(promoted.expectedSha256 !== undefined ? { expectedSha256: promoted.expectedSha256 } : {}),
-          ...(promoted.expectedMtimeMs !== undefined ? { expectedMtimeMs: promoted.expectedMtimeMs } : {}),
-        });
-      }
-    }
-
     const def = tools[toolName];
+    const effectiveReversibility: Reversibility =
+      verdict.reversibility === "irreversible" || nodeReversibility === "irreversible"
+        ? "irreversible"
+        : nodeReversibility === "compensable"
+          ? "compensable"
+          : (verdict.reversibility ?? def.reversibility ?? "reversible");
     if (def.tier !== "read" && opts.stateDir) {
       const needsAcquire = !activeLease;
       const needsExpand =
@@ -1346,6 +1410,9 @@ async function executeFromState(
         } catch (err) {
           if (err instanceof WorkspaceLeaseConflictError) {
             if (desugared.tier === "auto") {
+              if (isDeferred && opts.stateDir && deferredProposalId !== undefined) {
+                discardStagingPayload(opts.stateDir, deferredProposalId);
+              }
               const early = failRunWithReason("execution_error", err.message, proposalEventId, "lease_conflict");
               return {
                 result: { ok: false, error: err.message, earlyOutcome: early },
@@ -1376,6 +1443,25 @@ async function executeFromState(
       }
     }
 
+    // Promote deferred >64 KiB payloads from staging ONLY after Gateway.check allows AND workspace lease succeeds.
+    let effectiveArgs = frozenArgs;
+    if (isDeferred && opts.stateDir && deferredProposalId !== undefined && deferredSha256) {
+      const rec = frozenArgs as { content?: string; path: string };
+      if (rec.content === "[deferred-over-64k]") {
+        const promoted = promoteStagingToBlob(opts.stateDir, deferredProposalId, deferredSha256, {
+          canonicalAbs: deferredResumeMeta?.canonicalAbs ?? verdict.abs,
+          harnessRootReal: opts.harnessRoot,
+        });
+        effectiveArgs = deepFreeze({
+          path: promoted.path,
+          content: promoted.content,
+          mode: promoted.mode,
+          ...(promoted.expectedSha256 !== undefined ? { expectedSha256: promoted.expectedSha256 } : {}),
+          ...(promoted.expectedMtimeMs !== undefined ? { expectedMtimeMs: promoted.expectedMtimeMs } : {}),
+        });
+      }
+    }
+
     const approvedEv = withLogWriteRetry("tool.approved", () =>
       appendEvent(
         db,
@@ -1387,7 +1473,10 @@ async function executeFromState(
           tool: toolName,
           tier: def.tier,
           effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
-          reversibility: verdict.reversibility ?? def.reversibility ?? "reversible",
+          ...(def.effectClass && verdict.effectiveEffectClass && verdict.effectiveEffectClass !== def.effectClass
+            ? { promotedFromEffectClass: def.effectClass }
+            : {}),
+          reversibility: effectiveReversibility,
           args: formatted.logArgs,
           absHash: verdict.abs ? hashCanonicalPath(verdict.abs) : null,
           humanApprovalId: approvalToUse ?? null,
@@ -1439,7 +1528,7 @@ async function executeFromState(
           e.message,
           { nodeId, tool: toolName, reason: e.message },
           retryCursor,
-          frames,
+          breakerFrames,
           approvedEv.id,
         );
         return {
@@ -1473,7 +1562,7 @@ async function executeFromState(
           `${consecutiveFailures} consecutive failures`,
           { nodeId, tool: toolName, failures: consecutiveFailures },
           retryCursor,
-          frames,
+          breakerFrames,
           errEv.id,
         );
         return {
@@ -1495,7 +1584,7 @@ async function executeFromState(
     if (def.tier !== "read" && activeLease) {
       const fence = verifyWritePathFence(db, runId, activeLease, approvedEv.id, proposalEventId);
       if (!fence.ok) {
-        activeLease = null;
+        releaseActiveLeaseSafe();
         const early: GraphRunOutcome = {
           runId,
           status: "failed",
@@ -1558,7 +1647,7 @@ async function executeFromState(
           approvedEventId: approvedEv.id,
           tool: toolName,
           effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
-          reversibility: verdict.reversibility ?? def.reversibility ?? "reversible",
+          reversibility: effectiveReversibility,
           targetHash,
           targetManifestRef,
           humanApprovalId: approvalToUse ?? null,
@@ -1686,29 +1775,42 @@ async function executeFromState(
       if (persisted.cursor.pendingProposal) {
         const pending = persisted.cursor.pendingProposal;
         persisted.cursor.pendingProposal = null;
-        let argsToRun = pending.args;
-        if (pending.deferred && opts.stateDir && pending.contentSha256) {
-          const promoted = promoteStagingToBlob(opts.stateDir, pending.proposalEventId, pending.contentSha256, {
-            canonicalAbs: pending.canonicalAbs,
-            harnessRootReal: opts.harnessRoot,
-          });
-          argsToRun = {
-            path: promoted.path,
-            content: promoted.content,
-            mode: promoted.mode,
-            ...(promoted.expectedSha256 !== undefined ? { expectedSha256: promoted.expectedSha256 } : {}),
-            ...(promoted.expectedMtimeMs !== undefined ? { expectedMtimeMs: promoted.expectedMtimeMs } : {}),
-          };
-        }
+        const deferredResumeMeta =
+          pending.deferred && opts.stateDir && pending.contentSha256
+            ? {
+                proposalEventId: pending.proposalEventId,
+                contentSha256: pending.contentSha256,
+                canonicalAbs: pending.canonicalAbs,
+              }
+            : undefined;
+        const activeSubTop = activeSubgraphs.length > 0 ? activeSubgraphs[activeSubgraphs.length - 1] : null;
+        const activeFramesForPending = activeSubTop ? activeSubTop.frames : persisted.cursor.frames;
+        const activeCursorForPending = activeSubTop ? activeSubTop.currentNodeId : persisted.cursor.currentNodeId;
+        const fallbackRev =
+          pending.nodeReversibility ??
+          (activeSubTop
+            ? desugarManifest(activeSubTop.manifest, {
+                projectRoot: opts.projectRoot,
+                outsideRootPolicy: opts.outsideRootPolicy,
+                harnessRoot: opts.harnessRoot,
+                verifierHooks: opts.verifierHooks,
+                nestingDepth: activeSubTop.nestingDepth,
+                parentRetryMultiplier: activeSubTop.parentRetryMultiplier,
+                pathPrefix: activeSubTop.pathPrefix,
+              }).nodes.get(pending.nodeId)?.reversibility
+            : desugared.nodes.get(pending.nodeId)?.reversibility);
         const disp = await dispatchSingleTool(
           pending.nodeId,
           pending.tool,
-          argsToRun,
+          pending.args,
           pending.proposalEventId,
           pending.remainingProposals,
-          persisted.cursor.frames,
-          persisted.cursor.currentNodeId,
+          activeFramesForPending,
+          activeCursorForPending,
           pending.stopReasonAfterPending,
+          undefined,
+          fallbackRev,
+          deferredResumeMeta,
         );
         if (disp.earlyReturn) return disp.earlyReturn;
         if (pending.remainingProposals && pending.remainingProposals.length > 0) {
@@ -1720,9 +1822,11 @@ async function executeFromState(
               rem.args,
               undefined,
               pending.remainingProposals.slice(i + 1),
-              persisted.cursor.frames,
-              persisted.cursor.currentNodeId,
+              activeFramesForPending,
+              activeCursorForPending,
               pending.stopReasonAfterPending,
+              undefined,
+              fallbackRev,
             );
             if (remDisp.earlyReturn) return remDisp.earlyReturn;
           }
@@ -1742,7 +1846,25 @@ async function executeFromState(
         let curId: string | null = startNodeId;
 
         while (curId !== null) {
-          const wd = checkWatchdog(curId, frames);
+          // Capture enclosing loop frame index BEFORE node.instance.execute() pushes an inner LoopNode frame
+          const enclosingLoopFrameIndex = isLoopBody ? frames.length - 1 : -1;
+
+          const computeTopSavedCursor = (
+            nextInThisGraph: string | null,
+            targetFrames: CursorFrame[] = frames,
+          ): string | null => {
+            if (targetFrames.length > 0) {
+              if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < targetFrames.length) {
+                targetFrames[enclosingLoopFrameIndex].bodyNodeId = nextInThisGraph;
+              }
+              return targetFrames[0].nodeId;
+            }
+            return nextInThisGraph;
+          };
+
+          const wdFrames = cloneFramesList(frames);
+          const wdCursor = computeTopSavedCursor(curId, wdFrames);
+          const wd = checkWatchdog(wdCursor, wdFrames);
           if (wd) return { outcome: wd };
 
           const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks);
@@ -1781,21 +1903,6 @@ async function executeFromState(
           );
 
           const defaultNextInGraph = (graph.edgesByFrom.get(node.id) ?? [])[0]?.to ?? null;
-          // Capture enclosing loop frame index BEFORE node.instance.execute() pushes an inner LoopNode frame
-          const enclosingLoopFrameIndex = isLoopBody ? frames.length - 1 : -1;
-
-          const computeTopSavedCursor = (
-            nextInThisGraph: string | null,
-            targetFrames: CursorFrame[] = frames,
-          ): string | null => {
-            if (targetFrames.length > 0) {
-              if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < targetFrames.length) {
-                targetFrames[enclosingLoopFrameIndex].bodyNodeId = nextInThisGraph;
-              }
-              return targetFrames[0].nodeId;
-            }
-            return nextInThisGraph;
-          };
 
           const executeModelTurn = async (
             req: ModelTurnKernelRequest,
@@ -1831,68 +1938,73 @@ async function executeFromState(
             }
 
             let turnResp;
-            try {
-              turnResp = await runWithInactivityTimeout(`modelHandler(${node.id})`, () =>
-                Promise.resolve(
-                  opts.modelHandler!({
-                    runId,
-                    nodeId: node.id,
-                    iteration: req.iteration ?? (frames.length > 0 ? frames[frames.length - 1].iteration : 0),
-                    prompt: req.prompt,
-                    state: nodeRt.readState() as Record<string, unknown>,
-                    observations,
-                    allowedTools: currentEnvelope.allowedTools,
-                    nowMs: nodeRt.now(),
-                    random: () => nodeRt.random(),
-                  }),
-                ),
-              );
-            } catch (e) {
-              if (e instanceof WatchdogTimeoutError) {
-                return {
-                  ok: false,
-                  earlyOutcome: handleBreakerTrigger(
-                    "no_progress",
-                    e.message,
-                    { nodeId: node.id, reason: e.message },
-                    preTurnCursor,
-                    preTurnFrames,
+            while (true) {
+              try {
+                turnResp = await runWithInactivityTimeout(`modelHandler(${node.id})`, () =>
+                  Promise.resolve(
+                    opts.modelHandler!({
+                      runId,
+                      nodeId: node.id,
+                      iteration: req.iteration ?? (frames.length > 0 ? frames[frames.length - 1].iteration : 0),
+                      prompt: req.prompt,
+                      state: nodeRt.readState() as Record<string, unknown>,
+                      observations,
+                      allowedTools: currentEnvelope.allowedTools,
+                      nowMs: nodeRt.now(),
+                      random: () => nodeRt.random(),
+                    }),
                   ),
-                };
-              }
-              const msg = e instanceof Error ? e.message : String(e);
-              withLogWriteRetry("model.turn.error", () =>
-                appendEvent(
-                  db,
-                  runId,
-                  "model.turn",
-                  {
-                    nodeId: node.id,
-                    ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
+                );
+                break;
+              } catch (e) {
+                if (e instanceof WatchdogTimeoutError) {
+                  return {
                     ok: false,
-                    error: msg,
-                  },
-                  { actor: "model" },
-                ),
-              );
-              consecutiveFailures++;
-              observations.push({ kind: "model_error", nodeId: node.id, error: msg });
-              if (consecutiveFailures >= maxFailuresCap) {
-                return {
-                  ok: false,
-                  earlyOutcome: handleBreakerTrigger(
-                    "repeated_failures",
-                    msg,
-                    { nodeId: node.id, failures: consecutiveFailures, error: msg },
-                    preTurnCursor,
-                    preTurnFrames,
+                    earlyOutcome: handleBreakerTrigger(
+                      "no_progress",
+                      e.message,
+                      { nodeId: node.id, reason: e.message },
+                      preTurnCursor,
+                      preTurnFrames,
+                    ),
+                  };
+                }
+                const msg = e instanceof Error ? e.message : String(e);
+                consecutiveFailures++;
+                observations.push({ kind: "model_error", nodeId: node.id, error: msg });
+                withLogWriteRetry("loop.warn.model_error", () =>
+                  appendEvent(
+                    db,
+                    runId,
+                    "loop.warn",
+                    {
+                      reason: "model_error",
+                      kind: "model_error",
+                      nodeId: node.id,
+                      ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
+                      error: msg,
+                      attempt: consecutiveFailures,
+                    },
+                    { actor: "kernel" },
                   ),
-                };
+                );
+                if (consecutiveFailures >= maxFailuresCap) {
+                  return {
+                    ok: false,
+                    earlyOutcome: handleBreakerTrigger(
+                      "repeated_failures",
+                      msg,
+                      { nodeId: node.id, failures: consecutiveFailures, error: msg },
+                      preTurnCursor,
+                      preTurnFrames,
+                    ),
+                  };
+                }
+                const retryWd = checkWatchdog(preTurnCursor, preTurnFrames);
+                if (retryWd) {
+                  return { ok: false, earlyOutcome: retryWd };
+                }
               }
-              return {
-                ok: false,
-                earlyOutcome: failRunWithReason("execution_error", msg, null, "model_error"),
-              };
             }
 
             withLogWriteRetry("model.turn", () =>
@@ -1949,6 +2061,9 @@ async function executeFromState(
                 lastModelTurnSig = turnSig;
                 markDistinctProgress();
               }
+              if (!turnResp.proposals || turnResp.proposals.length === 0) {
+                consecutiveFailures = 0;
+              }
             }
 
             if (turnResp.finalAnswer !== undefined) {
@@ -1976,18 +2091,27 @@ async function executeFromState(
             }
 
             const isCompleted = turnResp.stopReason === "completed";
+            const clonedParentFrames = cloneFramesList(frames);
             const postCursor =
               req.isLoopInline && req.getLoopFrameCursor
                 ? req.getLoopFrameCursor(isCompleted)
                 : {
-                    cursorOnPause: computeTopSavedCursor(defaultNextInGraph),
-                    framesOnPause: frames,
+                    cursorOnPause: computeTopSavedCursor(defaultNextInGraph, clonedParentFrames),
+                    framesOnPause: clonedParentFrames,
                   };
 
             if (turnResp.emitSubgraph) {
+              const effectiveSubTier =
+                graph.tier === "auto" || desugared.tier === "auto"
+                  ? "auto"
+                  : (turnResp.emitSubgraph.tier ?? graph.tier);
+              const coercedSubManifest: GraphManifestSpec = {
+                ...turnResp.emitSubgraph,
+                tier: effectiveSubTier,
+              };
               let subDesugared: DesugaredGraph;
               try {
-                subDesugared = desugarManifest(turnResp.emitSubgraph, {
+                subDesugared = desugarManifest(coercedSubManifest, {
                   projectRoot: opts.projectRoot,
                   outsideRootPolicy: opts.outsideRootPolicy,
                   harnessRoot: opts.harnessRoot,
@@ -2006,7 +2130,7 @@ async function executeFromState(
 
               const surfCheck = verifyStaticMaxSurface(req.maxSurface, subDesugared);
               if (!surfCheck.ok) {
-                if (desugared.tier === "auto") {
+                if (graph.tier === "auto" || desugared.tier === "auto") {
                   return {
                     ok: false,
                     earlyOutcome: failRunWithReason("amendment_rejected", surfCheck.reason),
@@ -2023,16 +2147,19 @@ async function executeFromState(
                     null,
                     {
                       nodeId: node.id,
-                      manifest: turnResp.emitSubgraph,
+                      pathPrefix: node.pathId,
+                      manifest: coercedSubManifest,
                       nestingDepth: nestingDepth + 1,
                       parentRetryMultiplier: graph.maxRetryProduct,
                       remainingProposals: turnResp.proposals,
                       stopReasonAfterSubgraph: turnResp.stopReason,
+                      outerNodeReversibility: node.reversibility,
                     },
                   ),
                 };
               }
 
+              const manifestRef = opts.stateDir ? writeManifest(opts.stateDir, coercedSubManifest) : undefined;
               withLogWriteRetry("subgraph.emitted", () =>
                 appendEvent(
                   db,
@@ -2044,18 +2171,35 @@ async function executeFromState(
                     nestingDepth: nestingDepth + 1,
                     nodeCount: subDesugared.nodes.size,
                     edgeCount: subDesugared.allEdges.length,
+                    ...(manifestRef ? { manifestRef } : {}),
                   },
                   { actor: "kernel" },
                 ),
               );
+              const subFrame: SubgraphStackFrame = {
+                nodeId: node.id,
+                pathPrefix: node.pathId,
+                manifest: coercedSubManifest,
+                nestingDepth: nestingDepth + 1,
+                parentRetryMultiplier: graph.maxRetryProduct,
+                currentNodeId: subDesugared.entryNodeId,
+                frames: [],
+                parentCurrentNodeId: postCursor.cursorOnPause,
+                parentFrames: cloneFramesList(postCursor.framesOnPause as CursorFrame[]),
+                remainingProposals: turnResp.proposals,
+                stopReasonAfterSubgraph: turnResp.stopReason,
+                outerNodeReversibility: node.reversibility,
+              };
+              activeSubgraphs.push(subFrame);
               const subExec = await executeGraphInstance(
                 subDesugared,
                 subDesugared.entryNodeId,
-                frames,
+                subFrame.frames,
                 false,
                 nestingDepth + 1,
               );
               if (subExec.outcome) return { ok: false, earlyOutcome: subExec.outcome };
+              activeSubgraphs.pop();
             }
 
             if (turnResp.proposals && turnResp.proposals.length > 0) {
@@ -2092,6 +2236,9 @@ async function executeFromState(
                   postCursor.cursorOnPause,
                   turnResp.stopReason,
                   preTurnCursor,
+                  node.reversibility,
+                  undefined,
+                  preTurnFrames,
                 );
                 if (disp.earlyReturn) return { ok: false, earlyOutcome: disp.earlyReturn };
               }
@@ -2109,7 +2256,10 @@ async function executeFromState(
                   nextNodeInGraphObj.kind === "repair" ||
                   nextNodeInGraphObj.kind === "loop");
               if (nextIsModelTurn && postCursor.cursorOnPause !== null) {
-                const postBudget = checkBudgetBeforeTurn(postCursor.cursorOnPause, frames);
+                const postBudget = checkBudgetBeforeTurn(
+                  postCursor.cursorOnPause,
+                  postCursor.framesOnPause as CursorFrame[],
+                );
                 if (postBudget) return { ok: false, earlyOutcome: postBudget };
               }
             }
@@ -2130,17 +2280,23 @@ async function executeFromState(
             stateMap,
             getConstraints: () => desugared.constraints,
             dispatchTool: async (tool, frozenArgs) => {
-              const retryCursor = computeTopSavedCursor(node.id, frames.map((f) => ({ ...f })));
+              const retryFrames = cloneFramesList(frames);
+              const retryCursor = computeTopSavedCursor(node.id, retryFrames);
+              const nextFrames = cloneFramesList(frames);
+              const nextCursor = computeTopSavedCursor(defaultNextInGraph, nextFrames);
               const d = await dispatchSingleTool(
                 node.id,
                 tool,
                 frozenArgs,
                 undefined,
                 undefined,
-                frames,
-                computeTopSavedCursor(defaultNextInGraph),
+                nextFrames,
+                nextCursor,
                 undefined,
                 retryCursor,
+                node.reversibility,
+                undefined,
+                retryFrames,
               );
               return d.result;
             },
@@ -2189,14 +2345,15 @@ async function executeFromState(
                   ),
                 };
               }
-              const targetCursor =
-                nextCursor !== undefined ? nextCursor : computeTopSavedCursor(defaultNextInGraph);
+              const askFrames = cloneFramesList(frames);
+              const computedCursor = computeTopSavedCursor(defaultNextInGraph, askFrames);
+              const targetCursor = nextCursor !== undefined ? nextCursor : computedCursor;
               return {
                 earlyOutcome: saveCursorAndPause(
                   "awaiting-ask",
                   { nodeId: node.id, question },
                   targetCursor,
-                  frames,
+                  askFrames,
                   null,
                 ),
               };
@@ -2226,12 +2383,12 @@ async function executeFromState(
           });
 
           let execInput: NodeExecutionContextInput = {
-            nextCursorNodeId: computeTopSavedCursor(defaultNextInGraph),
+            nextCursorNodeId: computeTopSavedCursor(defaultNextInGraph, cloneFramesList(frames)),
           };
 
           if (node.kind === "loop") {
             const maxIter = node.spec.maxIterations ?? desugared.caps.maxLoopIterations;
-            const savedIdx = frames.findIndex((f) => f.nodeId === node.id && f.kind === "loop");
+            const savedIdx = frames.findLastIndex((f) => f.nodeId === node.id && f.kind === "loop");
             let loopStartIter = 0;
             let loopResumedBodyNodeId: string | null | undefined = undefined;
             if (savedIdx >= 0) {
@@ -2295,7 +2452,8 @@ async function executeFromState(
                 activeLoopFrame = null;
               },
               runLoopBody: async (_iter, resumedStart) => {
-                const startBodyNode = resumedStart !== null ? resumedStart : node.desugaredBody!.entryNodeId;
+                if (resumedStart === null) return {};
+                const startBodyNode = resumedStart ?? node.desugaredBody!.entryNodeId;
                 if (startBodyNode === null) return {};
                 const bodyRes = await executeGraphInstance(
                   node.desugaredBody!,
@@ -2395,16 +2553,40 @@ async function executeFromState(
       if (persisted.cursor.pendingSubgraph) {
         const subInfo = persisted.cursor.pendingSubgraph;
         persisted.cursor.pendingSubgraph = null;
-        const subDepth = subInfo.nestingDepth ?? 1;
-        const subDesugared = desugarManifest(subInfo.manifest, {
+        const enclosingSub = activeSubgraphs.length > 0 ? activeSubgraphs[activeSubgraphs.length - 1] : null;
+        const enclosingDesugared = enclosingSub
+          ? desugarManifest(enclosingSub.manifest, {
+              projectRoot: opts.projectRoot,
+              outsideRootPolicy: opts.outsideRootPolicy,
+              harnessRoot: opts.harnessRoot,
+              verifierHooks: opts.verifierHooks,
+              nestingDepth: enclosingSub.nestingDepth,
+              parentRetryMultiplier: enclosingSub.parentRetryMultiplier,
+              pathPrefix: enclosingSub.pathPrefix,
+            })
+          : desugared;
+        const subDepth = subInfo.nestingDepth ?? (enclosingSub ? enclosingSub.nestingDepth + 1 : 1);
+        const effectiveSubTier =
+          enclosingDesugared.tier === "auto" || desugared.tier === "auto"
+            ? "auto"
+            : (subInfo.manifest.tier ?? enclosingDesugared.tier);
+        const coercedSubManifest: GraphManifestSpec = {
+          ...subInfo.manifest,
+          tier: effectiveSubTier,
+        };
+        const subPathPrefix =
+          subInfo.pathPrefix ?? (enclosingSub ? `${enclosingSub.pathPrefix}/${subInfo.nodeId}` : subInfo.nodeId);
+        const subParentRetry = subInfo.parentRetryMultiplier ?? enclosingDesugared.maxRetryProduct;
+        const subDesugared = desugarManifest(coercedSubManifest, {
           projectRoot: opts.projectRoot,
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
           nestingDepth: subDepth,
-          parentRetryMultiplier: subInfo.parentRetryMultiplier ?? desugared.maxRetryProduct,
-          pathPrefix: subInfo.nodeId,
+          parentRetryMultiplier: subParentRetry,
+          pathPrefix: subPathPrefix,
         });
+        const manifestRef = opts.stateDir ? writeManifest(opts.stateDir, coercedSubManifest) : undefined;
         withLogWriteRetry("subgraph.emitted.resume", () =>
           appendEvent(
             db,
@@ -2416,36 +2598,84 @@ async function executeFromState(
               nestingDepth: subDepth,
               nodeCount: subDesugared.nodes.size,
               edgeCount: subDesugared.allEdges.length,
+              ...(manifestRef ? { manifestRef } : {}),
             },
             { actor: "kernel" },
           ),
         );
-        const subRes = await executeGraphInstance(
-          subDesugared,
-          subDesugared.entryNodeId,
-          persisted.cursor.frames,
-          false,
-          subDepth,
-        );
-        if (subRes.outcome) return subRes.outcome;
+        const parentCurrentNodeId = enclosingSub ? enclosingSub.currentNodeId : persisted.cursor.currentNodeId;
+        const parentFrames = cloneFramesList(enclosingSub ? enclosingSub.frames : persisted.cursor.frames);
+        activeSubgraphs.push({
+          nodeId: subInfo.nodeId,
+          pathPrefix: subPathPrefix,
+          manifest: coercedSubManifest,
+          nestingDepth: subDepth,
+          parentRetryMultiplier: subParentRetry,
+          currentNodeId: subDesugared.entryNodeId,
+          frames: [],
+          parentCurrentNodeId,
+          parentFrames,
+          remainingProposals: subInfo.remainingProposals,
+          stopReasonAfterSubgraph: subInfo.stopReasonAfterSubgraph,
+          outerNodeReversibility:
+            subInfo.outerNodeReversibility ?? enclosingDesugared.nodes.get(subInfo.nodeId)?.reversibility,
+        });
+      }
 
-        if (subInfo.remainingProposals && subInfo.remainingProposals.length > 0) {
-          for (let i = 0; i < subInfo.remainingProposals.length; i++) {
-            const rem = subInfo.remainingProposals[i];
+      while (activeSubgraphs.length > 0) {
+        const activeSub = activeSubgraphs[activeSubgraphs.length - 1];
+        const subDesugared = desugarManifest(activeSub.manifest, {
+          projectRoot: opts.projectRoot,
+          outsideRootPolicy: opts.outsideRootPolicy,
+          harnessRoot: opts.harnessRoot,
+          verifierHooks: opts.verifierHooks,
+          nestingDepth: activeSub.nestingDepth,
+          parentRetryMultiplier: activeSub.parentRetryMultiplier,
+          pathPrefix: activeSub.pathPrefix,
+        });
+        if (activeSub.currentNodeId !== null) {
+          const subRes = await executeGraphInstance(
+            subDesugared,
+            activeSub.currentNodeId,
+            activeSub.frames,
+            false,
+            activeSub.nestingDepth,
+          );
+          if (subRes.outcome) return subRes.outcome;
+        }
+        const finishedSub = activeSubgraphs.pop()!;
+        singleUseAmendmentApproved = false;
+        singleUseApprovalId = undefined;
+        const enclosingSub = activeSubgraphs.length > 0 ? activeSubgraphs[activeSubgraphs.length - 1] : null;
+        if (enclosingSub) {
+          enclosingSub.currentNodeId = finishedSub.parentCurrentNodeId;
+          enclosingSub.frames = cloneFramesList(finishedSub.parentFrames);
+        } else {
+          persisted.cursor.currentNodeId = finishedSub.parentCurrentNodeId;
+          persisted.cursor.frames = cloneFramesList(finishedSub.parentFrames);
+        }
+
+        if (finishedSub.remainingProposals && finishedSub.remainingProposals.length > 0) {
+          const targetFrames = enclosingSub ? enclosingSub.frames : persisted.cursor.frames;
+          const targetCursor = enclosingSub ? enclosingSub.currentNodeId : persisted.cursor.currentNodeId;
+          for (let i = 0; i < finishedSub.remainingProposals.length; i++) {
+            const rem = finishedSub.remainingProposals[i];
             const remDisp = await dispatchSingleTool(
-              subInfo.nodeId,
+              finishedSub.nodeId,
               rem.tool,
               rem.args,
               undefined,
-              subInfo.remainingProposals.slice(i + 1),
-              persisted.cursor.frames,
-              persisted.cursor.currentNodeId,
-              subInfo.stopReasonAfterSubgraph,
+              finishedSub.remainingProposals.slice(i + 1),
+              targetFrames,
+              targetCursor,
+              finishedSub.stopReasonAfterSubgraph,
+              undefined,
+              finishedSub.outerNodeReversibility ?? desugared.nodes.get(finishedSub.nodeId)?.reversibility,
             );
             if (remDisp.earlyReturn) return remDisp.earlyReturn;
           }
         }
-        if (subInfo.stopReasonAfterSubgraph === "completed") {
+        if (finishedSub.stopReasonAfterSubgraph === "completed") {
           stateMap.set("done", true);
         }
       }

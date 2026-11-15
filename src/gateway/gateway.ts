@@ -46,6 +46,8 @@ export interface CheckOptions {
   planEnvelope?: PlanEnvelope;
   constraints?: readonly ConstraintSpec[];
   humanApprovalId?: string;
+  amendmentApproved?: boolean;
+  nodeReversibility?: Reversibility;
   stateDir?: string;
   harnessRoot?: string;
 }
@@ -163,7 +165,12 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let matchedRootReal: string | undefined;
   let existed = false;
   let effectiveEffectClass: EffectClass = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
-  const reversibility: Reversibility = def.reversibility ?? "reversible";
+  let reversibility: Reversibility = def.reversibility ?? "reversible";
+  if (opts.nodeReversibility === "irreversible") {
+    reversibility = "irreversible";
+  } else if (opts.nodeReversibility === "compensable" && reversibility === "reversible") {
+    reversibility = "compensable";
+  }
 
   if (def.resolve) {
     const r = def.resolve(args, opts.projectRoot, {
@@ -281,7 +288,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     const rootAllowed = inProjectRoot || env.allowOutsideRoot === true;
 
     if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
-      if (!opts.humanApprovalId) {
+      if (!opts.humanApprovalId && !opts.amendmentApproved) {
         return {
           verdict: "ask",
           reason: `proposal (${tool}, effect=${effectiveEffectClass}, inRoot=${inProjectRoot}) exceeds plan envelope`,

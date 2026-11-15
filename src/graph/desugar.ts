@@ -8,7 +8,7 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { tools } from "../tools/registry.ts";
-import type { ConstraintSpec, OutsideRootPolicy, PlanEnvelope } from "../gateway/gateway.ts";
+import { check, type ConstraintSpec, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import {
   DEFAULT_GRAPH_CAPS,
@@ -62,10 +62,11 @@ export function captureRegistrySnapshot(verifierHooks?: ReadonlyMap<string, Host
   }
   if (verifierHooks) {
     for (const hookName of Array.from(verifierHooks.keys()).sort()) {
+      const hookFn = verifierHooks.get(hookName);
       entries.push({
         id: `hook:${hookName}`,
         kind: "verifier",
-        version: "1.0.0",
+        version: hookFn ? sha256Hex(hookFn.toString()).slice(0, 16) : "1.0.0",
         effectiveEffectClass: "read",
       });
     }
@@ -336,6 +337,47 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
     }
     if (reversibility === "compensable" && !n.compensate) {
       throw new Error(`desugar compensable node '${n.id}' must declare a compensate spec at [${formatSpan(nodeSpan)}]`);
+    }
+    if (n.compensate?.tool) {
+      if (!Object.prototype.hasOwnProperty.call(tools, n.compensate.tool)) {
+        throw new Error(
+          `desugar node '${n.id}' compensate declares unknown tool '${n.compensate.tool}' at [${formatSpan(nodeSpan)}]`,
+        );
+      }
+      referencedTools.add(n.compensate.tool);
+      const compDef = tools[n.compensate.tool];
+      const compVerdict = check(n.compensate.tool, n.compensate.args ?? {}, {
+        mode: "build",
+        projectRoot: opts.projectRoot,
+        outsideRootPolicy: opts.outsideRootPolicy,
+        constraints: manifest.constraints,
+        planEnvelope: manifest.planEnvelope,
+        harnessRoot: opts.harnessRoot,
+      });
+      if (compVerdict.verdict === "deny") {
+        throw new Error(
+          `desugar node '${n.id}' compensate tool '${n.compensate.tool}' denied: ${compVerdict.reason} at [${formatSpan(nodeSpan)}]`,
+        );
+      }
+      const compEff =
+        compVerdict.effectiveEffectClass ?? compDef.effectClass ?? (compDef.tier === "read" ? "read" : "file_write");
+      if (compEff === "self_config") {
+        maxEffectClass = "self_config";
+      } else if (compEff === "persistent_effect" && maxEffectClass !== "self_config") {
+        maxEffectClass = "persistent_effect";
+      } else if (
+        maxEffectClass !== "self_config" &&
+        maxEffectClass !== "persistent_effect" &&
+        EFFECT_CLASS_RANK[compEff] > EFFECT_CLASS_RANK[maxEffectClass]
+      ) {
+        maxEffectClass = compEff;
+      }
+      if (compVerdict.inProjectRoot === false && compDef.tier !== "read") {
+        hasOutsideRootWrite = true;
+      }
+      if (compDef.reversibility === "irreversible") {
+        hasIrreversible = true;
+      }
     }
     if (reversibility === "irreversible") {
       hasIrreversible = true;
