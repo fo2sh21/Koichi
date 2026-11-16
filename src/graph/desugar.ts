@@ -48,8 +48,8 @@ export interface RegistrySnapshot {
 }
 
 /**
- * Every string under a `tool` key anywhere in `roots` (manifests, pending proposals, subgraph
- * stacks), plus `allowedTools`. Over-collecting is safe: it only widens what resume compares.
+ * `allowedTools` plus every `tool` / `allowedTools` string in `roots`. Callers pass structural
+ * roots only (manifests, the pending proposal), never observations or state values.
  */
 export function collectUsedTools(allowedTools: readonly string[], ...roots: unknown[]): Set<string> {
   const used = new Set(allowedTools);
@@ -123,8 +123,8 @@ export type RegistryParity =
 
 /**
  * Verifier and host-hook entries must match exactly. Tools are compared only when the run uses
- * them (`usedTools`; omitted = every pinned tool):
- * - a tool added or an unused tool changed/removed: ok;
+ * them (`usedTools`; omitted = every pinned tool) and the pin holds them:
+ * - a tool added, an unused tool changed/removed, or a used name the pin never held: ok;
  * - a used tool removed: invalid (no `changed`);
  * - a used tool changed: `changed` lists it.
  * Snapshots from M0.2b on compare `toolFingerprints`; older ones compare the per-tool entry
@@ -151,6 +151,10 @@ export function verifyRegistrySnapshotParity(
   const removed: string[] = [];
   const changed: string[] = [];
   for (const name of [...names].sort()) {
+    // A name the pin never held (a tool added later, or one the gateway refused) has nothing to
+    // compare against; the gateway and desugar already handle tools that do not exist.
+    const fps = pinned.toolFingerprints;
+    if (fps ? !Object.hasOwn(fps, name) : !pinnedTool.has(name)) continue;
     const def = registry.tools.get(name);
     if (!def) {
       removed.push(name);
@@ -160,9 +164,9 @@ export function verifyRegistrySnapshotParity(
       if (pinned.toolFingerprints[name] !== toolFingerprint(def)) changed.push(name);
       continue;
     }
-    const was = pinnedTool.get(name);
+    const was = pinnedTool.get(name)!;
     const now = liveTool.get(name)!;
-    if (!was || was.version !== now.version || was.effectiveEffectClass !== now.effectiveEffectClass) changed.push(name);
+    if (was.version !== now.version || was.effectiveEffectClass !== now.effectiveEffectClass) changed.push(name);
   }
   if (removed.length > 0) {
     return { ok: false, reason: `registry_invalidated: used tool(s) removed: ${removed.join(", ")}` };

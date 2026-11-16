@@ -186,6 +186,8 @@ describe("registry pinning", () => {
     const added = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "extra" })]);
     expect(verifyRegistrySnapshotParity(pinned, undefined, added, ["read_file", "write_file"]).ok).toBe(true);
 
+    // A used name the pin never held (e.g. a tool the gateway refused) is not "removed".
+    expect(verifyRegistrySnapshotParity(pinned, undefined, defaultRegistry(), ["read_file", "ghost"]).ok).toBe(true);
     const removed = verifyRegistrySnapshotParity(pinned, undefined, createRegistry([readFileTool]), ["write_file"]);
     expect(removed.ok).toBe(false);
     expect(!removed.ok && removed.changed).toBeUndefined();
@@ -275,6 +277,76 @@ describe("registry pinning", () => {
       expect(res.reason).toBe("registry_invalidated");
       const failed = res.events.find((e) => e.kind === "run.failed")!;
       expect(failed.payload).toContain("write_file");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a run paused at plan approval resumes under a registry with an extra tool", async () => {
+    const base = tmp();
+    const root = join(base, "proj");
+    const ext = join(base, "ext");
+    const stateDir = join(base, "state");
+    for (const d of [root, ext, stateDir]) mkdirSync(d);
+    const db = openLog(join(base, "runs.db"));
+    try {
+      const manifest = buildDirectGraph({ id: "plan-pin", tool: "write_file", args: { path: join(ext, "o.txt"), content: "ok" } });
+      const common = { mode: "build" as const, projectRoot: root, outsideRootPolicy: { allowedRoots: [ext] }, stateDir };
+      const paused = await runGraph(db, "plan-pin", manifest, common);
+      expect(paused.pauseReason).toBe("awaiting-plan-approval");
+      const upgraded = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "brand_new" })]);
+      const approved = await resumeGraph(db, "plan-pin", { ...common, approvePlan: true, registry: upgraded });
+      expect(approved.pauseReason).toBe("awaiting-ask");
+      const done = await resumeGraph(db, "plan-pin", { ...common, humanApprovalId: "a1", registry: upgraded });
+      expect(done.status).toBe("succeeded");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a tool added by an upgrade is adopted through the amendment ask, then pinned", async () => {
+    const base = tmp();
+    const root = join(base, "proj");
+    const stateDir = join(base, "state");
+    for (const d of [root, stateDir]) mkdirSync(d);
+    writeFileSync(join(root, "hello.txt"), "hi");
+    const db = openLog(join(base, "runs.db"));
+    try {
+      const common = { mode: "build" as const, projectRoot: root, stateDir };
+      const manifest: GraphManifestSpec = {
+        id: "adopt",
+        version: "1.0.0",
+        tier: "direct",
+        entryNodeId: "loop-1",
+        nodes: [
+          { id: "loop-1", kind: "loop", declaredEffectClass: "read", maxIterations: 20, terminationCondition: { op: "eq", path: "done", value: true } },
+          { id: "stop-1", kind: "stop", stopDisposition: "succeeded" },
+        ],
+        edges: [{ from: "loop-1", to: "stop-1" }],
+      };
+      const readLoop = async () => ({ proposals: [{ tool: "read_file", args: { path: "hello.txt" } }], stopReason: "continue" as const });
+      const p = await runGraph(db, "adopt", manifest, { ...common, maxSteps: 2, repeatedCallWarn: 99, repeatedCallPause: 99, modelHandler: readLoop });
+      expect(p.pauseReason).toBe("budget_threshold");
+
+      // The harness is upgraded while the run is paused; the model then asks for the new tool.
+      const brandNew = fakeTool({ name: "brand_new", effectClass: "file_write", run: () => ({ ok: true }) });
+      const upgraded = createRegistry([readFileTool, writeFileTool, brandNew]);
+      let turn = 0;
+      const h = async () =>
+        ++turn === 1
+          ? { proposals: [{ tool: "brand_new", args: {} }], stopReason: "continue" as const }
+          : { finalAnswer: "done", stopReason: "completed" as const };
+      const asked = await resumeGraph(db, "adopt", { ...common, registry: upgraded, budgetGrant: { grantSteps: 5 }, modelHandler: h });
+      expect(asked.pauseReason).toBe("awaiting-amendment");
+      const ran = await resumeGraph(db, "adopt", { ...common, registry: upgraded, approveAmendment: true, humanApprovalId: "x1", modelHandler: h });
+      expect(ran.status).toBe("paused");
+      expect(ran.events.some((e) => e.kind === "tool.result" && e.payload.includes('"brand_new"'))).toBe(true);
+
+      // The approved amendment pinned brand_new, so a later change to it is seen.
+      const changed = createRegistry([readFileTool, writeFileTool, { ...brandNew, schemaVersion: 2 }]);
+      const again = await resumeGraph(db, "adopt", { ...common, registry: changed, humanApprovalId: "x2", modelHandler: h });
+      expect(again.pauseReason).toBe("registry-changed");
+      expect(again.registryChanged).toEqual(["brand_new"]);
     } finally {
       db.close();
     }

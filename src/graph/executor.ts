@@ -35,7 +35,7 @@ import {
 import { deepFreeze } from "../executor/executor.ts";
 import { check, getAlwaysAllow, setAlwaysAllow, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass, type Reversibility } from "../tools/contracts.ts";
-import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../tools/write_file.ts";
 import {
   captureRegistrySnapshot,
@@ -327,9 +327,32 @@ function stripEphemeralFields(val: unknown): unknown {
   return out;
 }
 
-/** The tools a persisted run can reach: its envelope plus every tool its graph state names. */
+/**
+ * The tools a persisted run can reach: its envelope, its manifest, a pending subgraph or stacked
+ * subgraph manifests, and the pending proposal. Observations and state are never read.
+ */
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
-  return collectUsedTools(envelope.allowedTools, persisted.manifest, persisted.cursor);
+  const c = persisted.cursor;
+  return collectUsedTools(
+    envelope.allowedTools,
+    persisted.manifest,
+    c.pendingSubgraph?.manifest,
+    (c.subgraphStack ?? []).map((f) => f.manifest),
+    c.pendingProposal ? { tool: c.pendingProposal.tool } : null,
+  );
+}
+
+/** Pin the fingerprint of tools an approved amendment adds, so later changes to them are seen. */
+function pinAmendedTools(snapshot: RegistrySnapshot, envelope: PlanEnvelope, registry: ToolRegistry): RegistrySnapshot {
+  const fps = snapshot.toolFingerprints;
+  if (!fps) return snapshot;
+  const added: Record<string, string> = {};
+  for (const name of envelope.allowedTools) {
+    const def = registry.tools.get(name);
+    if (def && !Object.hasOwn(fps, name)) added[name] = toolFingerprint(def);
+  }
+  if (Object.keys(added).length === 0) return snapshot;
+  return { ...snapshot, toolFingerprints: Object.freeze({ ...fps, ...added }) };
 }
 
 function findLatestPlanStateRef(db: Database, runId: string): string | null {
@@ -765,6 +788,11 @@ export async function resumeGraph(
             Boolean(persisted.planEnvelope.allowOutsideRoot),
         };
       }
+      persisted.registrySnapshot = pinAmendedTools(
+        persisted.registrySnapshot,
+        persisted.planEnvelope,
+        opts.registry ?? defaultRegistry(),
+      );
       withLogWriteRetry("plan.amendment_approved", () =>
         appendEvent(
           db,
