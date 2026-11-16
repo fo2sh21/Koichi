@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
-import { isRunProcessLockAlive, isLockProcessRecordAlive, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
+import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
 const SCHEMA_VERSION = 1;
 const MAX_PAYLOAD_BYTES = 262144;
@@ -511,10 +511,9 @@ function isPostTerminalAllowedKind(kind: string): boolean {
 }
 
 function hasLiveWorkspaceLeaseForRun(stateDirInput: string | undefined, runId: string): boolean {
-  if (!stateDirInput && !process.env.LMA_STATE_DIR) return false;
   try {
-    const { locksDir } = initStateDir(stateDirInput);
-    if (!existsSync(locksDir)) return false;
+    const locksDir = existingStateSubdir(stateDirInput, "locks");
+    if (!locksDir) return false;
     for (const entry of readdirSync(locksDir)) {
       if (!entry.endsWith(".lock")) continue;
       const full = join(locksDir, entry);

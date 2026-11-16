@@ -120,6 +120,23 @@ export function initStateDir(stateDirInput?: string, projectRoot?: string): Stat
   return { stateDir, locksDir, runLocksDir, manifestsDir, blobsDir, stagingDir };
 }
 
+/**
+ * Read-only resolution of a state subdirectory (e.g. "locks", "locks/runs") using the same
+ * default as `initStateDir` (`stateDirInput ?? defaultStateDir()`), but creating nothing:
+ * returns null when it does not exist or is not a regular directory. Liveness checks use this so
+ * they look exactly where locks are written, without mkdir side effects (issue #6).
+ */
+export function existingStateSubdir(stateDirInput: string | undefined, ...parts: string[]): string | null {
+  let dir = resolve(stateDirInput ?? defaultStateDir());
+  for (const part of ["", ...parts]) {
+    if (part) dir = join(dir, part);
+    if (!existsSync(dir)) return null;
+    const st = lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+  }
+  return realpath(dir);
+}
+
 export function sha256Hex(input: string | Buffer): string {
   return createHash("sha256").update(input).digest("hex");
 }
@@ -431,9 +448,9 @@ export function isPidAlive(pid: number): boolean {
 }
 
 export function isRunProcessLockAlive(stateDirInput: string | undefined, runId: string): boolean {
-  if (!stateDirInput && !process.env.LMA_STATE_DIR) return false;
   try {
-    const { runLocksDir } = initStateDir(stateDirInput);
+    const runLocksDir = existingStateSubdir(stateDirInput, "locks", "runs");
+    if (!runLocksDir) return false;
     const safeId = Buffer.from(runId, "utf8").toString("hex");
     const lockPath = join(runLocksDir, `${safeId}.lock`);
     if (!existsSync(lockPath)) return false;

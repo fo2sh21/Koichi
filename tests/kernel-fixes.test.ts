@@ -22,6 +22,7 @@ describe("sweepOrphans re-checks status inside the transaction", () => {
         setRunStatus(db, id, "running", "kernel");
       }
       const swept = sweepOrphans(db, undefined, {
+        stateDir: join(dir, "state"),
         _beforeSweepRun: (runId) => {
           if (runId === "A") setRunStatus(db, "A", "succeeded", "kernel");
         },
@@ -108,8 +109,9 @@ describe("sweepOrphans with a concurrent sweeper", () => {
         setRunStatus(db, id, "running", "kernel");
       }
       const swept = sweepOrphans(db, undefined, {
+        stateDir: join(dir, "state"),
         _beforeSweepRun: (runId) => {
-          if (runId === "A") sweepOrphans(db, "B"); // the other sweeper interrupts A first
+          if (runId === "A") sweepOrphans(db, "B", { stateDir: join(dir, "state") }); // the other sweeper interrupts A first
         },
       });
       expect(swept).toEqual(["B"]);

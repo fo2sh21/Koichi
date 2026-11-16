@@ -75,13 +75,14 @@ describe("round 4: critique requirements", () => {
   });
 
   test("kill mid-run followed by recovery marks interrupted", () => {
-    const path = join(scratch("kill"), "log.db");
+    const dir = scratch("kill");
+    const path = join(dir, "log.db");
     const w = openLog(path);
     startRun(w, "k");
     setRunStatus(w, "k", "approved", "kernel");
     w.close();
     const w2 = openLog(path);
-    expect(sweepOrphans(w2)).toEqual(["k"]);
+    expect(sweepOrphans(w2, undefined, { stateDir: join(dir, "state") })).toEqual(["k"]); // isolated state dir (#6)
     const row = w2.query("SELECT status FROM runs WHERE id = 'k'").get() as { status: string };
     expect(row.status).toBe("interrupted");
     expect(rebuildProjections(w2, "k").status).toBe("interrupted");
