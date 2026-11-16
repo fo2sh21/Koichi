@@ -39,7 +39,8 @@ export const DEFERRED_LOG_BYTES_THRESHOLD = 65_536; // 64 KiB
 export const writeFileInputSchema = z.strictObject({
   path: z.string().min(1),
   content: z.string(),
-  mode: z.enum(["overwrite", "create_only"]).optional(),
+  // null = absent, as checkWritePath has always treated it (`mode ?? "overwrite"`).
+  mode: z.enum(["overwrite", "create_only"]).nullish(),
   expectedSha256: z.string().optional(), // hex format: checkWritePath (wire shape is locked by tests)
   expectedMtimeMs: z.number().optional(),
 });

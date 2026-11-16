@@ -121,7 +121,12 @@ export function schemaDenyReason(issues: readonly z.core.$ZodIssue[], semanticRe
   if (unknown.length > 0) return `unknown argument${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`;
   const first = issues[0];
   const at = first && first.path.length > 0 ? first.path.join(".") : "args";
-  return `invalid argument ${at}: ${first?.message ?? "schema mismatch"}`;
+  return `invalid argument ${at}`;
+}
+
+/** zod's own wording, for a debug field only: it is library text and never goes into `reason`. */
+export function schemaIssueDetail(issues: readonly z.core.$ZodIssue[]): string {
+  return issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
 }
 
 /** Schema check for `args`: null when it parses, else the deny reason (see `schemaDenyReason`). */

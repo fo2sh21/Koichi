@@ -19,9 +19,24 @@ export interface ToolRegistry {
 
 const MAX_DESCRIPTION = 200;
 
-/** The tool's argument JSON Schema as providers receive it (no `$schema` marker). */
+/**
+ * The tool's argument JSON Schema as providers receive it (no `$schema` marker). A field the
+ * schema accepts as null for legacy reasons (`.nullish()`) is advertised by its non-null shape:
+ * null stays tolerated at the gateway but is never offered to a model.
+ */
 export function wireSchema(def: Pick<ToolDef, "inputSchema">): Record<string, unknown> {
-  const { $schema: _drop, ...rest } = z.toJSONSchema(def.inputSchema) as Record<string, unknown>;
+  const json = z.toJSONSchema(def.inputSchema, {
+    override: (ctx) => {
+      const node = ctx.jsonSchema as Record<string, unknown>;
+      const anyOf = node.anyOf as Record<string, unknown>[] | undefined;
+      if (!Array.isArray(anyOf) || anyOf.length !== 2) return;
+      const nonNull = anyOf.filter((s) => s.type !== "null");
+      if (nonNull.length !== 1) return;
+      delete node.anyOf;
+      Object.assign(node, nonNull[0]);
+    },
+  }) as Record<string, unknown>;
+  const { $schema: _drop, ...rest } = json;
   return rest;
 }
 

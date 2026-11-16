@@ -103,8 +103,19 @@ describe("gateway schema parse (#15a)", () => {
     const registry = createRegistry([lax]);
     const bad = check("lax_read", { path: "a.txt", n: "nope" }, { mode: "build", projectRoot: root, registry });
     expect(bad.verdict).toBe("deny");
-    expect(bad.reason).toContain("invalid argument n");
+    expect(bad.reason).toBe("invalid argument n");
+    expect(bad.schemaDetail).toContain("n:");
     expect(check("lax_read", { path: "a.txt", n: 1 }, { mode: "build", projectRoot: root, registry }).verdict).toBe("allow");
+  });
+
+  test("write_file mode: null is still accepted (legacy: null = absent), and stays out of the wire schema", () => {
+    const v = check(
+      "write_file",
+      { path: "n.txt", content: "c", mode: null },
+      { mode: "build", projectRoot: root, planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write" } },
+    );
+    expect(v.verdict).toBe("allow");
+    expect(wireSchemaJcs(writeFileTool)).not.toContain("null");
   });
 
   test("args are validated, not transformed", () => {

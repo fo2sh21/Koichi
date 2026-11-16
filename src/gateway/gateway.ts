@@ -13,6 +13,7 @@ import {
   resolveInAllowedRoots,
   rootRealOf,
   schemaDenyReason,
+  schemaIssueDetail,
   type EffectClass,
   type Reversibility,
 } from "../tools/contracts.ts";
@@ -59,6 +60,8 @@ export interface CheckOptions {
 export interface Verdict {
   verdict: "allow" | "deny" | "ask";
   reason: string;
+  /** Debug only: zod's issue text when a schema failure (not the tool's own check) denied. */
+  schemaDetail?: string;
   abs?: string;
   inProjectRoot?: boolean;
   matchedRootReal?: string;
@@ -187,7 +190,12 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       harnessRoot: opts.harnessRoot,
     });
     if (!parsed.success) {
-      return { verdict: "deny", reason: schemaDenyReason(parsed.error.issues, "reason" in r ? r.reason : null) };
+      const semantic = "reason" in r ? r.reason : null;
+      return {
+        verdict: "deny",
+        reason: schemaDenyReason(parsed.error.issues, semantic),
+        ...(semantic ? {} : { schemaDetail: schemaIssueDetail(parsed.error.issues) }),
+      };
     }
     if ("reason" in r) {
       return { verdict: "deny", reason: r.reason };
@@ -222,7 +230,13 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       return def.validate(args, opts.projectRoot);
     };
     const err = declaredPathsReason();
-    if (!parsed.success) return { verdict: "deny", reason: schemaDenyReason(parsed.error.issues, err) };
+    if (!parsed.success) {
+      return {
+        verdict: "deny",
+        reason: schemaDenyReason(parsed.error.issues, err),
+        ...(err ? {} : { schemaDetail: schemaIssueDetail(parsed.error.issues) }),
+      };
+    }
     if (err) return { verdict: "deny", reason: err };
   }
 

@@ -2294,7 +2294,7 @@ async function executeFromState(
             tier: graph.tier,
             mode: opts.mode,
             projectRoot: opts.projectRoot,
-            registryVersion: "1.0.0",
+            registryVersion: (opts.registry ?? defaultRegistry()).version,
             nowMs,
             seed,
             stateMap,
