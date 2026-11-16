@@ -1,0 +1,525 @@
+import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { entropyHex, wallClock } from "../../core/clock.ts";
+import { appendEvent, finishRun, readRun, recordBudgetReset, setRunStatus } from "../../core/event-log.ts";
+import {
+  acquireWorkspaceLease,
+  releaseWorkspaceLease,
+  verifyPauseSnapshotOnResume,
+  WorkspaceLeaseConflictError,
+  type AcquiredWorkspaceLease,
+} from "../../core/lease.ts";
+import { readManifest, writeManifest } from "../../core/state-dir.ts";
+import { getAlwaysAllow, setAlwaysAllow } from "../../gateway/gateway.ts";
+import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
+import { defaultRegistry } from "../../tools/registry.ts";
+import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
+import { commitPlanApprovalFromPause } from "../gate.ts";
+import { type GraphManifestSpec } from "../nodes.ts";
+
+import type { GraphRunOutcome, PersistedGraphState, ResumeGraphOptions } from "./types.ts";
+import {
+  LogUnwritableFailure,
+  enterMaintenanceReadOnly,
+  getSqliteErrorInfo,
+  safeReadRun,
+  withLogWriteRetry,
+} from "./log-retry.ts";
+import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
+
+export function findLatestPlanStateRef(db: Database, runId: string): string | null {
+  const events = readRun(db, runId);
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (events[i].kind === "plan.state" && events[i].actor === "kernel") {
+      try {
+        const p = JSON.parse(events[i].payload) as { planRef?: string };
+        if (typeof p.planRef === "string") return p.planRef;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+export async function resumeGraph(
+  db: Database,
+  runId: string,
+  opts: ResumeGraphOptions,
+): Promise<GraphRunOutcome> {
+  const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+  if (!row) throw new Error(`run not found: ${runId}`);
+  if (row.status !== "paused") {
+    throw new Error(`cannot resume run ${runId}: status is '${row.status}' (expected 'paused')`);
+  }
+  if (opts.alwaysAllow === true && !getAlwaysAllow(db, runId)) {
+    withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
+  }
+
+  const planRef = findLatestPlanStateRef(db, runId);
+  if (!planRef) {
+    throw new Error(`cannot resume run ${runId}: missing plan.state manifest reference`);
+  }
+  let persisted = readManifest<PersistedGraphState>(opts.stateDir, planRef);
+
+  let heldLease: AcquiredWorkspaceLease | null = null;
+  let leaseHandedOff = false;
+
+  try {
+    const parity = verifyRegistrySnapshotParity(
+      persisted.registrySnapshot,
+      opts.verifierHooks,
+      opts.registry,
+      usedToolsOf(persisted, persisted.planEnvelope),
+    );
+    if (!parity.ok && parity.changed) {
+      // No run.paused here: the original pause must stay the one resume handles after the ack.
+      const previous = persisted.registrySnapshot;
+      const fresh = captureRegistrySnapshot(opts.verifierHooks, opts.registry);
+      if (!opts.ackRegistryChange) {
+        withLogWriteRetry("plan.registry_changed", () =>
+          appendEvent(
+            db,
+            runId,
+            "plan.registry_changed",
+            { changed: parity.changed, pinnedSnapshotHash: previous.snapshotHash, liveRegistryVersion: fresh.registryVersion },
+            { actor: "kernel" },
+          ),
+        );
+        return {
+          runId,
+          status: "paused",
+          terminal: false,
+          pauseReason: "registry-changed",
+          registryChanged: [...parity.changed],
+          state: Object.fromEntries(persisted.cursor.stateEntries),
+          events: safeReadRun(db, runId),
+        };
+      }
+      persisted = { ...persisted, registrySnapshot: fresh };
+      if (opts.stateDir) {
+        const repinnedRef = writeManifest(opts.stateDir, persisted);
+        withLogWriteRetry("plan.registry_repinned", () =>
+          appendEvent(
+            db,
+            runId,
+            "plan.registry_repinned",
+            {
+              changed: parity.changed,
+              ackedBy: "user",
+              previousRegistryVersion: previous.registryVersion ?? null,
+              registryVersion: fresh.registryVersion,
+            },
+            { actor: "kernel" },
+          ),
+        );
+        withLogWriteRetry("plan.state.repin", () =>
+          appendEvent(db, runId, "plan.state", { planRef: repinnedRef }, { actor: "kernel" }),
+        );
+      }
+    } else if (!parity.ok) {
+      withLogWriteRetry("finishRun.registry_invalidated", () =>
+        finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
+          actor: "kernel",
+        }),
+      );
+      return {
+        runId,
+        status: "failed",
+        terminal: true,
+        reason: "registry_invalidated",
+        state: Object.fromEntries(persisted.cursor.stateEntries),
+        events: safeReadRun(db, runId),
+      };
+    }
+
+    // Must follow the parity check: desugar throws on a removed tool.
+    const desugared = desugarManifest(persisted.manifest, {
+      projectRoot: opts.projectRoot,
+      outsideRootPolicy: opts.outsideRootPolicy,
+      harnessRoot: opts.harnessRoot,
+      verifierHooks: opts.verifierHooks,
+      registry: opts.registry,
+    });
+
+    const rootsToLock = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
+    if (opts.stateDir) {
+      try {
+        heldLease = acquireWorkspaceLease(db, runId, rootsToLock, { stateDir: opts.stateDir });
+      } catch (err) {
+        if (err instanceof WorkspaceLeaseConflictError) {
+          if (desugared.tier === "auto") {
+            withLogWriteRetry("finishRun.lease_conflict", () =>
+              finishRun(
+                db,
+                runId,
+                "run.failed",
+                { reason: "execution_error", subReason: "lease_conflict", detail: err.message },
+                "failed",
+                { actor: "kernel" },
+              ),
+            );
+            return {
+              runId,
+              status: "failed",
+              terminal: true,
+              reason: "execution_error",
+              subReason: "lease_conflict",
+              state: Object.fromEntries(persisted.cursor.stateEntries),
+              events: safeReadRun(db, runId),
+            };
+          }
+          try {
+            withLogWriteRetry("loop.warn.awaiting_lease", () =>
+              appendEvent(
+                db,
+                runId,
+                "loop.warn",
+                {
+                  reason: "awaiting-lease",
+                  holdingRunId: err.holdingRunId,
+                  holdingPid: err.holdingPid,
+                  root: err.rootReal,
+                },
+                { actor: "kernel" },
+              ),
+            );
+          } catch {}
+          return {
+            runId,
+            status: "paused",
+            terminal: false,
+            pauseReason: "awaiting-lease",
+            state: Object.fromEntries(persisted.cursor.stateEntries),
+            events: safeReadRun(db, runId),
+          };
+        }
+        throw err;
+      }
+    }
+
+    const driftRes = withLogWriteRetry("verifyPauseSnapshotOnResume", () =>
+      verifyPauseSnapshotOnResume(db, runId, opts.stateDir, {
+        ackDrift: opts.ackDrift,
+        harnessRoot: opts.harnessRoot,
+      }),
+    );
+    if (!driftRes.ok) {
+      return {
+        runId,
+        status: "paused",
+        terminal: false,
+        pauseReason: "awaiting-ask",
+        driftDetected: true,
+        state: Object.fromEntries(persisted.cursor.stateEntries),
+        events: safeReadRun(db, runId),
+      };
+    }
+
+    const events = safeReadRun(db, runId);
+    if (opts.humanApprovalId) {
+      for (const e of events) {
+        if (e.kind === "tool.approved" || e.kind === "ask.resolved" || e.kind === "plan.amendment_approved") {
+          try {
+            const p = JSON.parse(e.payload) as { humanApprovalId?: string };
+            if (p.humanApprovalId === opts.humanApprovalId) {
+              throw new Error(`humanApprovalId '${opts.humanApprovalId}' has already been used in run ${runId}`);
+            }
+          } catch (err) {
+            if (err instanceof Error && err.message.includes("already been used")) throw err;
+          }
+        }
+      }
+    }
+
+    let lastPauseReason = "unknown";
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].kind === "run.paused") {
+        try {
+          const p = JSON.parse(events[i].payload) as { reason?: string };
+          if (typeof p.reason === "string") {
+            lastPauseReason = p.reason;
+            break;
+          }
+        } catch {}
+      }
+    }
+
+    let effectiveApprovalId = opts.humanApprovalId;
+    let amendmentApproved = false;
+
+    if (lastPauseReason === "awaiting-plan-approval") {
+      if (!opts.approvePlan) {
+        throw new Error(`run ${runId} is paused at awaiting-plan-approval: pass approvePlan=true to resume`);
+      }
+      const commitRes = withLogWriteRetry("commitPlanApprovalFromPause", () =>
+        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, opts.registry, usedToolsOf(persisted, persisted.planEnvelope)),
+      );
+      if (!commitRes.ok) {
+        return {
+          runId,
+          status: "failed",
+          terminal: true,
+          reason: commitRes.reason,
+          state: Object.fromEntries(persisted.cursor.stateEntries),
+          events: safeReadRun(db, runId),
+        };
+      }
+    } else if (lastPauseReason === "awaiting-amendment") {
+      if (!opts.approveAmendment) {
+        if (desugared.tier === "auto") {
+          withLogWriteRetry("finishRun.amendment_rejected", () =>
+            finishRun(db, runId, "run.failed", { reason: "amendment_rejected" }, "failed", { actor: "kernel" }),
+          );
+          return {
+            runId,
+            status: "failed",
+            terminal: true,
+            reason: "amendment_rejected",
+            state: Object.fromEntries(persisted.cursor.stateEntries),
+            events: safeReadRun(db, runId),
+          };
+        }
+        throw new Error(`run ${runId} is paused at awaiting-amendment: pass approveAmendment=true to resume`);
+      }
+      amendmentApproved = persisted.cursor.pendingProposal !== null;
+      // Recorded: the id is written into the amendment events; replay reads it from the log.
+      const generatedAmendId = effectiveApprovalId ?? `amend-${wallClock()}-${entropyHex(4)}`;
+      if (persisted.cursor.pendingProposal) {
+        const pending = persisted.cursor.pendingProposal;
+        const widenedTools = Array.from(new Set([...persisted.planEnvelope.allowedTools, pending.tool]));
+        let nextMaxEffect: EffectClass = persisted.planEnvelope.maxEffectClass;
+        if (pending.effectiveEffectClass) {
+          if (
+            EFFECT_CLASS_RANK[pending.effectiveEffectClass] > EFFECT_CLASS_RANK[nextMaxEffect] ||
+            pending.effectiveEffectClass === "self_config" ||
+            (pending.effectiveEffectClass === "persistent_effect" && nextMaxEffect !== "self_config")
+          ) {
+            nextMaxEffect = pending.effectiveEffectClass;
+          }
+        }
+        persisted.planEnvelope = {
+          ...persisted.planEnvelope,
+          allowedTools: widenedTools,
+          maxEffectClass: nextMaxEffect,
+          allowOutsideRoot:
+            pending.inProjectRoot === false ? true : Boolean(persisted.planEnvelope.allowOutsideRoot),
+        };
+      }
+      if (persisted.cursor.pendingSubgraph) {
+        const effectiveSubTier =
+          desugared.tier === "auto" ? "auto" : (persisted.cursor.pendingSubgraph.manifest.tier ?? desugared.tier);
+        const coercedPendingSub: GraphManifestSpec = {
+          ...persisted.cursor.pendingSubgraph.manifest,
+          tier: effectiveSubTier,
+        };
+        const subDesugared = desugarManifest(coercedPendingSub, {
+          projectRoot: opts.projectRoot,
+          outsideRootPolicy: opts.outsideRootPolicy,
+          harnessRoot: opts.harnessRoot,
+          verifierHooks: opts.verifierHooks,
+          registry: opts.registry,
+          nestingDepth: persisted.cursor.pendingSubgraph.nestingDepth ?? 1,
+          parentRetryMultiplier:
+            persisted.cursor.pendingSubgraph.parentRetryMultiplier ?? desugared.maxRetryProduct,
+          pathPrefix: persisted.cursor.pendingSubgraph.pathPrefix ?? persisted.cursor.pendingSubgraph.nodeId,
+        });
+        const widenedTools = Array.from(
+          new Set([...persisted.planEnvelope.allowedTools, ...subDesugared.planEnvelope.allowedTools]),
+        );
+        let nextMaxEffect: EffectClass = persisted.planEnvelope.maxEffectClass;
+        if (
+          EFFECT_CLASS_RANK[subDesugared.maxEffectClass] > EFFECT_CLASS_RANK[nextMaxEffect] ||
+          subDesugared.maxEffectClass === "self_config" ||
+          (subDesugared.maxEffectClass === "persistent_effect" && nextMaxEffect !== "self_config")
+        ) {
+          nextMaxEffect = subDesugared.maxEffectClass;
+        }
+        persisted.planEnvelope = {
+          ...persisted.planEnvelope,
+          allowedTools: widenedTools,
+          maxEffectClass: nextMaxEffect,
+          allowOutsideRoot:
+            subDesugared.hasOutsideRootWrite ||
+            subDesugared.planEnvelope.allowOutsideRoot === true ||
+            Boolean(persisted.planEnvelope.allowOutsideRoot),
+        };
+      }
+      persisted.registrySnapshot = pinAmendedTools(
+        persisted.registrySnapshot,
+        persisted.planEnvelope,
+        opts.registry ?? defaultRegistry(),
+      );
+      withLogWriteRetry("plan.amendment_approved", () =>
+        appendEvent(
+          db,
+          runId,
+          "plan.amendment_approved",
+          {
+            approvedBy: "user",
+            humanApprovalId: generatedAmendId,
+            updatedEnvelope: persisted.planEnvelope,
+          },
+          { actor: "user" },
+        ),
+      );
+    } else if (lastPauseReason === "budget_threshold") {
+      withLogWriteRetry("recordBudgetReset", () => recordBudgetReset(db, runId, opts.budgetGrant ?? {}));
+    } else if (
+      lastPauseReason === "repeated_call" ||
+      lastPauseReason === "repeated_failures" ||
+      lastPauseReason === "no_progress"
+    ) {
+      if (opts.answer === undefined && !opts.humanApprovalId && opts.ackDrift !== true) {
+        throw new Error(
+          `run ${runId} is paused on breaker '${lastPauseReason}': pass answer or humanApprovalId to resume`,
+        );
+      }
+      withLogWriteRetry("ask.resolved.breaker", () =>
+        appendEvent(
+          db,
+          runId,
+          "ask.resolved",
+          {
+            resumedFromBreaker: lastPauseReason,
+            ...(opts.answer !== undefined ? { answer: opts.answer } : {}),
+            ...(opts.humanApprovalId ? { humanApprovalId: opts.humanApprovalId } : {}),
+          },
+          { actor: "user" },
+        ),
+      );
+      persisted.cursor.consecutiveFailures = 0;
+      persisted.cursor.callHistory = [];
+      persisted.cursor.observations = [
+        ...persisted.cursor.observations,
+        {
+          kind: "breaker_resumed",
+          pauseReason: lastPauseReason,
+          guidance: opts.answer ?? opts.humanApprovalId ?? "resumed",
+        },
+      ];
+      if (opts.answer !== undefined) {
+        const stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
+        stateMap.set("lastAskAnswer", opts.answer);
+        persisted.cursor.stateEntries = Array.from(stateMap.entries());
+      }
+      effectiveApprovalId = undefined;
+    } else if (lastPauseReason === "awaiting-ask") {
+      if (persisted.cursor.pendingProposal !== null) {
+        if (!opts.humanApprovalId) {
+          throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
+        }
+        withLogWriteRetry("ask.resolved.tool", () =>
+          appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
+        );
+      } else if (
+        persisted.cursor.pendingUnverifiedEventIds &&
+        persisted.cursor.pendingUnverifiedEventIds.length > 0
+      ) {
+        const unverifiedIds = persisted.cursor.pendingUnverifiedEventIds;
+        if (opts.rejectUnverified) {
+          withLogWriteRetry("ask.resolved.reject_unverified", () =>
+            appendEvent(
+              db,
+              runId,
+              "ask.resolved",
+              { rejectedUnverifiedEffectIds: unverifiedIds },
+              { actor: "user" },
+            ),
+          );
+          withLogWriteRetry("finishRun.unverified_rejected", () =>
+            finishRun(
+              db,
+              runId,
+              "run.failed",
+              { reason: "unverified_effect", unverifiedEventIds: unverifiedIds },
+              "failed",
+              { actor: "kernel" },
+            ),
+          );
+          return {
+            runId,
+            status: "failed",
+            terminal: true,
+            reason: "unverified_effect",
+            unverifiedEventIds: unverifiedIds,
+            state: Object.fromEntries(persisted.cursor.stateEntries),
+            events: safeReadRun(db, runId),
+          };
+        }
+        if (!opts.humanApprovalId) {
+          throw new Error(
+            `run ${runId} is paused on unverified active effects [${unverifiedIds.join(", ")}]: pass humanApprovalId to confirm or rejectUnverified=true to fail`,
+          );
+        }
+        withLogWriteRetry("ask.resolved.unverified_ack", () =>
+          appendEvent(
+            db,
+            runId,
+            "ask.resolved",
+            { humanApprovalId: opts.humanApprovalId, ackUnverifiedEffectIds: unverifiedIds },
+            { actor: "user" },
+          ),
+        );
+        persisted.cursor.pendingUnverifiedEventIds = null;
+        effectiveApprovalId = undefined;
+      } else {
+        if (opts.answer === undefined && !opts.humanApprovalId) {
+          throw new Error(`run ${runId} is paused on AskNode: pass answer or humanApprovalId to resume`);
+        }
+        withLogWriteRetry("ask.resolved.node", () =>
+          appendEvent(
+            db,
+            runId,
+            "ask.resolved",
+            {
+              ...(opts.answer !== undefined ? { answer: opts.answer } : {}),
+              ...(opts.humanApprovalId ? { humanApprovalId: opts.humanApprovalId } : {}),
+            },
+            { actor: "user" },
+          ),
+        );
+        if (opts.answer !== undefined) {
+          const stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
+          stateMap.set("lastAskAnswer", opts.answer);
+          persisted.cursor.stateEntries = Array.from(stateMap.entries());
+        }
+        effectiveApprovalId = undefined;
+      }
+    }
+
+    const hasPendingSubgraphAmendment =
+      lastPauseReason === "awaiting-amendment" && Boolean(persisted.cursor.pendingSubgraph);
+    if (!persisted.cursor.pendingProposal && !hasPendingSubgraphAmendment) {
+      effectiveApprovalId = undefined;
+      amendmentApproved = false;
+    }
+
+    withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "user"));
+    leaseHandedOff = true;
+    return await executeFromState(db, desugared, persisted, opts, {
+      humanApprovalId: effectiveApprovalId,
+      amendmentApproved,
+      heldLease,
+    });
+  } catch (err) {
+    if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
+      return enterMaintenanceReadOnly(
+        db,
+        runId,
+        Object.fromEntries(persisted.cursor.stateEntries),
+        err instanceof Error ? err.message : String(err),
+        () => {
+          if (heldLease && !leaseHandedOff) {
+            releaseWorkspaceLease(db, runId, heldLease);
+            heldLease = null;
+          }
+        },
+      );
+    }
+    throw err;
+  } finally {
+    if (heldLease && !leaseHandedOff) {
+      try {
+        releaseWorkspaceLease(db, runId, heldLease);
+      } catch {}
+    }
+  }
+}

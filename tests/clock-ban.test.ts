@@ -38,7 +38,7 @@ describe("wall-clock/RNG ban", () => {
       expect(`${file}: ${/core\/clock(\.ts)?["']/.test(src)}`).toBe(`${file}: false`);
     }
     // New files under src/graph/ must be classified here before they can import the clock.
-    const kernelSide = ["executor.ts", "engine/types.ts", "engine/log-retry.ts", "engine/run-context.ts", "engine/outcomes.ts", "engine/guards.ts", "engine/dispatch.ts", "engine/model-turn.ts", "engine/interpreter.ts"];
+    const kernelSide = ["executor.ts", "engine/types.ts", "engine/log-retry.ts", "engine/run-context.ts", "engine/outcomes.ts", "engine/guards.ts", "engine/dispatch.ts", "engine/model-turn.ts", "engine/interpreter.ts", "engine/resume.ts"];
     const known = new Set([...nodeSide, ...kernelSide]);
     const graphDir = join(import.meta.dir, "..", "src", "graph");
     const rel = (f: string) => f.slice(graphDir.length + 1).split(/[\\/]/).join("/");

@@ -1,18 +1,9 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { entropySeed, wallClock } from "../../core/clock.ts";
-import {
-  appendEvent,
-} from "../../core/event-log.ts";
-import {
-  acquireWorkspaceLease,
-  WorkspaceLeaseConflictError,
-} from "../../core/lease.ts";
+import { appendEvent } from "../../core/event-log.ts";
+import { acquireWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { createCheckpoint } from "../../core/checkpoints.ts";
-import {
-  acquireRunProcessLock,
-  releaseRunProcessLock,
-  writeManifest,
-} from "../../core/state-dir.ts";
+import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { type PlanEnvelope } from "../../gateway/gateway.ts";
 import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../../tools/registry.ts";
 import {
@@ -22,10 +13,7 @@ import {
   type DesugaredGraph,
   type RegistrySnapshot,
 } from "../desugar.ts";
-import {
-  type GraphManifestSpec,
-  type NodeExecutionContextInput,
-} from "../nodes.ts";
+import { type GraphManifestSpec, type NodeExecutionContextInput } from "../nodes.ts";
 import {
   createSealedNodeRuntime,
   type ModelTurnKernelOutcome,
@@ -34,12 +22,7 @@ import {
 } from "../runtime.ts";
 import { executeVerifyNode } from "../verifier.ts";
 
-import type {
-  CursorFrame,
-  GraphExecutorOptions,
-  GraphRunOutcome,
-  PersistedGraphState,
-} from "./types.ts";
+import type { CursorFrame, GraphExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
 import {
   LogUnwritableFailure,
   enterMaintenanceReadOnly,
