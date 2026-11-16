@@ -76,3 +76,7 @@ export class RunContext {
     this.activeLease = resumeCtx.heldLease ?? null;
   }
 }
+
+export function bindRc<A extends unknown[], R>(rc: RunContext, f: (rc: RunContext, ...a: A) => R): (...a: A) => R {
+  return (...a: A) => f(rc, ...a);
+}

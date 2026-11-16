@@ -98,7 +98,8 @@ import {
   withLogWriteRetry,
   withLogWriteRetryAsync,
 } from "./engine/log-retry.ts";
-import { RunContext, cloneFramesList, cloneSubStackFrame, type ResumeContext } from "./engine/run-context.ts";
+import { RunContext, bindRc, cloneFramesList, cloneSubStackFrame, type ResumeContext } from "./engine/run-context.ts";
+import * as outcomes from "./engine/outcomes.ts";
 
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
@@ -758,116 +759,11 @@ async function executeFromState(
     acquireRunProcessLock(opts.stateDir, runId);
   }
 
-  const releaseActiveLeaseSafe = (): void => {
-    if (rc.activeLease) {
-      const toRelease = rc.activeLease;
-      rc.activeLease = null;
-      releaseWorkspaceLease(db, runId, toRelease);
-    }
-  };
+  const releaseActiveLeaseSafe = bindRc(rc, outcomes.releaseActiveLeaseSafe);
 
-  const saveCursorAndPause = (
-    pauseReason: string,
-    summaryPayload: Record<string, unknown>,
-    currentNodeId: string | null,
-    frames: CursorFrame[],
-    pendingProposal: PendingProposalState | null,
-    parentEventId?: number | null,
-    pendingSubgraph?: PendingSubgraphState | null,
-    pendingUnverifiedEventIds?: number[] | null,
-  ): GraphRunOutcome => {
-    let savedTopNodeId = currentNodeId;
-    let savedTopFrames = frames;
-    let savedSubgraphStack: SubgraphStackFrame[] | undefined;
-    if (activeSubgraphs.length > 0) {
-      savedSubgraphStack = activeSubgraphs.map(cloneSubStackFrame);
-      const top = savedSubgraphStack[savedSubgraphStack.length - 1];
-      top.currentNodeId = currentNodeId;
-      top.frames = cloneFramesList(frames);
-      savedTopNodeId = savedSubgraphStack[0].parentCurrentNodeId;
-      savedTopFrames = cloneFramesList(savedSubgraphStack[0].parentFrames);
-    }
-    const nextPersisted: PersistedGraphState = {
-      runId,
-      manifest: persisted.manifest,
-      registrySnapshot: persisted.registrySnapshot,
-      planEnvelope: rc.currentEnvelope,
-      cursor: {
-        currentNodeId: savedTopNodeId,
-        frames: savedTopFrames,
-        stateEntries: Array.from(stateMap.entries()),
-        observations,
-        trackedPaths: Array.from(trackedPaths),
-        consecutiveFailures: rc.consecutiveFailures,
-        callHistory,
-        repairCounts: Array.from(repairCounts.entries()),
-        pendingProposal,
-        pendingSubgraph: pendingSubgraph ?? null,
-        ...(savedSubgraphStack ? { subgraphStack: savedSubgraphStack } : {}),
-        pendingUnverifiedEventIds: pendingUnverifiedEventIds ?? null,
-      },
-    };
-    if (opts.stateDir) {
-      const planRef = writeManifest(opts.stateDir, nextPersisted);
-      withLogWriteRetry("plan.state.pause", () =>
-        appendEvent(db, runId, "plan.state", { planRef }, { actor: "kernel" }),
-      );
-      withLogWriteRetry("capturePauseSnapshot", () =>
-        capturePauseSnapshot(db, runId, Array.from(trackedPaths), opts.stateDir!, opts.harnessRoot),
-      );
-    }
-    releaseActiveLeaseSafe();
-    withLogWriteRetry("finishRun.paused", () =>
-      finishRun(
-        db,
-        runId,
-        "run.paused",
-        { ...summaryPayload, reason: pauseReason },
-        "paused",
-        { parentId: parentEventId ?? null, actor: "kernel" },
-      ),
-    );
-    return {
-      runId,
-      status: "paused",
-      terminal: false,
-      pauseReason,
-      ...(pendingUnverifiedEventIds ? { unverifiedEventIds: pendingUnverifiedEventIds } : {}),
-      state: Object.fromEntries(stateMap.entries()),
-      events: safeReadRun(db, runId),
-    };
-  };
+  const saveCursorAndPause = bindRc(rc, outcomes.saveCursorAndPause);
 
-  const failRunWithReason = (
-    reason: string,
-    detail?: string,
-    parentEventId?: number | null,
-    subReason?: string,
-  ): GraphRunOutcome => {
-    releaseActiveLeaseSafe();
-    const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-    if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted"].includes(row.status)) {
-      withLogWriteRetry("finishRun.failed", () =>
-        finishRun(
-          db,
-          runId,
-          "run.failed",
-          { reason, ...(subReason ? { subReason } : {}), ...(detail ? { detail } : {}) },
-          "failed",
-          { parentId: parentEventId ?? null, actor: "kernel" },
-        ),
-      );
-    }
-    return {
-      runId,
-      status: "failed",
-      terminal: true,
-      reason,
-      ...(subReason ? { subReason } : {}),
-      state: Object.fromEntries(stateMap.entries()),
-      events: safeReadRun(db, runId),
-    };
-  };
+  const failRunWithReason = bindRc(rc, outcomes.failRunWithReason);
 
   const handleBreakerTrigger = (
     breakerReason: "no_progress" | "repeated_call" | "repeated_failures",
@@ -927,51 +823,7 @@ async function executeFromState(
     return null;
   };
 
-  const completeRunOrAwaitUnverified = (
-    nodeId: string | null,
-    summary: string,
-    frames: CursorFrame[],
-  ): GraphRunOutcome => {
-    const integrity = verifyCompletionIntegrity(db, runId, opts.stateDir, { tier: desugared.tier });
-    if (!integrity.ok) {
-      if (desugared.tier === "auto") {
-        return failRunWithReason("unverified_effect", integrity.reason);
-      }
-      return saveCursorAndPause(
-        "awaiting-ask",
-        {
-          question:
-            "Run has unverified active effects; pass humanApprovalId to confirm or rejectUnverified=true to fail",
-          unverifiedEventIds: integrity.unverifiedEventIds ?? [],
-        },
-        null,
-        frames,
-        null,
-        null,
-        null,
-        integrity.unverifiedEventIds ?? [],
-      );
-    }
-
-    releaseActiveLeaseSafe();
-    withLogWriteRetry("finishRun.completed", () =>
-      finishRun(
-        db,
-        runId,
-        "run.completed",
-        { ...(nodeId ? { nodeId } : {}), summary },
-        "succeeded",
-        { actor: "kernel" },
-      ),
-    );
-    return {
-      runId,
-      status: "succeeded",
-      terminal: true,
-      state: Object.fromEntries(stateMap.entries()),
-      events: safeReadRun(db, runId),
-    };
-  };
+  const completeRunOrAwaitUnverified = bindRc(rc, outcomes.completeRunOrAwaitUnverified);
 
   const checkBudgetBeforeTurn = (
     currentNodeId: string | null,
