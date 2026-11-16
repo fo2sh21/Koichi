@@ -1,4 +1,6 @@
 import { Database } from "bun:sqlite";
+
+type Statement = ReturnType<Database["query"]>;
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -24,8 +26,25 @@ import {
   readManifest,
   sha256Hex,
   writeManifest,
+  writeTmpThenRename,
 } from "./state-dir.ts";
 import { containedIn, hashCanonicalPath, isSecretPath, isSelfConfigPath, norm, rootRealOf } from "../tools/contracts.ts";
+
+const stmtCache = new WeakMap<Database, Map<string, Statement>>();
+
+function cachedQuery(db: Database, sql: string): Statement {
+  let perDb = stmtCache.get(db);
+  if (!perDb) {
+    perDb = new Map();
+    stmtCache.set(db, perDb);
+  }
+  let stmt = perDb.get(sql);
+  if (!stmt) {
+    stmt = db.query(sql);
+    perDb.set(sql, stmt);
+  }
+  return stmt;
+}
 
 const MUTEX_STALE_MS = 10_000;
 
@@ -133,14 +152,7 @@ function withLocksMutex<T>(stateDirInput: string | undefined, fn: (locksDir: str
 function writeAtomicLockFile(locksDir: string, targetLockPath: string, record: LockRecord): void {
   const tmp = join(locksDir, `.tmp-lock-${randomBytes(8).toString("hex")}`);
   const data = Buffer.from(JSON.stringify(record), "utf8");
-  const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
-  try {
-    writeSync(fd, data, 0, data.byteLength);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(tmp, targetLockPath);
+  writeTmpThenRename(tmp, targetLockPath, data, 0o600);
 }
 
 export interface AcquireLeaseOptions {
@@ -347,9 +359,10 @@ export function verifyWritePathFence(
       return handleFenceLost(db, runId, l.nonce, "lockfile_unreadable", approvedEventId, proposalId);
     }
 
-    const laterLeaseEvents = db
-      .query("SELECT id, run_id, payload FROM events WHERE id > ? AND kind = 'lease.taken' ORDER BY id ASC")
-      .all(l.ownerLeaseAcquiredEventId) as { id: number; run_id: string; payload: string }[];
+    const laterLeaseEvents = cachedQuery(
+      db,
+      "SELECT id, run_id, payload FROM events WHERE id > ? AND kind = 'lease.taken' ORDER BY id ASC",
+    ).all(l.ownerLeaseAcquiredEventId) as { id: number; run_id: string; payload: string }[];
 
     for (const ev of laterLeaseEvents) {
       if (ev.run_id === runId) continue;

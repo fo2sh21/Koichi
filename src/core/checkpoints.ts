@@ -20,7 +20,7 @@ import {
 import { dirname, join } from "node:path";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
-import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest } from "./state-dir.ts";
+import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest, writeTmpThenRename } from "./state-dir.ts";
 import {
   containedIn,
   hashCanonicalPath,
@@ -67,6 +67,12 @@ export interface CreateCheckpointOptions {
   reversible?: boolean;
   stateDir?: string;
   harnessRoot?: string;
+  /**
+   * Internal (rollback PRE_RESTORE): treat `paths` as an explicit scope even when empty, so an
+   * empty restore plan records zero entries instead of walking the whole workspace. User
+   * checkpoints leave this unset, keeping `paths: []` == "no scope".
+   */
+  explicitScope?: boolean;
 }
 
 export interface CreatedCheckpoint {
@@ -120,7 +126,7 @@ export function createCheckpoint(
   if (!rootReal) throw new Error(`checkpoint projectRoot unreachable: ${opts.projectRoot}`);
 
   const label = opts.label ?? `ckpt-${Date.now()}`;
-  const scopedToPaths = Boolean(opts.paths && opts.paths.length > 0);
+  const scopedToPaths = Boolean(opts.paths && (opts.explicitScope || opts.paths.length > 0));
   const candidateFiles: string[] = [];
 
   if (scopedToPaths && opts.paths) {
@@ -316,14 +322,7 @@ function restoreSingleFileSafe(
     }
   }
   const tmpPath = join(curDir, `.lma-rb-${randomBytes(8).toString("hex")}.tmp`);
-  const fd = openSync(tmpPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o644);
-  try {
-    writeSync(fd, contentBuf, 0, contentBuf.byteLength);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(tmpPath, targetAbs);
+  writeTmpThenRename(tmpPath, targetAbs, contentBuf, 0o644);
 }
 
 export async function rollbackToCheckpoint(
@@ -731,6 +730,7 @@ export async function rollbackToCheckpoint(
       projectRoot: opts.projectRoot,
       allowedRoots: opts.allowedRoots,
       paths: restorePlan.map((r) => r.abs),
+      explicitScope: true,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
     });

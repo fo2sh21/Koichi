@@ -131,6 +131,49 @@ export function containsSecretValue(text: string): boolean {
   return false;
 }
 
+export interface AtomicFsOps {
+  openSync: typeof openSync;
+  writeSync: typeof writeSync;
+  fsyncSync: typeof fsyncSync;
+  closeSync: typeof closeSync;
+  renameSync: typeof renameSync;
+  unlinkSync: typeof unlinkSync;
+}
+
+/**
+ * Write `data` to `tmp` (O_EXCL), fsync, rename onto `target`. If anything throws after the tmp
+ * is created, the fd is closed, the tmp is best-effort unlinked, and the error is rethrown.
+ */
+export function writeTmpThenRename(
+  tmp: string,
+  target: string,
+  data: Buffer,
+  mode: number,
+  ops: Partial<AtomicFsOps> = {},
+): void {
+  const o_open = ops.openSync ?? openSync;
+  const o_write = ops.writeSync ?? writeSync;
+  const o_fsync = ops.fsyncSync ?? fsyncSync;
+  const o_close = ops.closeSync ?? closeSync;
+  const o_rename = ops.renameSync ?? renameSync;
+  const o_unlink = ops.unlinkSync ?? unlinkSync;
+  const fd = o_open(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, mode);
+  try {
+    try {
+      o_write(fd, data, 0, data.byteLength);
+      o_fsync(fd);
+    } finally {
+      o_close(fd);
+    }
+    o_rename(tmp, target);
+  } catch (e) {
+    try {
+      o_unlink(tmp);
+    } catch {}
+    throw e;
+  }
+}
+
 function writeAtomicCAS(dirReal: string, hashHex: string, data: Buffer): string {
   if (!/^[0-9a-f]{64}$/.test(hashHex)) {
     throw new Error(`invalid content-addressed sha256 ref: ${hashHex}`);
@@ -144,19 +187,9 @@ function writeAtomicCAS(dirReal: string, hashHex: string, data: Buffer): string 
     return hashHex;
   }
   const tmp = join(dirReal, `.tmp-${hashHex.slice(0, 12)}-${randomBytes(6).toString("hex")}`);
-  const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
   try {
-    writeSync(fd, data, 0, data.byteLength);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    renameSync(tmp, target);
+    writeTmpThenRename(tmp, target, data, 0o600);
   } catch (e) {
-    try {
-      unlinkSync(tmp);
-    } catch {}
     if (!existsSync(target)) throw e;
   }
   return hashHex;
@@ -290,14 +323,7 @@ export function writeStagingPayload(
   const target = join(stagingDir, `${staged.proposalId}.json`);
   const tmp = join(stagingDir, `.tmp-stage-${staged.proposalId}-${randomBytes(6).toString("hex")}`);
   const data = Buffer.from(JSON.stringify(staged), "utf8");
-  const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
-  try {
-    writeSync(fd, data, 0, data.byteLength);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  renameSync(tmp, target);
+  writeTmpThenRename(tmp, target, data, 0o600);
   return target;
 }
 
