@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
+import { getAlwaysAllow } from "../gateway/gateway.ts";
 import { MAX_BLOB_BYTES, readManifest, sha256Hex } from "../core/state-dir.ts";
 import {
   hashCanonicalPath,
@@ -169,7 +170,12 @@ function safeReadVerifierFile(
   }
 }
 
-export async function executeVerifyNode(opts: RunVerifierOptions): Promise<VerifierOutcome> {
+export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<VerifierOutcome> {
+  // Persisted per-run policy (policy.always_allow_changed) is the source of truth alongside the explicit option.
+  const opts: RunVerifierOptions = {
+    ...optsIn,
+    alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? getAlwaysAllow(optsIn.db, optsIn.runId) : false),
+  };
   const { db, runId, nodeId, spec } = opts;
   const activeEffects = collectActiveEffectRecords(db, runId, opts.stateDir);
 
@@ -206,10 +212,11 @@ export async function executeVerifyNode(opts: RunVerifierOptions): Promise<Verif
     targetEffect = activeEffects[activeEffects.length - 1];
   }
 
+  const effectsById = new Map(activeEffects.map((e) => [e.eventId, e] as const));
   const coveredIds: number[] = [];
   if (spec.coversEffectEventIds && spec.coversEffectEventIds.length > 0) {
     for (const id of spec.coversEffectEventIds) {
-      if (activeEffects.some((e) => e.eventId === id)) coveredIds.push(id);
+      if (effectsById.has(id)) coveredIds.push(id);
     }
   } else if (targetEffect) {
     coveredIds.push(targetEffect.eventId);
@@ -450,11 +457,12 @@ export function verifyCompletionIntegrity(
   const validVerifiedEventIds = new Set<number>();
   const humanAckedUnverifiedIds = new Set<number>();
   const pathToVerifiedEffects = new Map<string, Set<number>>();
+  const effectsById = new Map(activeEffects.map((x) => [x.eventId, x] as const));
 
   for (const e of events) {
     if (isSeqRolledBack(e.seq, intervals)) continue;
     if (e.kind === "tool.result") {
-      const eff = activeEffects.find((x) => x.eventId === e.id);
+      const eff = effectsById.get(e.id);
       if (eff && eff.targetHash) {
         // A later write to the same targetHash invalidates any prior verifier.passed for that file.
         const priorSet = pathToVerifiedEffects.get(eff.targetHash);
@@ -491,7 +499,7 @@ export function verifyCompletionIntegrity(
         }
         const pathHashes = Array.isArray(p.verifiedPathHashes) ? p.verifiedPathHashes : [];
         for (const id of ids) {
-          const eff = activeEffects.find((x) => x.eventId === id);
+          const eff = effectsById.get(id);
           if (!eff) continue;
           if (eff.targetHash && p.verifierKind !== "host_hook" && !pathHashes.includes(eff.targetHash)) {
             continue;

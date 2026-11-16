@@ -536,7 +536,11 @@ function hasLiveWorkspaceLeaseForRun(stateDirInput: string | undefined, runId: s
 
 export interface SweepOptions {
   stateDir?: string;
+  /** Test-only: runs after orphan selection and before each run is swept (to simulate concurrent status changes). */
+  _beforeSweepRun?: (runId: string) => void;
 }
+
+class SweepSkip extends Error {}
 
 export function sweepOrphans(db: Database, exceptRunId?: string, opts: SweepOptions = {}): string[] {
   const rows = q(db, SWEEP_SQL).all(exceptRunId ?? "") as { id: string; status: string }[];
@@ -545,18 +549,21 @@ export function sweepOrphans(db: Database, exceptRunId?: string, opts: SweepOpti
     if (r.status === "paused") continue;
     if (isRunProcessLockAlive(opts.stateDir, r.id)) continue;
     if (hasLiveWorkspaceLeaseForRun(opts.stateDir, r.id)) continue;
-    sweepSingleOrphanRun(db, r.id);
-    out.push(r.id);
+    opts._beforeSweepRun?.(r.id);
+    if (sweepSingleOrphanRun(db, r.id)) out.push(r.id);
   }
   return out;
 }
 
-function sweepSingleOrphanRun(db: Database, runId: string): void {
+function sweepSingleOrphanRun(db: Database, runId: string): boolean {
   const update = q(
     db,
     "UPDATE runs SET status = 'interrupted', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
   );
+  try {
   withRetrySeq(db, runId, (s) => {
+    const cur = q(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+    if (!cur || cur.status === "paused" || TERMINAL_STATUS_SET.has(cur.status)) throw new SweepSkip();
     checkTransition(db, runId, "interrupted");
     const events = q(
       db,
@@ -616,6 +623,11 @@ function sweepSingleOrphanRun(db: Database, runId: string): void {
     update.run(runId);
     return nextSeq;
   });
+  } catch (e) {
+    if (e instanceof SweepSkip) return false;
+    throw e;
+  }
+  return true;
 }
 
 export interface FinishOptions {
