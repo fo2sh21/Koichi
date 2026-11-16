@@ -47,7 +47,15 @@ function base(ctx: ScenarioCtx) {
   return { mode: "build" as const, projectRoot: ctx.root, stateDir: ctx.stateDir };
 }
 
+let lastOutcomes: GraphRunOutcome[] = [];
+export function takeLastOutcomes(): GraphRunOutcome[] {
+  const out = lastOutcomes;
+  lastOutcomes = [];
+  return out;
+}
+
 function collect(ctx: ScenarioCtx, outcomes: GraphRunOutcome[], runIds: string[]): ScenarioResult {
+  lastOutcomes = outcomes;
   const runs: Record<string, NormEvent[]> = {};
   for (const id of runIds) runs[id] = normalize(readRun(ctx.db, id));
   return { statuses: outcomes.map((o) => (o.pauseReason ? `${o.status}:${o.pauseReason}` : o.reason ? `${o.status}:${o.reason}` : o.status)), runs };
@@ -420,6 +428,34 @@ export const GOLDEN: GoldenScenario[] = [
       const rb = await rollbackToCheckpoint(ctx.db, "g-ckpt", ckptId, { projectRoot: ctx.root, stateDir: ctx.stateDir });
       if (!rb.ok) throw new Error(`rollback failed: ${rb.reason}`);
       return collect(ctx, [o], ["g-ckpt"]);
+    },
+  },
+  {
+    name: "deferred-staging-pause-resume",
+    expect: ["paused:awaiting-ask", "succeeded"],
+    async run(ctx) {
+      const ext = join(ctx.root, "..", "ext");
+      mkdirSync(ext, { recursive: true });
+      const policy = { outsideRootPolicy: { allowedRoots: [ext] } };
+      const m: GraphManifestSpec = {
+        id: "deferred",
+        version: "1.0.0",
+        tier: "direct",
+        entryNodeId: "act-w",
+        planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write", allowOutsideRoot: true },
+        nodes: [
+          { id: "act-w", kind: "act", tool: "write_file", args: { path: join(ext, "big.txt"), content: "A".repeat(70_000) } },
+          { id: "ver-w", kind: "verify", verifier: { verifierKind: "file_hash", targetNodeId: "act-w" } },
+          { id: "stop-w", kind: "stop", stopDisposition: "succeeded" },
+        ],
+        edges: [
+          { from: "act-w", to: "ver-w" },
+          { from: "ver-w", to: "stop-w", when: "pass" },
+        ],
+      };
+      const p = await runGraph(ctx.db, "g-deferred", m, { ...base(ctx), ...policy, approvePlan: true });
+      const r = await resumeGraph(ctx.db, "g-deferred", { ...base(ctx), ...policy, humanApprovalId: "golden-deferred" });
+      return collect(ctx, [p, r], ["g-deferred"]);
     },
   },
 ];

@@ -1,0 +1,1887 @@
+{
+ "capturedFrom": "dfb0f15",
+ "note": "see tests/golden/deep.ts",
+ "scenarios": {
+  "direct-read": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "hello.txt",
+       "abs": "<DIR>/proj/hello.txt",
+       "size_at_check": 5,
+       "bytes_read": 5,
+       "truncated": false,
+       "content": "world"
+      }
+     }
+    }
+   ],
+   "budgets": {
+    "g-direct-read": {
+     "steps_used": 0,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-direct-read": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "retrieve-1"
+     },
+     {
+      "nodeId": "retrieve-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "retrieve-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "retrieve-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {
+      "nodeId": "stop-1",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "direct-write": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "w.txt",
+       "abs": "<DIR>/proj/w.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "50e721e49c013f00c62cf59f2163542a9d8df02464efeb615d31051b0fddc326",
+       "preSize": null,
+       "postSize": 1,
+       "backupBlobRef": null,
+       "postBlobRef": "50e721e49c013f00c62cf59f2163542a9d8df02464efeb615d31051b0fddc326",
+       "createdDirs": []
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-direct-write": {
+     "steps_used": 0,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-direct-write": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "act-1"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {},
+     {
+      "nodeId": "stop-1",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+    "proj/w.txt": "50e721e49c013f00c62cf59f2163542a9d8df02464efeb615d31051b0fddc326"
+   }
+  },
+  "direct-reason": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "finalAnswer": "done",
+      "done": true
+     }
+    }
+   ],
+   "budgets": {
+    "g-direct-reason": {
+     "steps_used": 1,
+     "tokens_used": 15,
+     "cost_used": 0.001
+    }
+   },
+   "payloads": {
+    "g-direct-reason": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "reason-1"
+     },
+     {
+      "nodeId": "reason-1",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {
+      "nodeId": "stop-1",
+      "summary": "done"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "react-three-turn": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "out.txt",
+       "abs": "<DIR>/proj/out.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "58190ffabf981aa3956f64e7fb6c336b181e7145950a37f4ce6d761a81f5d083",
+       "preSize": null,
+       "postSize": 9,
+       "backupBlobRef": null,
+       "postBlobRef": "58190ffabf981aa3956f64e7fb6c336b181e7145950a37f4ce6d761a81f5d083",
+       "createdDirs": []
+      },
+      "finalAnswer": "All done",
+      "done": true,
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-react": {
+     "steps_used": 3,
+     "tokens_used": 95,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-react": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {},
+     {
+      "nodeId": "stop-1",
+      "summary": "All done"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+    "proj/out.txt": "58190ffabf981aa3956f64e7fb6c336b181e7145950a37f4ce6d761a81f5d083"
+   }
+  },
+  "plan-verify-repair": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastCheckpointId": 1,
+      "lastToolOutput": {
+       "path": "config.json",
+       "abs": "<DIR>/proj/config.json",
+       "existedBefore": true,
+       "preSha256": "2a1872c922f8b61f9016f345dda22ea7b2d2707658b7ad5061f724440b1d6559",
+       "postSha256": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+       "preSize": 9,
+       "postSize": 11,
+       "backupBlobRef": "2a1872c922f8b61f9016f345dda22ea7b2d2707658b7ad5061f724440b1d6559",
+       "postBlobRef": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+       "createdDirs": []
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "schema_check passed"
+     }
+    }
+   ],
+   "budgets": {
+    "g-pvr": {
+     "steps_used": 1,
+     "tokens_used": 35,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-pvr": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "ckpt-1"
+     },
+     {},
+     {
+      "nodeId": "act-1"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "act-1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "verify-1",
+      "reason": "invalid JSON: JSON Parse error: Expected '}'"
+     },
+     {
+      "nodeId": "repair-1"
+     },
+     {
+      "nodeId": "repair-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "repair-1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "repair-1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "repair-1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "verify-1"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {},
+     {
+      "nodeId": "stop-1",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/config.json": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "approval-pause-resume": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-plan-approval",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "finalAnswer": "done",
+      "done": true
+     }
+    }
+   ],
+   "budgets": {
+    "g-approval": {
+     "steps_used": 1,
+     "tokens_used": 15,
+     "cost_used": 0.001
+    }
+   },
+   "payloads": {
+    "g-approval": [
+     {},
+     {
+      "reason": "awaiting-plan-approval",
+      "summary": {
+       "planId": "approval-plan",
+       "version": "1.0.0",
+       "declaredCapabilities": [
+        "read_file"
+       ],
+       "maxEffectClass": "self_config",
+       "hasIrreversible": false,
+       "hasOutsideRootWrite": false,
+       "maxSurface": {
+        "nodeCount": 2,
+        "edgeCount": 1,
+        "maxRetryProduct": 1
+       },
+       "constraints": [],
+       "registrySnapshotHash": "dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32"
+      }
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "r-1"
+     },
+     {
+      "nodeId": "r-1",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "s-1"
+     },
+     {},
+     {
+      "nodeId": "s-1",
+      "summary": "done"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "ask-pause-resume": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-ask",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastAskAnswer": "yes",
+      "lastToolOutput": {
+       "path": "answered.txt",
+       "abs": "<DIR>/proj/answered.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d",
+       "preSize": null,
+       "postSize": 3,
+       "backupBlobRef": null,
+       "postBlobRef": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d",
+       "createdDirs": []
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-ask": {
+     "steps_used": 0,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-ask": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "ask-1"
+     },
+     {},
+     {},
+     {},
+     {
+      "nodeId": "ask-1",
+      "reason": "awaiting-ask"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "w-1"
+     },
+     {
+      "nodeId": "w-1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "w-1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "w-1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "v-1"
+     },
+     {
+      "nodeId": "v-1"
+     },
+     {
+      "nodeId": "s-1"
+     },
+     {},
+     {
+      "nodeId": "s-1",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/answered.txt": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "budget-pause-grant": {
+   "outcomes": [
+    {
+     "status": "paused:budget_threshold",
+     "terminal": false,
+     "state": {
+      "lastToolOutput": {
+       "path": "hello.txt",
+       "abs": "<DIR>/proj/hello.txt",
+       "size_at_check": 5,
+       "bytes_read": 5,
+       "truncated": false,
+       "content": "world"
+      }
+     }
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "hello.txt",
+       "abs": "<DIR>/proj/hello.txt",
+       "size_at_check": 5,
+       "bytes_read": 5,
+       "truncated": false,
+       "content": "world"
+      },
+      "finalAnswer": "done",
+      "done": true
+     }
+    }
+   ],
+   "budgets": {
+    "g-budget": {
+     "steps_used": 6,
+     "tokens_used": 90,
+     "cost_used": 0.006
+    }
+   },
+   "payloads": {
+    "g-budget": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
+     {},
+     {},
+     {
+      "reason": "budget_threshold",
+      "summary": "Paused at budget threshold: steps 5/5"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "stop-1"
+     },
+     {},
+     {
+      "nodeId": "stop-1",
+      "summary": "done"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "breaker-repeated-call-auto": {
+   "outcomes": [
+    {
+     "status": "failed",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "b.txt",
+       "abs": "<DIR>/proj/b.txt",
+       "size_at_check": 3,
+       "bytes_read": 3,
+       "truncated": false,
+       "content": "bbb"
+      }
+     }
+    }
+   ],
+   "budgets": {
+    "g-breaker-auto": {
+     "steps_used": 6,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-breaker-auto": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "tool": "read_file",
+      "reason": "repeated_call_warning"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "tool": "read_file",
+      "reason": "repeated_call_warning"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "reason": "repeated_call"
+     },
+     {
+      "status": "failed"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "breaker-repeated-call-interactive": {
+   "outcomes": [
+    {
+     "status": "paused:repeated_call",
+     "terminal": false,
+     "state": {
+      "lastToolOutput": {
+       "path": "b.txt",
+       "abs": "<DIR>/proj/b.txt",
+       "size_at_check": 3,
+       "bytes_read": 3,
+       "truncated": false,
+       "content": "bbb"
+      }
+     }
+    }
+   ],
+   "budgets": {
+    "g-breaker-int": {
+     "steps_used": 6,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-breaker-int": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "tool": "read_file",
+      "reason": "repeated_call_warning"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {
+      "tool": "read_file",
+      "reason": "repeated_call_warning"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
+     {},
+     {
+      "tool": "read_file",
+      "reason": "repeated_call",
+      "summary": "repeated call (3x) on read_file"
+     },
+     {
+      "status": "paused"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "subgraph-ask-resume": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-amendment",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "paused:awaiting-ask",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastAskAnswer": "yes",
+      "lastToolOutput": {
+       "path": "after-sub.txt",
+       "abs": "<DIR>/proj/after-sub.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "6d388d29cd7aee3b77fb86462745dc8c57a5a417f4620a4d753defba64e33442",
+       "preSize": null,
+       "postSize": 8,
+       "backupBlobRef": null,
+       "postBlobRef": "6d388d29cd7aee3b77fb86462745dc8c57a5a417f4620a4d753defba64e33442",
+       "createdDirs": []
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-sub": {
+     "steps_used": 1,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-sub": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "reason-emit"
+     },
+     {
+      "nodeId": "reason-emit",
+      "stopReason": "continue"
+     },
+     {},
+     {},
+     {},
+     {
+      "nodeId": "reason-emit",
+      "reason": "awaiting-amendment"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "reason-emit"
+     },
+     {
+      "nodeId": "child-ask"
+     },
+     {},
+     {},
+     {},
+     {
+      "nodeId": "child-ask",
+      "reason": "awaiting-ask"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "child-write"
+     },
+     {
+      "nodeId": "child-write",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "child-write",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "child-write",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "v-child"
+     },
+     {
+      "nodeId": "v-child"
+     },
+     {
+      "nodeId": "reason-emit",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "reason-emit",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "reason-emit",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "v-parent"
+     },
+     {
+      "nodeId": "v-parent"
+     },
+     {
+      "nodeId": "st-parent"
+     },
+     {},
+     {
+      "nodeId": "st-parent",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/after-sub.txt": "6d388d29cd7aee3b77fb86462745dc8c57a5a417f4620a4d753defba64e33442",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/child.txt": "7adf480b0a0e361c71403568f9cdf454cc39e6229c054bc50d1df2bc36fe39cc",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "loop-body-ask-resume": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-ask",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastAskAnswer": "yes",
+      "lastToolOutput": {
+       "path": "body.txt",
+       "abs": "<DIR>/proj/body.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5",
+       "preSize": null,
+       "postSize": 4,
+       "backupBlobRef": null,
+       "postBlobRef": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5",
+       "createdDirs": []
+      },
+      "done": true,
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-loop-body": {
+     "steps_used": 1,
+     "tokens_used": 10,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-loop-body": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "l1"
+     },
+     {
+      "nodeId": "b-ask"
+     },
+     {},
+     {},
+     {},
+     {
+      "nodeId": "b-ask",
+      "reason": "awaiting-ask"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "l1"
+     },
+     {
+      "nodeId": "b-reason"
+     },
+     {
+      "nodeId": "b-reason",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "b-reason",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "b-reason",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "b-reason",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "b-verify"
+     },
+     {
+      "nodeId": "b-verify"
+     },
+     {
+      "nodeId": "s-end"
+     },
+     {},
+     {
+      "nodeId": "s-end",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/body.txt": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "multi-proposal-batch-pause": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-amendment",
+     "terminal": false,
+     "state": {
+      "lastToolOutput": {
+       "path": "m1.txt",
+       "abs": "<DIR>/proj/m1.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed",
+       "preSize": null,
+       "postSize": 3,
+       "backupBlobRef": null,
+       "postBlobRef": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed",
+       "createdDirs": []
+      }
+     }
+    },
+    {
+     "status": "paused:awaiting-ask",
+     "terminal": false,
+     "state": {
+      "lastToolOutput": {
+       "path": "m3.txt",
+       "abs": "<DIR>/proj/m3.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
+       "preSize": null,
+       "postSize": 5,
+       "backupBlobRef": null,
+       "postBlobRef": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
+       "createdDirs": []
+      },
+      "done": true,
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "m3.txt",
+       "abs": "<DIR>/proj/m3.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
+       "preSize": null,
+       "postSize": 5,
+       "backupBlobRef": null,
+       "postBlobRef": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
+       "createdDirs": []
+      },
+      "done": true,
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-multi": {
+     "steps_used": 1,
+     "tokens_used": 10,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-multi": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {},
+     {
+      "nodeId": "r1"
+     },
+     {
+      "nodeId": "r1",
+      "stopReason": "completed"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file"
+     },
+     {},
+     {},
+     {},
+     {},
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "reason": "awaiting-amendment"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "r1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "v1"
+     },
+     {
+      "nodeId": "v1"
+     },
+     {
+      "nodeId": "s1"
+     },
+     {},
+     {},
+     {},
+     {},
+     {
+      "reason": "awaiting-ask"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {},
+     {},
+     {
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "ext/m2.txt": "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3",
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+    "proj/m1.txt": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed",
+    "proj/m3.txt": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f"
+   }
+  },
+  "checkpoint-rollback": {
+   "outcomes": [
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastCheckpointId": 1,
+      "lastToolOutput": {
+       "path": "newSub/created.txt",
+       "abs": "<DIR>/proj/newSub/created.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "406effb1e9c59672c66a598c2b21e331b23b16c54024e96d6df3e7c173549791",
+       "preSize": null,
+       "postSize": 7,
+       "backupBlobRef": null,
+       "postBlobRef": "406effb1e9c59672c66a598c2b21e331b23b16c54024e96d6df3e7c173549791",
+       "createdDirs": [
+        "newSub"
+       ]
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-ckpt": {
+     "steps_used": 0,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-ckpt": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {
+      "nodeId": "c1"
+     },
+     {},
+     {
+      "nodeId": "w1"
+     },
+     {
+      "nodeId": "w1",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "w1",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "w1",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "w2"
+     },
+     {
+      "nodeId": "w2",
+      "tool": "write_file"
+     },
+     {
+      "nodeId": "w2",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "w2",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "v1"
+     },
+     {
+      "nodeId": "v1"
+     },
+     {
+      "nodeId": "v2"
+     },
+     {
+      "nodeId": "v2"
+     },
+     {
+      "nodeId": "s1"
+     },
+     {},
+     {
+      "nodeId": "s1",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     },
+     {},
+     {},
+     {},
+     {},
+     {}
+    ]
+   },
+   "disk": {
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  },
+  "deferred-staging-pause-resume": {
+   "outcomes": [
+    {
+     "status": "paused:awaiting-ask",
+     "terminal": false,
+     "state": {}
+    },
+    {
+     "status": "succeeded",
+     "terminal": true,
+     "state": {
+      "lastToolOutput": {
+       "path": "<DIR>/ext/big.txt",
+       "abs": "<DIR>/ext/big.txt",
+       "existedBefore": false,
+       "preSha256": null,
+       "postSha256": "b80935d45c7fcb544ad1b841005e50e452239aef65d3e0b6c07976a50f356c69",
+       "preSize": null,
+       "postSize": 70000,
+       "backupBlobRef": null,
+       "postBlobRef": "b80935d45c7fcb544ad1b841005e50e452239aef65d3e0b6c07976a50f356c69",
+       "createdDirs": []
+      },
+      "lastVerifierPassed": true,
+      "lastVerifierReason": "file_hash matched"
+     }
+    }
+   ],
+   "budgets": {
+    "g-deferred": {
+     "steps_used": 0,
+     "tokens_used": 0,
+     "cost_used": 0
+    }
+   },
+   "payloads": {
+    "g-deferred": [
+     {},
+     {
+      "status": "approved"
+     },
+     {
+      "status": "running"
+     },
+     {},
+     {},
+     {
+      "nodeId": "act-w"
+     },
+     {
+      "nodeId": "act-w",
+      "tool": "write_file"
+     },
+     {},
+     {},
+     {},
+     {},
+     {
+      "nodeId": "act-w",
+      "tool": "write_file",
+      "reason": "awaiting-ask"
+     },
+     {
+      "status": "paused"
+     },
+     {},
+     {},
+     {},
+     {
+      "status": "running"
+     },
+     {
+      "nodeId": "act-w",
+      "tool": "write_file",
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "act-w",
+      "tool": "write_file",
+      "ok": true,
+      "effectClass": "file_write"
+     },
+     {
+      "nodeId": "ver-w"
+     },
+     {
+      "nodeId": "ver-w"
+     },
+     {
+      "nodeId": "stop-w"
+     },
+     {},
+     {},
+     {
+      "nodeId": "stop-w",
+      "summary": "completed"
+     },
+     {
+      "status": "succeeded"
+     }
+    ]
+   },
+   "disk": {
+    "ext/big.txt": "b80935d45c7fcb544ad1b841005e50e452239aef65d3e0b6c07976a50f356c69",
+    "proj/a.txt": "9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0",
+    "proj/b.txt": "3e744b9dc39389baf0c5a0660589b8402f3dbb49b89b3e75f2c9355852a3c677",
+    "proj/base.txt": "8ba8496a2525ae171ffd104d632dede6ef418d9b95962a9d88e2fcdbc8d48d24",
+    "proj/hello.txt": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+   }
+  }
+ }
+}

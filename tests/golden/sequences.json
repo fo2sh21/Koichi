@@ -1,5 +1,5 @@
 {
- "capturedFrom": "d19bbbe; additions from ad58c15",
+ "capturedFrom": "d19bbbe; additions from ad58c15; additions from dfb0f15",
  "note": "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts",
  "scenarios": {
   "direct-read": {
@@ -1866,6 +1866,146 @@
      [
       "run.status",
       "user",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.completed",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ]
+    ]
+   }
+  },
+  "deferred-staging-pause-resume": {
+   "statuses": [
+    "paused:awaiting-ask",
+    "succeeded"
+   ],
+   "runs": {
+    "g-deferred": [
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "user",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "tool.proposed",
+      "model",
+      null
+     ],
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "pause.snapshot",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.paused",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "run.status",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "ask.resolved",
+      "user",
+      null
+     ],
+     [
+      "run.status",
+      "user",
+      null
+     ],
+     [
+      "tool.approved",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "tool.result",
+      "tool",
+      "tool.approved"
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "verifier.passed",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
       null
      ],
      [
