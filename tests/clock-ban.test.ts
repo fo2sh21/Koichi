@@ -38,8 +38,11 @@ describe("wall-clock/RNG ban", () => {
       expect(`${file}: ${/core\/clock(\.ts)?["']/.test(src)}`).toBe(`${file}: false`);
     }
     // New files under src/graph/ must be classified here before they can import the clock.
-    const known = new Set([...nodeSide, "executor.ts"]);
-    expect(tsFiles(join(import.meta.dir, "..", "src", "graph")).map((f) => f.split(/[\\/]/).pop()!).filter((f) => !known.has(f))).toEqual([]);
+    const kernelSide = ["executor.ts", "engine/types.ts", "engine/log-retry.ts"];
+    const known = new Set([...nodeSide, ...kernelSide]);
+    const graphDir = join(import.meta.dir, "..", "src", "graph");
+    const rel = (f: string) => f.slice(graphDir.length + 1).split(/[\\/]/).join("/");
+    expect(tsFiles(graphDir).map(rel).filter((f) => !known.has(f))).toEqual([]);
   });
 
   test("the pattern catches each banned form", () => {

@@ -67,262 +67,37 @@ import {
 } from "./runtime.ts";
 import { executeVerifyNode, verifyCompletionIntegrity, type HostVerifierFn } from "./verifier.ts";
 
-export interface CursorFrame {
-  frameId: string;
-  nodeId: string;
-  kind: string;
-  iteration: number;
-  maxIterations: number;
-  repairRound: number;
-  bodyNodeId?: string | null;
-}
-
-export interface PendingProposalState {
-  proposalEventId: number;
-  nodeId: string;
-  tool: string;
-  args: unknown;
-  deferred: boolean;
-  contentSha256?: string;
-  askScope?: string;
-  amendmentRequired?: boolean;
-  effectiveEffectClass?: EffectClass;
-  inProjectRoot?: boolean;
-  stopReasonAfterPending?: "completed" | "abstain" | "continue";
-  remainingProposals?: ModelToolProposal[];
-  canonicalAbs?: string;
-  nodeReversibility?: Reversibility;
-}
-
-export interface PendingSubgraphState {
-  nodeId: string;
-  pathPrefix?: string;
-  manifest: GraphManifestSpec;
-  nestingDepth?: number;
-  parentRetryMultiplier?: number;
-  remainingProposals?: ModelToolProposal[];
-  stopReasonAfterSubgraph?: "completed" | "abstain" | "continue";
-  outerNodeReversibility?: Reversibility;
-}
-
-export interface SubgraphStackFrame {
-  nodeId: string;
-  pathPrefix: string;
-  manifest: GraphManifestSpec;
-  nestingDepth: number;
-  parentRetryMultiplier: number;
-  currentNodeId: string | null;
-  frames: CursorFrame[];
-  parentCurrentNodeId: string | null;
-  parentFrames: CursorFrame[];
-  remainingProposals?: ModelToolProposal[];
-  stopReasonAfterSubgraph?: "completed" | "abstain" | "continue";
-  outerNodeReversibility?: Reversibility;
-}
-
-export interface PersistedGraphState {
-  runId: string;
-  manifest: GraphManifestSpec;
-  registrySnapshot: RegistrySnapshot;
-  planEnvelope: PlanEnvelope;
-  cursor: {
-    currentNodeId: string | null;
-    frames: CursorFrame[];
-    stateEntries: [string, unknown][];
-    observations: unknown[];
-    trackedPaths: string[];
-    consecutiveFailures: number;
-    callHistory: { sig: string; resultHash: string }[];
-    repairCounts: [string, number][];
-    pendingProposal: PendingProposalState | null;
-    pendingSubgraph?: PendingSubgraphState | null;
-    subgraphStack?: SubgraphStackFrame[];
-    pendingUnverifiedEventIds?: number[] | null;
-  };
-}
-
-export interface GraphExecutorOptions {
-  mode: Mode;
-  projectRoot: string;
-  outsideRootPolicy?: OutsideRootPolicy;
-  alwaysAllow?: boolean;
-  approvePlan?: boolean;
-  maxSteps?: number;
-  maxTokens?: number;
-  maxCostUsd?: number;
-  notifyOnly?: boolean;
-  stateDir?: string;
-  harnessRoot?: string;
-  modelHandler?: ModelTurnHandler;
-  verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
-  repeatedCallWarn?: number;
-  repeatedCallPause?: number;
-  maxConsecutiveFailures?: number;
-  inactivityWatchdogMs?: number;
-  beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
-  registry?: ToolRegistry;
-}
-
-export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approvePlan"> {
-  approvePlan?: boolean;
-  approveAmendment?: boolean;
-  humanApprovalId?: string;
-  answer?: unknown;
-  ackDrift?: boolean;
-  ackRegistryChange?: boolean;
-  rejectUnverified?: boolean;
-  budgetGrant?: ResetBudgetWindowOptions;
-}
-
-export interface GraphRunOutcome {
-  runId: string;
-  status: "succeeded" | "failed" | "paused" | "cancelled" | "timed_out" | "interrupted";
-  terminal: boolean;
-  reason?: string;
-  subReason?: string;
-  pauseReason?: string;
-  driftDetected?: boolean;
-  registryChanged?: string[];
-  maintenanceReadOnly?: boolean;
-  unverifiedEventIds?: number[];
-  state: Record<string, unknown>;
-  events: LogEvent[];
-}
-
-class WatchdogTimeoutError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "WatchdogTimeoutError";
-  }
-}
-
-class LogUnwritableFailure extends Error {
-  constructor(operation: string, causeMessage: string) {
-    super(`${operation}: ${causeMessage}`);
-    this.name = "LogUnwritableFailure";
-  }
-}
-
-function getSqliteErrorInfo(err: unknown): { code: string; msg: string; isBusy: boolean; isStorage: boolean } {
-  const msg = err instanceof Error ? err.message : String(err);
-  const rawCode = (err as { code?: unknown } | null)?.code;
-  const code = typeof rawCode === "string" ? rawCode : "";
-  const isBusy =
-    code.startsWith("SQLITE_BUSY") ||
-    code.startsWith("SQLITE_LOCKED") ||
-    /database is locked|database table is locked/i.test(msg);
-  const isStorage =
-    isBusy ||
-    code.startsWith("SQLITE_READONLY") ||
-    code.startsWith("SQLITE_FULL") ||
-    code.startsWith("SQLITE_IOERR") ||
-    code.startsWith("SQLITE_CORRUPT") ||
-    code.startsWith("SQLITE_PERM") ||
-    code.startsWith("SQLITE_CANTOPEN") ||
-    /readonly database|database or disk is full|disk I\/O error|query_only|log_unwritable/i.test(msg);
-  return { code, msg, isBusy, isStorage };
-}
-
-function withLogWriteRetry<T>(operation: string, fn: () => T): T {
-  let lastErr: unknown;
-  const maxAttempts = 2; // 1 initial attempt + 1 bounded retry per 37 §4
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      return fn();
-    } catch (err) {
-      lastErr = err;
-      const info = getSqliteErrorInfo(err);
-      if (!info.isStorage) {
-        throw err;
-      }
-      // Transient BUSY or persistent storage failure both retry at most once synchronously, then enter fail-closed maintenance-read-only
-    }
-  }
-  const finalInfo = getSqliteErrorInfo(lastErr);
-  throw new LogUnwritableFailure(operation, finalInfo.msg);
-}
-
-async function withLogWriteRetryAsync<T>(operation: string, fn: () => Promise<T>): Promise<T> {
-  let lastErr: unknown;
-  const maxAttempts = 2;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      const info = getSqliteErrorInfo(err);
-      if (!info.isStorage) {
-        throw err;
-      }
-    }
-  }
-  const finalInfo = getSqliteErrorInfo(lastErr);
-  throw new LogUnwritableFailure(operation, finalInfo.msg);
-}
-
-function safeReadRun(db: Database, runId: string): LogEvent[] {
-  try {
-    return readRun(db, runId);
-  } catch {
-    return [];
-  }
-}
-
-function enterMaintenanceReadOnly(
-  db: Database,
-  runId: string,
-  stateObj: Record<string, unknown>,
-  detail: string,
-  releaseLeaseFn?: () => void,
-): GraphRunOutcome {
-  try {
-    releaseLeaseFn?.();
-  } catch {}
-  try {
-    const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-    if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted"].includes(row.status)) {
-      finishRun(
-        db,
-        runId,
-        "run.failed",
-        { reason: "log_unwritable", detail: detail.slice(0, 500) },
-        "failed",
-        { actor: "kernel" },
-      );
-    }
-  } catch {
-    // Log is completely unwritable: stop mutating state and return maintenanceReadOnly: true cleanly.
-  }
-  return {
-    runId,
-    status: "failed",
-    terminal: true,
-    reason: "log_unwritable",
-    maintenanceReadOnly: true,
-    state: stateObj,
-    events: safeReadRun(db, runId),
-  };
-}
-
-function canonicalJson(val: unknown): string {
-  if (val === null || typeof val !== "object") return JSON.stringify(val);
-  if (Array.isArray(val)) return `[${val.map(canonicalJson).join(",")}]`;
-  const rec = val as Record<string, unknown>;
-  const keys = Object.keys(rec).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
-}
-
-function stripEphemeralFields(val: unknown): unknown {
-  if (val === null || typeof val !== "object") return val;
-  if (Array.isArray(val)) return val.map(stripEphemeralFields);
-  const rec = val as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rec)) {
-    if (k === "mtimeMs" || k === "preMtimeMs" || k === "postMtimeMs" || k === "durationMs") continue;
-    out[k] = stripEphemeralFields(v);
-  }
-  return out;
-}
+export type {
+  CursorFrame,
+  GraphExecutorOptions,
+  GraphRunOutcome,
+  PendingProposalState,
+  PendingSubgraphState,
+  PersistedGraphState,
+  ResumeGraphOptions,
+  SubgraphStackFrame,
+} from "./engine/types.ts";
+import type {
+  CursorFrame,
+  GraphExecutorOptions,
+  GraphRunOutcome,
+  PendingProposalState,
+  PendingSubgraphState,
+  PersistedGraphState,
+  ResumeGraphOptions,
+  SubgraphStackFrame,
+} from "./engine/types.ts";
+import {
+  LogUnwritableFailure,
+  WatchdogTimeoutError,
+  canonicalJson,
+  enterMaintenanceReadOnly,
+  getSqliteErrorInfo,
+  safeReadRun,
+  stripEphemeralFields,
+  withLogWriteRetry,
+  withLogWriteRetryAsync,
+} from "./engine/log-retry.ts";
 
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
