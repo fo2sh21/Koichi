@@ -26,6 +26,13 @@ import {
 } from "./log-retry.ts";
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
 
+export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
+  const v = (blob as { v?: unknown }).v;
+  if (v === undefined) return { ...blob, v: 1 };
+  if (v !== 1) throw new Error(`persisted graph state v${String(v)} is newer than this code (v1): refuse, upgrade the code`);
+  return blob;
+}
+
 export function findLatestPlanStateRef(db: Database, runId: string): string | null {
   const events = readRun(db, runId);
   for (let i = events.length - 1; i >= 0; i--) {
@@ -57,7 +64,7 @@ export async function resumeGraph(
   if (!planRef) {
     throw new Error(`cannot resume run ${runId}: missing plan.state manifest reference`);
   }
-  let persisted = readManifest<PersistedGraphState>(opts.stateDir, planRef);
+  let persisted = readPersistedState(readManifest<PersistedGraphState>(opts.stateDir, planRef));
 
   let heldLease: AcquiredWorkspaceLease | null = null;
   let leaseHandedOff = false;
@@ -93,7 +100,7 @@ export async function resumeGraph(
           events: safeReadRun(db, runId),
         };
       }
-      persisted = { ...persisted, registrySnapshot: fresh };
+      persisted = { ...persisted, v: 1, registrySnapshot: fresh };
       if (opts.stateDir) {
         const repinnedRef = writeManifest(opts.stateDir, persisted);
         withLogWriteRetry("plan.registry_repinned", () =>

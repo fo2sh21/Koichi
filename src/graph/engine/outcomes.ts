@@ -39,6 +39,7 @@ export function saveCursorAndPause(
     savedTopFrames = cloneFramesList(savedSubgraphStack[0].parentFrames);
   }
   const nextPersisted: PersistedGraphState = {
+    v: 1,
     runId,
     manifest: persisted.manifest,
     registrySnapshot: persisted.registrySnapshot,

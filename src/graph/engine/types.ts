@@ -60,6 +60,8 @@ export interface SubgraphStackFrame {
 }
 
 export interface PersistedGraphState {
+  // Absent on blobs written before M0.4; read as 1.
+  v?: 1;
   runId: string;
   manifest: GraphManifestSpec;
   registrySnapshot: RegistrySnapshot;

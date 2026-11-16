@@ -62,6 +62,7 @@ export async function runGraph(
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));
 
     const initialPersisted: PersistedGraphState = {
+      v: 1,
       runId,
       manifest,
       registrySnapshot: desugared.registrySnapshot,
