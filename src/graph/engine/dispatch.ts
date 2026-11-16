@@ -1,5 +1,5 @@
-import { appendEvent } from "../../core/event-log.ts";
-import { acquireWorkspaceLease, verifyWritePathFence, WorkspaceLeaseConflictError } from "../../core/lease.ts";
+import { appendEvent, appendEventGuarded, GuardRejected, type LogEvent } from "../../core/event-log.ts";
+import { acquireWorkspaceLease, checkWritePathFence, recordFenceLost, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
 import { deepFreeze } from "../../executor/executor.ts";
 import { check } from "../../gateway/gateway.ts";
@@ -417,9 +417,55 @@ export async function dispatchSingleTool(
     });
   }
 
-  if (def.tier !== "read" && rc.activeLease) {
-    const fence = verifyWritePathFence(db, runId, rc.activeLease, approvedEv.id, proposalEventId);
-    if (!fence.ok) {
+  const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
+  const targetManifestRef = verdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
+  // #5a: the fence and status checks run inside the tool.result write transaction, so a lease
+  // takeover or status change cannot commit between the check and the result.
+  let fenceLost: { nonce: string; detail: string } | null = null;
+  let liveStatus: string | null = null;
+  let resEv: LogEvent;
+  try {
+    resEv = withLogWriteRetry("tool.result.ok", () =>
+      appendEventGuarded(
+        db,
+        runId,
+        "tool.result",
+        {
+          nodeId,
+          proposalId: proposalEventId,
+          approvedEventId: approvedEv.id,
+          tool: toolName,
+          effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
+          reversibility: effectiveReversibility,
+          targetHash,
+          targetManifestRef,
+          humanApprovalId: approvalToUse ?? null,
+          ok: true,
+          output,
+        },
+        { parentId: approvedEv.id, actor: "tool" },
+        () => {
+          if (def.tier !== "read" && rc.activeLease) {
+            const fence = checkWritePathFence(db, runId, rc.activeLease);
+            if (!fence.ok) {
+              fenceLost = { nonce: fence.nonce, detail: fence.detail };
+              return fence.detail;
+            }
+          }
+          const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+          if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out"].includes(liveRunRow.status)) {
+            liveStatus = liveRunRow.status;
+            return liveRunRow.status;
+          }
+          return null;
+        },
+      ),
+    );
+  } catch (err) {
+    if (!(err instanceof GuardRejected)) throw err;
+    const lost = fenceLost as { nonce: string; detail: string } | null;
+    if (lost) {
+      const fence = recordFenceLost(db, runId, lost.nonce, lost.detail, approvedEv.id, proposalEventId);
       releaseActiveLeaseSafe(rc);
       const early: GraphRunOutcome = {
         runId,
@@ -434,10 +480,7 @@ export async function dispatchSingleTool(
         earlyReturn: early,
       };
     }
-  }
-
-  const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-  if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out"].includes(liveRunRow.status)) {
+    const status = liveStatus as unknown as string;
     if (def.tier !== "read") {
       try {
         withLogWriteRetry("unconfirmed_effect.status", () =>
@@ -449,7 +492,7 @@ export async function dispatchSingleTool(
               approvedEventId: approvedEv.id,
               proposalId: proposalEventId,
               tool: toolName,
-              reason: `run_status_${liveRunRow.status}_during_execution`,
+              reason: `run_status_${status}_during_execution`,
             },
             { parentId: approvedEv.id, actor: "kernel" },
           ),
@@ -458,41 +501,17 @@ export async function dispatchSingleTool(
     }
     const early: GraphRunOutcome = {
       runId,
-      status: liveRunRow.status as GraphRunOutcome["status"],
+      status: status as GraphRunOutcome["status"],
       terminal: true,
-      reason: liveRunRow.status,
+      reason: status,
       state: Object.fromEntries(stateMap.entries()),
       events: safeReadRun(db, runId),
     };
     return {
-      result: { ok: false, error: `run became ${liveRunRow.status}`, earlyOutcome: early },
+      result: { ok: false, error: `run became ${status}`, earlyOutcome: early },
       earlyReturn: early,
     };
   }
-
-  const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
-  const targetManifestRef = verdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
-  const resEv = withLogWriteRetry("tool.result.ok", () =>
-    appendEvent(
-      db,
-      runId,
-      "tool.result",
-      {
-        nodeId,
-        proposalId: proposalEventId,
-        approvedEventId: approvedEv.id,
-        tool: toolName,
-        effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
-        reversibility: effectiveReversibility,
-        targetHash,
-        targetManifestRef,
-        humanApprovalId: approvalToUse ?? null,
-        ok: true,
-        output,
-      },
-      { parentId: approvedEv.id, actor: "tool" },
-    ),
-  );
 
   rc.consecutiveFailures = 0;
   observations.push({ tool: toolName, ok: true, output });

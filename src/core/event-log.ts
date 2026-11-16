@@ -732,12 +732,48 @@ export function setRunStatus(db: Database, runId: string, status: RunStatus, act
   return finishRun(db, runId, "run.status", { status }, status, { actor }, false);
 }
 
+export class GuardRejected extends Error {
+  readonly detail: string;
+  constructor(detail: string) {
+    super(`append guard rejected: ${detail}`);
+    this.name = "GuardRejected";
+    this.detail = detail;
+  }
+}
+
 export function appendEvent(
   db: Database,
   runId: string,
   kind: string,
   payload: unknown,
   opts: AppendOptions = {} as AppendOptions,
+): LogEvent {
+  return appendEventImpl(db, runId, kind, payload, opts, null);
+}
+
+/**
+ * Like appendEvent, but `guard` runs inside the same BEGIN IMMEDIATE transaction, before the
+ * insert: nothing another writer commits can land between the check and the event. A non-null
+ * return aborts the write (nothing is inserted) and throws GuardRejected with that detail.
+ */
+export function appendEventGuarded(
+  db: Database,
+  runId: string,
+  kind: string,
+  payload: unknown,
+  opts: AppendOptions,
+  guard: () => string | null,
+): LogEvent {
+  return appendEventImpl(db, runId, kind, payload, opts, guard);
+}
+
+function appendEventImpl(
+  db: Database,
+  runId: string,
+  kind: string,
+  payload: unknown,
+  opts: AppendOptions,
+  guard: (() => string | null) | null,
 ): LogEvent {
   if (!opts.actor) throw new Error("actor is required: pass user, kernel, model, or tool");
   checkEventActorRules(kind, opts.actor);
@@ -750,6 +786,10 @@ export function appendEvent(
   const seq = withRetrySeq(db, runId, (s) => {
     const runRow = q(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
     if (!runRow) throw new Error(`run not found: ${runId}`);
+    if (guard) {
+      const rejected = guard();
+      if (rejected !== null) throw new GuardRejected(rejected);
+    }
     if (TERMINAL_STATUS_SET.has(runRow.status)) {
       if ((opts.actor !== "kernel" && opts.actor !== "user") || !isPostTerminalAllowedKind(kind)) {
         throw new Error(`cannot append ${kind} (actor=${opts.actor}) to terminal run ${runId} (status=${runRow.status})`);

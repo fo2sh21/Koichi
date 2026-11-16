@@ -328,35 +328,27 @@ export function releaseWorkspaceLease(db: Database, runId: string, lease: Acquir
   });
 }
 
-export function verifyWritePathFence(
+/** Reads lockfiles and later lease.taken events; writes nothing. */
+export function checkWritePathFence(
   db: Database,
   runId: string,
   lease: AcquiredWorkspaceLease,
-  approvedEventId?: number,
-  proposalId?: number,
-): { ok: true } | { ok: false; reason: string } {
+): { ok: true } | { ok: false; nonce: string; detail: string } {
   for (const l of lease.locks) {
     if (!existsSync(l.lockPath)) {
-      return handleFenceLost(db, runId, l.nonce, "lockfile_missing", approvedEventId, proposalId);
+      return { ok: false, nonce: l.nonce, detail: "lockfile_missing" };
     }
     try {
       const lst = lstatSync(l.lockPath);
       if (lst.isSymbolicLink() || !lst.isFile()) {
-        return handleFenceLost(db, runId, l.nonce, "lockfile_corrupt", approvedEventId, proposalId);
+        return { ok: false, nonce: l.nonce, detail: "lockfile_corrupt" };
       }
       const rec = JSON.parse(readFileSync(l.lockPath, "utf8")) as LockRecord;
       if (rec.nonce !== l.nonce || rec.supersededByNonce) {
-        return handleFenceLost(
-          db,
-          runId,
-          l.nonce,
-          `lockfile_superseded_by_${rec.supersededByNonce ?? "other"}`,
-          approvedEventId,
-          proposalId,
-        );
+        return { ok: false, nonce: l.nonce, detail: `lockfile_superseded_by_${rec.supersededByNonce ?? "other"}` };
       }
     } catch {
-      return handleFenceLost(db, runId, l.nonce, "lockfile_unreadable", approvedEventId, proposalId);
+      return { ok: false, nonce: l.nonce, detail: "lockfile_unreadable" };
     }
 
     const laterLeaseEvents = cachedQuery(
@@ -373,22 +365,15 @@ export function verifyWritePathFence(
           supersededNonces?: string[];
         };
         if (Array.isArray(p.supersededNonces) && p.supersededNonces.includes(l.nonce)) {
-          return handleFenceLost(db, runId, l.nonce, `db_superseded_by_event_${ev.id}`, approvedEventId, proposalId);
+          return { ok: false, nonce: l.nonce, detail: `db_superseded_by_event_${ev.id}` };
         }
         if (p.rootHash === l.rootHash) {
-          return handleFenceLost(db, runId, l.nonce, `db_same_root_taken_${ev.id}`, approvedEventId, proposalId);
+          return { ok: false, nonce: l.nonce, detail: `db_same_root_taken_${ev.id}` };
         }
         if (typeof p.manifestRef === "string") {
           const otherMf = readManifest<{ rootReal: string }>(lease.stateDir, p.manifestRef);
           if (containedIn(l.rootReal, otherMf.rootReal) || containedIn(otherMf.rootReal, l.rootReal)) {
-            return handleFenceLost(
-              db,
-              runId,
-              l.nonce,
-              `db_overlapping_root_taken_${ev.id}`,
-              approvedEventId,
-              proposalId,
-            );
+            return { ok: false, nonce: l.nonce, detail: `db_overlapping_root_taken_${ev.id}` };
           }
         }
       } catch {}
@@ -398,7 +383,18 @@ export function verifyWritePathFence(
   return { ok: true };
 }
 
-function handleFenceLost(
+export function verifyWritePathFence(
+  db: Database,
+  runId: string,
+  lease: AcquiredWorkspaceLease,
+  approvedEventId?: number,
+  proposalId?: number,
+): { ok: true } | { ok: false; reason: string } {
+  const fence = checkWritePathFence(db, runId, lease);
+  return fence.ok ? fence : recordFenceLost(db, runId, fence.nonce, fence.detail, approvedEventId, proposalId);
+}
+
+export function recordFenceLost(
   db: Database,
   runId: string,
   leaseNonce: string,

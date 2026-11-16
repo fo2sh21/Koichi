@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
+import { appendEvent, appendEventGuarded, GuardRejected, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { readManifest, writeManifest } from "../src/core/state-dir.ts";
 import { readPersistedState } from "../src/graph/engine/resume.ts";
 import { resumeGraph, runGraph, type PersistedGraphState } from "../src/graph/executor.ts";
@@ -249,6 +249,61 @@ describe("#9a amendments may not widen pinned constraints", () => {
       const res = await resumeGraph(db, "pend", { ...common, approveAmendment: true, humanApprovalId: "p1" });
       expect(res.status).toBe("failed");
       expect(res.reason).toBe("amendment_rejected");
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("#5a guarded append: the check and the write share one transaction", () => {
+  test("another connection cannot commit while the guard runs; a rejection writes nothing", () => {
+    const path = join(tmp(), "runs.db");
+    const db = openLog(path);
+    const other = openLog(path);
+    try {
+      other.exec("PRAGMA busy_timeout = 0");
+      startRun(db, "g");
+      let otherWriteError = "";
+      appendEventGuarded(db, "g", "note", {}, { actor: "kernel" }, () => {
+        try {
+          startRun(other, "intruder");
+        } catch (e) {
+          otherWriteError = e instanceof Error ? e.message : String(e);
+        }
+        return null;
+      });
+      expect(otherWriteError).toMatch(/locked|busy/i);
+      const before = readRun(db, "g").length;
+      expect(() => appendEventGuarded(db, "g", "note", {}, { actor: "kernel" }, () => "fence lost")).toThrow(GuardRejected);
+      expect(readRun(db, "g").length).toBe(before);
+      startRun(other, "after");
+    } finally {
+      other.close();
+      db.close();
+    }
+  });
+
+  test("a status change committed before the result is caught inside the result transaction", async () => {
+    const base = tmp();
+    const root = join(base, "proj");
+    const stateDir = join(base, "state");
+    mkdirSync(root);
+    mkdirSync(stateDir);
+    const db = openLog(join(base, "runs.db"));
+    try {
+      const out = await runGraph(db, "st", buildDirectGraph({ id: "st", tool: "write_file", args: { path: "a.txt", content: "x" } }), {
+        mode: "build",
+        projectRoot: root,
+        stateDir,
+        approvePlan: true,
+        beforeToolResultCommit: () => {
+          db.exec("UPDATE runs SET status = 'cancelled' WHERE id = 'st'");
+        },
+      });
+      expect(out.status).toBe("cancelled");
+      const kinds = readRun(db, "st").map((e) => e.kind);
+      expect(kinds).not.toContain("tool.result");
+      expect(kinds).toContain("unconfirmed_effect");
     } finally {
       db.close();
     }
