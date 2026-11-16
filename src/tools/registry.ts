@@ -45,6 +45,34 @@ export function wireSchemaJcs(def: Pick<ToolDef, "inputSchema">): string {
   return canonicalJson(wireSchema(def));
 }
 
+/** What `version` and `toolFingerprint` hash for one tool. */
+function fingerprintInput(def: ToolDef): Record<string, unknown> {
+  return {
+    name: def.name,
+    version: def.version ?? "1.0.0",
+    schemaVersion: def.schemaVersion,
+    wireSchema: wireSchema(def),
+    tier: def.tier,
+    effectClass: effectClassOf(def),
+  };
+}
+
+/**
+ * sha256 of one tool's JCS identity (name, version, schemaVersion, wire schema, tier, effect).
+ * A paused run compares these only for the tools it uses, so adding a tool never breaks it.
+ */
+export function toolFingerprint(def: ToolDef): string {
+  let fp = fingerprintCache.get(def);
+  if (fp === undefined) {
+    fp = sha256Hex(canonicalJson(fingerprintInput(def)));
+    fingerprintCache.set(def, fp);
+  }
+  return fp;
+}
+
+/** Defs are treated as immutable once registered; parity runs per step, so cache per def. */
+const fingerprintCache = new WeakMap<ToolDef, string>();
+
 export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
   const map = new Map<string, ToolDef>();
   const hashed: unknown[] = [];
@@ -57,14 +85,7 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
       throw new Error(`tool ${def.name}: schemaVersion must be a positive integer`);
     }
     map.set(def.name, def);
-    hashed.push({
-      name: def.name,
-      version: def.version ?? "1.0.0",
-      schemaVersion: def.schemaVersion,
-      wireSchema: wireSchema(def),
-      tier: def.tier,
-      effectClass: effectClassOf(def),
-    });
+    hashed.push(fingerprintInput(def));
   }
   const byName = Object.freeze(Object.fromEntries(map)) as Readonly<Record<string, ToolDef>>;
   return Object.freeze({ tools: map as ReadonlyMap<string, ToolDef>, version: sha256Hex(canonicalJson(hashed)), byName });

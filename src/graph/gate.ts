@@ -131,8 +131,9 @@ export function commitPlanApprovalFromPause(
   pinnedSnapshot: RegistrySnapshot,
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
   registry?: ToolRegistry,
+  usedTools?: Iterable<string>,
 ): { ok: true } | { ok: false; reason: string } {
-  const parity = verifyRegistrySnapshotParity(pinnedSnapshot, verifierHooks, registry);
+  const parity = verifyRegistrySnapshotParity(pinnedSnapshot, verifierHooks, registry, usedTools);
   if (!parity.ok) {
     finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
       actor: "kernel",

@@ -9,7 +9,7 @@ import {
   type EffectClass,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import {
@@ -41,8 +41,34 @@ export interface RegistrySnapshot {
   entries: readonly RegistrySnapshotEntry[];
   /** Hash of `entries` only (byte-identical to pre-M0 snapshots). */
   snapshotHash: string;
-  /** `ToolRegistry.version` at pin time. Absent on snapshots written before M0.2. */
+  /** `ToolRegistry.version` at pin time (informational). Absent on snapshots written before M0.2. */
   registryVersion?: string;
+  /** `toolFingerprint` per tool at pin time. Absent on snapshots written before M0.2b. */
+  toolFingerprints?: Readonly<Record<string, string>>;
+}
+
+/**
+ * Every string under a `tool` key anywhere in `roots` (manifests, pending proposals, subgraph
+ * stacks), plus `allowedTools`. Over-collecting is safe: it only widens what resume compares.
+ */
+export function collectUsedTools(allowedTools: readonly string[], ...roots: unknown[]): Set<string> {
+  const used = new Set(allowedTools);
+  const seen = new Set<unknown>();
+  const walk = (v: unknown): void => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const x of v) walk(x);
+      return;
+    }
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (k === "tool" && typeof x === "string") used.add(x);
+      else if (k === "allowedTools" && Array.isArray(x)) for (const t of x) typeof t === "string" && used.add(t);
+      else walk(x);
+    }
+  };
+  for (const r of roots) walk(r);
+  return used;
 }
 
 export function captureRegistrySnapshot(
@@ -80,31 +106,69 @@ export function captureRegistrySnapshot(
     }
   }
   const snapshotHash = sha256Hex(JSON.stringify(entries));
-  return { entries: Object.freeze(entries), snapshotHash, registryVersion: registry.version };
+  const toolFingerprints: Record<string, string> = {};
+  for (const [name, def] of registry.tools) toolFingerprints[name] = toolFingerprint(def);
+  return {
+    entries: Object.freeze(entries),
+    snapshotHash,
+    registryVersion: registry.version,
+    toolFingerprints: Object.freeze(toolFingerprints),
+  };
 }
 
+export type RegistryParity =
+  | { ok: true }
+  /** `changed` set: only used tools changed; the run may continue after re-approval and a re-pin. */
+  | { ok: false; reason: string; changed?: readonly string[] };
+
 /**
- * The per-entry hash (tools, built-in verifiers, host hooks) is always compared. Snapshots
- * pinned since M0.2 also carry `registryVersion`, which covers what the entries do not
- * (schemas, tiers); snapshots without it (pre-M0.2 runs) resume under the entry rule alone.
+ * Verifier and host-hook entries must match exactly. Tools are compared only when the run uses
+ * them (`usedTools`; omitted = every pinned tool):
+ * - a tool added or an unused tool changed/removed: ok;
+ * - a used tool removed: invalid (no `changed`);
+ * - a used tool changed: `changed` lists it.
+ * Snapshots from M0.2b on compare `toolFingerprints`; older ones compare the per-tool entry
+ * (`version`, `effectiveEffectClass`).
  */
 export function verifyRegistrySnapshotParity(
   pinned: RegistrySnapshot,
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
   registry: ToolRegistry = defaultRegistry(),
-): { ok: true } | { ok: false; reason: string } {
+  usedTools?: Iterable<string>,
+): RegistryParity {
   const live = captureRegistrySnapshot(verifierHooks, registry);
-  if (live.snapshotHash !== pinned.snapshotHash) {
+  const verifierKey = (s: RegistrySnapshot): string => JSON.stringify(s.entries.filter((e) => e.kind === "verifier"));
+  if (verifierKey(live) !== verifierKey(pinned)) {
     return {
       ok: false,
-      reason: `registry_invalidated: pinned snapshot ${pinned.snapshotHash.slice(0, 12)} != live ${live.snapshotHash.slice(0, 12)}`,
+      reason: `registry_invalidated: verifier set changed (pinned snapshot ${pinned.snapshotHash.slice(0, 12)} != live ${live.snapshotHash.slice(0, 12)})`,
     };
   }
-  if (pinned.registryVersion !== undefined && pinned.registryVersion !== registry.version) {
-    return {
-      ok: false,
-      reason: `registry_invalidated: pinned registry ${pinned.registryVersion.slice(0, 12)} != live ${registry.version.slice(0, 12)}`,
-    };
+  const pinnedTool = new Map(pinned.entries.filter((e) => e.kind === "tool").map((e) => [e.id, e]));
+  const liveTool = new Map(live.entries.filter((e) => e.kind === "tool").map((e) => [e.id, e]));
+  // A tool added since the pin cannot be in use, so the default is the pinned set.
+  const names = usedTools ? new Set(usedTools) : new Set(pinnedTool.keys());
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const name of [...names].sort()) {
+    const def = registry.tools.get(name);
+    if (!def) {
+      removed.push(name);
+      continue;
+    }
+    if (pinned.toolFingerprints) {
+      if (pinned.toolFingerprints[name] !== toolFingerprint(def)) changed.push(name);
+      continue;
+    }
+    const was = pinnedTool.get(name);
+    const now = liveTool.get(name)!;
+    if (!was || was.version !== now.version || was.effectiveEffectClass !== now.effectiveEffectClass) changed.push(name);
+  }
+  if (removed.length > 0) {
+    return { ok: false, reason: `registry_invalidated: used tool(s) removed: ${removed.join(", ")}` };
+  }
+  if (changed.length > 0) {
+    return { ok: false, reason: `registry_changed: used tool(s) changed: ${changed.join(", ")}`, changed };
   }
   return { ok: true };
 }

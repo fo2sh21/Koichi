@@ -38,6 +38,8 @@ import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass, type Reversibil
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../tools/write_file.ts";
 import {
+  captureRegistrySnapshot,
+  collectUsedTools,
   desugarManifest,
   verifyRegistrySnapshotParity,
   type DesugaredGraph,
@@ -168,6 +170,8 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   humanApprovalId?: string;
   answer?: unknown;
   ackDrift?: boolean;
+  /** Re-approve a run whose used tools changed since it was pinned; re-pins the registry. */
+  ackRegistryChange?: boolean;
   rejectUnverified?: boolean;
   budgetGrant?: ResetBudgetWindowOptions;
 }
@@ -180,6 +184,8 @@ export interface GraphRunOutcome {
   subReason?: string;
   pauseReason?: string;
   driftDetected?: boolean;
+  /** Set with `pauseReason: "registry-changed"`: the used tools that changed since the pin. */
+  registryChanged?: string[];
   maintenanceReadOnly?: boolean;
   unverifiedEventIds?: number[];
   state: Record<string, unknown>;
@@ -319,6 +325,11 @@ function stripEphemeralFields(val: unknown): unknown {
     out[k] = stripEphemeralFields(v);
   }
   return out;
+}
+
+/** The tools a persisted run can reach: its envelope plus every tool its graph state names. */
+function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
+  return collectUsedTools(envelope.allowedTools, persisted.manifest, persisted.cursor);
 }
 
 function findLatestPlanStateRef(db: Database, runId: string): string | null {
@@ -468,21 +479,65 @@ export async function resumeGraph(
   if (!planRef) {
     throw new Error(`cannot resume run ${runId}: missing plan.state manifest reference`);
   }
-  const persisted = readManifest<PersistedGraphState>(opts.stateDir, planRef);
-  const desugared = desugarManifest(persisted.manifest, {
-    projectRoot: opts.projectRoot,
-    outsideRootPolicy: opts.outsideRootPolicy,
-    harnessRoot: opts.harnessRoot,
-    verifierHooks: opts.verifierHooks,
-    registry: opts.registry,
-  });
+  let persisted = readManifest<PersistedGraphState>(opts.stateDir, planRef);
 
   let heldLease: AcquiredWorkspaceLease | null = null;
   let leaseHandedOff = false;
 
   try {
-    const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry);
-    if (!parity.ok) {
+    const parity = verifyRegistrySnapshotParity(
+      persisted.registrySnapshot,
+      opts.verifierHooks,
+      opts.registry,
+      usedToolsOf(persisted, persisted.planEnvelope),
+    );
+    if (!parity.ok && parity.changed) {
+      // A tool this run uses changed since it was pinned: ask, never fail. The original pause
+      // (and its reason) stays as it is; acking re-pins and resumes it.
+      const previous = persisted.registrySnapshot;
+      const fresh = captureRegistrySnapshot(opts.verifierHooks, opts.registry);
+      if (!opts.ackRegistryChange) {
+        withLogWriteRetry("plan.registry_changed", () =>
+          appendEvent(
+            db,
+            runId,
+            "plan.registry_changed",
+            { changed: parity.changed, pinnedSnapshotHash: previous.snapshotHash, liveRegistryVersion: fresh.registryVersion },
+            { actor: "kernel" },
+          ),
+        );
+        return {
+          runId,
+          status: "paused",
+          terminal: false,
+          pauseReason: "registry-changed",
+          registryChanged: [...parity.changed],
+          state: Object.fromEntries(persisted.cursor.stateEntries),
+          events: safeReadRun(db, runId),
+        };
+      }
+      persisted = { ...persisted, registrySnapshot: fresh };
+      if (opts.stateDir) {
+        const repinnedRef = writeManifest(opts.stateDir, persisted);
+        withLogWriteRetry("plan.registry_repinned", () =>
+          appendEvent(
+            db,
+            runId,
+            "plan.registry_repinned",
+            {
+              changed: parity.changed,
+              ackedBy: "user",
+              previousRegistryVersion: previous.registryVersion ?? null,
+              registryVersion: fresh.registryVersion,
+            },
+            { actor: "kernel" },
+          ),
+        );
+        withLogWriteRetry("plan.state.repin", () =>
+          appendEvent(db, runId, "plan.state", { planRef: repinnedRef }, { actor: "kernel" }),
+        );
+      }
+    } else if (!parity.ok) {
       withLogWriteRetry("finishRun.registry_invalidated", () =>
         finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
           actor: "kernel",
@@ -497,6 +552,15 @@ export async function resumeGraph(
         events: safeReadRun(db, runId),
       };
     }
+
+    // After the parity check, so a removed tool fails the run cleanly instead of throwing here.
+    const desugared = desugarManifest(persisted.manifest, {
+      projectRoot: opts.projectRoot,
+      outsideRootPolicy: opts.outsideRootPolicy,
+      harnessRoot: opts.harnessRoot,
+      verifierHooks: opts.verifierHooks,
+      registry: opts.registry,
+    });
 
     const rootsToLock = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
     if (opts.stateDir) {
@@ -609,7 +673,7 @@ export async function resumeGraph(
         throw new Error(`run ${runId} is paused at awaiting-plan-approval: pass approvePlan=true to resume`);
       }
       const commitRes = withLogWriteRetry("commitPlanApprovalFromPause", () =>
-        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, opts.registry),
+        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, opts.registry, usedToolsOf(persisted, persisted.planEnvelope)),
       );
       if (!commitRes.ok) {
         return {
@@ -897,6 +961,7 @@ async function executeFromState(
   const repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
   let consecutiveFailures = persisted.cursor.consecutiveFailures;
   let currentEnvelope: PlanEnvelope = persisted.planEnvelope;
+  const pinnedUsedTools = usedToolsOf(persisted, persisted.planEnvelope);
   let singleUseApprovalId: string | undefined = resumeCtx.humanApprovalId;
   let singleUseAmendmentApproved: boolean = Boolean(resumeCtx.amendmentApproved);
   const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
@@ -1885,7 +1950,10 @@ async function executeFromState(
           const wd = checkWatchdog(wdCursor, wdFrames);
           if (wd) return { outcome: wd };
 
-          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry);
+          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry, [
+            ...pinnedUsedTools,
+            ...currentEnvelope.allowedTools,
+          ]);
           if (!parity.ok) {
             return { outcome: failRunWithReason("registry_invalidated", parity.reason) };
           }

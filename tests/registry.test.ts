@@ -1,5 +1,5 @@
 import { afterAll, describe, test, expect } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -11,9 +11,10 @@ import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
 import { deriveValidate, type ToolDef } from "../src/tools/contracts.ts";
 import { readFileTool } from "../src/tools/read_file.ts";
-import { createRegistry, defaultRegistry, wireSchemaJcs } from "../src/tools/registry.ts";
+import { createRegistry, defaultRegistry, toolFingerprint, wireSchemaJcs } from "../src/tools/registry.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
-import { WIRE_SCHEMA_GOLDEN, DEFAULT_REGISTRY_VERSION } from "./golden/registry-golden.ts";
+import { WIRE_SCHEMA_GOLDEN, DEFAULT_REGISTRY_VERSION, TOOL_FINGERPRINT_GOLDEN } from "./golden/registry-golden.ts";
+import { FIXTURES, resumeFixture, type NormEvent } from "./golden/scenarios.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -168,34 +169,132 @@ describe("envelope defaults from registry metadata (#15c)", () => {
 });
 
 describe("registry pinning", () => {
-  test("new snapshots carry registryVersion; snapshots without it use the entry rule only", () => {
+  test("snapshots carry per-tool fingerprints; parity compares only the used tools", () => {
     const pinned = captureRegistrySnapshot();
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
-    const sameEntriesOtherSchema = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
-    const live = verifyRegistrySnapshotParity(pinned, undefined, sameEntriesOtherSchema);
-    expect(live.ok).toBe(false);
-    const { registryVersion: _v, ...legacy } = pinned;
-    expect(verifyRegistrySnapshotParity(legacy, undefined, sameEntriesOtherSchema).ok).toBe(true);
+    expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
+    expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);
     // The pre-M0 fixture hash is unchanged.
     expect(pinned.snapshotHash).toBe("dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32");
+
+    const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
+    const used = verifyRegistrySnapshotParity(pinned, undefined, bumped, ["read_file", "write_file"]);
+    expect(used.ok).toBe(false);
+    expect(!used.ok && used.changed).toEqual(["write_file"]);
+    expect(verifyRegistrySnapshotParity(pinned, undefined, bumped, ["read_file"]).ok).toBe(true);
+
+    const added = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "extra" })]);
+    expect(verifyRegistrySnapshotParity(pinned, undefined, added, ["read_file", "write_file"]).ok).toBe(true);
+
+    const removed = verifyRegistrySnapshotParity(pinned, undefined, createRegistry([readFileTool]), ["write_file"]);
+    expect(removed.ok).toBe(false);
+    expect(!removed.ok && removed.changed).toBeUndefined();
+    expect(!removed.ok && removed.reason).toContain("write_file");
+
+    // Pre-M0.2b snapshots (no fingerprints) fall back to the per-tool entry: same version and effect = same.
+    const { registryVersion: _v, toolFingerprints: _f, ...legacy } = pinned;
+    expect(verifyRegistrySnapshotParity(legacy, undefined, bumped, ["write_file"]).ok).toBe(true);
+    const legacyEffect = createRegistry([readFileTool, { ...writeFileTool, effectClass: "process_spawn" }]);
+    expect(verifyRegistrySnapshotParity(legacy, undefined, legacyEffect, ["write_file"]).ok).toBe(false);
   });
 
-  test("resume refuses when the live registry version differs from the pinned one", async () => {
+  /** A Direct write outside the root (plan pre-approved) pauses at the tool ask. */
+  async function pausedWrite(runId: string, registry = defaultRegistry()) {
     const base = tmp();
     const root = join(base, "proj");
     const ext = join(base, "ext");
     const stateDir = join(base, "state");
     for (const d of [root, ext, stateDir]) mkdirSync(d);
     const db = openLog(join(base, "runs.db"));
+    const manifest = buildDirectGraph({ id: runId, tool: "write_file", args: { path: join(ext, "o.txt"), content: "ok" } });
+    const common = { mode: "build" as const, projectRoot: root, outsideRootPolicy: { allowedRoots: [ext] }, stateDir };
+    const paused = await runGraph(db, runId, manifest, { ...common, registry, approvePlan: true });
+    expect(paused.pauseReason).toBe("awaiting-ask");
+    return { db, common, ext };
+  }
+
+  test("a harness upgrade that adds a tool does not break a paused run", async () => {
+    const { db, common, ext } = await pausedWrite("add-run");
     try {
-      const manifest = buildDirectGraph({ id: "pin", tool: "write_file", args: { path: join(ext, "o.txt"), content: "ok" } });
-      const common = { mode: "build" as const, projectRoot: root, outsideRootPolicy: { allowedRoots: [ext] }, stateDir };
-      const paused = await runGraph(db, "pin-run", manifest, common);
-      expect(paused.status).toBe("paused");
-      const other = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
-      const res = await resumeGraph(db, "pin-run", { ...common, humanApprovalId: "a1", registry: other });
+      const upgraded = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "brand_new" })]);
+      const res = await resumeGraph(db, "add-run", { ...common, humanApprovalId: "a1", registry: upgraded });
+      expect(res.status).toBe("succeeded");
+      expect(readFileSync(join(ext, "o.txt"), "utf8")).toBe("ok");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("an unused tool changing or disappearing does not break a paused run", async () => {
+    const pinnedWith = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "side" })]);
+    const { db, common } = await pausedWrite("unused-run", pinnedWith);
+    try {
+      const res = await resumeGraph(db, "unused-run", { ...common, humanApprovalId: "a1", registry: defaultRegistry() });
+      expect(res.status).toBe("succeeded");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a used tool that changed asks for re-approval, then re-pins and continues", async () => {
+    const { db, common, ext } = await pausedWrite("chg-run");
+    try {
+      const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
+      const asked = await resumeGraph(db, "chg-run", { ...common, humanApprovalId: "a1", registry: bumped });
+      expect(asked.status).toBe("paused");
+      expect(asked.pauseReason).toBe("registry-changed");
+      expect(asked.registryChanged).toEqual(["write_file"]);
+      expect((db.query("SELECT status FROM runs WHERE id = ?").get("chg-run") as { status: string }).status).toBe("paused");
+
+      const res = await resumeGraph(db, "chg-run", {
+        ...common,
+        humanApprovalId: "a1",
+        registry: bumped,
+        ackRegistryChange: true,
+      });
+      expect(res.status).toBe("succeeded");
+      expect(readFileSync(join(ext, "o.txt"), "utf8")).toBe("ok");
+      const kinds = res.events.map((e) => e.kind);
+      expect(kinds).toContain("plan.registry_changed");
+      expect(kinds).toContain("plan.registry_repinned");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a used tool that was removed fails the run, naming the tool", async () => {
+    const { db, common } = await pausedWrite("rm-run");
+    try {
+      const res = await resumeGraph(db, "rm-run", {
+        ...common,
+        humanApprovalId: "a1",
+        registry: createRegistry([readFileTool]),
+        ackRegistryChange: true,
+      });
       expect(res.status).toBe("failed");
       expect(res.reason).toBe("registry_invalidated");
+      const failed = res.events.find((e) => e.kind === "run.failed")!;
+      expect(failed.payload).toContain("write_file");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a pre-M0 paused fixture resumes unchanged under a registry with an extra tool", async () => {
+    const fx = FIXTURES.find((f) => f.name === "paused-at-ask")!;
+    const dir = join(import.meta.dir, "fixtures", "pre-m0", fx.name);
+    const meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")) as { expected: { status: string; events: NormEvent[] } };
+    const copy = tmp();
+    cpSync(dir, copy, { recursive: true, preserveTimestamps: true });
+    const db = openLog(join(copy, "runs.db"));
+    try {
+      const registry = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "brand_new" })]);
+      const got = await resumeFixture(
+        { db, root: join(copy, "proj"), stateDir: join(copy, "state") },
+        { ...fx, resume: { ...fx.resume, opts: { ...fx.resume.opts, registry } } },
+      );
+      expect(got.status).toBe(meta.expected.status);
+      expect(got.events).toEqual(meta.expected.events);
     } finally {
       db.close();
     }
@@ -228,5 +327,3 @@ describe("registry pinning", () => {
     }
   });
 });
-
-void readFileSync;

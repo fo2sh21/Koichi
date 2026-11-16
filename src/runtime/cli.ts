@@ -418,6 +418,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const approvePlan = hasFlag("--approve-plan");
       const approveAmendment = hasFlag("--approve-amendment");
       const ackDrift = hasFlag("--ack-drift");
+      const ackRegistryChange = hasFlag("--ack-registry-change");
       const rejectUnverified = hasFlag("--reject-unverified");
       const notifyOnly = hasFlag("--notify-only");
       const grantSteps = parseOptNum("--grant-steps");
@@ -438,6 +439,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         approvePlan,
         approveAmendment,
         ackDrift,
+        ackRegistryChange,
         rejectUnverified,
         answer,
         humanApprovalId,
