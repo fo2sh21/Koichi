@@ -110,6 +110,26 @@ export const HANDLERS: Record<string, () => ModelTurnHandler> = {
   }),
 };
 
+export const EXTRA_HANDLERS = {
+  writeBodyAndComplete: (): ModelTurnHandler => async () => ({
+    proposals: [{ tool: "write_file", args: { path: "body.txt", content: "body" } }],
+    stopReason: "completed",
+    tokensIn: 5,
+    tokensOut: 5,
+  }),
+  /** In-root write, outside-root write (needs amendment), then another in-root write: the batch pauses mid-way. */
+  threeWrites: (outsideFile: string): ModelTurnHandler => async () => ({
+    proposals: [
+      { tool: "write_file", args: { path: "m1.txt", content: "one" } },
+      { tool: "write_file", args: { path: outsideFile, content: "two" } },
+      { tool: "write_file", args: { path: "m3.txt", content: "three" } },
+    ],
+    stopReason: "completed",
+    tokensIn: 5,
+    tokensOut: 5,
+  }),
+};
+
 // ---------- manifests ----------
 
 const selfConfigPlan: GraphManifestSpec = {
@@ -195,6 +215,48 @@ const checkpointGraph: GraphManifestSpec = {
     { from: "w2", to: "v1" },
     { from: "v1", to: "v2", when: "pass" },
     { from: "v2", to: "s1", when: "pass" },
+  ],
+};
+
+const loopBodyAsk: GraphManifestSpec = {
+  id: "loop-body-ask",
+  version: "1.0.0",
+  entryNodeId: "l1",
+  nodes: [
+    {
+      id: "l1",
+      kind: "loop",
+      declaredEffectClass: "file_write",
+      maxIterations: 2,
+      terminationCondition: { op: "eq", path: "done", value: true },
+      bodyEntryNodeId: "b-ask",
+      bodyNodes: [
+        { id: "b-ask", kind: "ask", question: "continue body?" },
+        { id: "b-reason", kind: "reason", declaredEffectClass: "file_write" },
+        { id: "b-verify", kind: "verify", verifier: { verifierKind: "file_hash", path: "body.txt" } },
+      ],
+      bodyEdges: [
+        { from: "b-ask", to: "b-reason" },
+        { from: "b-reason", to: "b-verify" },
+      ],
+    },
+    { id: "s-end", kind: "stop", stopDisposition: "succeeded" },
+  ],
+  edges: [{ from: "l1", to: "s-end" }],
+};
+
+const multiProposal: GraphManifestSpec = {
+  id: "multi-proposal",
+  version: "1.0.0",
+  entryNodeId: "r1",
+  nodes: [
+    { id: "r1", kind: "reason", declaredEffectClass: "file_write" },
+    { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "m3.txt" } },
+    { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+  ],
+  edges: [
+    { from: "r1", to: "v1" },
+    { from: "v1", to: "s1", when: "pass" },
   ],
 };
 
@@ -329,6 +391,33 @@ export const GOLDEN: GoldenScenario[] = [
       const a = await resumeGraph(ctx.db, "g-sub", { ...base(ctx), approveAmendment: true, humanApprovalId: "golden-sub" });
       const r = await resumeGraph(ctx.db, "g-sub", { ...base(ctx), answer: "yes" });
       return collect(ctx, [p, a, r], ["g-sub"]);
+    },
+  },
+  {
+    name: "loop-body-ask-resume",
+    expect: ["paused:awaiting-ask", "succeeded"],
+    async run(ctx) {
+      const p = await runGraph(ctx.db, "g-loop-body", loopBodyAsk, { ...base(ctx), modelHandler: EXTRA_HANDLERS.writeBodyAndComplete() });
+      const r = await resumeGraph(ctx.db, "g-loop-body", { ...base(ctx), answer: "yes", modelHandler: EXTRA_HANDLERS.writeBodyAndComplete() });
+      return collect(ctx, [p, r], ["g-loop-body"]);
+    },
+  },
+  {
+    name: "multi-proposal-batch-pause",
+    // m1 and the outside write are never verified, so completion integrity pauses before success.
+    expect: ["paused:awaiting-amendment", "paused:awaiting-ask", "succeeded"],
+    async run(ctx) {
+      const ext = join(ctx.root, "..", "ext");
+      mkdirSync(ext, { recursive: true });
+      const policy = { outsideRootPolicy: { allowedRoots: [ext] } };
+      const p = await runGraph(ctx.db, "g-multi", multiProposal, {
+        ...base(ctx),
+        ...policy,
+        modelHandler: EXTRA_HANDLERS.threeWrites(join(ext, "m2.txt")),
+      });
+      const a = await resumeGraph(ctx.db, "g-multi", { ...base(ctx), ...policy, approveAmendment: true, humanApprovalId: "golden-multi" });
+      const r = await resumeGraph(ctx.db, "g-multi", { ...base(ctx), ...policy, humanApprovalId: "golden-multi-unverified" });
+      return collect(ctx, [p, a, r], ["g-multi"]);
     },
   },
   {

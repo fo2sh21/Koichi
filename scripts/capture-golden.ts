@@ -7,7 +7,7 @@
  * Writes tests/golden/sequences.json and tests/fixtures/pre-m0/<name>/{runs.db,state/,proj/,meta.json}.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
@@ -36,9 +36,16 @@ const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: HARN
 const dirty = execFileSync("git", ["status", "--porcelain", "--", "src"], { cwd: HARNESS, encoding: "utf8" }).trim();
 if (dirty) throw new Error(`src/ has uncommitted changes; capture must come from a committed tree:\n${dirty}`);
 
+// --add: append scenarios missing from sequences.json; never touch existing entries or fixtures.
+const ADD_ONLY = process.argv.includes("--add");
+const existing = ADD_ONLY
+  ? (JSON.parse(readFileSync(GOLDEN_FILE, "utf8")) as { capturedFrom: string; scenarios: Record<string, unknown> })
+  : null;
+
 // ---- golden sequences ----
-const scenarios: Record<string, unknown> = {};
+const scenarios: Record<string, unknown> = { ...(existing?.scenarios ?? {}) };
 for (const sc of GOLDEN) {
+  if (existing && sc.name in existing.scenarios) continue;
   const { dir, ctx } = scratch(sc.name);
   try {
     const res = await sc.run(ctx);
@@ -53,11 +60,12 @@ for (const sc of GOLDEN) {
   }
 }
 mkdirSync(join(HARNESS, "tests", "golden"), { recursive: true });
-writeFileSync(GOLDEN_FILE, JSON.stringify({ capturedFrom: commit, note: "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts", scenarios }, null, 1) + "\n");
+const capturedFrom = existing ? `${existing.capturedFrom}; additions from ${commit}` : commit;
+writeFileSync(GOLDEN_FILE, JSON.stringify({ capturedFrom, note: "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts", scenarios }, null, 1) + "\n");
 
 // ---- paused-run fixtures ----
-rmSync(FIXTURE_DIR, { recursive: true, force: true });
-for (const fx of FIXTURES) {
+if (!ADD_ONLY) rmSync(FIXTURE_DIR, { recursive: true, force: true });
+for (const fx of ADD_ONLY ? [] : FIXTURES) {
   const { dir, ctx } = scratch(fx.name);
   const out = await fx.pause(ctx);
   ctx.db.close();
