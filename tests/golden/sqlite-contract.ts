@@ -97,6 +97,72 @@ export const SQLITE_CONTRACT: ContractCheck[] = [
     },
   },
   {
+    name: "errors carry Bun-style code and errno (extended and primary)",
+    run(eq) {
+      const db = fresh();
+      db.exec("CREATE UNIQUE INDEX ua ON t(a)");
+      db.query("INSERT INTO t (a) VALUES (1)").run();
+      const err = (f: () => unknown) => {
+        try {
+          f();
+          return null;
+        } catch (e) {
+          const x = e as { code?: string; errno?: number; message?: string };
+          return { code: x.code, errno: x.errno };
+        }
+      };
+      eq(err(() => db.query("INSERT INTO t (a) VALUES (1)").run()), { code: "SQLITE_CONSTRAINT_UNIQUE", errno: 2067 });
+      eq(err(() => db.query("SELEC 1").get()), { code: "SQLITE_ERROR", errno: 1 });
+      eq(err(() => openDatabase("missing-dir-lma/x.db", { readonly: true })), { code: "SQLITE_CANTOPEN", errno: 14 });
+      db.close();
+    },
+  },
+  {
+    name: "integers beyond 2^53 read as rounded numbers (no throw)",
+    run(eq) {
+      const db = openDatabase(":memory:");
+      db.exec("CREATE TABLE n (v INTEGER)");
+      db.query("INSERT INTO n (v) VALUES (?)").run(1e18);
+      eq(db.query("SELECT v FROM n").get(), { v: 1e18 });
+      db.close();
+    },
+  },
+  {
+    name: "nested transaction rethrows the original error when SQLite already rolled back",
+    run(eq) {
+      const db = fresh();
+      db.exec("CREATE UNIQUE INDEX ua ON t(a)");
+      db.query("INSERT INTO t (a) VALUES (1)").run();
+      db.exec("BEGIN");
+      let message = "";
+      try {
+        db.transaction(() => db.query("INSERT OR ROLLBACK INTO t (a) VALUES (1)").run())();
+      } catch (e) {
+        message = String((e as Error).message);
+      }
+      try {
+        db.exec("ROLLBACK");
+      } catch {}
+      eq(message.includes("UNIQUE constraint failed"), true);
+      db.close();
+    },
+  },
+  {
+    name: "double-quoted string literals and repeated close behave as on Bun",
+    run(eq) {
+      const db = openDatabase(":memory:");
+      eq(db.query('SELECT "lit" AS v').get(), { v: "lit" });
+      db.close();
+      let threw = false;
+      try {
+        db.close();
+      } catch {
+        threw = true;
+      }
+      eq(threw, false);
+    },
+  },
+  {
     name: "FTS5 is available",
     run(eq) {
       const db = openDatabase(":memory:");
