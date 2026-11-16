@@ -191,7 +191,7 @@ console.log(
   ),
 );
 
-// --gate: kernel step p50 < 1 ms (no stateDir: the per-result manifest write is disk I/O, reported separately) is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15);
+// --gate: kernel step p50 < 1 ms (no stateDir; with one, isSecretPath re-resolves the state dir per call, reported separately) is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15);
 // late/early step p50 <= 1.5 proves no per-step growth (m0.md M0.5 (c)).
 // Only meaningful on an idle machine; CI runs it as a non-blocking signal.
 if (process.argv.includes("--gate")) {

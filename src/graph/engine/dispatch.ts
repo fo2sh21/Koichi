@@ -418,7 +418,10 @@ export async function dispatchSingleTool(
   }
 
   const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
-  const targetManifestRef = verdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
+  const resultEffectClass = verdict.effectiveEffectClass ?? def.effectClass ?? "read";
+  // Only effects need the unscrubbed path: the verifier and rollback skip effectClass "read" results.
+  const targetManifestRef =
+    verdict.abs && opts.stateDir && resultEffectClass !== "read" ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
   // #5a: fence and status are checked inside the tool.result transaction so neither can change in between.
   let fenceLost: { nonce: string; detail: string } | null = null;
   let liveStatus: string | null = null;
@@ -434,7 +437,7 @@ export async function dispatchSingleTool(
           proposalId: proposalEventId,
           approvedEventId: approvedEv.id,
           tool: toolName,
-          effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
+          effectClass: resultEffectClass,
           reversibility: effectiveReversibility,
           targetHash,
           targetManifestRef,
