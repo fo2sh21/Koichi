@@ -175,10 +175,11 @@ function snapshotRun(db: Database, runId: string): Record<string, string> {
 
 /** Diffs the stored projections against a replay from events; the replay is rolled back. */
 export function verifyProjections(db: Database, runId: string): { ok: boolean; diffs: string[] } {
-  const stored = snapshotRun(db, runId);
+  let stored: Record<string, string>;
   let replayed: Record<string, string>;
   db.exec("SAVEPOINT proj_verify");
   try {
+    stored = snapshotRun(db, runId);
     replayRunProjections(db, runId);
     replayed = snapshotRun(db, runId);
   } finally {

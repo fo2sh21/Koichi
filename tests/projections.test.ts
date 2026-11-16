@@ -20,6 +20,13 @@ import type { SqlDb as Database } from "../src/core/sqlite.ts";
 import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../src/gateway/gateway.ts";
 import { auditRun } from "../src/runtime/cli.ts";
 import { GOLDEN, seedProject } from "./golden/scenarios.ts";
+import { z } from "zod";
+import { runGraph } from "../src/graph/executor.ts";
+import { buildDirectGraph } from "../src/graph/nodes.ts";
+import { deriveValidate, type ToolDef } from "../src/tools/contracts.ts";
+import { readFileTool } from "../src/tools/read_file.ts";
+import { createRegistry } from "../src/tools/registry.ts";
+import { writeFileTool } from "../src/tools/write_file.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -273,6 +280,38 @@ describe("projection maintenance", () => {
     r({ tool: "git_commit", effectClass: "git_commit", targetHash: "h-commit" });
     expect([...getTouchedTargetHashes(db, "fx")]).toEqual(["h-legacy-write", "h-commit"]);
     db.close();
+  });
+
+  test("#15b end to end: a write-tier tool with no declared effectClass lands in the touched set", async () => {
+    const root = join(tmp(), "proj");
+    mkdirSync(root);
+    const schema = z.strictObject({ path: z.string().min(1) });
+    const noteWrite: ToolDef = {
+      name: "note_write",
+      description: "Write a note.",
+      inputSchema: schema,
+      schemaVersion: 1,
+      tier: "write",
+      validate: deriveValidate(schema, () => null),
+      resolve: (_a, projectRoot) => ({ abs: join(projectRoot, "n.txt"), size: 0, exists: false }),
+      run: () => ({ ok: true }),
+    };
+    const registry = createRegistry([readFileTool, writeFileTool, noteWrite]);
+    const db = openLog(":memory:");
+    try {
+      await runGraph(db, "note", buildDirectGraph({ id: "note", tool: "note_write", args: { path: "n.txt" } }), {
+        mode: "build",
+        projectRoot: root,
+        registry,
+        approvePlan: true,
+      });
+      const result = readRun(db, "note").find((e) => e.kind === "tool.result")!;
+      expect(JSON.parse(result.payload).effectClass).toBe("file_write");
+      expect(getTouchedTargetHashes(db, "note").size).toBe(1);
+      expectProjectionsMatchScans(db, "note");
+    } finally {
+      db.close();
+    }
   });
 
   test("constraints keep first-pin order and last-write-wins content", () => {
