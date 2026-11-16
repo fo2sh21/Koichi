@@ -33,7 +33,7 @@ import {
   writeStagingPayload,
 } from "../core/state-dir.ts";
 import { deepFreeze } from "../executor/executor.ts";
-import { check, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
+import { check, getAlwaysAllow, setAlwaysAllow, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass, type Reversibility } from "../tools/contracts.ts";
 import { tools } from "../tools/registry.ts";
 import { formatProposalArgsForLog } from "../tools/write_file.ts";
@@ -356,6 +356,11 @@ export async function runGraph(
       }),
     );
 
+    // Issue #1 (1a): a caller's alwaysAllow (e.g. CLI --always-allow) becomes per-run policy only
+    // through the logged setAlwaysAllow event (phase-2 spec), never as an unlogged side channel.
+    if (opts.alwaysAllow === true) {
+      withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
+    }
     withLogWriteRetry("sweepOrphans", () => sweepOrphans(db, runId, { stateDir: opts.stateDir }));
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));
 
@@ -450,6 +455,9 @@ export async function resumeGraph(
   if (!row) throw new Error(`run not found: ${runId}`);
   if (row.status !== "paused") {
     throw new Error(`cannot resume run ${runId}: status is '${row.status}' (expected 'paused')`);
+  }
+  if (opts.alwaysAllow === true && !getAlwaysAllow(db, runId)) {
+    withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
   }
 
   const planRef = findLatestPlanStateRef(db, runId);
