@@ -1,17 +1,27 @@
 name: ci
 on: [push, pull_request]
 jobs:
-  test:
+  bun:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Reject binary lockfile
+        shell: bash
+        run: if [ -e bun.lockb ]; then echo "bun.lockb is not allowed; use text bun.lock"; exit 1; fi
       - name: Install
-        run: bun install --cwd harness
+        run: bun install --frozen-lockfile
+      - name: Clean scan
+        run: bun scripts/scan-clean.ts
       - name: Typecheck
-        run: bun run --cwd harness typecheck
-      - name: Test (bun test)
-        run: bun test ./harness/tests
-      - name: Overhead benchmark
-        run: bun ./harness/src/runtime/bench-overhead.ts
+        run: bun run typecheck
+      - name: Test
+        run: bun test
+      - name: Overhead benchmark (tripwire, non-blocking on shared runners)
+        continue-on-error: true
+        run: bun src/runtime/bench-overhead.ts --gate
+  # Node leg: blocked until the kernel stops importing bun:sqlite directly (dual-runtime
+  # SQLite adapter, doc 30). Tracked in brain/deferred.md; added here when the adapter lands.

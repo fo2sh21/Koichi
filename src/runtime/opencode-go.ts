@@ -162,9 +162,28 @@ export function parseOpenCodeGoWireResponse(
   };
 }
 
+let warnedDeprecatedApiBase = false;
+
+/**
+ * `OPENCODE_GO_BASE_URL` is canonical. `OPENCODE_GO_API_BASE` is a deprecated alias
+ * (it was the name documented in dev/.env); it is honored, with a one-time warning,
+ * only when the canonical variable is unset.
+ */
+export function resolveBaseUrlEnv(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.OPENCODE_GO_BASE_URL) return env.OPENCODE_GO_BASE_URL;
+  if (env.OPENCODE_GO_API_BASE) {
+    if (!warnedDeprecatedApiBase) {
+      warnedDeprecatedApiBase = true;
+      console.warn("OPENCODE_GO_API_BASE is deprecated; use OPENCODE_GO_BASE_URL");
+    }
+    return env.OPENCODE_GO_API_BASE;
+  }
+  return undefined;
+}
+
 export function createOpenCodeGoHandler(cfg: OpenCodeGoConfig = {}): ModelTurnHandler {
   const apiKey = cfg.apiKey ?? process.env.OPENCODE_GO_API_KEY ?? "";
-  const baseUrl = (cfg.baseUrl ?? process.env.OPENCODE_GO_BASE_URL ?? "https://opencode.ai/zen/go/v1").replace(
+  const baseUrl = (cfg.baseUrl ?? resolveBaseUrlEnv() ?? "https://opencode.ai/zen/go/v1").replace(
     /\/+$/,
     "",
   );

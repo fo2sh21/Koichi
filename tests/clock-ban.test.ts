@@ -1,0 +1,51 @@
+import { describe, test, expect } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resolveBaseUrlEnv } from "../src/runtime/opencode-go.ts";
+
+// doc 37 §22.8: kernel graph code must not read the wall clock or entropy directly.
+// Recorded values go through src/core/clock.ts and the event log; node code uses rt.now()/rt.random().
+const BANNED = /\bDate\.now\s*\(|\bMath\.random\s*\(|\brandomBytes\b|\brandomUUID\b|\bnew\s+Date\s*\(/;
+
+function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+}
+
+function tsFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? tsFiles(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : [],
+  );
+}
+
+describe("wall-clock/RNG ban", () => {
+  test("no raw clock or entropy calls under src/graph/", () => {
+    const offenders: string[] = [];
+    for (const file of tsFiles(join(import.meta.dir, "..", "src", "graph"))) {
+      stripComments(readFileSync(file, "utf8"))
+        .split("\n")
+        .forEach((line, i) => {
+          if (BANNED.test(line)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
+        });
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  test("the pattern catches each banned form", () => {
+    for (const s of ["Date.now()", "Math.random()", "randomBytes(4)", "crypto.randomUUID()", "new Date()"]) {
+      expect(BANNED.test(stripComments(s))).toBe(true);
+    }
+    expect(BANNED.test(stripComments("// Date.now() in a comment"))).toBe(false);
+  });
+});
+
+describe("OpenCode GO base URL env", () => {
+  test("canonical name wins over the deprecated alias", () => {
+    expect(resolveBaseUrlEnv({ OPENCODE_GO_BASE_URL: "https://a", OPENCODE_GO_API_BASE: "https://b" })).toBe("https://a");
+  });
+  test("deprecated alias is honored when canonical is unset", () => {
+    expect(resolveBaseUrlEnv({ OPENCODE_GO_API_BASE: "https://b" })).toBe("https://b");
+  });
+  test("neither set yields undefined", () => {
+    expect(resolveBaseUrlEnv({})).toBeUndefined();
+  });
+});

@@ -126,3 +126,18 @@ console.log(
     2,
   ),
 );
+
+// --gate: kernel steady-state p50 < 1 ms is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15).
+// Only meaningful on an idle machine; CI runs it as a non-blocking signal.
+if (process.argv.includes("--gate")) {
+  const kernelP50 = percentile(samples, 50);
+  const loopP50 = percentile(loopSamples, 50);
+  const failures: string[] = [];
+  if (!(kernelP50 < 1)) failures.push(`kernel p50 ${kernelP50.toFixed(3)} ms >= 1 ms`);
+  if (!(loopP50 < 3)) failures.push(`loop p50 ${loopP50.toFixed(3)} ms >= 3 ms`);
+  if (failures.length) {
+    console.error(`BENCH GATE FAIL: ${failures.join("; ")}`);
+    process.exit(1);
+  }
+  console.error("BENCH GATE PASS");
+}

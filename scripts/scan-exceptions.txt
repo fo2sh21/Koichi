@@ -1,0 +1,5 @@
+# Documented scan exceptions (reviewed; fake/synthetic content only).
+# Format: <rel-path-prefix> # reason
+tests/phase2-proofs.test.ts # fake sk- token fixture for secret-file proof; mock OPENCODE_GO_API_KEY assignment
+tests/write_file.test.ts # fake sk- token fixture asserting write_file rejects secret-shaped content
+tests/scan-clean.test.ts # fake secret and fake user-home paths that the scanner tests must detect

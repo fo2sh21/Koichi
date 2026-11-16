@@ -1,0 +1,79 @@
+/**
+ * Clean scan (port of release/scripts/scan_clean.py): fails on secrets, weights, databases and
+ * machine-local paths in files git would commit (tracked + untracked-not-ignored).
+ *
+ * Usage: bun scripts/scan-clean.ts  -> exit 0 clean, 1 violations.
+ * Exceptions: scripts/scan-exceptions.txt, one `<rel-path-prefix> # reason` per line, reviewed.
+ */
+import { execFileSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+
+const FORBIDDEN_NAMES = /(^\.env$|^\.env\.|_key|api_key|secret|token|passwd|\.pem$|\.key$)/i;
+const FORBIDDEN_EXT = new Set([".db", ".sqlite", ".sqlite3", ".pt", ".bin", ".safetensors", ".gguf", ".onnx", ".pyc", ".lockb"]);
+const SECRET_VALUES = [/sk-[A-Za-z0-9]{8,}/, /hf_[A-Za-z0-9]{8,}/, /OPENCODE_GO_API_KEY\s*=\s*\S+/];
+// Generic on purpose: no user names baked into the pattern list.
+const LOCAL_PATHS = [/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"'`]+/i, /\/(?:home|Users)\/[a-z][\w.-]*\//, /[A-Za-z]:\\{1,2}local-model-agent\\{1,2}dev\b/i];
+const TEXT_EXT = new Set([".ts", ".js", ".json", ".md", ".yml", ".yaml", ".toml", ".txt", ".sql", ".html", ".css"]);
+
+// Files whose job is to describe these patterns.
+const SELF = new Set(["scripts/scan-clean.ts", "scripts/scan-exceptions.txt"]);
+
+function loadExceptions(): string[] {
+  try {
+    return readFileSync(join(ROOT, "scripts", "scan-exceptions.txt"), "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"))
+      .map((l) => l.split("#")[0]!.trim().replace(/\/+$/, ""));
+  } catch {
+    return [];
+  }
+}
+
+export function scan(files: string[], read: (rel: string) => string | null): string[] {
+  const exc = loadExceptions();
+  const bad: string[] = [];
+  for (const rel of files) {
+    if (SELF.has(rel) || exc.some((e) => rel === e || rel.startsWith(e + "/"))) continue;
+    const name = rel.split("/").pop()!;
+    const ext = extname(name).toLowerCase();
+    if (FORBIDDEN_NAMES.test(name)) {
+      bad.push(`${rel}: forbidden filename`);
+      continue;
+    }
+    if (FORBIDDEN_EXT.has(ext)) {
+      bad.push(`${rel}: forbidden artifact (${ext})`);
+      continue;
+    }
+    if (!TEXT_EXT.has(ext) && name !== "bun.lock") continue;
+    const text = read(rel);
+    if (text === null) continue;
+    if (SECRET_VALUES.some((rx) => rx.test(text))) bad.push(`${rel}: possible secret value`);
+    else if (LOCAL_PATHS.some((rx) => rx.test(text))) bad.push(`${rel}: machine-local path`);
+  }
+  return bad;
+}
+
+if (import.meta.main) {
+  const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean);
+  const bad = scan(files, (rel) => {
+    const full = join(ROOT, rel);
+    try {
+      if (statSync(full).size >= 2_000_000) return null;
+      return readFileSync(full, "utf8");
+    } catch {
+      return null;
+    }
+  });
+  if (bad.length) {
+    console.log("CLEAN-SCAN FAIL:");
+    for (const b of bad) console.log("  ", b);
+    process.exit(1);
+  }
+  console.log(`CLEAN-SCAN PASS (${files.length} files)`);
+}

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { randomBytes } from "node:crypto";
+import { entropyHex, entropySeed, wallClock } from "../core/clock.ts";
 import {
   appendEvent,
   budgetWindowStatus,
@@ -626,7 +626,8 @@ export async function resumeGraph(
         throw new Error(`run ${runId} is paused at awaiting-amendment: pass approveAmendment=true to resume`);
       }
       amendmentApproved = persisted.cursor.pendingProposal !== null;
-      const generatedAmendId = effectiveApprovalId ?? `amend-${Date.now()}-${randomBytes(4).toString("hex")}`;
+      // Recorded: the id is written into the amendment events; replay reads it from the log.
+      const generatedAmendId = effectiveApprovalId ?? `amend-${wallClock()}-${entropyHex(4)}`;
       if (persisted.cursor.pendingProposal) {
         const pending = persisted.cursor.pendingProposal;
         const widenedTools = Array.from(new Set([...persisted.planEnvelope.allowedTools, pending.tool]));
@@ -897,13 +898,14 @@ async function executeFromState(
   const maxFailuresCap = opts.maxConsecutiveFailures ?? 5;
   const watchdogMs = opts.inactivityWatchdogMs ?? 60_000;
 
-  let lastProgressAtMs = Date.now();
+  // Operational: the inactivity watchdog drives liveness only; its timestamps never reach the log.
+  let lastProgressAtMs = wallClock();
   let lastModelTurnSig: string | null = null;
   let activeLease: AcquiredWorkspaceLease | null = resumeCtx.heldLease ?? null;
   const needsLeaseUpfront = desugared.maxEffectClass !== "read";
 
   const markDistinctProgress = (): void => {
-    lastProgressAtMs = Date.now();
+    lastProgressAtMs = wallClock(); // operational (watchdog)
   };
 
   if (opts.stateDir) {
@@ -1043,7 +1045,7 @@ async function executeFromState(
   };
 
   const runWithInactivityTimeout = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
-    const remainingMs = watchdogMs - (Date.now() - lastProgressAtMs);
+    const remainingMs = watchdogMs - (wallClock() - lastProgressAtMs); // operational (watchdog)
     if (remainingMs <= 0) {
       throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
     }
@@ -1067,7 +1069,7 @@ async function executeFromState(
   };
 
   const checkWatchdog = (currentNodeId: string | null, frames: CursorFrame[]): GraphRunOutcome | null => {
-    if (Date.now() - lastProgressAtMs > watchdogMs) {
+    if (wallClock() - lastProgressAtMs > watchdogMs) { // operational (watchdog)
       return handleBreakerTrigger(
         "no_progress",
         `inactivity watchdog (${watchdogMs}ms) exceeded`,
@@ -1884,8 +1886,9 @@ async function executeFromState(
             };
           }
 
-          const nowMs = Date.now();
-          const seed = randomBytes(4).readUInt32LE(0);
+          // Recorded: captured once into node.entered; SealedNodeRuntime.now()/random() derive from these.
+          const nowMs = wallClock();
+          const seed = entropySeed();
           withLogWriteRetry("node.entered", () =>
             appendEvent(
               db,
