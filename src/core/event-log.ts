@@ -10,7 +10,7 @@ const SCHEMA_VERSION = 1;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
-type Statement = ReturnType<Database["query"]>; // SqlStatement
+type Statement = ReturnType<Database["query"]>;
 const stmtCache = new WeakMap<Database, Map<string, Statement>>();
 
 function q(db: Database, sql: string): Statement {

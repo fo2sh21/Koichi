@@ -13,7 +13,6 @@ import { createOpenCodeGoHandler } from "./opencode-go.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
-/** Audits take a `ToolRegistry` or a plain name -> def record (tests build ad-hoc ones). */
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
 
 function toolRecord(set: AuditToolSet): Readonly<Record<string, ToolDef>> {

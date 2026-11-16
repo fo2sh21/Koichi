@@ -39,18 +39,15 @@ export interface RegistrySnapshotEntry {
 
 export interface RegistrySnapshot {
   entries: readonly RegistrySnapshotEntry[];
-  /** Hash of `entries` only (byte-identical to pre-M0 snapshots). */
+  // Must stay byte-identical to pre-M0 snapshots: paused runs on disk pin it.
   snapshotHash: string;
-  /** `ToolRegistry.version` at pin time (informational). Absent on snapshots written before M0.2. */
+  // Informational only; resume compares toolFingerprints.
   registryVersion?: string;
-  /** `toolFingerprint` per tool at pin time. Absent on snapshots written before M0.2b. */
+  // Absent before M0.2b; those snapshots compare per-tool entries instead.
   toolFingerprints?: Readonly<Record<string, string>>;
 }
 
-/**
- * `allowedTools` plus every `tool` / `allowedTools` string in `roots`. Callers pass structural
- * roots only (manifests, the pending proposal), never observations or state values.
- */
+// Pass structural roots only (manifests, pending proposal): state values could name tools that never ran.
 export function collectUsedTools(allowedTools: readonly string[], ...roots: unknown[]): Set<string> {
   const used = new Set(allowedTools);
   const seen = new Set<unknown>();
@@ -118,18 +115,8 @@ export function captureRegistrySnapshot(
 
 export type RegistryParity =
   | { ok: true }
-  /** `changed` set: only used tools changed; the run may continue after re-approval and a re-pin. */
   | { ok: false; reason: string; changed?: readonly string[] };
 
-/**
- * Verifier and host-hook entries must match exactly. Tools are compared only when the run uses
- * them (`usedTools`; omitted = every pinned tool) and the pin holds them:
- * - a tool added, an unused tool changed/removed, or a used name the pin never held: ok;
- * - a used tool removed: invalid (no `changed`);
- * - a used tool changed: `changed` lists it.
- * Snapshots from M0.2b on compare `toolFingerprints`; older ones compare the per-tool entry
- * (`version`, `effectiveEffectClass`).
- */
 export function verifyRegistrySnapshotParity(
   pinned: RegistrySnapshot,
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
@@ -146,13 +133,11 @@ export function verifyRegistrySnapshotParity(
   }
   const pinnedTool = new Map(pinned.entries.filter((e) => e.kind === "tool").map((e) => [e.id, e]));
   const liveTool = new Map(live.entries.filter((e) => e.kind === "tool").map((e) => [e.id, e]));
-  // A tool added since the pin cannot be in use, so the default is the pinned set.
   const names = usedTools ? new Set(usedTools) : new Set(pinnedTool.keys());
   const removed: string[] = [];
   const changed: string[] = [];
   for (const name of [...names].sort()) {
-    // A name the pin never held (a tool added later, or one the gateway refused) has nothing to
-    // compare against; the gateway and desugar already handle tools that do not exist.
+    // Never-pinned names (added later, or refused by the gateway) must not fail a healthy run.
     const fps = pinned.toolFingerprints;
     if (fps ? !Object.hasOwn(fps, name) : !pinnedTool.has(name)) continue;
     const def = registry.tools.get(name);
@@ -240,7 +225,6 @@ export interface DesugarOptions {
   nestingDepth?: number;
   parentRetryMultiplier?: number;
   pathPrefix?: string;
-  /** The run's tool registry (default: `defaultRegistry()`). */
   registry?: ToolRegistry;
 }
 
@@ -724,8 +708,6 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
   if (manifest.planEnvelope) {
     defaultAllowedTools = [...manifest.planEnvelope.allowedTools];
   } else if (hasModelNode) {
-    // Envelope defaults come from registry metadata (#15c): read tools always; any other tool
-    // only if it opts in with `autoGrant`, is not an always-ask class, and ranks within the plan.
     const allowedByRank = Array.from(registry.tools.entries())
       .filter(([name, def]) => {
         if (referencedTools.has(name)) return true;

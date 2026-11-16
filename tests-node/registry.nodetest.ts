@@ -6,7 +6,6 @@ import { captureRegistrySnapshot } from "../src/graph/desugar.ts";
 import { defaultRegistry, wireSchemaJcs } from "../src/tools/registry.ts";
 import { DEFAULT_REGISTRY_VERSION, TOOL_FINGERPRINT_GOLDEN, WIRE_SCHEMA_GOLDEN } from "../tests/golden/registry-golden.ts";
 
-// Bun-pinned runs resume on Node, so the wire bytes and registry hash must match across runtimes.
 test("wire schema bytes match the golden (Node)", () => {
   assert.equal(wireSchemaJcs(readFileTool), WIRE_SCHEMA_GOLDEN.read_file);
   assert.equal(wireSchemaJcs(writeFileTool), WIRE_SCHEMA_GOLDEN.write_file);

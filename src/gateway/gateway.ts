@@ -53,14 +53,13 @@ export interface CheckOptions {
   nodeReversibility?: Reversibility;
   stateDir?: string;
   harnessRoot?: string;
-  /** The run's pinned tool registry (default: `defaultRegistry()`). */
   registry?: ToolRegistry;
 }
 
 export interface Verdict {
   verdict: "allow" | "deny" | "ask";
   reason: string;
-  /** Debug only: zod's issue text when a schema failure (not the tool's own check) denied. */
+  // Debug only: zod's text must never reach `reason`, which tests and logs pin.
   schemaDetail?: string;
   abs?: string;
   inProjectRoot?: boolean;
@@ -179,8 +178,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     reversibility = "compensable";
   }
 
-  // The schema parse runs for every tool (#15a). It validates only: `args` passes on unchanged.
-  // On failure the tool's own checks name the reason, so existing deny strings stay identical.
+  // Validate only, never transform: `args` must reach the tool unchanged.
   const parsed = def.inputSchema.safeParse(args);
 
   if (def.resolve) {

@@ -31,7 +31,6 @@ export interface ScenarioCtx {
   stateDir: string;
 }
 
-/** One normalized event: [kind, actor, kind of the parent event or null]. */
 export type NormEvent = [string, string, string | null];
 
 export function normalize(events: readonly LogEvent[]): NormEvent[] {
@@ -40,9 +39,7 @@ export function normalize(events: readonly LogEvent[]): NormEvent[] {
 }
 
 export interface ScenarioResult {
-  /** Status of each runGraph/resumeGraph call, in order. */
   statuses: string[];
-  /** Normalized events per run id. */
   runs: Record<string, NormEvent[]>;
 }
 
@@ -55,8 +52,6 @@ function collect(ctx: ScenarioCtx, outcomes: GraphRunOutcome[], runIds: string[]
   for (const id of runIds) runs[id] = normalize(readRun(ctx.db, id));
   return { statuses: outcomes.map((o) => (o.pauseReason ? `${o.status}:${o.pauseReason}` : o.reason ? `${o.status}:${o.reason}` : o.status)), runs };
 }
-
-// ---------- deterministic model handlers (shared by golden + fixtures) ----------
 
 export const HANDLERS: Record<string, () => ModelTurnHandler> = {
   final: () => async () => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 10, tokensOut: 5, estimatedCostUsd: 0.001 }),
@@ -129,8 +124,6 @@ export const EXTRA_HANDLERS = {
     tokensOut: 5,
   }),
 };
-
-// ---------- manifests ----------
 
 const selfConfigPlan: GraphManifestSpec = {
   id: "approval-plan",
@@ -267,8 +260,6 @@ export function seedProject(root: string): void {
   writeFileSync(join(root, "b.txt"), "bbb");
   writeFileSync(join(root, "base.txt"), "baseline");
 }
-
-// ---------- golden scenarios ----------
 
 export interface GoldenScenario {
   name: string;
@@ -432,8 +423,6 @@ export const GOLDEN: GoldenScenario[] = [
     },
   },
 ];
-
-// ---------- old-state fixtures ----------
 
 export interface FixtureScenario {
   name: string;

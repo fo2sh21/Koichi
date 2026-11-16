@@ -11,7 +11,6 @@ export interface OpenCodeGoConfig {
   maxTransportRetries?: number;
   retryBaseDelayMs?: number;
   fetchImpl?: typeof fetch;
-  /** Source of tool descriptions and argument schemas (default: `defaultRegistry()`). */
   registry?: ToolRegistry;
 }
 

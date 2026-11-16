@@ -174,7 +174,6 @@ describe("registry pinning", () => {
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
     expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
     expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);
-    // The pre-M0 fixture hash is unchanged.
     expect(pinned.snapshotHash).toBe("dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32");
 
     const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
@@ -186,21 +185,18 @@ describe("registry pinning", () => {
     const added = createRegistry([readFileTool, writeFileTool, fakeTool({ name: "extra" })]);
     expect(verifyRegistrySnapshotParity(pinned, undefined, added, ["read_file", "write_file"]).ok).toBe(true);
 
-    // A used name the pin never held (e.g. a tool the gateway refused) is not "removed".
     expect(verifyRegistrySnapshotParity(pinned, undefined, defaultRegistry(), ["read_file", "ghost"]).ok).toBe(true);
     const removed = verifyRegistrySnapshotParity(pinned, undefined, createRegistry([readFileTool]), ["write_file"]);
     expect(removed.ok).toBe(false);
     expect(!removed.ok && removed.changed).toBeUndefined();
     expect(!removed.ok && removed.reason).toContain("write_file");
 
-    // Pre-M0.2b snapshots (no fingerprints) fall back to the per-tool entry: same version and effect = same.
     const { registryVersion: _v, toolFingerprints: _f, ...legacy } = pinned;
     expect(verifyRegistrySnapshotParity(legacy, undefined, bumped, ["write_file"]).ok).toBe(true);
     const legacyEffect = createRegistry([readFileTool, { ...writeFileTool, effectClass: "process_spawn" }]);
     expect(verifyRegistrySnapshotParity(legacy, undefined, legacyEffect, ["write_file"]).ok).toBe(false);
   });
 
-  /** A Direct write outside the root (plan pre-approved) pauses at the tool ask. */
   async function pausedWrite(runId: string, registry = defaultRegistry()) {
     const base = tmp();
     const root = join(base, "proj");
@@ -328,7 +324,6 @@ describe("registry pinning", () => {
       const p = await runGraph(db, "adopt", manifest, { ...common, maxSteps: 2, repeatedCallWarn: 99, repeatedCallPause: 99, modelHandler: readLoop });
       expect(p.pauseReason).toBe("budget_threshold");
 
-      // The harness is upgraded while the run is paused; the model then asks for the new tool.
       const brandNew = fakeTool({ name: "brand_new", effectClass: "file_write", run: () => ({ ok: true }) });
       const upgraded = createRegistry([readFileTool, writeFileTool, brandNew]);
       let turn = 0;
@@ -342,7 +337,6 @@ describe("registry pinning", () => {
       expect(ran.status).toBe("paused");
       expect(ran.events.some((e) => e.kind === "tool.result" && e.payload.includes('"brand_new"'))).toBe(true);
 
-      // The approved amendment pinned brand_new, so a later change to it is seen.
       const changed = createRegistry([readFileTool, writeFileTool, { ...brandNew, schemaVersion: 2 }]);
       const again = await resumeGraph(db, "adopt", { ...common, registry: changed, humanApprovalId: "x2", modelHandler: h });
       expect(again.pauseReason).toBe("registry-changed");

@@ -1,6 +1,4 @@
-// RFC 8785 (JSON Canonicalization Scheme) for the JSON values the harness hashes and locks:
-// object keys sorted by UTF-16 code units, no whitespace, ECMAScript number and string
-// serialization (which is what JSON.stringify already emits for finite numbers and strings).
+// RFC 8785: registry hashes and wire goldens depend on these exact bytes.
 
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";

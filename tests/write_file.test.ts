@@ -258,7 +258,6 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
   });
 });
 
-// Test hygiene (#8): remove every scratch dir this file created, best effort.
 const __scratchDirs: string[] = [];
 afterAll(() => {
   for (const d of __scratchDirs) {

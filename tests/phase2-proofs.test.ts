@@ -3024,7 +3024,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
   });
 });
 
-// Test hygiene (#8): remove every scratch dir this file created, best effort.
 const __scratchDirs: string[] = [];
 afterAll(() => {
   for (const d of __scratchDirs) {

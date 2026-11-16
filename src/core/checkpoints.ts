@@ -264,7 +264,6 @@ export interface RollbackOptions {
   humanApprovalId?: string;
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
-  /** The run's tool registry (default: `defaultRegistry()`). */
   registry?: ToolRegistry;
 }
 

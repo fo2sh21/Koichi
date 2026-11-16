@@ -62,8 +62,6 @@ export function openDatabase(path: string, opts: OpenDatabaseOptions = {}): SqlD
   return new NodeSqlDb(sqliteCall(() => new DatabaseSync(path, nodeOpts)));
 }
 
-// ---- Node backend ----
-
 interface NodeStatementSync {
   get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];

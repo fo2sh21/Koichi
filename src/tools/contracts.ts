@@ -81,9 +81,8 @@ export interface CompensateSpec {
 export interface ToolDef {
   name: string;
   version?: string;
-  /** ≤ 200 chars, no volatile content (it is part of the wire schema and the registry hash). */
+  // No volatile content: it is hashed into the registry version.
   description: string;
-  /** Structural argument schema (zod v4 strict object). Parsed to validate only, never to transform. */
   inputSchema: z.ZodType;
   schemaVersion: number;
   tier: ToolTier;
@@ -91,15 +90,7 @@ export interface ToolDef {
   reversibility?: Reversibility;
   compensate?: CompensateSpec;
   paths?: string[];
-  /**
-   * May a graph with a model node and no explicit planEnvelope get this tool by default
-   * (when its effect class is within the plan's maxEffectClass)? Read tools always are.
-   */
   autoGrant?: boolean;
-  /**
-   * Schema parse plus the tool-specific semantic checks, without allowed-roots context
-   * (path rules for the gateway live in `resolve`). Build it with `deriveValidate`.
-   */
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
@@ -109,12 +100,7 @@ export function effectClassOf(def: Pick<ToolDef, "effectClass" | "tier">): Effec
   return def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
 }
 
-/**
- * The deny reason for args that fail the tool's schema. Reason strings are part of the
- * contract (tests and logs pin them), so the tool's own semantic check speaks first: it
- * yields today's exact wording whenever it also rejects the args. Only failures the
- * semantic check does not catch (unknown keys, mostly) get a schema-derived reason.
- */
+// The semantic reason must win: tests and logs pin the existing deny strings.
 export function schemaDenyReason(issues: readonly z.core.$ZodIssue[], semanticReason: string | null): string {
   if (semanticReason) return semanticReason;
   const unknown = issues.flatMap((i) => (i.code === "unrecognized_keys" ? i.keys : []));
@@ -124,12 +110,10 @@ export function schemaDenyReason(issues: readonly z.core.$ZodIssue[], semanticRe
   return `invalid argument ${at}`;
 }
 
-/** zod's own wording, for a debug field only: it is library text and never goes into `reason`. */
 export function schemaIssueDetail(issues: readonly z.core.$ZodIssue[]): string {
   return issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
 }
 
-/** Schema check for `args`: null when it parses, else the deny reason (see `schemaDenyReason`). */
 export function schemaCheck(
   def: Pick<ToolDef, "inputSchema">,
   args: unknown,

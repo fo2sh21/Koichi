@@ -82,7 +82,7 @@ describe("round 4: critique requirements", () => {
     setRunStatus(w, "k", "approved", "kernel");
     w.close();
     const w2 = openLog(path);
-    expect(sweepOrphans(w2, undefined, { stateDir: join(dir, "state") })).toEqual(["k"]); // isolated state dir (#6)
+    expect(sweepOrphans(w2, undefined, { stateDir: join(dir, "state") })).toEqual(["k"]);
     const row = w2.query("SELECT status FROM runs WHERE id = 'k'").get() as { status: string };
     expect(row.status).toBe("interrupted");
     expect(rebuildProjections(w2, "k").status).toBe("interrupted");
@@ -198,7 +198,6 @@ describe("round 4: critique requirements", () => {
   });
 });
 
-// Test hygiene (#8): remove every scratch dir this file created, best effort.
 const __scratchDirs: string[] = [];
 afterAll(() => {
   for (const d of __scratchDirs) {

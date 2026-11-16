@@ -5,25 +5,15 @@ import { effectClassOf, type ToolDef } from "./contracts.ts";
 import { readFileTool } from "./read_file.ts";
 import { writeFileTool } from "./write_file.ts";
 
-/**
- * An immutable, per-run set of tools. `version` hashes everything that changes what a tool
- * accepts or what the policy thinks it does, so a run pinned to one version can tell when the
- * live registry differs.
- */
 export interface ToolRegistry {
   readonly tools: ReadonlyMap<string, ToolDef>;
   readonly version: string;
-  /** Plain-record view (same defs), for code that indexes by name. */
   readonly byName: Readonly<Record<string, ToolDef>>;
 }
 
 const MAX_DESCRIPTION = 200;
 
-/**
- * The tool's argument JSON Schema as providers receive it (no `$schema` marker). A field the
- * schema accepts as null for legacy reasons (`.nullish()`) is advertised by its non-null shape:
- * null stays tolerated at the gateway but is never offered to a model.
- */
+// `.nullish()` legacy fields are advertised non-null: the gateway tolerates null, models are never offered it.
 export function wireSchema(def: Pick<ToolDef, "inputSchema">): Record<string, unknown> {
   const json = z.toJSONSchema(def.inputSchema, {
     override: (ctx) => {
@@ -40,12 +30,10 @@ export function wireSchema(def: Pick<ToolDef, "inputSchema">): Record<string, un
   return rest;
 }
 
-/** RFC 8785 bytes of `wireSchema(def)`; locked by a golden test. */
 export function wireSchemaJcs(def: Pick<ToolDef, "inputSchema">): string {
   return canonicalJson(wireSchema(def));
 }
 
-/** What `version` and `toolFingerprint` hash for one tool. */
 function fingerprintInput(def: ToolDef): Record<string, unknown> {
   return {
     name: def.name,
@@ -57,10 +45,6 @@ function fingerprintInput(def: ToolDef): Record<string, unknown> {
   };
 }
 
-/**
- * sha256 of one tool's JCS identity (name, version, schemaVersion, wire schema, tier, effect).
- * A paused run compares these only for the tools it uses, so adding a tool never breaks it.
- */
 export function toolFingerprint(def: ToolDef): string {
   let fp = fingerprintCache.get(def);
   if (fp === undefined) {
@@ -70,7 +54,7 @@ export function toolFingerprint(def: ToolDef): string {
   return fp;
 }
 
-/** Defs are treated as immutable once registered; parity runs per step, so cache per def. */
+// Assumes defs are never mutated after registration.
 const fingerprintCache = new WeakMap<ToolDef, string>();
 
 export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
@@ -93,7 +77,6 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
 
 let defaultInstance: ToolRegistry | undefined;
 
-/** read_file + write_file. Memoized: every caller gets the same instance. */
 export function defaultRegistry(): ToolRegistry {
   return (defaultInstance ??= createRegistry([readFileTool, writeFileTool]));
 }
@@ -102,8 +85,5 @@ export function getTool(registry: ToolRegistry, name: string): ToolDef | undefin
   return registry.tools.get(name);
 }
 
-/**
- * Test convenience only (M0.2 transition): the default registry as a record.
- * Kernel code takes a `ToolRegistry` through options instead. Deleted at the end of M0.
- */
+// Test-only; kernel code takes a registry through options. Delete at the end of M0.
 export const tools: Readonly<Record<string, ToolDef>> = defaultRegistry().byName;

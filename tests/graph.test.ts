@@ -1000,7 +1000,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
   });
 });
 
-// Test hygiene (#8): remove every scratch dir this file created, best effort.
 const __scratchDirs: string[] = [];
 afterAll(() => {
   for (const d of __scratchDirs) {

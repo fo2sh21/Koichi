@@ -160,7 +160,6 @@ export interface GraphExecutorOptions {
   maxConsecutiveFailures?: number;
   inactivityWatchdogMs?: number;
   beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
-  /** The run's tool registry (default: `defaultRegistry()`); pinned by version in the plan. */
   registry?: ToolRegistry;
 }
 
@@ -170,7 +169,6 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   humanApprovalId?: string;
   answer?: unknown;
   ackDrift?: boolean;
-  /** Re-approve a run whose used tools changed since it was pinned; re-pins the registry. */
   ackRegistryChange?: boolean;
   rejectUnverified?: boolean;
   budgetGrant?: ResetBudgetWindowOptions;
@@ -184,7 +182,6 @@ export interface GraphRunOutcome {
   subReason?: string;
   pauseReason?: string;
   driftDetected?: boolean;
-  /** Set with `pauseReason: "registry-changed"`: the used tools that changed since the pin. */
   registryChanged?: string[];
   maintenanceReadOnly?: boolean;
   unverifiedEventIds?: number[];
@@ -327,10 +324,6 @@ function stripEphemeralFields(val: unknown): unknown {
   return out;
 }
 
-/**
- * The tools a persisted run can reach: its envelope, its manifest, a pending subgraph or stacked
- * subgraph manifests, and the pending proposal. Observations and state are never read.
- */
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
   return collectUsedTools(
@@ -342,7 +335,6 @@ function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Se
   );
 }
 
-/** Pin the fingerprint of tools an approved amendment adds, so later changes to them are seen. */
 function pinAmendedTools(snapshot: RegistrySnapshot, envelope: PlanEnvelope, registry: ToolRegistry): RegistrySnapshot {
   const fps = snapshot.toolFingerprints;
   if (!fps) return snapshot;
@@ -515,8 +507,7 @@ export async function resumeGraph(
       usedToolsOf(persisted, persisted.planEnvelope),
     );
     if (!parity.ok && parity.changed) {
-      // A tool this run uses changed since it was pinned: ask, never fail. The original pause
-      // (and its reason) stays as it is; acking re-pins and resumes it.
+      // No run.paused here: the original pause must stay the one resume handles after the ack.
       const previous = persisted.registrySnapshot;
       const fresh = captureRegistrySnapshot(opts.verifierHooks, opts.registry);
       if (!opts.ackRegistryChange) {
@@ -576,7 +567,7 @@ export async function resumeGraph(
       };
     }
 
-    // After the parity check, so a removed tool fails the run cleanly instead of throwing here.
+    // Must follow the parity check: desugar throws on a removed tool.
     const desugared = desugarManifest(persisted.manifest, {
       projectRoot: opts.projectRoot,
       outsideRootPolicy: opts.outsideRootPolicy,

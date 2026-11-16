@@ -417,7 +417,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
   });
 });
 
-// Test hygiene (#8): remove every scratch dir this file created, best effort.
 const __scratchDirs: string[] = [];
 afterAll(() => {
   for (const d of __scratchDirs) {
