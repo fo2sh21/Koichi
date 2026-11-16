@@ -9,6 +9,8 @@ import type { HostVerifierFn } from "../verifier.ts";
 export interface CursorFrame {
   frameId: string;
   nodeId: string;
+  // Absent on frames written before M0.4: those match by nodeId, which nested loops can share.
+  pathId?: string;
   kind: string;
   iteration: number;
   maxIterations: number;

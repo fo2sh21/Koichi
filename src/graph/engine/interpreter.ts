@@ -395,7 +395,9 @@ export async function executeFromState(
           let driveLoop: (() => Promise<NodeExecutionResult>) | null = null;
           if (node.kind === "loop") {
             const maxIter = node.spec.maxIterations ?? desugared.caps.maxLoopIterations;
-            const savedIdx = frames.findLastIndex((f) => f.nodeId === node.id && f.kind === "loop");
+            const savedIdx = frames.findLastIndex(
+              (f) => f.kind === "loop" && (f.pathId !== undefined ? f.pathId === node.pathId : f.nodeId === node.id),
+            );
             let loopStartIter = 0;
             let loopResumedBodyNodeId: string | null | undefined = undefined;
             if (savedIdx >= 0) {
@@ -439,6 +441,7 @@ export async function executeFromState(
               activeLoopFrame = {
                 frameId,
                 nodeId: node.id,
+                pathId: node.pathId,
                 kind: "loop",
                 iteration: iter,
                 maxIterations: frameMaxIter,

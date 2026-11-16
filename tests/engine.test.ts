@@ -2,11 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLog, readRun } from "../src/core/event-log.ts";
-import { readManifest } from "../src/core/state-dir.ts";
+import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
+import { readManifest, writeManifest } from "../src/core/state-dir.ts";
 import { readPersistedState } from "../src/graph/engine/resume.ts";
-import { runGraph, type PersistedGraphState } from "../src/graph/executor.ts";
-import { buildDirectGraph, hydrateGraphNode, type GraphNodeSpec, type LoopNode, type LoopStepInput } from "../src/graph/nodes.ts";
+import { resumeGraph, runGraph, type PersistedGraphState } from "../src/graph/executor.ts";
+import { buildDirectGraph, hydrateGraphNode, type GraphManifestSpec, type GraphNodeSpec, type LoopNode, type LoopStepInput } from "../src/graph/nodes.ts";
 import type { SealedNodeRuntime } from "../src/graph/runtime.ts";
 
 const dirs: string[] = [];
@@ -76,6 +76,99 @@ describe("NodeStep: LoopNode decisions (the interpreter owns the loop)", () => {
     const ask = hydrateGraphNode({ id: "a", kind: "ask", question: "q" } as GraphNodeSpec);
     const askRt = { ask: async () => ({ earlyOutcome: "paused-ask" }) } as unknown as SealedNodeRuntime;
     expect(await ask.step({}, askRt)).toEqual({ kind: "outcome", outcome: "paused-ask" });
+  });
+});
+
+describe("#10b loop frames are keyed by pathId", () => {
+  test("nested loops sharing a node id resume into their own frames", async () => {
+    const root = join(tmp(), "proj");
+    const stateDir = join(tmp(), "state");
+    mkdirSync(root);
+    mkdirSync(stateDir);
+    const manifest = {
+      id: "nested-same-id",
+      version: "1.0.0",
+      tier: "direct" as const,
+      entryNodeId: "loop-1",
+      nodes: [
+        {
+          id: "loop-1",
+          kind: "loop" as const,
+          maxIterations: 1,
+          bodyEntryNodeId: "loop-1",
+          bodyNodes: [
+            {
+              id: "loop-1",
+              kind: "loop" as const,
+              maxIterations: 1,
+              bodyEntryNodeId: "ask-1",
+              bodyNodes: [
+                { id: "ask-1", kind: "ask" as const, question: "continue?" },
+                { id: "c-1", kind: "condition" as const, condition: { op: "eq" as const, path: "x", value: 1 } },
+              ],
+              bodyEdges: [{ from: "ask-1", to: "c-1" }],
+            },
+          ],
+        },
+        { id: "stop-1", kind: "stop" as const, stopDisposition: "succeeded" as const },
+      ],
+      edges: [{ from: "loop-1", to: "stop-1" }],
+    } as GraphManifestSpec;
+    const db = openLog(":memory:");
+    try {
+      const common = { mode: "build" as const, projectRoot: root, stateDir };
+      const paused = await runGraph(db, "nested", manifest, common);
+      expect(paused.pauseReason).toBe("awaiting-ask");
+      const frames = latestPlanBlob(db, "nested", stateDir).cursor.frames;
+      expect(frames.map((f) => f.pathId)).toEqual(["loop-1", "loop-1.body.loop-1"]);
+      const done = await resumeGraph(db, "nested", { ...common, answer: "yes" });
+      expect(done.reason).toBeUndefined();
+      expect(done.status).toBe("succeeded");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("frames written before pathId existed still match by node id", async () => {
+    const root = join(tmp(), "proj");
+    const stateDir = join(tmp(), "state");
+    mkdirSync(root);
+    mkdirSync(stateDir);
+    const manifest = {
+      id: "legacy-frame",
+      version: "1.0.0",
+      tier: "direct" as const,
+      entryNodeId: "loop-1",
+      nodes: [
+        {
+          id: "loop-1",
+          kind: "loop" as const,
+          maxIterations: 1,
+          bodyEntryNodeId: "ask-1",
+          bodyNodes: [
+            { id: "ask-1", kind: "ask" as const, question: "continue?" },
+            { id: "c-1", kind: "condition" as const, condition: { op: "eq" as const, path: "x", value: 1 } },
+          ],
+          bodyEdges: [{ from: "ask-1", to: "c-1" }],
+        },
+        { id: "stop-1", kind: "stop" as const, stopDisposition: "succeeded" as const },
+      ],
+      edges: [{ from: "loop-1", to: "stop-1" }],
+    } as GraphManifestSpec;
+    const db = openLog(":memory:");
+    try {
+      const common = { mode: "build" as const, projectRoot: root, stateDir };
+      expect((await runGraph(db, "legacy", manifest, common)).pauseReason).toBe("awaiting-ask");
+      const ev = readRun(db, "legacy").filter((e) => e.kind === "plan.state").at(-1)!;
+      const ref = (JSON.parse(ev.payload) as { planRef: string }).planRef;
+      const blob = readManifest<PersistedGraphState>(stateDir, ref);
+      const stripped = { ...blob, cursor: { ...blob.cursor, frames: blob.cursor.frames.map(({ pathId: _p, ...f }) => f) } };
+      appendEvent(db, "legacy", "plan.state", { planRef: writeManifest(stateDir, stripped) }, { actor: "kernel" });
+      const done = await resumeGraph(db, "legacy", { ...common, answer: "yes" });
+      expect(done.status).toBe("succeeded");
+    } finally {
+      db.close();
+    }
   });
 });
 
