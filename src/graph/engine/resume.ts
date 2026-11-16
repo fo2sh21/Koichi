@@ -9,11 +9,11 @@ import {
   type AcquiredWorkspaceLease,
 } from "../../core/lease.ts";
 import { readManifest, writeManifest } from "../../core/state-dir.ts";
-import { getAlwaysAllow, setAlwaysAllow } from "../../gateway/gateway.ts";
+import { getAlwaysAllow, getPinnedConstraints, setAlwaysAllow } from "../../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
-import { commitPlanApprovalFromPause } from "../gate.ts";
+import { commitPlanApprovalFromPause, validateAmendmentConstraints } from "../gate.ts";
 import { type GraphManifestSpec } from "../nodes.ts";
 
 import type { GraphRunOutcome, PersistedGraphState, ResumeGraphOptions } from "./types.ts";
@@ -328,6 +328,22 @@ export async function resumeGraph(
             persisted.cursor.pendingSubgraph.parentRetryMultiplier ?? desugared.maxRetryProduct,
           pathPrefix: persisted.cursor.pendingSubgraph.pathPrefix ?? persisted.cursor.pendingSubgraph.nodeId,
         });
+        const narrowing = validateAmendmentConstraints(getPinnedConstraints(db, runId), coercedPendingSub.constraints ?? []);
+        if (!narrowing.ok) {
+          withLogWriteRetry("finishRun.amendment_rejected", () =>
+            finishRun(db, runId, "run.failed", { reason: "amendment_rejected", detail: narrowing.reason }, "failed", {
+              actor: "kernel",
+            }),
+          );
+          return {
+            runId,
+            status: "failed",
+            terminal: true,
+            reason: "amendment_rejected",
+            state: Object.fromEntries(persisted.cursor.stateEntries),
+            events: safeReadRun(db, runId),
+          };
+        }
         const widenedTools = Array.from(
           new Set([...persisted.planEnvelope.allowedTools, ...subDesugared.planEnvelope.allowedTools]),
         );

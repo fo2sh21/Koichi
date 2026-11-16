@@ -172,6 +172,89 @@ describe("#10b loop frames are keyed by pathId", () => {
   });
 });
 
+describe("#9a amendments may not widen pinned constraints", () => {
+  const parent = (constraints: GraphManifestSpec["constraints"] = [{ id: "c1", maxFiles: 1 }], maxNodes = 6): GraphManifestSpec => ({
+    id: "c-parent",
+    version: "1.0.0",
+    tier: "plan",
+    entryNodeId: "reason-emit",
+    planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read" },
+    constraints,
+    nodes: [
+      {
+        id: "reason-emit",
+        kind: "reason",
+        maxSurface: { maxNodes, maxEdges: 6, maxDepth: 2, allowedTools: ["read_file"], maxEffectClass: "read" },
+      },
+      { id: "st", kind: "stop", stopDisposition: "succeeded" },
+    ],
+    edges: [{ from: "reason-emit", to: "st" }],
+  });
+  const emitter = (constraints: GraphManifestSpec["constraints"]) => async () => ({
+    stopReason: "completed" as const,
+    emitSubgraph: {
+      id: "sub",
+      version: "1.0.0",
+      tier: "plan" as const,
+      entryNodeId: "s-cond",
+      constraints,
+      nodes: [
+        { id: "s-cond", kind: "condition" as const, condition: { op: "eq" as const, path: "x", value: 1 } },
+        { id: "s-stop", kind: "stop" as const, stopDisposition: "succeeded" as const },
+      ],
+      edges: [{ from: "s-cond", to: "s-stop" }],
+    },
+  });
+  const setup = () => {
+    const root = join(tmp(), "proj");
+    const stateDir = join(tmp(), "state");
+    mkdirSync(root);
+    mkdirSync(stateDir);
+    return { mode: "build" as const, projectRoot: root, stateDir, approvePlan: true };
+  };
+
+  test("an emitted subgraph that widens a pinned constraint is rejected", async () => {
+    const db = openLog(":memory:");
+    try {
+      const out = await runGraph(db, "widen", parent(), { ...setup(), modelHandler: emitter([{ id: "c1", maxFiles: 5 }]) });
+      expect(out.status).toBe("failed");
+      expect(out.reason).toBe("amendment_rejected");
+      expect(readRun(db, "widen").some((e) => e.kind === "subgraph.emitted")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a subgraph that only adds or narrows constraints still runs", async () => {
+    const db = openLog(":memory:");
+    try {
+      const out = await runGraph(db, "narrow", parent(), {
+        ...setup(),
+        modelHandler: emitter([{ id: "c1", maxFiles: 1, noDestructive: true }, { id: "c2", projectRootOnly: true }]),
+      });
+      expect(out.status).toBe("succeeded");
+      expect(readRun(db, "narrow").some((e) => e.kind === "subgraph.emitted")).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("approving a pending amendment that widens a constraint pinned since it was proposed fails the run", async () => {
+    const db = openLog(":memory:");
+    try {
+      const common = setup();
+      const paused = await runGraph(db, "pend", parent([], 1), { ...common, modelHandler: emitter([{ id: "c1", maxFiles: 9 }]) });
+      expect(paused.pauseReason).toBe("awaiting-amendment");
+      appendEvent(db, "pend", "constraint.pinned", { constraint: { id: "c1", maxFiles: 1 } }, { actor: "kernel" });
+      const res = await resumeGraph(db, "pend", { ...common, approveAmendment: true, humanApprovalId: "p1" });
+      expect(res.status).toBe("failed");
+      expect(res.reason).toBe("amendment_rejected");
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("persisted graph state version", () => {
   test("new blobs carry v: 1 (initial and pause)", async () => {
     const base = tmp();

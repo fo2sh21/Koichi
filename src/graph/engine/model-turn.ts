@@ -1,7 +1,8 @@
 import { appendEvent } from "../../core/event-log.ts";
 import { writeManifest } from "../../core/state-dir.ts";
 import { desugarManifest, type DesugaredGraph, type DesugaredNode } from "../desugar.ts";
-import { verifyStaticMaxSurface } from "../gate.ts";
+import { getPinnedConstraints } from "../../gateway/gateway.ts";
+import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts";
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
@@ -260,6 +261,11 @@ export async function executeModelTurn(
         ok: false,
         earlyOutcome: failRunWithReason(rc, "cap_exceeded", msg, null, "subgraph_cap_exceeded"),
       };
+    }
+
+    const narrowing = validateAmendmentConstraints(getPinnedConstraints(db, runId), coercedSubManifest.constraints ?? []);
+    if (!narrowing.ok) {
+      return { ok: false, earlyOutcome: failRunWithReason(rc, "amendment_rejected", narrowing.reason) };
     }
 
     const surfCheck = verifyStaticMaxSurface(req.maxSurface, subDesugared);

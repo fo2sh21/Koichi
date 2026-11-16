@@ -186,6 +186,18 @@ export function validateConstraintNarrowing(
   return { ok: true };
 }
 
+/** An amendment may add or tighten constraints; overlaid on the pinned set, none may be dropped or widened. */
+export function validateAmendmentConstraints(
+  pinned: readonly ConstraintSpec[],
+  amended: readonly ConstraintSpec[],
+): { ok: true } | { ok: false; reason: string } {
+  const amendedById = new Map(amended.map((c) => [c.id, c]));
+  return validateConstraintNarrowing(
+    pinned,
+    pinned.map((c) => amendedById.get(c.id) ?? c),
+  );
+}
+
 export function verifyStaticMaxSurface(
   declaredSurface: StaticMaxSurface | undefined,
   emittedGraph: DesugaredGraph,
