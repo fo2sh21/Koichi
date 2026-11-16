@@ -1,4 +1,5 @@
 import type { ModelToolProposal, ModelTurnHandler, ModelTurnInput, ModelTurnResponse } from "../graph/nodes.ts";
+import { defaultRegistry, wireSchema, type ToolRegistry } from "../tools/registry.ts";
 
 export interface OpenCodeGoConfig {
   apiKey?: string;
@@ -10,6 +11,8 @@ export interface OpenCodeGoConfig {
   maxTransportRetries?: number;
   retryBaseDelayMs?: number;
   fetchImpl?: typeof fetch;
+  /** Source of tool descriptions and argument schemas (default: `defaultRegistry()`). */
+  registry?: ToolRegistry;
 }
 
 function isRetryableHttpStatus(status: number): boolean {
@@ -202,6 +205,7 @@ export function createOpenCodeGoHandler(cfg: OpenCodeGoConfig = {}): ModelTurnHa
   const maxTransportRetries = Math.max(0, Math.floor(cfg.maxTransportRetries ?? 2));
   const retryBaseDelayMs = Math.max(0, cfg.retryBaseDelayMs ?? 100);
   const fetchFn = cfg.fetchImpl ?? fetch;
+  const registry = cfg.registry ?? defaultRegistry();
 
   return async (input: ModelTurnInput): Promise<ModelTurnResponse> => {
     if (!apiKey) {
@@ -218,39 +222,9 @@ export function createOpenCodeGoHandler(cfg: OpenCodeGoConfig = {}): ModelTurnHa
     });
 
     const toolSchemas = input.allowedTools.map((name) => {
-      if (name === "read_file") {
-        return {
-          type: "function",
-          function: {
-            name: "read_file",
-            description: "Read a UTF-8 text file inside the project workspace.",
-            parameters: {
-              type: "object",
-              properties: { path: { type: "string" } },
-              required: ["path"],
-            },
-          },
-        };
-      }
-      if (name === "write_file") {
-        return {
-          type: "function",
-          function: {
-            name: "write_file",
-            description: "Atomically write a UTF-8 text file.",
-            parameters: {
-              type: "object",
-              properties: {
-                path: { type: "string" },
-                content: { type: "string" },
-                mode: { type: "string", enum: ["overwrite", "create_only"] },
-                expectedSha256: { type: "string" },
-                expectedMtimeMs: { type: "number" },
-              },
-              required: ["path", "content"],
-            },
-          },
-        };
+      const def = registry.tools.get(name);
+      if (def) {
+        return { type: "function", function: { name, description: def.description, parameters: wireSchema(def) } };
       }
       return {
         type: "function",

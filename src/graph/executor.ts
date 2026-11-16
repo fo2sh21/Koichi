@@ -35,8 +35,8 @@ import {
 import { deepFreeze } from "../executor/executor.ts";
 import { check, getAlwaysAllow, setAlwaysAllow, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, hashCanonicalPath, type EffectClass, type Reversibility } from "../tools/contracts.ts";
-import { tools } from "../tools/registry.ts";
-import { formatProposalArgsForLog } from "../tools/write_file.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../tools/write_file.ts";
 import {
   desugarManifest,
   verifyRegistrySnapshotParity,
@@ -158,6 +158,8 @@ export interface GraphExecutorOptions {
   maxConsecutiveFailures?: number;
   inactivityWatchdogMs?: number;
   beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
+  /** The run's tool registry (default: `defaultRegistry()`); pinned by version in the plan. */
+  registry?: ToolRegistry;
 }
 
 export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approvePlan"> {
@@ -343,6 +345,7 @@ export async function runGraph(
     outsideRootPolicy: opts.outsideRootPolicy,
     harnessRoot: opts.harnessRoot,
     verifierHooks: opts.verifierHooks,
+    registry: opts.registry,
   });
 
   try {
@@ -401,6 +404,7 @@ export async function runGraph(
       evaluatePlanGate(db, runId, desugared, {
         approvePlan: opts.approvePlan,
         verifierHooks: opts.verifierHooks,
+        registry: opts.registry,
       }),
     );
 
@@ -470,13 +474,14 @@ export async function resumeGraph(
     outsideRootPolicy: opts.outsideRootPolicy,
     harnessRoot: opts.harnessRoot,
     verifierHooks: opts.verifierHooks,
+    registry: opts.registry,
   });
 
   let heldLease: AcquiredWorkspaceLease | null = null;
   let leaseHandedOff = false;
 
   try {
-    const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks);
+    const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry);
     if (!parity.ok) {
       withLogWriteRetry("finishRun.registry_invalidated", () =>
         finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
@@ -604,7 +609,7 @@ export async function resumeGraph(
         throw new Error(`run ${runId} is paused at awaiting-plan-approval: pass approvePlan=true to resume`);
       }
       const commitRes = withLogWriteRetry("commitPlanApprovalFromPause", () =>
-        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks),
+        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, opts.registry),
       );
       if (!commitRes.ok) {
         return {
@@ -669,6 +674,7 @@ export async function resumeGraph(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
+          registry: opts.registry,
           nestingDepth: persisted.cursor.pendingSubgraph.nestingDepth ?? 1,
           parentRetryMultiplier:
             persisted.cursor.pendingSubgraph.parentRetryMultiplier ?? desugared.maxRetryProduct,
@@ -1246,7 +1252,8 @@ async function executeFromState(
     const amendToUse = singleUseAmendmentApproved;
     singleUseAmendmentApproved = false;
 
-    const verdict = check(toolName, frozenArgs, {
+    const verdict = check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
+      registry: opts.registry,
       mode: opts.mode,
       projectRoot: opts.projectRoot,
       outsideRootPolicy: opts.outsideRootPolicy,
@@ -1395,7 +1402,7 @@ async function executeFromState(
       };
     }
 
-    const def = tools[toolName];
+    const def = (opts.registry ?? defaultRegistry()).tools.get(toolName)!;
     const effectiveReversibility: Reversibility =
       verdict.reversibility === "irreversible" || nodeReversibility === "irreversible"
         ? "irreversible"
@@ -1804,6 +1811,7 @@ async function executeFromState(
                 outsideRootPolicy: opts.outsideRootPolicy,
                 harnessRoot: opts.harnessRoot,
                 verifierHooks: opts.verifierHooks,
+                registry: opts.registry,
                 nestingDepth: activeSubTop.nestingDepth,
                 parentRetryMultiplier: activeSubTop.parentRetryMultiplier,
                 pathPrefix: activeSubTop.pathPrefix,
@@ -1877,7 +1885,7 @@ async function executeFromState(
           const wd = checkWatchdog(wdCursor, wdFrames);
           if (wd) return { outcome: wd };
 
-          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks);
+          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry);
           if (!parity.ok) {
             return { outcome: failRunWithReason("registry_invalidated", parity.reason) };
           }
@@ -2127,6 +2135,7 @@ async function executeFromState(
                   outsideRootPolicy: opts.outsideRootPolicy,
                   harnessRoot: opts.harnessRoot,
                   verifierHooks: opts.verifierHooks,
+                  registry: opts.registry,
                   nestingDepth: nestingDepth + 1,
                   parentRetryMultiplier: graph.maxRetryProduct,
                   pathPrefix: node.pathId,
@@ -2571,6 +2580,7 @@ async function executeFromState(
               outsideRootPolicy: opts.outsideRootPolicy,
               harnessRoot: opts.harnessRoot,
               verifierHooks: opts.verifierHooks,
+              registry: opts.registry,
               nestingDepth: enclosingSub.nestingDepth,
               parentRetryMultiplier: enclosingSub.parentRetryMultiplier,
               pathPrefix: enclosingSub.pathPrefix,
@@ -2593,6 +2603,7 @@ async function executeFromState(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
+          registry: opts.registry,
           nestingDepth: subDepth,
           parentRetryMultiplier: subParentRetry,
           pathPrefix: subPathPrefix,
@@ -2640,6 +2651,7 @@ async function executeFromState(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
+          registry: opts.registry,
           nestingDepth: activeSub.nestingDepth,
           parentRetryMultiplier: activeSub.parentRetryMultiplier,
           pathPrefix: activeSub.pathPrefix,

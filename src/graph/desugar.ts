@@ -1,13 +1,15 @@
 import { sha256Hex } from "../core/state-dir.ts";
 import {
+  ALWAYS_ASK_EFFECT_CLASSES,
   EFFECT_CLASS_RANK,
+  effectClassOf,
   isSelfConfigPath,
   isValidDeclaredEffectClass,
   resolveInAllowedRoots,
   type EffectClass,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { tools } from "../tools/registry.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import {
@@ -37,18 +39,24 @@ export interface RegistrySnapshotEntry {
 
 export interface RegistrySnapshot {
   entries: readonly RegistrySnapshotEntry[];
+  /** Hash of `entries` only (byte-identical to pre-M0 snapshots). */
   snapshotHash: string;
+  /** `ToolRegistry.version` at pin time. Absent on snapshots written before M0.2. */
+  registryVersion?: string;
 }
 
-export function captureRegistrySnapshot(verifierHooks?: ReadonlyMap<string, HostVerifierFn>): RegistrySnapshot {
+export function captureRegistrySnapshot(
+  verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
+  registry: ToolRegistry = defaultRegistry(),
+): RegistrySnapshot {
   const entries: RegistrySnapshotEntry[] = [];
-  for (const name of Object.keys(tools).sort()) {
-    const def = tools[name];
+  for (const name of Array.from(registry.tools.keys()).sort()) {
+    const def = registry.tools.get(name)!;
     entries.push({
       id: name,
       kind: "tool",
       version: def.version ?? "1.0.0",
-      effectiveEffectClass: def.effectClass ?? (def.tier === "read" ? "read" : "file_write"),
+      effectiveEffectClass: effectClassOf(def),
     });
   }
   const builtInVerifiers = ["file_hash", "json_valid", "schema_check", "noop_read_only", "host_hook"];
@@ -72,18 +80,30 @@ export function captureRegistrySnapshot(verifierHooks?: ReadonlyMap<string, Host
     }
   }
   const snapshotHash = sha256Hex(JSON.stringify(entries));
-  return { entries: Object.freeze(entries), snapshotHash };
+  return { entries: Object.freeze(entries), snapshotHash, registryVersion: registry.version };
 }
 
+/**
+ * The per-entry hash (tools, built-in verifiers, host hooks) is always compared. Snapshots
+ * pinned since M0.2 also carry `registryVersion`, which covers what the entries do not
+ * (schemas, tiers); snapshots without it (pre-M0.2 runs) resume under the entry rule alone.
+ */
 export function verifyRegistrySnapshotParity(
   pinned: RegistrySnapshot,
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
+  registry: ToolRegistry = defaultRegistry(),
 ): { ok: true } | { ok: false; reason: string } {
-  const live = captureRegistrySnapshot(verifierHooks);
+  const live = captureRegistrySnapshot(verifierHooks, registry);
   if (live.snapshotHash !== pinned.snapshotHash) {
     return {
       ok: false,
       reason: `registry_invalidated: pinned snapshot ${pinned.snapshotHash.slice(0, 12)} != live ${live.snapshotHash.slice(0, 12)}`,
+    };
+  }
+  if (pinned.registryVersion !== undefined && pinned.registryVersion !== registry.version) {
+    return {
+      ok: false,
+      reason: `registry_invalidated: pinned registry ${pinned.registryVersion.slice(0, 12)} != live ${registry.version.slice(0, 12)}`,
     };
   }
   return { ok: true };
@@ -152,10 +172,13 @@ export interface DesugarOptions {
   nestingDepth?: number;
   parentRetryMultiplier?: number;
   pathPrefix?: string;
+  /** The run's tool registry (default: `defaultRegistry()`). */
+  registry?: ToolRegistry;
 }
 
 export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOptions): DesugaredGraph {
-  const registrySnapshot = captureRegistrySnapshot(opts.verifierHooks);
+  const registry = opts.registry ?? defaultRegistry();
+  const registrySnapshot = captureRegistrySnapshot(opts.verifierHooks, registry);
   const rawCaps = manifest.caps ?? {};
   const caps: GraphCaps = {
     maxNodes:
@@ -292,15 +315,15 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
     let inProjectRoot = true;
 
     if (n.kind === "retrieve" || n.kind === "act") {
-      if (!n.tool || !Object.prototype.hasOwnProperty.call(tools, n.tool)) {
+      const def = n.tool ? registry.tools.get(n.tool) : undefined;
+      if (!n.tool || !def) {
         throw new Error(`desugar unknown tool '${String(n.tool)}' on node '${n.id}' at [${formatSpan(nodeSpan)}]`);
       }
       referencedTools.add(n.tool);
-      const def = tools[n.tool];
       if (n.kind === "retrieve" && def.tier !== "read") {
         throw new Error(`desugar RetrieveNode '${n.id}' cannot use non-read tool '${n.tool}' at [${formatSpan(nodeSpan)}]`);
       }
-      registryEffective = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+      registryEffective = effectClassOf(def);
       defaultReversibility = def.reversibility ?? "reversible";
 
       const pathArg = n.args?.path;
@@ -339,14 +362,15 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
       throw new Error(`desugar compensable node '${n.id}' must declare a compensate spec at [${formatSpan(nodeSpan)}]`);
     }
     if (n.compensate?.tool) {
-      if (!Object.prototype.hasOwnProperty.call(tools, n.compensate.tool)) {
+      const compDef = registry.tools.get(n.compensate.tool);
+      if (!compDef) {
         throw new Error(
           `desugar node '${n.id}' compensate declares unknown tool '${n.compensate.tool}' at [${formatSpan(nodeSpan)}]`,
         );
       }
       referencedTools.add(n.compensate.tool);
-      const compDef = tools[n.compensate.tool];
       const compVerdict = check(n.compensate.tool, n.compensate.args ?? {}, {
+        registry,
         mode: "build",
         projectRoot: opts.projectRoot,
         outsideRootPolicy: opts.outsideRootPolicy,
@@ -360,7 +384,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
         );
       }
       const compEff =
-        compVerdict.effectiveEffectClass ?? compDef.effectClass ?? (compDef.tier === "read" ? "read" : "file_write");
+        compVerdict.effectiveEffectClass ?? effectClassOf(compDef);
       if (compEff === "self_config") {
         maxEffectClass = "self_config";
       } else if (compEff === "persistent_effect" && maxEffectClass !== "self_config") {
@@ -459,7 +483,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
           );
         }
         for (const bodyTool of desugaredBody.planEnvelope.allowedTools) {
-          if (Object.prototype.hasOwnProperty.call(tools, bodyTool)) referencedTools.add(bodyTool);
+          if (registry.tools.has(bodyTool)) referencedTools.add(bodyTool);
         }
         if (!isValidDeclaredEffectClass(declared, desugaredBody.maxEffectClass)) {
           throw new Error(
@@ -632,13 +656,16 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
   if (manifest.planEnvelope) {
     defaultAllowedTools = [...manifest.planEnvelope.allowedTools];
   } else if (hasModelNode) {
-    const allowedByRank = Object.entries(tools)
+    // Envelope defaults come from registry metadata (#15c): read tools always; any other tool
+    // only if it opts in with `autoGrant`, is not an always-ask class, and ranks within the plan.
+    const allowedByRank = Array.from(registry.tools.entries())
       .filter(([name, def]) => {
         if (referencedTools.has(name)) return true;
-        const toolEff = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+        const toolEff = effectClassOf(def);
         if (toolEff === "read") return true;
         if (maxEffectClass === "read") return false;
-        return EFFECT_CLASS_RANK[toolEff] <= EFFECT_CLASS_RANK[maxEffectClass] && toolEff === "file_write";
+        if (def.autoGrant !== true || ALWAYS_ASK_EFFECT_CLASSES.has(toolEff)) return false;
+        return EFFECT_CLASS_RANK[toolEff] <= EFFECT_CLASS_RANK[maxEffectClass];
       })
       .map(([name]) => name);
     defaultAllowedTools = allowedByRank;

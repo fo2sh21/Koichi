@@ -1,7 +1,73 @@
-import { readFileTool, type ToolDef } from "./read_file.ts";
+import { z } from "zod";
+import { canonicalJson } from "../core/jcs.ts";
+import { sha256Hex } from "../core/state-dir.ts";
+import { effectClassOf, type ToolDef } from "./contracts.ts";
+import { readFileTool } from "./read_file.ts";
 import { writeFileTool } from "./write_file.ts";
 
-export const tools: Record<string, ToolDef> = Object.freeze({
-  read_file: readFileTool,
-  write_file: writeFileTool,
-});
+/**
+ * An immutable, per-run set of tools. `version` hashes everything that changes what a tool
+ * accepts or what the policy thinks it does, so a run pinned to one version can tell when the
+ * live registry differs.
+ */
+export interface ToolRegistry {
+  readonly tools: ReadonlyMap<string, ToolDef>;
+  readonly version: string;
+  /** Plain-record view (same defs), for code that indexes by name. */
+  readonly byName: Readonly<Record<string, ToolDef>>;
+}
+
+const MAX_DESCRIPTION = 200;
+
+/** The tool's argument JSON Schema as providers receive it (no `$schema` marker). */
+export function wireSchema(def: Pick<ToolDef, "inputSchema">): Record<string, unknown> {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(def.inputSchema) as Record<string, unknown>;
+  return rest;
+}
+
+/** RFC 8785 bytes of `wireSchema(def)`; locked by a golden test. */
+export function wireSchemaJcs(def: Pick<ToolDef, "inputSchema">): string {
+  return canonicalJson(wireSchema(def));
+}
+
+export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
+  const map = new Map<string, ToolDef>();
+  const hashed: unknown[] = [];
+  for (const def of [...defs].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (map.has(def.name)) throw new Error(`duplicate tool in registry: ${def.name}`);
+    if (typeof def.description !== "string" || def.description.length === 0 || def.description.length > MAX_DESCRIPTION) {
+      throw new Error(`tool ${def.name}: description must be 1..${MAX_DESCRIPTION} chars`);
+    }
+    if (!Number.isInteger(def.schemaVersion) || def.schemaVersion < 1) {
+      throw new Error(`tool ${def.name}: schemaVersion must be a positive integer`);
+    }
+    map.set(def.name, def);
+    hashed.push({
+      name: def.name,
+      version: def.version ?? "1.0.0",
+      schemaVersion: def.schemaVersion,
+      wireSchema: wireSchema(def),
+      tier: def.tier,
+      effectClass: effectClassOf(def),
+    });
+  }
+  const byName = Object.freeze(Object.fromEntries(map)) as Readonly<Record<string, ToolDef>>;
+  return Object.freeze({ tools: map as ReadonlyMap<string, ToolDef>, version: sha256Hex(canonicalJson(hashed)), byName });
+}
+
+let defaultInstance: ToolRegistry | undefined;
+
+/** read_file + write_file. Memoized: every caller gets the same instance. */
+export function defaultRegistry(): ToolRegistry {
+  return (defaultInstance ??= createRegistry([readFileTool, writeFileTool]));
+}
+
+export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {
+  return registry.tools.get(name);
+}
+
+/**
+ * Test convenience only (M0.2 transition): the default registry as a record.
+ * Kernel code takes a `ToolRegistry` through options instead. Deleted at the end of M0.
+ */
+export const tools: Readonly<Record<string, ToolDef>> = defaultRegistry().byName;

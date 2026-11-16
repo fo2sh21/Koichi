@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, finishRun, readRun, setRunStatus } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
 import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
 import { verifyRegistrySnapshotParity, type DesugaredGraph, type RegistrySnapshot } from "./desugar.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import type { StaticMaxSurface } from "./nodes.ts";
@@ -54,9 +55,9 @@ export function evaluatePlanGate(
   db: Database,
   runId: string,
   graph: DesugaredGraph,
-  opts: { approvePlan?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn> } = {},
+  opts: { approvePlan?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn>; registry?: ToolRegistry } = {},
 ): { status: "approved" } | { status: "paused"; reason: "awaiting-plan-approval"; summary: PlanApprovalSummary } | { status: "failed"; reason: string } {
-  const parity = verifyRegistrySnapshotParity(graph.registrySnapshot, opts.verifierHooks);
+  const parity = verifyRegistrySnapshotParity(graph.registrySnapshot, opts.verifierHooks, opts.registry);
   if (!parity.ok) {
     finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
       actor: "kernel",
@@ -129,8 +130,9 @@ export function commitPlanApprovalFromPause(
   runId: string,
   pinnedSnapshot: RegistrySnapshot,
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
+  registry?: ToolRegistry,
 ): { ok: true } | { ok: false; reason: string } {
-  const parity = verifyRegistrySnapshotParity(pinnedSnapshot, verifierHooks);
+  const parity = verifyRegistrySnapshotParity(pinnedSnapshot, verifierHooks, registry);
   if (!parity.ok) {
     finishRun(db, runId, "run.failed", { reason: "registry_invalidated", detail: parity.reason }, "failed", {
       actor: "kernel",

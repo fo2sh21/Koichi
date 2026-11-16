@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { openSync, readSync, closeSync, statSync, lstatSync, fstatSync } from "node:fs";
 import {
   resolveInAllowedRoots,
@@ -5,11 +6,16 @@ import {
   isSecretPath,
   isSelfConfigPath,
   statRegular,
+  deriveValidate,
   type ToolDef,
   type ResolvedTarget,
 } from "./contracts.ts";
 
 const MAX_BYTES = 65536;
+
+export const readFileInputSchema = z.strictObject({
+  path: z.string().min(1),
+});
 
 function checkReadPath(
   args: unknown,
@@ -90,14 +96,17 @@ function readBounded(
 export const readFileTool: ToolDef = {
   name: "read_file",
   version: "1.0.0",
+  description: "Read a UTF-8 text file inside the project workspace.",
+  inputSchema: readFileInputSchema,
+  schemaVersion: 1,
   tier: "read",
   effectClass: "read",
   reversibility: "reversible",
   paths: ["path"],
-  validate: (args, projectRoot) => {
+  validate: deriveValidate(readFileInputSchema, (args, projectRoot) => {
     const r = checkReadPath(args, projectRoot);
     return "reason" in r ? r.reason : null;
-  },
+  }),
   resolve: (args, projectRoot, opts) => checkReadPath(args, projectRoot, opts),
   run: (args, ctx) => {
     const p = (args as { path: string }).path;

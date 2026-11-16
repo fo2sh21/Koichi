@@ -10,10 +10,16 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { createOpenCodeGoHandler } from "./opencode-go.ts";
-import { SECRET_VALUE_PATTERNS, type EffectClass } from "../tools/contracts.ts";
-import { tools } from "../tools/registry.ts";
+import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
-export type ToolRegistry = typeof tools;
+/** Audits take a `ToolRegistry` or a plain name -> def record (tests build ad-hoc ones). */
+export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
+
+function toolRecord(set: AuditToolSet): Readonly<Record<string, ToolDef>> {
+  const maybe = set as Partial<ToolRegistry>;
+  return maybe.tools instanceof Map && maybe.byName ? maybe.byName : (set as Readonly<Record<string, ToolDef>>);
+}
 
 export interface ReplayNodeSeed {
   nodeId: string;
@@ -117,22 +123,23 @@ export interface TierMatrixAuditResult {
 
 /** Validates static tier->effectClass compatibility and runtime Gateway check() behavior across registered tools (37 §12 #7). */
 export function auditToolsTierMatrix(
-  registry: ToolRegistry = tools,
+  toolSet: AuditToolSet = defaultRegistry(),
   probeOpts?: { projectRoot?: string; stateDir?: string },
 ): TierMatrixAuditResult {
+  const registry = toolRecord(toolSet);
   const findings: string[] = [];
   const checkedTools: string[] = [];
 
   for (const [toolName, def] of Object.entries(registry)) {
     checkedTools.push(toolName);
     const allowedSet = TIER_ALLOWED_EFFECT_CLASSES[def.tier];
-    const eff = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+    const eff = effectClassOf(def);
     if (!allowedSet || !allowedSet.has(eff)) {
       findings.push(`registered tool '${toolName}' has invalid tier=${def.tier} -> effectClass=${eff} mapping`);
     }
   }
 
-  if (probeOpts?.projectRoot && registry === tools) {
+  if (probeOpts?.projectRoot && registry === defaultRegistry().byName) {
     const planReadVerdict = check("read_file", { path: "package.json" }, {
       mode: "plan",
       projectRoot: probeOpts.projectRoot,
@@ -173,8 +180,9 @@ export function auditRun(
   db: Database,
   runId: string,
   stateDir?: string,
-  registry: ToolRegistry = tools,
+  toolSet: AuditToolSet = defaultRegistry(),
 ): AuditReport {
+  const registry = toolRecord(toolSet);
   const runRow = db.query("SELECT status, tier, profile FROM runs WHERE id = ?").get(runId) as {
     status: string;
     tier: string;
@@ -450,7 +458,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const toolArgsRaw = getFlag("--args") ?? '{"path":"package.json"}';
       const parsedArgs = JSON.parse(toolArgsRaw) as Record<string, unknown>;
       const mode = (getFlag("--mode") as "plan" | "build") ?? "build";
-      const def = tools[tool];
+      const def = defaultRegistry().tools.get(tool);
 
       if (def && def.tier !== "read") {
         const manifest = buildDirectGraph({

@@ -32,7 +32,7 @@ import {
   verifyCanonicalExistingChain,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { tools } from "../tools/registry.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
 
 const realpath = realpathSync.native;
@@ -264,6 +264,8 @@ export interface RollbackOptions {
   humanApprovalId?: string;
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
+  /** The run's tool registry (default: `defaultRegistry()`). */
+  registry?: ToolRegistry;
 }
 
 export interface RollbackResult {
@@ -331,6 +333,7 @@ export async function rollbackToCheckpoint(
   checkpointId: number,
   opts: RollbackOptions,
 ): Promise<RollbackResult> {
+  const registry = opts.registry ?? defaultRegistry();
   const ckptRow = db
     .query("SELECT id, run_id, label, event_id, reversible FROM checkpoints WHERE id = ? AND run_id = ?")
     .get(checkpointId, runId) as {
@@ -480,7 +483,7 @@ export async function rollbackToCheckpoint(
         };
         if (p.ok !== true) continue;
         const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-        const def = tools[toolName];
+        const def = registry.tools.get(toolName);
         if (def?.tier === "read" || toolName === "read_file") continue;
         const rev: Reversibility = p.reversibility ?? def?.reversibility ?? "reversible";
         if (rev === "irreversible") {
@@ -567,8 +570,8 @@ export async function rollbackToCheckpoint(
     if (!nodeComp?.args) continue;
     const argsRec = nodeComp.args as Record<string, unknown>;
     const pathKeys =
-      nodeComp.tool && Object.prototype.hasOwnProperty.call(tools, nodeComp.tool) && tools[nodeComp.tool].paths?.length
-        ? tools[nodeComp.tool].paths!
+      nodeComp.tool && registry.tools.get(nodeComp.tool)?.paths?.length
+        ? registry.tools.get(nodeComp.tool)!.paths!
         : ["path"];
     for (const key of pathKeys) {
       const rawVal = argsRec[key];
@@ -768,7 +771,7 @@ export async function rollbackToCheckpoint(
 
     for (let i = compensableEvents.length - 1; i >= 0; i--) {
       const comp = compensableEvents[i];
-      const def = tools[comp.tool];
+      const def = registry.tools.get(comp.tool);
       const nodeComp = comp.nodeId ? nodeCompensateMap.get(comp.nodeId) : undefined;
       const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
       try {
@@ -787,11 +790,12 @@ export async function rollbackToCheckpoint(
           await customComp(nodeComp, comp.payload);
           ranComp = true;
         } else if (nodeComp?.tool) {
-          if (!Object.prototype.hasOwnProperty.call(tools, nodeComp.tool)) {
+          const compTool = registry.tools.get(nodeComp.tool);
+          if (!compTool) {
             throw new Error(`node compensate tool '${nodeComp.tool}' is not registered`);
           }
-          const compTool = tools[nodeComp.tool];
           const compVerdict = check(nodeComp.tool, nodeComp.args ?? {}, {
+            registry,
             mode: "build",
             projectRoot: opts.projectRoot,
             outsideRootPolicy: opts.allowedRoots

@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
+import type { z } from "zod";
+
 const realpath = realpathSync.native;
 
 export type ToolTier = "read" | "write" | "spawn" | "network" | "gui" | "opaque" | "config" | "persistent";
@@ -79,14 +81,69 @@ export interface CompensateSpec {
 export interface ToolDef {
   name: string;
   version?: string;
+  /** ≤ 200 chars, no volatile content (it is part of the wire schema and the registry hash). */
+  description: string;
+  /** Structural argument schema (zod v4 strict object). Parsed to validate only, never to transform. */
+  inputSchema: z.ZodType;
+  schemaVersion: number;
   tier: ToolTier;
   effectClass?: EffectClass;
   reversibility?: Reversibility;
   compensate?: CompensateSpec;
   paths?: string[];
+  /**
+   * May a graph with a model node and no explicit planEnvelope get this tool by default
+   * (when its effect class is within the plan's maxEffectClass)? Read tools always are.
+   */
+  autoGrant?: boolean;
+  /**
+   * Schema parse plus the tool-specific semantic checks, without allowed-roots context
+   * (path rules for the gateway live in `resolve`). Build it with `deriveValidate`.
+   */
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
+}
+
+export function effectClassOf(def: Pick<ToolDef, "effectClass" | "tier">): EffectClass {
+  return def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+}
+
+/**
+ * The deny reason for args that fail the tool's schema. Reason strings are part of the
+ * contract (tests and logs pin them), so the tool's own semantic check speaks first: it
+ * yields today's exact wording whenever it also rejects the args. Only failures the
+ * semantic check does not catch (unknown keys, mostly) get a schema-derived reason.
+ */
+export function schemaDenyReason(issues: readonly z.core.$ZodIssue[], semanticReason: string | null): string {
+  if (semanticReason) return semanticReason;
+  const unknown = issues.flatMap((i) => (i.code === "unrecognized_keys" ? i.keys : []));
+  if (unknown.length > 0) return `unknown argument${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`;
+  const first = issues[0];
+  const at = first && first.path.length > 0 ? first.path.join(".") : "args";
+  return `invalid argument ${at}: ${first?.message ?? "schema mismatch"}`;
+}
+
+/** Schema check for `args`: null when it parses, else the deny reason (see `schemaDenyReason`). */
+export function schemaCheck(
+  def: Pick<ToolDef, "inputSchema">,
+  args: unknown,
+  semantic: () => string | null,
+): string | null {
+  const parsed = def.inputSchema.safeParse(args);
+  if (parsed.success) return null;
+  return schemaDenyReason(parsed.error.issues, semantic());
+}
+
+export function deriveValidate(
+  inputSchema: z.ZodType,
+  semantic: (args: unknown, projectRoot: string) => string | null,
+): ToolDef["validate"] {
+  return (args, projectRoot) => {
+    let memo: string | null | undefined;
+    const sem = () => (memo === undefined ? (memo = semantic(args, projectRoot)) : memo);
+    return schemaCheck({ inputSchema }, args, sem) ?? sem();
+  };
 }
 
 export type ResolveInRoot =

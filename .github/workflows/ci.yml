@@ -31,7 +31,8 @@ jobs:
         continue-on-error: true
         run: bun src/runtime/bench-overhead.ts --gate
   # Node leg: the kernel on node:sqlite (src/core/sqlite.ts). Runs every golden scenario and
-  # pre-M0 paused-run fixture plus the SqlDb contract; needs no install (no runtime dependencies).
+  # pre-M0 paused-run fixture plus the SqlDb contract and the registry bytes. zod (the one runtime
+  # dependency) is installed from the committed bun.lock; Node then runs the tests itself.
   node:
     runs-on: windows-latest
     steps:
@@ -45,6 +46,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Setup Bun (install only)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install (frozen lockfile)
+        run: bun install --frozen-lockfile --production
       - name: Golden + fixtures + SqlDb contract on Node
         env:
           NODE_NO_WARNINGS: "1"

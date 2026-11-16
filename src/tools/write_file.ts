@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import {
   accessSync,
@@ -19,6 +20,7 @@ import {
 import { dirname, join } from "node:path";
 import {
   containedIn,
+  deriveValidate,
   isSecretPath,
   isSelfConfigPath,
   resolveInAllowedRoots,
@@ -33,6 +35,14 @@ import { containsSecretValue, sha256Hex, storeBlob } from "../core/state-dir.ts"
 const realpath = realpathSync.native;
 export const MAX_WRITE_BYTES = 1_048_576; // 1 MiB
 export const DEFERRED_LOG_BYTES_THRESHOLD = 65_536; // 64 KiB
+
+export const writeFileInputSchema = z.strictObject({
+  path: z.string().min(1),
+  content: z.string(),
+  mode: z.enum(["overwrite", "create_only"]).optional(),
+  expectedSha256: z.string().optional(), // hex format: checkWritePath (wire shape is locked by tests)
+  expectedMtimeMs: z.number().optional(),
+});
 
 export interface WriteFileArgs {
   path: string;
@@ -198,6 +208,19 @@ export function formatProposalArgsForLog(
   };
 }
 
+/**
+ * A resumed deferred write carries the logged placeholder args, which hold two kernel-added
+ * markers (`bytes`, `contentSha256`) that are not tool arguments. The gateway checks the args
+ * without them; everything else keeps using the persisted args unchanged.
+ */
+export function argsForDeferredResumeCheck(args: unknown): unknown {
+  if (typeof args !== "object" || args === null) return args;
+  const rec = args as Record<string, unknown>;
+  if (rec.content !== "[deferred-over-64k]") return args;
+  const { bytes: _b, contentSha256: _c, ...rest } = rec;
+  return rest;
+}
+
 function cleanupEmptyCreatedDirs(createdDirs: string[], rootReal: string): void {
   for (let i = createdDirs.length - 1; i >= 0; i--) {
     const dir = createdDirs[i];
@@ -215,14 +238,18 @@ function cleanupEmptyCreatedDirs(createdDirs: string[], rootReal: string): void 
 export const writeFileTool: ToolDef = {
   name: "write_file",
   version: "1.0.0",
+  description: "Atomically write a UTF-8 text file.",
+  inputSchema: writeFileInputSchema,
+  schemaVersion: 1,
   tier: "write",
   effectClass: "file_write",
   reversibility: "reversible",
   paths: ["path"],
-  validate: (args, projectRoot) => {
+  autoGrant: true,
+  validate: deriveValidate(writeFileInputSchema, (args, projectRoot) => {
     const r = checkWritePath(args, projectRoot);
     return "reason" in r ? r.reason : null;
-  },
+  }),
   resolve: (args, projectRoot, opts) => checkWritePath(args, projectRoot, opts),
   run: (args, ctx): WriteFileOutput => {
     const checked = checkWritePath(args, ctx.projectRoot, {

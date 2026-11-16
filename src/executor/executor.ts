@@ -12,7 +12,7 @@ import {
   type Actor,
 } from "../core/event-log.ts";
 import { check, type Mode } from "../gateway/gateway.ts";
-import { tools } from "../tools/registry.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { rootRealOf, containedIn } from "../tools/contracts.ts";
 import { resolve } from "node:path";
 
@@ -33,6 +33,7 @@ export interface SliceOptions {
   maxCostUsd?: number;
   notifyOnly?: boolean;
   stateDir?: string;
+  registry?: ToolRegistry;
 }
 
 export interface SliceOutcome {
@@ -220,23 +221,24 @@ export function runSlice(db: Database, runId: string, proposal: SliceProposal, o
       events: readRunSafe(db, runId),
     };
   }
-  if (Object.prototype.hasOwnProperty.call(tools, proposal.tool)) {
-    const candidateDef = tools[proposal.tool];
+  const registry = opts.registry ?? defaultRegistry();
+  const candidateDef = registry.tools.get(proposal.tool);
+  if (candidateDef) {
     if (candidateDef.tier !== "read") {
       return deny(`runSlice only executes read-tier tools (${proposal.tool} has tier=${candidateDef.tier}; use GraphExecutor)`);
     }
   }
   let verdict: { verdict: "allow" | "deny" | "ask"; reason: string; abs?: string };
   try {
-    verdict = check(proposal.tool, args, opts);
+    verdict = check(proposal.tool, args, { ...opts, registry });
   } catch (e) {
     return deny(`gateway error: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (verdict.verdict !== "allow") return deny(verdict.reason);
-  if (!Object.prototype.hasOwnProperty.call(tools, proposal.tool)) {
+  const def = registry.tools.get(proposal.tool);
+  if (!def) {
     return deny("tool removed after check");
   }
-  const def = tools[proposal.tool];
   if (def.tier !== "read") {
     return deny(`runSlice only executes read-tier tools (${proposal.tool} has tier=${def.tier})`);
   }

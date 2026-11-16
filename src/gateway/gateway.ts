@@ -1,16 +1,18 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun, type Actor, type LogEvent } from "../core/event-log.ts";
-import { tools } from "../tools/registry.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import {
   ALWAYS_ASK_EFFECT_CLASSES,
   EFFECT_CLASS_RANK,
   containedIn,
+  effectClassOf,
   hashCanonicalPath,
   isCriticalDeniedPath,
   isSecretPath,
   isSelfConfigPath,
   resolveInAllowedRoots,
   rootRealOf,
+  schemaDenyReason,
   type EffectClass,
   type Reversibility,
 } from "../tools/contracts.ts";
@@ -50,6 +52,8 @@ export interface CheckOptions {
   nodeReversibility?: Reversibility;
   stateDir?: string;
   harnessRoot?: string;
+  /** The run's pinned tool registry (default: `defaultRegistry()`). */
+  registry?: ToolRegistry;
 }
 
 export interface Verdict {
@@ -138,10 +142,10 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (typeof tool !== "string" || tool.length === 0 || tool.length > MAX_TOOL_NAME) {
     return { verdict: "deny", reason: "malformed tool name" };
   }
-  if (!Object.prototype.hasOwnProperty.call(tools, tool)) {
+  const def = (opts.registry ?? defaultRegistry()).tools.get(tool);
+  if (!def) {
     return { verdict: "deny", reason: `unknown tool: ${tool}` };
   }
-  const def = tools[tool];
 
   if (opts.mode === "plan" && def.tier !== "read") {
     return { verdict: "deny", reason: `${tool} is not read-tier (plan mode)` };
@@ -164,7 +168,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let inProjectRoot = true;
   let matchedRootReal: string | undefined;
   let existed = false;
-  let effectiveEffectClass: EffectClass = def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+  let effectiveEffectClass: EffectClass = effectClassOf(def);
   let reversibility: Reversibility = def.reversibility ?? "reversible";
   if (opts.nodeReversibility === "irreversible") {
     reversibility = "irreversible";
@@ -172,12 +176,19 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     reversibility = "compensable";
   }
 
+  // The schema parse runs for every tool (#15a). It validates only: `args` passes on unchanged.
+  // On failure the tool's own checks name the reason, so existing deny strings stay identical.
+  const parsed = def.inputSchema.safeParse(args);
+
   if (def.resolve) {
     const r = def.resolve(args, opts.projectRoot, {
       allowedRoots,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
     });
+    if (!parsed.success) {
+      return { verdict: "deny", reason: schemaDenyReason(parsed.error.issues, "reason" in r ? r.reason : null) };
+    }
     if ("reason" in r) {
       return { verdict: "deny", reason: r.reason };
     }
@@ -195,21 +206,23 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
     matchedRootReal = rExt.matchedRootReal ?? rootRealOf(opts.projectRoot) ?? undefined;
   } else {
-    for (const key of def.paths ?? []) {
-      const v = (args as Record<string, unknown> | null)?.[key];
-      if (typeof v !== "string" || v.length === 0) {
-        return { verdict: "deny", reason: "path must be a non-empty string" };
+    const declaredPathsReason = (): string | null => {
+      for (const key of def.paths ?? []) {
+        const v = (args as Record<string, unknown> | null)?.[key];
+        if (typeof v !== "string" || v.length === 0) return "path must be a non-empty string";
+        const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v);
+        if (r.status === "escape") return `path escapes project root: ${v}`;
+        if (r.status === "missing" && def.tier === "read") return `path not found: ${v}`;
+        if (r.status === "unreadable") return `path unreachable: ${v} (${r.detail})`;
+        resolvedAbs = r.status === "ok" ? r.abs : r.candidateAbs;
+        inProjectRoot = r.inProjectRoot;
+        matchedRootReal = r.matchedRootReal;
+        existed = r.status === "ok";
       }
-      const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v);
-      if (r.status === "escape") return { verdict: "deny", reason: `path escapes project root: ${v}` };
-      if (r.status === "missing" && def.tier === "read") return { verdict: "deny", reason: `path not found: ${v}` };
-      if (r.status === "unreadable") return { verdict: "deny", reason: `path unreachable: ${v} (${r.detail})` };
-      resolvedAbs = r.status === "ok" ? r.abs : r.candidateAbs;
-      inProjectRoot = r.inProjectRoot;
-      matchedRootReal = r.matchedRootReal;
-      existed = r.status === "ok";
-    }
-    const err = def.validate(args, opts.projectRoot);
+      return def.validate(args, opts.projectRoot);
+    };
+    const err = declaredPathsReason();
+    if (!parsed.success) return { verdict: "deny", reason: schemaDenyReason(parsed.error.issues, err) };
     if (err) return { verdict: "deny", reason: err };
   }
 
