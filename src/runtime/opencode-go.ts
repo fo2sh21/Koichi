@@ -103,10 +103,10 @@ export function parseOpenCodeGoWireResponse(
   const estimatedCostUsd = (tokensIn * pricing.inPer1M + tokensOut * pricing.outPer1M) / 1_000_000;
 
   const proposals: ModelToolProposal[] = [];
-  let rawError: string | undefined;
+  const errors: string[] = [];
 
   if (!choice || !msg) {
-    rawError = "malformed_wire_response: missing choices[0].message";
+    errors.push("malformed_wire_response: missing choices[0].message");
   }
 
   if (Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0) {
@@ -114,27 +114,32 @@ export function parseOpenCodeGoWireResponse(
       const fnName = tc.function?.name;
       const rawArgs = tc.function?.arguments;
       if (typeof fnName !== "string" || fnName.length === 0) {
-        rawError = "malformed_tool_call: missing function.name";
+        errors.push("malformed_tool_call: missing function.name");
         continue;
       }
       if (typeof rawArgs === "string") {
         try {
           const parsedArgs = JSON.parse(rawArgs);
           if (typeof parsedArgs !== "object" || parsedArgs === null || Array.isArray(parsedArgs)) {
-            rawError = `malformed_tool_args for ${fnName}: arguments must be a JSON object`;
+            errors.push(`malformed_tool_args for ${fnName}: arguments must be a JSON object`);
           } else {
             proposals.push({ tool: fnName, args: parsedArgs });
           }
         } catch (e) {
-          rawError = `malformed_tool_args for ${fnName}: ${e instanceof Error ? e.message : String(e)}`;
+          errors.push(`malformed_tool_args for ${fnName}: ${e instanceof Error ? e.message : String(e)}`);
         }
       } else if (typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs)) {
         proposals.push({ tool: fnName, args: rawArgs });
       } else {
-        rawError = `malformed_tool_args for ${fnName}: missing arguments object`;
+        errors.push(`malformed_tool_args for ${fnName}: missing arguments object`);
       }
     }
   }
+
+  if (choice?.finish_reason === "length" && proposals.length === 0) {
+    errors.push("truncated: finish_reason=length");
+  }
+  const rawError = errors.length > 0 ? errors.join("; ") : undefined;
 
   if (content.includes("[ABSTAIN]")) {
     return {
