@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import { check, getAlwaysAllow, setAlwaysAllow } from "../src/gateway/gateway.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
-import type { GraphManifestSpec } from "../src/graph/nodes.ts";
-import { runSlice } from "../src/executor/executor.ts";
+import { desugarManifest } from "../src/graph/desugar.ts";
+import { buildDirectGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
 import { readFileTool } from "../src/tools/read_file.ts";
 import { checkWritePath, writeFileTool } from "../src/tools/write_file.ts";
 
@@ -150,7 +150,7 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     expect(readFileSync(join(root, "a/b/c.txt"), "utf8")).toBe("second-version");
   });
 
-  test("permission modes: plan denies writes, sync runSlice denies write_file, outside-root asks unless alwaysAllow toggled", async () => {
+  test("permission modes: plan denies writes, read-only Direct graph refuses write_file, outside-root asks unless alwaysAllow toggled", async () => {
     const { root, ext, stateDir } = scratch("modes");
     const db = openLog(":memory:");
 
@@ -158,14 +158,8 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     const vPlan = check("write_file", { path: "in.txt", content: "hi" }, { mode: "plan", projectRoot: root });
     expect(vPlan.verdict).toBe("deny");
 
-    // Sync runSlice denies write_file even in build mode
-    const syncOut = runSlice(
-      db,
-      "sync-write-deny",
-      { tool: "write_file", args: { path: "in.txt", content: "hi" } },
-      { mode: "build", projectRoot: root, stateDir },
-    );
-    expect(syncOut.outcome).toBe("denied");
+    // A read-only Direct graph cannot carry write_file
+    expect(() => desugarManifest(buildDirectGraph({ id: "sync-write-deny", tool: "write_file", args: { path: "in.txt", content: "hi" }, readOnly: true }), { projectRoot: root })).toThrow(/non-read tool/);
 
     // Outside-root write in build mode without alwaysAllow pauses at awaiting-ask; >64KiB payload stages in staging/ and redacts tool.proposed & tool.approved
     const targetExtFile = join(ext, "big.txt");

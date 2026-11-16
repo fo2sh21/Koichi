@@ -1,7 +1,7 @@
 import { appendEvent, appendEventGuarded, GuardRejected, type LogEvent } from "../../core/event-log.ts";
 import { acquireWorkspaceLease, checkWritePathFence, recordFenceLost, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
-import { deepFreeze } from "../../executor/executor.ts";
+import { deepFreeze } from "../../core/freeze.ts";
 import { check } from "../../gateway/gateway.ts";
 import { hashCanonicalPath, type Reversibility } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";

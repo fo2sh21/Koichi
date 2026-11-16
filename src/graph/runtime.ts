@@ -1,4 +1,4 @@
-import { deepFreeze } from "../executor/executor.ts";
+import { deepFreeze } from "../core/freeze.ts";
 import type { ConstraintSpec } from "../gateway/gateway.ts";
 import { isValidIdentifier, type GraphManifestSpec, type StaticMaxSurface, type VerifierCheckSpec } from "./nodes.ts";
 

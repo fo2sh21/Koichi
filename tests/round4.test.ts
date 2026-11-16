@@ -16,7 +16,7 @@ import {
   budgetWindowStatus,
   readRun,
 } from "../src/core/event-log.ts";
-import { runSlice } from "../src/executor/executor.ts";
+import { runDirect, runReadTurns } from "./direct-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const linkType = process.platform === "win32" ? "junction" : "dir";
@@ -30,41 +30,42 @@ function scratch(name: string): string {
 }
 
 describe("round 4: critique requirements", () => {
-  test("symlinked project root resolves, real-path escape still denied", () => {
+  test("symlinked project root resolves, real-path escape still denied", async () => {
     const dir = scratch("linkroot");
     const real = join(dir, "real");
     mkdirSync(real);
     writeFileSync(join(real, "f.txt"), "hello");
     const link = join(dir, "link");
     symlinkSync(real, link, linkType);
-    const ok = runSlice(openLog(":memory:"), "link-ok", { tool: "read_file", args: { path: "f.txt" } }, { mode: "build", projectRoot: link });
-    expect(ok.outcome).toBe("succeeded");
-    const esc = runSlice(openLog(":memory:"), "link-esc", { tool: "read_file", args: { path: join("..", "real", "f.txt") } }, { mode: "build", projectRoot: link });
-    expect(esc.outcome).toBe("denied");
+    const ok = await runDirect(openLog(":memory:"), "link-ok", { tool: "read_file", args: { path: "f.txt" } }, { mode: "build", projectRoot: link });
+    expect(ok.status).toBe("succeeded");
+    const esc = await runDirect(openLog(":memory:"), "link-esc", { tool: "read_file", args: { path: join("..", "real", "f.txt") } }, { mode: "build", projectRoot: link });
+    expect(esc.events.some((e) => e.kind === "tool.denied")).toBe(true);
+    expect(esc.events.some((e) => e.kind === "tool.result")).toBe(false);
   });
 
-  test("64KB binary refused, multibyte truncation has no trailing replacement char", () => {
+  test("64KB binary refused, multibyte truncation has no trailing replacement char", async () => {
     const dir = scratch("bin");
     writeFileSync(join(dir, "bin.dat"), Buffer.concat([Buffer.from("header"), Buffer.from([0]), Buffer.from("tail")]));
-    const bin = runSlice(openLog(":memory:"), "bin", { tool: "read_file", args: { path: "bin.dat" } }, { mode: "build", projectRoot: dir });
-    expect(bin.outcome).toBe("failed");
+    const bin = await runDirect(openLog(":memory:"), "bin", { tool: "read_file", args: { path: "bin.dat" } }, { mode: "build", projectRoot: dir });
+    expect(bin.events.some((e) => e.kind === "tool.result" && JSON.parse(e.payload).ok === false)).toBe(true);
     writeFileSync(join(dir, "wide.txt"), "a".repeat(65535) + "é" + "x".repeat(100));
-    const wide = runSlice(openLog(":memory:"), "wide", { tool: "read_file", args: { path: "wide.txt" } }, { mode: "build", projectRoot: dir });
-    expect(wide.outcome).toBe("succeeded");
+    const wide = await runDirect(openLog(":memory:"), "wide", { tool: "read_file", args: { path: "wide.txt" } }, { mode: "build", projectRoot: dir });
+    expect(wide.status).toBe("succeeded");
     const out = wide.events.find((e) => e.kind === "tool.result")!;
     const content = (JSON.parse(out.payload) as { output: { content: string; truncated: boolean } }).output.content;
     expect(content.endsWith("�")).toBe(false);
   });
 
-  test("fault injection: read-only log leaves no contradictory events", () => {
+  test("fault injection: read-only log leaves no contradictory events", async () => {
     const path = join(scratch("ro"), "log.db");
     const w = openLog(path);
     startRun(w, "doomed");
     w.close();
     const ro = new Database(path, { readonly: true });
-    const r = runSlice(ro, "doomed2", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT });
+    const r = await runDirect(ro, "doomed2", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT });
     ro.close();
-    expect(r.outcome).toBe("failed");
+    expect(r.status).toBe("failed");
     expect(r.terminal).toBe(true);
     expect(r.maintenanceReadOnly).toBe(true);
     const w2 = openLog(path);
@@ -112,10 +113,10 @@ describe("round 4: critique requirements", () => {
     expect(rebuilt.steps).toBe(3);
   });
 
-  test("budget-exceeded run pauses (never kills), advisory event present", () => {
+  test("budget-exceeded run pauses (never kills), advisory event present", async () => {
     const db = openLog(":memory:");
-    const r = runSlice(db, "poor", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT, maxSteps: 0 });
-    expect(r.outcome).toBe("paused");
+    const r = await runReadTurns(db, "poor", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT, maxSteps: 0 });
+    expect(r.status).toBe("paused");
     expect(r.terminal).toBe(false);
     expect(r.pauseReason).toBe("budget_threshold");
     const trail = readRun(db, "poor");
@@ -152,18 +153,18 @@ describe("round 4: critique requirements", () => {
     expect(e.payload.includes(homedir())).toBe(false);
   });
 
-  test("NUL past the old 8KB probe window still refused", () => {
+  test("NUL past the old 8KB probe window still refused", async () => {
     const dir = scratch("late-nul");
     writeFileSync(join(dir, "late.bin"), Buffer.concat([Buffer.alloc(9000, 65), Buffer.from([0]), Buffer.from("tail")]));
-    const r = runSlice(openLog(":memory:"), "latenul", { tool: "read_file", args: { path: "late.bin" } }, { mode: "build", projectRoot: dir });
-    expect(r.outcome).toBe("failed");
+    const r = await runDirect(openLog(":memory:"), "latenul", { tool: "read_file", args: { path: "late.bin" } }, { mode: "build", projectRoot: dir });
+    expect(r.events.some((e) => e.kind === "tool.result" && JSON.parse(e.payload).ok === false)).toBe(true);
   });
 
-  test("truncation never leaves a lone surrogate", () => {
+  test("truncation never leaves a lone surrogate", async () => {
     const dir = scratch("surrogate");
     writeFileSync(join(dir, "astral.txt"), "x".repeat(65530) + "𐀀".repeat(50));
-    const r = runSlice(openLog(":memory:"), "astral", { tool: "read_file", args: { path: "astral.txt" } }, { mode: "build", projectRoot: dir });
-    expect(r.outcome).toBe("succeeded");
+    const r = await runDirect(openLog(":memory:"), "astral", { tool: "read_file", args: { path: "astral.txt" } }, { mode: "build", projectRoot: dir });
+    expect(r.status).toBe("succeeded");
     const out = r.events.find((e) => e.kind === "tool.result")!;
     const content = (JSON.parse(out.payload) as { output: { content: string; truncated: boolean } }).output.content;
     const last = content.charCodeAt(content.length - 1);
@@ -181,10 +182,10 @@ describe("round 4: critique requirements", () => {
     ).toThrow(/actor is required/);
   });
 
-  test("zero-cap pauses at 0 steps, rejects ungranted resume, and counts 1 step after positive grant + model.turn", () => {
+  test("zero-cap pauses at 0 steps, rejects ungranted resume, and counts 1 step after positive grant + model.turn", async () => {
     const db = openLog(":memory:");
-    const r = runSlice(db, "onestep", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT, maxSteps: 0 });
-    expect(r.outcome).toBe("paused");
+    const r = await runReadTurns(db, "onestep", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT, maxSteps: 0 });
+    expect(r.status).toBe("paused");
     const pre = db.query("SELECT steps_used FROM budgets WHERE run_id = 'onestep'").get() as { steps_used: number };
     expect(pre.steps_used).toBe(0);
     expect(() => recordBudgetReset(db, "onestep")).toThrow(/zero-cap rule/);

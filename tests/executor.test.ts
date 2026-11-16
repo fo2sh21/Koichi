@@ -2,22 +2,25 @@ import { describe, test, expect } from "bun:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLog, readRun } from "../src/core/event-log.ts";
-import { runSlice } from "../src/executor/executor.ts";
 import { allowProposal, denyProposal } from "../src/executor/stub.ts";
+import { runDirect } from "./direct-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("executor slice", () => {
-  test("allow path ends succeeded with chained result", () => {
+  test("allow path ends succeeded with chained result", async () => {
     const db = openLog(":memory:");
-    runSlice(db, "ok", allowProposal, { mode: "build", projectRoot: ROOT });
+    await runDirect(db, "ok", allowProposal, { mode: "build", projectRoot: ROOT });
     const events = readRun(db, "ok");
     expect(events.map((e) => e.kind)).toEqual([
       "run.status",
+      "run.status",
+      "node.entered",
       "tool.proposed",
       "tool.approved",
-      "run.status",
       "tool.result",
+      "node.entered",
+      "run.completed",
       "run.status",
     ]);
     const result = events.find((e) => e.kind === "tool.result")!;
@@ -34,20 +37,15 @@ describe("executor slice", () => {
     expect(JSON.parse(last.payload)).toEqual({ status: "succeeded" });
   });
 
-  test("deny path records reason and ends failed", () => {
+  test("deny path: an unknown tool is refused before the run starts", async () => {
     const db = openLog(":memory:");
-    runSlice(db, "no", denyProposal, { mode: "plan", projectRoot: ROOT });
-    const events = readRun(db, "no");
-    const denied = events.find((e) => e.kind === "tool.denied")!;
-    expect(JSON.parse(denied.payload).reason).toContain("unknown tool");
-    expect(events.some((e) => e.kind === "tool.result")).toBe(false);
-    const last = events[events.length - 1];
-    expect(JSON.parse(last.payload)).toEqual({ status: "failed" });
+    await expect(runDirect(db, "no", denyProposal, { mode: "plan", projectRoot: ROOT })).rejects.toThrow(/unknown tool/);
+    expect(readRun(db, "no")).toEqual([]);
   });
 
-  test("denied calls answerable per run with reason", () => {
+  test("denied calls answerable per run with reason", async () => {
     const db = openLog(":memory:");
-    runSlice(db, "q", denyProposal, { mode: "plan", projectRoot: ROOT });
+    await runDirect(db, "q", { tool: "read_file", args: { path: "../outside.txt" } }, { mode: "plan", projectRoot: ROOT });
     const rows = db.query("SELECT kind, payload FROM events WHERE run_id = 'q' AND kind = 'tool.denied'").all() as {
       kind: string;
       payload: string;
@@ -56,26 +54,26 @@ describe("executor slice", () => {
     expect(JSON.parse(rows[0].payload).reason).toBeString();
   });
 
-  test("oversized args fail closed with terminal status", () => {
+  test("oversized args fail closed with terminal status", async () => {
     const db = openLog(":memory:");
-    runSlice(
+    await runDirect(
       db,
       "fat",
       { tool: "read_file", args: { path: "package.json", pad: "X".repeat(300000) } },
       { mode: "build", projectRoot: ROOT },
     );
     const events = readRun(db, "fat");
-    expect(events.some((e) => e.kind === "tool.denied")).toBe(true);
+    expect(events.some((e) => e.kind === "run.failed")).toBe(true);
+    expect(events.some((e) => e.kind === "tool.result")).toBe(false);
     const last = events[events.length - 1];
     expect(JSON.parse(last.payload)).toEqual({ status: "failed" });
   });
 
-  test("oversized tool name fails closed with terminal status", () => {
+  test("oversized tool name fails closed before the run starts", async () => {
     const db = openLog(":memory:");
-    runSlice(db, "fatname", { tool: "x".repeat(300000), args: {} }, { mode: "build", projectRoot: ROOT });
-    const events = readRun(db, "fatname");
-    expect(events.some((e) => e.kind === "tool.denied")).toBe(true);
-    const last = events[events.length - 1];
-    expect(JSON.parse(last.payload)).toEqual({ status: "failed" });
+    await expect(
+      runDirect(db, "fatname", { tool: "x".repeat(300000), args: {} }, { mode: "build", projectRoot: ROOT }),
+    ).rejects.toThrow(/unknown tool/);
+    expect(readRun(db, "fatname")).toEqual([]);
   });
 });

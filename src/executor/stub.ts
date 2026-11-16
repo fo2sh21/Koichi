@@ -1,4 +1,7 @@
-import type { SliceProposal } from "./executor.ts";
+export interface DirectProposal {
+  tool: string;
+  args: Record<string, unknown>;
+}
 
-export const allowProposal: SliceProposal = { tool: "read_file", args: { path: "package.json" } };
-export const denyProposal: SliceProposal = { tool: "shell", args: {} };
+export const allowProposal: DirectProposal = { tool: "read_file", args: { path: "package.json" } };
+export const denyProposal: DirectProposal = { tool: "shell", args: {} };

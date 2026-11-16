@@ -5,7 +5,6 @@ import { budgetStatus, openLog, readRun, rebuildProjections } from "../core/even
 import { verifyProjections } from "../core/projections.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
-import { runSlice } from "../executor/executor.ts";
 import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
@@ -466,32 +465,20 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const toolArgsRaw = getFlag("--args") ?? '{"path":"package.json"}';
       const parsedArgs = JSON.parse(toolArgsRaw) as Record<string, unknown>;
       const mode = (getFlag("--mode") as "plan" | "build") ?? "build";
-      const def = defaultRegistry().tools.get(tool);
-
-      if (def && def.tier !== "read") {
-        const manifest = buildDirectGraph({
-          id: `direct-${runId}`,
-          tool,
-          args: parsedArgs,
-        });
-        const out = await runGraph(db, runId, manifest, {
-          mode,
-          projectRoot,
-          outsideRootPolicy,
-          alwaysAllow: hasFlag("--always-allow"),
-          stateDir,
-          harnessRoot,
-        });
-        return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
-      }
-
-      const out = runSlice(
-        db,
-        runId,
-        { tool, args: parsedArgs },
-        { mode, projectRoot, stateDir },
-      );
-      return { exitCode: out.outcome === "succeeded" ? 0 : 1, output: out };
+      const manifest = buildDirectGraph({
+        id: `direct-${runId}`,
+        tool,
+        args: parsedArgs,
+      });
+      const out = await runGraph(db, runId, manifest, {
+        mode,
+        projectRoot,
+        outsideRootPolicy,
+        alwaysAllow: hasFlag("--always-allow"),
+        stateDir,
+        harnessRoot,
+      });
+      return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
     }
 
     throw new Error(

@@ -9,15 +9,15 @@ Local-first agent harness. TypeScript + Bun (uses `bun:sqlite` natively). No Pyt
 - `bun test` — full suite (`bun:test`)
 - `bun run bench` — Phase 0/1/2 overhead benchmark (`src/runtime/bench-overhead.ts`)
 - `bun run baseline` — record baseline metrics (`evals/baseline.ts`)
-- `bun run slice` — Phase 1 single-slice allow/deny demo (`src/runtime/run-slice.ts`)
+- `bun run slice` — Direct-graph allow/deny demo (`src/runtime/run-slice.ts`)
 - `bun run cli <cmd>` — operator CLI (`run | replay | audit | checkpoint | rollback | resume | set-always-allow | slice`)
 
 ## Layout
 
-- `src/core/` — frozen `schema.sql` v1, append-only `event-log.ts`, external `state-dir.ts` (blobs/manifests/locks/staging), `lease.ts` (workspace mutex & fencing), `checkpoints.ts` (non-git snapshot & chronological overlay rollback)
+- `src/core/` — frozen `schema.sql` v1, append-only `event-log.ts`, external `state-dir.ts` (blobs/manifests/locks/staging), `lease.ts` (workspace mutex & fencing), `checkpoints.ts` (non-git snapshot & chronological overlay rollback), `freeze.ts` (`deepFreeze`)
 - `src/tools/` — tool contracts (`contracts.ts`), registry (`registry.ts`), root-confined `read_file.ts` and CAS-atomic `write_file.ts`
 - `src/gateway/` — mode/root/effect/alwaysAllow gate (`gateway.ts`)
-- `src/executor/` — Phase 1 thin slice runner (`executor.ts`, `stub.ts`)
+- `src/executor/` — demo proposals for the Direct-graph slice (`stub.ts`)
 - `src/graph/` — `nodes.ts` (12 `BaseNode` primitives + Direct/ReAct/PlanVerifyRepair builders), `runtime.ts` (`SealedNodeRuntime`), `desugar.ts` (static structural caps & registry snapshot), `gate.ts` (`PlanGate`, `verifyStaticMaxSurface`), `verifier.ts` (per-effect & completion integrity verification), `executor.ts` (pausable checkpoint/resume runtime, breakers, watchdogs, read-only maintenance fail-closed)
 - `src/runtime/` — `bench-overhead.ts`, `cli.ts`, `opencode-go.ts` (OpenCode GO model adapter with bounded retries/timeout), `run-slice.ts`
 - `tests/` — `bun:test` suites across `src/core`, `src/tools`, `src/gateway`, `src/executor`, `src/graph`, and `src/runtime`
