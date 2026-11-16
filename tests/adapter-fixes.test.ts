@@ -54,4 +54,9 @@ describe("opencode-go adapter fixes", () => {
     expect(r.rawError).toBeUndefined();
     expect(r.proposals?.length).toBe(1);
   });
+
+  test("finish_reason length with a non-empty answer is not flagged (no paid retry loop; M1)", () => {
+    const r = parseOpenCodeGoWireResponse(wire({ content: "a long answer that got cut" }, "length"), "p", P);
+    expect(r.rawError).toBeUndefined();
+  });
 });

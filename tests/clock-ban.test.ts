@@ -30,6 +30,18 @@ describe("wall-clock/RNG ban", () => {
     expect(offenders).toEqual([]);
   });
 
+  test("node-side graph modules never import the kernel clock (they use rt.now()/rt.random())", () => {
+    // Only the executor may record time/entropy (into node.entered) or use operational time (watchdog).
+    const nodeSide = ["nodes.ts", "runtime.ts", "verifier.ts", "desugar.ts", "gate.ts"];
+    for (const file of nodeSide) {
+      const src = readFileSync(join(import.meta.dir, "..", "src", "graph", file), "utf8");
+      expect(`${file}: ${/core\/clock(\.ts)?["']/.test(src)}`).toBe(`${file}: false`);
+    }
+    // New files under src/graph/ must be classified here before they can import the clock.
+    const known = new Set([...nodeSide, "executor.ts"]);
+    expect(tsFiles(join(import.meta.dir, "..", "src", "graph")).map((f) => f.split(/[\\/]/).pop()!).filter((f) => !known.has(f))).toEqual([]);
+  });
+
   test("the pattern catches each banned form", () => {
     for (const s of ["Date.now()", "Math.random()", "randomBytes(4)", "crypto.randomUUID()", "new Date()", "performance.now()", "Bun.nanoseconds()", "crypto.getRandomValues(a)"]) {
       expect(BANNED.test(stripComments(s))).toBe(true);

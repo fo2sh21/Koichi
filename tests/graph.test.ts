@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { afterAll, describe, test, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,7 @@ import { createDeterministicPrng, createSealedNodeRuntime } from "../src/graph/r
 
 function scratch(name: string): { root: string; stateDir: string } {
   const base = join(tmpdir(), `lma-p2-graph-${process.pid}-${name}-${Date.now()}`);
+  __scratchDirs.push(base);
   rmSync(base, { recursive: true, force: true });
   const root = join(base, "proj");
   const stateDir = join(base, "state");
@@ -997,4 +998,14 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(bodyReasonCalls).toBe(2);
     expect(p3.events.filter((e) => e.kind === "ask.resolved").length).toBe(2);
   });
+});
+
+// Test hygiene (#8): remove every scratch dir this file created, best effort.
+const __scratchDirs: string[] = [];
+afterAll(() => {
+  for (const d of __scratchDirs) {
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {}
+  }
 });

@@ -69,4 +69,56 @@ describe("VerifyNode honours persisted per-run always-allow", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("persisted always-allow does not widen reads beyond allowedRoots or into secret paths", async () => {
+    const dir = tmp();
+    const root = join(dir, "proj");
+    const outside = join(dir, "outside");
+    const elsewhere = join(dir, "elsewhere");
+    for (const d of [root, outside, elsewhere]) mkdirSync(d);
+    writeFileSync(join(elsewhere, "f.txt"), "x");
+    writeFileSync(join(outside, ".env"), "SECRET=1");
+    const db = openLog(join(dir, "runs.db"));
+    try {
+      startRun(db, "r2");
+      setAlwaysAllow(db, "r2", true, "user");
+      const verify = (path: string, verifierKind: "file_hash" | "json_valid") =>
+        executeVerifyNode({ db, runId: "r2", nodeId: "v", projectRoot: root, allowedRoots: [root, outside], spec: { verifierKind, path } });
+      for (const kind of ["file_hash", "json_valid"] as const) {
+        expect((await verify(join(elsewhere, "f.txt"), kind)).passed).toBe(false);
+        const secret = await verify(join(outside, ".env"), kind);
+        expect(secret.passed).toBe(false);
+        expect(secret.reason).toContain("restricted");
+      }
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("sweepOrphans with a concurrent sweeper", () => {
+  test("run already interrupted by another sweeper is skipped without throwing", () => {
+    const dir = tmp();
+    const db = openLog(join(dir, "runs.db"));
+    try {
+      for (const id of ["A", "B"]) {
+        startRun(db, id);
+        setRunStatus(db, id, "approved", "kernel");
+        setRunStatus(db, id, "running", "kernel");
+      }
+      const swept = sweepOrphans(db, undefined, {
+        _beforeSweepRun: (runId) => {
+          if (runId === "A") sweepOrphans(db, "B"); // the other sweeper interrupts A first
+        },
+      });
+      expect(swept).toEqual(["B"]);
+      const status = (id: string) => (db.query("SELECT status FROM runs WHERE id = ?").get(id) as { status: string }).status;
+      expect(status("A")).toBe("interrupted");
+      expect(readRun(db, "A").filter((e) => e.kind === "run.status" && e.payload.includes("interrupted")).length).toBe(1);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

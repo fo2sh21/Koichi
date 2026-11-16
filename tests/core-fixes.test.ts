@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { afterAll, describe, test, expect } from "bun:test";
 import { closeSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { initStateDir, readManifest, sha256Hex, writeStagingPayload, writeTmpThe
 
 function scratch(name: string): { base: string; root: string; stateDir: string } {
   const base = join(tmpdir(), `lma-core-fix-${process.pid}-${name}-${Date.now()}`);
+  __scratchDirs.push(base);
   rmSync(base, { recursive: true, force: true });
   const root = join(base, "proj");
   const stateDir = join(base, "state");
@@ -84,4 +85,14 @@ describe("#7a PRE_RESTORE with empty restore plan", () => {
     const ck = createCheckpoint(db, "r2", { label: "u", projectRoot: root, paths: [], stateDir });
     expect(ck.fileCount).toBe(1);
   });
+});
+
+// Test hygiene (#8): remove every scratch dir this file created, best effort.
+const __scratchDirs: string[] = [];
+afterAll(() => {
+  for (const d of __scratchDirs) {
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {}
+  }
 });

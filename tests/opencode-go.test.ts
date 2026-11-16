@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { afterAll, describe, test, expect } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import { createOpenCodeGoHandler, parseOpenCodeGoWireResponse } from "../src/run
 
 function scratch(name: string): { root: string; stateDir: string } {
   const base = join(tmpdir(), `lma-p2-oc-${process.pid}-${name}-${Date.now()}`);
+  __scratchDirs.push(base);
   rmSync(base, { recursive: true, force: true });
   const root = join(base, "proj");
   const stateDir = join(base, "state");
@@ -414,4 +415,14 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
     expect(emptyChoices.proposals).toBeUndefined();
     expect(emptyChoices.stopReason).toBe("continue");
   });
+});
+
+// Test hygiene (#8): remove every scratch dir this file created, best effort.
+const __scratchDirs: string[] = [];
+afterAll(() => {
+  for (const d of __scratchDirs) {
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {}
+  }
 });

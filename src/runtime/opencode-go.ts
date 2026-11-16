@@ -136,7 +136,10 @@ export function parseOpenCodeGoWireResponse(
     }
   }
 
-  if (choice?.finish_reason === "length" && proposals.length === 0) {
+  // Reasoning starvation: the token cap was hit before any answer or tool call came out.
+  // A truncated non-empty answer is not flagged here: retrying it would repeat a paid turn up to
+  // the failure cap; continuation/fatal-error handling is M1 work.
+  if (choice?.finish_reason === "length" && proposals.length === 0 && content.trim() === "") {
     errors.push("truncated: finish_reason=length");
   }
   const rawError = errors.length > 0 ? errors.join("; ") : undefined;

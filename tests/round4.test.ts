@@ -1,4 +1,4 @@
-import { describe, test, expect } from "bun:test";
+import { afterAll, describe, test, expect } from "bun:test";
 import { Database } from "bun:sqlite";
 import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
@@ -23,6 +23,7 @@ const linkType = process.platform === "win32" ? "junction" : "dir";
 
 function scratch(name: string): string {
   const dir = join(tmpdir(), `lma-r4-${process.pid}-${name}`);
+  __scratchDirs.push(dir);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   return dir;
@@ -194,4 +195,14 @@ describe("round 4: critique requirements", () => {
     expect(budgetWindowStatus(db, "onestep").windowStepsUsed).toBe(1);
     expect(budgetWindowStatus(db, "onestep").shouldPause).toBe(true);
   });
+});
+
+// Test hygiene (#8): remove every scratch dir this file created, best effort.
+const __scratchDirs: string[] = [];
+afterAll(() => {
+  for (const d of __scratchDirs) {
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {}
+  }
 });
