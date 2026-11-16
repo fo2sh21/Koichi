@@ -4,9 +4,10 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
+import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -202,7 +203,7 @@ export function openLog(path: string): Database {
         if (row.version > SCHEMA_VERSION) {
           throw new Error(`db schema v${row.version} is newer than code v${SCHEMA_VERSION}: refuse, upgrade the code`);
         }
-        if (row.version < SCHEMA_VERSION) {
+        if (row.version < 1) {
           throw new Error(`db schema v${row.version} is older than code v${SCHEMA_VERSION}: no migrator written yet`);
         }
       }
@@ -218,13 +219,37 @@ export function openLog(path: string): Database {
   const row = q(db, "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").get() as {
     version: number;
   } | null;
-  if (!row) {
-    q(db, "INSERT INTO schema_version (version) VALUES (?)").run(SCHEMA_VERSION);
-  } else if (typeof row.version !== "number") {
+  if (row && typeof row.version !== "number") {
     db.close();
     throw new Error("schema_version row is corrupt: refusing to open");
   }
+  if (!row) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(1);
+  if (!row || row.version < SCHEMA_VERSION) {
+    try {
+      migrateToV2(db);
+    } catch (e) {
+      db.close();
+      throw e;
+    }
+  }
   return db;
+}
+
+function migrateToV2(db: Database): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
+    if (cur.version < 2) {
+      backfillAllProjections(db);
+      q(db, "INSERT INTO schema_version (version) VALUES (?)").run(2);
+    }
+    db.exec("COMMIT");
+  } catch (e) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {}
+    throw e;
+  }
 }
 
 export function startRun(db: Database, runId: string, opts: StartRunOptions = {}): void {
@@ -266,10 +291,12 @@ function insertRow(
   tokensOut: number | null,
   costUsd: number | null,
 ): void {
-  q(
+  const ins = q(
     db,
     "INSERT INTO events (run_id, parent_id, seq, actor, kind, payload_v, payload, tokens_in, tokens_out, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(runId, parentId, seq, actor, kind, payloadV, text, tokensIn, tokensOut, costUsd);
+  // Same transaction as the insert: a projection failure must fail the event write too.
+  applyProjections(db, { id: Number(ins.lastInsertRowid), run_id: runId, seq, actor, kind, payload: text });
   const stepBump = isCountedStepEvent(kind, actor) ? 1 : 0;
   q(
     db,
@@ -799,54 +826,16 @@ export interface BudgetPolicyOptions {
 
 export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPolicyOptions = {}): BudgetWindowState {
   const base = budgetStatus(db, runId);
-  const events = q(
-    db,
-    "SELECT seq, kind, actor, payload FROM events WHERE run_id = ? AND kind IN ('budget.reset', 'budget.watch', 'model.turn') ORDER BY seq ASC",
-  ).all(runId) as { seq: number; kind: string; actor: string; payload: string }[];
-
-  let baseSteps = 0;
-  let baseTokens = 0;
-  let baseCostUsd = 0;
-  let windowStepsMax = base.stepsMax;
-  let windowTokensMax = base.tokensMax;
-  let windowCostMax = base.costMax;
-  let notifyOnly = policy.notifyOnly ?? false;
-  let lastResetSeq = -1;
-  let watchSeqInWindow = -1;
-  let modelTurnsSinceWatch = 0;
-
-  for (const e of events) {
-    if (e.kind === "budget.reset") {
-      lastResetSeq = e.seq;
-      watchSeqInWindow = -1;
-      modelTurnsSinceWatch = 0;
-      try {
-        const p = JSON.parse(e.payload) as {
-          baseSteps?: number;
-          baseTokens?: number;
-          baseCostUsd?: number;
-          windowMaxSteps?: number;
-          windowMaxTokens?: number | null;
-          windowMaxCostUsd?: number | null;
-          notifyOnly?: boolean;
-        };
-        if (typeof p.baseSteps === "number") baseSteps = p.baseSteps;
-        if (typeof p.baseTokens === "number") baseTokens = p.baseTokens;
-        if (typeof p.baseCostUsd === "number") baseCostUsd = p.baseCostUsd;
-        if (typeof p.windowMaxSteps === "number") windowStepsMax = p.windowMaxSteps;
-        if (p.windowMaxTokens !== undefined) windowTokensMax = p.windowMaxTokens;
-        if (p.windowMaxCostUsd !== undefined) windowCostMax = p.windowMaxCostUsd;
-        if (typeof p.notifyOnly === "boolean") notifyOnly = p.notifyOnly;
-      } catch {}
-    } else if (e.kind === "budget.watch" && e.seq > lastResetSeq) {
-      if (watchSeqInWindow < 0) {
-        watchSeqInWindow = e.seq;
-        modelTurnsSinceWatch = 0;
-      }
-    } else if (e.kind === "model.turn" && e.actor === "model" && watchSeqInWindow >= 0 && e.seq > watchSeqInWindow) {
-      modelTurnsSinceWatch++;
-    }
-  }
+  const w = projectedBudgetWindow(db, runId);
+  const baseSteps = w.base_steps;
+  const baseTokens = w.base_tokens;
+  const baseCostUsd = w.base_cost;
+  const windowStepsMax = w.win_max_steps ?? base.stepsMax;
+  const windowTokensMax = w.win_tokens_set ? w.win_max_tokens : base.tokensMax;
+  const windowCostMax = w.win_cost_set ? w.win_max_cost : base.costMax;
+  const notifyOnly = w.notify_only === null ? (policy.notifyOnly ?? false) : w.notify_only === 1;
+  const watchSeqInWindow = w.watch_seq;
+  const modelTurnsSinceWatch = w.turns_since_watch;
 
   const windowStepsUsed = Math.max(0, base.stepsUsed - baseSteps);
   const windowTokensUsed = Math.max(0, base.tokensUsed - baseTokens);

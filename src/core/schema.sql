@@ -53,6 +53,56 @@ CREATE TABLE IF NOT EXISTS budgets (
   cost_used REAL NOT NULL DEFAULT 0
 );
 
+CREATE INDEX IF NOT EXISTS idx_events_kind_id ON events(kind, id);
+
+CREATE TABLE IF NOT EXISTS proj_policy (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  always_allow INTEGER NOT NULL,
+  scope TEXT,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+
+CREATE TABLE IF NOT EXISTS proj_constraints (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  constraint_id TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  first_seq INTEGER NOT NULL,
+  PRIMARY KEY (run_id, constraint_id)
+);
+
+CREATE TABLE IF NOT EXISTS proj_touched (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  target_hash TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (run_id, target_hash, seq)
+);
+
+CREATE TABLE IF NOT EXISTS proj_rollbacks (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  after_seq INTEGER NOT NULL,
+  up_to_seq INTEGER NOT NULL,
+  preserved_seq INTEGER,
+  PRIMARY KEY (run_id, up_to_seq)
+);
+
+CREATE TABLE IF NOT EXISTS proj_budget_window (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  base_steps INTEGER NOT NULL DEFAULT 0,
+  base_tokens INTEGER NOT NULL DEFAULT 0,
+  base_cost REAL NOT NULL DEFAULT 0,
+  win_max_steps INTEGER,
+  win_tokens_set INTEGER NOT NULL DEFAULT 0,
+  win_max_tokens INTEGER,
+  win_cost_set INTEGER NOT NULL DEFAULT 0,
+  win_max_cost REAL,
+  notify_only INTEGER,
+  last_reset_seq INTEGER NOT NULL DEFAULT -1,
+  watch_seq INTEGER NOT NULL DEFAULT -1,
+  turns_since_watch INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
 BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a new event instead');

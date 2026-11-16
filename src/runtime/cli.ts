@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { budgetStatus, openLog, readRun, rebuildProjections } from "../core/event-log.ts";
+import { verifyProjections } from "../core/projections.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { runSlice } from "../executor/executor.ts";
@@ -100,6 +101,7 @@ export interface AuditReport {
   secretSuspectCount: number;
   unredactedSecretsFound: number;
   completionIntegrityOk: boolean;
+  projectionsMatchRebuild: boolean;
   findings: string[];
 }
 
@@ -274,6 +276,9 @@ export function auditRun(
     findings.push(integrity.reason);
   }
 
+  const projections = verifyProjections(db, runId);
+  findings.push(...projections.diffs);
+
   return {
     runId,
     ok:
@@ -281,7 +286,8 @@ export function auditRun(
       countersMatchRebuild &&
       tierAnnotationsValid &&
       unredactedSecretsFound === 0 &&
-      completionIntegrityOk,
+      completionIntegrityOk &&
+      projections.ok,
     statusMatchesRebuild,
     countersMatchRebuild,
     tierAnnotationsValid,
@@ -289,6 +295,7 @@ export function auditRun(
     secretSuspectCount,
     unredactedSecretsFound,
     completionIntegrityOk,
+    projectionsMatchRebuild: projections.ok,
     findings,
   };
 }

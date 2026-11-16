@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun, type Actor, type LogEvent } from "../core/event-log.ts";
+import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
+import { projectedAlwaysAllow, projectedConstraints, projectedTouchedTargetHashes } from "../core/projections.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import {
   ALWAYS_ASK_EFFECT_CLASSES,
@@ -92,52 +93,15 @@ export function setAlwaysAllow(
 }
 
 export function getAlwaysAllow(db: Database, runId: string): boolean {
-  const events = readRun(db, runId);
-  let enabled = false;
-  for (const e of events) {
-    if (e.kind === "policy.always_allow_changed" && (e.actor === "user" || e.actor === "kernel")) {
-      try {
-        const parsed = JSON.parse(e.payload) as { enabled?: unknown };
-        if (typeof parsed.enabled === "boolean") {
-          enabled = parsed.enabled;
-        }
-      } catch {}
-    }
-  }
-  return enabled;
+  return projectedAlwaysAllow(db, runId);
 }
 
 export function getPinnedConstraints(db: Database, runId: string): ConstraintSpec[] {
-  const events = readRun(db, runId);
-  const byId = new Map<string, ConstraintSpec>();
-  for (const e of events) {
-    if (e.kind === "constraint.pinned" && e.actor === "kernel") {
-      try {
-        const parsed = JSON.parse(e.payload) as { constraint?: ConstraintSpec };
-        if (parsed.constraint && typeof parsed.constraint.id === "string") {
-          byId.set(parsed.constraint.id, parsed.constraint);
-        }
-      } catch {}
-    }
-  }
-  return Array.from(byId.values());
+  return projectedConstraints<ConstraintSpec>(db, runId);
 }
 
 export function getTouchedTargetHashes(db: Database, runId: string): Set<string> {
-  const events = readRun(db, runId);
-  const intervals = getRollbackIntervals(events);
-  const hashes = new Set<string>();
-  for (const e of events) {
-    if (e.kind === "tool.result" && !isSeqRolledBack(e.seq, intervals)) {
-      try {
-        const p = JSON.parse(e.payload) as { ok?: boolean; targetHash?: string; tool?: string };
-        if (p.ok === true && typeof p.targetHash === "string" && p.tool !== "read_file") {
-          hashes.add(p.targetHash);
-        }
-      } catch {}
-    }
-  }
-  return hashes;
+  return projectedTouchedTargetHashes(db, runId);
 }
 
 export function check(tool: string, args: unknown, opts: CheckOptions): Verdict {
