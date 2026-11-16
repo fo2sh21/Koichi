@@ -1,0 +1,406 @@
+import { appendEvent } from "../../core/event-log.ts";
+import { writeManifest } from "../../core/state-dir.ts";
+import { desugarManifest, type DesugaredGraph, type DesugaredNode } from "../desugar.ts";
+import { verifyStaticMaxSurface } from "../gate.ts";
+import type { GraphManifestSpec } from "../nodes.ts";
+import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
+import { dispatchSingleTool } from "./dispatch.ts";
+import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
+import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
+import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
+import { cloneFramesList, type RunContext } from "./run-context.ts";
+import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
+
+export interface ModelTurnSite {
+  graph: DesugaredGraph;
+  node: DesugaredNode;
+  frames: CursorFrame[];
+  enclosingLoopFrameIndex: number;
+  nestingDepth: number;
+  defaultNextInGraph: string | null;
+  computeTopSavedCursor: (nextInThisGraph: string | null, targetFrames?: CursorFrame[]) => string | null;
+  executeGraphInstance: (
+    graph: DesugaredGraph,
+    startNodeId: string | null,
+    frames: CursorFrame[],
+    isLoopBody?: boolean,
+    nestingDepth?: number,
+  ) => Promise<{ outcome?: GraphRunOutcome; branchSignal?: string }>;
+}
+
+export async function executeModelTurn(
+  rc: RunContext,
+  site: ModelTurnSite,
+  req: ModelTurnKernelRequest,
+  nodeRt: SealedNodeRuntime,
+): Promise<ModelTurnKernelOutcome> {
+  const { db, opts, runId, desugared, stateMap, observations, activeSubgraphs, maxFailuresCap } = rc;
+  const { graph, node, frames, enclosingLoopFrameIndex, nestingDepth, defaultNextInGraph, computeTopSavedCursor, executeGraphInstance } = site;
+  const preTurnFrames = frames.map((f) => ({ ...f }));
+  let preTurnCursor: string | null;
+  if (req.isLoopInline) {
+    if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < preTurnFrames.length) {
+      preTurnFrames[enclosingLoopFrameIndex].bodyNodeId = node.id;
+    }
+    if (preTurnFrames.length > 0) {
+      preTurnFrames[preTurnFrames.length - 1].iteration = req.iteration ?? 0;
+    }
+    preTurnCursor = preTurnFrames[0]?.nodeId ?? node.id;
+  } else {
+    preTurnCursor = computeTopSavedCursor(node.id, preTurnFrames);
+  }
+
+  const preBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
+  if (preBudget) return { ok: false, earlyOutcome: preBudget };
+
+  if (!opts.modelHandler) {
+    return {
+      ok: false,
+      earlyOutcome: failRunWithReason(
+        rc,
+        "execution_error",
+        `${node.kind} node '${node.id}' requires modelHandler in GraphExecutorOptions`,
+        null,
+        "missing_model_handler",
+      ),
+    };
+  }
+
+  let turnResp;
+  while (true) {
+    try {
+      turnResp = await runWithInactivityTimeout(rc, `modelHandler(${node.id})`, () =>
+        Promise.resolve(
+          opts.modelHandler!({
+            runId,
+            nodeId: node.id,
+            iteration: req.iteration ?? (frames.length > 0 ? frames[frames.length - 1].iteration : 0),
+            prompt: req.prompt,
+            state: nodeRt.readState() as Record<string, unknown>,
+            observations,
+            allowedTools: rc.currentEnvelope.allowedTools,
+            nowMs: nodeRt.now(),
+            random: () => nodeRt.random(),
+          }),
+        ),
+      );
+      break;
+    } catch (e) {
+      if (e instanceof WatchdogTimeoutError) {
+        return {
+          ok: false,
+          earlyOutcome: handleBreakerTrigger(
+            rc,
+            "no_progress",
+            e.message,
+            { nodeId: node.id, reason: e.message },
+            preTurnCursor,
+            preTurnFrames,
+          ),
+        };
+      }
+      const msg = e instanceof Error ? e.message : String(e);
+      rc.consecutiveFailures++;
+      observations.push({ kind: "model_error", nodeId: node.id, error: msg });
+      withLogWriteRetry("loop.warn.model_error", () =>
+        appendEvent(
+          db,
+          runId,
+          "loop.warn",
+          {
+            reason: "model_error",
+            kind: "model_error",
+            nodeId: node.id,
+            ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
+            error: msg,
+            attempt: rc.consecutiveFailures,
+          },
+          { actor: "kernel" },
+        ),
+      );
+      if (rc.consecutiveFailures >= maxFailuresCap) {
+        return {
+          ok: false,
+          earlyOutcome: handleBreakerTrigger(
+            rc,
+            "repeated_failures",
+            msg,
+            { nodeId: node.id, failures: rc.consecutiveFailures, error: msg },
+            preTurnCursor,
+            preTurnFrames,
+          ),
+        };
+      }
+      const retryWd = checkWatchdog(rc, preTurnCursor, preTurnFrames);
+      if (retryWd) {
+        return { ok: false, earlyOutcome: retryWd };
+      }
+    }
+  }
+
+  withLogWriteRetry("model.turn", () =>
+    appendEvent(
+      db,
+      runId,
+      "model.turn",
+      {
+        nodeId: node.id,
+        ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
+        proposalCount: turnResp.proposals?.length ?? 0,
+        stopReason: turnResp.stopReason ?? "continue",
+        usageEstimated: turnResp.usageEstimated ?? false,
+        estimatedCostUsd: turnResp.estimatedCostUsd ?? 0,
+        ...(turnResp.rawError ? { rawError: turnResp.rawError } : {}),
+      },
+      {
+        actor: "model",
+        tokensIn: turnResp.tokensIn,
+        tokensOut: turnResp.tokensOut,
+        costUsd: turnResp.estimatedCostUsd,
+      },
+    ),
+  );
+
+  if (turnResp.rawError) {
+    rc.consecutiveFailures++;
+    observations.push({ kind: "model_parse_error", error: turnResp.rawError });
+    if (rc.consecutiveFailures >= maxFailuresCap) {
+      return {
+        ok: false,
+        earlyOutcome: handleBreakerTrigger(
+          rc,
+          "repeated_failures",
+          `malformed model turns (${rc.consecutiveFailures}x): ${turnResp.rawError}`,
+          { nodeId: node.id, failures: rc.consecutiveFailures, error: turnResp.rawError },
+          preTurnCursor,
+          preTurnFrames,
+        ),
+      };
+    }
+  } else {
+    const turnSig = canonicalJson({
+      stopReason: turnResp.stopReason ?? "continue",
+      proposals: turnResp.proposals ?? [],
+      finalAnswer: turnResp.finalAnswer ?? null,
+      hasSubgraph: Boolean(turnResp.emitSubgraph),
+    });
+    const isRepeatNoOp =
+      (!turnResp.proposals || turnResp.proposals.length === 0) &&
+      !turnResp.emitSubgraph &&
+      turnResp.stopReason !== "completed" &&
+      turnSig === rc.lastModelTurnSig;
+    if (!isRepeatNoOp) {
+      rc.lastModelTurnSig = turnSig;
+      markDistinctProgress(rc);
+    }
+    if (!turnResp.proposals || turnResp.proposals.length === 0) {
+      rc.consecutiveFailures = 0;
+    }
+  }
+
+  if (turnResp.finalAnswer !== undefined) {
+    stateMap.set("finalAnswer", turnResp.finalAnswer);
+  }
+  if (turnResp.stopReason === "abstain") {
+    stateMap.set("abstain", true);
+    return {
+      ok: false,
+      stopReason: "abstain",
+      earlyOutcome: failRunWithReason(rc, "abstain", turnResp.finalAnswer ?? "model abstained"),
+    };
+  }
+
+  if (turnResp.proposals && turnResp.proposals.length > desugared.caps.maxToolsPerTurn) {
+    return {
+      ok: false,
+      earlyOutcome: failRunWithReason(
+        rc,
+        "cap_exceeded",
+        `model proposed ${turnResp.proposals.length} tools exceeding maxToolsPerTurn (${desugared.caps.maxToolsPerTurn})`,
+        null,
+        "max_tools_per_turn",
+      ),
+    };
+  }
+
+  const isCompleted = turnResp.stopReason === "completed";
+  const clonedParentFrames = cloneFramesList(frames);
+  const postCursor =
+    req.isLoopInline && req.getLoopFrameCursor
+      ? req.getLoopFrameCursor(isCompleted)
+      : {
+          cursorOnPause: computeTopSavedCursor(defaultNextInGraph, clonedParentFrames),
+          framesOnPause: clonedParentFrames,
+        };
+
+  if (turnResp.emitSubgraph) {
+    const effectiveSubTier =
+      graph.tier === "auto" || desugared.tier === "auto"
+        ? "auto"
+        : (turnResp.emitSubgraph.tier ?? graph.tier);
+    const coercedSubManifest: GraphManifestSpec = {
+      ...turnResp.emitSubgraph,
+      tier: effectiveSubTier,
+    };
+    let subDesugared: DesugaredGraph;
+    try {
+      subDesugared = desugarManifest(coercedSubManifest, {
+        projectRoot: opts.projectRoot,
+        outsideRootPolicy: opts.outsideRootPolicy,
+        harnessRoot: opts.harnessRoot,
+        verifierHooks: opts.verifierHooks,
+        registry: opts.registry,
+        nestingDepth: nestingDepth + 1,
+        parentRetryMultiplier: graph.maxRetryProduct,
+        pathPrefix: node.pathId,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        ok: false,
+        earlyOutcome: failRunWithReason(rc, "cap_exceeded", msg, null, "subgraph_cap_exceeded"),
+      };
+    }
+
+    const surfCheck = verifyStaticMaxSurface(req.maxSurface, subDesugared);
+    if (!surfCheck.ok) {
+      if (graph.tier === "auto" || desugared.tier === "auto") {
+        return {
+          ok: false,
+          earlyOutcome: failRunWithReason(rc, "amendment_rejected", surfCheck.reason),
+        };
+      }
+      return {
+        ok: false,
+        earlyOutcome: saveCursorAndPause(
+          rc,
+          "awaiting-amendment",
+          { nodeId: node.id, reason: surfCheck.reason },
+          postCursor.cursorOnPause,
+          postCursor.framesOnPause as CursorFrame[],
+          null,
+          null,
+          {
+            nodeId: node.id,
+            pathPrefix: node.pathId,
+            manifest: coercedSubManifest,
+            nestingDepth: nestingDepth + 1,
+            parentRetryMultiplier: graph.maxRetryProduct,
+            remainingProposals: turnResp.proposals,
+            stopReasonAfterSubgraph: turnResp.stopReason,
+            outerNodeReversibility: node.reversibility,
+          },
+        ),
+      };
+    }
+
+    const manifestRef = opts.stateDir ? writeManifest(opts.stateDir, coercedSubManifest) : undefined;
+    withLogWriteRetry("subgraph.emitted", () =>
+      appendEvent(
+        db,
+        runId,
+        "subgraph.emitted",
+        {
+          nodeId: node.id,
+          subgraphId: subDesugared.id,
+          nestingDepth: nestingDepth + 1,
+          nodeCount: subDesugared.nodes.size,
+          edgeCount: subDesugared.allEdges.length,
+          ...(manifestRef ? { manifestRef } : {}),
+        },
+        { actor: "kernel" },
+      ),
+    );
+    const subFrame: SubgraphStackFrame = {
+      nodeId: node.id,
+      pathPrefix: node.pathId,
+      manifest: coercedSubManifest,
+      nestingDepth: nestingDepth + 1,
+      parentRetryMultiplier: graph.maxRetryProduct,
+      currentNodeId: subDesugared.entryNodeId,
+      frames: [],
+      parentCurrentNodeId: postCursor.cursorOnPause,
+      parentFrames: cloneFramesList(postCursor.framesOnPause as CursorFrame[]),
+      remainingProposals: turnResp.proposals,
+      stopReasonAfterSubgraph: turnResp.stopReason,
+      outerNodeReversibility: node.reversibility,
+    };
+    activeSubgraphs.push(subFrame);
+    const subExec = await executeGraphInstance(
+      subDesugared,
+      subDesugared.entryNodeId,
+      subFrame.frames,
+      false,
+      nestingDepth + 1,
+    );
+    if (subExec.outcome) return { ok: false, earlyOutcome: subExec.outcome };
+    activeSubgraphs.pop();
+  }
+
+  if (turnResp.proposals && turnResp.proposals.length > 0) {
+    for (let i = 0; i < turnResp.proposals.length; i++) {
+      const prop = turnResp.proposals[i];
+      if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
+        rc.consecutiveFailures++;
+        observations.push({
+          kind: "malformed_tool_args",
+          tool: String(prop?.tool ?? "unknown"),
+          error: "tool proposal requires string tool name and object args",
+        });
+        if (rc.consecutiveFailures >= maxFailuresCap) {
+          return {
+            ok: false,
+            earlyOutcome: handleBreakerTrigger(
+              rc,
+              "repeated_failures",
+              "malformed tool proposal arguments",
+              { nodeId: node.id, failures: rc.consecutiveFailures },
+              preTurnCursor,
+              preTurnFrames,
+            ),
+          };
+        }
+        continue;
+      }
+      const disp = await dispatchSingleTool(
+        rc,
+        node.id,
+        prop.tool,
+        prop.args,
+        undefined,
+        turnResp.proposals.slice(i + 1),
+        postCursor.framesOnPause as CursorFrame[],
+        postCursor.cursorOnPause,
+        turnResp.stopReason,
+        preTurnCursor,
+        node.reversibility,
+        undefined,
+        preTurnFrames,
+      );
+      if (disp.earlyReturn) return { ok: false, earlyOutcome: disp.earlyReturn };
+    }
+  }
+
+  if (isCompleted) {
+    stateMap.set("done", true);
+  }
+
+  if (!req.isLoopInline) {
+    const nextNodeInGraphObj = defaultNextInGraph ? graph.nodes.get(defaultNextInGraph) : undefined;
+    const nextIsModelTurn =
+      nextNodeInGraphObj !== undefined &&
+      (nextNodeInGraphObj.kind === "reason" ||
+        nextNodeInGraphObj.kind === "repair" ||
+        nextNodeInGraphObj.kind === "loop");
+    if (nextIsModelTurn && postCursor.cursorOnPause !== null) {
+      const postBudget = checkBudgetBeforeTurn(
+        rc,
+        postCursor.cursorOnPause,
+        postCursor.framesOnPause as CursorFrame[],
+      );
+      if (postBudget) return { ok: false, earlyOutcome: postBudget };
+    }
+  }
+
+  return { ok: true, stopReason: turnResp.stopReason ?? "continue" };
+}
