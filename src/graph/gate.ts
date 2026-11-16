@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, finishRun, readRun, setRunStatus } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
 import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";

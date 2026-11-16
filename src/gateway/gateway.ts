@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun, type Actor, type LogEvent } from "../core/event-log.ts";
 import { tools } from "../tools/registry.ts";
 import {

@@ -30,5 +30,22 @@ jobs:
       - name: Overhead benchmark (tripwire, non-blocking on shared runners)
         continue-on-error: true
         run: bun src/runtime/bench-overhead.ts --gate
-  # Node leg: blocked until the kernel stops importing bun:sqlite directly (dual-runtime
-  # SQLite adapter). Tracked in the project backlog (dual-runtime SQLite adapter); added here when the adapter lands.
+  # Node leg: the kernel on node:sqlite (src/core/sqlite.ts). Runs every golden scenario and
+  # pre-M0 paused-run fixture plus the SqlDb contract; needs no install (no runtime dependencies).
+  node:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use long-named temp dir
+        shell: bash
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Golden + fixtures + SqlDb contract on Node
+        env:
+          NODE_NO_WARNINGS: "1"
+        run: node --test "tests-node/*.nodetest.ts"

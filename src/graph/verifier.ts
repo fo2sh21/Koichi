@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../core/sqlite.ts";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
 import { getAlwaysAllow } from "../gateway/gateway.ts";

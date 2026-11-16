@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { openLog, startRun, setRunStatus, appendEvent, readRun } from "../src/core/event-log.ts";
-import type { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../src/core/sqlite.ts";
 import type { LogEvent } from "../src/core/event-log.ts";
 
 function seed(): Database {

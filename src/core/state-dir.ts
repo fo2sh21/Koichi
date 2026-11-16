@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
@@ -30,11 +31,11 @@ export function getHostBootIdentity(): { bootId: string; bootEpochMs: number } {
   if (cachedBootId) return { bootId: cachedBootId, bootEpochMs };
   if (process.platform === "win32") {
     try {
-      const proc = Bun.spawnSync(["reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"], {
-        stdout: "pipe",
-        stderr: "ignore",
+      const proc = spawnSync("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
       });
-      if (proc.exitCode === 0) {
+      if (proc.status === 0) {
         const out = Buffer.from(proc.stdout).toString("utf8");
         const m = /MachineGuid\s+REG_SZ\s+([^\r\n\s]+)/i.exec(out);
         if (m && m[1]) {

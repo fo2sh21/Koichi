@@ -11,7 +11,7 @@
  *
  * Regenerate only from code whose behavior you mean to pin: `bun scripts/capture-golden.ts`.
  */
-import type { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../../src/core/sqlite.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readRun, type LogEvent } from "../../src/core/event-log.ts";

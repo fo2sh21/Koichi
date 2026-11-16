@@ -9,7 +9,8 @@
     "bench": "bun src/runtime/bench-overhead.ts",
     "baseline": "bun evals/baseline.ts",
     "slice": "bun src/runtime/run-slice.ts",
-    "cli": "bun src/runtime/cli.ts"
+    "cli": "bun src/runtime/cli.ts",
+    "test:node": "node --test \"tests-node/*.nodetest.ts\""
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

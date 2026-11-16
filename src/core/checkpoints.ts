@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "./sqlite.ts";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,

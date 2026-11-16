@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "../core/sqlite.ts";
 import { entropyHex, entropySeed, wallClock } from "../core/clock.ts";
 import {
   appendEvent,

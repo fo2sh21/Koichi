@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { SqlDb as Database } from "./sqlite.ts";
 
 type Statement = ReturnType<Database["query"]>;
 import { randomBytes } from "node:crypto";
@@ -132,7 +132,7 @@ function withLocksMutex<T>(stateDirInput: string | undefined, fn: (locksDir: str
           }
         }
       } catch {}
-      Bun.sleepSync(10);
+      sleepSyncMs(10);
       continue;
     }
 
@@ -594,4 +594,9 @@ export function verifyPauseSnapshotOnResume(
   );
   const fresh = capturePauseSnapshot(db, runId, trackedPaths, stateDir, opts.harnessRoot);
   return { ok: true, pauseSnapshotRef: fresh.pauseSnapshotRef };
+}
+
+/** Synchronous sleep that works on Bun and Node (replaces Bun.sleepSync). */
+function sleepSyncMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }

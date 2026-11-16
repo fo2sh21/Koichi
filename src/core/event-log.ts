@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { openDatabase, type SqlDb as Database } from "./sqlite.ts";
 import { readFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
@@ -10,7 +10,7 @@ const SCHEMA_VERSION = 1;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
-type Statement = ReturnType<Database["query"]>;
+type Statement = ReturnType<Database["query"]>; // SqlStatement
 const stmtCache = new WeakMap<Database, Map<string, Statement>>();
 
 function q(db: Database, sql: string): Statement {
@@ -187,7 +187,7 @@ export function isSeqRolledBack(seq: number, intervals: readonly RollbackInterva
 
 export function openLog(path: string): Database {
   if (existsSync(path)) {
-    const probe = new Database(path, { readonly: true });
+    const probe = openDatabase(path, { readonly: true });
     try {
       const table = probe
         .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'")
@@ -210,7 +210,7 @@ export function openLog(path: string): Database {
       probe.close();
     }
   }
-  const db = new Database(path, { create: true });
+  const db = openDatabase(path, { create: true });
   // busy_timeout must precede journal_mode = WAL so concurrent handle opens wait instead of throwing SQLITE_BUSY.
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
   const schema = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "schema.sql"), "utf8");
