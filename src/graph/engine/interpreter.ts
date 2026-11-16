@@ -203,7 +203,7 @@ export async function executeFromState(
         let curId: string | null = startNodeId;
 
         while (curId !== null) {
-          // Capture enclosing loop frame index BEFORE node.instance.execute() pushes an inner LoopNode frame
+          // Capture enclosing loop frame index BEFORE an inner LoopNode pushes its frame
           const enclosingLoopFrameIndex = isLoopBody ? frames.length - 1 : -1;
 
           const computeTopSavedCursor = (

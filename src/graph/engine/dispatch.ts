@@ -419,8 +419,7 @@ export async function dispatchSingleTool(
 
   const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
   const targetManifestRef = verdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
-  // #5a: the fence and status checks run inside the tool.result write transaction, so a lease
-  // takeover or status change cannot commit between the check and the result.
+  // #5a: fence and status are checked inside the tool.result transaction so neither can change in between.
   let fenceLost: { nonce: string; detail: string } | null = null;
   let liveStatus: string | null = null;
   let resEv: LogEvent;
