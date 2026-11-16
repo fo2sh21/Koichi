@@ -48,7 +48,8 @@ export function scan(files: string[], read: (rel: string) => string | null): str
       bad.push(`${rel}: forbidden artifact (${ext})`);
       continue;
     }
-    if (!TEXT_EXT.has(ext) && name !== "bun.lock") continue;
+    // Extensionless files (e.g. content-addressed state manifests in fixtures) are scanned as text too.
+    if (!TEXT_EXT.has(ext) && ext !== "" && name !== "bun.lock") continue;
     const text = read(rel);
     if (text === null) continue;
     if (SECRET_VALUES.some((rx) => rx.test(text))) bad.push(`${rel}: possible secret value`);

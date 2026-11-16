@@ -1,0 +1,75 @@
+{
+ "capturedFrom": "d19bbbe",
+ "runId": "fx-approval",
+ "pausedAt": "awaiting-plan-approval",
+ "expected": {
+  "status": "succeeded",
+  "events": [
+   [
+    "plan.state",
+    "kernel",
+    null
+   ],
+   [
+    "run.paused",
+    "kernel",
+    null
+   ],
+   [
+    "run.status",
+    "kernel",
+    null
+   ],
+   [
+    "pause.snapshot",
+    "kernel",
+    null
+   ],
+   [
+    "lease.taken",
+    "kernel",
+    null
+   ],
+   [
+    "run.status",
+    "user",
+    null
+   ],
+   [
+    "run.status",
+    "user",
+    null
+   ],
+   [
+    "node.entered",
+    "kernel",
+    null
+   ],
+   [
+    "model.turn",
+    "model",
+    null
+   ],
+   [
+    "node.entered",
+    "kernel",
+    null
+   ],
+   [
+    "lease.released",
+    "kernel",
+    null
+   ],
+   [
+    "run.completed",
+    "kernel",
+    null
+   ],
+   [
+    "run.status",
+    "kernel",
+    null
+   ]
+  ]
+ }
+}

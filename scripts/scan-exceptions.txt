@@ -3,3 +3,7 @@
 tests/phase2-proofs.test.ts # fake sk- token fixture for secret-file proof; mock OPENCODE_GO_API_KEY assignment
 tests/write_file.test.ts # fake sk- token fixture asserting write_file rejects secret-shaped content
 tests/scan-clean.test.ts # fake secret and fake user-home paths that the scanner tests must detect
+tests/fixtures/pre-m0/paused-at-approval/runs.db # pre-M0 paused-run fixture DB (M0 compat gate); synthetic runs, no secrets or user paths
+tests/fixtures/pre-m0/paused-at-ask/runs.db # pre-M0 paused-run fixture DB (M0 compat gate); synthetic runs, no secrets or user paths
+tests/fixtures/pre-m0/paused-at-budget/runs.db # pre-M0 paused-run fixture DB (M0 compat gate); synthetic runs, no secrets or user paths
+tests/fixtures/pre-m0/paused-mid-subgraph/runs.db # pre-M0 paused-run fixture DB (M0 compat gate); synthetic runs, no secrets or user paths
