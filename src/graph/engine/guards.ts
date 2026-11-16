@@ -1,0 +1,138 @@
+import { wallClock } from "../../core/clock.ts";
+import { appendEvent, budgetWindowStatus } from "../../core/event-log.ts";
+import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
+import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
+import type { RunContext } from "./run-context.ts";
+import type { CursorFrame, GraphRunOutcome } from "./types.ts";
+
+export function markDistinctProgress(rc: RunContext): void {
+  rc.lastProgressAtMs = wallClock(); // operational (watchdog)
+}
+
+export function handleBreakerTrigger(
+  rc: RunContext,
+  breakerReason: "no_progress" | "repeated_call" | "repeated_failures",
+  detail: string,
+  summaryPayload: Record<string, unknown>,
+  currentNodeId: string | null,
+  frames: CursorFrame[],
+  parentEventId?: number | null,
+): GraphRunOutcome {
+  const { desugared } = rc;
+  if (desugared.tier === "auto") {
+    return failRunWithReason(rc, breakerReason, detail, parentEventId);
+  }
+  return saveCursorAndPause(
+    rc,
+    breakerReason,
+    { summary: detail, ...summaryPayload },
+    currentNodeId,
+    frames,
+    null,
+    parentEventId,
+  );
+}
+
+export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: () => Promise<T>): Promise<T> {
+  const { watchdogMs } = rc;
+  const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
+  if (remainingMs <= 0) {
+    throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const p = Promise.resolve().then(fn);
+  p.catch(() => {});
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
+        }, remainingMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export function checkWatchdog(rc: RunContext, currentNodeId: string | null, frames: CursorFrame[]): GraphRunOutcome | null {
+  const { watchdogMs } = rc;
+  if (wallClock() - rc.lastProgressAtMs > watchdogMs) { // operational (watchdog)
+    return handleBreakerTrigger(
+      rc,
+      "no_progress",
+      `inactivity watchdog (${watchdogMs}ms) exceeded`,
+      { nodeId: currentNodeId },
+      currentNodeId,
+      frames,
+    );
+  }
+  return null;
+}
+
+export function checkBudgetBeforeTurn(
+  rc: RunContext,
+  currentNodeId: string | null,
+  frames: CursorFrame[],
+): GraphRunOutcome | null {
+  const { db, opts, runId } = rc;
+  const bwin = budgetWindowStatus(db, runId, { notifyOnly: opts.notifyOnly });
+  if (bwin.watchReached && !bwin.watchAlreadyEmitted) {
+    withLogWriteRetry("budget.watch", () =>
+      appendEvent(
+        db,
+        runId,
+        "budget.watch",
+        {
+          windowStepsUsed: bwin.windowStepsUsed,
+          windowStepsMax: bwin.windowStepsMax,
+          windowTokensUsed: bwin.windowTokensUsed,
+          windowTokensMax: bwin.windowTokensMax,
+          estimatedCostUsd: bwin.estimatedCostUsd,
+          windowCostMax: bwin.windowCostMax,
+          wrapUpTurnsRemaining: 1,
+        },
+        { actor: "kernel" },
+      ),
+    );
+  }
+  const refreshed = budgetWindowStatus(db, runId, { notifyOnly: opts.notifyOnly });
+  if (refreshed.shouldPause) {
+    withLogWriteRetry("budget.exceeded", () =>
+      appendEvent(
+        db,
+        runId,
+        "budget.exceeded",
+        {
+          advisory: true,
+          stepsUsed: refreshed.stepsUsed,
+          stepsMax: refreshed.stepsMax,
+          windowStepsUsed: refreshed.windowStepsUsed,
+          windowStepsMax: refreshed.windowStepsMax,
+          tokensUsed: refreshed.tokensUsed,
+          tokensMax: refreshed.tokensMax,
+          estimatedCostUsd: refreshed.estimatedCostUsd,
+          costMax: refreshed.costMax,
+          reasons: refreshed.reasons,
+        },
+        { actor: "kernel" },
+      ),
+    );
+    return saveCursorAndPause(
+      rc,
+      "budget_threshold",
+      {
+        summary: `Paused at budget threshold: ${refreshed.reasons.join("; ")}`,
+        reasons: refreshed.reasons,
+        estimatedCostUsd: refreshed.estimatedCostUsd,
+      },
+      currentNodeId,
+      frames,
+      null,
+    );
+  }
+  return null;
+}

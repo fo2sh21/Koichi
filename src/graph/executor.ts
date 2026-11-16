@@ -100,6 +100,7 @@ import {
 } from "./engine/log-retry.ts";
 import { RunContext, bindRc, cloneFramesList, cloneSubStackFrame, type ResumeContext } from "./engine/run-context.ts";
 import * as outcomes from "./engine/outcomes.ts";
+import * as guards from "./engine/guards.ts";
 
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
@@ -751,9 +752,7 @@ async function executeFromState(
   const { repeatedWarnCap, repeatedPauseCap, maxFailuresCap, watchdogMs } = rc;
   const needsLeaseUpfront = desugared.maxEffectClass !== "read";
 
-  const markDistinctProgress = (): void => {
-    rc.lastProgressAtMs = wallClock(); // operational (watchdog)
-  };
+  const markDistinctProgress = bindRc(rc, guards.markDistinctProgress);
 
   if (opts.stateDir) {
     acquireRunProcessLock(opts.stateDir, runId);
@@ -765,126 +764,15 @@ async function executeFromState(
 
   const failRunWithReason = bindRc(rc, outcomes.failRunWithReason);
 
-  const handleBreakerTrigger = (
-    breakerReason: "no_progress" | "repeated_call" | "repeated_failures",
-    detail: string,
-    summaryPayload: Record<string, unknown>,
-    currentNodeId: string | null,
-    frames: CursorFrame[],
-    parentEventId?: number | null,
-  ): GraphRunOutcome => {
-    if (desugared.tier === "auto") {
-      return failRunWithReason(breakerReason, detail, parentEventId);
-    }
-    return saveCursorAndPause(
-      breakerReason,
-      { summary: detail, ...summaryPayload },
-      currentNodeId,
-      frames,
-      null,
-      parentEventId,
-    );
-  };
+  const handleBreakerTrigger = bindRc(rc, guards.handleBreakerTrigger);
 
-  const runWithInactivityTimeout = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
-    const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
-    if (remainingMs <= 0) {
-      throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const p = Promise.resolve().then(fn);
-    p.catch(() => {});
-    try {
-      return await Promise.race([
-        p,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
-          }, remainingMs);
-        }),
-      ]);
-    } finally {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-    }
-  };
+  const runWithInactivityTimeout = bindRc(rc, guards.runWithInactivityTimeout);
 
-  const checkWatchdog = (currentNodeId: string | null, frames: CursorFrame[]): GraphRunOutcome | null => {
-    if (wallClock() - rc.lastProgressAtMs > watchdogMs) { // operational (watchdog)
-      return handleBreakerTrigger(
-        "no_progress",
-        `inactivity watchdog (${watchdogMs}ms) exceeded`,
-        { nodeId: currentNodeId },
-        currentNodeId,
-        frames,
-      );
-    }
-    return null;
-  };
+  const checkWatchdog = bindRc(rc, guards.checkWatchdog);
 
   const completeRunOrAwaitUnverified = bindRc(rc, outcomes.completeRunOrAwaitUnverified);
 
-  const checkBudgetBeforeTurn = (
-    currentNodeId: string | null,
-    frames: CursorFrame[],
-  ): GraphRunOutcome | null => {
-    const bwin = budgetWindowStatus(db, runId, { notifyOnly: opts.notifyOnly });
-    if (bwin.watchReached && !bwin.watchAlreadyEmitted) {
-      withLogWriteRetry("budget.watch", () =>
-        appendEvent(
-          db,
-          runId,
-          "budget.watch",
-          {
-            windowStepsUsed: bwin.windowStepsUsed,
-            windowStepsMax: bwin.windowStepsMax,
-            windowTokensUsed: bwin.windowTokensUsed,
-            windowTokensMax: bwin.windowTokensMax,
-            estimatedCostUsd: bwin.estimatedCostUsd,
-            windowCostMax: bwin.windowCostMax,
-            wrapUpTurnsRemaining: 1,
-          },
-          { actor: "kernel" },
-        ),
-      );
-    }
-    const refreshed = budgetWindowStatus(db, runId, { notifyOnly: opts.notifyOnly });
-    if (refreshed.shouldPause) {
-      withLogWriteRetry("budget.exceeded", () =>
-        appendEvent(
-          db,
-          runId,
-          "budget.exceeded",
-          {
-            advisory: true,
-            stepsUsed: refreshed.stepsUsed,
-            stepsMax: refreshed.stepsMax,
-            windowStepsUsed: refreshed.windowStepsUsed,
-            windowStepsMax: refreshed.windowStepsMax,
-            tokensUsed: refreshed.tokensUsed,
-            tokensMax: refreshed.tokensMax,
-            estimatedCostUsd: refreshed.estimatedCostUsd,
-            costMax: refreshed.costMax,
-            reasons: refreshed.reasons,
-          },
-          { actor: "kernel" },
-        ),
-      );
-      return saveCursorAndPause(
-        "budget_threshold",
-        {
-          summary: `Paused at budget threshold: ${refreshed.reasons.join("; ")}`,
-          reasons: refreshed.reasons,
-          estimatedCostUsd: refreshed.estimatedCostUsd,
-        },
-        currentNodeId,
-        frames,
-        null,
-      );
-    }
-    return null;
-  };
+  const checkBudgetBeforeTurn = bindRc(rc, guards.checkBudgetBeforeTurn);
 
   const dispatchSingleTool = async (
     nodeId: string,
