@@ -5,7 +5,7 @@ import { resolveBaseUrlEnv } from "../src/runtime/opencode-go.ts";
 
 // doc 37 §22.8: kernel graph code must not read the wall clock or entropy directly.
 // Recorded values go through src/core/clock.ts and the event log; node code uses rt.now()/rt.random().
-const BANNED = /\bDate\.now\s*\(|\bMath\.random\s*\(|\brandomBytes\b|\brandomUUID\b|\bnew\s+Date\s*\(/;
+const BANNED = /\bDate\.now\s*\(|\bMath\.random\s*\(|\brandomBytes\b|\brandomUUID\b|\bnew\s+Date\s*\(|\bperformance\.now\s*\(|\bBun\.nanoseconds\s*\(|\bgetRandomValues\s*\(/;
 
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
@@ -31,7 +31,7 @@ describe("wall-clock/RNG ban", () => {
   });
 
   test("the pattern catches each banned form", () => {
-    for (const s of ["Date.now()", "Math.random()", "randomBytes(4)", "crypto.randomUUID()", "new Date()"]) {
+    for (const s of ["Date.now()", "Math.random()", "randomBytes(4)", "crypto.randomUUID()", "new Date()", "performance.now()", "Bun.nanoseconds()", "crypto.getRandomValues(a)"]) {
       expect(BANNED.test(stripComments(s))).toBe(true);
     }
     expect(BANNED.test(stripComments("// Date.now() in a comment"))).toBe(false);

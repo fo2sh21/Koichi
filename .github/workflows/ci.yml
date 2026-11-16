@@ -31,4 +31,4 @@ jobs:
         continue-on-error: true
         run: bun src/runtime/bench-overhead.ts --gate
   # Node leg: blocked until the kernel stops importing bun:sqlite directly (dual-runtime
-  # SQLite adapter, doc 30). Tracked in brain/deferred.md; added here when the adapter lands.
+  # SQLite adapter). Tracked in the project backlog (dual-runtime SQLite adapter); added here when the adapter lands.

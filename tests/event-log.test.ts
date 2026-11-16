@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import {
   openLog,
   startRun,
@@ -77,13 +78,19 @@ describe("event log v1", () => {
     const path = join(tmpdir(), `lma-seq-${Date.now()}.db`);
     const a = openLog(path);
     const b = openLog(path);
-    startRun(a, "race");
-    for (let i = 0; i < 20; i++) {
-      appendEvent(a, "race", "step", { w: "a" }, { actor: "tool" });
-      appendEvent(b, "race", "step", { w: "b" }, { actor: "tool" });
+    try {
+      startRun(a, "race");
+      for (let i = 0; i < 20; i++) {
+        appendEvent(a, "race", "step", { w: "a" }, { actor: "tool" });
+        appendEvent(b, "race", "step", { w: "b" }, { actor: "tool" });
+      }
+      const seqs = readRun(a, "race").map((e) => e.seq).sort((x, y) => x - y);
+      expect(seqs).toEqual(Array.from({ length: 40 }, (_, i) => i));
+    } finally {
+      a.close();
+      b.close();
+      for (const sfx of ["", "-wal", "-shm"]) rmSync(path + sfx, { force: true });
     }
-    const seqs = readRun(a, "race").map((e) => e.seq).sort((x, y) => x - y);
-    expect(seqs).toEqual(Array.from({ length: 40 }, (_, i) => i));
   });
 
   test("projections rebuild from the log", () => {

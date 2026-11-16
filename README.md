@@ -6,7 +6,7 @@ Local-first agent harness. TypeScript + Bun (uses `bun:sqlite` natively). No Pyt
 
 - `bun install`
 - `bun run typecheck` — strict TypeScript check (`tsc --noEmit`)
-- `bun test` — full suite (`bun:test`, 12 test files)
+- `bun test` — full suite (`bun:test`)
 - `bun run bench` — Phase 0/1/2 overhead benchmark (`src/runtime/bench-overhead.ts`)
 - `bun run baseline` — record baseline metrics (`evals/baseline.ts`)
 - `bun run slice` — Phase 1 single-slice allow/deny demo (`src/runtime/run-slice.ts`)

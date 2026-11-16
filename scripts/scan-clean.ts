@@ -13,10 +13,19 @@ const ROOT = join(import.meta.dir, "..");
 
 const FORBIDDEN_NAMES = /(^\.env$|^\.env\.|_key|api_key|secret|token|passwd|\.pem$|\.key$)/i;
 const FORBIDDEN_EXT = new Set([".db", ".sqlite", ".sqlite3", ".pt", ".bin", ".safetensors", ".gguf", ".onnx", ".pyc", ".lockb"]);
-const SECRET_VALUES = [/sk-[A-Za-z0-9]{8,}/, /hf_[A-Za-z0-9]{8,}/, /OPENCODE_GO_API_KEY\s*=\s*\S+/];
+// \b on sk- is required: "ask-then-write" / "ask-1..." appear in fixtures. Local regexes (non-/g) on purpose.
+const SECRET_VALUES = [
+  /\bsk-[A-Za-z0-9_-]{8,}/,
+  /hf_[A-Za-z0-9]{8,}/,
+  /OPENCODE_GO_API_KEY\s*=\s*\S+/,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+];
 // Generic on purpose: no user names baked into the pattern list.
-const LOCAL_PATHS = [/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"'`]+/i, /\/(?:home|Users)\/[a-z][\w.-]*\//, /[A-Za-z]:\\{1,2}local-model-agent\\{1,2}dev\b/i];
-const TEXT_EXT = new Set([".ts", ".js", ".json", ".md", ".yml", ".yaml", ".toml", ".txt", ".sql", ".html", ".css"]);
+const LOCAL_PATHS = [/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"'`]+/i, /\/(?:home|Users)\/[a-z][\w.-]*\//, /[A-Za-z]:\\{1,2}(?:[^\\\s"'`]+\\{1,2})*local-model-agent\\{1,2}(?:dev|harness|brain|release)\b/i];
+const TEXT_EXT = new Set([".ts", ".js", ".json", ".md", ".yml", ".yaml", ".toml", ".txt", ".sql", ".html", ".css", ".tsx", ".jsx", ".mjs", ".cjs", ".sh", ".ps1", ".cmd", ".bat"]);
 
 // Files whose job is to describe these patterns.
 const SELF = new Set(["scripts/scan-clean.ts", "scripts/scan-exceptions.txt"]);
