@@ -98,6 +98,7 @@ import {
   withLogWriteRetry,
   withLogWriteRetryAsync,
 } from "./engine/log-retry.ts";
+import { RunContext, cloneFramesList, cloneSubStackFrame, type ResumeContext } from "./engine/run-context.ts";
 
 function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
@@ -741,44 +742,16 @@ async function executeFromState(
   desugared: DesugaredGraph,
   persisted: PersistedGraphState,
   opts: GraphExecutorOptions,
-  resumeCtx: {
-    humanApprovalId?: string;
-    amendmentApproved?: boolean;
-    heldLease?: AcquiredWorkspaceLease | null;
-  },
+  resumeCtx: ResumeContext,
 ): Promise<GraphRunOutcome> {
-  const runId = persisted.runId;
-  const stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
-  const observations: unknown[] = [...persisted.cursor.observations];
-  const trackedPaths = new Set<string>(persisted.cursor.trackedPaths);
-  const callHistory: { sig: string; resultHash: string }[] = [...persisted.cursor.callHistory];
-  const repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
-  let consecutiveFailures = persisted.cursor.consecutiveFailures;
-  let currentEnvelope: PlanEnvelope = persisted.planEnvelope;
-  const pinnedUsedTools = usedToolsOf(persisted, persisted.planEnvelope);
-  let singleUseApprovalId: string | undefined = resumeCtx.humanApprovalId;
-  let singleUseAmendmentApproved: boolean = Boolean(resumeCtx.amendmentApproved);
-  const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
-  const cloneSubStackFrame = (s: SubgraphStackFrame): SubgraphStackFrame => ({
-    ...s,
-    frames: cloneFramesList(s.frames),
-    parentFrames: cloneFramesList(s.parentFrames),
-  });
-  const activeSubgraphs: SubgraphStackFrame[] = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
-
-  const repeatedWarnCap = opts.repeatedCallWarn ?? 3;
-  const repeatedPauseCap = opts.repeatedCallPause ?? 5;
-  const maxFailuresCap = opts.maxConsecutiveFailures ?? 5;
-  const watchdogMs = opts.inactivityWatchdogMs ?? 60_000;
-
   // Operational: the inactivity watchdog drives liveness only; its timestamps never reach the log.
-  let lastProgressAtMs = wallClock();
-  let lastModelTurnSig: string | null = null;
-  let activeLease: AcquiredWorkspaceLease | null = resumeCtx.heldLease ?? null;
+  const rc = new RunContext(db, desugared, persisted, opts, resumeCtx, usedToolsOf(persisted, persisted.planEnvelope), wallClock());
+  const { runId, stateMap, observations, trackedPaths, callHistory, repairCounts, activeSubgraphs, pinnedUsedTools } = rc;
+  const { repeatedWarnCap, repeatedPauseCap, maxFailuresCap, watchdogMs } = rc;
   const needsLeaseUpfront = desugared.maxEffectClass !== "read";
 
   const markDistinctProgress = (): void => {
-    lastProgressAtMs = wallClock(); // operational (watchdog)
+    rc.lastProgressAtMs = wallClock(); // operational (watchdog)
   };
 
   if (opts.stateDir) {
@@ -786,9 +759,9 @@ async function executeFromState(
   }
 
   const releaseActiveLeaseSafe = (): void => {
-    if (activeLease) {
-      const toRelease = activeLease;
-      activeLease = null;
+    if (rc.activeLease) {
+      const toRelease = rc.activeLease;
+      rc.activeLease = null;
       releaseWorkspaceLease(db, runId, toRelease);
     }
   };
@@ -818,14 +791,14 @@ async function executeFromState(
       runId,
       manifest: persisted.manifest,
       registrySnapshot: persisted.registrySnapshot,
-      planEnvelope: currentEnvelope,
+      planEnvelope: rc.currentEnvelope,
       cursor: {
         currentNodeId: savedTopNodeId,
         frames: savedTopFrames,
         stateEntries: Array.from(stateMap.entries()),
         observations,
         trackedPaths: Array.from(trackedPaths),
-        consecutiveFailures,
+        consecutiveFailures: rc.consecutiveFailures,
         callHistory,
         repairCounts: Array.from(repairCounts.entries()),
         pendingProposal,
@@ -918,7 +891,7 @@ async function executeFromState(
   };
 
   const runWithInactivityTimeout = async <T>(label: string, fn: () => Promise<T>): Promise<T> => {
-    const remainingMs = watchdogMs - (wallClock() - lastProgressAtMs); // operational (watchdog)
+    const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
     if (remainingMs <= 0) {
       throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
     }
@@ -942,7 +915,7 @@ async function executeFromState(
   };
 
   const checkWatchdog = (currentNodeId: string | null, frames: CursorFrame[]): GraphRunOutcome | null => {
-    if (wallClock() - lastProgressAtMs > watchdogMs) { // operational (watchdog)
+    if (wallClock() - rc.lastProgressAtMs > watchdogMs) { // operational (watchdog)
       return handleBreakerTrigger(
         "no_progress",
         `inactivity watchdog (${watchdogMs}ms) exceeded`,
@@ -1106,10 +1079,10 @@ async function executeFromState(
     const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
     const breakerFrames = retryCursorNodeId !== undefined && retryFrames ? retryFrames : frames;
 
-    const approvalToUse = singleUseApprovalId;
-    singleUseApprovalId = undefined;
-    const amendToUse = singleUseAmendmentApproved;
-    singleUseAmendmentApproved = false;
+    const approvalToUse = rc.singleUseApprovalId;
+    rc.singleUseApprovalId = undefined;
+    const amendToUse = rc.singleUseAmendmentApproved;
+    rc.singleUseAmendmentApproved = false;
 
     const verdict = check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
       registry: opts.registry,
@@ -1118,7 +1091,7 @@ async function executeFromState(
       outsideRootPolicy: opts.outsideRootPolicy,
       db,
       runId,
-      planEnvelope: currentEnvelope,
+      planEnvelope: rc.currentEnvelope,
       constraints: desugared.constraints,
       humanApprovalId: approvalToUse,
       amendmentApproved: amendToUse,
@@ -1239,14 +1212,14 @@ async function executeFromState(
           { parentId: proposalEventId, actor: "kernel" },
         ),
       );
-      consecutiveFailures++;
+      rc.consecutiveFailures++;
       observations.push({ tool: toolName, ok: false, denied: true, error: verdict.reason });
-      if (consecutiveFailures >= maxFailuresCap) {
+      if (rc.consecutiveFailures >= maxFailuresCap) {
         const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
         const early = handleBreakerTrigger(
           "repeated_failures",
-          `${consecutiveFailures} consecutive failures`,
-          { nodeId, tool: toolName, failures: consecutiveFailures },
+          `${rc.consecutiveFailures} consecutive failures`,
+          { nodeId, tool: toolName, failures: rc.consecutiveFailures },
           retryCursor,
           breakerFrames,
           deniedEv.id,
@@ -1269,12 +1242,12 @@ async function executeFromState(
           ? "compensable"
           : (verdict.reversibility ?? def.reversibility ?? "reversible");
     if (def.tier !== "read" && opts.stateDir) {
-      const needsAcquire = !activeLease;
+      const needsAcquire = !rc.activeLease;
       const needsExpand =
-        Boolean(activeLease && verdict.matchedRootReal) &&
-        !activeLease!.locks.some((l) => l.rootReal === verdict.matchedRootReal);
+        Boolean(rc.activeLease && verdict.matchedRootReal) &&
+        !rc.activeLease!.locks.some((l) => l.rootReal === verdict.matchedRootReal);
       if (needsAcquire || needsExpand) {
-        const existingRoots = activeLease ? activeLease.locks.map((l) => l.rootReal) : [];
+        const existingRoots = rc.activeLease ? rc.activeLease.locks.map((l) => l.rootReal) : [];
         const allRoots = needsExpand
           ? [...existingRoots, verdict.matchedRootReal!]
           : [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
@@ -1282,7 +1255,7 @@ async function executeFromState(
           releaseActiveLeaseSafe();
         }
         try {
-          activeLease = acquireWorkspaceLease(db, runId, allRoots, { stateDir: opts.stateDir });
+          rc.activeLease = acquireWorkspaceLease(db, runId, allRoots, { stateDir: opts.stateDir });
         } catch (err) {
           if (err instanceof WorkspaceLeaseConflictError) {
             if (desugared.tier === "auto") {
@@ -1429,14 +1402,14 @@ async function executeFromState(
           { parentId: approvedEv.id, actor: "tool" },
         ),
       );
-      consecutiveFailures++;
+      rc.consecutiveFailures++;
       observations.push({ tool: toolName, ok: false, error: errMsg });
-      if (consecutiveFailures >= maxFailuresCap) {
+      if (rc.consecutiveFailures >= maxFailuresCap) {
         const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
         const early = handleBreakerTrigger(
           "repeated_failures",
-          `${consecutiveFailures} consecutive failures`,
-          { nodeId, tool: toolName, failures: consecutiveFailures },
+          `${rc.consecutiveFailures} consecutive failures`,
+          { nodeId, tool: toolName, failures: rc.consecutiveFailures },
           retryCursor,
           breakerFrames,
           errEv.id,
@@ -1457,8 +1430,8 @@ async function executeFromState(
       });
     }
 
-    if (def.tier !== "read" && activeLease) {
-      const fence = verifyWritePathFence(db, runId, activeLease, approvedEv.id, proposalEventId);
+    if (def.tier !== "read" && rc.activeLease) {
+      const fence = verifyWritePathFence(db, runId, rc.activeLease, approvedEv.id, proposalEventId);
       if (!fence.ok) {
         releaseActiveLeaseSafe();
         const early: GraphRunOutcome = {
@@ -1534,7 +1507,7 @@ async function executeFromState(
       ),
     );
 
-    consecutiveFailures = 0;
+    rc.consecutiveFailures = 0;
     observations.push({ tool: toolName, ok: true, output });
     stateMap.set("lastToolOutput", output);
 
@@ -1619,10 +1592,10 @@ async function executeFromState(
 
   try {
     try {
-      if (!activeLease && needsLeaseUpfront && opts.stateDir) {
+      if (!rc.activeLease && needsLeaseUpfront && opts.stateDir) {
         const roots = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
         try {
-          activeLease = acquireWorkspaceLease(db, runId, roots, { stateDir: opts.stateDir });
+          rc.activeLease = acquireWorkspaceLease(db, runId, roots, { stateDir: opts.stateDir });
         } catch (err) {
           if (err instanceof WorkspaceLeaseConflictError) {
             if (desugared.tier === "auto") {
@@ -1746,7 +1719,7 @@ async function executeFromState(
 
           const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry, [
             ...pinnedUsedTools,
-            ...currentEnvelope.allowedTools,
+            ...rc.currentEnvelope.allowedTools,
           ]);
           if (!parity.ok) {
             return { outcome: failRunWithReason("registry_invalidated", parity.reason) };
@@ -1830,7 +1803,7 @@ async function executeFromState(
                       prompt: req.prompt,
                       state: nodeRt.readState() as Record<string, unknown>,
                       observations,
-                      allowedTools: currentEnvelope.allowedTools,
+                      allowedTools: rc.currentEnvelope.allowedTools,
                       nowMs: nodeRt.now(),
                       random: () => nodeRt.random(),
                     }),
@@ -1851,7 +1824,7 @@ async function executeFromState(
                   };
                 }
                 const msg = e instanceof Error ? e.message : String(e);
-                consecutiveFailures++;
+                rc.consecutiveFailures++;
                 observations.push({ kind: "model_error", nodeId: node.id, error: msg });
                 withLogWriteRetry("loop.warn.model_error", () =>
                   appendEvent(
@@ -1864,18 +1837,18 @@ async function executeFromState(
                       nodeId: node.id,
                       ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
                       error: msg,
-                      attempt: consecutiveFailures,
+                      attempt: rc.consecutiveFailures,
                     },
                     { actor: "kernel" },
                   ),
                 );
-                if (consecutiveFailures >= maxFailuresCap) {
+                if (rc.consecutiveFailures >= maxFailuresCap) {
                   return {
                     ok: false,
                     earlyOutcome: handleBreakerTrigger(
                       "repeated_failures",
                       msg,
-                      { nodeId: node.id, failures: consecutiveFailures, error: msg },
+                      { nodeId: node.id, failures: rc.consecutiveFailures, error: msg },
                       preTurnCursor,
                       preTurnFrames,
                     ),
@@ -1912,15 +1885,15 @@ async function executeFromState(
             );
 
             if (turnResp.rawError) {
-              consecutiveFailures++;
+              rc.consecutiveFailures++;
               observations.push({ kind: "model_parse_error", error: turnResp.rawError });
-              if (consecutiveFailures >= maxFailuresCap) {
+              if (rc.consecutiveFailures >= maxFailuresCap) {
                 return {
                   ok: false,
                   earlyOutcome: handleBreakerTrigger(
                     "repeated_failures",
-                    `malformed model turns (${consecutiveFailures}x): ${turnResp.rawError}`,
-                    { nodeId: node.id, failures: consecutiveFailures, error: turnResp.rawError },
+                    `malformed model turns (${rc.consecutiveFailures}x): ${turnResp.rawError}`,
+                    { nodeId: node.id, failures: rc.consecutiveFailures, error: turnResp.rawError },
                     preTurnCursor,
                     preTurnFrames,
                   ),
@@ -1937,13 +1910,13 @@ async function executeFromState(
                 (!turnResp.proposals || turnResp.proposals.length === 0) &&
                 !turnResp.emitSubgraph &&
                 turnResp.stopReason !== "completed" &&
-                turnSig === lastModelTurnSig;
+                turnSig === rc.lastModelTurnSig;
               if (!isRepeatNoOp) {
-                lastModelTurnSig = turnSig;
+                rc.lastModelTurnSig = turnSig;
                 markDistinctProgress();
               }
               if (!turnResp.proposals || turnResp.proposals.length === 0) {
-                consecutiveFailures = 0;
+                rc.consecutiveFailures = 0;
               }
             }
 
@@ -2088,19 +2061,19 @@ async function executeFromState(
               for (let i = 0; i < turnResp.proposals.length; i++) {
                 const prop = turnResp.proposals[i];
                 if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
-                  consecutiveFailures++;
+                  rc.consecutiveFailures++;
                   observations.push({
                     kind: "malformed_tool_args",
                     tool: String(prop?.tool ?? "unknown"),
                     error: "tool proposal requires string tool name and object args",
                   });
-                  if (consecutiveFailures >= maxFailuresCap) {
+                  if (rc.consecutiveFailures >= maxFailuresCap) {
                     return {
                       ok: false,
                       earlyOutcome: handleBreakerTrigger(
                         "repeated_failures",
                         "malformed tool proposal arguments",
-                        { nodeId: node.id, failures: consecutiveFailures },
+                        { nodeId: node.id, failures: rc.consecutiveFailures },
                         preTurnCursor,
                         preTurnFrames,
                       ),
@@ -2529,8 +2502,8 @@ async function executeFromState(
           if (subRes.outcome) return subRes.outcome;
         }
         const finishedSub = activeSubgraphs.pop()!;
-        singleUseAmendmentApproved = false;
-        singleUseApprovalId = undefined;
+        rc.singleUseAmendmentApproved = false;
+        rc.singleUseApprovalId = undefined;
         const enclosingSub = activeSubgraphs.length > 0 ? activeSubgraphs[activeSubgraphs.length - 1] : null;
         if (enclosingSub) {
           enclosingSub.currentNodeId = finishedSub.parentCurrentNodeId;
