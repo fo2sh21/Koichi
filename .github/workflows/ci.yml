@@ -5,6 +5,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Hosted runners default TEMP to an 8.3 short path (USERPROFILE segment like RUNNER~1),
+      # which the path contract rejects by design. Point TEMP/TMP at the long-named runner temp.
+      - name: Use long-named temp dir
+        shell: bash
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:

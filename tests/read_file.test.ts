@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { writeFileSync } from "node:fs";
 import { readFileTool } from "../src/tools/read_file.ts";
@@ -23,12 +23,12 @@ describe("read_file", () => {
 
   test("device names rejected on Windows", () => {
     if (process.platform !== "win32") return;
-    expect(typeof readFileTool.validate({ path: "NUL" }, "D:\\local-model-agent\\harness")).toBe("string");
+    expect(typeof readFileTool.validate({ path: "NUL" }, resolve(import.meta.dir, ".."))).toBe("string");
   });
 
   test("alternate data streams rejected on Windows", () => {
     if (process.platform !== "win32") return;
-    const err = readFileTool.validate({ path: "package.json:hidden" }, "D:\\local-model-agent\\harness");
+    const err = readFileTool.validate({ path: "package.json:hidden" }, resolve(import.meta.dir, ".."));
     expect(typeof err).toBe("string");
     expect(err as string).toContain("alternate data streams");
   });
