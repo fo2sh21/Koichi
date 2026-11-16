@@ -13,7 +13,7 @@ import {
   type DesugaredGraph,
   type RegistrySnapshot,
 } from "../desugar.ts";
-import { type GraphManifestSpec, type NodeExecutionContextInput } from "../nodes.ts";
+import { type GraphManifestSpec, type LoopNode, type LoopStepInput, type NodeExecutionContextInput, type NodeExecutionResult, type NodeStep } from "../nodes.ts";
 import {
   createSealedNodeRuntime,
   type ModelTurnKernelOutcome,
@@ -35,6 +35,12 @@ import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
 import * as dispatch from "./dispatch.ts";
 import * as modelTurn from "./model-turn.ts";
+
+function stepResult(step: NodeStep): NodeExecutionResult {
+  if (step.kind === "outcome") return { outcome: step.outcome };
+  if (step.kind === "next") return { edgeSelector: step.edge };
+  throw new Error(`node step '${step.kind}' is only valid inside a loop`);
+}
 
 export function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelope): Set<string> {
   const c = persisted.cursor;
@@ -386,6 +392,7 @@ export async function executeFromState(
             nextCursorNodeId: computeTopSavedCursor(defaultNextInGraph, cloneFramesList(frames)),
           };
 
+          let driveLoop: (() => Promise<NodeExecutionResult>) | null = null;
           if (node.kind === "loop") {
             const maxIter = node.spec.maxIterations ?? desugared.caps.maxLoopIterations;
             const savedIdx = frames.findLastIndex((f) => f.nodeId === node.id && f.kind === "loop");
@@ -425,64 +432,90 @@ export async function executeFromState(
               };
             };
 
-            execInput = {
-              ...execInput,
-              maxIterationsCap: maxIter,
-              loopStartIter,
-              loopResumedBodyNodeId,
-              loopHasBody: Boolean(node.desugaredBody),
-              onEnterLoopIteration: (iter, frameMaxIter) => {
-                if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < frames.length) {
-                  frames[enclosingLoopFrameIndex].bodyNodeId = node.id;
-                }
-                activeLoopFrame = {
-                  frameId,
-                  nodeId: node.id,
-                  kind: "loop",
-                  iteration: iter,
-                  maxIterations: frameMaxIter,
-                  repairRound: 0,
-                };
-                frames.push(activeLoopFrame);
-              },
-              onExitLoopIteration: () => {
-                if (activeLoopFrame && frames[frames.length - 1] === activeLoopFrame) {
-                  frames.pop();
-                }
-                activeLoopFrame = null;
-              },
-              runLoopBody: async (_iter, resumedStart) => {
-                if (resumedStart === null) return {};
-                const startBodyNode = resumedStart ?? node.desugaredBody!.entryNodeId;
-                if (startBodyNode === null) return {};
-                const bodyRes = await executeGraphInstance(
-                  node.desugaredBody!,
-                  startBodyNode,
-                  frames,
-                  true,
-                  nestingDepth,
+            const enterLoopIteration = (iter: number, frameMaxIter: number): void => {
+              if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < frames.length) {
+                frames[enclosingLoopFrameIndex].bodyNodeId = node.id;
+              }
+              activeLoopFrame = {
+                frameId,
+                nodeId: node.id,
+                kind: "loop",
+                iteration: iter,
+                maxIterations: frameMaxIter,
+                repairRound: 0,
+              };
+              frames.push(activeLoopFrame);
+            };
+            const exitLoopIteration = (): void => {
+              if (activeLoopFrame && frames[frames.length - 1] === activeLoopFrame) {
+                frames.pop();
+              }
+              activeLoopFrame = null;
+            };
+            const loopNode = node.instance as LoopNode;
+            const hasBody = Boolean(node.desugaredBody);
+            driveLoop = async (): Promise<NodeExecutionResult> => {
+              let iter = loopStartIter;
+              let resumed = loopResumedBodyNodeId;
+              const loopStep = (phase: LoopStepInput["phase"], extra: Partial<LoopStepInput> = {}) =>
+                loopNode.step(
+                  { ...execInput, phase, iteration: iter, maxIterations: maxIter, resumedBodyNodeId: resumed, hasBody, ...extra },
+                  rt,
                 );
-                return bodyRes.outcome ? { outcome: bodyRes.outcome } : {};
-              },
-              onGetLoopFrameCursor: (iter, _maxIter, isCompleted) =>
-                buildInlineLoopPauseCursor(iter, isCompleted, iter + 1),
-              onLoopContinue: async (nextIter) => {
-                const { cursorOnPause, framesOnPause } = buildInlineLoopPauseCursor(nextIter, false, nextIter);
-                return checkBudgetBeforeTurn(cursorOnPause, framesOnPause);
-              },
-              onLoopExhausted: (exhaustedMaxIter) =>
-                failRunWithReason(
-                  "cap_exceeded",
-                  `LoopNode '${node.id}' exhausted maxIterations (${exhaustedMaxIter}) without meeting terminationCondition`,
-                  null,
-                  "max_iterations_exceeded",
-                ),
+              while (true) {
+                const begin = await loopStep("begin");
+                if (begin.kind === "loopExit") break;
+                enterLoopIteration(iter, maxIter);
+                if (begin.kind === "enterBody") {
+                  const startBodyNode = resumed;
+                  resumed = undefined;
+                  if (startBodyNode !== null) {
+                    const bodyStart = startBodyNode ?? node.desugaredBody!.entryNodeId;
+                    if (bodyStart !== null) {
+                      const bodyRes = await executeGraphInstance(node.desugaredBody!, bodyStart, frames, true, nestingDepth);
+                      if (bodyRes.outcome) return { outcome: bodyRes.outcome };
+                    }
+                  }
+                } else {
+                  const turnIter = iter;
+                  const turn = await loopStep("turn", {
+                    getLoopFrameCursor: (completed) => buildInlineLoopPauseCursor(turnIter, completed, turnIter + 1),
+                  });
+                  if (turn.kind === "outcome") return { outcome: turn.outcome };
+                  if (turn.kind === "loopExit") {
+                    exitLoopIteration();
+                    break;
+                  }
+                  if (turn.kind === "loopIterate" && !turn.willTerminate) {
+                    const nextIter = iter + 1;
+                    const { cursorOnPause, framesOnPause } = buildInlineLoopPauseCursor(nextIter, false, nextIter);
+                    const contOutcome = checkBudgetBeforeTurn(cursorOnPause, framesOnPause);
+                    if (contOutcome !== null && contOutcome !== undefined) return { outcome: contOutcome };
+                  }
+                }
+                exitLoopIteration();
+                iter++;
+                const after = await loopStep("after");
+                if (after.kind === "loopExit") break;
+              }
+              const finish = await loopStep("finish");
+              if (finish.kind === "loopExhausted") {
+                return {
+                  outcome: failRunWithReason(
+                    "cap_exceeded",
+                    `LoopNode '${node.id}' exhausted maxIterations (${finish.maxIterations}) without meeting terminationCondition`,
+                    null,
+                    "max_iterations_exceeded",
+                  ),
+                };
+              }
+              return { output: { iterations: iter, completed: true } };
             };
           }
 
-          let execRes;
+          let execRes: NodeExecutionResult;
           try {
-            execRes = await node.instance.execute(execInput, rt);
+            execRes = driveLoop ? await driveLoop() : stepResult(await node.instance.step(execInput, rt));
           } catch (err) {
             if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
               throw err;

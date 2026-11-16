@@ -46,16 +46,27 @@ export interface NodeExecutionResult<TOut = unknown> {
 
 export interface NodeExecutionContextInput {
   nextCursorNodeId?: string | null;
-  maxIterationsCap?: number;
-  loopStartIter?: number;
-  loopResumedBodyNodeId?: string | null;
-  loopHasBody?: boolean;
-  onEnterLoopIteration?: (iter: number, maxIter: number) => void;
-  onExitLoopIteration?: () => void;
-  runLoopBody?: (iter: number, resumedBodyNodeId: string | null | undefined) => Promise<{ outcome?: unknown }>;
-  onLoopContinue?: (nextIter: number) => Promise<unknown | null> | unknown | null;
-  onLoopExhausted?: (maxIter: number) => unknown;
-  onGetLoopFrameCursor?: (iter: number, maxIter: number, isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
+}
+
+export type EdgeSelector = "always" | "true" | "false" | "pass" | "fail";
+
+/** What a node decided; the interpreter alone acts on it (control flow, frames, persistence). */
+export type NodeStep =
+  | { kind: "next"; edge: EdgeSelector }
+  | { kind: "outcome"; outcome: unknown }
+  | { kind: "enterBody" }
+  | { kind: "inlineTurn" }
+  | { kind: "loopIterate"; willTerminate: boolean }
+  | { kind: "loopExit" }
+  | { kind: "loopExhausted"; maxIterations: number };
+
+export interface LoopStepInput extends NodeExecutionContextInput {
+  phase: "begin" | "turn" | "after" | "finish";
+  iteration: number;
+  maxIterations: number;
+  resumedBodyNodeId?: string | null;
+  hasBody: boolean;
+  getLoopFrameCursor?: (isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
 }
 
 /** Canonical base class implemented by all 12 graph node primitives executing through SealedNodeRuntime. */
@@ -79,6 +90,12 @@ export abstract class BaseNode<TIn = NodeExecutionContextInput, TOut = NodeExecu
   }
 
   abstract execute(input: TIn, rt: SealedNodeRuntime): Promise<TOut> | TOut;
+
+  async step(input: TIn, rt: SealedNodeRuntime): Promise<NodeStep> {
+    const res = (await this.execute(input, rt)) as NodeExecutionResult;
+    if (res.outcome !== undefined) return { kind: "outcome", outcome: res.outcome };
+    return { kind: "next", edge: res.edgeSelector ?? "always" };
+  }
 }
 
 export class RetrieveNode extends BaseNode<NodeExecutionContextInput, NodeExecutionResult> {
@@ -271,83 +288,50 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
     this.id = spec.id;
   }
 
-  async execute(input: NodeExecutionContextInput, rt: SealedNodeRuntime): Promise<NodeExecutionResult> {
-    const maxIter = this.spec.maxIterations ?? input?.maxIterationsCap ?? DEFAULT_GRAPH_CAPS.maxLoopIterations;
-    let iter = input?.loopStartIter ?? 0;
-    let resumedBodyNodeId = input?.loopResumedBodyNodeId;
+  execute(_input: NodeExecutionContextInput, _rt: SealedNodeRuntime): NodeExecutionResult {
+    throw new Error(`LoopNode '${this.id}' is driven by the graph interpreter through step()`);
+  }
 
-    while (iter < maxIter) {
-      if (
-        resumedBodyNodeId === undefined &&
-        this.spec.terminationCondition &&
-        evaluateConditionExpr(this.spec.terminationCondition, rt.readState())
-      ) {
-        break;
-      }
+  private terminated(rt: SealedNodeRuntime): boolean {
+    return Boolean(this.spec.terminationCondition && evaluateConditionExpr(this.spec.terminationCondition, rt.readState()));
+  }
 
-      input?.onEnterLoopIteration?.(iter, maxIter);
-
-      if (input?.loopHasBody && input.runLoopBody) {
-        const startBodyNode = resumedBodyNodeId;
-        resumedBodyNodeId = undefined;
-        if (startBodyNode !== null) {
-          const bodyRes = await input.runLoopBody(iter, startBodyNode);
-          if (bodyRes.outcome !== undefined) {
-            return { outcome: bodyRes.outcome };
-          }
-        }
-      } else {
+  override async step(input: LoopStepInput, rt: SealedNodeRuntime): Promise<NodeStep> {
+    const maxIter = this.spec.maxIterations ?? input.maxIterations ?? DEFAULT_GRAPH_CAPS.maxLoopIterations;
+    switch (input.phase) {
+      case "begin":
+        if (input.iteration >= maxIter) return { kind: "loopExit" };
+        // A resumed body iteration skips the pre-check: it was already inside the iteration.
+        if (input.resumedBodyNodeId === undefined && this.terminated(rt)) return { kind: "loopExit" };
+        return input.hasBody ? { kind: "enterBody" } : { kind: "inlineTurn" };
+      case "turn": {
         const turn = await rt.proposeModelTurn({
           nodeId: this.id,
           kind: "loop",
           prompt: this.spec.prompt,
-          iteration: iter,
+          iteration: input.iteration,
           maxSurface: this.maxSurface,
           isLoopInline: true,
-          getLoopFrameCursor: input?.onGetLoopFrameCursor
-            ? (completed) => input.onGetLoopFrameCursor!(iter, maxIter, completed)
-            : undefined,
+          getLoopFrameCursor: input.getLoopFrameCursor,
         });
-        if (turn.earlyOutcome !== undefined) {
-          return { outcome: turn.earlyOutcome };
-        }
+        if (turn.earlyOutcome !== undefined) return { kind: "outcome", outcome: turn.earlyOutcome };
         if (turn.stopReason === "completed") {
           rt.setState("done", true);
-          input?.onExitLoopIteration?.();
-          break;
+          return { kind: "loopExit" };
         }
-        const nextIter = iter + 1;
-        const willTerminateNow =
-          nextIter >= maxIter ||
-          Boolean(this.spec.terminationCondition && evaluateConditionExpr(this.spec.terminationCondition, rt.readState()));
-        if (!willTerminateNow && input?.onLoopContinue) {
-          const contOutcome = await input.onLoopContinue(nextIter);
-          if (contOutcome !== null && contOutcome !== undefined) {
-            return { outcome: contOutcome };
-          }
-        }
+        return { kind: "loopIterate", willTerminate: input.iteration + 1 >= maxIter || this.terminated(rt) };
       }
-
-      input?.onExitLoopIteration?.();
-      iter++;
-      if (this.spec.terminationCondition && evaluateConditionExpr(this.spec.terminationCondition, rt.readState())) {
-        break;
+      case "after":
+        return this.terminated(rt) ? { kind: "loopExit" } : { kind: "loopIterate", willTerminate: false };
+      case "finish": {
+        const st = rt.readState();
+        const terminatedCleanly =
+          Boolean(st.done) ||
+          (this.spec.terminationCondition ? evaluateConditionExpr(this.spec.terminationCondition, st) : true);
+        if (!terminatedCleanly && input.iteration >= maxIter) return { kind: "loopExhausted", maxIterations: maxIter };
+        return { kind: "next", edge: "always" };
       }
     }
-
-    const st = rt.readState();
-    const terminatedCleanly =
-      Boolean(st.done) ||
-      (this.spec.terminationCondition ? evaluateConditionExpr(this.spec.terminationCondition, st) : true);
-
-    if (!terminatedCleanly && iter >= maxIter) {
-      if (input?.onLoopExhausted) {
-        return { outcome: input.onLoopExhausted(maxIter) };
-      }
-      throw new Error(`LoopNode '${this.id}' exhausted maxIterations (${maxIter}) without meeting terminationCondition`);
-    }
-
-    return { output: { iterations: iter, completed: true } };
   }
 }
 
