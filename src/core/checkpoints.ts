@@ -306,6 +306,16 @@ interface PostCheckpointWrite {
   rawOutput: unknown;
 }
 
+// #28: existsSync follows links, so a dangling link would read as "absent" and skip the drift check.
+function pathPresent(abs: string): boolean {
+  try {
+    lstatSync(abs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function restoreSingleFileSafe(
   rootReal: string,
   allowedRoots: readonly string[],
@@ -681,15 +691,15 @@ export async function rollbackToCheckpoint(
         interruptedRollback &&
         restoreTarget !== undefined &&
         (restoreTarget === null
-          ? !existsSync(latest.abs)
-          : existsSync(latest.abs) &&
+          ? !pathPresent(latest.abs)
+          : pathPresent(latest.abs) &&
             (() => {
               const st = lstatSync(latest.abs);
               return !st.isSymbolicLink() && st.isFile() && st.nlink <= 1 && sha256Hex(readFileSync(latest.abs)) === restoreTarget;
             })());
 
       if (!opts.force && !alreadyRestored) {
-        if (!existsSync(latest.abs)) {
+        if (!pathPresent(latest.abs)) {
           return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
         }
         const lstNow = lstatSync(latest.abs);
@@ -702,7 +712,7 @@ export async function rollbackToCheckpoint(
             `drift detected on ${latest.abs}: disk sha256 ${currentSha.slice(0, 12)} != expected postSha256 ${latest.postSha256.slice(0, 12)}`,
           );
         }
-      } else if (existsSync(latest.abs)) {
+      } else if (pathPresent(latest.abs)) {
         const lstNow = lstatSync(latest.abs);
         if (lstNow.isSymbolicLink() || !lstNow.isFile() || lstNow.nlink > 1) {
           return emitBlocked(`mutated path ${latest.abs} is now a symlink/directory/hardlink even with force=true`);
@@ -739,7 +749,7 @@ export async function rollbackToCheckpoint(
       for (const entry of manifest.entries) {
         if (writesByHash.has(entry.absHash)) continue;
         if (entry.existed) {
-          if (!existsSync(entry.abs)) {
+          if (!pathPresent(entry.abs)) {
             return emitBlocked(`drift detected: checkpointed file ${entry.abs} was externally deleted`);
           }
           const lst = lstatSync(entry.abs);
@@ -750,7 +760,7 @@ export async function rollbackToCheckpoint(
           if (nowSha !== entry.sha256) {
             return emitBlocked(`drift detected: checkpointed file ${entry.abs} was externally modified`);
           }
-        } else if (existsSync(entry.abs)) {
+        } else if (pathPresent(entry.abs)) {
           return emitBlocked(`drift detected: path ${entry.abs} did not exist at checkpoint but now exists externally`);
         }
       }
@@ -760,7 +770,7 @@ export async function rollbackToCheckpoint(
     const sortedDirsDeepestFirst = [...allCreatedDirs].sort((a, b) => b.length - a.length);
     if (!opts.force) {
       for (const dir of sortedDirsDeepestFirst) {
-        if (!existsSync(dir)) continue;
+        if (!pathPresent(dir)) continue;
         const lst = lstatSync(dir);
         if (lst.isSymbolicLink() || !lst.isDirectory()) {
           return emitBlocked(`drift detected: createdDir ${dir} became a symlink or non-directory`);
@@ -812,7 +822,7 @@ export async function rollbackToCheckpoint(
     const restoredPaths: string[] = [];
     for (const item of restorePlan) {
       if (item.action === "unlink") {
-        if (existsSync(item.abs)) {
+        if (pathPresent(item.abs)) {
           const lst = lstatSync(item.abs);
           if (lst.isSymbolicLink() || lst.isDirectory()) {
             throw new Error(`refusing to unlink symlink or directory during rollback: ${item.abs}`);
