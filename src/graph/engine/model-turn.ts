@@ -8,7 +8,7 @@ import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
-import { appendToolResult, noteAppended, sendModelTurn, type SentTurn } from "./provider-turn.ts";
+import { appendToolResult, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
@@ -88,6 +88,16 @@ export async function executeModelTurn(
             preTurnCursor,
             preTurnFrames,
           ),
+        };
+      }
+      if (e instanceof ProviderTurnError && e.fatal) {
+        const detail = { nodeId: node.id, kind: e.error.kind, ...(e.error.status !== undefined ? { status: e.error.status } : {}) };
+        if (desugared.tier === "auto") {
+          return { ok: false, earlyOutcome: failRunWithReason(rc, "provider_error", e.message, null, e.error.kind) };
+        }
+        return {
+          ok: false,
+          earlyOutcome: saveCursorAndPause(rc, "provider_error", { summary: e.message, ...detail }, preTurnCursor, preTurnFrames, null),
         };
       }
       const msg = e instanceof Error ? e.message : String(e);

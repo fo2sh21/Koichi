@@ -14,7 +14,7 @@ import {
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
-import type { BrokenToolCall, Provider } from "../../providers/types.ts";
+import type { BrokenToolCall, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import type { RunContext } from "./run-context.ts";
@@ -34,6 +34,19 @@ export interface SentTurn {
   turn: KernelTurn;
   /** Logs the request, response, summary and transcript in one transaction; nothing is logged for a turn that threw. */
   record: (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions) => void;
+}
+
+const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
+
+export class ProviderTurnError extends Error {
+  readonly error: Extract<StreamEvent, { type: "error" }>;
+  readonly fatal: boolean;
+  constructor(error: Extract<StreamEvent, { type: "error" }>) {
+    super(error.message);
+    this.name = "ProviderTurnError";
+    this.error = error;
+    this.fatal = FATAL.has(error.kind);
+  }
 }
 
 export function runTranscript(rc: RunContext): TranscriptItem[] {
@@ -89,7 +102,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
   const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
   const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
-  if (resp.error) throw new Error(resp.error.message);
+  if (resp.error) throw new ProviderTurnError(resp.error);
   const hop = resp.fallbacks[resp.fallbacks.length - 1];
   const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
   const requestHash = sha256Hex(canonicalJson(sentBody));
