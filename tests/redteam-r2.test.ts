@@ -7,7 +7,6 @@ import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
 import type { SqlDb } from "../src/core/sqlite.ts";
 import { containsSecretValue, readManifest, sha256Hex } from "../src/core/state-dir.ts";
 import { scan } from "../scripts/scan-clean.ts";
-import { parseOpenCodeGoWireResponse } from "../src/runtime/opencode-go.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
@@ -124,32 +123,6 @@ describe("#20 both secret lists catch the same real token shapes", () => {
   test("ids like ask-then-write stay clean in both", () => {
     expect(scanOne("ask-then-write ask-1234567890")).toEqual([]);
     expect(containsSecretValue("node ask-then-write")).toBe(false);
-  });
-});
-
-describe("#23 #24 wire parser", () => {
-  const P = "hello prompt";
-  const PR = { inPer1M: 1, outPer1M: 1 };
-  const wire = (message: unknown) => JSON.stringify({ choices: [{ message }] });
-
-  test("#23 a null tool_calls entry is a malformed call, and valid siblings still run", () => {
-    const r = parseOpenCodeGoWireResponse(
-      wire({ role: "assistant", content: "", tool_calls: [null, { function: { name: "read_file", arguments: '{"path":"a.txt"}' } }] }),
-      P,
-      PR,
-    );
-    expect(r.rawError).toContain("malformed_tool_call");
-    expect(r.proposals).toEqual([{ tool: "read_file", args: { path: "a.txt" } }]);
-  });
-
-  test("#24 an abstain keeps the tool-parse error", () => {
-    const r = parseOpenCodeGoWireResponse(
-      wire({ role: "assistant", content: "[ABSTAIN] no", tool_calls: [{ function: { name: "oops", arguments: "{bad json" } }] }),
-      P,
-      PR,
-    );
-    expect(r.stopReason).toBe("abstain");
-    expect(r.rawError).toContain("malformed_tool_args for oops");
   });
 });
 

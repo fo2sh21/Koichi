@@ -1,3 +1,4 @@
+import { entropySeed } from "../../core/clock.ts";
 import { readDbBlob, storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, withEventTransaction, type AppendOptions } from "../../core/event-log.ts";
 import { canonicalJson } from "../../core/jcs.ts";
@@ -12,6 +13,7 @@ import {
 } from "../../core/transcript.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
+import { newSessionId } from "../../providers/profiles.ts";
 import type { BrokenToolCall, Provider } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
@@ -58,6 +60,16 @@ function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
   return rc.prefix;
 }
 
+function pinnedSession(rc: RunContext): string {
+  if (rc.sessionId) return rc.sessionId;
+  const row = rc.db
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'model.request' ORDER BY id LIMIT 1")
+    .get(rc.runId) as { payload: string } | null;
+  const logged = row ? (JSON.parse(row.payload) as { sessionId?: string }).sessionId : undefined;
+  rc.sessionId = rc.persisted.sessionId ?? logged ?? newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
+  return rc.sessionId;
+}
+
 function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
   const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
   if (text === undefined || transcript.some((i) => i.kind === "user_text" && i.text === text)) return [];
@@ -71,6 +83,9 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const items = [...transcript, ...inputs.map((e) => e.item)];
   const prefix = pinnedPrefix(rc);
   const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });
+  const sessionHeader = opts.profile?.sessionHeader;
+  const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
+  if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
   // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
   const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
   const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
@@ -111,7 +126,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         db,
         runId,
         "model.request",
-        { nodeId, provider: hop?.to ?? provider.id, ...(model ? { model } : {}), requestHash, prefixRef: prefix.ref },
+        { nodeId, provider: hop?.to ?? provider.id, ...(model ? { model } : {}), requestHash, ...(sessionId ? { sessionId } : {}), prefixRef: prefix.ref },
         { actor: "kernel" },
       );
       const outStored = ingestTranscriptItems(db, [{ source: "model", item: assistant }]);

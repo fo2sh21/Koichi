@@ -44,6 +44,7 @@ export function saveCursorAndPause(
     manifest: persisted.manifest,
     registrySnapshot: persisted.registrySnapshot,
     ...((rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef) ? { prefixRef: rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef } : {}),
+    ...((rc.sessionId ?? persisted.sessionId) ? { sessionId: rc.sessionId ?? persisted.sessionId } : {}),
     planEnvelope: rc.currentEnvelope,
     cursor: {
       currentNodeId: savedTopNodeId,

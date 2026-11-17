@@ -62,3 +62,18 @@ export function newSessionId(random: () => number): string {
   for (let i = 0; i < 32; i++) out += Math.floor(random() * 16).toString(16);
   return out;
 }
+
+let warnedDeprecatedApiBase = false;
+
+/** OPENCODE_GO_API_BASE is a deprecated alias, honored (with a warning) only when OPENCODE_GO_BASE_URL is unset. */
+export function resolveBaseUrlEnv(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.OPENCODE_GO_BASE_URL) return env.OPENCODE_GO_BASE_URL;
+  if (env.OPENCODE_GO_API_BASE) {
+    if (!warnedDeprecatedApiBase) {
+      warnedDeprecatedApiBase = true;
+      console.warn("OPENCODE_GO_API_BASE is deprecated; use OPENCODE_GO_BASE_URL");
+    }
+    return env.OPENCODE_GO_API_BASE;
+  }
+  return undefined;
+}

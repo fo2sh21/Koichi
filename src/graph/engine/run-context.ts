@@ -47,6 +47,7 @@ export class RunContext {
   activeLease: AcquiredWorkspaceLease | null;
   transcript: TranscriptItem[] | null = null;
   prefix: { ref: string; bytes: string; stored: boolean } | null = null;
+  sessionId: string | null = null;
 
   constructor(
     db: Database,

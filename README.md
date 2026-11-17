@@ -19,7 +19,8 @@ Local-first agent harness. TypeScript + Bun (uses `bun:sqlite` natively). No Pyt
 - `src/gateway/` — mode/root/effect/alwaysAllow gate (`gateway.ts`)
 - `src/executor/` — demo proposals for the Direct-graph slice (`stub.ts`)
 - `src/graph/` — `nodes.ts` (12 `BaseNode` primitives + Direct/ReAct/PlanVerifyRepair builders), `runtime.ts` (`SealedNodeRuntime`), `desugar.ts` (static structural caps & registry snapshot), `gate.ts` (`PlanGate`, `verifyStaticMaxSurface`), `verifier.ts` (per-effect & completion integrity verification), `executor.ts` (pausable checkpoint/resume runtime, breakers, watchdogs, read-only maintenance fail-closed)
-- `src/runtime/` — `bench-overhead.ts`, `cli.ts`, `opencode-go.ts` (OpenCode GO model adapter with bounded retries/timeout), `run-slice.ts`
+- `src/runtime/` — `bench-overhead.ts`, `cli.ts`, `run-slice.ts`
+- `src/providers/` — the `Provider` interface, the OpenAI-compatible adapter (`openai-compat.ts`) with its dialect profiles (`profiles.ts`, OpenCode Go among them), the stub provider and the fallback chain
 - `tests/` — `bun:test` suites across `src/core`, `src/tools`, `src/gateway`, `src/executor`, `src/graph`, and `src/runtime`
 - `evals/` — baseline recorder + gitignored `baseline.json`
 - `configs/` — profiles, router, policy (Phase 3+)

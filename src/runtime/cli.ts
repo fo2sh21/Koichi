@@ -11,20 +11,18 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
-import { OPENCODE_GO, type DialectProfile } from "../providers/profiles.ts";
+import { OPENCODE_GO, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import type { Provider } from "../providers/types.ts";
-import { resolveBaseUrlEnv } from "./opencode-go.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
-// Keeps the old adapter's endpoint and model until the Go defaults change on purpose: a user's key must keep hitting the same place.
 function liveModel(): { provider?: Provider; profile?: DialectProfile; model?: string } {
   if (!process.env.OPENCODE_GO_API_KEY) return {};
-  const baseUrl = resolveBaseUrlEnv() ?? "https://opencode.ai/zen/go/v1";
+  const baseUrl = resolveBaseUrlEnv();
   return {
-    provider: createOpenAICompatProvider(OPENCODE_GO, { baseUrl, random: Math.random, nowMs: Date.now }),
+    provider: createOpenAICompatProvider(OPENCODE_GO, { ...(baseUrl ? { baseUrl } : {}), random: Math.random, nowMs: Date.now }),
     profile: OPENCODE_GO,
-    model: process.env.OPENCODE_GO_MODEL ?? "glm-5",
+    ...(process.env.OPENCODE_GO_MODEL ? { model: process.env.OPENCODE_GO_MODEL } : {}),
   };
 }
 

@@ -72,6 +72,8 @@ export interface PersistedGraphState {
   registrySnapshot: RegistrySnapshot;
   /** The pinned request prefix: every request and every resume reads it, nothing rebuilds it from code. */
   prefixRef?: string;
+  /** Sent as the profile's session header; pinned so a resume keeps the provider's cache routing. */
+  sessionId?: string;
   planEnvelope: PlanEnvelope;
   cursor: {
     currentNodeId: string | null;
@@ -105,6 +107,7 @@ export interface GraphExecutorOptions {
   provider?: Provider;
   profile?: DialectProfile;
   model?: string;
+  random?: () => number;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
   repeatedCallWarn?: number;
   repeatedCallPause?: number;

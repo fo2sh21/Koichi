@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveBaseUrlEnv } from "../src/runtime/opencode-go.ts";
+import { resolveBaseUrlEnv } from "../src/providers/profiles.ts";
 
 // Kernel graph code must not read the wall clock or entropy directly; recorded values go through src/core/clock.ts.
 const BANNED = /\bDate\.now\s*\(|\bMath\.random\s*\(|\brandomBytes\b|\brandomUUID\b|\bnew\s+Date\s*\(|\bperformance\.now\s*\(|\bBun\.nanoseconds\s*\(|\bgetRandomValues\s*\(/;
