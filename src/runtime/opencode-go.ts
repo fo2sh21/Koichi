@@ -113,8 +113,8 @@ export function parseOpenCodeGoWireResponse(
 
   if (Array.isArray(msg?.tool_calls) && msg.tool_calls.length > 0) {
     for (const tc of msg.tool_calls) {
-      const fnName = tc.function?.name;
-      const rawArgs = tc.function?.arguments;
+      const fnName = tc?.function?.name;
+      const rawArgs = tc?.function?.arguments;
       if (typeof fnName !== "string" || fnName.length === 0) {
         errors.push("malformed_tool_call: missing function.name");
         continue;
@@ -150,6 +150,7 @@ export function parseOpenCodeGoWireResponse(
     return {
       finalAnswer: content,
       stopReason: "abstain",
+      rawError,
       tokensIn,
       tokensOut,
       estimatedCostUsd,
