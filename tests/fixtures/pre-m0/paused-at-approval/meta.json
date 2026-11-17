@@ -41,13 +41,33 @@
     null
    ],
    [
+    "transcript.seeded",
+    "kernel",
+    null
+   ],
+   [
     "node.entered",
+    "kernel",
+    null
+   ],
+   [
+    "model.request",
+    "kernel",
+    null
+   ],
+   [
+    "model.response",
     "kernel",
     null
    ],
    [
     "model.turn",
     "model",
+    null
+   ],
+   [
+    "transcript.append",
+    "kernel",
     null
    ],
    [
@@ -71,5 +91,6 @@
     null
    ]
   ]
- }
+ },
+ "expectedFrom": "1174e5d"
 }

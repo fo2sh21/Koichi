@@ -1,5 +1,5 @@
 {
- "capturedFrom": "dfb0f15",
+ "capturedFrom": "1174e5d",
  "note": "see tests/golden/deep.ts",
  "scenarios": {
   "direct-read": {
@@ -187,10 +187,18 @@
      {
       "nodeId": "reason-1"
      },
+     {},
+     {
+      "nodeId": "reason-1"
+     },
+     {
+      "nodeId": "reason-1"
+     },
      {
       "nodeId": "reason-1",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "stop-1"
      },
@@ -255,10 +263,18 @@
      {
       "nodeId": "loop-1"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -274,10 +290,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "write_file"
@@ -293,10 +317,18 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "verify-1"
      },
@@ -397,10 +429,18 @@
      {
       "nodeId": "repair-1"
      },
+     {},
+     {
+      "nodeId": "repair-1"
+     },
+     {
+      "nodeId": "repair-1"
+     },
      {
       "nodeId": "repair-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "repair-1",
       "tool": "write_file"
@@ -416,6 +456,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "verify-1"
      },
@@ -486,7 +527,7 @@
         "maxRetryProduct": 1
        },
        "constraints": [],
-       "registrySnapshotHash": "dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32"
+       "registrySnapshotHash": "445bd75c34eac3a77d653dd03cac5dc5f2c467afd1b61e49af7153b1ae95e867"
       }
      },
      {
@@ -503,10 +544,18 @@
      {
       "nodeId": "r-1"
      },
+     {},
+     {
+      "nodeId": "r-1"
+     },
+     {
+      "nodeId": "r-1"
+     },
      {
       "nodeId": "r-1",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "s-1"
      },
@@ -688,67 +737,18 @@
      {
       "nodeId": "loop-1"
      },
+     {},
      {
-      "nodeId": "loop-1",
-      "stopReason": "continue"
+      "nodeId": "loop-1"
      },
      {
-      "nodeId": "loop-1",
-      "tool": "read_file"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "ok": true,
-      "effectClass": "read"
+      "nodeId": "loop-1"
      },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "ok": true,
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "stopReason": "continue"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "ok": true,
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "stopReason": "continue"
-     },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -766,9 +766,16 @@
      },
      {},
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -784,6 +791,89 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {},
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {},
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {},
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
      {},
      {},
      {},
@@ -803,9 +893,16 @@
       "nodeId": "loop-1"
      },
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "stop-1"
      },
@@ -862,10 +959,18 @@
      {
       "nodeId": "loop-1"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -881,10 +986,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -900,10 +1013,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -919,10 +1040,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -938,14 +1067,22 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -961,14 +1098,22 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -984,6 +1129,7 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {
       "reason": "repeated_call"
      },
@@ -1035,10 +1181,18 @@
      {
       "nodeId": "loop-1"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1054,10 +1208,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1073,10 +1235,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1092,10 +1262,18 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
      {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1111,14 +1289,22 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1134,14 +1320,22 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
      {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
       "nodeId": "loop-1",
       "stopReason": "continue"
      },
+     {},
      {
       "nodeId": "loop-1",
       "tool": "read_file"
@@ -1157,6 +1351,7 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {},
      {},
      {
@@ -1230,10 +1425,18 @@
      {
       "nodeId": "reason-emit"
      },
+     {},
+     {
+      "nodeId": "reason-emit"
+     },
+     {
+      "nodeId": "reason-emit"
+     },
      {
       "nodeId": "reason-emit",
       "stopReason": "continue"
      },
+     {},
      {},
      {},
      {},
@@ -1309,6 +1512,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "v-parent"
      },
@@ -1411,10 +1615,18 @@
      {
       "nodeId": "b-reason"
      },
+     {},
+     {
+      "nodeId": "b-reason"
+     },
+     {
+      "nodeId": "b-reason"
+     },
      {
       "nodeId": "b-reason",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "b-reason",
       "tool": "write_file"
@@ -1430,6 +1642,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "b-verify"
      },
@@ -1541,10 +1754,18 @@
      {
       "nodeId": "r1"
      },
+     {},
+     {
+      "nodeId": "r1"
+     },
+     {
+      "nodeId": "r1"
+     },
      {
       "nodeId": "r1",
       "stopReason": "completed"
      },
+     {},
      {
       "nodeId": "r1",
       "tool": "write_file"
@@ -1560,6 +1781,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "r1",
       "tool": "write_file"
@@ -1593,6 +1815,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "r1",
       "tool": "write_file"
@@ -1608,6 +1831,7 @@
       "ok": true,
       "effectClass": "file_write"
      },
+     {},
      {
       "nodeId": "v1"
      },

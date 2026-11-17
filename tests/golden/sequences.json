@@ -1,5 +1,5 @@
 {
- "capturedFrom": "d19bbbe; additions from ad58c15; additions from dfb0f15",
+ "capturedFrom": "1174e5d",
  "note": "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts",
  "scenarios": {
   "direct-read": {
@@ -167,8 +167,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -221,8 +241,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -241,8 +281,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -261,8 +321,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -370,8 +450,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -388,6 +488,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "node.entered",
@@ -470,8 +575,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -650,8 +775,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -670,8 +815,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -690,8 +855,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -710,8 +895,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -728,6 +933,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "budget.watch",
@@ -735,8 +945,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -753,6 +978,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "budget.exceeded",
@@ -800,8 +1030,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -854,8 +1099,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -874,8 +1139,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -894,8 +1179,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -914,8 +1219,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -932,6 +1257,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "loop.warn",
@@ -939,8 +1269,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -957,6 +1302,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "loop.warn",
@@ -964,8 +1314,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -982,6 +1347,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "run.failed",
@@ -1023,8 +1393,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1043,8 +1433,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1063,8 +1473,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1083,8 +1513,28 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1101,6 +1551,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "loop.warn",
@@ -1108,8 +1563,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1126,6 +1596,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "loop.warn",
@@ -1133,8 +1608,23 @@
       null
      ],
      [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1151,6 +1641,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "plan.state",
@@ -1209,8 +1704,28 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
       "model.turn",
       "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
       null
      ],
      [
@@ -1349,6 +1864,11 @@
       "tool.approved"
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "node.entered",
       "kernel",
       null
@@ -1360,6 +1880,432 @@
      ],
      [
       "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.completed",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ]
+    ]
+   }
+  },
+  "loop-body-ask-resume": {
+   "statuses": [
+    "paused:awaiting-ask",
+    "succeeded"
+   ],
+   "runs": {
+    "g-loop-body": [
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "pause.snapshot",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.paused",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "ask.resolved",
+      "user",
+      null
+     ],
+     [
+      "run.status",
+      "user",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
+      "model.turn",
+      "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "tool.proposed",
+      "model",
+      null
+     ],
+     [
+      "tool.approved",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "tool.result",
+      "tool",
+      "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "verifier.passed",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.completed",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ]
+    ]
+   }
+  },
+  "multi-proposal-batch-pause": {
+   "statuses": [
+    "paused:awaiting-amendment",
+    "paused:awaiting-ask",
+    "succeeded"
+   ],
+   "runs": {
+    "g-multi": [
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "model.request",
+      "kernel",
+      null
+     ],
+     [
+      "model.response",
+      "kernel",
+      null
+     ],
+     [
+      "model.turn",
+      "model",
+      null
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "tool.proposed",
+      "model",
+      null
+     ],
+     [
+      "tool.approved",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "tool.result",
+      "tool",
+      "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "tool.proposed",
+      "model",
+      null
+     ],
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "pause.snapshot",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.paused",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "run.status",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "plan.amendment_approved",
+      "user",
+      null
+     ],
+     [
+      "run.status",
+      "user",
+      null
+     ],
+     [
+      "tool.approved",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "tool.result",
+      "tool",
+      "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "tool.proposed",
+      "model",
+      null
+     ],
+     [
+      "tool.approved",
+      "kernel",
+      "tool.proposed"
+     ],
+     [
+      "tool.result",
+      "tool",
+      "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "verifier.passed",
+      "kernel",
+      null
+     ],
+     [
+      "node.entered",
+      "kernel",
+      null
+     ],
+     [
+      "plan.state",
+      "kernel",
+      null
+     ],
+     [
+      "pause.snapshot",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "lease.released",
+      "kernel",
+      null
+     ],
+     [
+      "run.paused",
+      "kernel",
+      null
+     ],
+     [
+      "run.status",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "lease.taken",
+      "kernel",
+      null
+     ],
+     [
+      "ask.resolved",
+      "user",
+      null
+     ],
+     [
+      "run.status",
+      "user",
+      null
+     ],
+     [
+      "lease.released",
       "kernel",
       null
      ],
@@ -1519,372 +2465,6 @@
      ],
      [
       "lease.released",
-      "kernel",
-      null
-     ]
-    ]
-   }
-  },
-  "loop-body-ask-resume": {
-   "statuses": [
-    "paused:awaiting-ask",
-    "succeeded"
-   ],
-   "runs": {
-    "g-loop-body": [
-     [
-      "plan.state",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "plan.state",
-      "kernel",
-      null
-     ],
-     [
-      "pause.snapshot",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "run.paused",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "ask.resolved",
-      "user",
-      null
-     ],
-     [
-      "run.status",
-      "user",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "model.turn",
-      "model",
-      null
-     ],
-     [
-      "tool.proposed",
-      "model",
-      null
-     ],
-     [
-      "tool.approved",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "tool.result",
-      "tool",
-      "tool.approved"
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "verifier.passed",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "run.completed",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ]
-    ]
-   }
-  },
-  "multi-proposal-batch-pause": {
-   "statuses": [
-    "paused:awaiting-amendment",
-    "paused:awaiting-ask",
-    "succeeded"
-   ],
-   "runs": {
-    "g-multi": [
-     [
-      "plan.state",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "model.turn",
-      "model",
-      null
-     ],
-     [
-      "tool.proposed",
-      "model",
-      null
-     ],
-     [
-      "tool.approved",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "tool.result",
-      "tool",
-      "tool.approved"
-     ],
-     [
-      "tool.proposed",
-      "model",
-      null
-     ],
-     [
-      "plan.state",
-      "kernel",
-      null
-     ],
-     [
-      "pause.snapshot",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "run.paused",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "run.status",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "plan.amendment_approved",
-      "user",
-      null
-     ],
-     [
-      "run.status",
-      "user",
-      null
-     ],
-     [
-      "tool.approved",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "tool.result",
-      "tool",
-      "tool.approved"
-     ],
-     [
-      "tool.proposed",
-      "model",
-      null
-     ],
-     [
-      "tool.approved",
-      "kernel",
-      "tool.proposed"
-     ],
-     [
-      "tool.result",
-      "tool",
-      "tool.approved"
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "verifier.passed",
-      "kernel",
-      null
-     ],
-     [
-      "node.entered",
-      "kernel",
-      null
-     ],
-     [
-      "plan.state",
-      "kernel",
-      null
-     ],
-     [
-      "pause.snapshot",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "run.paused",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "lease.taken",
-      "kernel",
-      null
-     ],
-     [
-      "ask.resolved",
-      "user",
-      null
-     ],
-     [
-      "run.status",
-      "user",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "lease.released",
-      "kernel",
-      null
-     ],
-     [
-      "run.completed",
-      "kernel",
-      null
-     ],
-     [
-      "run.status",
       "kernel",
       null
      ]

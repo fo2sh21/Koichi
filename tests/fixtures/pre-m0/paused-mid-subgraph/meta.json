@@ -126,6 +126,11 @@
     null
    ],
    [
+    "transcript.seeded",
+    "kernel",
+    null
+   ],
+   [
     "node.entered",
     "kernel",
     null
@@ -201,5 +206,6 @@
     null
    ]
   ]
- }
+ },
+ "expectedFrom": "1174e5d"
 }
