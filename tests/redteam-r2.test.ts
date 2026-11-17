@@ -1,0 +1,99 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCheckpoint, rollbackToCheckpoint, type CheckpointManifest } from "../src/core/checkpoints.ts";
+import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
+import type { SqlDb } from "../src/core/sqlite.ts";
+import { readManifest, sha256Hex } from "../src/core/state-dir.ts";
+import { runGraph } from "../src/graph/executor.ts";
+import type { GraphManifestSpec } from "../src/graph/nodes.ts";
+import { writeFileTool } from "../src/tools/write_file.ts";
+
+const scratchDirs: string[] = [];
+afterAll(() => {
+  for (const d of scratchDirs) rmSync(d, { recursive: true, force: true });
+});
+
+function scratch(name: string): { root: string; stateDir: string } {
+  const base = join(tmpdir(), `lma-rt2-${process.pid}-${name}-${Date.now()}`);
+  scratchDirs.push(base);
+  const root = join(base, "proj");
+  const stateDir = join(base, "state");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(stateDir, { recursive: true });
+  return { root, stateDir };
+}
+
+const rbManifest: GraphManifestSpec = {
+  id: "rb",
+  version: "1.0.0",
+  entryNodeId: "c1",
+  nodes: [
+    { id: "c1", kind: "checkpoint", label: "base" },
+    { id: "w1", kind: "act", tool: "write_file", args: { path: "a.txt", content: "AFTER" } },
+    { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "a.txt" } },
+    { id: "ask1", kind: "ask", question: "hold" },
+    { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+  ],
+  edges: [
+    { from: "c1", to: "w1" },
+    { from: "w1", to: "v1" },
+    { from: "v1", to: "ask1", when: "pass" },
+    { from: "ask1", to: "s1" },
+  ],
+};
+
+async function pausedAfterWrite(name: string) {
+  const { root, stateDir } = scratch(name);
+  writeFileSync(join(root, "a.txt"), "BEFORE");
+  const db = openLog(":memory:");
+  const p = await runGraph(db, "rb", rbManifest, { mode: "build", projectRoot: root, stateDir });
+  expect(p.status).toBe("paused");
+  const ckptId = (db.query("SELECT id FROM checkpoints WHERE run_id = 'rb' AND label = 'base'").get() as { id: number }).id;
+  return { root, stateDir, db, ckptId };
+}
+
+async function crashAtCompletion(db: SqlDb, ckptId: number, root: string, stateDir: string) {
+  db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+  await expect(rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir })).rejects.toThrow("injected");
+  db.exec("DROP TRIGGER rb_fail;");
+}
+
+describe("#21 a user checkpoint cannot pose as a PRE_RESTORE", () => {
+  test("the PRE_RESTORE_ label prefix is reserved", async () => {
+    const { root, stateDir, db, ckptId } = await pausedAfterWrite("reserved");
+    expect(() => createCheckpoint(db, "rb", { label: `PRE_RESTORE_${ckptId}`, projectRoot: root, stateDir })).toThrow(/reserved/);
+  });
+
+  test("a PRE_RESTORE-labelled event without the internal marker does not skip drift checks", async () => {
+    const { root, stateDir, db, ckptId } = await pausedAfterWrite("spoof");
+    // A label planted directly in the log (as an older build allowed) must not count as an interrupted rollback.
+    appendEvent(db, "rb", "checkpoint.created", { label: `PRE_RESTORE_${ckptId}`, manifestRef: "x", fileCount: 0 }, { actor: "kernel" });
+    writeFileSync(join(root, "a.txt"), "BEFORE");
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    expect(res).toMatchObject({ ok: false, blocked: true });
+  });
+});
+
+describe("#22 a retry whose plan grew snapshots the new paths", () => {
+  test("the recorded PRE_RESTORE covers every restored path with its pre-rollback bytes", async () => {
+    const { root, stateDir, db, ckptId } = await pausedAfterWrite("grew");
+    await crashAtCompletion(db, ckptId, root, stateDir);
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("BEFORE");
+
+    const bAbs = join(root, "b.txt");
+    const out = await writeFileTool.run({ path: "b.txt", content: "NEW" }, { projectRoot: root, abs: bAbs, stateDir });
+    appendEvent(db, "rb", "tool.result", { tool: "write_file", ok: true, effectClass: "file_write", reversibility: "reversible", output: out }, { actor: "tool" });
+
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    expect(res).toMatchObject({ ok: true });
+    const events = readRun(db, "rb");
+    const done = events.find((e) => e.kind === "rollback.completed")!;
+    const pre = db.query("SELECT event_id FROM checkpoints WHERE id = ?").get(JSON.parse(done.payload).preRestoreCheckpointId) as { event_id: number };
+    const preEvent = events.find((e) => e.id === pre.event_id)!;
+    const manifest = readManifest<CheckpointManifest>(stateDir, JSON.parse(preEvent.payload).manifestRef);
+    const byName = Object.fromEntries(manifest.entries.map((e) => [e.abs.split(/[\\/]/).pop(), e.sha256]));
+    expect(byName).toEqual({ "a.txt": sha256Hex(Buffer.from("AFTER")), "b.txt": sha256Hex(Buffer.from("NEW")) });
+  });
+});

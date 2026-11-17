@@ -73,6 +73,10 @@ export interface CreateCheckpointOptions {
    * checkpoints leave this unset, keeping `paths: []` == "no scope".
    */
   explicitScope?: boolean;
+  /** Internal (rollback only): marks this as the PRE_RESTORE of that checkpoint. Users can't set the label. */
+  preRestoreFor?: number;
+  /** Internal (rollback retry): entries reused as-is for matching paths instead of re-reading disk. */
+  inheritEntries?: readonly CheckpointFileEntry[];
 }
 
 export interface CreatedCheckpoint {
@@ -125,7 +129,11 @@ export function createCheckpoint(
   const rootReal = rootRealOf(opts.projectRoot);
   if (!rootReal) throw new Error(`checkpoint projectRoot unreachable: ${opts.projectRoot}`);
 
-  const label = opts.label ?? `ckpt-${Date.now()}`;
+  if (opts.preRestoreFor === undefined && opts.label?.startsWith("PRE_RESTORE_")) {
+    throw new Error(`checkpoint label prefix PRE_RESTORE_ is reserved for rollback: ${opts.label}`);
+  }
+  const label = opts.preRestoreFor !== undefined ? `PRE_RESTORE_${opts.preRestoreFor}` : (opts.label ?? `ckpt-${Date.now()}`);
+  const inherited = new Map((opts.inheritEntries ?? []).map((e) => [e.absHash, e]));
   const scopedToPaths = Boolean(opts.paths && (opts.explicitScope || opts.paths.length > 0));
   const candidateFiles: string[] = [];
 
@@ -148,6 +156,11 @@ export function createCheckpoint(
   for (const abs of uniqueFiles) {
     if (isSecretPath(abs, opts.stateDir) || isSelfConfigPath(abs, opts.harnessRoot)) continue;
     const absHash = hashCanonicalPath(abs);
+    const kept = inherited.get(absHash);
+    if (kept) {
+      entries.push(kept);
+      continue;
+    }
     if (!existsSync(abs)) {
       entries.push({
         abs,
@@ -223,6 +236,7 @@ export function createCheckpoint(
         fileCount: entries.length,
         scopedToPaths,
         reversible: reversibleInt === 1,
+        ...(opts.preRestoreFor !== undefined ? { preRestoreFor: opts.preRestoreFor } : {}),
       },
       { actor: "kernel" },
     );
@@ -415,7 +429,8 @@ export async function rollbackToCheckpoint(
   const interruptedPreRestore = postEvents.find((e) => {
     if (e.kind !== "checkpoint.created" || e.actor !== "kernel" || completedPreRestoreSeqs.has(e.seq)) return false;
     try {
-      return (JSON.parse(e.payload) as { label?: string }).label === `PRE_RESTORE_${checkpointId}`;
+      // #21: the internal marker, never the label, which a user could set before the fix.
+      return (JSON.parse(e.payload) as { preRestoreFor?: number }).preRestoreFor === checkpointId;
     } catch {
       return false;
     }
@@ -774,11 +789,18 @@ export async function rollbackToCheckpoint(
     }
 
     // The first attempt's PRE_RESTORE holds the pre-rollback bytes; a fresh one would hold restored ones.
-    const reusedRow = interruptedPreRestore
-      ? (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, interruptedPreRestore.id) as { id: number } | null)
-      : null;
+    // #22: reuse it only if it covers the whole plan; otherwise snapshot again, keeping its entries.
+    const priorEntries = interruptedPreRestore
+      ? readManifest<CheckpointManifest>(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries
+      : [];
+    const priorHashes = new Set(priorEntries.map((e) => e.absHash));
+    const reusedRow =
+      interruptedPreRestore && restorePlan.every((r) => priorHashes.has(hashCanonicalPath(r.abs)))
+        ? (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, interruptedPreRestore.id) as { id: number } | null)
+        : null;
     const preRestore = reusedRow ? { checkpointId: reusedRow.id, seq: interruptedPreRestore!.seq } : createCheckpoint(db, runId, {
-      label: `PRE_RESTORE_${checkpointId}`,
+      preRestoreFor: checkpointId,
+      inheritEntries: priorEntries,
       projectRoot: opts.projectRoot,
       allowedRoots: opts.allowedRoots,
       paths: restorePlan.map((r) => r.abs),
