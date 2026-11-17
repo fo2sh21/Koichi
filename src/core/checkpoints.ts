@@ -801,8 +801,19 @@ export async function rollbackToCheckpoint(
 
     // The first attempt's PRE_RESTORE holds the pre-rollback bytes; a fresh one would hold restored ones.
     // #22: reuse it only if it covers the whole plan; otherwise snapshot again, keeping its entries.
+    // #31: a path a tool result wrote after that snapshot holds newer bytes, so it is snapshotted fresh, not inherited.
+    const writtenSincePrior = new Set<string>();
+    if (interruptedPreRestore) {
+      for (const e of events) {
+        if (e.kind !== "tool.result" || e.seq <= interruptedPreRestore.seq) continue;
+        const h = (JSON.parse(e.payload) as { targetHash?: unknown }).targetHash;
+        if (typeof h === "string") writtenSincePrior.add(h);
+      }
+    }
     const priorEntries = interruptedPreRestore
-      ? readManifest<CheckpointManifest>(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries
+      ? readManifest<CheckpointManifest>(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries.filter(
+          (e) => !writtenSincePrior.has(e.absHash),
+        )
       : [];
     const priorHashes = new Set(priorEntries.map((e) => e.absHash));
     const reusedRow =
