@@ -43,6 +43,8 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
 
 const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript"];
 
+const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "harness", "project_file"]);
+
 function parse(payload: string): Record<string, unknown> | null {
   try {
     const p = JSON.parse(payload) as unknown;
@@ -135,6 +137,34 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       if (sets.length > 0) db.query(`UPDATE proj_budget_window SET ${sets.join(", ")} WHERE run_id = ?`).run(...vals, e.run_id);
       return;
     }
+    case "transcript.append": {
+      if (e.actor !== "kernel") return;
+      const items = parse(e.payload)?.items;
+      if (!Array.isArray(items)) return;
+      const ins = db.query(
+        "INSERT OR IGNORE INTO proj_transcript (run_id, seq, idx, role, item_kind, source, tool_call_id, blob_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      );
+      for (const raw of items) {
+        const m = raw as Record<string, unknown>;
+        if (typeof m.idx !== "number" || typeof m.role !== "string" || typeof m.itemKind !== "string") continue;
+        if (typeof m.source !== "string" || !TRANSCRIPT_SOURCES.has(m.source) || typeof m.blobRef !== "string") continue;
+        ins.run(e.run_id, e.seq, m.idx, m.role, m.itemKind, m.source, typeof m.toolCallId === "string" ? m.toolCallId : null, m.blobRef);
+      }
+      return;
+    }
+    case "transcript.rewrite": {
+      if (e.actor !== "kernel") return;
+      const sup = parse(e.payload)?.supersedes;
+      if (!Array.isArray(sup)) return;
+      const upd = db.query(
+        "UPDATE proj_transcript SET superseded_by = ? WHERE run_id = ? AND seq = ? AND idx = ? AND superseded_by IS NULL",
+      );
+      for (const raw of sup) {
+        const r = raw as Record<string, unknown>;
+        if (typeof r.seq === "number" && typeof r.idx === "number") upd.run(e.seq, e.run_id, r.seq, r.idx);
+      }
+      return;
+    }
     case "budget.watch": {
       ensureBudgetRow(db, e.run_id);
       db.query(
@@ -221,4 +251,24 @@ export function projectedTouchedTargetHashes(db: Database, runId: string): Set<s
 export function projectedBudgetWindow(db: Database, runId: string): BudgetWindowRow {
   const row = db.query("SELECT * FROM proj_budget_window WHERE run_id = ?").get(runId) as BudgetWindowRow | null;
   return row ?? BUDGET_DEFAULTS;
+}
+
+export interface TranscriptRow {
+  seq: number;
+  idx: number;
+  role: string;
+  item_kind: string;
+  source: string;
+  tool_call_id: string | null;
+  blob_ref: string;
+  superseded_by: number | null;
+}
+
+/** The run's transcript items in canonical order; superseded rows are kept, marked. */
+export function projectedTranscript(db: Database, runId: string): TranscriptRow[] {
+  return db
+    .query(
+      "SELECT seq, idx, role, item_kind, source, tool_call_id, blob_ref, superseded_by FROM proj_transcript WHERE run_id = ? ORDER BY seq, idx",
+    )
+    .all(runId) as TranscriptRow[];
 }

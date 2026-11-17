@@ -2,7 +2,8 @@
  * M1.1 canonical transcript: item types, scrub-at-ingestion, blob encoding, pairing/repair, and the
  * one-time seed for runs paused under M0 code. Pure library code; the loop is wired to it in M1.2.
  */
-import { scrubSecrets } from "./event-log.ts";
+import { appendEvent, scrubSecrets, type LogEvent } from "./event-log.ts";
+import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue, readBlob, storeBlob } from "./state-dir.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 
@@ -39,6 +40,24 @@ export type TranscriptItem =
   | { kind: "note"; text: string };
 
 export type TranscriptRole = "user" | "assistant" | "tool";
+
+/** Who wrote an item. The compiler maps it to a provider role (M1.3), so it is never inferred. */
+export type TranscriptSource = "user" | "model" | "tool" | "harness" | "project_file";
+
+export interface TranscriptEntry {
+  source: TranscriptSource;
+  item: TranscriptItem;
+}
+
+// Injection boundary: only the user's own input may become user_text, so a tool or file can't pose as the user.
+const ALLOWED_SOURCES: Record<TranscriptItem["kind"], readonly TranscriptSource[]> = {
+  user_text: ["user"],
+  assistant: ["model", "harness"],
+  tool_result: ["tool", "project_file", "harness"],
+  prior_context: ["harness"],
+  summary: ["harness"],
+  note: ["harness"],
+};
 
 export function roleOf(item: TranscriptItem): TranscriptRole {
   if (item.kind === "assistant") return "assistant";
@@ -141,6 +160,7 @@ export interface TranscriptItemMeta {
   idx: number;
   role: TranscriptRole;
   itemKind: TranscriptItem["kind"];
+  source: TranscriptSource;
   blobRef: string;
   toolCallId?: string;
   toolCallIds?: string[];
@@ -157,20 +177,35 @@ export interface StoredTranscriptItems {
  * The single ingestion point: scrub, then store each item as a blob. Call it before the event
  * transaction (withEventTransaction may re-run its body, which must only touch the database).
  */
-export function ingestTranscriptItems(stateDir: string | undefined, items: readonly TranscriptItem[]): StoredTranscriptItems {
+export function ingestTranscriptItems(stateDir: string | undefined, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
+  for (const { source, item } of entries) {
+    if (!ALLOWED_SOURCES[item.kind]?.includes(source)) throw new Error(`transcript item ${item.kind} cannot come from source ${source}`);
+  }
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
-  items.forEach((raw, idx) => {
+  entries.forEach(({ source, item: raw }, idx) => {
     const s = scrubTranscriptItem(raw);
     if (s.secretFound) out.secretFound = true;
     if (s.reasoningDropped) out.reasoningDropped = true;
     const blobRef = storeBlob(stateDir, encodeTranscriptItem(s.item));
-    const meta: TranscriptItemMeta = { idx, role: roleOf(s.item), itemKind: s.item.kind, blobRef };
+    const meta: TranscriptItemMeta = { idx, role: roleOf(s.item), itemKind: s.item.kind, source, blobRef };
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
     out.items.push(s.item);
     out.meta.push(meta);
   });
   return out;
+}
+
+/** Ingests the entries (blobs first, outside any transaction), then logs one transcript.append event. */
+export function appendTranscript(
+  db: Database,
+  runId: string,
+  stateDir: string | undefined,
+  entries: readonly TranscriptEntry[],
+): { event: LogEvent; stored: StoredTranscriptItems } {
+  const stored = ingestTranscriptItems(stateDir, entries);
+  const event = appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+  return { event, stored };
 }
 
 export function loadTranscriptItem(stateDir: string | undefined, blobRef: string): TranscriptItem {
