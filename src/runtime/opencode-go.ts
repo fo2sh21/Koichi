@@ -1,5 +1,32 @@
-import type { ModelToolProposal, ModelTurnHandler, ModelTurnInput, ModelTurnResponse } from "../graph/nodes.ts";
+import type { GraphManifestSpec, ModelToolProposal } from "../graph/nodes.ts";
 import { defaultRegistry, wireSchema, type ToolRegistry } from "../tools/registry.ts";
+
+// The retired handler shape, kept only for this adapter's own parser tests; the kernel drives a Provider.
+export interface ModelTurnInput {
+  runId: string;
+  nodeId: string;
+  iteration: number;
+  prompt?: string;
+  state: Record<string, unknown>;
+  observations: readonly unknown[];
+  allowedTools: readonly string[];
+  nowMs: number;
+  random: () => number;
+}
+
+export interface ModelTurnResponse {
+  proposals?: ModelToolProposal[];
+  finalAnswer?: string;
+  stopReason?: "completed" | "abstain" | "continue";
+  rawError?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  estimatedCostUsd?: number;
+  usageEstimated?: boolean;
+  emitSubgraph?: GraphManifestSpec;
+}
+
+export type ModelTurnHandler = (input: ModelTurnInput) => Promise<ModelTurnResponse> | ModelTurnResponse;
 
 export interface OpenCodeGoConfig {
   apiKey?: string;

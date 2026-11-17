@@ -11,10 +11,11 @@ import { captureRegistrySnapshot, verifyRegistrySnapshotParity } from "../src/gr
 import { usedToolsOf } from "../src/graph/engine/interpreter.ts";
 import type { PersistedGraphState } from "../src/graph/engine/types.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
-import type { GraphManifestSpec, ModelTurnResponse } from "../src/graph/nodes.ts";
+import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { readFileTool } from "../src/tools/read_file.ts";
 import { createRegistry, defaultRegistry } from "../src/tools/registry.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
+import { scripted, type ScriptedTurn } from "./scripted-provider.ts";
 
 const scratchDirs: string[] = [];
 afterAll(() => {
@@ -269,7 +270,7 @@ describe("#30 constraints declared by an emitted sub-graph are enforced", () => 
   });
   const emitTwoWrites = (constraintId: string) => {
     let emitted = false;
-    return async (): Promise<ModelTurnResponse> => {
+    return async (): Promise<ScriptedTurn> => {
       if (emitted) return { stopReason: "completed" };
       emitted = true;
       return {
@@ -302,7 +303,7 @@ describe("#30 constraints declared by an emitted sub-graph are enforced", () => 
           projectRoot: root,
           stateDir,
           approvePlan: true,
-          modelHandler: emitTwoWrites(id),
+          provider: scripted(emitTwoWrites(id)),
         });
         expect(existsSync(join(root, "a.txt"))).toBe(true);
         expect(existsSync(join(root, "b.txt"))).toBe(false);
@@ -350,7 +351,7 @@ describe("#30 sub-graph constraints apply only while that sub-graph runs", () =>
         projectRoot: root,
         stateDir,
         approvePlan: true,
-        modelHandler: async (): Promise<ModelTurnResponse> => {
+        provider: scripted(async (): Promise<ScriptedTurn> => {
           if (emitted) return { stopReason: "completed" };
           emitted = true;
           return {
@@ -364,7 +365,7 @@ describe("#30 sub-graph constraints apply only while that sub-graph runs", () =>
             },
             stopReason: "completed",
           };
-        },
+        }),
       });
       expect(out.events.filter((e) => e.kind === "tool.denied").map((e) => e.payload)).toEqual([]);
       for (const f of ["p0.txt", "a.txt", "p3.txt", "p4.txt"]) expect(existsSync(join(root, f))).toBe(true);
@@ -396,7 +397,7 @@ describe("#30 resume path: constraints of a sub-graph approved after an amendmen
         edges: [{ from: "rs", to: "st" }],
       };
       let emitted = false;
-      const modelHandler = async (): Promise<ModelTurnResponse> => {
+      const modelHandler = async (): Promise<ScriptedTurn> => {
         if (emitted) return { stopReason: "completed" };
         emitted = true;
         return {
@@ -414,7 +415,7 @@ describe("#30 resume path: constraints of a sub-graph approved after an amendmen
           stopReason: "completed",
         };
       };
-      const common = { mode: "build" as const, projectRoot: root, stateDir, approvePlan: true, modelHandler };
+      const common = { mode: "build" as const, projectRoot: root, stateDir, approvePlan: true, provider: scripted(modelHandler) };
       const paused = await runGraph(db, "scr", m, common);
       expect(paused.pauseReason).toBe("awaiting-amendment");
       const out = await resumeGraph(db, "scr", { ...common, approveAmendment: true, humanApprovalId: "amend-ok" });

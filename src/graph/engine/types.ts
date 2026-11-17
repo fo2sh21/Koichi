@@ -1,9 +1,11 @@
+import type { DialectProfile } from "../../providers/profiles.ts";
+import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
-import type { GraphManifestSpec, ModelToolProposal, ModelTurnHandler } from "../nodes.ts";
+import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import type { HostVerifierFn } from "../verifier.ts";
 
 export interface CursorFrame {
@@ -33,6 +35,7 @@ export interface PendingProposalState {
   remainingProposals?: ModelToolProposal[];
   canonicalAbs?: string;
   nodeReversibility?: Reversibility;
+  toolCallId?: string;
 }
 
 export interface PendingSubgraphState {
@@ -62,11 +65,13 @@ export interface SubgraphStackFrame {
 }
 
 export interface PersistedGraphState {
-  // Absent on older blobs; read as 1.
-  v?: 1;
+  // Absent on older blobs; read as 1. A v1 state has no transcript and is seeded on resume.
+  v?: 1 | 2;
   runId: string;
   manifest: GraphManifestSpec;
   registrySnapshot: RegistrySnapshot;
+  /** The pinned request prefix: every request and every resume reads it, nothing rebuilds it from code. */
+  prefixRef?: string;
   planEnvelope: PlanEnvelope;
   cursor: {
     currentNodeId: string | null;
@@ -97,7 +102,9 @@ export interface GraphExecutorOptions {
   /** Without it a run that pauses can never be resumed (no plan.state is saved), and no run lock is taken. */
   stateDir?: string;
   harnessRoot?: string;
-  modelHandler?: ModelTurnHandler;
+  provider?: Provider;
+  profile?: DialectProfile;
+  model?: string;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
   repeatedCallWarn?: number;
   repeatedCallPause?: number;

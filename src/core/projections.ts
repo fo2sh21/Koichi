@@ -137,7 +137,8 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       if (sets.length > 0) db.query(`UPDATE proj_budget_window SET ${sets.join(", ")} WHERE run_id = ?`).run(...vals, e.run_id);
       return;
     }
-    case "transcript.append": {
+    case "transcript.append":
+    case "transcript.seeded": {
       if (e.actor !== "kernel") return;
       const items = parse(e.payload)?.items;
       if (!Array.isArray(items)) return;

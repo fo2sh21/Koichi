@@ -1,4 +1,5 @@
-import { appendEvent, appendEventGuarded, GuardRejected, type LogEvent } from "../../core/event-log.ts";
+import { appendEvent, appendEventGuarded, GuardRejected, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
+import type { TranscriptItem } from "../../core/transcript.ts";
 import { acquireWorkspaceLease, checkWritePathFence, recordFenceLost, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
 import { deepFreeze } from "../../core/freeze.ts";
@@ -9,6 +10,7 @@ import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tool
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
+import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { canonicalJson, safeReadRun, stripEphemeralFields, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
 import type { RunContext } from "./run-context.ts";
@@ -28,6 +30,7 @@ export async function dispatchSingleTool(
   nodeReversibility?: Reversibility,
   deferredResumeMeta?: { proposalEventId: number; contentSha256: string; canonicalAbs?: string },
   retryFrames?: CursorFrame[],
+  toolCallId?: string,
 ): Promise<{
   result: ToolDispatchResult;
   earlyReturn?: GraphRunOutcome;
@@ -132,6 +135,7 @@ export async function dispatchSingleTool(
     remainingProposals,
     canonicalAbs: deferredResumeMeta?.canonicalAbs ?? verdict.abs,
     nodeReversibility,
+    ...(toolCallId ? { toolCallId } : {}),
   });
 
   if (verdict.verdict === "ask") {
@@ -376,22 +380,28 @@ export async function dispatchSingleTool(
       };
     }
     const errMsg = e instanceof Error ? e.message : String(e);
+    let errItems: TranscriptItem[] = [];
     const errEv = withLogWriteRetry("tool.result.error", () =>
-      appendEvent(
-        db,
-        runId,
-        "tool.result",
-        {
-          nodeId,
-          proposalId: proposalEventId,
-          approvedEventId: approvedEv.id,
-          tool: toolName,
-          ok: false,
-          error: errMsg,
-        },
-        { parentId: approvedEv.id, actor: "tool" },
-      ),
+      withEventTransaction(db, () => {
+        const ev = appendEvent(
+          db,
+          runId,
+          "tool.result",
+          {
+            nodeId,
+            proposalId: proposalEventId,
+            approvedEventId: approvedEv.id,
+            tool: toolName,
+            ok: false,
+            error: errMsg,
+          },
+          { parentId: approvedEv.id, actor: "tool" },
+        );
+        errItems = toolCallId ? appendToolResult(rc, toolCallId, false, errMsg) : [];
+        return ev;
+      }),
     );
+    noteAppended(rc, errItems);
     rc.consecutiveFailures++;
     observations.push({ tool: toolName, ok: false, error: errMsg });
     if (rc.consecutiveFailures >= maxFailuresCap) {
@@ -432,42 +442,48 @@ export async function dispatchSingleTool(
   let liveStatus: string | null = null;
   let resEv: LogEvent;
   try {
+    let okItems: TranscriptItem[] = [];
     resEv = withLogWriteRetry("tool.result.ok", () =>
-      appendEventGuarded(
-        db,
-        runId,
-        "tool.result",
-        {
-          nodeId,
-          proposalId: proposalEventId,
-          approvedEventId: approvedEv.id,
-          tool: toolName,
-          effectClass: resultEffectClass,
-          reversibility: effectiveReversibility,
-          targetHash,
-          targetManifestRef,
-          humanApprovalId: approvalToUse ?? null,
-          ok: true,
-          output,
-        },
-        { parentId: approvedEv.id, actor: "tool" },
-        () => {
-          if (def.tier !== "read" && rc.activeLease) {
-            const fence = checkWritePathFence(db, runId, rc.activeLease);
-            if (!fence.ok) {
-              fenceLost = { nonce: fence.nonce, detail: fence.detail };
-              return fence.detail;
+      withEventTransaction(db, () => {
+        const ev = appendEventGuarded(
+          db,
+          runId,
+          "tool.result",
+          {
+            nodeId,
+            proposalId: proposalEventId,
+            approvedEventId: approvedEv.id,
+            tool: toolName,
+            effectClass: resultEffectClass,
+            reversibility: effectiveReversibility,
+            targetHash,
+            targetManifestRef,
+            humanApprovalId: approvalToUse ?? null,
+            ok: true,
+            output,
+          },
+          { parentId: approvedEv.id, actor: "tool" },
+          () => {
+            if (def.tier !== "read" && rc.activeLease) {
+              const fence = checkWritePathFence(db, runId, rc.activeLease);
+              if (!fence.ok) {
+                fenceLost = { nonce: fence.nonce, detail: fence.detail };
+                return fence.detail;
+              }
             }
-          }
-          const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-          if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out"].includes(liveRunRow.status)) {
-            liveStatus = liveRunRow.status;
-            return liveRunRow.status;
-          }
-          return null;
-        },
-      ),
+            const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+            if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out"].includes(liveRunRow.status)) {
+              liveStatus = liveRunRow.status;
+              return liveRunRow.status;
+            }
+            return null;
+          },
+        );
+        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output) : [];
+        return ev;
+      }),
     );
+    noteAppended(rc, okItems);
   } catch (err) {
     if (!(err instanceof GuardRejected)) throw err;
     const lost = fenceLost as { nonce: string; detail: string } | null;

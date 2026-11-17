@@ -556,33 +556,8 @@ export function evaluateConditionExpr(
 export interface ModelToolProposal {
   tool: string;
   args: unknown;
+  toolCallId?: string;
 }
-
-export interface ModelTurnInput {
-  runId: string;
-  nodeId: string;
-  iteration: number;
-  prompt?: string;
-  state: Record<string, unknown>;
-  observations: readonly unknown[];
-  allowedTools: readonly string[];
-  nowMs: number;
-  random: () => number;
-}
-
-export interface ModelTurnResponse {
-  proposals?: ModelToolProposal[];
-  finalAnswer?: string;
-  stopReason?: "completed" | "abstain" | "continue";
-  rawError?: string;
-  tokensIn?: number;
-  tokensOut?: number;
-  estimatedCostUsd?: number;
-  usageEstimated?: boolean;
-  emitSubgraph?: GraphManifestSpec;
-}
-
-export type ModelTurnHandler = (input: ModelTurnInput) => Promise<ModelTurnResponse> | ModelTurnResponse;
 
 export type BuiltinVerifierKind = "file_hash" | "json_valid" | "schema_check" | "noop_read_only" | "host_hook";
 

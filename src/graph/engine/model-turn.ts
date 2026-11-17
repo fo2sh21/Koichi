@@ -6,6 +6,7 @@ import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
+import { sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
@@ -54,37 +55,24 @@ export async function executeModelTurn(
   const preBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
   if (preBudget) return { ok: false, earlyOutcome: preBudget };
 
-  if (!opts.modelHandler) {
+  const provider = opts.provider;
+  if (!provider) {
     return {
       ok: false,
       earlyOutcome: failRunWithReason(
         rc,
         "execution_error",
-        `${node.kind} node '${node.id}' requires modelHandler in GraphExecutorOptions`,
+        `${node.kind} node '${node.id}' requires a provider in GraphExecutorOptions`,
         null,
-        "missing_model_handler",
+        "missing_provider",
       ),
     };
   }
 
-  let turnResp;
+  let sent: SentTurn;
   while (true) {
     try {
-      turnResp = await runWithInactivityTimeout(rc, `modelHandler(${node.id})`, () =>
-        Promise.resolve(
-          opts.modelHandler!({
-            runId,
-            nodeId: node.id,
-            iteration: req.iteration ?? (frames.length > 0 ? frames[frames.length - 1].iteration : 0),
-            prompt: req.prompt,
-            state: nodeRt.readState() as Record<string, unknown>,
-            observations,
-            allowedTools: rc.currentEnvelope.allowedTools,
-            nowMs: nodeRt.now(),
-            random: () => nodeRt.random(),
-          }),
-        ),
-      );
+      sent = await runWithInactivityTimeout(rc, `model(${node.id})`, (signal) => sendModelTurn(rc, provider, node.id, req.prompt, signal));
       break;
     } catch (e) {
       if (e instanceof WatchdogTimeoutError) {
@@ -139,78 +127,41 @@ export async function executeModelTurn(
     }
   }
 
-  withLogWriteRetry("model.turn", () =>
-    appendEvent(
-      db,
-      runId,
-      "model.turn",
-      {
-        nodeId: node.id,
-        ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
-        proposalCount: turnResp.proposals?.length ?? 0,
-        stopReason: turnResp.stopReason ?? "continue",
-        usageEstimated: turnResp.usageEstimated ?? false,
-        estimatedCostUsd: turnResp.estimatedCostUsd ?? 0,
-        ...(turnResp.rawError ? { rawError: turnResp.rawError } : {}),
-      },
-      {
-        actor: "model",
-        tokensIn: turnResp.tokensIn,
-        tokensOut: turnResp.tokensOut,
-        costUsd: turnResp.estimatedCostUsd,
-      },
-    ),
-  );
+  const turnResp = sent.turn;
+  const turnPayload = {
+    nodeId: node.id,
+    ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
+    proposalCount: turnResp.proposals.length,
+    stopReason: turnResp.stopReason,
+    usageEstimated: false,
+    estimatedCostUsd: turnResp.estimatedCostUsd ?? 0,
+  };
+  const turnOpts = {
+    actor: "model" as const,
+    tokensIn: turnResp.tokensIn,
+    tokensOut: turnResp.tokensOut,
+    costUsd: turnResp.estimatedCostUsd,
+  };
+  withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
 
-  if (turnResp.rawError) {
-    rc.consecutiveFailures++;
-    observations.push({ kind: "model_parse_error", error: turnResp.rawError });
-    if (rc.consecutiveFailures >= maxFailuresCap) {
-      return {
-        ok: false,
-        earlyOutcome: handleBreakerTrigger(
-          rc,
-          "repeated_failures",
-          `malformed model turns (${rc.consecutiveFailures}x): ${turnResp.rawError}`,
-          { nodeId: node.id, failures: rc.consecutiveFailures, error: turnResp.rawError },
-          preTurnCursor,
-          preTurnFrames,
-          null,
-          turnResp.proposals ?? [],
-        ),
-      };
-    }
-  } else {
-    const turnSig = canonicalJson({
-      stopReason: turnResp.stopReason ?? "continue",
-      proposals: turnResp.proposals ?? [],
-      finalAnswer: turnResp.finalAnswer ?? null,
-      hasSubgraph: Boolean(turnResp.emitSubgraph),
-    });
-    const isRepeatNoOp =
-      (!turnResp.proposals || turnResp.proposals.length === 0) &&
-      !turnResp.emitSubgraph &&
-      turnResp.stopReason !== "completed" &&
-      turnSig === rc.lastModelTurnSig;
-    if (!isRepeatNoOp) {
-      rc.lastModelTurnSig = turnSig;
-      markDistinctProgress(rc);
-    }
-    if (!turnResp.proposals || turnResp.proposals.length === 0) {
-      rc.consecutiveFailures = 0;
-    }
+  const turnSig = canonicalJson({
+    stopReason: turnResp.stopReason,
+    proposals: turnResp.proposals,
+    finalAnswer: turnResp.finalAnswer ?? null,
+    hasSubgraph: Boolean(turnResp.emitSubgraph),
+  });
+  const isRepeatNoOp =
+    turnResp.proposals.length === 0 && !turnResp.emitSubgraph && turnResp.stopReason !== "completed" && turnSig === rc.lastModelTurnSig;
+  if (!isRepeatNoOp) {
+    rc.lastModelTurnSig = turnSig;
+    markDistinctProgress(rc);
+  }
+  if (turnResp.proposals.length === 0) {
+    rc.consecutiveFailures = 0;
   }
 
   if (turnResp.finalAnswer !== undefined) {
     stateMap.set("finalAnswer", turnResp.finalAnswer);
-  }
-  if (turnResp.stopReason === "abstain") {
-    stateMap.set("abstain", true);
-    return {
-      ok: false,
-      stopReason: "abstain",
-      earlyOutcome: failRunWithReason(rc, "abstain", turnResp.finalAnswer ?? "model abstained"),
-    };
   }
 
   if (turnResp.proposals && turnResp.proposals.length > desugared.caps.maxToolsPerTurn) {
@@ -386,6 +337,7 @@ export async function executeModelTurn(
         node.reversibility,
         undefined,
         preTurnFrames,
+        prop.toolCallId,
       );
       if (disp.earlyReturn) return { ok: false, earlyOutcome: disp.earlyReturn };
     }

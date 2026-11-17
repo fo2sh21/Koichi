@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { AcquiredWorkspaceLease } from "../../core/lease.ts";
+import type { TranscriptItem } from "../../core/transcript.ts";
 import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
@@ -44,6 +45,8 @@ export class RunContext {
   lastProgressAtMs: number;
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;
+  transcript: TranscriptItem[] | null = null;
+  prefix: { ref: string; bytes: string; stored: boolean } | null = null;
 
   constructor(
     db: Database,

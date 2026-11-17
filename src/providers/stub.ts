@@ -1,4 +1,4 @@
-import type { CompiledRequest, Provider, ProviderCapabilities, StreamEvent } from "./types.ts";
+import type { CompiledRequest, Provider, ProviderCapabilities, StreamEvent, StubControl } from "./types.ts";
 
 export type StubTurn = readonly StreamEvent[];
 export type StubScript = readonly StubTurn[] | ((req: CompiledRequest, turn: number) => StubTurn);
@@ -34,9 +34,11 @@ export function stubTurn(opts: {
   reasoning?: { field?: "reasoning_content" | "reasoning"; text: string };
   calls?: { id?: string; name: string; args: unknown }[];
   finish?: "stop" | "tool_calls" | "length";
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: { inputTokens: number; outputTokens: number; providerCostUsd?: number };
+  control?: StubControl;
 }): StubTurn {
   const out: StreamEvent[] = [];
+  if (opts.control) out.push({ type: "stub_control", control: opts.control });
   if (opts.reasoning) out.push({ type: "reasoning", field: opts.reasoning.field ?? "reasoning_content", delta: opts.reasoning.text });
   if (opts.text !== undefined) out.push({ type: "text", delta: opts.text });
   (opts.calls ?? []).forEach((c, index) => out.push({ type: "tool_call", index, id: c.id, name: c.name, args: c.args }));

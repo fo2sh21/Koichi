@@ -1,6 +1,7 @@
 import { openLog } from "../core/event-log.ts";
 import { runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, buildReActGraph } from "../graph/nodes.ts";
+import { createStubProvider, stubTurn } from "../providers/stub.ts";
 import { readFileTool } from "../tools/read_file.ts";
 import { createRegistry } from "../tools/registry.ts";
 import { writeFileTool } from "../tools/write_file.ts";
@@ -72,12 +73,12 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
       approvePlan: true,
       registry: stubRegistry,
       maxSteps: 1_000_000,
-      modelHandler: () => {
+      provider: createStubProvider(() => {
         turn++;
-        if (turn === LONG_ITERATIONS) return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
-        const proposals = Array.from({ length: LONG_PER_TURN }, () => ({ tool: "read_file", args: { path: `f${next++}.txt` } }));
-        return { proposals, stopReason: "continue", tokensIn: 1, tokensOut: 1 };
-      },
+        if (turn === LONG_ITERATIONS) return stubTurn({ text: "done", usage: { inputTokens: 1, outputTokens: 1 } });
+        const calls = Array.from({ length: LONG_PER_TURN }, () => ({ name: "read_file", args: { path: `f${next++}.txt` } }));
+        return stubTurn({ calls, usage: { inputTokens: 1, outputTokens: 1 } });
+      }),
     },
   );
   return {
@@ -117,12 +118,12 @@ async function diskTurns(): Promise<{ status: string; deltas: number[] }> {
           approvePlan: true,
           registry: stubRegistry,
           maxSteps: 1_000_000,
-          modelHandler: () => {
+          provider: createStubProvider(() => {
             calls.push(performance.now());
             n++;
-            if (n === DISK_TURNS) return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
-            return { proposals: [{ tool: "read_file", args: { path: `f${n}.txt` } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 };
-          },
+            if (n === DISK_TURNS) return stubTurn({ text: "done", usage: { inputTokens: 1, outputTokens: 1 } });
+            return stubTurn({ calls: [{ name: "read_file", args: { path: `f${n}.txt` } }], usage: { inputTokens: 1, outputTokens: 1 } });
+          }),
         },
       );
       if (out.status !== "succeeded") status = out.status;
@@ -183,25 +184,12 @@ try {
       projectRoot,
       stateDir: benchStateDir,
       approvePlan: true,
-      modelHandler: () => {
+      provider: createStubProvider(() => {
         rturn++;
-        if (rturn < 3) {
-          return {
-            proposals: [{ tool: "read_file", args: { path: rturn === 1 ? "package.json" : "tsconfig.json" } }],
-            stopReason: "continue",
-            tokensIn: 100,
-            tokensOut: 20,
-            estimatedCostUsd: 0.0001,
-          };
-        }
-        return {
-          finalAnswer: "done",
-          stopReason: "completed",
-          tokensIn: 100,
-          tokensOut: 20,
-          estimatedCostUsd: 0.0001,
-        };
-      },
+        const usage = { inputTokens: 100, outputTokens: 20, providerCostUsd: 0.0001 };
+        if (rturn < 3) return stubTurn({ calls: [{ name: "read_file", args: { path: rturn === 1 ? "package.json" : "tsconfig.json" } }], usage });
+        return stubTurn({ text: "done", usage });
+      }),
     });
     reactSamples.push(performance.now() - t0);
   }

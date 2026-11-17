@@ -1,0 +1,145 @@
+import { readDbBlob, storeDbBlob } from "../../core/db-blobs.ts";
+import { appendEvent, withEventTransaction, type AppendOptions } from "../../core/event-log.ts";
+import { canonicalJson } from "../../core/jcs.ts";
+import { projectedTranscript } from "../../core/projections.ts";
+import { sha256Hex } from "../../core/state-dir.ts";
+import {
+  ingestTranscriptItems,
+  loadTranscriptItem,
+  scrubTranscriptItem,
+  type TranscriptEntry,
+  type TranscriptItem,
+} from "../../core/transcript.ts";
+import { compile, compilePrefix } from "../../context/compiler.ts";
+import { assembleResponse } from "../../providers/assemble.ts";
+import type { Provider } from "../../providers/types.ts";
+import { defaultRegistry } from "../../tools/registry.ts";
+import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
+import type { RunContext } from "./run-context.ts";
+
+export interface KernelTurn {
+  proposals: ModelToolProposal[];
+  finalAnswer?: string;
+  stopReason: "completed" | "continue";
+  tokensIn?: number;
+  tokensOut?: number;
+  estimatedCostUsd?: number;
+  emitSubgraph?: GraphManifestSpec;
+}
+
+export interface SentTurn {
+  turn: KernelTurn;
+  /** Logs the request, response, summary and transcript in one transaction; nothing is logged for a turn that threw. */
+  record: (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions) => void;
+}
+
+export function runTranscript(rc: RunContext): TranscriptItem[] {
+  if (!rc.transcript) {
+    rc.transcript = projectedTranscript(rc.db, rc.runId)
+      .filter((r) => r.superseded_by === null)
+      .map((r) => loadTranscriptItem(rc.db, r.blob_ref));
+  }
+  return rc.transcript;
+}
+
+function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
+  if (rc.prefix) return rc.prefix;
+  const row = rc.db
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'model.request' ORDER BY id LIMIT 1")
+    .get(rc.runId) as { payload: string } | null;
+  const ref = rc.persisted.prefixRef ?? (row ? (JSON.parse(row.payload) as { prefixRef?: string }).prefixRef : undefined);
+  if (ref) {
+    rc.prefix = { ref, bytes: readDbBlob(rc.db, ref).toString("utf8"), stored: true };
+  } else {
+    const bytes = compilePrefix(rc.opts.registry ?? defaultRegistry());
+    rc.prefix = { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
+  }
+  return rc.prefix;
+}
+
+function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
+  const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
+  if (text === undefined || transcript.some((i) => i.kind === "user_text" && i.text === text)) return [];
+  return [{ source: "user", item: scrubTranscriptItem({ kind: "user_text", text }).item }];
+}
+
+export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
+  const { db, runId, opts } = rc;
+  const transcript = runTranscript(rc);
+  const inputs = newInputs(rc, transcript, prompt);
+  const items = [...transcript, ...inputs.map((e) => e.item)];
+  const prefix = pinnedPrefix(rc);
+  const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });
+  const requestHash = sha256Hex(canonicalJson(req.body));
+  // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
+  const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
+  const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
+  if (resp.error) throw new Error(resp.error.message);
+
+  const proposals: ModelToolProposal[] = resp.toolCalls.map((c) => ({ tool: c.name, args: c.args, toolCallId: c.id }));
+  for (const b of resp.brokenCalls) proposals.push({ tool: b.name ?? "unknown", args: null, toolCallId: b.id });
+  const control = resp.stubControl;
+  const derived = proposals.length > 0 || resp.truncated || resp.finishReason !== "stop" ? "continue" : "completed";
+  const stopReason = control?.stopReason ?? derived;
+  const turn: KernelTurn = {
+    proposals,
+    stopReason,
+    ...(stopReason === "completed" && resp.text !== "" ? { finalAnswer: resp.text } : {}),
+    ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
+    ...(resp.usage?.providerCostUsd !== undefined ? { estimatedCostUsd: resp.usage.providerCostUsd } : {}),
+    ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
+  };
+  const assistant: TranscriptItem = { kind: "assistant", text: resp.text, reasoning: resp.reasoning, toolCalls: resp.toolCalls };
+  const model = (req.body.model as string | undefined) ?? undefined;
+
+  const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {
+    const appended: TranscriptItem[] = [];
+    withEventTransaction(db, () => {
+      if (!prefix.stored) storeDbBlob(db, prefix.bytes);
+      if (inputs.length > 0) {
+        const inStored = ingestTranscriptItems(db, inputs);
+        appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
+        appended.push(...inStored.items);
+      }
+      appendEvent(
+        db,
+        runId,
+        "model.request",
+        { nodeId, provider: provider.id, ...(model ? { model } : {}), requestHash, prefixRef: prefix.ref },
+        { actor: "kernel" },
+      );
+      const outStored = ingestTranscriptItems(db, [{ source: "model", item: assistant }]);
+      appendEvent(
+        db,
+        runId,
+        "model.response",
+        {
+          nodeId,
+          blobRef: outStored.meta[0]!.blobRef,
+          finishReason: resp.finishReason,
+          parsedVia: resp.parsedVia,
+          ...(resp.usage ? { usage: resp.usage } : {}),
+        },
+        { actor: "kernel" },
+      );
+      appendEvent(db, runId, "model.turn", modelTurnPayload, modelTurnOpts);
+      appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
+      appended.push(...outStored.items);
+    });
+    prefix.stored = true;
+    transcript.push(...appended);
+  };
+  return { turn, record };
+}
+
+/** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
+export function appendToolResult(rc: RunContext, toolCallId: string, ok: boolean, content: unknown): TranscriptItem[] {
+  const text = typeof content === "string" ? content : JSON.stringify(content ?? null);
+  const stored = ingestTranscriptItems(rc.db, [{ source: "tool", item: { kind: "tool_result", toolCallId, ok, content: text } }]);
+  appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+  return stored.items;
+}
+
+export function noteAppended(rc: RunContext, items: readonly TranscriptItem[]): void {
+  if (rc.transcript) rc.transcript.push(...items);
+}

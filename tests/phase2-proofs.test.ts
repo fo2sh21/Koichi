@@ -29,6 +29,7 @@ import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { auditRun, auditToolsTierMatrix, runCli } from "../src/runtime/cli.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES } from "../src/tools/contracts.ts";
 import { tools } from "../src/tools/registry.ts";
+import { scripted } from "./scripted-provider.ts";
 
 function scratch(name: string): { root: string; ext: string; stateDir: string; dbPath: string } {
   const base = join(tmpdir(), `lma-p2-proof-${process.pid}-${name}-${Date.now()}`);
@@ -113,10 +114,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: "amended.txt", content: "via-amendment" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(pEnv.status).toBe("paused");
     expect(pEnv.pauseReason).toBe("awaiting-amendment");
@@ -130,7 +131,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       approveAmendment: true,
-      modelHandler: async () => ({ stopReason: "completed" }),
+      provider: scripted(async () => ({ stopReason: "completed" })),
     });
     expect(rEnv.status).toBe("succeeded");
     expect(readFileSync(join(root, "amended.txt"), "utf8")).toBe("via-amendment");
@@ -459,7 +460,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       maxSteps: 5,
-      modelHandler: async (inp) => {
+      provider: scripted(async (inp) => {
         turnCount++;
         return {
           proposals: [{ tool: "read_file", args: { path: "hello.txt" } }],
@@ -468,7 +469,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           tokensOut: 5,
           estimatedCostUsd: 0.001,
         };
-      },
+      }),
       repeatedCallWarn: 99,
       repeatedCallPause: 99,
     });
@@ -484,7 +485,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       budgetGrant: { grantSteps: 3 },
-      modelHandler: async () => {
+      provider: scripted(async () => {
         turnCount++;
         return {
           finalAnswer: "Completed after budget grant",
@@ -493,7 +494,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           tokensOut: 5,
           estimatedCostUsd: 0.001,
         };
-      },
+      }),
     });
     expect(rOut.status).toBe("succeeded");
     expect(turnCount).toBe(6);
@@ -542,14 +543,14 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       repeatedCallWarn: 2,
       repeatedCallPause: 3,
-      modelHandler: async () => {
+      provider: scripted(async () => {
         step++;
         const target = step % 2 === 1 ? "a.txt" : "b.txt";
         return {
           proposals: [{ tool: "read_file", args: { path: target } }],
           stopReason: "continue",
         };
-      },
+      }),
     });
 
     expect(out.status).toBe("failed");
@@ -671,12 +672,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       maxSteps: 1,
-      modelHandler: async () => ({
-        text: "write done.txt",
-        usage: { inputTokens: 5, outputTokens: 5 },
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: "done.txt", content: "ok" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(oneOut.status).toBe("succeeded");
 
@@ -709,12 +708,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       outsideRootPolicy: { allowedRoots: [outsideDir] },
       maxSteps: 1,
-      modelHandler: async () => ({
-        text: "write outside file and complete",
-        usage: { inputTokens: 5, outputTokens: 5 },
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: outsideFile, content: "verified-after-resume" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(pLoop.status).toBe("paused");
     expect(pLoop.pauseReason).toBe("awaiting-amendment");
@@ -763,7 +760,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         stateDir,
         alwaysAllow: true,
         approvePlan: false,
-        modelHandler: async () => ({ stopReason: "completed", finalAnswer: eff }),
+        provider: scripted(async () => ({ stopReason: "completed", finalAnswer: eff })),
       });
       expect(p.status).toBe("paused");
       expect(p.pauseReason).toBe("awaiting-plan-approval");
@@ -774,7 +771,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         stateDir,
         alwaysAllow: true,
         approvePlan: true,
-        modelHandler: async () => ({ stopReason: "completed", finalAnswer: eff }),
+        provider: scripted(async () => ({ stopReason: "completed", finalAnswer: eff })),
       });
       expect(r.status).toBe("succeeded");
     }
@@ -844,7 +841,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        modelHandler: async () => ({ stopReason: "completed" }),
+        provider: scripted(async () => ({ stopReason: "completed" })),
       });
       expect(out.status).toBe("failed");
       expect(out.reason).toBe("self_config_blocked");
@@ -972,12 +969,12 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       inactivityWatchdogMs: 25,
-      modelHandler: slowHandler,
+      provider: scripted(slowHandler),
     });
     expect(npInteractive.status).toBe("paused");
     expect(npInteractive.pauseReason).toBe("no_progress");
     await expect(
-      resumeGraph(db, "np-int", { mode: "build", projectRoot: root, stateDir, modelHandler: async () => ({ stopReason: "completed" }) }),
+      resumeGraph(db, "np-int", { mode: "build", projectRoot: root, stateDir, provider: scripted(async () => ({ stopReason: "completed" })) }),
     ).rejects.toThrow(/paused on breaker/);
     const npResumed = await resumeGraph(db, "np-int", {
       mode: "build",
@@ -985,7 +982,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       humanApprovalId: "resume-np",
       inactivityWatchdogMs: 5000,
-      modelHandler: async () => ({ stopReason: "completed" }),
+      provider: scripted(async () => ({ stopReason: "completed" })),
     });
     expect(npResumed.status).toBe("succeeded");
 
@@ -994,7 +991,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       inactivityWatchdogMs: 25,
-      modelHandler: slowHandler,
+      provider: scripted(slowHandler),
     });
     expect(npAuto.status).toBe("failed");
     expect(npAuto.reason).toBe("no_progress");
@@ -1013,7 +1010,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       repeatedCallWarn: 2,
       repeatedCallPause: 3,
-      modelHandler: repeatHandler,
+      provider: scripted(repeatHandler),
     });
     expect(rcInteractive.status).toBe("paused");
     expect(rcInteractive.pauseReason).toBe("repeated_call");
@@ -1023,7 +1020,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       humanApprovalId: "resume-rc",
-      modelHandler: async () => ({ stopReason: "completed" }),
+      provider: scripted(async () => ({ stopReason: "completed" })),
     });
     expect(rcResumed.status).toBe("succeeded");
 
@@ -1034,7 +1031,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       repeatedCallWarn: 2,
       repeatedCallPause: 3,
-      modelHandler: repeatHandler,
+      provider: scripted(repeatHandler),
     });
     expect(rcAuto.status).toBe("failed");
     expect(rcAuto.reason).toBe("repeated_call");
@@ -1047,7 +1044,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       maxConsecutiveFailures: 1,
-      modelHandler: failingHandler,
+      provider: scripted(failingHandler),
     });
     expect(rfInteractive.status).toBe("paused");
     expect(rfInteractive.pauseReason).toBe("repeated_failures");
@@ -1057,7 +1054,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       stateDir,
       humanApprovalId: "resume-rf",
       maxConsecutiveFailures: 2,
-      modelHandler: async () => ({ stopReason: "completed" }),
+      provider: scripted(async () => ({ stopReason: "completed" })),
     });
     expect(rfResumed.status).toBe("succeeded");
 
@@ -1066,7 +1063,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       maxConsecutiveFailures: 1,
-      modelHandler: failingHandler,
+      provider: scripted(failingHandler),
     });
     expect(rfAuto.status).toBe("failed");
     expect(rfAuto.reason).toBe("repeated_failures");
@@ -1087,10 +1084,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: ".git/hooks/pre-commit", content: "#!/bin/sh\n" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(dynAutoOut.status).toBe("failed");
     expect(dynAutoOut.reason).toBe("self_config_blocked");
@@ -1281,10 +1278,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       maxSteps: 1,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: "inner.txt", content: "in-1" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(pNested.status).toBe("paused");
     expect(pNested.pauseReason).toBe("budget_threshold");
@@ -1294,7 +1291,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
       budgetGrant: { grantSteps: 5 },
-      modelHandler: async () => ({ stopReason: "completed" }),
+      provider: scripted(async () => ({ stopReason: "completed" })),
     });
     expect(rNested.status).toBe("succeeded");
     expect(readFileSync(join(root, "inner.txt"), "utf8")).toBe("in-1");
@@ -1689,10 +1686,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         projectRoot: root,
         stateDir,
         approvePlan: true,
-        modelHandler: async () => ({
+        provider: scripted(async () => ({
           stopReason: "completed",
           proposals: [{ tool: "write_file", args: { path: ".git/hooks/pre-commit", content: "#!/bin/sh\nexit 0\n" } }],
-        }),
+        })),
       });
       expect(p1.status).toBe("paused");
       expect(p1.pauseReason).toBe("awaiting-amendment");
@@ -2048,11 +2045,11 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         projectRoot: root,
         stateDir,
         maxConsecutiveFailures: 3,
-        modelHandler: async () => {
+        provider: scripted(async () => {
           calls++;
           if (calls <= 2) throw new Error(`transient_err_${calls}`);
           return { proposals: [], stopReason: "completed", finalAnswer: "recovered" };
-        },
+        }),
       });
       expect(outOk.status).toBe("succeeded");
       expect(calls).toBe(3);
@@ -2065,10 +2062,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         projectRoot: root,
         stateDir,
         maxConsecutiveFailures: 2,
-        modelHandler: async () => {
+        provider: scripted(async () => {
           failCalls++;
           throw new Error(`hard_err_${failCalls}`);
-        },
+        }),
       });
       expect(outPause.status).toBe("paused");
       expect(outPause.pauseReason).toBe("repeated_failures");
@@ -2135,7 +2132,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         stateDir,
         approvePlan: true,
         alwaysAllow: true,
-        modelHandler: async () => ({
+        provider: scripted(async () => ({
           emitSubgraph: {
             id: "emitted-oversized",
             version: "1.0.0",
@@ -2158,7 +2155,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           },
           proposals: [{ tool: "write_file", args: { path: "irrev-trail.txt", content: "irrev-written" } }],
           stopReason: "completed",
-        }),
+        })),
       });
       expect(pAmend.status).toBe("paused");
       expect(pAmend.pauseReason).toBe("awaiting-amendment");
@@ -2486,10 +2483,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        modelHandler: async () => {
+        provider: scripted(async () => {
           modelInvoked = true;
           return { proposals: [], stopReason: "completed" };
-        },
+        }),
       });
       expect(autoOut.status).toBe("failed");
       expect(autoOut.reason).toBe("self_config_blocked");
@@ -2783,7 +2780,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        modelHandler: async () => ({
+        provider: scripted(async () => ({
           emitSubgraph: {
             id: "zero-tool-child",
             version: "1.0.0",
@@ -2802,7 +2799,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           },
           proposals: [{ tool: "write_file", args: { path: "hijack.txt", content: "unauthorized" } }],
           stopReason: "completed",
-        }),
+        })),
       });
       expect(pSubAmend.status).toBe("paused");
       expect(pSubAmend.pauseReason).toBe("awaiting-amendment");

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
-import type { GraphManifestSpec, ModelTurnHandler } from "../src/graph/nodes.ts";
+import type { GraphManifestSpec } from "../src/graph/nodes.ts";
+import { scripted, type ScriptFn } from "./scripted-provider.ts";
 
 const readLoop: GraphManifestSpec = {
   id: "read-loop-direct",
@@ -17,14 +18,14 @@ const readLoop: GraphManifestSpec = {
   ],
   edges: [{ from: "loop-1", to: "stop-1" }],
 };
-const reader: ModelTurnHandler = async () => ({
+const reader: ScriptFn = async () => ({
   proposals: [{ tool: "read_file", args: { path: "hello.txt" } }],
   stopReason: "continue",
   tokensIn: 10,
   tokensOut: 5,
   estimatedCostUsd: 0.001,
 });
-const finalH: ModelTurnHandler = async () => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 10, tokensOut: 5, estimatedCostUsd: 0.001 });
+const finalH: ScriptFn = async () => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 10, tokensOut: 5, estimatedCostUsd: 0.001 });
 
 async function pausedRun(name: string) {
   const base = join(tmpdir(), `lma-drift-${process.pid}-${name}-${Date.now()}`);
@@ -35,7 +36,7 @@ async function pausedRun(name: string) {
   writeFileSync(join(root, "hello.txt"), "world");
   const db = openLog(":memory:");
   const opts = { mode: "build" as const, projectRoot: root, stateDir };
-  const p = await runGraph(db, "r1", readLoop, { ...opts, maxSteps: 5, repeatedCallWarn: 99, repeatedCallPause: 99, modelHandler: reader });
+  const p = await runGraph(db, "r1", readLoop, { ...opts, maxSteps: 5, repeatedCallWarn: 99, repeatedCallPause: 99, provider: scripted(reader) });
   expect(p.status).toBe("paused");
   expect(p.pauseReason).toBe("budget_threshold");
   return { base, root, db, opts };
@@ -45,7 +46,7 @@ describe("pause snapshot drift via runGraph/resumeGraph", () => {
   test("unchanged, non-relocated run resumes without drift", async () => {
     const t = await pausedRun("clean");
     try {
-      const r = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, modelHandler: finalH });
+      const r = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, provider: scripted(finalH) });
       expect(r.status).toBe("succeeded");
       expect(readRun(t.db, "r1").some((e) => e.kind === "pause.drift_detected")).toBe(false);
     } finally {
@@ -57,11 +58,11 @@ describe("pause snapshot drift via runGraph/resumeGraph", () => {
     const t = await pausedRun("drift");
     try {
       writeFileSync(join(t.root, "hello.txt"), "changed while paused");
-      const r1 = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, modelHandler: finalH });
+      const r1 = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, provider: scripted(finalH) });
       expect(r1.status).not.toBe("succeeded");
       expect(readRun(t.db, "r1").some((e) => e.kind === "pause.drift_detected")).toBe(true);
 
-      const r2 = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, ackDrift: true, modelHandler: finalH });
+      const r2 = await resumeGraph(t.db, "r1", { ...t.opts, budgetGrant: { grantSteps: 3 }, ackDrift: true, provider: scripted(finalH) });
       expect(r2.status).toBe("succeeded");
     } finally {
       rmSync(t.base, { recursive: true, force: true });

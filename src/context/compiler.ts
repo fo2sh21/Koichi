@@ -1,0 +1,67 @@
+import { canonicalJson } from "../core/jcs.ts";
+import { pairToolResults, type TranscriptItem } from "../core/transcript.ts";
+import type { DialectProfile } from "../providers/profiles.ts";
+import type { CompiledRequest, PassBackRule } from "../providers/types.ts";
+import { wireSchema, type ToolRegistry } from "../tools/registry.ts";
+
+export const KERNEL_INSTRUCTIONS =
+  "You are a coding agent working inside a harness that checks every tool call. Use the offered tools to do the task, one step at a time. When the task is done, answer in plain text without calling a tool.";
+
+interface WireTool {
+  type: "function";
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}
+
+interface PinnedPrefix {
+  system: string;
+  tools: WireTool[];
+}
+
+export function compilePrefix(registry: ToolRegistry): string {
+  const tools: WireTool[] = [...registry.tools.values()]
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map((d) => ({ type: "function", function: { name: d.name, description: d.description, parameters: wireSchema(d) } }));
+  return canonicalJson({ system: KERNEL_INSTRUCTIONS, tools } satisfies PinnedPrefix);
+}
+
+export interface CompileOptions {
+  passBack: PassBackRule;
+  profile?: DialectProfile;
+  model?: string;
+}
+
+function toMessage(item: TranscriptItem, passBack: PassBackRule): Record<string, unknown> {
+  switch (item.kind) {
+    case "assistant": {
+      const msg: Record<string, unknown> = { role: "assistant", content: item.text };
+      if (item.toolCalls.length > 0) {
+        msg.tool_calls = item.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } }));
+      }
+      if (passBack === "required") {
+        const rc = item.reasoning.filter((r) => r.field === "reasoning_content" && !r.dropped);
+        if (rc.length > 0) msg.reasoning_content = rc.map((r) => r.text).join("");
+      }
+      return msg;
+    }
+    case "tool_result":
+      return { role: "tool", tool_call_id: item.toolCallId, content: item.content };
+    default:
+      return { role: "user", content: item.text };
+  }
+}
+
+/** Pure: no I/O, clock or RNG, so a resumed run compiles the same bytes. */
+export function compile(prefixBytes: string, transcript: readonly TranscriptItem[], o: CompileOptions): CompiledRequest {
+  const prefix = JSON.parse(prefixBytes) as PinnedPrefix;
+  const messages = [{ role: "system", content: prefix.system }, ...pairToolResults(transcript).items.map((i) => toMessage(i, o.passBack))];
+  const body: Record<string, unknown> = {};
+  const model = o.model ?? o.profile?.defaultModel;
+  if (model) body.model = model;
+  body.messages = messages;
+  if (prefix.tools.length > 0) body.tools = prefix.tools;
+  if (o.profile?.streaming) {
+    body.stream = true;
+    if (o.profile.includeUsage) body.stream_options = { include_usage: true };
+  }
+  return { body, toolNames: prefix.tools.map((t) => t.function.name) };
+}

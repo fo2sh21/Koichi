@@ -1,4 +1,5 @@
 import type { ReasoningBlock, TranscriptToolCall } from "../core/transcript.ts";
+import type { GraphManifestSpec } from "../graph/nodes.ts";
 
 /** Posted unchanged by the provider, so its hash proves what was sent. */
 export interface CompiledRequest {
@@ -34,7 +35,14 @@ export interface Usage {
   providerCostUsd?: number;
 }
 
+// No wire parser may produce this: it lets a scripted turn steer the kernel in ways a real model turn cannot.
+export interface StubControl {
+  stopReason?: "completed" | "continue";
+  emitSubgraph?: GraphManifestSpec;
+}
+
 export type StreamEvent =
+  | { type: "stub_control"; control: StubControl }
   | { type: "text"; delta: string }
   | { type: "reasoning"; field: "reasoning_content" | "reasoning"; delta: string }
   | { type: "tool_call"; index: number; id?: string; name?: string; argsDelta?: string; args?: unknown }
@@ -83,4 +91,5 @@ export interface AssembledResponse {
   usage?: Usage;
   parsedVia: ParsedVia;
   error?: Extract<StreamEvent, { type: "error" }>;
+  stubControl?: StubControl;
 }

@@ -17,6 +17,7 @@ import {
   SpawnNode,
 } from "../src/graph/nodes.ts";
 import { createDeterministicPrng, createSealedNodeRuntime } from "../src/graph/runtime.ts";
+import { scripted } from "./scripted-provider.ts";
 
 function scratch(name: string): { root: string; stateDir: string } {
   const base = join(tmpdir(), `lma-p2-graph-${process.pid}-${name}-${Date.now()}`);
@@ -244,7 +245,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async (inp) => {
+      provider: scripted(async (inp) => {
         turns++;
         if (turns === 1) {
           return {
@@ -271,7 +272,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           tokensOut: 5,
           estimatedCostUsd: 0.00005,
         };
-      },
+      }),
     });
 
     expect(reactOut.status).toBe("succeeded");
@@ -314,12 +315,12 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: "config.json", content: '{"ok":true}' } }],
         stopReason: "continue",
         tokensIn: 25,
         tokensOut: 10,
-      }),
+      })),
     });
 
     expect(dagOut.status).toBe("succeeded");
@@ -361,7 +362,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [
           // 1. Overwriting existing keep.txt must be denied by no_destructive
           { tool: "write_file", args: { path: "keep.txt", content: "hacked" } },
@@ -371,7 +372,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           { tool: "write_file", args: { path: "f2.txt", content: "v2" } },
         ],
         stopReason: "completed",
-      }),
+      })),
     });
 
     expect(out.status).toBe("succeeded");
@@ -470,13 +471,13 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       projectRoot: root,
       stateDir,
       approvePlan: true,
-      modelHandler: async () => {
+      provider: scripted(async () => {
         rTurn++;
         return {
           proposals: [{ tool: "write_file", args: { path: "react-out.txt", content: "react-ok" } }],
           stopReason: "completed",
         };
-      },
+      }),
     });
     expect(rOut.status).toBe("succeeded");
     expect(rTurn).toBe(1);
@@ -516,7 +517,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       stateDir,
       approvePlan: true,
       verifierHooks: hooks,
-      modelHandler: async () => {
+      provider: scripted(async () => {
         repCalls++;
         if (repCalls === 1) {
           return {
@@ -528,7 +529,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           proposals: [{ tool: "write_file", args: { path: "pvr.txt", content: "fixed-pvr" } }],
           stopReason: "completed",
         };
-      },
+      }),
     });
     expect(pvrPaused.status).toBe("paused");
     expect(pvrPaused.pauseReason).toBe("awaiting-amendment");
@@ -541,10 +542,10 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       verifierHooks: hooks,
       approveAmendment: true,
       humanApprovalId: "approve-repair-amend",
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [{ tool: "write_file", args: { path: "pvr.txt", content: "fixed-pvr" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(pvrBeforeEnd.status).toBe("paused");
     expect(pvrBeforeEnd.pauseReason).toBe("awaiting-ask");
@@ -643,13 +644,13 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         proposals: [
           { tool: "read_file", args: { path: "f.txt" } },
           { tool: "read_file", args: { path: "f.txt" } },
         ],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(mtOut.status).toBe("failed");
     expect(mtOut.reason).toBe("cap_exceeded");
@@ -666,7 +667,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler: async () => ({ stopReason: "continue", proposals: [{ tool: "read_file", args: { path: "f.txt" } }] }),
+      provider: scripted(async () => ({ stopReason: "continue", proposals: [{ tool: "read_file", args: { path: "f.txt" } }] })),
     });
     expect(exOut.status).toBe("failed");
     expect(exOut.reason).toBe("cap_exceeded");
@@ -703,7 +704,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       projectRoot: root,
       stateDir,
       approvePlan: true,
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         emitSubgraph: {
           id: "child-sub",
           version: "1.0.0",
@@ -716,7 +717,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
         },
         proposals: [{ tool: "write_file", args: { path: "after-sub.txt", content: "trailing-prop" } }],
         stopReason: "completed",
-      }),
+      })),
     });
     expect(subPause.status).toBe("paused");
     expect(subPause.pauseReason).toBe("awaiting-amendment");
@@ -779,7 +780,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       projectRoot: root,
       stateDir,
       answer: "go",
-      modelHandler: async () => {
+      provider: scripted(async () => {
         turns++;
         if (turns === 1) {
           return {
@@ -792,7 +793,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           };
         }
         return { stopReason: "completed" };
-      },
+      }),
     });
     db2.close();
     expect(resOut.status).toBe("succeeded");
@@ -845,7 +846,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       stateDir,
       approvePlan: true,
       outsideRootPolicy: { allowReads: true, allowedRoots: [extDir] },
-      modelHandler: async () => ({
+      provider: scripted(async () => ({
         stopReason: "continue",
         emitSubgraph: {
           id: "sub-child",
@@ -876,7 +877,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           ],
         },
         proposals: [{ tool: "write_file", args: { path: "after-sub-prop.txt", content: "trailing-prop" } }],
-      }),
+      })),
     });
     expect(p1.status).toBe("paused");
     expect(p1.pauseReason).toBe("awaiting-amendment");
@@ -936,11 +937,12 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       edges: [{ from: "lp", to: "st" }],
     };
 
-    const modelHandler = async (req: { iteration: number }) => {
+    // One body reason per iteration, so the call count stands in for the loop iteration.
+    const modelHandler = async () => {
       bodyReasonCalls++;
       return {
         proposals: [],
-        stopReason: (req.iteration >= 1 ? "completed" : "continue") as "completed" | "continue",
+        stopReason: (bodyReasonCalls >= 2 ? "completed" : "continue") as "completed" | "continue",
       };
     };
 
@@ -948,7 +950,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      modelHandler,
+      provider: scripted(modelHandler),
     });
     expect(p1.status).toBe("paused");
     expect(p1.pauseReason).toBe("awaiting-ask");
@@ -959,7 +961,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       projectRoot: root,
       stateDir,
       answer: "done-iter-0",
-      modelHandler,
+      provider: scripted(modelHandler),
     });
     expect(p2.status).toBe("paused");
     expect(p2.pauseReason).toBe("awaiting-ask");
@@ -970,7 +972,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       projectRoot: root,
       stateDir,
       answer: "done-iter-1",
-      modelHandler,
+      provider: scripted(modelHandler),
     });
     expect(p3.status).toBe("succeeded");
     expect(bodyReasonCalls).toBe(2);

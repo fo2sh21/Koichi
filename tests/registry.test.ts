@@ -15,6 +15,7 @@ import { createRegistry, defaultRegistry, toolFingerprint, wireSchemaJcs } from 
 import { writeFileTool } from "../src/tools/write_file.ts";
 import { WIRE_SCHEMA_GOLDEN, DEFAULT_REGISTRY_VERSION, TOOL_FINGERPRINT_GOLDEN } from "./golden/registry-golden.ts";
 import { FIXTURES, resumeFixture, type NormEvent } from "./golden/scenarios.ts";
+import { scripted } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -321,7 +322,7 @@ describe("registry pinning", () => {
         edges: [{ from: "loop-1", to: "stop-1" }],
       };
       const readLoop = async () => ({ proposals: [{ tool: "read_file", args: { path: "hello.txt" } }], stopReason: "continue" as const });
-      const p = await runGraph(db, "adopt", manifest, { ...common, maxSteps: 2, repeatedCallWarn: 99, repeatedCallPause: 99, modelHandler: readLoop });
+      const p = await runGraph(db, "adopt", manifest, { ...common, maxSteps: 2, repeatedCallWarn: 99, repeatedCallPause: 99, provider: scripted(readLoop) });
       expect(p.pauseReason).toBe("budget_threshold");
 
       const brandNew = fakeTool({ name: "brand_new", effectClass: "file_write", run: () => ({ ok: true }) });
@@ -331,14 +332,14 @@ describe("registry pinning", () => {
         ++turn === 1
           ? { proposals: [{ tool: "brand_new", args: {} }], stopReason: "continue" as const }
           : { finalAnswer: "done", stopReason: "completed" as const };
-      const asked = await resumeGraph(db, "adopt", { ...common, registry: upgraded, budgetGrant: { grantSteps: 5 }, modelHandler: h });
+      const asked = await resumeGraph(db, "adopt", { ...common, registry: upgraded, budgetGrant: { grantSteps: 5 }, provider: scripted(h) });
       expect(asked.pauseReason).toBe("awaiting-amendment");
-      const ran = await resumeGraph(db, "adopt", { ...common, registry: upgraded, approveAmendment: true, humanApprovalId: "x1", modelHandler: h });
+      const ran = await resumeGraph(db, "adopt", { ...common, registry: upgraded, approveAmendment: true, humanApprovalId: "x1", provider: scripted(h) });
       expect(ran.status).toBe("paused");
       expect(ran.events.some((e) => e.kind === "tool.result" && e.payload.includes('"brand_new"'))).toBe(true);
 
       const changed = createRegistry([readFileTool, writeFileTool, { ...brandNew, schemaVersion: 2 }]);
-      const again = await resumeGraph(db, "adopt", { ...common, registry: changed, humanApprovalId: "x2", modelHandler: h });
+      const again = await resumeGraph(db, "adopt", { ...common, registry: changed, humanApprovalId: "x2", provider: scripted(h) });
       expect(again.pauseReason).toBe("registry-changed");
       expect(again.registryChanged).toEqual(["brand_new"]);
     } finally {

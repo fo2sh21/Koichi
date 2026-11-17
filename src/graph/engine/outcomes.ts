@@ -39,10 +39,11 @@ export function saveCursorAndPause(
     savedTopFrames = cloneFramesList(savedSubgraphStack[0].parentFrames);
   }
   const nextPersisted: PersistedGraphState = {
-    v: 1,
+    v: 2,
     runId,
     manifest: persisted.manifest,
     registrySnapshot: persisted.registrySnapshot,
+    ...((rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef) ? { prefixRef: rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef } : {}),
     planEnvelope: rc.currentEnvelope,
     cursor: {
       currentNodeId: savedTopNodeId,

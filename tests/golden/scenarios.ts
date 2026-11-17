@@ -10,8 +10,8 @@ import {
   buildPlanVerifyRepairGraph,
   buildReActGraph,
   type GraphManifestSpec,
-  type ModelTurnHandler,
 } from "../../src/graph/nodes.ts";
+import { scripted, type ScriptFn } from "../scripted-provider.ts";
 
 export interface ScenarioCtx {
   db: Database;
@@ -49,7 +49,7 @@ function collect(ctx: ScenarioCtx, outcomes: GraphRunOutcome[], runIds: string[]
   return { statuses: outcomes.map((o) => (o.pauseReason ? `${o.status}:${o.pauseReason}` : o.reason ? `${o.status}:${o.reason}` : o.status)), runs };
 }
 
-export const HANDLERS: Record<string, () => ModelTurnHandler> = {
+export const HANDLERS: Record<string, () => ScriptFn> = {
   final: () => async () => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 10, tokensOut: 5, estimatedCostUsd: 0.001 }),
   readLoop: () => async () => ({
     proposals: [{ tool: "read_file", args: { path: "hello.txt" } }],
@@ -102,14 +102,14 @@ export const HANDLERS: Record<string, () => ModelTurnHandler> = {
 };
 
 export const EXTRA_HANDLERS = {
-  writeBodyAndComplete: (): ModelTurnHandler => async () => ({
+  writeBodyAndComplete: (): ScriptFn => async () => ({
     proposals: [{ tool: "write_file", args: { path: "body.txt", content: "body" } }],
     stopReason: "completed",
     tokensIn: 5,
     tokensOut: 5,
   }),
   /** In-root write, outside-root write (needs amendment), then another in-root write: the batch pauses mid-way. */
-  threeWrites: (outsideFile: string): ModelTurnHandler => async () => ({
+  threeWrites: (outsideFile: string): ScriptFn => async () => ({
     proposals: [
       { tool: "write_file", args: { path: "m1.txt", content: "one" } },
       { tool: "write_file", args: { path: outsideFile, content: "two" } },
@@ -284,7 +284,7 @@ export const GOLDEN: GoldenScenario[] = [
     name: "direct-reason",
     expect: ["succeeded"],
     async run(ctx) {
-      const o = await runGraph(ctx.db, "g-direct-reason", buildDirectGraph({ id: "direct-reason", prompt: "hi" }), { ...base(ctx), modelHandler: HANDLERS.final!() });
+      const o = await runGraph(ctx.db, "g-direct-reason", buildDirectGraph({ id: "direct-reason", prompt: "hi" }), { ...base(ctx), provider: scripted(HANDLERS.final!()) });
       return collect(ctx, [o], ["g-direct-reason"]);
     },
   },
@@ -298,7 +298,7 @@ export const GOLDEN: GoldenScenario[] = [
         declaredEffectClass: "file_write",
         verify: { verifierKind: "file_hash", path: "out.txt" },
       });
-      const o = await runGraph(ctx.db, "g-react", m, { ...base(ctx), approvePlan: true, modelHandler: HANDLERS.reactThreeTurn!() });
+      const o = await runGraph(ctx.db, "g-react", m, { ...base(ctx), approvePlan: true, provider: scripted(HANDLERS.reactThreeTurn!()) });
       return collect(ctx, [o], ["g-react"]);
     },
   },
@@ -311,7 +311,7 @@ export const GOLDEN: GoldenScenario[] = [
         steps: [{ tool: "write_file", args: { path: "config.json", content: "{bad-json" } }],
         verify: { verifierKind: "schema_check", path: "config.json", requiredKeys: ["ok"] },
       });
-      const o = await runGraph(ctx.db, "g-pvr", m, { ...base(ctx), approvePlan: true, modelHandler: HANDLERS.repairJson!() });
+      const o = await runGraph(ctx.db, "g-pvr", m, { ...base(ctx), approvePlan: true, provider: scripted(HANDLERS.repairJson!()) });
       return collect(ctx, [o], ["g-pvr"]);
     },
   },
@@ -320,7 +320,7 @@ export const GOLDEN: GoldenScenario[] = [
     expect: ["paused:awaiting-plan-approval", "succeeded"],
     async run(ctx) {
       const p = await runGraph(ctx.db, "g-approval", selfConfigPlan, base(ctx));
-      const r = await resumeGraph(ctx.db, "g-approval", { ...base(ctx), approvePlan: true, modelHandler: HANDLERS.final!() });
+      const r = await resumeGraph(ctx.db, "g-approval", { ...base(ctx), approvePlan: true, provider: scripted(HANDLERS.final!()) });
       return collect(ctx, [p, r], ["g-approval"]);
     },
   },
@@ -338,8 +338,8 @@ export const GOLDEN: GoldenScenario[] = [
     expect: ["paused:budget_threshold", "succeeded"],
     async run(ctx) {
       const opts = { ...base(ctx), maxSteps: 5, repeatedCallWarn: 99, repeatedCallPause: 99 };
-      const p = await runGraph(ctx.db, "g-budget", readLoop("direct"), { ...opts, modelHandler: HANDLERS.readLoop!() });
-      const r = await resumeGraph(ctx.db, "g-budget", { ...base(ctx), budgetGrant: { grantSteps: 3 }, modelHandler: HANDLERS.final!() });
+      const p = await runGraph(ctx.db, "g-budget", readLoop("direct"), { ...opts, provider: scripted(HANDLERS.readLoop!()) });
+      const r = await resumeGraph(ctx.db, "g-budget", { ...base(ctx), budgetGrant: { grantSteps: 3 }, provider: scripted(HANDLERS.final!()) });
       return collect(ctx, [p, r], ["g-budget"]);
     },
   },
@@ -351,7 +351,7 @@ export const GOLDEN: GoldenScenario[] = [
         ...base(ctx),
         repeatedCallWarn: 2,
         repeatedCallPause: 3,
-        modelHandler: HANDLERS.oscillate!(),
+        provider: scripted(HANDLERS.oscillate!()),
       });
       return collect(ctx, [o], ["g-breaker-auto"]);
     },
@@ -364,7 +364,7 @@ export const GOLDEN: GoldenScenario[] = [
         ...base(ctx),
         repeatedCallWarn: 2,
         repeatedCallPause: 3,
-        modelHandler: HANDLERS.oscillate!(),
+        provider: scripted(HANDLERS.oscillate!()),
       });
       return collect(ctx, [o], ["g-breaker-int"]);
     },
@@ -373,7 +373,7 @@ export const GOLDEN: GoldenScenario[] = [
     name: "subgraph-ask-resume",
     expect: ["paused:awaiting-amendment", "paused:awaiting-ask", "succeeded"],
     async run(ctx) {
-      const p = await runGraph(ctx.db, "g-sub", subgraphParent, { ...base(ctx), approvePlan: true, modelHandler: HANDLERS.emitAskSubgraph!() });
+      const p = await runGraph(ctx.db, "g-sub", subgraphParent, { ...base(ctx), approvePlan: true, provider: scripted(HANDLERS.emitAskSubgraph!()) });
       const a = await resumeGraph(ctx.db, "g-sub", { ...base(ctx), approveAmendment: true, humanApprovalId: "golden-sub" });
       const r = await resumeGraph(ctx.db, "g-sub", { ...base(ctx), answer: "yes" });
       return collect(ctx, [p, a, r], ["g-sub"]);
@@ -383,8 +383,8 @@ export const GOLDEN: GoldenScenario[] = [
     name: "loop-body-ask-resume",
     expect: ["paused:awaiting-ask", "succeeded"],
     async run(ctx) {
-      const p = await runGraph(ctx.db, "g-loop-body", loopBodyAsk, { ...base(ctx), modelHandler: EXTRA_HANDLERS.writeBodyAndComplete() });
-      const r = await resumeGraph(ctx.db, "g-loop-body", { ...base(ctx), answer: "yes", modelHandler: EXTRA_HANDLERS.writeBodyAndComplete() });
+      const p = await runGraph(ctx.db, "g-loop-body", loopBodyAsk, { ...base(ctx), provider: scripted(EXTRA_HANDLERS.writeBodyAndComplete()) });
+      const r = await resumeGraph(ctx.db, "g-loop-body", { ...base(ctx), answer: "yes", provider: scripted(EXTRA_HANDLERS.writeBodyAndComplete()) });
       return collect(ctx, [p, r], ["g-loop-body"]);
     },
   },
@@ -399,7 +399,7 @@ export const GOLDEN: GoldenScenario[] = [
       const p = await runGraph(ctx.db, "g-multi", multiProposal, {
         ...base(ctx),
         ...policy,
-        modelHandler: EXTRA_HANDLERS.threeWrites(join(ext, "m2.txt")),
+        provider: scripted(EXTRA_HANDLERS.threeWrites(join(ext, "m2.txt"))),
       });
       const a = await resumeGraph(ctx.db, "g-multi", { ...base(ctx), ...policy, approveAmendment: true, humanApprovalId: "golden-multi" });
       const r = await resumeGraph(ctx.db, "g-multi", { ...base(ctx), ...policy, humanApprovalId: "golden-multi-unverified" });
@@ -452,7 +452,7 @@ export interface FixtureScenario {
   runId: string;
   expectPause: string;
   pause(ctx: ScenarioCtx): Promise<GraphRunOutcome>;
-  resume: { opts: Omit<ResumeGraphOptions, "mode" | "projectRoot" | "stateDir" | "modelHandler">; handler?: string };
+  resume: { opts: Omit<ResumeGraphOptions, "mode" | "projectRoot" | "stateDir" | "provider">; handler?: string };
 }
 
 export const FIXTURES: FixtureScenario[] = [
@@ -480,7 +480,7 @@ export const FIXTURES: FixtureScenario[] = [
         maxSteps: 5,
         repeatedCallWarn: 99,
         repeatedCallPause: 99,
-        modelHandler: HANDLERS.readLoop!(),
+        provider: scripted(HANDLERS.readLoop!()),
       }),
     // The loop read hello.txt, so the pause snapshot tracks its absolute path. Relocating the fixture
     // is therefore (correctly) seen as drift; the resume acknowledges it, which also covers ackDrift.
@@ -492,7 +492,7 @@ export const FIXTURES: FixtureScenario[] = [
     expectPause: "awaiting-ask",
     // Two pre-M0 steps: the emitted subgraph first pauses for amendment approval, then at the ask inside it.
     pause: async (ctx) => {
-      await runGraph(ctx.db, "fx-sub", subgraphParent, { ...base(ctx), approvePlan: true, modelHandler: HANDLERS.emitAskSubgraph!() });
+      await runGraph(ctx.db, "fx-sub", subgraphParent, { ...base(ctx), approvePlan: true, provider: scripted(HANDLERS.emitAskSubgraph!()) });
       return resumeGraph(ctx.db, "fx-sub", { ...base(ctx), approveAmendment: true, humanApprovalId: "fixture-sub" });
     },
     resume: { opts: { answer: "yes" } },
@@ -503,7 +503,7 @@ export async function resumeFixture(ctx: ScenarioCtx, fx: FixtureScenario): Prom
   const o = await resumeGraph(ctx.db, fx.runId, {
     ...base(ctx),
     ...fx.resume.opts,
-    ...(fx.resume.handler ? { modelHandler: HANDLERS[fx.resume.handler]!() } : {}),
+    ...(fx.resume.handler ? { provider: scripted(HANDLERS[fx.resume.handler]!()) } : {}),
   });
   const status = o.pauseReason ? `${o.status}:${o.pauseReason}` : o.reason ? `${o.status}:${o.reason}` : o.status;
   return { status, events: normalize(readRun(ctx.db, fx.runId)) };

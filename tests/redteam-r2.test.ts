@@ -12,6 +12,7 @@ import { runCli } from "../src/runtime/cli.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
+import { scripted } from "./scripted-provider.ts";
 
 const scratchDirs: string[] = [];
 afterAll(() => {
@@ -205,7 +206,7 @@ describe("#27 a breaker accounts for the proposals it stops", () => {
         projectRoot: root,
         approvePlan: true,
         maxConsecutiveFailures: 1,
-        modelHandler: () =>
+        provider: scripted(() =>
           ++turn === 1
             ? {
                 proposals: [
@@ -217,7 +218,7 @@ describe("#27 a breaker accounts for the proposals it stops", () => {
                 tokensIn: 1,
                 tokensOut: 1,
               }
-            : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+            : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 }),
       },
     );
     expect(out.pauseReason).toBe("repeated_failures");
@@ -247,9 +248,9 @@ describe("#26 an amendment records its own approval id", () => {
       ++turn === 1
         ? { proposals: [{ tool: "write_file", args: { path: "w.txt", content: "w" } }], stopReason: "continue" as const, tokensIn: 1, tokensOut: 1 }
         : { finalAnswer: "done", stopReason: "completed" as const, tokensIn: 1, tokensOut: 1 };
-    const p = await runGraph(db, "am", manifest, { mode: "build", projectRoot: root, stateDir, approvePlan: true, modelHandler });
+    const p = await runGraph(db, "am", manifest, { mode: "build", projectRoot: root, stateDir, approvePlan: true, provider: scripted(modelHandler) });
     expect(p.pauseReason).toBe("awaiting-amendment");
-    await resumeGraph(db, "am", { mode: "build", projectRoot: root, stateDir, approveAmendment: true, humanApprovalId: "H1", modelHandler });
+    await resumeGraph(db, "am", { mode: "build", projectRoot: root, stateDir, approveAmendment: true, humanApprovalId: "H1", provider: scripted(modelHandler) });
     const events = readRun(db, "am");
     const amend = JSON.parse(events.find((e) => e.kind === "plan.amendment_approved")!.payload);
     expect(amend.humanApprovalId).not.toBe("H1");

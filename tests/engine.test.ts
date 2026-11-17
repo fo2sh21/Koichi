@@ -8,6 +8,7 @@ import { readPersistedState } from "../src/graph/engine/resume.ts";
 import { resumeGraph, runGraph, type PersistedGraphState } from "../src/graph/executor.ts";
 import { buildDirectGraph, hydrateGraphNode, type GraphManifestSpec, type GraphNodeSpec, type LoopNode, type LoopStepInput } from "../src/graph/nodes.ts";
 import type { SealedNodeRuntime } from "../src/graph/runtime.ts";
+import { scripted } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -216,7 +217,7 @@ describe("#9a amendments may not widen pinned constraints", () => {
   test("an emitted subgraph that widens a pinned constraint is rejected", async () => {
     const db = openLog(":memory:");
     try {
-      const out = await runGraph(db, "widen", parent(), { ...setup(), modelHandler: emitter([{ id: "c1", maxFiles: 5 }]) });
+      const out = await runGraph(db, "widen", parent(), { ...setup(), provider: scripted(emitter([{ id: "c1", maxFiles: 5 }])) });
       expect(out.status).toBe("failed");
       expect(out.reason).toBe("amendment_rejected");
       expect(readRun(db, "widen").some((e) => e.kind === "subgraph.emitted")).toBe(false);
@@ -230,7 +231,7 @@ describe("#9a amendments may not widen pinned constraints", () => {
     try {
       const out = await runGraph(db, "narrow", parent(), {
         ...setup(),
-        modelHandler: emitter([{ id: "c1", maxFiles: 1, noDestructive: true }, { id: "c2", projectRootOnly: true }]),
+        provider: scripted(emitter([{ id: "c1", maxFiles: 1, noDestructive: true }, { id: "c2", projectRootOnly: true }])),
       });
       expect(out.status).toBe("succeeded");
       expect(readRun(db, "narrow").some((e) => e.kind === "subgraph.emitted")).toBe(true);
@@ -243,7 +244,7 @@ describe("#9a amendments may not widen pinned constraints", () => {
     const db = openLog(":memory:");
     try {
       const common = setup();
-      const paused = await runGraph(db, "pend", parent([], 1), { ...common, modelHandler: emitter([{ id: "c1", maxFiles: 9 }]) });
+      const paused = await runGraph(db, "pend", parent([], 1), { ...common, provider: scripted(emitter([{ id: "c1", maxFiles: 9 }])) });
       expect(paused.pauseReason).toBe("awaiting-amendment");
       appendEvent(db, "pend", "constraint.pinned", { constraint: { id: "c1", maxFiles: 1 } }, { actor: "kernel" });
       const res = await resumeGraph(db, "pend", { ...common, approveAmendment: true, humanApprovalId: "p1" });

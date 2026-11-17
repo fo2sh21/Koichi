@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { canonicalJson } from "../core/jcs.ts";
 import { sha256Hex } from "../core/state-dir.ts";
+import { askUserTool } from "./ask_user.ts";
 import { effectClassOf, type ToolDef } from "./contracts.ts";
+import { currentTimeTool } from "./current_time.ts";
 import { readFileTool } from "./read_file.ts";
 import { writeFileTool } from "./write_file.ts";
 
@@ -78,7 +80,7 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
 let defaultInstance: ToolRegistry | undefined;
 
 export function defaultRegistry(): ToolRegistry {
-  return (defaultInstance ??= createRegistry([readFileTool, writeFileTool]));
+  return (defaultInstance ??= createRegistry([askUserTool, currentTimeTool, readFileTool, writeFileTool]));
 }
 
 export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {

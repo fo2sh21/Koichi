@@ -174,6 +174,8 @@ export async function executeFromState(
           undefined,
           fallbackRev,
           deferredResumeMeta,
+          undefined,
+          pending.toolCallId,
         );
         if (disp.earlyReturn) return disp.earlyReturn;
         if (pending.remainingProposals && pending.remainingProposals.length > 0) {
@@ -190,6 +192,9 @@ export async function executeFromState(
               pending.stopReasonAfterPending,
               undefined,
               fallbackRev,
+              undefined,
+              undefined,
+              rem.toolCallId,
             );
             if (remDisp.earlyReturn) return remDisp.earlyReturn;
           }
@@ -716,6 +721,9 @@ export async function executeFromState(
               finishedSub.stopReasonAfterSubgraph,
               undefined,
               finishedSub.outerNodeReversibility ?? desugared.nodes.get(finishedSub.nodeId)?.reversibility,
+              undefined,
+              undefined,
+              rem.toolCallId,
             );
             if (remDisp.earlyReturn) return remDisp.earlyReturn;
           }

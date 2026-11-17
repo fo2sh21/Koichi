@@ -10,9 +10,23 @@ import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gatewa
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
-import { createOpenCodeGoHandler } from "./opencode-go.ts";
+import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
+import { OPENCODE_GO, type DialectProfile } from "../providers/profiles.ts";
+import type { Provider } from "../providers/types.ts";
+import { resolveBaseUrlEnv } from "./opencode-go.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+
+// Keeps the old adapter's endpoint and model until the Go defaults change on purpose: a user's key must keep hitting the same place.
+function liveModel(): { provider?: Provider; profile?: DialectProfile; model?: string } {
+  if (!process.env.OPENCODE_GO_API_KEY) return {};
+  const baseUrl = resolveBaseUrlEnv() ?? "https://opencode.ai/zen/go/v1";
+  return {
+    provider: createOpenAICompatProvider(OPENCODE_GO, { baseUrl, random: Math.random, nowMs: Date.now }),
+    profile: OPENCODE_GO,
+    model: process.env.OPENCODE_GO_MODEL ?? "glm-5",
+  };
+}
 
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
 
@@ -422,7 +436,6 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       }
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
-      const modelHandler = process.env.OPENCODE_GO_API_KEY ? createOpenCodeGoHandler() : undefined;
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -435,7 +448,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
-        modelHandler,
+        ...liveModel(),
       });
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -455,7 +468,6 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const answer = getFlag("--answer");
       const humanApprovalId =
         getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
-      const modelHandler = process.env.OPENCODE_GO_API_KEY ? createOpenCodeGoHandler() : undefined;
 
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -471,7 +483,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        modelHandler,
+        ...liveModel(),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),
           ...(grantTokens !== undefined ? { grantTokens } : {}),

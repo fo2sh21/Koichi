@@ -47,20 +47,22 @@ export function handleBreakerTrigger(
   );
 }
 
-export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: () => Promise<T>): Promise<T> {
+export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const { watchdogMs } = rc;
   const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
   if (remainingMs <= 0) {
     throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const p = Promise.resolve().then(fn);
+  const abort = new AbortController();
+  const p = Promise.resolve().then(() => fn(abort.signal));
   p.catch(() => {});
   try {
     return await Promise.race([
       p,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
+          abort.abort();
           reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
         }, remainingMs);
       }),

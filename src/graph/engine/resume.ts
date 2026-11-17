@@ -1,6 +1,8 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { entropyHex, wallClock } from "../../core/clock.ts";
-import { appendEvent, finishRun, readRun, recordBudgetReset, setRunStatus } from "../../core/event-log.ts";
+import { appendEvent, finishRun, readRun, recordBudgetReset, setRunStatus, withEventTransaction } from "../../core/event-log.ts";
+import { projectedTranscript } from "../../core/projections.ts";
+import { ingestTranscriptItems, seedItemsFromV1 } from "../../core/transcript.ts";
 import {
   acquireWorkspaceLease,
   releaseWorkspaceLease,
@@ -29,8 +31,26 @@ import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
   const v = (blob as { v?: unknown }).v;
   if (v === undefined) return { ...blob, v: 1 };
-  if (v !== 1) throw new Error(`persisted graph state v${String(v)} is newer than this code (v1): refuse, upgrade the code`);
+  if (v !== 1 && v !== 2) throw new Error(`persisted graph state v${String(v)} is newer than this code (v2): refuse, upgrade the code`);
   return blob;
+}
+
+// A v1 state was paused before the transcript existed; seed it once, or the model resumes with no history.
+function seedV1Transcript(db: Database, persisted: PersistedGraphState): PersistedGraphState {
+  if (persisted.v !== 1) return persisted;
+  if (projectedTranscript(db, persisted.runId).length === 0) {
+    withLogWriteRetry("transcript.seeded", () =>
+      withEventTransaction(db, () => {
+        const items = seedItemsFromV1(persisted.manifest, persisted.cursor.observations);
+        const stored = ingestTranscriptItems(
+          db,
+          items.map((item) => ({ source: item.kind === "user_text" ? ("user" as const) : ("harness" as const), item })),
+        );
+        appendEvent(db, persisted.runId, "transcript.seeded", { items: stored.meta, fromStateVersion: 1 }, { actor: "kernel" });
+      }),
+    );
+  }
+  return { ...persisted, v: 2 };
 }
 
 export function findLatestPlanStateRef(db: Database, runId: string): string | null {
@@ -101,7 +121,7 @@ export async function resumeGraph(
           events: safeReadRun(db, runId),
         };
       }
-      persisted = { ...persisted, v: 1, registrySnapshot: fresh };
+      persisted = { ...persisted, registrySnapshot: fresh };
       if (opts.stateDir) {
         const repinnedRef = writeManifest(opts.stateDir, persisted);
         withLogWriteRetry("plan.registry_repinned", () =>
@@ -523,6 +543,7 @@ export async function resumeGraph(
       runLockTaken = true;
     }
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "user"));
+    persisted = seedV1Transcript(db, persisted);
     leaseHandedOff = true;
     return await executeFromState(db, desugared, persisted, opts, {
       humanApprovalId: effectiveApprovalId,
