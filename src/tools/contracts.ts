@@ -50,8 +50,8 @@ export function isValidDeclaredEffectClass(declared: EffectClass, registryEffect
 }
 
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
-  /sk-[A-Za-z0-9]{8,}/g,
-  // #20: dashed and underscored keys (sk-ant-, sk-proj-); \b keeps ids like "ask-then-write" out.
+  // #20: dashed and underscored keys (sk-ant-, sk-proj-). \b keeps "task-12345678" and "ask-then-write" out;
+  // the old unanchored sk- pattern refused writes containing them.
   /\bsk-[A-Za-z0-9_-]{8,}/g,
   /hf_[A-Za-z0-9]{8,}/g,
   /gh[pousr]_[A-Za-z0-9]{8,}/g,
