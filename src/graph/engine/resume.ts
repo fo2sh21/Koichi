@@ -8,7 +8,7 @@ import {
   WorkspaceLeaseConflictError,
   type AcquiredWorkspaceLease,
 } from "../../core/lease.ts";
-import { readManifest, writeManifest } from "../../core/state-dir.ts";
+import { acquireRunProcessLock, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { getAlwaysAllow, getPinnedConstraints, setAlwaysAllow } from "../../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
@@ -68,6 +68,7 @@ export async function resumeGraph(
 
   let heldLease: AcquiredWorkspaceLease | null = null;
   let leaseHandedOff = false;
+  let runLockTaken = false;
 
   try {
     const parity = verifyRegistrySnapshotParity(
@@ -515,12 +516,18 @@ export async function resumeGraph(
       amendmentApproved = false;
     }
 
+    // #16: lock before the run leaves paused, or another process's sweep can interrupt it.
+    if (opts.stateDir) {
+      acquireRunProcessLock(opts.stateDir, runId);
+      runLockTaken = true;
+    }
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "user"));
     leaseHandedOff = true;
     return await executeFromState(db, desugared, persisted, opts, {
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
       heldLease,
+      runLockHeld: Boolean(opts.stateDir),
     });
   } catch (err) {
     if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
@@ -544,5 +551,6 @@ export async function resumeGraph(
         releaseWorkspaceLease(db, runId, heldLease);
       } catch {}
     }
+    if (runLockTaken) releaseRunProcessLock(opts.stateDir, runId);
   }
 }

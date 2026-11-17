@@ -16,6 +16,8 @@ export interface ResumeContext {
   humanApprovalId?: string;
   amendmentApproved?: boolean;
   heldLease?: AcquiredWorkspaceLease | null;
+  /** The caller already holds the run process lock; executeFromState still releases it. */
+  runLockHeld?: boolean;
 }
 
 export class RunContext {

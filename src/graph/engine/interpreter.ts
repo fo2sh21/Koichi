@@ -79,7 +79,7 @@ export async function executeFromState(
 
   const markDistinctProgress = bindRc(rc, guards.markDistinctProgress);
 
-  if (opts.stateDir) {
+  if (opts.stateDir && !resumeCtx.runLockHeld) {
     acquireRunProcessLock(opts.stateDir, runId);
   }
 

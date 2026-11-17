@@ -53,6 +53,89 @@ function probeDb(db: SqlDb, match: RegExp, probe: (args: unknown[]) => void): Sq
   });
 }
 
+describe("#16 a live run is never sweepable", () => {
+  test("runGraph holds the run lock before the run row exists", async () => {
+    const { root, stateDir } = scratch("new");
+    writeFileSync(join(root, "a.txt"), "x");
+    const seen: boolean[] = [];
+    const db = probeDb(openLog(":memory:"), /^INSERT INTO runs /, () => seen.push(isRunProcessLockAlive(stateDir, "new")));
+    const out = await runGraph(db, "new", buildDirectGraph({ id: "d", tool: "read_file", args: { path: "a.txt" } }), {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+    });
+    expect(out.status).toBe("succeeded");
+    expect(seen).toEqual([true]);
+    expect(isRunProcessLockAlive(stateDir, "new")).toBe(false);
+  });
+
+  test("runGraph releases the run lock when the run id already exists", async () => {
+    const { root, stateDir } = scratch("dup");
+    writeFileSync(join(root, "a.txt"), "x");
+    const db = openLog(":memory:");
+    startRun(db, "dup");
+    await expect(
+      runGraph(db, "dup", buildDirectGraph({ id: "d", tool: "read_file", args: { path: "a.txt" } }), { mode: "build", projectRoot: root, stateDir }),
+    ).rejects.toThrow();
+    expect(isRunProcessLockAlive(stateDir, "dup")).toBe(false);
+  });
+
+  test("resumeGraph holds the run lock before the run leaves paused", async () => {
+    const { root, stateDir } = scratch("resume");
+    const raw = openLog(":memory:");
+    const manifest: GraphManifestSpec = {
+      id: "ask",
+      version: "1.0.0",
+      entryNodeId: "a1",
+      nodes: [
+        { id: "a1", kind: "ask", question: "q?" },
+        { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [{ from: "a1", to: "s1" }],
+    };
+    const p = await runGraph(raw, "res", manifest, { mode: "build", projectRoot: root, stateDir });
+    expect(p.status).toBe("paused");
+    const seen: boolean[] = [];
+    const db = probeDb(raw, /^UPDATE runs SET status = \?/, (a) => {
+      if (a[0] === "running") seen.push(isRunProcessLockAlive(stateDir, "res"));
+    });
+    const out = await resumeGraph(db, "res", { mode: "build", projectRoot: root, stateDir, answer: "yes" });
+    expect(out.status).toBe("succeeded");
+    expect(seen).toEqual([true]);
+    expect(isRunProcessLockAlive(stateDir, "res")).toBe(false);
+  });
+
+  test("sweep re-checks the workspace lease inside its transaction", () => {
+    const { root, stateDir } = scratch("lease");
+    const db = openLog(":memory:");
+    startRun(db, "R");
+    let lease: ReturnType<typeof acquireWorkspaceLease> | null = null;
+    const swept = sweepOrphans(db, undefined, {
+      stateDir,
+      _beforeSweepRun: (id) => {
+        if (id === "R") lease = acquireWorkspaceLease(db, "R", [root], { stateDir });
+      },
+    });
+    expect(swept).toEqual([]);
+    expect((db.query("SELECT status FROM runs WHERE id = 'R'").get() as { status: string }).status).toBe("proposed");
+    if (lease) releaseWorkspaceLease(db, "R", lease);
+  });
+
+  test("sweep re-checks the run lock inside its transaction", () => {
+    const { stateDir } = scratch("runlock");
+    const db = openLog(":memory:");
+    startRun(db, "R");
+    const swept = sweepOrphans(db, undefined, {
+      stateDir,
+      _beforeSweepRun: (id) => {
+        if (id === "R") acquireRunProcessLock(stateDir, "R");
+      },
+    });
+    releaseRunProcessLock(stateDir, "R");
+    expect(swept).toEqual([]);
+  });
+});
+
 describe("#17 checkpoint creation is atomic", () => {
   test("a failed checkpoints-row insert leaves no checkpoint.created event", () => {
     const { root, stateDir } = scratch("ckpt");

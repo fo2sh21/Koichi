@@ -1,7 +1,7 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
-import { writeManifest } from "../core/state-dir.ts";
+import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
 import { setAlwaysAllow } from "../gateway/gateway.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
@@ -42,6 +42,8 @@ export async function runGraph(
     registry: opts.registry,
   });
 
+  // #16: a run row without a live lock is an orphan to every other process's sweep.
+  if (opts.stateDir) acquireRunProcessLock(opts.stateDir, runId);
   try {
     withLogWriteRetry("startRun", () =>
       startRun(db, runId, {
@@ -131,7 +133,7 @@ export async function runGraph(
     }
 
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "kernel"));
-    return await executeFromState(db, desugared, initialPersisted, opts, {});
+    return await executeFromState(db, desugared, initialPersisted, opts, { runLockHeld: Boolean(opts.stateDir) });
   } catch (err) {
     if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
       return enterMaintenanceReadOnly(
@@ -142,5 +144,7 @@ export async function runGraph(
       );
     }
     throw err;
+  } finally {
+    if (opts.stateDir) releaseRunProcessLock(opts.stateDir, runId);
   }
 }

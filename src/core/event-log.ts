@@ -616,12 +616,12 @@ export function sweepOrphans(db: Database, exceptRunId?: string, opts: SweepOpti
     if (isRunProcessLockAlive(opts.stateDir, r.id)) continue;
     if (hasLiveWorkspaceLeaseForRun(opts.stateDir, r.id)) continue;
     opts._beforeSweepRun?.(r.id);
-    if (sweepSingleOrphanRun(db, r.id)) out.push(r.id);
+    if (sweepSingleOrphanRun(db, r.id, opts.stateDir)) out.push(r.id);
   }
   return out;
 }
 
-function sweepSingleOrphanRun(db: Database, runId: string): boolean {
+function sweepSingleOrphanRun(db: Database, runId: string, stateDir: string | undefined): boolean {
   const update = q(
     db,
     "UPDATE runs SET status = 'interrupted', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
@@ -630,6 +630,8 @@ function sweepSingleOrphanRun(db: Database, runId: string): boolean {
   withRetrySeq(db, runId, (s) => {
     const cur = q(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
     if (!cur || cur.status === "paused" || TERMINAL_STATUS_SET.has(cur.status)) throw new SweepSkip();
+    // #16: a lock taken after the out-of-transaction check must still save the run.
+    if (isRunProcessLockAlive(stateDir, runId) || hasLiveWorkspaceLeaseForRun(stateDir, runId)) throw new SweepSkip();
     checkTransition(db, runId, "interrupted");
     const events = q(
       db,
