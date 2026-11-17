@@ -23,6 +23,9 @@ const SECRET_VALUES = [
   /\bAKIA[0-9A-Z]{16}\b/,
   /\bxox[abcdeoprs]-[A-Za-z0-9-]{10,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\bxapp-\d-[A-Za-z0-9-]{20,}/,
+  /\bglpat-[A-Za-z0-9_-]{20,}/,
+  /\bnpm_[A-Za-z0-9]{36}\b/,
 ];
 // Generic on purpose: no user names baked into the pattern list.
 const LOCAL_PATHS = [/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"'`]+/i, /\/(?:home|Users)\/[a-z][\w.-]*\//, /[A-Za-z]:\\{1,2}(?:[^\\\s"'`]+\\{1,2})*local-model-agent\\{1,2}(?:dev|harness|brain|release)\b/i];

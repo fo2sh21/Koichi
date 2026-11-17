@@ -59,6 +59,10 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   /AKIA[0-9A-Z]{16}/g,
   /xox[abcdeoprs]-[A-Za-z0-9-]{8,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+  /\bxapp-\d-[A-Za-z0-9-]{20,}/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}/g,
+  // Fixed length: npm_package_version and friends are ordinary env names.
+  /\bnpm_[A-Za-z0-9]{36}\b/g,
 ]);
 
 export interface ToolContext {
