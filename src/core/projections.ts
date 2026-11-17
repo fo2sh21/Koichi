@@ -22,6 +22,7 @@ export interface BudgetWindowRow {
   last_reset_seq: number;
   watch_seq: number;
   turns_since_watch: number;
+  win_steps_set: number;
 }
 
 const BUDGET_DEFAULTS: BudgetWindowRow = {
@@ -37,9 +38,10 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
   last_reset_seq: -1,
   watch_seq: -1,
   turns_since_watch: 0,
+  win_steps_set: 0,
 };
 
-const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window"];
+const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript"];
 
 function parse(payload: string): Record<string, unknown> | null {
   try {
@@ -117,7 +119,10 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       if (typeof p.baseSteps === "number") set("base_steps", p.baseSteps);
       if (typeof p.baseTokens === "number") set("base_tokens", p.baseTokens);
       if (typeof p.baseCostUsd === "number") set("base_cost", p.baseCostUsd);
-      if (typeof p.windowMaxSteps === "number") set("win_max_steps", p.windowMaxSteps);
+      if (p.windowMaxSteps !== undefined) {
+        set("win_steps_set", 1);
+        set("win_max_steps", p.windowMaxSteps);
+      }
       if (p.windowMaxTokens !== undefined) {
         set("win_tokens_set", 1);
         set("win_max_tokens", p.windowMaxTokens);

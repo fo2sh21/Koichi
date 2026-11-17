@@ -1,0 +1,114 @@
+PRAGMA journal_mode = WAL;
+
+CREATE TABLE IF NOT EXISTS schema_version (
+  version INTEGER PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  parent_run_id TEXT REFERENCES runs(id),
+  fork_event_id INTEGER,
+  tier TEXT NOT NULL DEFAULT 'direct' CHECK (tier IN ('direct', 'plan', 'auto')),
+  profile TEXT NOT NULL DEFAULT 'coding' CHECK (profile IN ('coding', 'file-research', 'desktop', 'tester')),
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  ended_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  parent_id INTEGER REFERENCES events(id),
+  seq INTEGER NOT NULL,
+  ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  actor TEXT NOT NULL CHECK (actor IN ('user', 'kernel', 'model', 'tool')),
+  kind TEXT NOT NULL,
+  payload_v INTEGER NOT NULL DEFAULT 1,
+  payload TEXT NOT NULL DEFAULT '{}',
+  tokens_in INTEGER,
+  tokens_out INTEGER,
+  cost_usd REAL,
+  UNIQUE (run_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_events_run_seq ON events(run_id, seq);
+CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted');
+
+CREATE TABLE IF NOT EXISTS checkpoints (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  label TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  reversible INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  max_steps INTEGER NOT NULL DEFAULT 100,
+  max_tokens INTEGER,
+  max_cost_usd REAL,
+  steps_used INTEGER NOT NULL DEFAULT 0,
+  tokens_used INTEGER NOT NULL DEFAULT 0,
+  cost_used REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_kind_id ON events(kind, id);
+
+CREATE TABLE IF NOT EXISTS proj_policy (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  always_allow INTEGER NOT NULL,
+  scope TEXT,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+
+CREATE TABLE IF NOT EXISTS proj_constraints (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  constraint_id TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  first_seq INTEGER NOT NULL,
+  PRIMARY KEY (run_id, constraint_id)
+);
+
+CREATE TABLE IF NOT EXISTS proj_touched (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  target_hash TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  seq INTEGER NOT NULL,
+  PRIMARY KEY (run_id, target_hash, seq)
+);
+
+CREATE TABLE IF NOT EXISTS proj_rollbacks (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  after_seq INTEGER NOT NULL,
+  up_to_seq INTEGER NOT NULL,
+  preserved_seq INTEGER,
+  PRIMARY KEY (run_id, up_to_seq)
+);
+
+CREATE TABLE IF NOT EXISTS proj_budget_window (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  base_steps INTEGER NOT NULL DEFAULT 0,
+  base_tokens INTEGER NOT NULL DEFAULT 0,
+  base_cost REAL NOT NULL DEFAULT 0,
+  win_max_steps INTEGER,
+  win_tokens_set INTEGER NOT NULL DEFAULT 0,
+  win_max_tokens INTEGER,
+  win_cost_set INTEGER NOT NULL DEFAULT 0,
+  win_max_cost REAL,
+  notify_only INTEGER,
+  last_reset_seq INTEGER NOT NULL DEFAULT -1,
+  watch_seq INTEGER NOT NULL DEFAULT -1,
+  turns_since_watch INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
+BEGIN
+  SELECT RAISE(ABORT, 'events are append-only: write a new event instead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_events_no_delete BEFORE DELETE ON events
+BEGIN
+  SELECT RAISE(ABORT, 'events are append-only: write a redaction event instead');
+END;

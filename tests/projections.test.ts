@@ -220,7 +220,7 @@ describe("schema v2 migration", () => {
         const versions = (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map(
           (r) => r.version,
         );
-        expect(versions).toEqual([1, 2]);
+        expect(versions).toEqual([1, 2, 3]);
         const runs = db.query("SELECT id FROM runs").all() as { id: string }[];
         expect(runs.length).toBeGreaterThan(0);
         for (const r of runs) expectProjectionsMatchScans(db, r.id);
@@ -236,7 +236,7 @@ describe("schema v2 migration", () => {
   test("a fresh DB records v1 then v2 and has the events(kind, id) index", () => {
     const db = openLog(":memory:");
     const versions = (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map((r) => r.version);
-    expect(versions).toEqual([1, 2]);
+    expect(versions).toEqual([1, 2, 3]);
     const idx = db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_events_kind_id'").get();
     expect(idx).not.toBeNull();
     db.close();
@@ -247,7 +247,7 @@ describe("schema v2 migration", () => {
     openLog(path).close();
     const db = openLog(path);
     const n = db.query("SELECT COUNT(*) AS n FROM schema_version").get() as { n: number };
-    expect(n.n).toBe(2);
+    expect(n.n).toBe(3);
     db.close();
   });
 });

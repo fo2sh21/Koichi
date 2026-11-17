@@ -7,7 +7,7 @@ import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -248,7 +248,7 @@ export function openLog(path: string): Database {
   }
   if (!row || row.version < SCHEMA_VERSION) {
     try {
-      migrateToV2(db);
+      migrate(db);
     } catch (e) {
       db.close();
       throw e;
@@ -257,13 +257,41 @@ export function openLog(path: string): Database {
   return db;
 }
 
-function migrateToV2(db: Database): void {
+// Must match budgets in schema.sql: a v1/v2 DB gets this shape by rebuild, a fresh DB from schema.sql.
+const BUDGETS_V3 = `CREATE TABLE budgets_v3 (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  max_steps INTEGER,
+  max_tokens INTEGER,
+  max_cost_usd REAL,
+  steps_used INTEGER NOT NULL DEFAULT 0,
+  tokens_used INTEGER NOT NULL DEFAULT 0,
+  cost_used REAL NOT NULL DEFAULT 0
+)`;
+const BUDGET_COLS = "run_id, max_steps, max_tokens, max_cost_usd, steps_used, tokens_used, cost_used";
+
+/** Brings v1/v2 table shapes to v3. Runs before any backfill: applyProjections writes v3 columns. */
+function ensureV3Shapes(db: Database): void {
+  const cols = (t: string) => q(db, `PRAGMA table_info(${t})`).all() as { name: string; notnull: number }[];
+  if (cols("budgets").find((c) => c.name === "max_steps")?.notnull) {
+    db.exec(BUDGETS_V3);
+    db.exec(`INSERT INTO budgets_v3 (${BUDGET_COLS}) SELECT ${BUDGET_COLS} FROM budgets`);
+    db.exec("DROP TABLE budgets");
+    db.exec("ALTER TABLE budgets_v3 RENAME TO budgets");
+  }
+  if (!cols("proj_budget_window").some((c) => c.name === "win_steps_set")) {
+    db.exec("ALTER TABLE proj_budget_window ADD COLUMN win_steps_set INTEGER NOT NULL DEFAULT 0");
+  }
+}
+
+function migrate(db: Database): void {
   db.exec("BEGIN IMMEDIATE");
   try {
+    // Re-read inside the lock: a concurrent opener may have migrated already.
     const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
-    if (cur.version < 2) {
+    if (cur.version < SCHEMA_VERSION) {
+      ensureV3Shapes(db);
       backfillAllProjections(db);
-      q(db, "INSERT INTO schema_version (version) VALUES (?)").run(2);
+      for (let v = cur.version + 1; v <= SCHEMA_VERSION; v++) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(v);
     }
     db.exec("COMMIT");
   } catch (e) {

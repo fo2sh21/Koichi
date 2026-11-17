@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 
 CREATE TABLE IF NOT EXISTS budgets (
   run_id TEXT PRIMARY KEY REFERENCES runs(id),
-  max_steps INTEGER NOT NULL DEFAULT 100,
+  max_steps INTEGER,
   max_tokens INTEGER,
   max_cost_usd REAL,
   steps_used INTEGER NOT NULL DEFAULT 0,
@@ -100,7 +100,21 @@ CREATE TABLE IF NOT EXISTS proj_budget_window (
   notify_only INTEGER,
   last_reset_seq INTEGER NOT NULL DEFAULT -1,
   watch_seq INTEGER NOT NULL DEFAULT -1,
-  turns_since_watch INTEGER NOT NULL DEFAULT 0
+  turns_since_watch INTEGER NOT NULL DEFAULT 0,
+  win_steps_set INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS proj_transcript (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  seq INTEGER NOT NULL,
+  idx INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  item_kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  tool_call_id TEXT,
+  blob_ref TEXT NOT NULL,
+  superseded_by INTEGER,
+  PRIMARY KEY (run_id, seq, idx)
 );
 
 CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
