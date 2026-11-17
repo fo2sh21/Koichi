@@ -190,6 +190,7 @@ export function openLog(path: string): Database {
   if (existsSync(path)) {
     const probe = openDatabase(path, { readonly: true });
     try {
+      probe.exec("PRAGMA busy_timeout = 5000");
       const table = probe
         .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'")
         .get();
@@ -215,15 +216,22 @@ export function openLog(path: string): Database {
   // busy_timeout must precede journal_mode = WAL so concurrent handle opens wait instead of throwing SQLITE_BUSY.
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
   const schema = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "schema.sql"), "utf8");
-  db.exec(schema);
-  const row = q(db, "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").get() as {
-    version: number;
-  } | null;
-  if (row && typeof row.version !== "number") {
+  // #33: schema and its version row commit together, so a concurrent probe never sees the table without the row.
+  let row: { version: number } | null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(schema);
+    row = q(db, "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").get() as { version: number } | null;
+    if (row && typeof row.version !== "number") throw new Error("schema_version row is corrupt: refusing to open");
+    if (!row) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(1);
+    db.exec("COMMIT");
+  } catch (e) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {}
     db.close();
-    throw new Error("schema_version row is corrupt: refusing to open");
+    throw e;
   }
-  if (!row) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(1);
   if (!row || row.version < SCHEMA_VERSION) {
     try {
       migrateToV2(db);
