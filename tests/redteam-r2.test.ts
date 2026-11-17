@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createCheckpoint, rollbackToCheckpoint, type CheckpointManifest } from "../src/core/checkpoints.ts";
 import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
 import type { SqlDb } from "../src/core/sqlite.ts";
-import { readManifest, sha256Hex } from "../src/core/state-dir.ts";
+import { containsSecretValue, readManifest, sha256Hex } from "../src/core/state-dir.ts";
+import { scan } from "../scripts/scan-clean.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
@@ -95,5 +96,30 @@ describe("#22 a retry whose plan grew snapshots the new paths", () => {
     const manifest = readManifest<CheckpointManifest>(stateDir, JSON.parse(preEvent.payload).manifestRef);
     const byName = Object.fromEntries(manifest.entries.map((e) => [e.abs.split(/[\\/]/).pop(), e.sha256]));
     expect(byName).toEqual({ "a.txt": sha256Hex(Buffer.from("AFTER")), "b.txt": sha256Hex(Buffer.from("NEW")) });
+  });
+});
+
+describe("#20 both secret lists catch the same real token shapes", () => {
+  const j = (...a: string[]) => a.join("");
+  const shapes = [
+    j("github", "_pat_", "A".repeat(22)),
+    j("xo", "xo-", "1234567890-abc"),
+    j("xo", "xe-", "1234567890-abc"),
+    j("xo", "xc-", "1234567890-abc"),
+    j("xo", "xd-", "1234567890-abc"),
+    j("s", "k-ant-", "api03-abcdefgh"),
+    j("s", "k-proj-", "abcd-efgh1234"),
+    j("h", "f_", "abcdefgh1234"),
+  ];
+  const scanOne = (text: string) => scan(["a.ts"], () => text);
+  for (const s of shapes) {
+    test(`${s.slice(0, 8)}… is flagged by scan-clean and the runtime guard`, () => {
+      expect(scanOne(`const k = "${s}";`)[0]).toContain("secret");
+      expect(containsSecretValue(`const k = "${s}";`)).toBe(true);
+    });
+  }
+  test("ids like ask-then-write stay clean in both", () => {
+    expect(scanOne("ask-then-write ask-1234567890")).toEqual([]);
+    expect(containsSecretValue("node ask-then-write")).toBe(false);
   });
 });

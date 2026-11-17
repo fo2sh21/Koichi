@@ -51,9 +51,13 @@ export function isValidDeclaredEffectClass(declared: EffectClass, registryEffect
 
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   /sk-[A-Za-z0-9]{8,}/g,
+  // #20: dashed and underscored keys (sk-ant-, sk-proj-); \b keeps ids like "ask-then-write" out.
+  /\bsk-[A-Za-z0-9_-]{8,}/g,
+  /hf_[A-Za-z0-9]{8,}/g,
   /gh[pousr]_[A-Za-z0-9]{8,}/g,
+  /github_pat_[A-Za-z0-9_]{20,}/g,
   /AKIA[0-9A-Z]{16}/g,
-  /xox[baprs]-[A-Za-z0-9-]{8,}/g,
+  /xox[abcdeoprs]-[A-Za-z0-9-]{8,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
 ]);
 

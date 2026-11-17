@@ -19,8 +19,9 @@ const SECRET_VALUES = [
   /hf_[A-Za-z0-9]{8,}/,
   /OPENCODE_GO_API_KEY\s*=\s*\S+/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/,
   /\bAKIA[0-9A-Z]{16}\b/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+  /\bxox[abcdeoprs]-[A-Za-z0-9-]{10,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 // Generic on purpose: no user names baked into the pattern list.
