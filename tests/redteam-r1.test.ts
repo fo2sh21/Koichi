@@ -69,3 +69,184 @@ describe("#17 checkpoint creation is atomic", () => {
   });
 });
 
+describe("#18 rollback completion is atomic and a retry converges", () => {
+  const manifest: GraphManifestSpec = {
+    id: "rb",
+    version: "1.0.0",
+    entryNodeId: "c1",
+    nodes: [
+      { id: "c1", kind: "checkpoint", label: "base" },
+      { id: "w1", kind: "act", tool: "write_file", args: { path: "a.txt", content: "AFTER" } },
+      { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "a.txt" } },
+      { id: "ask1", kind: "ask", question: "hold" },
+      { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+    ],
+    edges: [
+      { from: "c1", to: "w1" },
+      { from: "w1", to: "v1" },
+      { from: "v1", to: "ask1", when: "pass" },
+      { from: "ask1", to: "s1" },
+    ],
+  };
+
+  for (const failingKind of ["checkpoint.restored", "rollback.completed"]) {
+    test(`crash at ${failingKind}: neither completion event lands, and the retry finishes the rollback`, async () => {
+      const { root, stateDir } = scratch(`rb-${failingKind}`);
+      const abs = join(root, "a.txt");
+      writeFileSync(abs, "BEFORE");
+      const db = openLog(":memory:");
+      const p = await runGraph(db, "rb", manifest, { mode: "build", projectRoot: root, stateDir });
+      expect(p.status).toBe("paused");
+      expect(readFileSync(abs, "utf8")).toBe("AFTER");
+      const ckptId = (db.query("SELECT id FROM checkpoints WHERE run_id = 'rb' AND label = 'base'").get() as { id: number }).id;
+
+      db.exec(
+        `CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = '${failingKind}' BEGIN SELECT RAISE(ABORT, 'injected'); END;`,
+      );
+      await expect(rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir })).rejects.toThrow("injected");
+      db.exec("DROP TRIGGER rb_fail;");
+      expect(readFileSync(abs, "utf8")).toBe("BEFORE");
+      const kinds = readRun(db, "rb").map((e) => e.kind);
+      expect(kinds).not.toContain("checkpoint.restored");
+      expect(kinds).not.toContain("rollback.completed");
+
+      const retry = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+      expect(retry).toMatchObject({ ok: true });
+      expect(readFileSync(abs, "utf8")).toBe("BEFORE");
+      const after = readRun(db, "rb").map((e) => e.kind);
+      expect(after.filter((k) => k === "rollback.completed").length).toBe(1);
+      expect(after).not.toContain("rollback.blocked");
+      expect((db.query("SELECT COUNT(*) AS n FROM proj_rollbacks WHERE run_id = 'rb'").get() as { n: number }).n).toBe(1);
+    });
+  }
+
+  test("without an interrupted rollback, the same disk state is still drift", async () => {
+    const { root, stateDir } = scratch("rb-drift");
+    const abs = join(root, "a.txt");
+    writeFileSync(abs, "BEFORE");
+    const db = openLog(":memory:");
+    await runGraph(db, "rb", manifest, { mode: "build", projectRoot: root, stateDir });
+    const ckptId = (db.query("SELECT id FROM checkpoints WHERE run_id = 'rb' AND label = 'base'").get() as { id: number }).id;
+    writeFileSync(abs, "BEFORE");
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    expect(res).toMatchObject({ ok: false, blocked: true });
+  });
+});
+
+describe("#18 retry branches", () => {
+  async function crashThenRetry(
+    db: SqlDb,
+    runId: string,
+    ckptId: number,
+    root: string,
+    stateDir: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'injected'); END;");
+    await expect(rollbackToCheckpoint(db, runId, ckptId, { projectRoot: root, stateDir, ...extra })).rejects.toThrow("injected");
+    db.exec("DROP TRIGGER rb_fail;");
+    return rollbackToCheckpoint(db, runId, ckptId, { projectRoot: root, stateDir, ...extra });
+  }
+  const ckptOf = (db: SqlDb, runId: string) =>
+    (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND label = 'base'").get(runId) as { id: number }).id;
+
+  test("a file created after the checkpoint and already unlinked is not drift", async () => {
+    const { root, stateDir } = scratch("rb-unlink");
+    const db = openLog(":memory:");
+    const m: GraphManifestSpec = {
+      id: "u",
+      version: "1.0.0",
+      entryNodeId: "c1",
+      nodes: [
+        { id: "c1", kind: "checkpoint", label: "base" },
+        { id: "w1", kind: "act", tool: "write_file", args: { path: "new.txt", content: "NEW" } },
+        { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "new.txt" } },
+        { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "c1", to: "w1" },
+        { from: "w1", to: "v1" },
+        { from: "v1", to: "s1", when: "pass" },
+      ],
+    };
+    expect((await runGraph(db, "u", m, { mode: "build", projectRoot: root, stateDir })).status).toBe("succeeded");
+    const res = await crashThenRetry(db, "u", ckptOf(db, "u"), root, stateDir);
+    expect(res).toMatchObject({ ok: true });
+    expect(existsSync(join(root, "new.txt"))).toBe(false);
+  });
+
+  test("a path missing from an unscoped checkpoint is restored from its pre-write backup", async () => {
+    const { root, stateDir } = scratch("rb-backup");
+    const db = openLog(":memory:");
+    const m: GraphManifestSpec = {
+      id: "b",
+      version: "1.0.0",
+      entryNodeId: "c1",
+      nodes: [
+        { id: "c1", kind: "checkpoint", label: "base" },
+        { id: "ask0", kind: "ask", question: "go" },
+        { id: "w1", kind: "act", tool: "write_file", args: { path: "late.txt", content: "AFTER" } },
+        { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "late.txt" } },
+        { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "c1", to: "ask0" },
+        { from: "ask0", to: "w1" },
+        { from: "w1", to: "v1" },
+        { from: "v1", to: "s1", when: "pass" },
+      ],
+    };
+    expect((await runGraph(db, "b", m, { mode: "build", projectRoot: root, stateDir })).status).toBe("paused");
+    writeFileSync(join(root, "late.txt"), "USER");
+    const done = await resumeGraph(db, "b", { mode: "build", projectRoot: root, stateDir, answer: "go", ackDrift: true });
+    expect(done.status).toBe("succeeded");
+    expect(readFileSync(join(root, "late.txt"), "utf8")).toBe("AFTER");
+    const res = await crashThenRetry(db, "b", ckptOf(db, "b"), root, stateDir);
+    expect(res).toMatchObject({ ok: true });
+    expect(readFileSync(join(root, "late.txt"), "utf8")).toBe("USER");
+  });
+
+  test("finished compensations do not re-run, and the first PRE_RESTORE is the one recorded", async () => {
+    const { root, stateDir } = scratch("rb-comp");
+    writeFileSync(join(root, "t.txt"), "BEFORE");
+    const db = openLog(":memory:");
+    const m: GraphManifestSpec = {
+      id: "c",
+      version: "1.0.0",
+      tier: "direct",
+      entryNodeId: "c1",
+      nodes: [
+        { id: "c1", kind: "checkpoint", label: "base" },
+        {
+          id: "w-comp",
+          kind: "act",
+          tool: "write_file",
+          args: { path: "t.txt", content: "AFTER" },
+          reversibility: "compensable",
+          compensate: { description: "receipt", tool: "write_file", args: { path: "receipt.txt", content: "r" } },
+        },
+        { id: "v1", kind: "verify", verifier: { verifierKind: "file_hash", path: "t.txt" } },
+        { id: "s1", kind: "stop", stopDisposition: "succeeded" },
+      ],
+      edges: [
+        { from: "c1", to: "w-comp" },
+        { from: "w-comp", to: "v1" },
+        { from: "v1", to: "s1", when: "pass" },
+      ],
+    };
+    expect((await runGraph(db, "c", m, { mode: "build", projectRoot: root, stateDir })).status).toBe("succeeded");
+    let calls = 0;
+    const nodeCompensators = new Map([["w-comp", async () => void calls++]]);
+    const res = await crashThenRetry(db, "c", ckptOf(db, "c"), root, stateDir, { nodeCompensators });
+    expect(res).toMatchObject({ ok: true });
+    expect(calls).toBe(1);
+    expect(readFileSync(join(root, "t.txt"), "utf8")).toBe("BEFORE");
+    const events = readRun(db, "c");
+    expect(events.filter((e) => e.kind === "checkpoint.created" && JSON.parse(e.payload).label.startsWith("PRE_RESTORE_")).length).toBe(1);
+    const done = events.find((e) => e.kind === "rollback.completed")!;
+    const pre = db.query("SELECT event_id FROM checkpoints WHERE id = ?").get(JSON.parse(done.payload).preRestoreCheckpointId) as { event_id: number };
+    const preEvent = events.find((e) => e.id === pre.event_id)!;
+    const manifest = readManifest<CheckpointManifest>(stateDir, JSON.parse(preEvent.payload).manifestRef);
+    expect(manifest.entries.map((e) => e.sha256)).toEqual([sha256Hex(Buffer.from("AFTER"))]);
+  });
+});

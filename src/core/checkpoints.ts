@@ -409,6 +409,28 @@ export async function rollbackToCheckpoint(
       return emitBlocked(`post-checkpoint unconfirmed_effect (event ${e.id}) blocks rollback`);
     }
   }
+  // #18: a PRE_RESTORE for this checkpoint that no rollback.completed claims means an earlier attempt
+  // died after touching disk. Its restored bytes are not drift, and its finished compensations must not re-run.
+  const completedPreRestoreSeqs = new Set(intervals.flatMap((iv) => iv.preservedSeqs ?? []));
+  const interruptedPreRestore = postEvents.find((e) => {
+    if (e.kind !== "checkpoint.created" || e.actor !== "kernel" || completedPreRestoreSeqs.has(e.seq)) return false;
+    try {
+      return (JSON.parse(e.payload) as { label?: string }).label === `PRE_RESTORE_${checkpointId}`;
+    } catch {
+      return false;
+    }
+  });
+  const interruptedRollback = interruptedPreRestore !== undefined;
+  const compensatedSeqs = new Set<number>();
+  if (interruptedRollback) {
+    for (const e of postEvents) {
+      if (e.kind !== "compensation.succeeded") continue;
+      try {
+        const t = (JSON.parse(e.payload) as { targetSeq?: number }).targetSeq;
+        if (typeof t === "number") compensatedSeqs.add(t);
+      } catch {}
+    }
+  }
 
   // Load any persisted node-level compensate specs (recursing nested bodyNodes and emitted subgraphs) so GraphNodeSpec.compensate works across processes.
   const nodeCompensateMap = new Map<string, NodeCompensateSpec>();
@@ -629,7 +651,29 @@ export async function rollbackToCheckpoint(
         }
       }
 
-      if (!opts.force) {
+      const restoreTarget: string | null | undefined = ckptEntry
+        ? ckptEntry.existed
+          ? (ckptEntry.sha256 ?? undefined)
+          : null
+        : manifest.scopedToPaths
+          ? undefined
+          : !earliest.existedBefore
+            ? null
+            : earliest.backupBlobRef
+              ? (earliest.preSha256 ?? undefined)
+              : undefined;
+      const alreadyRestored =
+        interruptedRollback &&
+        restoreTarget !== undefined &&
+        (restoreTarget === null
+          ? !existsSync(latest.abs)
+          : existsSync(latest.abs) &&
+            (() => {
+              const st = lstatSync(latest.abs);
+              return !st.isSymbolicLink() && st.isFile() && st.nlink <= 1 && sha256Hex(readFileSync(latest.abs)) === restoreTarget;
+            })());
+
+      if (!opts.force && !alreadyRestored) {
         if (!existsSync(latest.abs)) {
           return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
         }
@@ -729,7 +773,11 @@ export async function rollbackToCheckpoint(
       );
     }
 
-    const preRestore = createCheckpoint(db, runId, {
+    // The first attempt's PRE_RESTORE holds the pre-rollback bytes; a fresh one would hold restored ones.
+    const reusedRow = interruptedPreRestore
+      ? (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, interruptedPreRestore.id) as { id: number } | null)
+      : null;
+    const preRestore = reusedRow ? { checkpointId: reusedRow.id, seq: interruptedPreRestore!.seq } : createCheckpoint(db, runId, {
       label: `PRE_RESTORE_${checkpointId}`,
       projectRoot: opts.projectRoot,
       allowedRoots: opts.allowedRoots,
@@ -772,6 +820,7 @@ export async function rollbackToCheckpoint(
 
     for (let i = compensableEvents.length - 1; i >= 0; i--) {
       const comp = compensableEvents[i];
+      if (compensatedSeqs.has(comp.seq)) continue;
       const def = registry.tools.get(comp.tool);
       const nodeComp = comp.nodeId ? nodeCompensateMap.get(comp.nodeId) : undefined;
       const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
@@ -876,27 +925,28 @@ export async function rollbackToCheckpoint(
       }
     }
 
-    appendEvent(
-      db,
-      runId,
-      "checkpoint.restored",
-      { checkpointId, label: ckptRow.label, restoredCount: restoredPaths.length },
-      { actor: "kernel" },
-    );
-
-    appendEvent(
-      db,
-      runId,
-      "rollback.completed",
-      {
-        checkpointId,
-        rolledBackAfterSeq: ckptEvent.seq,
-        preRestoreCheckpointId: preRestore.checkpointId,
-        preRestoreEventSeq: preRestore.seq,
-        restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
-      },
-      { actor: "kernel" },
-    );
+    withEventTransaction(db, () => {
+      appendEvent(
+        db,
+        runId,
+        "checkpoint.restored",
+        { checkpointId, label: ckptRow.label, restoredCount: restoredPaths.length },
+        { actor: "kernel" },
+      );
+      appendEvent(
+        db,
+        runId,
+        "rollback.completed",
+        {
+          checkpointId,
+          rolledBackAfterSeq: ckptEvent.seq,
+          preRestoreCheckpointId: preRestore.checkpointId,
+          preRestoreEventSeq: preRestore.seq,
+          restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
+        },
+        { actor: "kernel" },
+      );
+    });
 
     return {
       ok: true,
