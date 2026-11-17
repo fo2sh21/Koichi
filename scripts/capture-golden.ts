@@ -1,6 +1,6 @@
 // Run only against code whose behavior is meant to be pinned.
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
@@ -55,25 +55,33 @@ mkdirSync(join(HARNESS, "tests", "golden"), { recursive: true });
 const capturedFrom = existing ? `${existing.capturedFrom}; additions from ${commit}` : commit;
 writeFileSync(GOLDEN_FILE, JSON.stringify({ capturedFrom, note: "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts", scenarios }, null, 1) + "\n");
 
-if (!ADD_ONLY) rmSync(FIXTURE_DIR, { recursive: true, force: true });
+// Existing fixtures are states paused by older code; recapturing them would lose the old-format resume coverage.
+// Only their expected resume is refreshed. Delete a fixture's directory on purpose to recapture it.
 for (const fx of ADD_ONLY ? [] : FIXTURES) {
-  const { dir, ctx } = scratch(fx.name);
-  const out = await fx.pause(ctx);
-  ctx.db.close();
-  if (out.status !== "paused" || out.pauseReason !== fx.expectPause) {
-    throw new Error(`${fx.name}: expected paused:${fx.expectPause}, got ${out.status}:${out.pauseReason}`);
-  }
   const dest = join(FIXTURE_DIR, fx.name);
-  mkdirSync(dest, { recursive: true });
-  for (const part of ["runs.db", "state", "proj"]) cpSync(join(dir, part), join(dest, part), { recursive: true, preserveTimestamps: true });
-  rmSync(dir, { recursive: true, force: true });
+  const metaPath = join(dest, "meta.json");
+  let meta: Record<string, unknown>;
+  if (existsSync(metaPath)) {
+    meta = { ...(JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, unknown>), expectedFrom: commit };
+  } else {
+    const { dir, ctx } = scratch(fx.name);
+    const out = await fx.pause(ctx);
+    ctx.db.close();
+    if (out.status !== "paused" || out.pauseReason !== fx.expectPause) {
+      throw new Error(`${fx.name}: expected paused:${fx.expectPause}, got ${out.status}:${out.pauseReason}`);
+    }
+    mkdirSync(dest, { recursive: true });
+    for (const part of ["runs.db", "state", "proj"]) cpSync(join(dir, part), join(dest, part), { recursive: true, preserveTimestamps: true });
+    rmSync(dir, { recursive: true, force: true });
+    meta = { capturedFrom: commit, runId: fx.runId, pausedAt: fx.expectPause };
+  }
 
   const copy = mkdtempSync(join(tmpdir(), `lma-fx-${fx.name}-`));
   cpSync(dest, copy, { recursive: true, preserveTimestamps: true });
   const db = openLog(join(copy, "runs.db"));
   try {
     const expected = await resumeFixture({ db, root: join(copy, "proj"), stateDir: join(copy, "state") }, fx);
-    writeFileSync(join(dest, "meta.json"), JSON.stringify({ capturedFrom: commit, runId: fx.runId, pausedAt: fx.expectPause, expected }, null, 1) + "\n");
+    writeFileSync(metaPath, JSON.stringify({ ...meta, expected }, null, 1) + "\n");
     console.log(`fixture ${fx.name}: paused:${fx.expectPause} -> resume ${expected.status}`);
   } finally {
     db.close();
