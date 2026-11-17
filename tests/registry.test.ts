@@ -64,11 +64,12 @@ describe("createRegistry", () => {
   });
 
   test("version tracks schemaVersion and ignores definition order", () => {
-    const base = createRegistry([readFileTool, writeFileTool]);
+    const defs = [...defaultRegistry().tools.values()];
+    const base = createRegistry(defs);
     expect(base.version).toBe(defaultRegistry().version);
-    const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
+    const bumped = createRegistry(defs.map((d) => (d.name === "write_file" ? { ...d, schemaVersion: 2 } : d)));
     expect(bumped.version).not.toBe(base.version);
-    const reordered = createRegistry([writeFileTool, readFileTool]);
+    const reordered = createRegistry([...defs].reverse());
     expect(reordered.version).toBe(base.version);
   });
 });
@@ -147,6 +148,8 @@ describe("envelope defaults from registry metadata (#15c)", () => {
   test("default registry: same allowedTools as before M0.2", () => {
     const root = tmp();
     expect(desugarManifest(reasonGraph("file_write"), { projectRoot: root }).planEnvelope.allowedTools).toEqual([
+      "ask_user",
+      "current_time",
       "read_file",
       "write_file",
     ]);
@@ -175,7 +178,7 @@ describe("registry pinning", () => {
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
     expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
     expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);
-    expect(pinned.snapshotHash).toBe("dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32");
+    expect(pinned.snapshotHash).toBe("445bd75c34eac3a77d653dd03cac5dc5f2c467afd1b61e49af7153b1ae95e867");
 
     const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
     const used = verifyRegistrySnapshotParity(pinned, undefined, bumped, ["read_file", "write_file"]);
@@ -326,7 +329,7 @@ describe("registry pinning", () => {
       expect(p.pauseReason).toBe("budget_threshold");
 
       const brandNew = fakeTool({ name: "brand_new", effectClass: "file_write", run: () => ({ ok: true }) });
-      const upgraded = createRegistry([readFileTool, writeFileTool, brandNew]);
+      const upgraded = createRegistry([...defaultRegistry().tools.values(), brandNew]);
       let turn = 0;
       const h = async () =>
         ++turn === 1
@@ -338,7 +341,7 @@ describe("registry pinning", () => {
       expect(ran.status).toBe("paused");
       expect(ran.events.some((e) => e.kind === "tool.result" && e.payload.includes('"brand_new"'))).toBe(true);
 
-      const changed = createRegistry([readFileTool, writeFileTool, { ...brandNew, schemaVersion: 2 }]);
+      const changed = createRegistry([...defaultRegistry().tools.values(), { ...brandNew, schemaVersion: 2 }]);
       const again = await resumeGraph(db, "adopt", { ...common, registry: changed, humanApprovalId: "x2", provider: scripted(h) });
       expect(again.pauseReason).toBe("registry-changed");
       expect(again.registryChanged).toEqual(["brand_new"]);

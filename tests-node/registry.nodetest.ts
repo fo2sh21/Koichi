@@ -15,6 +15,6 @@ test("default registry version and snapshot hash match (Node)", () => {
   assert.equal(defaultRegistry().version, DEFAULT_REGISTRY_VERSION);
   const snap = captureRegistrySnapshot();
   assert.equal(snap.registryVersion, DEFAULT_REGISTRY_VERSION);
-  assert.equal(snap.snapshotHash, "dcfc8a89a4e47213d980fb24e7555e96f64c7759db38216561a6d9fc9da9cf32");
+  assert.equal(snap.snapshotHash, "445bd75c34eac3a77d653dd03cac5dc5f2c467afd1b61e49af7153b1ae95e867");
   assert.deepEqual(snap.toolFingerprints, TOOL_FINGERPRINT_GOLDEN);
 });

@@ -312,7 +312,7 @@ describe("#5a guarded append: the check and the write share one transaction", ()
 });
 
 describe("persisted graph state version", () => {
-  test("new blobs carry v: 1 (initial and pause)", async () => {
+  test("new blobs carry v: 2 (initial and pause)", async () => {
     const base = tmp();
     const root = join(base, "proj");
     const stateDir = join(base, "state");
@@ -332,9 +332,9 @@ describe("persisted graph state version", () => {
       expect(refs.length).toBeGreaterThan(0);
       for (const e of refs) {
         const blob = readManifest<PersistedGraphState>(stateDir, (JSON.parse(e.payload) as { planRef: string }).planRef);
-        expect(blob.v).toBe(1);
+        expect(blob.v).toBe(2);
       }
-      expect(latestPlanBlob(db, "v-run", stateDir).v).toBe(1);
+      expect(latestPlanBlob(db, "v-run", stateDir).v).toBe(2);
     } finally {
       db.close();
     }
@@ -344,6 +344,6 @@ describe("persisted graph state version", () => {
     const old = { runId: "r" } as PersistedGraphState;
     expect(readPersistedState(old).v).toBe(1);
     expect(readPersistedState({ ...old, v: 1 }).v).toBe(1);
-    expect(() => readPersistedState({ ...old, v: 2 } as unknown as PersistedGraphState)).toThrow(/newer than this code/);
+    expect(() => readPersistedState({ ...old, v: 3 } as unknown as PersistedGraphState)).toThrow(/newer than this code/);
   });
 });
