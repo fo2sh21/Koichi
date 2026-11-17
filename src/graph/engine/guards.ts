@@ -4,6 +4,7 @@ import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome } from "./types.ts";
+import type { ModelToolProposal } from "../nodes.ts";
 
 export function markDistinctProgress(rc: RunContext): void {
   rc.lastProgressAtMs = wallClock(); // operational (watchdog)
@@ -17,8 +18,21 @@ export function handleBreakerTrigger(
   currentNodeId: string | null,
   frames: CursorFrame[],
   parentEventId?: number | null,
+  dropped: readonly ModelToolProposal[] = [],
 ): GraphRunOutcome {
   const { desugared } = rc;
+  // #27: proposals the breaker stops from running are logged, so every proposal is accounted for.
+  for (const p of dropped) {
+    withLogWriteRetry("tool.dropped", () =>
+      appendEvent(
+        rc.db,
+        rc.runId,
+        "tool.dropped",
+        { nodeId: summaryPayload.nodeId ?? null, tool: String(p?.tool ?? "unknown"), reason: breakerReason },
+        { actor: "kernel" },
+      ),
+    );
+  }
   if (desugared.tier === "auto") {
     return failRunWithReason(rc, breakerReason, detail, parentEventId);
   }

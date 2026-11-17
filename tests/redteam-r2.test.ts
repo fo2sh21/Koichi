@@ -10,7 +10,7 @@ import { scan } from "../scripts/scan-clean.ts";
 import { parseOpenCodeGoWireResponse } from "../src/runtime/opencode-go.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { runGraph } from "../src/graph/executor.ts";
-import type { GraphManifestSpec } from "../src/graph/nodes.ts";
+import { buildReActGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
 
 const scratchDirs: string[] = [];
@@ -181,5 +181,52 @@ describe("#25 audit and replay create and change nothing", () => {
     expect(replay.exitCode).toBe(0);
     expect(sha256Hex(readFileSync(dbPath))).toBe(before);
     expect(existsSync(otherState)).toBe(false);
+  });
+});
+
+describe("#27 a breaker accounts for the proposals it stops", () => {
+  test("same turn: the proposals after the breaking call get tool.dropped", async () => {
+    const { root } = scratch("drop-turn");
+    writeFileSync(join(root, "a.txt"), "x");
+    const db = openLog(":memory:");
+    let turn = 0;
+    const out = await runGraph(
+      db,
+      "d",
+      buildReActGraph({
+        id: "d",
+        tier: "plan",
+        maxIterations: 3,
+        declaredEffectClass: "read",
+        planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+      }),
+      {
+        mode: "build",
+        projectRoot: root,
+        approvePlan: true,
+        maxConsecutiveFailures: 1,
+        modelHandler: () =>
+          ++turn === 1
+            ? {
+                proposals: [
+                  { tool: "read_file", args: { path: "../outside.txt" } },
+                  { tool: "read_file", args: { path: "a.txt" } },
+                  { tool: "read_file", args: { path: "a.txt" } },
+                ],
+                stopReason: "continue",
+                tokensIn: 1,
+                tokensOut: 1,
+              }
+            : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      },
+    );
+    expect(out.pauseReason).toBe("repeated_failures");
+    const events = readRun(db, "d");
+    const dropped = events.filter((e) => e.kind === "tool.dropped").map((e) => JSON.parse(e.payload));
+    expect(dropped).toEqual([
+      { nodeId: expect.any(String), tool: "read_file", reason: "repeated_failures" },
+      { nodeId: expect.any(String), tool: "read_file", reason: "repeated_failures" },
+    ]);
+    expect(events.filter((e) => e.kind === "tool.denied").length).toBe(1);
   });
 });

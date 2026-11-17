@@ -175,6 +175,8 @@ export async function executeModelTurn(
           { nodeId: node.id, failures: rc.consecutiveFailures, error: turnResp.rawError },
           preTurnCursor,
           preTurnFrames,
+          null,
+          turnResp.proposals ?? [],
         ),
       };
     }
@@ -363,6 +365,8 @@ export async function executeModelTurn(
               { nodeId: node.id, failures: rc.consecutiveFailures },
               preTurnCursor,
               preTurnFrames,
+              null,
+              turnResp.proposals.slice(i + 1),
             ),
           };
         }

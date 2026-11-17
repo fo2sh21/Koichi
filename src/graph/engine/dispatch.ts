@@ -207,6 +207,7 @@ export async function dispatchSingleTool(
         retryCursor,
         breakerFrames,
         deniedEv.id,
+        remainingProposals,
       );
       return {
         result: { ok: false, denied: true, error: verdict.reason, eventId: deniedEv.id, earlyOutcome: early },
@@ -365,6 +366,7 @@ export async function dispatchSingleTool(
         retryCursor,
         breakerFrames,
         approvedEv.id,
+        remainingProposals,
       );
       return {
         result: { ok: false, error: e.message, earlyOutcome: early },
@@ -400,6 +402,7 @@ export async function dispatchSingleTool(
         retryCursor,
         breakerFrames,
         errEv.id,
+        remainingProposals,
       );
       return {
         result: { ok: false, error: errMsg, eventId: errEv.id, earlyOutcome: early },
@@ -587,6 +590,7 @@ export async function dispatchSingleTool(
       nextCursorOnRepeat,
       frames,
       resEv.id,
+      remainingProposals,
     );
     return {
       result: { ok: true, output, eventId: resEv.id, earlyOutcome: early },
