@@ -374,6 +374,7 @@ export async function rollbackToCheckpoint(
   }
 
   const events = readRun(db, runId);
+  const plannedThroughSeq = events.length > 0 ? events[events.length - 1]!.seq : -1;
   const ckptEvent = events.find((e) => e.id === ckptRow.event_id);
   if (!ckptEvent) {
     throw new Error(`checkpoint event ${ckptRow.event_id} missing for checkpoint ${checkpointId}`);
@@ -957,7 +958,17 @@ export async function rollbackToCheckpoint(
       }
     }
 
+    // #31: rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
+    // plan was read was never restored, so completing would hide a live write; leave the attempt unclaimed instead.
+    const late: { seq: number | null } = { seq: null };
     withEventTransaction(db, () => {
+      const row = db
+        .query("SELECT seq FROM events WHERE run_id = ? AND seq > ? AND kind = 'tool.result' ORDER BY seq ASC LIMIT 1")
+        .get(runId, plannedThroughSeq) as { seq: number } | null;
+      if (row) {
+        late.seq = row.seq;
+        return;
+      }
       appendEvent(
         db,
         runId,
@@ -979,6 +990,9 @@ export async function rollbackToCheckpoint(
         { actor: "kernel" },
       );
     });
+    if (late.seq !== null) {
+      return emitBlocked(`a tool result (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
+    }
 
     return {
       ok: true,
