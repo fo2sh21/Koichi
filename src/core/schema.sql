@@ -122,6 +122,16 @@ BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a new event instead');
 END;
 
+CREATE TABLE IF NOT EXISTS blob_store (
+  hash TEXT PRIMARY KEY,
+  bytes BLOB NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_blob_store_no_update BEFORE UPDATE ON blob_store
+BEGIN
+  SELECT RAISE(ABORT, 'blobs are content-addressed: never updated');
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_events_no_delete BEFORE DELETE ON events
 BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a redaction event instead');

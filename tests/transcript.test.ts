@@ -1,7 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { openLog } from "../src/core/event-log.ts";
 import {
   decodeTranscriptItem,
   encodeTranscriptItem,
@@ -18,7 +16,6 @@ const j = (...a: string[]) => a.join("");
 const GH = j("ghp_", "A".repeat(24));
 // A signature that happens to contain secret-shaped runs: must survive byte for byte.
 const SIG = j("EqQBCkgIARABGAIiQ", "hf", "_abcdefgh12345", "AKIA", "ABCDEFGHIJKLMNOP", "+/=é");
-const stateDir = () => join(mkdtempSync(join(tmpdir(), "lma-tx-")), "state");
 
 const assistant = (over: Partial<TranscriptItem & { kind: "assistant" }> = {}): TranscriptItem => ({
   kind: "assistant",
@@ -61,7 +58,7 @@ describe("scrub at ingestion", () => {
 
 describe("blob encoding", () => {
   test("opaque fields round-trip byte for byte through the blob store", () => {
-    const dir = stateDir();
+    const dir = openLog(":memory:");
     const item = assistant({ reasoning: [{ field: "thinking", text: "t", opaque: { signature: SIG, redactedData: SIG + "x", thoughtSignature: "ts" } }] });
     const stored = ingestTranscriptItems(dir, [{ source: "model", item }]);
     expect(loadTranscriptItem(dir, stored.meta[0].blobRef)).toEqual(item);
@@ -69,7 +66,7 @@ describe("blob encoding", () => {
   });
 
   test("ingestion returns per-item metadata so projections never read blobs", () => {
-    const dir = stateDir();
+    const dir = openLog(":memory:");
     const stored = ingestTranscriptItems(dir, [
       { source: "user", item: { kind: "user_text", text: "hi" } },
       { source: "model", item: assistant({ toolCalls: [{ id: "c1", idGenerated: true, name: "read_file", args: { path: "a" } }] }) },
@@ -83,7 +80,7 @@ describe("blob encoding", () => {
   });
 
   test("a secret is scrubbed before storage, so the blob store accepts it", () => {
-    const dir = stateDir();
+    const dir = openLog(":memory:");
     const stored = ingestTranscriptItems(dir, [{ source: "tool", item: { kind: "tool_result", toolCallId: "c", ok: true, content: GH } }]);
     expect(stored.secretFound).toBe(true);
     expect(JSON.stringify(loadTranscriptItem(dir, stored.meta[0].blobRef))).not.toContain(GH);

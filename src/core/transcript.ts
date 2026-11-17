@@ -2,9 +2,10 @@
  * M1.1 canonical transcript: item types, scrub-at-ingestion, blob encoding, pairing/repair, and the
  * one-time seed for runs paused under M0 code. Pure library code; the loop is wired to it in M1.2.
  */
-import { appendEvent, scrubSecrets, type LogEvent } from "./event-log.ts";
+import { readDbBlob, storeDbBlob } from "./db-blobs.ts";
+import { appendEvent, scrubSecrets, withEventTransaction, type LogEvent } from "./event-log.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
-import { containsSecretValue, readBlob, storeBlob } from "./state-dir.ts";
+import { containsSecretValue } from "./state-dir.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 
 export type ReasoningField = "reasoning_content" | "reasoning" | "thinking" | "redacted_thinking";
@@ -118,7 +119,7 @@ export function scrubTranscriptItem(item: TranscriptItem): ScrubResult {
 }
 
 // Opaque values are hex-encoded in the blob: a random signature can match a secret pattern by chance,
-// and storeBlob refuses such content. Hex can't match any pattern in SECRET_VALUE_PATTERNS.
+// and the blob store refuses such content. Hex can't match any pattern in SECRET_VALUE_PATTERNS.
 const OPAQUE_KEYS = ["signature", "redactedData", "thoughtSignature"] as const;
 
 function toHex(s: string): string {
@@ -174,10 +175,10 @@ export interface StoredTranscriptItems {
 }
 
 /**
- * The single ingestion point: scrub, then store each item as a blob. Call it before the event
- * transaction (withEventTransaction may re-run its body, which must only touch the database).
+ * The single ingestion point: scrub, then store each item in the event database's blob table.
+ * Call it inside the event transaction that logs the items, so blobs and events commit together.
  */
-export function ingestTranscriptItems(stateDir: string | undefined, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
+export function ingestTranscriptItems(db: Database, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
   for (const { source, item } of entries) {
     if (!ALLOWED_SOURCES[item.kind]?.includes(source)) throw new Error(`transcript item ${item.kind} cannot come from source ${source}`);
   }
@@ -186,7 +187,7 @@ export function ingestTranscriptItems(stateDir: string | undefined, entries: rea
     const s = scrubTranscriptItem(raw);
     if (s.secretFound) out.secretFound = true;
     if (s.reasoningDropped) out.reasoningDropped = true;
-    const blobRef = storeBlob(stateDir, encodeTranscriptItem(s.item));
+    const blobRef = storeDbBlob(db, encodeTranscriptItem(s.item));
     const meta: TranscriptItemMeta = { idx, role: roleOf(s.item), itemKind: s.item.kind, source, blobRef };
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
@@ -196,20 +197,17 @@ export function ingestTranscriptItems(stateDir: string | undefined, entries: rea
   return out;
 }
 
-/** Ingests the entries (blobs first, outside any transaction), then logs one transcript.append event. */
-export function appendTranscript(
-  db: Database,
-  runId: string,
-  stateDir: string | undefined,
-  entries: readonly TranscriptEntry[],
-): { event: LogEvent; stored: StoredTranscriptItems } {
-  const stored = ingestTranscriptItems(stateDir, entries);
-  const event = appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
-  return { event, stored };
+/** Stores the items' blobs and logs one transcript.append event, in one transaction. */
+export function appendTranscript(db: Database, runId: string, entries: readonly TranscriptEntry[]): { event: LogEvent; stored: StoredTranscriptItems } {
+  return withEventTransaction(db, () => {
+    const stored = ingestTranscriptItems(db, entries);
+    const event = appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    return { event, stored };
+  });
 }
 
-export function loadTranscriptItem(stateDir: string | undefined, blobRef: string): TranscriptItem {
-  return decodeTranscriptItem(readBlob(stateDir, blobRef).toString("utf8"));
+export function loadTranscriptItem(db: Database, blobRef: string): TranscriptItem {
+  return decodeTranscriptItem(readDbBlob(db, blobRef).toString("utf8"));
 }
 
 export const SYNTHETIC_RESULT_TEXT = "no result was recorded for this call (it was dropped, denied or interrupted)";

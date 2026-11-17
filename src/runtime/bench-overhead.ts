@@ -87,11 +87,60 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
   };
 }
 
+// On-disk budget (decision 2026-11-17): one model turn with one tool call, on a file database under
+// synchronous = FULL with a real state dir. Measured between successive model calls.
+const DISK_TURNS = 40;
+const DISK_RUNS = 5;
+async function diskTurns(): Promise<{ status: string; deltas: number[] }> {
+  const diskDb = openLog(join(benchTmp, "disk.db"));
+  const diskState = join(benchTmp, "disk-state");
+  const deltas: number[] = [];
+  let status = "succeeded";
+  try {
+    for (let r = 0; r < DISK_RUNS; r++) {
+      const calls: number[] = [];
+      let n = 0;
+      const out = await runGraph(
+        diskDb,
+        `disk-${r}`,
+        buildReActGraph({
+          id: `disk-${r}`,
+          tier: "plan",
+          maxIterations: DISK_TURNS,
+          declaredEffectClass: "read",
+          planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+        }),
+        {
+          mode: "build",
+          projectRoot: longRoot,
+          stateDir: diskState,
+          approvePlan: true,
+          registry: stubRegistry,
+          maxSteps: 1_000_000,
+          modelHandler: () => {
+            calls.push(performance.now());
+            n++;
+            if (n === DISK_TURNS) return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
+            return { proposals: [{ tool: "read_file", args: { path: `f${n}.txt` } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 };
+          },
+        },
+      );
+      if (out.status !== "succeeded") status = out.status;
+      deltas.push(...calls.slice(1).map((t, i) => t - calls[i]));
+    }
+  } finally {
+    diskDb.close();
+  }
+  return { status, deltas };
+}
+
 let kernel: LongRun = { status: "", calls: 0, deltas: [] };
 let withStateDir: LongRun = { status: "", calls: 0, deltas: [] };
+let disk: { status: string; deltas: number[] } = { status: "", deltas: [] };
 try {
   kernel = await longRun("bench-long", undefined);
   withStateDir = await longRun("bench-long-state", benchStateDir);
+  disk = await diskTurns();
 
   for (let i = 0; i < 100; i++) {
     const t0 = performance.now();
@@ -157,7 +206,9 @@ try {
     reactSamples.push(performance.now() - t0);
   }
 } finally {
-  rmSync(benchTmp, { recursive: true, force: true });
+  try {
+    rmSync(benchTmp, { recursive: true, force: true });
+  } catch {}
 }
 db.close();
 
@@ -179,6 +230,9 @@ console.log(
       state_dir_run_status: withStateDir.status,
       state_dir_step_p50_ms: percentile(stateSteps, 50),
       state_dir_slope_ratio: slope(withStateDir.deltas),
+      disk_turn_status: disk.status,
+      disk_turn_p50_ms: percentile(sorted(disk.deltas), 50),
+      disk_turn_p95_ms: percentile(sorted(disk.deltas), 95),
       loop_p50_ms: percentile(loops, 50),
       loop_p95_ms: percentile(loops, 95),
       phase2_direct_write_p50_ms: percentile(sorted(directWriteSamples), 50),
@@ -191,7 +245,7 @@ console.log(
   ),
 );
 
-// --gate: kernel step p50 < 1 ms (no stateDir; with one, isSecretPath re-resolves the state dir per call, reported separately) is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15);
+// --gate: on-disk turn p50 <= 15 ms is a tripwire (decisions 2026-11-17). Kernel step p50 < 1 ms (no stateDir; with one, isSecretPath re-resolves the state dir per call, reported separately) is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15);
 // late/early step p50 <= 1.5 proves no per-step growth (m0.md M0.5 (c)).
 // Only meaningful on an idle machine; CI runs it as a non-blocking signal.
 if (process.argv.includes("--gate")) {
@@ -204,6 +258,9 @@ if (process.argv.includes("--gate")) {
   }
   if (!(kernelP50 < 1)) failures.push(`kernel step p50 ${Number(kernelP50).toFixed(3)} ms >= 1 ms`);
   if (!(loopP50 < 3)) failures.push(`loop p50 ${loopP50.toFixed(3)} ms >= 3 ms`);
+  const diskP50 = percentile(sorted(disk.deltas), 50);
+  if (disk.status !== "succeeded") failures.push(`disk run ended ${disk.status}`);
+  if (!(diskP50 <= 15)) failures.push(`on-disk turn p50 ${Number(diskP50).toFixed(3)} ms > 15 ms`);
   if (!(slopeRatio <= 1.5)) failures.push(`step slope ${Number(slopeRatio).toFixed(2)}x > 1.5x`);
   if (failures.length) {
     console.error(`BENCH GATE FAIL: ${failures.join("; ")}`);
