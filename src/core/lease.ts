@@ -371,7 +371,13 @@ export function checkWritePathFence(
           return { ok: false, nonce: l.nonce, detail: `db_same_root_taken_${ev.id}` };
         }
         if (typeof p.manifestRef === "string") {
-          const otherMf = readManifest<{ rootReal: string }>(lease.stateDir, p.manifestRef);
+          let otherMf: { rootReal: string };
+          try {
+            otherMf = readManifest<{ rootReal: string }>(lease.stateDir, p.manifestRef);
+          } catch {
+            // #32: acquisition fails closed on an unreadable manifest, so the fence must too.
+            return { ok: false, nonce: l.nonce, detail: `db_lease_manifest_unreadable_${ev.id}` };
+          }
           if (containedIn(l.rootReal, otherMf.rootReal) || containedIn(otherMf.rootReal, l.rootReal)) {
             return { ok: false, nonce: l.nonce, detail: `db_overlapping_root_taken_${ev.id}` };
           }
