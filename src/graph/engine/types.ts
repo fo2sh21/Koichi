@@ -94,6 +94,7 @@ export interface GraphExecutorOptions {
   maxTokens?: number;
   maxCostUsd?: number;
   notifyOnly?: boolean;
+  /** Without it a run that pauses can never be resumed (no plan.state is saved), and no run lock is taken (#19, M1). */
   stateDir?: string;
   harnessRoot?: string;
   modelHandler?: ModelTurnHandler;
