@@ -9,7 +9,7 @@ import { containsSecretValue, readManifest, sha256Hex } from "../src/core/state-
 import { scan } from "../scripts/scan-clean.ts";
 import { parseOpenCodeGoWireResponse } from "../src/runtime/opencode-go.ts";
 import { runCli } from "../src/runtime/cli.ts";
-import { runGraph } from "../src/graph/executor.ts";
+import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
 
@@ -228,5 +228,33 @@ describe("#27 a breaker accounts for the proposals it stops", () => {
       { nodeId: expect.any(String), tool: "read_file", reason: "repeated_failures" },
     ]);
     expect(events.filter((e) => e.kind === "tool.denied").length).toBe(1);
+  });
+});
+
+describe("#26 an amendment records its own approval id", () => {
+  test("plan.amendment_approved gets a generated id; the caller's id stays on the pending call's tool.approved", async () => {
+    const { root, stateDir } = scratch("amend-id");
+    const db = openLog(":memory:");
+    let turn = 0;
+    const manifest = buildReActGraph({
+      id: "am",
+      tier: "plan",
+      maxIterations: 3,
+      declaredEffectClass: "file_write",
+      planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+    });
+    const modelHandler = () =>
+      ++turn === 1
+        ? { proposals: [{ tool: "write_file", args: { path: "w.txt", content: "w" } }], stopReason: "continue" as const, tokensIn: 1, tokensOut: 1 }
+        : { finalAnswer: "done", stopReason: "completed" as const, tokensIn: 1, tokensOut: 1 };
+    const p = await runGraph(db, "am", manifest, { mode: "build", projectRoot: root, stateDir, approvePlan: true, modelHandler });
+    expect(p.pauseReason).toBe("awaiting-amendment");
+    await resumeGraph(db, "am", { mode: "build", projectRoot: root, stateDir, approveAmendment: true, humanApprovalId: "H1", modelHandler });
+    const events = readRun(db, "am");
+    const amend = JSON.parse(events.find((e) => e.kind === "plan.amendment_approved")!.payload);
+    expect(amend.humanApprovalId).not.toBe("H1");
+    expect(amend.humanApprovalId).toMatch(/^amend-/);
+    const approved = events.filter((e) => e.kind === "tool.approved").map((e) => JSON.parse(e.payload).humanApprovalId);
+    expect(approved).toEqual(["H1"]);
   });
 });

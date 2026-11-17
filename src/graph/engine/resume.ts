@@ -289,7 +289,8 @@ export async function resumeGraph(
       }
       amendmentApproved = persisted.cursor.pendingProposal !== null;
       // Recorded: the id is written into the amendment events; replay reads it from the log.
-      const generatedAmendId = effectiveApprovalId ?? `amend-${wallClock()}-${entropyHex(4)}`;
+      // #26: always its own id; the caller's humanApprovalId stays with the pending call's approval.
+      const generatedAmendId = `amend-${wallClock()}-${entropyHex(4)}`;
       if (persisted.cursor.pendingProposal) {
         const pending = persisted.cursor.pendingProposal;
         const widenedTools = Array.from(new Set([...persisted.planEnvelope.allowedTools, pending.tool]));
