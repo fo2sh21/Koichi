@@ -74,7 +74,9 @@ export async function dispatchSingleTool(
     db,
     runId,
     planEnvelope: rc.currentEnvelope,
-    constraints: desugared.constraints,
+    // #30: constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
+    // entries are all checked, so the tighter version wins.
+    constraints: [...desugared.constraints, ...rc.activeSubgraphs.flatMap((f) => f.manifest.constraints ?? [])],
     humanApprovalId: approvalToUse,
     amendmentApproved: amendToUse,
     nodeReversibility,
