@@ -70,7 +70,6 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
       expect(hookCheck.effectiveEffectClass).toBe("self_config");
     }
 
-    // Gateway always asks for self_config even inside projectRoot in build mode with alwaysAllow=true!
     const db = openLog(":memory:");
     const v = check(
       "write_file",
@@ -105,7 +104,6 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     ).toThrow(/create_only/);
     expect(readFileSync(join(root, "existing.txt"), "utf8")).toBe("v1");
 
-    // CAS on non-existent nested path must fail BEFORE creating nested/dir/
     expect(() =>
       writeFileTool.run(
         { path: "nested/dir/new.txt", content: "v2", expectedSha256: "0".repeat(64) },
@@ -154,14 +152,11 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     const { root, ext, stateDir } = scratch("modes");
     const db = openLog(":memory:");
 
-    // Plan mode denies write_file
     const vPlan = check("write_file", { path: "in.txt", content: "hi" }, { mode: "plan", projectRoot: root });
     expect(vPlan.verdict).toBe("deny");
 
-    // A read-only Direct graph cannot carry write_file
     expect(() => desugarManifest(buildDirectGraph({ id: "sync-write-deny", tool: "write_file", args: { path: "in.txt", content: "hi" }, readOnly: true }), { projectRoot: root })).toThrow(/non-read tool/);
 
-    // Outside-root write in build mode without alwaysAllow pauses at awaiting-ask; >64KiB payload stages in staging/ and redacts tool.proposed & tool.approved
     const targetExtFile = join(ext, "big.txt");
     const bigContent = "A".repeat(70_000);
     const manifest: GraphManifestSpec = {
@@ -196,11 +191,9 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     expect(paused.pauseReason).toBe("awaiting-ask");
     expect(existsSync(targetExtFile)).toBe(false);
 
-    // Check that tool.proposed redacted the >64KiB content
     const propEv = paused.events.find((e) => e.kind === "tool.proposed")!;
     expect(JSON.parse(propEv.payload).args.content).toBe("[deferred-over-64k]");
 
-    // Resume with humanApprovalId promotes from staging/ -> writes file -> VerifyNode inspects approved outside-root file -> succeeds!
     const resumed = await resumeGraph(db, "ext-run", {
       mode: "build",
       projectRoot: root,
@@ -213,7 +206,6 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     const appEv = resumed.events.find((e) => e.kind === "tool.approved")!;
     expect(JSON.parse(appEv.payload).args.content).toBe("[deferred-over-64k]");
 
-    // Toggle alwaysAllow on a second run and verify policy.always_allow_changed is logged and outside-root write within allowedRoots proceeds without ask
     const db2 = openLog(":memory:");
     const targetExt2 = join(ext, "auto-ok.txt");
     const m2: GraphManifestSpec = {
@@ -225,7 +217,6 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
         { id: "stop-w", kind: "stop", stopDisposition: "succeeded" },
       ],
     };
-    // Pause at plan approval first, toggle alwaysAllow, then resume
     const p2 = await runGraph(db2, "ext-run-2", m2, {
       mode: "build",
       projectRoot: root,

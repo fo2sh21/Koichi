@@ -42,7 +42,7 @@ export async function runGraph(
     registry: opts.registry,
   });
 
-  // #16: a run row without a live lock is an orphan to every other process's sweep.
+  // A run row without a live lock is an orphan to every other process's sweep.
   if (opts.stateDir) acquireRunProcessLock(opts.stateDir, runId);
   try {
     withLogWriteRetry("startRun", () =>
@@ -55,8 +55,7 @@ export async function runGraph(
       }),
     );
 
-    // Issue #1 (1a): a caller's alwaysAllow (e.g. CLI --always-allow) becomes per-run policy only
-    // through the logged setAlwaysAllow event (phase-2 spec), never as an unlogged side channel.
+    // A caller's alwaysAllow becomes per-run policy only through the logged setAlwaysAllow event, never an unlogged side channel.
     if (opts.alwaysAllow === true) {
       withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
     }

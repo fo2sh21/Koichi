@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
 import { FIXTURES, GOLDEN, resumeFixture, seedProject, type NormEvent, type ScenarioResult } from "./golden/scenarios.ts";
 
-// M0 reference (m0.md §5, §6.2): captured from the pre-M0 code by scripts/capture-golden.ts.
-// A failure here means the executor's observable behavior changed. Never regenerate to make it pass.
+// A failure means the executor's observable behavior changed. Never regenerate to make it pass.
 
 const golden = JSON.parse(readFileSync(join(import.meta.dir, "golden", "sequences.json"), "utf8")) as {
   scenarios: Record<string, ScenarioResult>;

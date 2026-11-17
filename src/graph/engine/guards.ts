@@ -21,7 +21,7 @@ export function handleBreakerTrigger(
   dropped: readonly ModelToolProposal[] = [],
 ): GraphRunOutcome {
   const { desugared } = rc;
-  // #27: proposals the breaker stops from running are logged, so every proposal is accounted for.
+  // Proposals the breaker stops from running are logged, so every proposal is accounted for.
   for (const p of dropped) {
     withLogWriteRetry("tool.dropped", () =>
       appendEvent(

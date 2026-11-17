@@ -1,7 +1,4 @@
-/**
- * Server-sent events decoder. Network chunks can split a line, a multi-byte character or a
- * CRLF pair, so bytes are decoded in streaming mode and lines are cut only when complete.
- */
+// Chunks can split a line, a multi-byte character or a CRLF pair: decode in streaming mode and cut only complete lines.
 export async function* sseData(body: AsyncIterable<Uint8Array>): AsyncIterable<string> {
   const decoder = new TextDecoder("utf-8");
   let buf = "";

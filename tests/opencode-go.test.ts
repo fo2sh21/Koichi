@@ -54,7 +54,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
     writeFileSync(join(root, "source.txt"), "hello-from-source");
 
     const wireResponses = [
-      // Turn 1: Malformed JSON in tool call arguments -> recorded as 1 step + observation, model gets another turn to self-correct!
       JSON.stringify({
         choices: [
           {
@@ -66,7 +65,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
         ],
         usage: { prompt_tokens: 50, completion_tokens: 12 },
       }),
-      // Turn 2: Model proposes reading source.txt
       JSON.stringify({
         choices: [
           {
@@ -84,7 +82,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
         ],
         usage: { prompt_tokens: 65, completion_tokens: 15 },
       }),
-      // Turn 3: Model proposes writing dest.txt
       JSON.stringify({
         choices: [
           {
@@ -105,7 +102,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
         ],
         usage: { prompt_tokens: 90, completion_tokens: 25 },
       }),
-      // Turn 4: Model completes
       JSON.stringify({
         choices: [
           {
@@ -168,7 +164,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
     expect(readFileSync(join(root, "dest.txt"), "utf8")).toBe("copied:hello-from-source");
 
     const rebuilt = rebuildProjections(db, "oc-run");
-    // 4 model turns (including the 1st malformed turn) = 4 steps
     expect(rebuilt.steps).toBe(4);
     expect(rebuilt.tokens).toBe(50 + 12 + 65 + 15 + 90 + 25 + 110 + 10);
   });
@@ -176,7 +171,6 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
   test("Live OpenCode GO smoke test (runs when OPENCODE_GO_API_KEY is configured)", async () => {
     const apiKey = process.env.OPENCODE_GO_API_KEY;
     if (!apiKey) {
-      // Offline / CI environment without live key: verify missing key fails closed with clear message
       const handler = createOpenCodeGoHandler({ apiKey: "" });
       await expect(
         handler({
@@ -287,7 +281,7 @@ describe("P2.6: Thin Real Model Adapter (OpenCode GO)", () => {
         if (attempts === 1) return new Response("rate limit", { status: 429 });
         if (attempts === 2) return new Response("upstream unavailable", { status: 503 });
         if (attempts === 3) {
-          // Turn 1 (after 2 transport retries): omit usage so usageEstimated=true is propagated end-to-end
+          // usage omitted on purpose: usageEstimated=true must propagate end-to-end.
           return new Response(
             JSON.stringify({
               choices: [

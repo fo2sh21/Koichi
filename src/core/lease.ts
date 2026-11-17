@@ -375,7 +375,7 @@ export function checkWritePathFence(
           try {
             otherMf = readManifest<{ rootReal: string }>(lease.stateDir, p.manifestRef);
           } catch {
-            // #32: acquisition fails closed on an unreadable manifest, so the fence must too.
+            // Acquisition fails closed on an unreadable manifest, so the fence must too.
             return { ok: false, nonce: l.nonce, detail: `db_lease_manifest_unreadable_${ev.id}` };
           }
           if (containedIn(l.rootReal, otherMf.rootReal) || containedIn(otherMf.rootReal, l.rootReal)) {
@@ -598,7 +598,7 @@ export function verifyPauseSnapshotOnResume(
   return { ok: true, pauseSnapshotRef: fresh.pauseSnapshotRef };
 }
 
-/** Synchronous sleep that works on Bun and Node (replaces Bun.sleepSync). */
+/** Bun.sleepSync does not exist on Node. */
 function sleepSyncMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }

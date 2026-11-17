@@ -74,7 +74,7 @@ export async function dispatchSingleTool(
     db,
     runId,
     planEnvelope: rc.currentEnvelope,
-    // #30: constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
+    // Constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
     // entries are all checked, so the tighter version wins.
     constraints: [...desugared.constraints, ...rc.activeSubgraphs.flatMap((f) => f.manifest.constraints ?? [])],
     humanApprovalId: approvalToUse,
@@ -427,7 +427,7 @@ export async function dispatchSingleTool(
   // Only effects need the unscrubbed path: the verifier and rollback skip effectClass "read" results.
   const targetManifestRef =
     verdict.abs && opts.stateDir && resultEffectClass !== "read" ? writeManifest(opts.stateDir, { abs: verdict.abs }) : null;
-  // #5a: fence and status are checked inside the tool.result transaction so neither can change in between.
+  // Fence and status are checked inside the tool.result transaction so neither can change in between.
   let fenceLost: { nonce: string; detail: string } | null = null;
   let liveStatus: string | null = null;
   let resEv: LogEvent;
@@ -575,7 +575,6 @@ export async function dispatchSingleTool(
       ),
     );
   } else if (effectiveRepeat <= 1) {
-    // Only genuinely distinct calls reset the inactivity watchdog timer
     markDistinctProgress(rc);
   }
 

@@ -1,16 +1,4 @@
-/**
- * M0 reference scenarios, captured from the pre-M0 code (right after M0.1; m0.md §8 item 1).
- *
- * - GOLDEN: each scenario drives the graph executor through one shape (built-in graphs, pause/resume,
- *   budget pause, breakers, subgraph, rollback). Its normalized event sequence is pinned in
- *   `sequences.json`; the rebuild must reproduce it exactly.
- * - FIXTURES: runs left paused by the pre-M0 code (DB + state dir + project) under
- *   `tests/fixtures/pre-m0/`. The rebuilt executor must resume each to the recorded outcome.
- *   Fixture runs pause before any file write, so they can be resumed from any checkout location;
- *   the one that read a file before pausing acknowledges the relocation drift (see paused-at-budget).
- *
- * Regenerate only from code whose behavior you mean to pin: `bun scripts/capture-golden.ts`.
- */
+// Regenerate only from code whose behavior you mean to pin (scripts/capture-golden.ts); fixture runs must pause before any file write.
 import type { SqlDb as Database } from "../../src/core/sqlite.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -271,7 +259,6 @@ export function seedProject(root: string): void {
 
 export interface GoldenScenario {
   name: string;
-  /** Expected statuses of each call: sanity check that the scenario exercises what it claims. */
   expect: string[];
   run(ctx: ScenarioCtx): Promise<ScenarioResult>;
 }
@@ -463,10 +450,8 @@ export const GOLDEN: GoldenScenario[] = [
 export interface FixtureScenario {
   name: string;
   runId: string;
-  /** Expected pause produced by the pre-M0 code. */
   expectPause: string;
   pause(ctx: ScenarioCtx): Promise<GraphRunOutcome>;
-  /** Resume options (JSON-safe) plus a handler key from HANDLERS. */
   resume: { opts: Omit<ResumeGraphOptions, "mode" | "projectRoot" | "stateDir" | "modelHandler">; handler?: string };
 }
 

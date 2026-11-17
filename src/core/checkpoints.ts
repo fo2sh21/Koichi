@@ -67,15 +67,10 @@ export interface CreateCheckpointOptions {
   reversible?: boolean;
   stateDir?: string;
   harnessRoot?: string;
-  /**
-   * Internal (rollback PRE_RESTORE): treat `paths` as an explicit scope even when empty, so an
-   * empty restore plan records zero entries instead of walking the whole workspace. User
-   * checkpoints leave this unset, keeping `paths: []` == "no scope".
-   */
+  /** Internal (rollback): scopes even an empty `paths`, so an empty plan doesn't walk the whole workspace. */
   explicitScope?: boolean;
   /** Internal (rollback only): marks this as the PRE_RESTORE of that checkpoint. Users can't set the label. */
   preRestoreFor?: number;
-  /** Internal (rollback retry): entries reused as-is for matching paths instead of re-reading disk. */
   inheritEntries?: readonly CheckpointFileEntry[];
 }
 
@@ -306,7 +301,7 @@ interface PostCheckpointWrite {
   rawOutput: unknown;
 }
 
-// #28: existsSync follows links, so a dangling link would read as "absent" and skip the drift check.
+// existsSync follows links, so a dangling link would read as "absent" and skip the drift check.
 function pathPresent(abs: string): boolean {
   try {
     lstatSync(abs);
@@ -434,13 +429,13 @@ export async function rollbackToCheckpoint(
       return emitBlocked(`post-checkpoint unconfirmed_effect (event ${e.id}) blocks rollback`);
     }
   }
-  // #18: a PRE_RESTORE for this checkpoint that no rollback.completed claims means an earlier attempt
+  // A PRE_RESTORE for this checkpoint that no rollback.completed claims means an earlier attempt
   // died after touching disk. Its restored bytes are not drift, and its finished compensations must not re-run.
   const completedPreRestoreSeqs = new Set(intervals.flatMap((iv) => iv.preservedSeqs ?? []));
   const interruptedPreRestore = postEvents.find((e) => {
     if (e.kind !== "checkpoint.created" || e.actor !== "kernel" || completedPreRestoreSeqs.has(e.seq)) return false;
     try {
-      // #21: the internal marker, never the label, which a user could set before the fix.
+      // Match the internal marker, never the label: a user can set the label.
       return (JSON.parse(e.payload) as { preRestoreFor?: number }).preRestoreFor === checkpointId;
     } catch {
       return false;
@@ -458,7 +453,6 @@ export async function rollbackToCheckpoint(
     }
   }
 
-  // Load any persisted node-level compensate specs (recursing nested bodyNodes and emitted subgraphs) so GraphNodeSpec.compensate works across processes.
   const nodeCompensateMap = new Map<string, NodeCompensateSpec>();
   interface RawManifestNodeLike {
     id?: string;
@@ -800,8 +794,8 @@ export async function rollbackToCheckpoint(
     }
 
     // The first attempt's PRE_RESTORE holds the pre-rollback bytes; a fresh one would hold restored ones.
-    // #22: reuse it only if it covers the whole plan; otherwise snapshot again, keeping its entries.
-    // #31: a path a tool result wrote after that snapshot holds newer bytes, so it is snapshotted fresh, not inherited.
+    // Reuse it only if it covers the whole plan; otherwise snapshot again, keeping its entries.
+    // A path a tool result wrote after that snapshot holds newer bytes, so it is snapshotted fresh, not inherited.
     const writtenSincePrior = new Set<string>();
     if (interruptedPreRestore) {
       for (const e of events) {
@@ -969,7 +963,7 @@ export async function rollbackToCheckpoint(
       }
     }
 
-    // #31: rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
+    // rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
     // plan was read was never restored, so completing would hide a live write; leave the attempt unclaimed instead.
     const late: { seq: number | null } = { seq: null };
     withEventTransaction(db, () => {

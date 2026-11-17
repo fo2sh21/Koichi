@@ -1,7 +1,3 @@
-/**
- * M1.1 canonical transcript: item types, scrub-at-ingestion, blob encoding, pairing/repair, and the
- * one-time seed for runs paused under M0 code. Pure library code; the loop is wired to it in M1.2.
- */
 import { readDbBlob, storeDbBlob } from "./db-blobs.ts";
 import { appendEvent, scrubSecrets, withEventTransaction, type LogEvent } from "./event-log.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
@@ -42,7 +38,7 @@ export type TranscriptItem =
 
 export type TranscriptRole = "user" | "assistant" | "tool";
 
-/** Who wrote an item. The compiler maps it to a provider role (M1.3), so it is never inferred. */
+/** Never inferred: the compiler maps it to a provider role. */
 export type TranscriptSource = "user" | "model" | "tool" | "harness" | "project_file";
 
 export interface TranscriptEntry {
@@ -79,7 +75,7 @@ function scrubText(s: string, flag: { hit: boolean }): string {
   return out;
 }
 
-/** Scrubs one item as it enters the transcript. Run once, before the item is stored or sent. */
+/** Run once, before the item is stored or sent. */
 export function scrubTranscriptItem(item: TranscriptItem): ScrubResult {
   const flag = { hit: false };
   switch (item.kind) {
@@ -156,7 +152,6 @@ export function decodeTranscriptItem(text: string): TranscriptItem {
   return { ...raw, reasoning } as TranscriptItem;
 }
 
-/** Per-item metadata an event payload carries, so projections never need to read blobs. */
 export interface TranscriptItemMeta {
   idx: number;
   role: TranscriptRole;
@@ -174,10 +169,7 @@ export interface StoredTranscriptItems {
   reasoningDropped: boolean;
 }
 
-/**
- * The single ingestion point: scrub, then store each item in the event database's blob table.
- * Call it inside the event transaction that logs the items, so blobs and events commit together.
- */
+/** Call inside the event transaction that logs the items, so blobs and events commit together. */
 export function ingestTranscriptItems(db: Database, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
   for (const { source, item } of entries) {
     if (!ALLOWED_SOURCES[item.kind]?.includes(source)) throw new Error(`transcript item ${item.kind} cannot come from source ${source}`);
@@ -197,7 +189,6 @@ export function ingestTranscriptItems(db: Database, entries: readonly Transcript
   return out;
 }
 
-/** Stores the items' blobs and logs one transcript.append event, in one transaction. */
 export function appendTranscript(db: Database, runId: string, entries: readonly TranscriptEntry[]): { event: LogEvent; stored: StoredTranscriptItems } {
   return withEventTransaction(db, () => {
     const stored = ingestTranscriptItems(db, entries);
@@ -218,11 +209,7 @@ export interface PairingReport {
   droppedOrphans: number;
 }
 
-/**
- * Outbound projection: every tool call gets exactly one result, placed right after its assistant turn
- * in call order; a missing one is synthesized as ok:false; orphan and duplicate results are dropped.
- * The canonical transcript is never changed, only this view of it.
- */
+/** A view only: the canonical transcript is never changed. */
 export function pairToolResults(items: readonly TranscriptItem[]): PairingReport {
   const out: TranscriptItem[] = [];
   const synthesized: string[] = [];
@@ -257,11 +244,6 @@ export function pairToolResults(items: readonly TranscriptItem[]): PairingReport
   return { items: out, synthesized, droppedOrphans };
 }
 
-/**
- * Items for a run paused under M0 code (PersistedGraphState v1: observations, no transcript): the task
- * prompt becomes the first user item and the saved observations one prior-context item. Logged once
- * as transcript.seeded when M1.2 wires resume to it.
- */
 export function seedItemsFromV1(manifest: Pick<GraphManifestSpec, "id" | "nodes">, observations: readonly unknown[]): TranscriptItem[] {
   const prompts: string[] = [];
   for (const n of manifest.nodes) {

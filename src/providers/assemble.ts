@@ -1,7 +1,4 @@
-/**
- * Turns one provider stream into one whole response (D4): one model.response per completed
- * response, never per token. Deltas may be forwarded to a printer as they arrive.
- */
+// One model.response per completed response, never per token.
 import type { ReasoningBlock } from "../core/transcript.ts";
 import { parseToolCalls, type NativeCall } from "./parse-tools.ts";
 import type { AssembledResponse, FinishReason, StreamEvent, Usage } from "./types.ts";

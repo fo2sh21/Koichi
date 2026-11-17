@@ -1,8 +1,4 @@
-/**
- * One adapter for OpenAI-compatible Chat Completions (D3): OpenCode Go, DeepSeek, local servers.
- * Posts the compiled body unchanged, adds credentials, retries transient failures, and maps both
- * SSE streams and plain JSON bodies onto StreamEvents. tool_choice is never set here.
- */
+// Posts the compiled body unchanged (its hash proves what was sent) and never sets tool_choice.
 import { backoffMs, classifyHttp, retryAfterMs } from "./errors.ts";
 import type { DialectProfile } from "./profiles.ts";
 import { sseData } from "./sse.ts";
@@ -67,7 +63,6 @@ export function mapUsage(u: unknown): Usage | undefined {
   return usage;
 }
 
-/** Events for one SSE chunk (`delta`) or one whole JSON body (`message`). */
 export function wireEvents(obj: unknown, streaming: boolean): StreamEvent[] {
   const out: StreamEvent[] = [];
   if (typeof obj !== "object" || obj === null) return [malformed("response is not a JSON object")];

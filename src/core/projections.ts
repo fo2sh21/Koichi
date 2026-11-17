@@ -81,7 +81,7 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
     case "tool.result": {
       const p = parse(e.payload);
       if (!p || p.ok !== true || typeof p.targetHash !== "string") return;
-      // #15b: events written before effectClass was logged fall back to the tool name.
+      // Events written before effectClass was logged fall back to the tool name.
       const effectClass = typeof p.effectClass === "string" ? p.effectClass : p.tool === "read_file" ? "read" : "file_write";
       if (effectClass === "read") return;
       db.query("INSERT INTO proj_touched (run_id, target_hash, event_id, seq) VALUES (?, ?, ?, ?)").run(
@@ -182,7 +182,7 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
   }
 }
 
-/** Clears and recomputes one run's projections from its events. Callers own the transaction. */
+/** Callers own the transaction. */
 export function replayRunProjections(db: Database, runId: string): void {
   for (const t of PROJECTION_TABLES) db.query(`DELETE FROM ${t} WHERE run_id = ?`).run(runId);
   const events = db

@@ -1,7 +1,4 @@
-/**
- * Mock-wire suites: the OpenAI-compatible adapter against synthetic responses shaped after doc 40's
- * provider notes. No network: fetch is replaced. These are hand-built, not recordings.
- */
+// Hand-built responses, not recordings; fetch is replaced, so nothing touches the network.
 import { describe, test, expect } from "bun:test";
 import { assembleResponse } from "../src/providers/assemble.ts";
 import { createOpenAICompatProvider, type OpenAICompatOptions } from "../src/providers/openai-compat.ts";

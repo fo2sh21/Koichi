@@ -1,7 +1,4 @@
-/**
- * The SqlDb contract the kernel relies on (src/core/sqlite.ts). Run on both backends:
- * tests/sqlite-adapter.test.ts (Bun) and tests-node/sqlite-adapter.node.test.ts (Node).
- */
+// Run on both backends: tests/sqlite-adapter.test.ts (Bun) and tests-node/sqlite-adapter.node.test.ts (Node).
 import { openDatabase } from "../../src/core/sqlite.ts";
 
 export interface ContractCheck {

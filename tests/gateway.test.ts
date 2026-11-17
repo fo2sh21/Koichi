@@ -2,7 +2,6 @@ import { describe, test, expect } from "bun:test";
 import { resolve } from "node:path";
 import { check } from "../src/gateway/gateway.ts";
 
-// This repo's folder (was a hardcoded machine path; same value on the dev machine).
 const ROOT = resolve(import.meta.dir, "..");
 
 describe("gateway stub", () => {

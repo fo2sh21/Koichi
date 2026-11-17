@@ -1,13 +1,9 @@
-/**
- * HTTP failure classification (#12d) and retry delays. Fatal errors fail the turn at once; transient
- * ones back off with full jitter, honoring Retry-After, within maxTransportRetries.
- */
 import type { ProviderErrorKind } from "./types.ts";
 
 export interface Classified {
   kind: ProviderErrorKind;
   transient: boolean;
-  /** Another provider could plausibly succeed (fallback list, M1.2). Config errors never qualify. */
+  /** Another provider could plausibly succeed. Config errors never qualify. */
   fallbackEligible: boolean;
 }
 
@@ -30,7 +26,6 @@ export function classifyHttp(status: number, body: string): Classified {
   return { kind: "bad_request", transient: false, fallbackEligible: false };
 }
 
-/** Retry-After as seconds or an HTTP date, in ms; undefined when absent or unreadable. */
 export function retryAfterMs(header: string | null, nowMs: number): number | undefined {
   if (!header) return undefined;
   const secs = Number(header.trim());
@@ -45,7 +40,7 @@ export interface BackoffOptions {
   random: () => number;
 }
 
-/** Full jitter: uniform in [0, min(cap, base * 2^attempt)]; a server's Retry-After is a floor. */
+/** A server's Retry-After is a floor, not capped. */
 export function backoffMs(attempt: number, opts: BackoffOptions, retryAfter?: number): number {
   const ceiling = Math.min(opts.capMs, opts.baseMs * 2 ** attempt);
   const jitter = Math.floor(opts.random() * ceiling);

@@ -122,7 +122,6 @@ export interface TierMatrixAuditResult {
   findings: string[];
 }
 
-/** Validates static tier->effectClass compatibility and runtime Gateway check() behavior across registered tools (37 §12 #7). */
 export function auditToolsTierMatrix(
   toolSet: AuditToolSet = defaultRegistry(),
   probeOpts?: { projectRoot?: string; stateDir?: string },
@@ -310,7 +309,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const hasFlag = (name: string): boolean => args.includes(name);
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
-  // #25: audit and replay are forensic; they must not create or migrate anything.
+  // Audit and replay are forensic; they must not create or migrate anything.
   const readOnlyCmd = args[0] === "audit" || args[0] === "replay";
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");

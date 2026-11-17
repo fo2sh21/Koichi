@@ -38,7 +38,7 @@ function tmp(): string {
   return d;
 }
 
-// Pre-M0.3 scan implementations, verbatim: the projections must answer exactly as these did.
+// The old scan implementations, verbatim: the projections must answer exactly as these did.
 function scanAlwaysAllow(events: LogEvent[]): boolean {
   let enabled = false;
   for (const e of events) {

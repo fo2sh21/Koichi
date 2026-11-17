@@ -1,12 +1,4 @@
-/**
- * #3b: deeper golden record per scenario, beside the [kind, actor, parentKind] sequences.
- * Pins budget counters, each call's outcome state, stable payload fields per event, and the files
- * left on disk (project root and its sibling dirs). Temp paths are masked, separators become /,
- * file mtimes are dropped, and ids, hashes and clock fields are not picked, so the record is
- * identical across checkouts.
- *
- * Captured by `bun scripts/capture-golden-deep.ts` from a committed tree. Never regenerate to make it pass.
- */
+// Captured by scripts/capture-golden-deep.ts from a committed tree. Never regenerate to make it pass.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";

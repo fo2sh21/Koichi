@@ -1,20 +1,4 @@
-/**
- * Dual-runtime SQLite boundary (M0.1b, m0.md §10).
- *
- * The kernel is written against `SqlDb`, the small structural subset of `bun:sqlite`'s `Database`
- * it actually uses. On Bun, `openDatabase` returns the native `Database` unchanged (zero overhead,
- * identical behavior). On Node 24 it returns a thin wrapper over `node:sqlite`'s `DatabaseSync`
- * that reproduces the Bun semantics the kernel relies on:
- *
- * - `query(sql)` returns a statement cached per SQL string (Bun caches `query()` statements too).
- * - `get()` with no row returns `null` (Node returns `undefined`).
- * - Rows are plain objects (Node returns null-prototype objects).
- * - Booleans bind as 1/0 and `undefined` binds as NULL (Node rejects both).
- * - `transaction(fn)` runs `fn` in BEGIN/COMMIT, or in a SAVEPOINT when already inside a
- *   transaction, and rolls back on throw (Bun's `db.transaction` semantics, deferred mode).
- *
- * No other module may import `bun:sqlite` or `node:sqlite` directly.
- */
+// No other module may import `bun:sqlite` or `node:sqlite` directly; the Node wrapper must keep Bun's semantics.
 import { createRequire } from "node:module";
 
 export interface SqlRunResult {

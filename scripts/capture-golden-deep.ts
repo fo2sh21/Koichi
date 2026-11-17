@@ -1,9 +1,4 @@
-/**
- * Captures the #3b deep golden record (tests/golden/deep.ts) for every GOLDEN scenario.
- * Run ONLY against code whose behavior is meant to be pinned.
- *
- *   bun scripts/capture-golden-deep.ts
- */
+// Run only against code whose behavior is meant to be pinned.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

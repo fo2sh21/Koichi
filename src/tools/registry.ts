@@ -85,5 +85,5 @@ export function getTool(registry: ToolRegistry, name: string): ToolDef | undefin
   return registry.tools.get(name);
 }
 
-// Test-only; kernel code takes a registry through options. Delete at the end of M0.
+// Test-only; kernel code takes a registry through options.
 export const tools: Readonly<Record<string, ToolDef>> = defaultRegistry().byName;

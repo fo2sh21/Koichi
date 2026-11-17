@@ -1,11 +1,4 @@
-/**
- * Captures the M0 reference: golden event sequences + pre-M0 paused-run fixtures.
- * Run ONLY against code whose behavior is meant to be pinned (taken right after M0.1).
- *
- *   bun scripts/capture-golden.ts
- *
- * Writes tests/golden/sequences.json and tests/fixtures/pre-m0/<name>/{runs.db,state/,proj/,meta.json}.
- */
+// Run only against code whose behavior is meant to be pinned.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +35,6 @@ const existing = ADD_ONLY
   ? (JSON.parse(readFileSync(GOLDEN_FILE, "utf8")) as { capturedFrom: string; scenarios: Record<string, unknown> })
   : null;
 
-// ---- golden sequences ----
 const scenarios: Record<string, unknown> = { ...(existing?.scenarios ?? {}) };
 for (const sc of GOLDEN) {
   if (existing && sc.name in existing.scenarios) continue;
@@ -63,7 +55,6 @@ mkdirSync(join(HARNESS, "tests", "golden"), { recursive: true });
 const capturedFrom = existing ? `${existing.capturedFrom}; additions from ${commit}` : commit;
 writeFileSync(GOLDEN_FILE, JSON.stringify({ capturedFrom, note: "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts", scenarios }, null, 1) + "\n");
 
-// ---- paused-run fixtures ----
 if (!ADD_ONLY) rmSync(FIXTURE_DIR, { recursive: true, force: true });
 for (const fx of ADD_ONLY ? [] : FIXTURES) {
   const { dir, ctx } = scratch(fx.name);
@@ -77,8 +68,7 @@ for (const fx of ADD_ONLY ? [] : FIXTURES) {
   for (const part of ["runs.db", "state", "proj"]) cpSync(join(dir, part), join(dest, part), { recursive: true, preserveTimestamps: true });
   rmSync(dir, { recursive: true, force: true });
 
-  // Record the outcome of resuming a relocated copy with the same (pre-M0) code.
-  const copy = mkdtempSync(join(tmpdir(), `lma-fx-${fx.name}-`)); // relocated copy, never committed
+  const copy = mkdtempSync(join(tmpdir(), `lma-fx-${fx.name}-`));
   cpSync(dest, copy, { recursive: true, preserveTimestamps: true });
   const db = openLog(join(copy, "runs.db"));
   try {

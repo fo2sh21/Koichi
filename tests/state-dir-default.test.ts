@@ -5,9 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// Issue #6 (6b): callers that pass no stateDir write run locks and workspace leases into the
-// default state dir, so the liveness checks must read the same place, without creating anything.
-// Each case runs in a child process whose home directory is a temp dir (never the real one).
+// Each case runs in a child process whose home directory is a temp dir, never the real one.
 
 const src = (rel: string) => pathToFileURL(join(import.meta.dir, "..", "src", rel)).href;
 

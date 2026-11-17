@@ -139,8 +139,7 @@ export function parseOpenCodeGoWireResponse(
   }
 
   // Reasoning starvation: the token cap was hit before any answer or tool call came out.
-  // A truncated non-empty answer is not flagged here: retrying it would repeat a paid turn up to
-  // the failure cap; continuation/fatal-error handling is M1 work.
+  // A truncated non-empty answer is not flagged here: retrying it would repeat a paid turn up to the failure cap.
   if (choice?.finish_reason === "length" && proposals.length === 0 && content.trim() === "") {
     errors.push("truncated: finish_reason=length");
   }
@@ -175,11 +174,7 @@ export function parseOpenCodeGoWireResponse(
 
 let warnedDeprecatedApiBase = false;
 
-/**
- * `OPENCODE_GO_BASE_URL` is canonical. `OPENCODE_GO_API_BASE` is a deprecated alias
- * (it was the name documented in dev/.env); it is honored, with a one-time warning,
- * only when the canonical variable is unset.
- */
+/** OPENCODE_GO_API_BASE is a deprecated alias, honored (with a warning) only when OPENCODE_GO_BASE_URL is unset. */
 export function resolveBaseUrlEnv(env: Record<string, string | undefined> = process.env): string | undefined {
   if (env.OPENCODE_GO_BASE_URL) return env.OPENCODE_GO_BASE_URL;
   if (env.OPENCODE_GO_API_BASE) {
@@ -283,7 +278,7 @@ export function createOpenCodeGoHandler(cfg: OpenCodeGoConfig = {}): ModelTurnHa
           err instanceof Error
             ? err
             : new Error(`OpenCode GO transport error: ${String(err)}`);
-        // Non-retryable HTTP 4xx (other than 429) already threw directly without hitting retry loop
+        // Non-retryable 4xx (other than 429) already threw before the retry loop.
         if (normalizedErr.message.startsWith("OpenCode GO HTTP ") && attempt >= maxTransportRetries) {
           throw normalizedErr;
         }

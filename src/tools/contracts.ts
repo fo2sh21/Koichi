@@ -50,7 +50,7 @@ export function isValidDeclaredEffectClass(declared: EffectClass, registryEffect
 }
 
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
-  // #20: dashed and underscored keys (sk-ant-, sk-proj-). \b keeps "task-12345678" and "ask-then-write" out;
+  // Dashed and underscored keys (sk-ant-, sk-proj-). \b keeps "task-12345678" and "ask-then-write" out;
   // the old unanchored sk- pattern refused writes containing them.
   /\bsk-[A-Za-z0-9_-]{8,}/g,
   /hf_[A-Za-z0-9]{8,}/g,
@@ -452,9 +452,7 @@ export function verifyCanonicalExistingChain(rootReal: string, targetLexical: st
   return { ok: true, canonicalTarget: res.canonicalTarget, existed: res.existed };
 }
 
-// Resolves a user-supplied path against the project root. This answers WHERE the path
-// points, never WHAT it is: callers must still stat the result (regular file? size?),
-// because resolution alone says nothing about file type.
+// Answers where the path points, never what it is: callers must still stat the result.
 export function resolveInRoot(projectRoot: string, p: string): ResolveInRoot {
   if (!isAbsolute(projectRoot)) return { status: "unreadable", detail: "project root must be absolute" };
   const sanitized = sanitizePathInput(p);

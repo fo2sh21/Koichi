@@ -87,7 +87,7 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
   };
 }
 
-// On-disk budget (decision 2026-11-17): one model turn with one tool call, on a file database under
+// On-disk budget: one model turn with one tool call, on a file database under
 // synchronous = FULL with a real state dir. Measured between successive model calls.
 const DISK_TURNS = 40;
 const DISK_RUNS = 5;
@@ -245,8 +245,8 @@ console.log(
   ),
 );
 
-// --gate: on-disk turn p50 <= 15 ms is a tripwire (decisions 2026-11-17). Kernel step p50 < 1 ms (no stateDir; with one, isSecretPath re-resolves the state dir per call, reported separately) is the gate; loop p50 < 3 ms is a tripwire (decisions 2026-11-15);
-// late/early step p50 <= 1.5 proves no per-step growth (m0.md M0.5 (c)).
+// --gate: kernel step p50 < 1 ms is the gate (no stateDir: with one, isSecretPath re-resolves it per call, reported separately).
+// On-disk turn p50 <= 15 ms, loop p50 < 3 ms and late/early step p50 <= 1.5 (no per-step growth) are tripwires.
 // Only meaningful on an idle machine; CI runs it as a non-blocking signal.
 if (process.argv.includes("--gate")) {
   const kernelP50 = percentile(steps, 50);

@@ -171,7 +171,6 @@ function safeReadVerifierFile(
 }
 
 export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<VerifierOutcome> {
-  // Persisted per-run policy (policy.always_allow_changed) is the source of truth alongside the explicit option.
   const opts: RunVerifierOptions = {
     ...optsIn,
     alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? getAlwaysAllow(optsIn.db, optsIn.runId) : false),
@@ -464,7 +463,6 @@ export function verifyCompletionIntegrity(
     if (e.kind === "tool.result") {
       const eff = effectsById.get(e.id);
       if (eff && eff.targetHash) {
-        // A later write to the same targetHash invalidates any prior verifier.passed for that file.
         const priorSet = pathToVerifiedEffects.get(eff.targetHash);
         if (priorSet) {
           for (const oldId of priorSet) {

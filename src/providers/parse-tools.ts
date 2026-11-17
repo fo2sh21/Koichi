@@ -1,8 +1,4 @@
-/**
- * Fault-tolerant tool-call parser (order agreed after doc 40): native tool_calls → <tool_call> in
- * content, then in reasoning → [TOOL_REQUEST]…[END_TOOL_REQUEST] → fenced JSON → bare JSON.
- * The first source that yields anything wins; later ones are not consulted.
- */
+// Source order is fixed (native, <tool_call>, markers, fenced, bare JSON); the first that yields anything wins.
 import type { TranscriptToolCall } from "../core/transcript.ts";
 import type { BrokenToolCall, FinishReason, ParsedVia } from "./types.ts";
 
@@ -10,7 +6,6 @@ export interface NativeCall {
   index: number;
   id?: string;
   name?: string;
-  /** A JSON string as streamed, or an object when the provider already parsed it. */
   args?: unknown;
 }
 
@@ -48,7 +43,6 @@ function parseArgs(args: unknown): { ok: true; value: Record<string, unknown> } 
   return { ok: true, value: v as Record<string, unknown> };
 }
 
-/** Accepts {name, arguments|args|parameters}, {tool, args} and {function: {name, arguments}}. */
 function fromJsonShape(v: unknown): Candidate | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;

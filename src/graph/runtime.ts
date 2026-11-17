@@ -77,7 +77,6 @@ export interface SealedNodeRuntime {
   merge(spec: unknown): Promise<never>;
 }
 
-// Mulberry32 deterministic PRNG seeded from node.entered seed
 export function createDeterministicPrng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -162,7 +161,7 @@ export function createSealedNodeRuntime(deps: CreateNodeRuntimeDeps): SealedNode
       return deepFreeze(structuredClone(deps.getConstraints()));
     },
     async proposeTool(tool: string, args: unknown): Promise<ToolDispatchResult> {
-      // Freeze and clone IMMEDIATELY upon entry before any async boundary or check to defeat getter-bombs and mutation races.
+      // Freeze and clone before any async boundary or check, or getters and later mutation can change what was checked.
       const frozenArgs = deepFreeze(structuredClone(args));
       return deps.dispatchTool(tool, frozenArgs);
     },

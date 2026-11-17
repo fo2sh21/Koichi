@@ -69,7 +69,6 @@ export interface LoopStepInput extends NodeExecutionContextInput {
   getLoopFrameCursor?: (isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
 }
 
-/** Canonical base class implemented by all 12 graph node primitives executing through SealedNodeRuntime. */
 export abstract class BaseNode<TIn = NodeExecutionContextInput, TOut = NodeExecutionResult> {
   abstract readonly id: string;
   abstract readonly kind: NodeKind;
@@ -381,7 +380,6 @@ export class MergeNode extends BaseNode<NodeExecutionContextInput, NodeExecution
   }
 }
 
-/** Instantiates the concrete BaseNode primitive subclass matching a declarative GraphNodeSpec. */
 export function hydrateGraphNode(spec: GraphNodeSpec): BaseNode<NodeExecutionContextInput, NodeExecutionResult> {
   switch (spec.kind) {
     case "retrieve":
@@ -687,7 +685,6 @@ export interface BuildDirectGraphOptions {
   caps?: Partial<GraphCaps>;
 }
 
-/** First-party Direct graph builder covering 1-shot Q&A, single read retrieval, and single verified write actions. */
 export function buildDirectGraph(opts: BuildDirectGraphOptions): GraphManifestSpec {
   const version = opts.version ?? "1.0.0";
   if (opts.tool) {
@@ -789,7 +786,6 @@ export interface BuildReActGraphOptions {
   maxSurface?: StaticMaxSurface;
 }
 
-/** First-party ReAct LoopNode graph builder supporting bounded interactive or automated multi-turn reasoning. */
 export function buildReActGraph(opts: BuildReActGraphOptions): GraphManifestSpec {
   const version = opts.version ?? "1.0.0";
   const nodes: GraphNodeSpec[] = [
@@ -853,7 +849,6 @@ export interface BuildPlanVerifyRepairGraphOptions {
   caps?: Partial<GraphCaps>;
 }
 
-/** First-party Plan-Verify-Repair DAG builder with upfront checkpoint and bounded repair cycle. */
 export function buildPlanVerifyRepairGraph(opts: BuildPlanVerifyRepairGraphOptions): GraphManifestSpec {
   if (!opts.steps || opts.steps.length === 0) {
     throw new Error("buildPlanVerifyRepairGraph requires at least one action step");

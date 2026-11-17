@@ -6,7 +6,6 @@ import { openLog } from "../src/core/event-log.ts";
 import { deepRecord, type DeepRecord } from "./golden/deep.ts";
 import { GOLDEN, seedProject } from "./golden/scenarios.ts";
 
-// #3b: budgets, outcome state, payload fields and disk state per golden scenario (tests/golden/deep.ts).
 const deep = JSON.parse(readFileSync(join(import.meta.dir, "golden", "deep.json"), "utf8")) as {
   scenarios: Record<string, DeepRecord>;
 };

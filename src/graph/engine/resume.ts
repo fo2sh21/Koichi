@@ -289,7 +289,7 @@ export async function resumeGraph(
       }
       amendmentApproved = persisted.cursor.pendingProposal !== null;
       // Recorded: the id is written into the amendment events; replay reads it from the log.
-      // #26: always its own id; the caller's humanApprovalId stays with the pending call's approval.
+      // Always its own id; the caller's humanApprovalId stays with the pending call's approval.
       const generatedAmendId = `amend-${wallClock()}-${entropyHex(4)}`;
       if (persisted.cursor.pendingProposal) {
         const pending = persisted.cursor.pendingProposal;
@@ -517,7 +517,7 @@ export async function resumeGraph(
       amendmentApproved = false;
     }
 
-    // #16: lock before the run leaves paused, or another process's sweep can interrupt it.
+    // Lock before the run leaves paused, or another process's sweep can interrupt it.
     if (opts.stateDir) {
       acquireRunProcessLock(opts.stateDir, runId);
       runLockTaken = true;

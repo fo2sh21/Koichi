@@ -1,14 +1,9 @@
-/**
- * Scripted provider for tests and the bench (D2, D10): no network, no clock. Each send() replays the
- * next scripted turn; a function script can look at the request it was given.
- */
 import type { CompiledRequest, Provider, ProviderCapabilities, StreamEvent } from "./types.ts";
 
 export type StubTurn = readonly StreamEvent[];
 export type StubScript = readonly StubTurn[] | ((req: CompiledRequest, turn: number) => StubTurn);
 
 export interface StubProvider extends Provider {
-  /** Every request received, in order, so tests can compare bytes. */
   readonly requests: CompiledRequest[];
 }
 
@@ -34,7 +29,6 @@ export function createStubProvider(script: StubScript, capabilities?: Partial<Pr
   };
 }
 
-/** Shorthand for a scripted turn: a final answer, tool calls, or both, with a matching finish. */
 export function stubTurn(opts: {
   text?: string;
   reasoning?: { field?: "reasoning_content" | "reasoning"; text: string };

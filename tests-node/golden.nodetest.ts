@@ -1,6 +1,4 @@
-// Node leg (M0.1b): runs every golden scenario and pre-M0 paused-run fixture through the
-// node:sqlite backend and asserts the same pinned results as the Bun suite (tests/golden.test.ts).
-// Run: bun run test:node  (node --test "tests-node/*.nodetest.ts"; Node >= 24 strips types)
+// Must assert the same pinned results as tests/golden.test.ts, through the node:sqlite backend.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";

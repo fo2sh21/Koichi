@@ -1,8 +1,4 @@
-/**
- * Content-addressed blobs inside the event database (decision 2026-11-17). A blob is written in the
- * same transaction as the event that references it, so a crash never leaves a ref without its bytes.
- * Same checks and ref format as the state-dir store: sha256 hex of the bytes.
- */
+// Write a blob in the same transaction as the event that references it, or a crash can leave a ref without its bytes.
 import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue, MAX_BLOB_BYTES, sha256Hex } from "./state-dir.ts";
 

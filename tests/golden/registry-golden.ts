@@ -1,5 +1,4 @@
-// M0.2 locked bytes. Never regenerate to make a test pass: a change here is a wire-format and
-// registry-hash change that M1 adapters and pinned runs see.
+// Locked bytes: never regenerate to make a test pass; a change here changes the wire format and the registry hash pinned runs see.
 
 export const WIRE_SCHEMA_GOLDEN = {
   read_file: '{"additionalProperties":false,"properties":{"path":{"minLength":1,"type":"string"}},"required":["path"],"type":"object"}',

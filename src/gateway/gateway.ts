@@ -293,7 +293,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  // Always-ask effect classes and irreversible actions must never be bypassed by alwaysAllow, otherwise a blanket outside-root toggle could silently authorize self_config or destructive actions.
+  // alwaysAllow must never bypass always-ask classes or irreversible actions, or one outside-root toggle could authorize self_config or destructive actions.
   if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass)) {
     if (!opts.humanApprovalId) {
       return {

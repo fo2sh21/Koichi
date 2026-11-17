@@ -51,8 +51,7 @@ describe("#8a atomic writers do not leak .tmp files", () => {
     ).toThrow();
     expect(tmpLeft(stagingDir)).toEqual([]);
   });
-  // writeAtomicCAS, writeAtomicLockFile, restoreSingleFileSafe all delegate to writeTmpThenRename:
-  // covered by helper test / code review (their targets are hash- or guard-derived, not forceable).
+  // The other writeTmpThenRename callers are not tested here: their targets are hash- or guard-derived, not forceable.
 });
 
 describe("#7a PRE_RESTORE with empty restore plan", () => {

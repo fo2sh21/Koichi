@@ -39,11 +39,11 @@ export interface RegistrySnapshotEntry {
 
 export interface RegistrySnapshot {
   entries: readonly RegistrySnapshotEntry[];
-  // Must stay byte-identical to pre-M0 snapshots: paused runs on disk pin it.
+  // Must stay byte-identical to older snapshots: paused runs on disk pin it.
   snapshotHash: string;
   // Informational only; resume compares toolFingerprints.
   registryVersion?: string;
-  // Absent before M0.2b; those snapshots compare per-tool entries instead.
+  // Absent in older snapshots; those compare per-tool entries instead.
   toolFingerprints?: Readonly<Record<string, string>>;
 }
 

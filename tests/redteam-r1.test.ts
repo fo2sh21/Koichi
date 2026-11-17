@@ -25,7 +25,6 @@ function scratch(name: string): { root: string; stateDir: string } {
   return { root, stateDir };
 }
 
-/** Calls `probe` just before any statement whose SQL matches `match` runs. */
 function probeDb(db: SqlDb, match: RegExp, probe: (args: unknown[]) => void): SqlDb {
   return new Proxy(db, {
     get(t, p) {

@@ -19,13 +19,12 @@ import { dirname, join, resolve } from "node:path";
 import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
 const realpath = realpathSync.native;
-export const MAX_BLOB_BYTES = 1_048_576; // 1 MiB cap matching MAX_WRITE_BYTES
+export const MAX_BLOB_BYTES = 1_048_576; // must match MAX_WRITE_BYTES
 export const BOOT_EPOCH_TOLERANCE_MS = 5_000;
 export const PROCESS_START_TOKEN = `${process.pid}-${Math.round(Date.now() - process.uptime() * 1000)}`;
 
 let cachedBootId: string | null = null;
 
-/** Returns stable OS boot identifier and approximate boot timestamp for PID-reuse detection. */
 export function getHostBootIdentity(): { bootId: string; bootEpochMs: number } {
   const bootEpochMs = Math.round(Date.now() - uptime() * 1000);
   if (cachedBootId) return { bootId: cachedBootId, bootEpochMs };
@@ -63,7 +62,6 @@ export interface BootProcessIdentity {
   processStartToken?: string;
 }
 
-/** Verifies whether a persisted process/lock record belongs to the current OS boot and live PID. */
 export function isLockProcessRecordAlive(rec: BootProcessIdentity): boolean {
   if (typeof rec.bootId !== "string" || typeof rec.bootEpochMs !== "number") return false;
   const cur = getHostBootIdentity();
@@ -120,12 +118,7 @@ export function initStateDir(stateDirInput?: string, projectRoot?: string): Stat
   return { stateDir, locksDir, runLocksDir, manifestsDir, blobsDir, stagingDir };
 }
 
-/**
- * Read-only resolution of a state subdirectory (e.g. "locks", "locks/runs") using the same
- * default as `initStateDir` (`stateDirInput ?? defaultStateDir()`), but creating nothing:
- * returns null when it does not exist or is not a regular directory. Liveness checks use this so
- * they look exactly where locks are written, without mkdir side effects (issue #6).
- */
+/** Creates nothing; must resolve the same default as `initStateDir` so liveness checks look where locks are written. */
 export function existingStateSubdir(stateDirInput: string | undefined, ...parts: string[]): string | null {
   let dir = resolve(stateDirInput ?? defaultStateDir());
   for (const part of ["", ...parts]) {
@@ -158,10 +151,6 @@ export interface AtomicFsOps {
   unlinkSync: typeof unlinkSync;
 }
 
-/**
- * Write `data` to `tmp` (O_EXCL), fsync, rename onto `target`. If anything throws after the tmp
- * is created, the fd is closed, the tmp is best-effort unlinked, and the error is rethrown.
- */
 export function writeTmpThenRename(
   tmp: string,
   target: string,
@@ -226,7 +215,7 @@ export function readManifest<T = unknown>(stateDirInput: string | undefined, ref
   if (!/^[0-9a-f]{64}$/.test(ref)) {
     throw new Error(`invalid manifestRef: ${ref}`);
   }
-  // #25: readers create nothing, so audit and replay leave a state dir untouched.
+  // Readers create nothing, so audit and replay leave a state dir untouched.
   const manifestsDir = existingStateSubdir(stateDirInput, "manifests");
   if (!manifestsDir) throw new Error(`manifest not found: ${ref}`);
   const target = join(manifestsDir, ref);

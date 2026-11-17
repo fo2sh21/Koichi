@@ -9,7 +9,7 @@ import type { HostVerifierFn } from "../verifier.ts";
 export interface CursorFrame {
   frameId: string;
   nodeId: string;
-  // Absent on frames written before M0.4: those match by nodeId, which nested loops can share.
+  // Absent on older frames: those match by nodeId, which nested loops can share.
   pathId?: string;
   kind: string;
   iteration: number;
@@ -62,7 +62,7 @@ export interface SubgraphStackFrame {
 }
 
 export interface PersistedGraphState {
-  // Absent on blobs written before M0.4; read as 1.
+  // Absent on older blobs; read as 1.
   v?: 1;
   runId: string;
   manifest: GraphManifestSpec;
@@ -94,7 +94,7 @@ export interface GraphExecutorOptions {
   maxTokens?: number;
   maxCostUsd?: number;
   notifyOnly?: boolean;
-  /** Without it a run that pauses can never be resumed (no plan.state is saved), and no run lock is taken (#19, M1). */
+  /** Without it a run that pauses can never be resumed (no plan.state is saved), and no run lock is taken. */
   stateDir?: string;
   harnessRoot?: string;
   modelHandler?: ModelTurnHandler;

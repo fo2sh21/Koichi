@@ -215,7 +215,7 @@ export function openLog(path: string): Database {
   const db = openDatabase(path, { create: true });
   // busy_timeout must precede journal_mode = WAL so concurrent handle opens wait instead of throwing SQLITE_BUSY.
   db.exec("PRAGMA busy_timeout = 5000");
-  // #33: switching journal mode can return SQLITE_BUSY without consulting the busy handler, so retry it within the same budget.
+  // Switching journal mode can return SQLITE_BUSY without consulting the busy handler, so retry it within the same budget.
   for (const deadline = Date.now() + 5000; ; ) {
     try {
       db.exec("PRAGMA journal_mode = WAL");
@@ -230,7 +230,7 @@ export function openLog(path: string): Database {
   }
   db.exec("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
   const schema = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "schema.sql"), "utf8");
-  // #33: schema and its version row commit together, so a concurrent probe never sees the table without the row.
+  // Schema and its version row commit together, so a concurrent probe never sees the table without the row.
   let row: { version: number } | null;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -269,7 +269,7 @@ const BUDGETS_V3 = `CREATE TABLE budgets_v3 (
 )`;
 const BUDGET_COLS = "run_id, max_steps, max_tokens, max_cost_usd, steps_used, tokens_used, cost_used";
 
-/** Brings v1/v2 table shapes to v3. Runs before any backfill: applyProjections writes v3 columns. */
+/** Must run before any backfill: applyProjections writes v3 columns. */
 function ensureV3Shapes(db: Database): void {
   const cols = (t: string) => q(db, `PRAGMA table_info(${t})`).all() as { name: string; notnull: number }[];
   if (cols("budgets").find((c) => c.name === "max_steps")?.notnull) {
@@ -365,11 +365,7 @@ function isBusy(e: unknown): boolean {
 
 const inEventTransaction = new WeakSet<object>();
 
-/**
- * Runs `fn` in one BEGIN IMMEDIATE transaction; every appendEvent inside it joins that
- * transaction, so the events and any rows `fn` writes commit or roll back together.
- * `fn` must only touch the database: it is re-run when the write lock is busy.
- */
+/** `fn` must only touch the database: it is re-run when the write lock is busy. */
 export function withEventTransaction<T>(db: Database, fn: () => T): T {
   if (inEventTransaction.has(db)) return fn();
   for (let attempt = 0; attempt < SEQ_RETRIES; attempt++) {
@@ -680,7 +676,7 @@ function sweepSingleOrphanRun(db: Database, runId: string, stateDir: string | un
   withRetrySeq(db, runId, (s) => {
     const cur = q(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
     if (!cur || cur.status === "paused" || TERMINAL_STATUS_SET.has(cur.status)) throw new SweepSkip();
-    // #16: a lock taken after the out-of-transaction check must still save the run.
+    // A lock taken after the out-of-transaction check must still save the run.
     if (isRunProcessLockAlive(stateDir, runId) || hasLiveWorkspaceLeaseForRun(stateDir, runId)) throw new SweepSkip();
     checkTransition(db, runId, "interrupted");
     const events = q(
@@ -843,11 +839,7 @@ export function appendEvent(
   return appendEventImpl(db, runId, kind, payload, opts, null);
 }
 
-/**
- * Like appendEvent, but `guard` runs inside the same BEGIN IMMEDIATE transaction, before the
- * insert: nothing another writer commits can land between the check and the event. A non-null
- * return aborts the write (nothing is inserted) and throws GuardRejected with that detail.
- */
+/** `guard` runs in the insert's transaction, so no other writer can commit between the check and the event. */
 export function appendEventGuarded(
   db: Database,
   runId: string,

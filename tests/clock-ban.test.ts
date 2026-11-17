@@ -3,8 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveBaseUrlEnv } from "../src/runtime/opencode-go.ts";
 
-// doc 37 §22.8: kernel graph code must not read the wall clock or entropy directly.
-// Recorded values go through src/core/clock.ts and the event log; node code uses rt.now()/rt.random().
+// Kernel graph code must not read the wall clock or entropy directly; recorded values go through src/core/clock.ts.
 const BANNED = /\bDate\.now\s*\(|\bMath\.random\s*\(|\brandomBytes\b|\brandomUUID\b|\bnew\s+Date\s*\(|\bperformance\.now\s*\(|\bBun\.nanoseconds\s*\(|\bgetRandomValues\s*\(/;
 
 function stripComments(src: string): string {

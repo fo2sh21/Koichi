@@ -114,7 +114,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
   test("desugar enforces structural caps with sourceSpan, rejects NaN, disconnected nodes, non-repair cycles, and privilege downgrades", () => {
     const { root } = scratch("desugar");
 
-    // NaN cap rejected
     expect(() =>
       desugarManifest(
         {
@@ -130,7 +129,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/plan.json:L4/);
 
-    // Privilege downgrade rejected (write_file declared as read)
     expect(() =>
       desugarManifest(
         {
@@ -153,7 +151,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/privilege downgrade or sibling swap/);
 
-    // Sibling swap at same rank rejected (file_write declared as git_commit)
     expect(() =>
       desugarManifest(
         {
@@ -175,7 +172,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/privilege downgrade or sibling swap/);
 
-    // Disconnected node rejected
     expect(() =>
       desugarManifest(
         {
@@ -192,7 +188,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/unreachable\/disconnected node 'orphan' at \[p\.json:L99\]/);
 
-    // Non-repair cycle rejected
     expect(() =>
       desugarManifest(
         {
@@ -282,7 +277,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(reactOut.status).toBe("succeeded");
     expect(readFileSync(join(root, "out.txt"), "utf8")).toBe("processed:hello-world");
 
-    // Plan-Verify-Repair DAG: first write produces invalid JSON -> VerifyNode fails -> RepairNode fixes it -> VerifyNode passes -> StopNode succeeds
     const dagManifest: GraphManifestSpec = {
       id: "pvr-dag",
       version: "1.0.0",
@@ -389,13 +383,11 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(deniedReasons.some((r) => r.includes("no_destructive"))).toBe(true);
     expect(deniedReasons.some((r) => r.includes("max_files"))).toBe(true);
 
-    // Compact context and verify pinnedConstraints and modifiedFileHashes survive
     const compacted = compactContext(db, "c-run", "compacted mid-run");
     expect(compacted.pinnedConstraints.length).toBe(1);
     expect(compacted.pinnedConstraints[0].id).toBe("c-safe");
     expect(compacted.modifiedFileHashes.length).toBe(1);
 
-    // Constraint narrowing validation rejects widening maxFiles or dropping noDestructive
     expect(
       validateConstraintNarrowing(
         [{ id: "c-safe", noDestructive: true, maxFiles: 2 }],
@@ -415,7 +407,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     writeFileSync(join(root, "in.txt"), "hello-base");
     const db = openLog(":memory:");
 
-    // 1. All 12 primitive classes hydrate as BaseNode subclasses; SpawnNode/MergeNode fail closed in Phase 2
     const kinds: GraphManifestSpec["nodes"] = [
       { id: "r1", kind: "retrieve", tool: "read_file", args: { path: "in.txt" } },
       { id: "rs1", kind: "reason", declaredEffectClass: "read" },
@@ -453,7 +444,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       desugarManifest({ id: "sp-bad", version: "1.0.0", entryNodeId: "sp1", nodes: [{ id: "sp1", kind: "spawn" }], edges: [] }, { projectRoot: root }),
     ).toThrow(/Phase 2/);
 
-    // 2. buildDirectGraph read & write
     const directRead = buildDirectGraph({ id: "dir-r", tool: "read_file", args: { path: "in.txt" } });
     const drOut = await runGraph(db, "dir-read-run", directRead, { mode: "build", projectRoot: root, stateDir });
     expect(drOut.status).toBe("succeeded");
@@ -468,7 +458,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(dwOut.status).toBe("succeeded");
     expect(readFileSync(join(root, "built.txt"), "utf8")).toBe("v-built");
 
-    // 3. buildReActGraph
     let rTurn = 0;
     const reactManifest = buildReActGraph({
       id: "react-b",
@@ -492,7 +481,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(rOut.status).toBe("succeeded");
     expect(rTurn).toBe(1);
 
-    // 4. buildPlanVerifyRepairGraph with initial hash mismatch triggering RepairNode (plus RepairNode amendment check)
     const targetPvr = join(root, "pvr.txt");
     const extRoot = join(root, "..", "pvr-ext");
     mkdirSync(extRoot, { recursive: true });
@@ -530,7 +518,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       verifierHooks: hooks,
       modelHandler: async () => {
         repCalls++;
-        // First repair turn attempts outside-root write -> pauses RepairNode on awaiting-amendment!
         if (repCalls === 1) {
           return {
             proposals: [{ tool: "write_file", args: { path: join(extRoot, "notes.txt"), content: "note" } }],
@@ -572,7 +559,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(pvrResumed.status).toBe("succeeded");
     expect(readFileSync(targetPvr, "utf8")).toBe("fixed-pvr");
 
-    // 5. ConditionNode runtime branching selects false branch
     const branchManifest: GraphManifestSpec = {
       id: "cond-branch",
       version: "1.0.0",
@@ -604,7 +590,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     writeFileSync(join(root, "f.txt"), "seed");
     const db = openLog(":memory:");
 
-    // maxFanout exceeded
     expect(() =>
       desugarManifest(
         {
@@ -626,7 +611,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/maxFanout/);
 
-    // maxTotalRetry exceeded
     expect(() =>
       desugarManifest(
         {
@@ -644,7 +628,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ),
     ).toThrow(/maxTotalRetry/);
 
-    // maxToolsPerTurn exceeded -> canonical cap_exceeded + subReason max_tools_per_turn
     const tooManyToolsManifest: GraphManifestSpec = {
       id: "tools-per-turn",
       version: "1.0.0",
@@ -672,7 +655,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(mtOut.reason).toBe("cap_exceeded");
     expect(mtOut.subReason).toBe("max_tools_per_turn");
 
-    // LoopNode exhaustion -> canonical cap_exceeded + subReason max_iterations_exceeded
     const exhaustManifest = buildReActGraph({
       id: "exhaust-lp",
       tier: "direct",
@@ -690,7 +672,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(exOut.reason).toBe("cap_exceeded");
     expect(exOut.subReason).toBe("max_iterations_exceeded");
 
-    // emitSubgraph exceeding maxSurface pauses for amendment AND preserves trailing proposals across resume
     const parentSubManifest: GraphManifestSpec = {
       id: "parent-sub",
       version: "1.0.0",
@@ -791,7 +772,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     expect(compact.pinnedConstraints[0].maxFiles).toBe(1);
     db.close();
 
-    // Open fresh SQLite connection simulating cross-process resume
     const db2 = openLog(dbPath);
     let turns = 0;
     const resOut = await resumeGraph(db2, "midwait-run", {
@@ -898,7 +878,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
         proposals: [{ tool: "write_file", args: { path: "after-sub-prop.txt", content: "trailing-prop" } }],
       }),
     });
-    // child-act writes outside root while planEnvelope has allowOutsideRoot=false -> awaiting-amendment
     expect(p1.status).toBe("paused");
     expect(p1.pauseReason).toBe("awaiting-amendment");
 
@@ -910,7 +889,6 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       humanApprovalId: "app-sub-ext",
       outsideRootPolicy: { allowReads: true, allowedRoots: [extDir] },
     });
-    // Now pauses at child-ask inside child subgraph!
     expect(p2.status).toBe("paused");
     expect(p2.pauseReason).toBe("awaiting-ask");
     expect(readFileSync(join(extDir, "ext-child.txt"), "utf8")).toBe("child-ext-ok");

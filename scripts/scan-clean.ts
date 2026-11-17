@@ -1,10 +1,4 @@
-/**
- * Clean scan (port of release/scripts/scan_clean.py): fails on secrets, weights, databases and
- * machine-local paths in files git would commit (tracked + untracked-not-ignored).
- *
- * Usage: bun scripts/scan-clean.ts  -> exit 0 clean, 1 violations.
- * Exceptions: scripts/scan-exceptions.txt, one `<rel-path-prefix> # reason` per line, reviewed.
- */
+// Exceptions go in scripts/scan-exceptions.txt, one reviewed `<rel-path-prefix> # reason` per line.
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -30,6 +24,20 @@ const SECRET_VALUES = [
 // Generic on purpose: no user names baked into the pattern list.
 const LOCAL_PATHS = [/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"'`]+/i, /\/(?:home|Users)\/[a-z][\w.-]*\//, /[A-Za-z]:\\{1,2}(?:[^\\\s"'`]+\\{1,2})*local-model-agent\\{1,2}(?:dev|harness|brain|release)\b/i];
 const TEXT_EXT = new Set([".ts", ".js", ".json", ".md", ".yml", ".yaml", ".toml", ".txt", ".sql", ".html", ".css", ".tsx", ".jsx", ".mjs", ".cjs", ".sh", ".ps1", ".cmd", ".bat"]);
+
+// Comments only where they prevent a bug or a wrong decision: plan tags and banners never qualify.
+const COMMENT_LINE = /^\s*(\/\/|\/\*|\*)/;
+const COMMENT_TAGS = /#\d+[a-z]?\b|\bM\d\.\d|\bD\d{1,2}\b|\bdecisions? 20\d\d|\bdoc \d+|\bIssue\b|§|[=-]{5,}/;
+const CODE_DIRS = ["src/", "scripts/", "tests/", "tests-node/"];
+
+export function commentViolations(rel: string, text: string): string[] {
+  if (!rel.endsWith(".ts") || !CODE_DIRS.some((d) => rel.startsWith(d))) return [];
+  const out: string[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (COMMENT_LINE.test(line) && COMMENT_TAGS.test(line)) out.push(`${rel}:${i + 1}: comment carries a plan tag or banner`);
+  });
+  return out;
+}
 
 // Files whose job is to describe these patterns.
 const SELF = new Set(["scripts/scan-clean.ts", "scripts/scan-exceptions.txt"]);
@@ -65,6 +73,7 @@ export function scan(files: string[], read: (rel: string) => string | null): str
     if (!TEXT_EXT.has(ext) && ext !== "" && name !== "bun.lock") continue;
     const text = read(rel);
     if (text === null) continue;
+    bad.push(...commentViolations(rel, text));
     if (SECRET_VALUES.some((rx) => rx.test(text))) bad.push(`${rel}: possible secret value`);
     else if (LOCAL_PATHS.some((rx) => rx.test(text))) bad.push(`${rel}: machine-local path`);
   }

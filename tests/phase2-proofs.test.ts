@@ -48,12 +48,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { root, stateDir } = scratch("plangate");
     const db = openLog(":memory:");
 
-    // 1. Direct transition proposed -> paused -> running WITHOUT approval must throw illegal transition
     startRun(db, "unapproved-skip");
     setRunStatus(db, "unapproved-skip", "paused", "kernel");
     expect(() => setRunStatus(db, "unapproved-skip", "running", "kernel")).toThrow(/illegal transition/);
 
-    // 2. Plan with always-ask effect class pauses at awaiting-plan-approval; live registry change invalidates on resume
     const manifest: GraphManifestSpec = {
       id: "plan-1",
       version: "1.0.0",
@@ -79,7 +77,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(p1.status).toBe("paused");
     expect(p1.pauseReason).toBe("awaiting-plan-approval");
 
-    // Mutate verifierHooks at resume time -> triggers registry_invalidated!
     const hooks = new Map([["new_hook", () => ({ passed: true })]]);
     const rInv = await resumeGraph(db, "reg-inv-run", {
       mode: "build",
@@ -91,7 +88,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rInv.status).toBe("failed");
     expect(rInv.reason).toBe("registry_invalidated");
 
-    // 3. Dynamic ReAct proposal outside planEnvelope pauses at awaiting-amendment, then succeeds after approveAmendment
     const envManifest: GraphManifestSpec = {
       id: "env-re-gate",
       version: "1.0.0",
@@ -125,7 +121,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(pEnv.status).toBe("paused");
     expect(pEnv.pauseReason).toBe("awaiting-amendment");
 
-    // Attempt to transition paused -> running without plan.amendment_approved must throw!
     expect(() => {
       setRunStatus(db, "amend-run", "running", "user");
     }).toThrow(/awaiting-amendment requires plan\.amendment_approved/);
@@ -145,11 +140,9 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { stateDir } = scratch("sweep");
     const db = openLog(":memory:");
 
-    // 1. Paused run is never swept
     startRun(db, "paused-run");
     setRunStatus(db, "paused-run", "paused", "kernel");
 
-    // 2. Orphaned run with open effect-bearing tool.approved gets unconfirmed_effect + interrupted
     startRun(db, "crashed-write");
     setRunStatus(db, "crashed-write", "approved", "kernel");
     setRunStatus(db, "crashed-write", "running", "kernel");
@@ -199,13 +192,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
 
     const leaseA = acquireWorkspaceLease(db, "run-a", [root], { stateDir });
 
-    // Overlapping lease on child directory from run-b must fail while run-a holds it
     expect(() => acquireWorkspaceLease(db, "run-b", [subDir], { stateDir })).toThrow(/workspace lease conflict/);
 
-    // Forced stale takeover by run-b writes tombstone over run-a's lockfile and logs lease.taken
     const leaseB = acquireWorkspaceLease(db, "run-b", [subDir], { stateDir, forceStaleTakeover: true });
 
-    // Now run-a's write-path fence must fail closed with lease_superseded and emit unconfirmed_effect + lease.lost
     const propA = appendEvent(db, "run-a", "tool.proposed", { tool: "write_file" }, { actor: "model" });
     const appA = appendEvent(
       db,
@@ -225,7 +215,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
 
     releaseWorkspaceLease(db, "run-b", leaseB);
 
-    // Pause snapshot drift test: capture snapshot while paused, mutate file externally, verify drift keeps status='paused' without overwriting pauseSnapshotRef until ackDrift=true
     startRun(db, "run-drift");
     setRunStatus(db, "run-drift", "approved", "kernel");
     setRunStatus(db, "run-drift", "paused", "kernel");
@@ -237,11 +226,9 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const driftEvents = readRun(db, "run-drift");
     expect(driftEvents.some((e) => e.kind === "pause.drift_detected")).toBe(true);
 
-    // Second check without ackDrift still detects drift (prove pauseSnapshotRef was NOT overwritten!)
     const checkNoAck2 = verifyPauseSnapshotOnResume(db, "run-drift", stateDir, { ackDrift: false });
     expect(checkNoAck2.ok).toBe(false);
 
-    // Now acknowledge drift with ackDrift: true -> logs ask.resolved and updates snapshot cleanly
     const checkWithAck = verifyPauseSnapshotOnResume(db, "run-drift", stateDir, { ackDrift: true });
     expect(checkWithAck.ok).toBe(true);
     if (checkWithAck.ok) {
@@ -253,7 +240,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { root, stateDir } = scratch("verifier");
     const db = openLog(":memory:");
 
-    // 1a. Unattended auto tier fails StopNode(succeeded) immediately with unverified_effect
     const unverifiedAutoManifest: GraphManifestSpec = {
       id: "unver-auto",
       version: "1.0.0",
@@ -273,7 +259,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(uAutoOut.status).toBe("failed");
     expect(uAutoOut.reason).toBe("unverified_effect");
 
-    // 1b. Interactive tier pauses awaiting-ask at StopNode(succeeded) with unverified effect, and can reject or acknowledge
     const unverifiedManifest: GraphManifestSpec = {
       id: "unver",
       version: "1.0.0",
@@ -301,7 +286,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(uRejectOut.status).toBe("failed");
     expect(uRejectOut.reason).toBe("unverified_effect");
 
-    // 2. Multi-edit supersession: w1 writes a.txt ("v1"), w2 overwrites a.txt ("v2"), VerifyNode verifies final state -> both satisfied!
     const supManifest: GraphManifestSpec = {
       id: "sup",
       version: "1.0.0",
@@ -325,7 +309,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     });
     expect(supOut.status).toBe("succeeded");
 
-    // 3. Post-verification mutation invalidates earlier verifier.passed: auto fails, interactive pauses for ack -> succeeds cleanly on ack!
     const invAutoManifest: GraphManifestSpec = {
       id: "inv-auto",
       version: "1.0.0",
@@ -388,9 +371,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     writeFileSync(join(root, "base.txt"), "baseline-content");
 
     const db = openLog(":memory:");
-    // Run creates checkpoint C1, then:
-    // - modifies base.txt -> "edit-1" -> "edit-2"
-    // - creates newSub/created.txt (existedBefore: false -> then overwritten to "created-v2")
     const manifest: GraphManifestSpec = {
       id: "ckpt-graph",
       version: "1.0.0",
@@ -427,7 +407,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(readFileSync(join(root, "base.txt"), "utf8")).toBe("edit-2");
     expect(readFileSync(join(root, "newSub", "created.txt"), "utf8")).toBe("created-v2");
 
-    // 1. Place an untracked external file inside newSub -> rollback must refuse cleanly with rollback.blocked!
     const untrackedFile = join(root, "newSub", "untracked.txt");
     writeFileSync(untrackedFile, "user-file");
     const blockedRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, {
@@ -438,7 +417,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(blockedRes.blocked).toBe(true);
     expect(blockedRes.reason).toContain("untracked entry");
 
-    // Remove the untracked file and run rollback again -> restores base.txt to "baseline-content", unlinks newSub/created.txt, and removes empty newSub directory!
     rmSync(untrackedFile);
     const okRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, {
       projectRoot: root,
@@ -475,10 +453,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       edges: [{ from: "loop-b", to: "stop-b" }],
     };
 
-    // With maxSteps = 5:
-    // Math.ceil(0.8 * 5) = 4.
-    // After 4 model turns, budget.watch is emitted before turn 5 (1 wrap-up turn remaining).
-    // After turn 5 completes without finishing, run pauses with budget_threshold!
+    // maxSteps 5: budget.watch fires after turn 4 (ceil(0.8 * 5)); turn 5 ends in a budget_threshold pause.
     const pOut = await runGraph(db, "b-run", loopManifest, {
       mode: "build",
       projectRoot: root,
@@ -504,7 +479,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(pOut.events.some((e) => e.kind === "budget.watch")).toBe(true);
     expect(pOut.events.some((e) => e.kind === "budget.exceeded")).toBe(true);
 
-    // Resume with grantSteps: 3 -> fresh window counter allows finishing cleanly on the next turn!
     const rOut = await resumeGraph(db, "b-run", {
       mode: "build",
       projectRoot: root,
@@ -528,7 +502,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rebuilt.steps).toBe(6);
     expect(rebuilt.tokens).toBe(90);
 
-    // Verify CLI replay and audit on the persisted SQLite DB
     db.close();
     const replayCli = await runCli(["replay", "b-run", "--db", dbPath, "--state-dir", stateDir]);
     expect(replayCli.exitCode).toBe(0);
@@ -563,7 +536,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       edges: [],
     };
 
-    // Oscillate A, B, A, B, A, B in an 'auto' run -> repeated_call breaker terminates run as failed(reason=repeated_call)
     const out = await runGraph(db, "osc-run", oscManifest, {
       mode: "build",
       projectRoot: root,
@@ -589,7 +561,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { root, stateDir } = scratch("post-rb-integrity");
     const db = openLog(":memory:");
 
-    // 1. Create checkpoint, write f1.txt, rollback to checkpoint, then write f2.txt without VerifyNode -> MUST fail with unverified_effect!
     const ckptManifest: GraphManifestSpec = {
       id: "rb-first",
       version: "1.0.0",
@@ -619,7 +590,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(pOut.status).toBe("paused");
     expect(pOut.pauseReason).toBe("awaiting-ask");
 
-    // Resume AskNode WITHOUT answer or humanApprovalId must throw!
     expect(
       resumeGraph(db, "rb-run", {
         mode: "build",
@@ -628,12 +598,10 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       }),
     ).rejects.toThrow(/AskNode/);
 
-    // Rollback to checkpoint 1 while paused, then resume with answer -> w2 writes f2.txt unverified -> must fail with unverified_effect!
     const rbRes = await rollbackToCheckpoint(db, "rb-run", 1, { projectRoot: root, stateDir });
     expect(rbRes.ok).toBe(true);
     expect(existsSync(join(root, "f1.txt"))).toBe(false);
 
-    // Refresh pause snapshot after rollback (using ackDrift: true on resume) -> w2 writes f2.txt unverified -> pauses awaiting-ask then rejects to unverified_effect
     const pausedUnver = await resumeGraph(db, "rb-run", {
       mode: "build",
       projectRoot: root,
@@ -652,7 +620,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(finOut.status).toBe("failed");
     expect(finOut.reason).toBe("unverified_effect");
 
-    // 2. Unattended auto tier with self_config (.git/hooks/pre-commit) fails immediately with self_config_blocked
     const autoSelfConfig: GraphManifestSpec = {
       id: "auto-sc",
       version: "1.0.0",
@@ -684,7 +651,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const outsideFile = join(outsideDir, "ext.txt");
     const db = openLog(":memory:");
 
-    // 1. ReasonNode -> VerifyNode -> StopNode with maxSteps: 1
     const oneStepManifest: GraphManifestSpec = {
       id: "one-step-dag",
       version: "1.0.0",
@@ -714,8 +680,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     });
     expect(oneOut.status).toBe("succeeded");
 
-    // 2. LoopNode with bodyNodes: [ReasonNode -> VerifyNode] where ReasonNode proposes an outside-root write AND sets stopReason: "completed".
-    // Resuming the outside-root ask must execute VerifyNode inside the loop body before LoopNode terminates!
     const loopBodyManifest: GraphManifestSpec = {
       id: "loop-body-resume",
       version: "1.0.0",
@@ -815,7 +779,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(r.status).toBe("succeeded");
     }
 
-    // Irreversible node also requires explicit plan approval even when alwaysAllow=true
     const irrevManifest: GraphManifestSpec = {
       id: "irrev-plan",
       version: "1.0.0",
@@ -865,7 +828,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     });
     expect(rIrrev.status).toBe("succeeded");
 
-    // Auto tier blocks persistent_effect and self_config upfront
     for (const blockedEff of ["self_config", "persistent_effect"] as const) {
       const mAuto: GraphManifestSpec = {
         id: `auto-block-${blockedEff}`,
@@ -898,7 +860,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(pos.checkedTools).toContain("read_file");
     expect(pos.checkedTools).toContain("write_file");
 
-    // write tier declaring self_config MUST fail matrix audit
     const badRegistry = {
       ...tools,
       bad_write: { ...tools.write_file, tier: "write" as const, effectClass: "self_config" as const },
@@ -907,7 +868,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(neg.ok).toBe(false);
     expect(neg.findings.some((f) => f.includes("bad_write") && f.includes("self_config"))).toBe(true);
 
-    // spawn tier declaring opaque MUST pass matrix audit (37 §12)
     const spawnOpaqueReg = {
       ...tools,
       ok_spawn: { ...tools.read_file, tier: "spawn" as const, effectClass: "opaque" as const },
@@ -915,7 +875,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const spawnOk = auditToolsTierMatrix(spawnOpaqueReg);
     expect(spawnOk.ok).toBe(true);
 
-    // auditRun detects incompatible tier/effectClass in tool.approved events
     const db = openLog(":memory:");
     const cleanM: GraphManifestSpec = {
       id: "clean-audit",
@@ -948,7 +907,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(tamperedReport.ok).toBe(false);
     expect(tamperedReport.tierAnnotationsValid).toBe(false);
 
-    // §18.2 mid-run registry invalidation on an unexecuted custom VerifyNode hook after AskNode pause
     const initialHooks = new Map([["custom_v", () => ({ passed: true, detail: "v1" })]]);
     const midInvManifest: GraphManifestSpec = {
       id: "mid-inv",
@@ -974,7 +932,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(pMid.status).toBe("paused");
     expect(pMid.pauseReason).toBe("awaiting-ask");
 
-    // Now mutate the custom hook definition BEFORE v1 executes
     const mutatedHooks = new Map([["custom_v", () => ({ passed: true, detail: "mutated-impl" })]]);
     const rMid = await resumeGraph(db, "mid-inv-run", {
       mode: "build",
@@ -1006,7 +963,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     };
     const autoManifest: GraphManifestSpec = { ...reactManifest, id: "breaker-auto", tier: "auto" };
 
-    // 1. no_progress active watchdog timeout: interactive pauses, auto fails
     const slowHandler = async () => {
       await new Promise((r) => setTimeout(r, 120));
       return { stopReason: "completed" as const };
@@ -1043,7 +999,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(npAuto.status).toBe("failed");
     expect(npAuto.reason).toBe("no_progress");
 
-    // 2. repeated_call: interactive warns then pauses and resumes; auto fails
     let rcCount = 0;
     const repeatHandler = async () => {
       rcCount++;
@@ -1084,7 +1039,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rcAuto.status).toBe("failed");
     expect(rcAuto.reason).toBe("repeated_call");
 
-    // 3. repeated_failures: interactive pauses & resets consecutiveFailures on resume; auto fails
     const failingHandler = async () => {
       throw new Error("transient model oops");
     };
@@ -1117,7 +1071,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rfAuto.status).toBe("failed");
     expect(rfAuto.reason).toBe("repeated_failures");
 
-    // 4. auto dynamic self_config_blocked: ReasonNode declares file_write, dynamically proposes .git/hooks write
     const dynAutoM: GraphManifestSpec = {
       id: "dyn-self-cfg-auto",
       version: "1.0.0",
@@ -1174,7 +1127,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(out.terminal).toBe(true);
     expect(out.reason).toBe("log_unwritable");
     expect(out.maintenanceReadOnly).toBe(true);
-    // Lease must have been cleanly released even when log became unwritable
     db.exec("PRAGMA query_only = OFF;");
     startRun(db, "after-unwritable");
     const freshLease = acquireWorkspaceLease(db, "after-unwritable", [root], { stateDir });
@@ -1185,7 +1137,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { root, stateDir } = scratch("locks-cursor");
     const db = openLog(":memory:");
 
-    // A. beforeToolResultCommit write-path fence race
     const fenceM: GraphManifestSpec = {
       id: "fence-race",
       version: "1.0.0",
@@ -1208,10 +1159,8 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     });
     expect(fenceOut.status).toBe("failed");
     expect(fenceOut.reason).toBe("lease_superseded");
-    // Clean up thief lease
     releaseWorkspaceLease(db, "thief-run", acquireWorkspaceLease(db, "thief-run", [root], { stateDir }));
 
-    // B. Contested lease: interactive pauses awaiting-lease then resumes; auto fails execution_error(lease_conflict)
     startRun(db, "holder-run");
     const holderLease = acquireWorkspaceLease(db, "holder-run", [root], { stateDir });
 
@@ -1238,7 +1187,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
     });
-    // Wait: fenceM wrote race.txt with no VerifyNode so interactive completes -> awaiting-ask (Q1)! Pass humanApprovalId or check status.
     expect(cResumed.status).toBe("paused");
     expect(cResumed.pauseReason).toBe("awaiting-ask");
     const cDone = await resumeGraph(db, "contested-int", {
@@ -1249,7 +1197,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     });
     expect(cDone.status).toBe("succeeded");
 
-    // C. lease.taken insert failure rolls back physical lockfiles cleanly
     db.exec(
       "CREATE TRIGGER fail_lease_taken BEFORE INSERT ON events WHEN NEW.kind = 'lease.taken' BEGIN SELECT RAISE(ABORT, 'injected lease.taken fail'); END;",
     );
@@ -1263,7 +1210,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(locksAfter.filter((f) => f.endsWith(".lock"))).toEqual(locksBefore.filter((f) => f.endsWith(".lock")));
     db.exec("DROP TRIGGER fail_lease_taken;");
 
-    // D. Reboot PID reuse: live lock stays protected, while stale bootId/processStartToken in locks/runs + workspace lease must be swept as dead
     startRun(db, "reboot-orphan");
     setRunStatus(db, "reboot-orphan", "approved", "kernel");
     setRunStatus(db, "reboot-orphan", "running", "kernel");
@@ -1298,10 +1244,8 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const swept = sweepOrphans(db, undefined, { stateDir });
     expect(swept).toContain("reboot-orphan");
     expect(readRun(db, "reboot-orphan").findLast((e) => e.kind === "run.status")?.payload).toContain("interrupted");
-    // Clean up physical stale lockfile so nested loop test below acquires cleanly without contention if needed
     releaseWorkspaceLease(db, "reboot-orphan", staleLease);
 
-    // E. Nested LoopNode pause -> resume preserves enclosing outer loop frame & runs trailing outer body node
     const nestedM: GraphManifestSpec = {
       id: "nested-loop",
       version: "1.0.0",
@@ -1361,7 +1305,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const { root, stateDir } = scratch("comp-q4");
     const db = openLog(":memory:");
 
-    // 1. Q4: pre-existing secret file excluded from blob store cleanly without crash
     const secretFile = join(root, "preexisting-secret.env");
     writeFileSync(secretFile, "API_KEY=sk-proj1234567890abcdef\n");
     writeFileSync(join(root, "normal.txt"), "normal-content");
@@ -1385,7 +1328,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(wRes.backupBlobRef).toBeNull();
     expect(wRes.backupExcludedReason).toBe("secret_value_pattern");
 
-    // 2. Compensable node rollback success
     writeFileSync(join(root, "comp-target.txt"), "before-comp");
     const compM: GraphManifestSpec = {
       id: "comp-ok",
@@ -1430,7 +1372,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(readFileSync(join(root, "comp-receipt.txt"), "utf8")).toBe("compensated-successfully");
     expect(readRun(db, "comp-ok-run").some((e) => e.kind === "compensation.succeeded")).toBe(true);
 
-    // 3. Compensation failure escalates to unconfirmed_effect + audit failure
     writeFileSync(join(root, "comp-fail.txt"), "init-fail");
     const compFailM: GraphManifestSpec = {
       id: "comp-fail",
@@ -1487,7 +1428,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
   test("CLI persisted-DB commands: run, set-always-allow, rollback --force, resume --reject-unverified, and --grant-tokens", async () => {
     const { root, ext, stateDir, dbPath } = scratch("cli-e2e");
 
-    // 1. CLI run + unverified pause -> resume --reject-unverified
     const unvManifest: GraphManifestSpec = {
       id: "cli-unv",
       version: "1.0.0",
@@ -1531,7 +1471,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     ]);
     expect(rAllow.exitCode).toBe(0);
 
-    // Now resume with --approve-ask -> writes ext file, then stops unverified -> awaiting-ask
     const rResumeWrite = await runCli([
       "resume",
       "cli-run-1",
@@ -1548,7 +1487,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rResumeWrite.exitCode).toBe(0);
     expect((rResumeWrite.output as { pauseReason?: string }).pauseReason).toBe("awaiting-ask");
 
-    // Rejecting unverified effect via CLI must fail with unverified_effect
     const rRej = await runCli([
       "resume",
       "cli-run-1",
@@ -1566,7 +1504,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect((rRej.output as { status: string; reason?: string }).status).toBe("failed");
     expect((rRej.output as { reason?: string }).reason).toBe("unverified_effect");
 
-    // 2. CLI checkpoint + external drift + rollback (blocked) + rollback --force (succeeds)
     const okManifest: GraphManifestSpec = {
       id: "cli-rb",
       version: "1.0.0",
@@ -1592,7 +1529,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const ckptCreated = createCheckpoint(dbConn, "cli-rb-1", { label: "base", projectRoot: root, stateDir });
     dbConn.close();
 
-    // Mutate extra.txt externally after checkpoint to induce drift
     writeFileSync(join(root, "extra.txt"), "drifted-externally");
     const rbNoForce = await runCli([
       "rollback",
@@ -1623,7 +1559,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rbForce.exitCode).toBe(0);
     expect((rbForce.output as { ok: boolean }).ok).toBe(true);
 
-    // 3. CLI run (--max-tokens) -> budget_threshold pause -> CLI resume --grant-tokens / --grant-cost-usd
     writeFileSync(join(root, "budget-read.txt"), "budget-probe");
     const budgetM: GraphManifestSpec = {
       id: "cli-budget",
@@ -1731,7 +1666,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
   });
 
   test("Critic regression fixes: amendment cannot forge humanApprovalId; nodeReversibility gates destructive/irreversible; compensate gated; lease/retry/audit hardened", async () => {
-    // 1. CRITICAL #1 + MINOR #10: awaiting-amendment with approveAmendment=true (no humanApprovalId) must NOT execute self_config; must re-pause awaiting-ask & pass auditRun after approval
     {
       const { root, stateDir } = scratch("reg-amend-ask");
       const gitDir = join(root, ".git", "hooks");
@@ -1787,7 +1721,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         stateDir,
         humanApprovalId: "usr-sc-1",
       });
-      // .git/hooks/pre-commit executed cleanly after explicit humanApprovalId, then paused on unverified_effect
       expect(readFileSync(join(gitDir, "pre-commit"), "utf8")).toContain("exit 0");
       expect(p3.status).toBe("paused");
       expect(p3.pauseReason).toBe("awaiting-ask");
@@ -1802,7 +1735,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(aud.ok).toBe(true);
       expect(aud.tierAnnotationsValid).toBe(true);
 
-      // Negative MINOR #10 check: forged tool.approved without promotedFromEffectClass/humanApprovalId must fail auditRun
       startRun(db, "forged-promotion-run", { tier: "direct", profile: "coding" });
       appendEvent(
         db,
@@ -1816,7 +1748,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(badAud.ok).toBe(false);
     }
 
-    // 2. CRITICAL #2: Node-declared reversibility: "irreversible" triggers no_destructive & per-call humanApprovalId & blocks rollback
     {
       const { root, stateDir } = scratch("reg-node-irrev");
       const db = openLog(":memory:");
@@ -1896,7 +1827,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(rb.reason).toContain("irreversible");
     }
 
-    // 3. CRITICAL #3: auto tier blocks self_config compensate statically; LoopNode bodyNodes compensate runs and gates at rollback
     {
       const { root, stateDir } = scratch("reg-comp-gate");
       const gitHooks = join(root, ".git", "hooks");
@@ -2054,7 +1984,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(readFileSync(join(root, "comp-body-marker.txt"), "utf8")).toBe("body-compensated");
     }
 
-    // 4. MAJOR #6: multi-root lease superseded cleans non-superseded sibling lockfiles
     {
       const { root, ext, stateDir } = scratch("reg-multilease-sup");
       const db = openLog(":memory:");
@@ -2098,7 +2027,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       releaseWorkspaceLease(db, "hijacker-run", acquireWorkspaceLease(db, "hijacker-run", [root], { stateDir }));
     }
 
-    // 5. MAJOR #7: Thrown modelHandler error charges 0 budget steps & retries up to maxConsecutiveFailures before repeated_failures
     {
       const { root, stateDir } = scratch("reg-model-throw");
       const db = openLog(":memory:");
@@ -2150,7 +2078,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
   });
 
   test("Round 2 Critic regressions: MAJOR-1 LoopNode pendingSubgraph reversibility, MINOR-1 deferred blob timing, MINOR-2 LoopNode breaker cursor, MINOR-3 recursive surface/gate, MINOR-4 compensation root lease", async () => {
-    // 1. MAJOR-1: LoopNode.bodyNodes ReasonNode(reversibility: "irreversible") emitting oversized subgraph preserves outerNodeReversibility after awaiting-amendment resume
     {
       const { root, stateDir } = scratch("r2-major1-subrev");
       const db = openLog(":memory:");
@@ -2236,7 +2163,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(pAmend.status).toBe("paused");
       expect(pAmend.pauseReason).toBe("awaiting-amendment");
 
-      // Approving only amendment must NOT lose outerNodeReversibility="irreversible" on trailing write_file
       const pAsk = await resumeGraph(db, "r2-maj1-run", {
         mode: "build",
         projectRoot: root,
@@ -2267,7 +2193,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(JSON.parse(writeApproved!.payload).reversibility).toBe("irreversible");
     }
 
-    // 2. MINOR-1: >64 KiB deferred outside-root proposal pausing awaiting-amendment -> awaiting-ask must keep 0 files in blobs/ until final human approval
     {
       const { root, ext, stateDir } = scratch("r2-minor1-defer");
       const db = openLog(":memory:");
@@ -2343,7 +2268,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(readdirSync(join(stateDir, "staging")).length).toBe(0);
     }
 
-    // 3. MINOR-2: ActNode inside LoopNode.bodyNodes hitting repeated_failures resumes on the failing ActNode instead of skipping it
     {
       const { root, stateDir } = scratch("r2-minor2-loop-retry");
       const db = openLog(":memory:");
@@ -2411,7 +2335,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(b2Success).toBeDefined();
     }
 
-    // 4. MINOR-3: verifyStaticMaxSurface inspects compensate.tool + LoopNode.bodyNodes recursively, and auto rejects maxSurface.maxEffectClass upfront
     {
       const { root, stateDir } = scratch("r2-minor3-surface");
       const db = openLog(":memory:");
@@ -2573,7 +2496,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(modelInvoked).toBe(false);
     }
 
-    // 5. MINOR-4: rollbackToCheckpoint locks allowedRoots touched solely by node.compensate.tool
     {
       const { root, ext, stateDir } = scratch("r2-minor4-comp-lease");
       const db = openLog(":memory:");
@@ -2653,7 +2575,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
   });
 
   test("Round 3 Critic regressions: LoopNode watchdog resume cursor, single-use token non-leakage across AskNode/breaker/zero-tool subgraph, and recursive maxSurface bounds", async () => {
-    // 1. Finding 1: checkWatchdog firing inside LoopNode.bodyNodes preserves top-level cursor + bodyNodeId across resume
     {
       const { root, stateDir } = scratch("r3-loop-watchdog");
       const db = openLog(":memory:");
@@ -2721,7 +2642,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(readFileSync(join(root, "wd-ok.txt"), "utf8")).toBe("resumed-b2");
     }
 
-    // 2A. Finding 2 (approval leak): humanApprovalId consumed by AskNode or breaker MUST NOT authorize subsequent self_config tool
     {
       const { root, stateDir } = scratch("r3-approval-leak");
       const db = openLog(":memory:");
@@ -2827,7 +2747,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(existsSync(join(gitHooksDir, "post-commit"))).toBe(false);
     }
 
-    // 2B. Finding 2 (amendment leak): zero-tool oversized pendingSubgraph resume MUST NOT leak amendmentApproved or humanApprovalId to trailing proposals
     {
       const { root, stateDir } = scratch("r3-sub-amend-leak");
       const db = openLog(":memory:");
@@ -2900,7 +2819,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(existsSync(join(root, "hijack.txt"))).toBe(false);
     }
 
-    // 3. Finding 3: verifyStaticMaxSurface checks total recursive node/edge counts across LoopNode.desugaredBody and forbids nested maxSurface widening
     {
       const { root } = scratch("r3-recursive-surface");
       const parentSurface = {

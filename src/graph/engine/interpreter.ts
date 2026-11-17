@@ -50,7 +50,7 @@ export function usedToolsOf(persisted: PersistedGraphState, envelope: PlanEnvelo
     c.pendingSubgraph?.manifest,
     (c.subgraphStack ?? []).map((f) => f.manifest),
     c.pendingProposal ? { tool: c.pendingProposal.tool } : null,
-    // #29: queued proposals run after resume too, so their tools must pass the parity check.
+    // Queued proposals run after resume too, so their tools must pass the parity check.
     [
       ...(c.pendingProposal?.remainingProposals ?? []),
       ...(c.pendingSubgraph?.remainingProposals ?? []),

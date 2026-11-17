@@ -7,9 +7,7 @@ import { getAlwaysAllow } from "../src/gateway/gateway.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { buildDirectGraph } from "../src/graph/nodes.ts";
 
-// Issue #1 (1a): `--always-allow` was accepted and silently ignored, because always-allow is
-// per-run kernel state changed only through setAlwaysAllow (logged, actor "user"). The flag (and
-// the `alwaysAllow` option of runGraph/resumeGraph) now records that event for the run.
+// --always-allow must record setAlwaysAllow for the run; it used to be accepted and silently ignored.
 
 const dirs: string[] = [];
 afterAll(() => {

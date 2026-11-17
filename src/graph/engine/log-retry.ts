@@ -38,7 +38,7 @@ export function getSqliteErrorInfo(err: unknown): { code: string; msg: string; i
 
 export function withLogWriteRetry<T>(operation: string, fn: () => T): T {
   let lastErr: unknown;
-  const maxAttempts = 2; // 1 initial attempt + 1 bounded retry per 37 §4
+  const maxAttempts = 2;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       return fn();
@@ -48,7 +48,6 @@ export function withLogWriteRetry<T>(operation: string, fn: () => T): T {
       if (!info.isStorage) {
         throw err;
       }
-      // Transient BUSY or persistent storage failure both retry at most once synchronously, then enter fail-closed maintenance-read-only
     }
   }
   const finalInfo = getSqliteErrorInfo(lastErr);
@@ -104,7 +103,6 @@ export function enterMaintenanceReadOnly(
       );
     }
   } catch {
-    // Log is completely unwritable: stop mutating state and return maintenanceReadOnly: true cleanly.
   }
   return {
     runId,

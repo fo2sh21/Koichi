@@ -33,8 +33,8 @@ import {
 import { containsSecretValue, sha256Hex, storeBlob } from "../core/state-dir.ts";
 
 const realpath = realpathSync.native;
-export const MAX_WRITE_BYTES = 1_048_576; // 1 MiB
-export const DEFERRED_LOG_BYTES_THRESHOLD = 65_536; // 64 KiB
+export const MAX_WRITE_BYTES = 1_048_576;
+export const DEFERRED_LOG_BYTES_THRESHOLD = 65_536;
 
 export const writeFileInputSchema = z.strictObject({
   path: z.string().min(1),
@@ -209,11 +209,7 @@ export function formatProposalArgsForLog(
   };
 }
 
-/**
- * A resumed deferred write carries the logged placeholder args, which hold two kernel-added
- * markers (`bytes`, `contentSha256`) that are not tool arguments. The gateway checks the args
- * without them; everything else keeps using the persisted args unchanged.
- */
+/** Resumed deferred writes carry kernel-added `bytes`/`contentSha256` markers; the gateway must check args without them. */
 export function argsForDeferredResumeCheck(args: unknown): unknown {
   if (typeof args !== "object" || args === null) return args;
   const rec = args as Record<string, unknown>;

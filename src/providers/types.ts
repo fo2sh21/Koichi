@@ -1,16 +1,9 @@
-/**
- * M1.2 provider boundary. A provider turns one compiled request into a stream of events; the
- * assembler (assemble.ts) turns the stream into one whole response. Nothing here touches the log.
- */
 import type { ReasoningBlock, TranscriptToolCall } from "../core/transcript.ts";
 
-/**
- * The exact request a provider sends, minus credentials and transport. The compiler (M1.3) builds
- * `body` per dialect; the provider posts it unchanged so its hash proves what was sent.
- */
+/** Posted unchanged by the provider, so its hash proves what was sent. */
 export interface CompiledRequest {
   body: Record<string, unknown>;
-  /** Non-secret headers the dialect needs, e.g. x-opencode-session. Credentials are added by the provider. */
+  /** Non-secret only: credentials are added by the provider. */
   headers?: Record<string, string>;
   /** Tool names the request offered: the JSON fallbacks only turn text into a call for one of these. */
   toolNames: readonly string[];
@@ -38,7 +31,6 @@ export interface Usage {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   reasoningTokens?: number;
-  /** The provider's own reported cost, when it sends one (Go's usage.cost). */
   providerCostUsd?: number;
 }
 
@@ -53,7 +45,6 @@ export type StreamEvent =
       kind: ProviderErrorKind;
       message: string;
       status?: number;
-      /** True when another provider in the fallback list could reasonably succeed. */
       fallbackEligible: boolean;
       attempts: number;
     };
@@ -81,14 +72,13 @@ export interface BrokenToolCall {
   error: string;
 }
 
-/** One completed model response, assembled from its stream and parsed for tool calls. */
 export interface AssembledResponse {
   text: string;
   reasoning: ReasoningBlock[];
   toolCalls: TranscriptToolCall[];
   brokenCalls: BrokenToolCall[];
   finishReason: FinishReason;
-  /** finish_reason length: never a completed answer (#12c); a partial call is dropped, not an error. */
+  /** finish_reason length: never a completed answer; a partial call is dropped, not an error. */
   truncated: boolean;
   usage?: Usage;
   parsedVia: ParsedVia;
