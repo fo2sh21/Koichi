@@ -313,7 +313,47 @@ function isBusy(e: unknown): boolean {
   return msg.includes("database is locked") || msg.includes("database table is locked");
 }
 
+const inEventTransaction = new WeakSet<object>();
+
+/**
+ * Runs `fn` in one BEGIN IMMEDIATE transaction; every appendEvent inside it joins that
+ * transaction, so the events and any rows `fn` writes commit or roll back together.
+ * `fn` must only touch the database: it is re-run when the write lock is busy.
+ */
+export function withEventTransaction<T>(db: Database, fn: () => T): T {
+  if (inEventTransaction.has(db)) return fn();
+  for (let attempt = 0; attempt < SEQ_RETRIES; attempt++) {
+    try {
+      db.exec("BEGIN IMMEDIATE");
+    } catch (e) {
+      if (isBusy(e) && attempt < SEQ_RETRIES - 1) continue;
+      throw e;
+    }
+    inEventTransaction.add(db);
+    try {
+      const out = fn();
+      db.exec("COMMIT");
+      return out;
+    } catch (e) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {}
+      if (isBusy(e) && attempt < SEQ_RETRIES - 1) continue;
+      throw e;
+    } finally {
+      inEventTransaction.delete(db);
+    }
+  }
+  throw new Error("unreachable: event transaction retry loop exhausted");
+}
+
 function withRetrySeq(db: Database, runId: string, write: (seq: number) => number): number {
+  if (inEventTransaction.has(db)) {
+    const seqRow = q(db, "SELECT COALESCE(MAX(seq), -1) + 1 AS next FROM events WHERE run_id = ?").get(runId) as {
+      next: number;
+    };
+    return readBack(db, runId, write(seqRow.next)).seq;
+  }
   for (let attempt = 0; attempt < SEQ_RETRIES; attempt++) {
     try {
       db.exec("BEGIN IMMEDIATE");

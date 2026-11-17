@@ -18,7 +18,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun } from "./event-log.ts";
+import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
 import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest, writeTmpThenRename } from "./state-dir.ts";
 import {
@@ -211,30 +211,32 @@ export function createCheckpoint(
   const manifestRef = writeManifest(opts.stateDir, manifest);
   const reversibleInt = opts.reversible === false ? 0 : 1;
 
-  const ev = appendEvent(
-    db,
-    runId,
-    "checkpoint.created",
-    {
+  const { ev, row } = withEventTransaction(db, () => {
+    const ev = appendEvent(
+      db,
+      runId,
+      "checkpoint.created",
+      {
+        label,
+        manifestRef,
+        worldFingerprint,
+        fileCount: entries.length,
+        scopedToPaths,
+        reversible: reversibleInt === 1,
+      },
+      { actor: "kernel" },
+    );
+    db.query("INSERT INTO checkpoints (run_id, label, event_id, reversible) VALUES (?, ?, ?, ?)").run(
+      runId,
       label,
-      manifestRef,
-      worldFingerprint,
-      fileCount: entries.length,
-      scopedToPaths,
-      reversible: reversibleInt === 1,
-    },
-    { actor: "kernel" },
-  );
-
-  db.query("INSERT INTO checkpoints (run_id, label, event_id, reversible) VALUES (?, ?, ?, ?)").run(
-    runId,
-    label,
-    ev.id,
-    reversibleInt,
-  );
-  const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
-    id: number;
-  };
+      ev.id,
+      reversibleInt,
+    );
+    const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
+      id: number;
+    };
+    return { ev, row };
+  });
 
   return {
     checkpointId: row.id,
