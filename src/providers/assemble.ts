@@ -1,7 +1,7 @@
 // One model.response per completed response, never per token.
 import type { ReasoningBlock } from "../core/transcript.ts";
 import { parseToolCalls, type NativeCall } from "./parse-tools.ts";
-import type { AssembledResponse, FinishReason, HealCause, StreamEvent, StubControl, Usage } from "./types.ts";
+import type { AssembledResponse, FallbackHop, FinishReason, HealCause, StreamEvent, StubControl, Usage } from "./types.ts";
 
 export interface AssembleOptions {
   toolNames: readonly string[];
@@ -19,6 +19,7 @@ export async function assembleResponse(stream: AsyncIterable<StreamEvent>, opts:
   let error: AssembledResponse["error"];
   let stubControl: StubControl | undefined;
   const degraded: HealCause[] = [];
+  const fallbacks: FallbackHop[] = [];
 
   for await (const e of stream) {
     opts.onDelta?.(e);
@@ -53,12 +54,17 @@ export async function assembleResponse(stream: AsyncIterable<StreamEvent>, opts:
       case "degraded":
         degraded.push(e.cause);
         break;
+      case "fallback": {
+        const { type: _type, ...hop } = e;
+        fallbacks.push(hop);
+        break;
+      }
     }
   }
 
   const blocks: ReasoningBlock[] = [...reasoning].map(([field, t]) => ({ field, text: t }));
   if (error) {
-    return { text, reasoning: blocks, toolCalls: [], brokenCalls: [], finishReason: finish ?? "other", truncated: false, usage, parsedVia: "none", degraded, error, ...(stubControl ? { stubControl } : {}) };
+    return { text, reasoning: blocks, toolCalls: [], brokenCalls: [], finishReason: finish ?? "other", truncated: false, usage, parsedVia: "none", degraded, fallbacks, error, ...(stubControl ? { stubControl } : {}) };
   }
   const finishReason = finish ?? "other";
   const nativeCalls: NativeCall[] = [...native.values()].map((c) => ({
@@ -85,6 +91,7 @@ export async function assembleResponse(stream: AsyncIterable<StreamEvent>, opts:
     usage,
     parsedVia: parsed.parsedVia,
     degraded,
+    fallbacks,
     ...(stubControl ? { stubControl } : {}),
   };
 }

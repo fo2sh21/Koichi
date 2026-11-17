@@ -71,11 +71,13 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const items = [...transcript, ...inputs.map((e) => e.item)];
   const prefix = pinnedPrefix(rc);
   const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });
-  const requestHash = sha256Hex(canonicalJson(req.body));
   // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
   const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
   const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
   if (resp.error) throw new Error(resp.error.message);
+  const hop = resp.fallbacks[resp.fallbacks.length - 1];
+  const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
+  const requestHash = sha256Hex(canonicalJson(sentBody));
 
   const proposals: ModelToolProposal[] = resp.toolCalls.map((c) => ({ tool: c.name, args: c.args, toolCallId: c.id }));
   const control = resp.stubControl;
@@ -92,7 +94,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   };
   const echoedBroken = resp.brokenCalls.map((b) => ({ id: b.id, idGenerated: b.idGenerated, name: b.name ?? "unknown", args: {} }));
   const assistant: TranscriptItem = { kind: "assistant", text: resp.text, reasoning: resp.reasoning, toolCalls: [...resp.toolCalls, ...echoedBroken] };
-  const model = (req.body.model as string | undefined) ?? undefined;
+  const model = (sentBody.model as string | undefined) ?? undefined;
 
   const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {
     const appended: TranscriptItem[] = [];
@@ -103,12 +105,13 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         appended.push(...inStored.items);
       }
+      for (const f of resp.fallbacks) appendEvent(db, runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
       for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
       appendEvent(
         db,
         runId,
         "model.request",
-        { nodeId, provider: provider.id, ...(model ? { model } : {}), requestHash, prefixRef: prefix.ref },
+        { nodeId, provider: hop?.to ?? provider.id, ...(model ? { model } : {}), requestHash, prefixRef: prefix.ref },
         { actor: "kernel" },
       );
       const outStored = ingestTranscriptItems(db, [{ source: "model", item: assistant }]);

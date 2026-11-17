@@ -28,6 +28,15 @@ export type ProviderErrorKind =
   | "aborted"
   | "malformed_response";
 
+export interface FallbackHop {
+  from: string;
+  to: string;
+  /** Set only when the next entry overrides the request's model. */
+  model?: string;
+  kind: ProviderErrorKind;
+  status?: number;
+}
+
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
@@ -46,6 +55,7 @@ export interface StubControl {
 export type StreamEvent =
   | { type: "stub_control"; control: StubControl }
   | { type: "degraded"; cause: HealCause }
+  | ({ type: "fallback" } & FallbackHop)
   | { type: "text"; delta: string }
   | { type: "reasoning"; field: "reasoning_content" | "reasoning"; delta: string }
   | { type: "tool_call"; index: number; id?: string; name?: string; argsDelta?: string; args?: unknown }
@@ -94,6 +104,7 @@ export interface AssembledResponse {
   usage?: Usage;
   parsedVia: ParsedVia;
   degraded: HealCause[];
+  fallbacks: FallbackHop[];
   error?: Extract<StreamEvent, { type: "error" }>;
   stubControl?: StubControl;
 }
