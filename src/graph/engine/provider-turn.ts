@@ -103,6 +103,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         appended.push(...inStored.items);
       }
+      for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
       appendEvent(
         db,
         runId,

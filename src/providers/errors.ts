@@ -9,7 +9,8 @@ export interface Classified {
 
 // A 429 that means "you're out of money" must not be retried: retrying can't fix it.
 const SPEND_LIMIT = /enforced_spend_limit_reached|spend(?:ing)? limit|prepay|insufficient[_ ](?:balance|quota|funds)|quota[_ ]exceeded|billing|credit/i;
-const UNSUPPORTED = /model[_ ]not[_ ]found|unknown model|does not exist|not supported|unsupported model/i;
+// Only the model being unknown qualifies: a rejected parameter must not trigger a provider fallback.
+const UNSUPPORTED = /model[_ ]not[_ ]found|unknown model|does not exist|model (?:\S+ )?(?:is )?not supported|unsupported model/i;
 
 export function classifyHttp(status: number, body: string): Classified {
   if (status === 401 || status === 403) return { kind: "auth", transient: false, fallbackEligible: false };

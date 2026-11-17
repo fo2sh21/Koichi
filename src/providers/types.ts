@@ -12,6 +12,8 @@ export interface CompiledRequest {
 
 export type FinishReason = "stop" | "tool_calls" | "length" | "content_filter" | "other";
 
+export type HealCause = "max_tokens_field" | "reasoning_effort" | "stream_options";
+
 /** Why a request failed for good. `retryable` errors were retried inside the provider and ran out. */
 export type ProviderErrorKind =
   | "missing_key"
@@ -43,6 +45,7 @@ export interface StubControl {
 
 export type StreamEvent =
   | { type: "stub_control"; control: StubControl }
+  | { type: "degraded"; cause: HealCause }
   | { type: "text"; delta: string }
   | { type: "reasoning"; field: "reasoning_content" | "reasoning"; delta: string }
   | { type: "tool_call"; index: number; id?: string; name?: string; argsDelta?: string; args?: unknown }
@@ -90,6 +93,7 @@ export interface AssembledResponse {
   truncated: boolean;
   usage?: Usage;
   parsedVia: ParsedVia;
+  degraded: HealCause[];
   error?: Extract<StreamEvent, { type: "error" }>;
   stubControl?: StubControl;
 }

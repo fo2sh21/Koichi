@@ -1,8 +1,9 @@
 // Posts the compiled body unchanged (its hash proves what was sent) and never sets tool_choice.
 import { backoffMs, classifyHttp, retryAfterMs } from "./errors.ts";
+import { applyHeals, findHeal } from "./self-heal.ts";
 import type { DialectProfile } from "./profiles.ts";
 import { sseData } from "./sse.ts";
-import type { CompiledRequest, FinishReason, Provider, StreamEvent, Usage } from "./types.ts";
+import type { CompiledRequest, FinishReason, HealCause, Provider, StreamEvent, Usage } from "./types.ts";
 
 export interface OpenAICompatOptions {
   apiKey?: string;
@@ -120,6 +121,7 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
   const maxRetries = Math.max(0, Math.floor(opts.maxTransportRetries ?? 2));
   const backoff = { baseMs: Math.max(0, opts.retryBaseDelayMs ?? 500), capMs: opts.retryCapMs ?? 30_000, random: opts.random };
   const sleep = opts.sleep ?? defaultSleep;
+  const healed: HealCause[] = [];
 
   return {
     id: profile.id,
@@ -131,7 +133,7 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
       }
       const headers: Record<string, string> = { "Content-Type": "application/json", ...req.headers };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-      const body = JSON.stringify(req.body);
+      let body = JSON.stringify(applyHeals(req.body, healed));
 
       for (let attempt = 0; ; attempt++) {
         const attempts = attempt + 1;
@@ -158,6 +160,17 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
         if (!res.ok) {
           const text = await res.text().catch(() => "");
           const c = classifyHttp(res.status, text);
+          if (res.status === 400) {
+            const cause = findHeal(text, applyHeals(req.body, healed), healed);
+            if (cause) {
+              healed.push(cause);
+              body = JSON.stringify(applyHeals(req.body, healed));
+              yield { type: "degraded", cause };
+              // A heal is not a transport retry: it must not use up maxTransportRetries or add backoff.
+              attempt--;
+              continue;
+            }
+          }
           if (c.transient && attempt < maxRetries) {
             await sleep(backoffMs(attempt, backoff, retryAfterMs(res.headers.get("retry-after"), opts.nowMs())), signal);
             continue;
