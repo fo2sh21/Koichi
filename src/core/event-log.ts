@@ -214,7 +214,21 @@ export function openLog(path: string): Database {
   }
   const db = openDatabase(path, { create: true });
   // busy_timeout must precede journal_mode = WAL so concurrent handle opens wait instead of throwing SQLITE_BUSY.
-  db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA busy_timeout = 5000");
+  // #33: switching journal mode can return SQLITE_BUSY without consulting the busy handler, so retry it within the same budget.
+  for (const deadline = Date.now() + 5000; ; ) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL");
+      break;
+    } catch (e) {
+      if (Date.now() >= deadline || !/SQLITE_BUSY|database is locked/i.test(`${(e as { code?: string }).code} ${(e as Error).message}`)) {
+        db.close();
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+  db.exec("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
   const schema = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "schema.sql"), "utf8");
   // #33: schema and its version row commit together, so a concurrent probe never sees the table without the row.
   let row: { version: number } | null;
