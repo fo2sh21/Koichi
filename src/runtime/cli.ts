@@ -1,5 +1,6 @@
-import type { SqlDb as Database } from "../core/sqlite.ts";
-import { mkdirSync, readFileSync } from "node:fs";
+import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { budgetStatus, openLog, readRun, rebuildProjections } from "../core/event-log.ts";
 import { verifyProjections } from "../core/projections.ts";
@@ -309,7 +310,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const hasFlag = (name: string): boolean => args.includes(name);
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
-  mkdirSync(stateDir, { recursive: true });
+  // #25: audit and replay are forensic; they must not create or migrate anything.
+  const readOnlyCmd = args[0] === "audit" || args[0] === "replay";
+  if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
   const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
   const harnessRoot = getFlag("--harness-root") ? resolve(getFlag("--harness-root")!) : undefined;
@@ -333,7 +336,28 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   };
   const cmd = args[0];
 
-  const db = openLog(dbPath);
+  let snapshotDir: string | null = null;
+  let db: ReturnType<typeof openLog>;
+  if (readOnlyCmd) {
+    if (!existsSync(dbPath)) throw new Error(`database not found: ${dbPath}`);
+    // verifyProjections writes inside a rolled-back savepoint, so it runs on a consistent copy.
+    snapshotDir = mkdtempSync(join(tmpdir(), "lma-audit-"));
+    const copy = join(snapshotDir, "snapshot.db");
+    try {
+      const src = openDatabase(dbPath, { readonly: true });
+      try {
+        src.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+      } finally {
+        src.close();
+      }
+      db = openLog(copy);
+    } catch (e) {
+      rmSync(snapshotDir, { recursive: true, force: true });
+      throw e;
+    }
+  } else {
+    db = openLog(dbPath);
+  }
   try {
     if (cmd === "replay") {
       const runId = args[1];
@@ -486,6 +510,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     );
   } finally {
     db.close();
+    if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
   }
 }
 

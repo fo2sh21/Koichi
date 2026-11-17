@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCheckpoint, rollbackToCheckpoint, type CheckpointManifest } from "../src/core/checkpoints.ts";
@@ -8,6 +8,7 @@ import type { SqlDb } from "../src/core/sqlite.ts";
 import { containsSecretValue, readManifest, sha256Hex } from "../src/core/state-dir.ts";
 import { scan } from "../scripts/scan-clean.ts";
 import { parseOpenCodeGoWireResponse } from "../src/runtime/opencode-go.ts";
+import { runCli } from "../src/runtime/cli.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
@@ -148,5 +149,37 @@ describe("#23 #24 wire parser", () => {
     );
     expect(r.stopReason).toBe("abstain");
     expect(r.rawError).toContain("malformed_tool_args for oops");
+  });
+});
+
+describe("#25 audit and replay create and change nothing", () => {
+  test("a missing database fails without creating it or the state dir", async () => {
+    const { root } = scratch("audit-missing");
+    const base = join(root, "..");
+    const dbPath = join(base, "h.db");
+    const stateDir = join(base, "fresh-state");
+    for (const cmd of ["audit", "replay"]) {
+      await expect(runCli([cmd, "nope", "--db", dbPath, "--state-dir", stateDir])).rejects.toThrow(/database not found/);
+    }
+    expect(existsSync(dbPath)).toBe(false);
+    expect(existsSync(stateDir)).toBe(false);
+  });
+
+  test("auditing a real run leaves the database bytes and a missing state dir untouched", async () => {
+    const { root, stateDir } = scratch("audit-real");
+    writeFileSync(join(root, "a.txt"), "x");
+    const dbPath = join(root, "..", "h.db");
+    const db = openLog(dbPath);
+    await runGraph(db, "r", rbManifest, { mode: "build", projectRoot: root, stateDir });
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    const before = sha256Hex(readFileSync(dbPath));
+    const otherState = join(root, "..", "other-state");
+    const audit = await runCli(["audit", "r", "--db", dbPath, "--state-dir", stateDir]);
+    expect(audit.output).toBeDefined();
+    const replay = await runCli(["replay", "r", "--db", dbPath, "--state-dir", otherState]);
+    expect(replay.exitCode).toBe(0);
+    expect(sha256Hex(readFileSync(dbPath))).toBe(before);
+    expect(existsSync(otherState)).toBe(false);
   });
 });

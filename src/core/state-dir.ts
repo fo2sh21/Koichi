@@ -226,7 +226,9 @@ export function readManifest<T = unknown>(stateDirInput: string | undefined, ref
   if (!/^[0-9a-f]{64}$/.test(ref)) {
     throw new Error(`invalid manifestRef: ${ref}`);
   }
-  const { manifestsDir } = initStateDir(stateDirInput);
+  // #25: readers create nothing, so audit and replay leave a state dir untouched.
+  const manifestsDir = existingStateSubdir(stateDirInput, "manifests");
+  if (!manifestsDir) throw new Error(`manifest not found: ${ref}`);
   const target = join(manifestsDir, ref);
   const st = lstatSync(target);
   if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
@@ -275,7 +277,8 @@ export function readBlob(stateDirInput: string | undefined, ref: string): Buffer
   if (!/^[0-9a-f]{64}$/.test(ref)) {
     throw new Error(`invalid blobRef: ${ref}`);
   }
-  const { blobsDir } = initStateDir(stateDirInput);
+  const blobsDir = existingStateSubdir(stateDirInput, "blobs");
+  if (!blobsDir) throw new Error(`blob not found: ${ref}`);
   const target = join(blobsDir, ref);
   const st = lstatSync(target);
   if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
