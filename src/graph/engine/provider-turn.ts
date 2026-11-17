@@ -12,6 +12,7 @@ import {
   type TranscriptItem,
 } from "../../core/transcript.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
+import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { BrokenToolCall, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
@@ -168,7 +169,11 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
 
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
 export function appendToolResult(rc: RunContext, toolCallId: string, ok: boolean, content: unknown): TranscriptItem[] {
-  const text = typeof content === "string" ? content : JSON.stringify(content ?? null);
+  let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
+  if (text.length > SPILL_THRESHOLD) {
+    const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
+    if (scrubbed.kind === "tool_result") text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
+  }
   const stored = ingestTranscriptItems(rc.db, [{ source: "tool", item: { kind: "tool_result", toolCallId, ok, content: text } }]);
   appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
   return stored.items;
