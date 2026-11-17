@@ -12,13 +12,14 @@ import {
 } from "../../core/transcript.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
-import type { Provider } from "../../providers/types.ts";
+import type { BrokenToolCall, Provider } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import type { RunContext } from "./run-context.ts";
 
 export interface KernelTurn {
   proposals: ModelToolProposal[];
+  brokenCalls: BrokenToolCall[];
   finalAnswer?: string;
   stopReason: "completed" | "continue";
   tokensIn?: number;
@@ -77,19 +78,20 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   if (resp.error) throw new Error(resp.error.message);
 
   const proposals: ModelToolProposal[] = resp.toolCalls.map((c) => ({ tool: c.name, args: c.args, toolCallId: c.id }));
-  for (const b of resp.brokenCalls) proposals.push({ tool: b.name ?? "unknown", args: null, toolCallId: b.id });
   const control = resp.stubControl;
-  const derived = proposals.length > 0 || resp.truncated || resp.finishReason !== "stop" ? "continue" : "completed";
+  const derived = proposals.length > 0 || resp.brokenCalls.length > 0 || resp.truncated || resp.finishReason !== "stop" ? "continue" : "completed";
   const stopReason = control?.stopReason ?? derived;
   const turn: KernelTurn = {
     proposals,
+    brokenCalls: resp.brokenCalls,
     stopReason,
     ...(stopReason === "completed" && resp.text !== "" ? { finalAnswer: resp.text } : {}),
     ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
     ...(resp.usage?.providerCostUsd !== undefined ? { estimatedCostUsd: resp.usage.providerCostUsd } : {}),
     ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
   };
-  const assistant: TranscriptItem = { kind: "assistant", text: resp.text, reasoning: resp.reasoning, toolCalls: resp.toolCalls };
+  const echoedBroken = resp.brokenCalls.map((b) => ({ id: b.id, idGenerated: b.idGenerated, name: b.name ?? "unknown", args: {} }));
+  const assistant: TranscriptItem = { kind: "assistant", text: resp.text, reasoning: resp.reasoning, toolCalls: [...resp.toolCalls, ...echoedBroken] };
   const model = (req.body.model as string | undefined) ?? undefined;
 
   const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {

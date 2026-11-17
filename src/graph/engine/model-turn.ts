@@ -1,12 +1,14 @@
-import { appendEvent } from "../../core/event-log.ts";
+import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { writeManifest } from "../../core/state-dir.ts";
 import { desugarManifest, type DesugaredGraph, type DesugaredNode } from "../desugar.ts";
 import { getPinnedConstraints } from "../../gateway/gateway.ts";
+import { effectClassOf } from "../../tools/contracts.ts";
+import { defaultRegistry } from "../../tools/registry.ts";
 import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts";
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
-import { sendModelTurn, type SentTurn } from "./provider-turn.ts";
+import { appendToolResult, noteAppended, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
@@ -149,14 +151,19 @@ export async function executeModelTurn(
     proposals: turnResp.proposals,
     finalAnswer: turnResp.finalAnswer ?? null,
     hasSubgraph: Boolean(turnResp.emitSubgraph),
+    ...(turnResp.brokenCalls.length > 0 ? { broken: turnResp.brokenCalls.map((b) => [b.name ?? null, b.error]) } : {}),
   });
   const isRepeatNoOp =
-    turnResp.proposals.length === 0 && !turnResp.emitSubgraph && turnResp.stopReason !== "completed" && turnSig === rc.lastModelTurnSig;
+    turnResp.proposals.length === 0 &&
+    turnResp.brokenCalls.length === 0 &&
+    !turnResp.emitSubgraph &&
+    turnResp.stopReason !== "completed" &&
+    turnSig === rc.lastModelTurnSig;
   if (!isRepeatNoOp) {
     rc.lastModelTurnSig = turnSig;
     markDistinctProgress(rc);
   }
-  if (turnResp.proposals.length === 0) {
+  if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) {
     rc.consecutiveFailures = 0;
   }
 
@@ -164,13 +171,13 @@ export async function executeModelTurn(
     stateMap.set("finalAnswer", turnResp.finalAnswer);
   }
 
-  if (turnResp.proposals && turnResp.proposals.length > desugared.caps.maxToolsPerTurn) {
+  if (turnResp.proposals && turnResp.proposals.length + turnResp.brokenCalls.length > desugared.caps.maxToolsPerTurn) {
     return {
       ok: false,
       earlyOutcome: failRunWithReason(
         rc,
         "cap_exceeded",
-        `model proposed ${turnResp.proposals.length} tools exceeding maxToolsPerTurn (${desugared.caps.maxToolsPerTurn})`,
+        `model proposed ${turnResp.proposals.length + turnResp.brokenCalls.length} tools exceeding maxToolsPerTurn (${desugared.caps.maxToolsPerTurn})`,
         null,
         "max_tools_per_turn",
       ),
@@ -296,9 +303,50 @@ export async function executeModelTurn(
     activeSubgraphs.pop();
   }
 
-  if (turnResp.proposals && turnResp.proposals.length > 0) {
-    for (let i = 0; i < turnResp.proposals.length; i++) {
-      const prop = turnResp.proposals[i];
+  let runnable = turnResp.proposals;
+  if (turnResp.brokenCalls.length > 0) {
+    const registry = opts.registry ?? defaultRegistry();
+    const allReads = turnResp.proposals.every((p) => {
+      const def = registry.tools.get(p.tool);
+      return def !== undefined && effectClassOf(def) === "read";
+    });
+    if (!allReads) runnable = [];
+    const notRun = "not run: this turn also had malformed tool calls and not every valid call is a read; redo the whole turn";
+    let items: ReturnType<typeof appendToolResult> = [];
+    withLogWriteRetry("transcript.broken_calls", () =>
+      withEventTransaction(db, () => {
+        items = [];
+        for (const b of turnResp.brokenCalls) items.push(...appendToolResult(rc, b.id, false, `malformed tool call: ${b.error}`));
+        if (!allReads) {
+          for (const p of turnResp.proposals) if (p.toolCallId) items.push(...appendToolResult(rc, p.toolCallId, false, notRun));
+        }
+      }),
+    );
+    noteAppended(rc, items);
+    for (const b of turnResp.brokenCalls) {
+      rc.consecutiveFailures++;
+      observations.push({ kind: "malformed_tool_args", tool: b.name ?? "unknown", error: b.error });
+      if (rc.consecutiveFailures >= maxFailuresCap) {
+        return {
+          ok: false,
+          earlyOutcome: handleBreakerTrigger(
+            rc,
+            "repeated_failures",
+            "malformed tool proposal arguments",
+            { nodeId: node.id, failures: rc.consecutiveFailures },
+            preTurnCursor,
+            preTurnFrames,
+            null,
+            runnable,
+          ),
+        };
+      }
+    }
+  }
+
+  if (runnable && runnable.length > 0) {
+    for (let i = 0; i < runnable.length; i++) {
+      const prop = runnable[i];
       if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
         rc.consecutiveFailures++;
         observations.push({
@@ -317,7 +365,7 @@ export async function executeModelTurn(
               preTurnCursor,
               preTurnFrames,
               null,
-              turnResp.proposals.slice(i + 1),
+              runnable.slice(i + 1),
             ),
           };
         }
@@ -329,7 +377,7 @@ export async function executeModelTurn(
         prop.tool,
         prop.args,
         undefined,
-        turnResp.proposals.slice(i + 1),
+        runnable.slice(i + 1),
         postCursor.framesOnPause as CursorFrame[],
         postCursor.cursorOnPause,
         turnResp.stopReason,
