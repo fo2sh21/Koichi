@@ -129,4 +129,82 @@ describe("CLI operator config", () => {
       restoreUserConfigEnv(saved);
     }
   });
+
+  test("valid approvals.allow entries pass through", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["write_file", "network_call"] } }), "utf8");
+      expect(loadCliOperatorConfig(state, proj)).toEqual({ approvalsAllow: ["write_file", "network_call"], warnings: [] });
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
+
+  test("approvals.allow entries that can never apply warn and are dropped", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(
+        join(base, "config.json"),
+        JSON.stringify({ approvals: { allow: ["self_config", "persistent_effect", "write_file"] } }),
+        "utf8",
+      );
+      const got = loadCliOperatorConfig(state, proj);
+      expect(got.approvalsAllow).toEqual(["write_file"]);
+      expect(got.warnings).toEqual([
+        'approvals.allow: "self_config" can never be auto-approved, ignored',
+        'approvals.allow: "persistent_effect" can never be auto-approved, ignored',
+      ]);
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
+
+  test("unknown approvals.allow entries warn and are dropped", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["bogus_tool", "write_file"] } }), "utf8");
+      const got = loadCliOperatorConfig(state, proj);
+      expect(got.approvalsAllow).toEqual(["write_file"]);
+      expect(got.warnings).toEqual(['approvals.allow: unknown tool or effect class "bogus_tool", ignored']);
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
+
+  test("inherited object names are not valid approvals.allow entries", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["constructor", "toString"] } }), "utf8");
+      const got = loadCliOperatorConfig(state, proj);
+      expect(got.approvalsAllow).toBeUndefined();
+      expect(got.warnings).toHaveLength(2);
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
+
+  test("approvalsAllow is omitted when nothing valid is left", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["bogus_tool"] } }), "utf8");
+      const got = loadCliOperatorConfig(state, proj);
+      expect("approvalsAllow" in got).toBe(false);
+      expect(got.warnings).toHaveLength(1);
+      const empty = setup();
+      writeFileSync(join(empty.base, "config.json"), JSON.stringify({ approvals: { allow: [] } }), "utf8");
+      expect(loadCliOperatorConfig(empty.state, empty.proj)).toEqual({ warnings: [] });
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
 });

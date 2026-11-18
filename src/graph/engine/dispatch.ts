@@ -85,6 +85,7 @@ export async function dispatchSingleTool(
     nodeReversibility,
     stateDir: opts.stateDir,
     harnessRoot: opts.harnessRoot,
+    approvalsAllow: opts.approvalsAllow,
   });
 
   const stageDeferredIfNeeded = (): void => {
@@ -321,6 +322,7 @@ export async function dispatchSingleTool(
         args: formatted.logArgs,
         absHash: verdict.abs ? hashCanonicalPath(verdict.abs) : null,
         humanApprovalId: approvalToUse ?? null,
+        ...(verdict.autoApprovedBy ? { autoApprovedBy: verdict.autoApprovedBy } : {}),
       },
       { parentId: proposalEventId, actor: "kernel" },
     ),

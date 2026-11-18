@@ -109,6 +109,7 @@ export interface GraphExecutorOptions {
   model?: string;
   /** Merged operator config instructions; pinned into the prefix at run start, so later edits never reach a running run. */
   operatorInstructions?: string;
+  approvalsAllow?: readonly string[];
   random?: () => number;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
   repeatedCallWarn?: number;

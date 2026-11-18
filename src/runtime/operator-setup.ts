@@ -2,11 +2,14 @@ import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { ProviderConfig } from "../config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
+import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
+import { defaultRegistry } from "../tools/registry.ts";
 
 export interface CliOperatorConfig {
   operatorInstructions?: string;
   providers?: Readonly<Record<string, ProviderConfig>>;
   fallback?: readonly string[];
+  approvalsAllow?: readonly string[];
   warnings: string[];
 }
 
@@ -21,10 +24,27 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
     const paths = loaded.untrustedProject.files.map((f) => f.path).join(", ");
     warnings.push(`project config not trusted, skipped: ${paths}. Run "cli.ts trust" in this project to use it.`);
   }
+  const allow = loaded.config.approvals?.allow;
+  let approvalsAllow: readonly string[] | undefined;
+  if (allow && allow.length > 0) {
+    const toolNames = defaultRegistry().byName;
+    const kept: string[] = [];
+    for (const entry of allow) {
+      if (entry === "self_config" || entry === "persistent_effect") {
+        warnings.push(`approvals.allow: "${entry}" can never be auto-approved, ignored`);
+      } else if (!Object.hasOwn(toolNames, entry) && !Object.hasOwn(EFFECT_CLASS_RANK, entry)) {
+        warnings.push(`approvals.allow: unknown tool or effect class "${entry}", ignored`);
+      } else {
+        kept.push(entry);
+      }
+    }
+    if (kept.length > 0) approvalsAllow = kept;
+  }
   return {
     ...(loaded.config.instructions ? { operatorInstructions: loaded.config.instructions } : {}),
     ...(loaded.config.providers ? { providers: loaded.config.providers } : {}),
     ...(loaded.config.fallback ? { fallback: loaded.config.fallback } : {}),
+    ...(approvalsAllow ? { approvalsAllow } : {}),
     warnings,
   };
 }

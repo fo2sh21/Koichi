@@ -439,6 +439,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         harnessRoot,
         ...liveModel(op.providers, op.fallback),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+        ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
       });
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -477,6 +478,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         humanApprovalId,
         ...liveModel(op.providers, op.fallback),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+        ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),
           ...(grantTokens !== undefined ? { grantTokens } : {}),
