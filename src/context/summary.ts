@@ -43,3 +43,79 @@ export function validateSummary(text: string): SummaryValidation {
 export function summaryItemText(text: string, seqFrom: number, seqTo: number): string {
   return `${text}\n\n(This summary replaces events ${seqFrom}–${seqTo} of the run log.)`;
 }
+
+export interface SummaryReply {
+  text: string;
+  toolCalls: number;
+  error?: string;
+}
+
+export type SummarySend = (items: readonly TranscriptItem[]) => Promise<SummaryReply>;
+
+export interface SummaryAttempt {
+  stage: "whole" | "retry" | "first_half" | "second_half";
+  ok: boolean;
+  reason?: string;
+}
+
+export class SummaryFailed extends Error {
+  readonly attempts: SummaryAttempt[];
+  constructor(message: string, attempts: SummaryAttempt[]) {
+    super(message);
+    this.name = "SummaryFailed";
+    this.attempts = attempts;
+  }
+}
+
+export function splitAtTurn(items: readonly TranscriptItem[]): [TranscriptItem[], TranscriptItem[]] | null {
+  let best = -1;
+  let bestDist = Infinity;
+  const middle = items.length / 2;
+  for (let i = 0; i < items.length; i++) {
+    if (i === 0) continue;
+    if (items[i]!.kind !== "assistant") continue;
+    const dist = Math.abs(i - middle);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  if (best < 0) return null;
+  const first = items.slice(0, best);
+  const second = items.slice(best);
+  if (first.length === 0 || second.length === 0) return null;
+  return [[...first], [...second]];
+}
+
+function classify(reply: SummaryReply): { ok: true; text: string } | { ok: false; reason: string } {
+  if (reply.error !== undefined) return { ok: false, reason: reply.error };
+  if (reply.toolCalls > 0) return { ok: false, reason: "called a tool" };
+  const v = validateSummary(reply.text);
+  if (!v.ok) return { ok: false, reason: v.reason };
+  return { ok: true, text: v.text };
+}
+
+export async function summarize(
+  send: SummarySend,
+  items: readonly TranscriptItem[],
+  previous?: string,
+): Promise<{ text: string; attempts: SummaryAttempt[] }> {
+  const attempts: SummaryAttempt[] = [];
+  const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
+    const res = classify(await send(summaryRequestItems(part, prev)));
+    attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });
+    return res.ok ? res.text : null;
+  };
+  const fail = (): never => {
+    throw new SummaryFailed(`summary failed after ${attempts.length} attempts`, [...attempts]);
+  };
+  const text = (await attempt("whole", items, previous)) ?? (await attempt("retry", items, previous));
+  if (text !== null) return { text, attempts };
+  const split = splitAtTurn(items);
+  if (split === null) return fail();
+  const [first, second] = split;
+  const firstText = await attempt("first_half", first, previous);
+  if (firstText === null) return fail();
+  const secondText = await attempt("second_half", [first[0]!, ...second], firstText);
+  return secondText === null ? fail() : { text: secondText, attempts };
+}
