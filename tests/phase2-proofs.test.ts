@@ -1255,7 +1255,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           kind: "loop",
           declaredEffectClass: "file_write",
           maxIterations: 2,
-          terminationCondition: { op: "eq", path: "outerDone", value: true },
           bodyEntryNodeId: "inner",
           bodyNodes: [
             { id: "inner", kind: "loop", declaredEffectClass: "file_write", maxIterations: 2 },

@@ -18,6 +18,7 @@ export interface CursorFrame {
   maxIterations?: number;
   repairRound: number;
   bodyNodeId?: string | null;
+  completed?: boolean;
 }
 
 export interface PendingProposalState {

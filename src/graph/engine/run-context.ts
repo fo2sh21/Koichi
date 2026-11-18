@@ -5,6 +5,7 @@ import type { GovernorLevel } from "../../context/governor.ts";
 import type { Usage } from "../../context/measure.ts";
 import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
+import type { GraphNodeSpec } from "../nodes.ts";
 import { boundObservations } from "./observations.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 
@@ -15,6 +16,88 @@ export const cloneSubStackFrame = (s: SubgraphStackFrame): SubgraphStackFrame =>
   frames: cloneFramesList(s.frames),
   parentFrames: cloneFramesList(s.parentFrames),
 });
+
+export function markInnermostLoopCompleted(frames: CursorFrame[]): void {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    if (frames[i].kind === "loop") {
+      frames[i].completed = true;
+      return;
+    }
+  }
+}
+
+// An inline loop turn that completed has already exited (its frame is popped before the pause): mark nothing.
+export function isLoopNodeSpec(nodes: readonly GraphNodeSpec[] | undefined, id: string): boolean {
+  for (const n of nodes ?? []) {
+    if (n.id === id) return n.kind === "loop";
+    if (n.kind === "loop" && isLoopNodeSpec(n.bodyNodes, id)) return true;
+  }
+  return false;
+}
+
+const hasAnyCompletedFlag = (frames: readonly CursorFrame[]): boolean =>
+  frames.some((f) => f.kind === "loop" && typeof f.completed === "boolean");
+
+export function normalizeLegacyDoneFrames(cursor: PersistedGraphState["cursor"]): void {
+  let done = false;
+  for (const [k, v] of cursor.stateEntries) {
+    if (k === "done") done = v === true;
+  }
+  if (!done) return;
+  if (hasAnyCompletedFlag(cursor.frames)) return;
+  const stack = cursor.subgraphStack ?? [];
+  for (const s of stack) {
+    if (hasAnyCompletedFlag(s.frames) || hasAnyCompletedFlag(s.parentFrames)) return;
+  }
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (stack[i].frames.some((f) => f.kind === "loop")) {
+      markInnermostLoopCompleted(stack[i].frames);
+      return;
+    }
+    if (stack[i].parentFrames.some((f) => f.kind === "loop")) {
+      markInnermostLoopCompleted(stack[i].parentFrames);
+      markInnermostLoopCompleted(i === 0 ? cursor.frames : stack[i - 1].frames);
+      return;
+    }
+  }
+  markInnermostLoopCompleted(cursor.frames);
+}
+
+export function stampUncompletedFramesIfDone(
+  topFrames: CursorFrame[],
+  subgraphStack: SubgraphStackFrame[] | undefined,
+  done: boolean,
+): { topFrames: CursorFrame[]; subgraphStack?: SubgraphStackFrame[] } {
+  if (!done) return { topFrames, ...(subgraphStack ? { subgraphStack } : {}) };
+  const all = [topFrames, ...(subgraphStack ?? []).flatMap((s) => [s.frames, s.parentFrames])];
+  if (all.some(hasAnyCompletedFlag)) return { topFrames, ...(subgraphStack ? { subgraphStack } : {}) };
+  const stamp = (list: CursorFrame[]): CursorFrame[] => {
+    const out = cloneFramesList(list);
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (out[i].kind === "loop") {
+        out[i].completed = false;
+        break;
+      }
+    }
+    return out;
+  };
+  if (subgraphStack && subgraphStack.length > 0) {
+    const nextStack = subgraphStack.map(cloneSubStackFrame);
+    for (let i = nextStack.length - 1; i >= 0; i--) {
+      if (nextStack[i].frames.some((f) => f.kind === "loop")) {
+        nextStack[i].frames = stamp(nextStack[i].frames);
+        return { topFrames, subgraphStack: nextStack };
+      }
+      if (nextStack[i].parentFrames.some((f) => f.kind === "loop")) {
+        nextStack[i].parentFrames = stamp(nextStack[i].parentFrames);
+        const nextTop = i === 0 ? stamp(topFrames) : topFrames;
+        if (i > 0) nextStack[i - 1].frames = stamp(nextStack[i - 1].frames);
+        return { topFrames: nextTop, subgraphStack: nextStack };
+      }
+    }
+  }
+  return { topFrames: stamp(topFrames), ...(subgraphStack ? { subgraphStack } : {}) };
+}
 
 export interface ResumeContext {
   humanApprovalId?: string;

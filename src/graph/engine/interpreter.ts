@@ -30,7 +30,7 @@ import {
   withLogWriteRetry,
   withLogWriteRetryAsync,
 } from "./log-retry.ts";
-import { RunContext, bindRc, cloneFramesList, type ResumeContext } from "./run-context.ts";
+import { RunContext, bindRc, cloneFramesList, isLoopNodeSpec, markInnermostLoopCompleted, normalizeLegacyDoneFrames, type ResumeContext } from "./run-context.ts";
 import { pushObservation } from "./observations.ts";
 import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
@@ -79,6 +79,7 @@ export async function executeFromState(
   opts: GraphExecutorOptions,
   resumeCtx: ResumeContext,
 ): Promise<GraphRunOutcome> {
+  normalizeLegacyDoneFrames(persisted.cursor);
   // Operational: the inactivity watchdog drives liveness only; its timestamps never reach the log.
   const rc = new RunContext(db, desugared, persisted, opts, resumeCtx, usedToolsOf(persisted, persisted.planEnvelope), wallClock());
   const { runId, stateMap, observations, repairCounts, activeSubgraphs, pinnedUsedTools } = rc;
@@ -202,6 +203,8 @@ export async function executeFromState(
         }
         if (pending.stopReasonAfterPending === "completed") {
           stateMap.set("done", true);
+          const pendingGraph = activeSubTop ? activeSubTop.manifest.nodes : persisted.manifest.nodes;
+          if (!isLoopNodeSpec(pendingGraph, pending.nodeId)) markInnermostLoopCompleted(activeFramesForPending);
         }
       }
 
@@ -413,9 +416,11 @@ export async function executeFromState(
             );
             let loopStartIter = 0;
             let loopResumedBodyNodeId: string | null | undefined = undefined;
+            let loopCompleted = false;
             if (savedIdx >= 0) {
               loopStartIter = frames[savedIdx].iteration;
               loopResumedBodyNodeId = frames[savedIdx].bodyNodeId;
+              loopCompleted = frames[savedIdx].completed === true;
               frames.splice(savedIdx, 1);
             }
             const frameId = `${node.id}-${frames.length}`;
@@ -451,6 +456,7 @@ export async function executeFromState(
               if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < frames.length) {
                 frames[enclosingLoopFrameIndex].bodyNodeId = node.id;
               }
+              const doneFlag = loopCompleted ? true : stateMap.get("done") === true ? false : undefined;
               activeLoopFrame = {
                 frameId,
                 nodeId: node.id,
@@ -459,11 +465,13 @@ export async function executeFromState(
                 iteration: iter,
                 ...(frameMaxIter !== undefined ? { maxIterations: frameMaxIter } : {}),
                 repairRound: 0,
+                ...(doneFlag !== undefined ? { completed: doneFlag } : {}),
               };
               frames.push(activeLoopFrame);
             };
             const exitLoopIteration = (): void => {
               if (activeLoopFrame && frames[frames.length - 1] === activeLoopFrame) {
+                if (activeLoopFrame.completed === true) loopCompleted = true;
                 frames.pop();
               }
               activeLoopFrame = null;
@@ -480,6 +488,7 @@ export async function executeFromState(
                     phase,
                     iteration: iter,
                     ...(maxIter !== undefined ? { maxIterations: maxIter } : {}),
+                    completed: loopCompleted,
                     resumedBodyNodeId: resumed,
                     hasBody,
                     ...extra,
@@ -740,6 +749,10 @@ export async function executeFromState(
         }
         if (finishedSub.stopReasonAfterSubgraph === "completed") {
           stateMap.set("done", true);
+          const parentGraph = enclosingSub ? enclosingSub.manifest.nodes : persisted.manifest.nodes;
+          if (!isLoopNodeSpec(parentGraph, finishedSub.nodeId)) {
+            markInnermostLoopCompleted(enclosingSub ? enclosingSub.frames : persisted.cursor.frames);
+          }
         }
       }
 

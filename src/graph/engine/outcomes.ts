@@ -3,7 +3,7 @@ import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts
 import { writeManifest } from "../../core/state-dir.ts";
 import { verifyCompletionIntegrity } from "../verifier.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
-import { cloneFramesList, cloneSubStackFrame, type RunContext } from "./run-context.ts";
+import { cloneFramesList, cloneSubStackFrame, stampUncompletedFramesIfDone, type RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState, PendingSubgraphState, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 
 export function releaseActiveLeaseSafe(rc: RunContext): void {
@@ -38,6 +38,9 @@ export function saveCursorAndPause(
     savedTopNodeId = savedSubgraphStack[0].parentCurrentNodeId;
     savedTopFrames = cloneFramesList(savedSubgraphStack[0].parentFrames);
   }
+  const stamped = stampUncompletedFramesIfDone(savedTopFrames, savedSubgraphStack, stateMap.get("done") === true);
+  savedTopFrames = stamped.topFrames;
+  savedSubgraphStack = stamped.subgraphStack;
   const nextPersisted: PersistedGraphState = {
     v: 2,
     runId,

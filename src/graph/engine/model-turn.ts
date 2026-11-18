@@ -13,7 +13,7 @@ import { appendToolResult, noteAppended, ProviderTurnError, sendModelTurn, type 
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
-import { cloneFramesList, type RunContext } from "./run-context.ts";
+import { cloneFramesList, markInnermostLoopCompleted, type RunContext } from "./run-context.ts";
 import { pushObservation } from "./observations.ts";
 import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
 
@@ -406,6 +406,7 @@ export async function executeModelTurn(
 
   if (isCompleted) {
     stateMap.set("done", true);
+    markInnermostLoopCompleted(frames);
   }
 
   if (!req.isLoopInline) {

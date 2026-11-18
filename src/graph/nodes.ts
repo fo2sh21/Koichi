@@ -64,6 +64,7 @@ export interface LoopStepInput extends NodeExecutionContextInput {
   phase: "begin" | "turn" | "after" | "finish";
   iteration: number;
   maxIterations?: number;
+  completed?: boolean;
   resumedBodyNodeId?: string | null;
   hasBody: boolean;
   getLoopFrameCursor?: (isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
@@ -291,8 +292,16 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
     throw new Error(`LoopNode '${this.id}' is driven by the graph interpreter through step()`);
   }
 
-  private terminated(rt: SealedNodeRuntime): boolean {
-    return Boolean(this.spec.terminationCondition && evaluateConditionExpr(this.spec.terminationCondition, rt.readState()));
+  private scopedState(rt: SealedNodeRuntime, completed?: boolean): Readonly<Record<string, unknown>> {
+    const st = rt.readState();
+    return completed === undefined ? st : { ...st, done: completed };
+  }
+
+  private terminated(rt: SealedNodeRuntime, completed?: boolean): boolean {
+    return Boolean(
+      this.spec.terminationCondition &&
+        evaluateConditionExpr(this.spec.terminationCondition, this.scopedState(rt, completed)),
+    );
   }
 
   override async step(input: LoopStepInput, rt: SealedNodeRuntime): Promise<NodeStep> {
@@ -301,7 +310,7 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
       case "begin":
         if (maxIter !== undefined && input.iteration >= maxIter) return { kind: "loopExit" };
         // A resumed body iteration skips the pre-check: it was already inside the iteration.
-        if (input.resumedBodyNodeId === undefined && this.terminated(rt)) return { kind: "loopExit" };
+        if (input.resumedBodyNodeId === undefined && this.terminated(rt, input.completed)) return { kind: "loopExit" };
         return input.hasBody ? { kind: "enterBody" } : { kind: "inlineTurn" };
       case "turn": {
         const turn = await rt.proposeModelTurn({
@@ -320,13 +329,14 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
         }
         return {
           kind: "loopIterate",
-          willTerminate: (maxIter === undefined ? false : input.iteration + 1 >= maxIter) || this.terminated(rt),
+          willTerminate:
+            (maxIter === undefined ? false : input.iteration + 1 >= maxIter) || this.terminated(rt, input.completed),
         };
       }
       case "after":
-        return this.terminated(rt) ? { kind: "loopExit" } : { kind: "loopIterate", willTerminate: false };
+        return this.terminated(rt, input.completed) ? { kind: "loopExit" } : { kind: "loopIterate", willTerminate: false };
       case "finish": {
-        const st = rt.readState();
+        const st = this.scopedState(rt, input.completed);
         const terminatedCleanly =
           Boolean(st.done) ||
           (this.spec.terminationCondition ? evaluateConditionExpr(this.spec.terminationCondition, st) : true);
