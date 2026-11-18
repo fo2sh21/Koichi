@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
+import { matchApprovalRule } from "./approvals.ts";
 import { projectedAlwaysAllow, projectedConstraints, projectedTouchedTargetHashes } from "../core/projections.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import {
@@ -49,6 +50,7 @@ export interface CheckOptions {
   outsideRootPolicy?: OutsideRootPolicy;
   planEnvelope?: PlanEnvelope;
   constraints?: readonly ConstraintSpec[];
+  approvalsAllow?: readonly string[];
   humanApprovalId?: string;
   amendmentApproved?: boolean;
   nodeReversibility?: Reversibility;
@@ -69,6 +71,7 @@ export interface Verdict {
   reversibility?: Reversibility;
   askScope?: "outside_root" | "always_ask_class" | "irreversible" | "amendment";
   amendmentRequired?: boolean;
+  autoApprovedBy?: string;
 }
 
 const MAX_TOOL_NAME = 256;
@@ -267,6 +270,9 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
+  const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot);
+  let autoApprovedBy: string | undefined;
+
   if (opts.planEnvelope) {
     const env = opts.planEnvelope;
     const toolAllowed = env.allowedTools.includes(tool);
@@ -278,17 +284,20 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
     if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
       if (!opts.humanApprovalId && !opts.amendmentApproved) {
-        return {
-          verdict: "ask",
-          reason: `proposal (${tool}, effect=${effectiveEffectClass}, inRoot=${inProjectRoot}) exceeds plan envelope`,
-          abs: resolvedAbs,
-          inProjectRoot,
-          matchedRootReal,
-          effectiveEffectClass,
-          reversibility,
-          askScope: "amendment",
-          amendmentRequired: true,
-        };
+        if (approvalRule === null) {
+          return {
+            verdict: "ask",
+            reason: `proposal (${tool}, effect=${effectiveEffectClass}, inRoot=${inProjectRoot}) exceeds plan envelope`,
+            abs: resolvedAbs,
+            inProjectRoot,
+            matchedRootReal,
+            effectiveEffectClass,
+            reversibility,
+            askScope: "amendment",
+            amendmentRequired: true,
+          };
+        }
+        autoApprovedBy = approvalRule;
       }
     }
   }
@@ -296,16 +305,19 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   // alwaysAllow must never bypass always-ask classes or irreversible actions, or one outside-root toggle could authorize self_config or destructive actions.
   if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass)) {
     if (!opts.humanApprovalId) {
-      return {
-        verdict: "ask",
-        reason: `effect class '${effectiveEffectClass}' always requires explicit human approval`,
-        abs: resolvedAbs,
-        inProjectRoot,
-        matchedRootReal,
-        effectiveEffectClass,
-        reversibility,
-        askScope: "always_ask_class",
-      };
+      if (approvalRule === null) {
+        return {
+          verdict: "ask",
+          reason: `effect class '${effectiveEffectClass}' always requires explicit human approval`,
+          abs: resolvedAbs,
+          inProjectRoot,
+          matchedRootReal,
+          effectiveEffectClass,
+          reversibility,
+          askScope: "always_ask_class",
+        };
+      }
+      autoApprovedBy = approvalRule;
     }
   }
 
@@ -362,5 +374,6 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     matchedRootReal,
     effectiveEffectClass,
     reversibility,
+    ...(autoApprovedBy ? { autoApprovedBy } : {}),
   };
 }
