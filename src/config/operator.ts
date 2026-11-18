@@ -16,6 +16,7 @@ export interface OperatorConfig {
   instructions?: string;
   fallback?: string[];
   providers?: Record<string, ProviderConfig>;
+  approvals?: { allow?: string[] };
 }
 
 export interface ConfigFile {
@@ -54,7 +55,7 @@ export function readConfigFile(path: string): ConfigFile | null {
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "fallback" || key === "providers") {
+    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals") {
       continue;
     }
     if (key === "$schema") {
@@ -105,6 +106,26 @@ export function readConfigFile(path: string): ConfigFile | null {
     }
     config.providers = out;
   }
+  if ("approvals" in record) {
+    const approvals = record.approvals;
+    if (typeof approvals !== "object" || approvals === null || Array.isArray(approvals)) {
+      throw new Error(`operator config ${path}: approvals must be an object`);
+    }
+    const approvalsRecord = approvals as Record<string, unknown>;
+    const stored: { allow?: string[] } = {};
+    for (const key of Object.keys(approvalsRecord)) {
+      if (key !== "allow") {
+        warnings.push(`operator config ${path}: unknown key "approvals.${key}" ignored`);
+        continue;
+      }
+      const allow = approvalsRecord.allow;
+      if (!Array.isArray(allow) || allow.some((entry) => typeof entry !== "string")) {
+        throw new Error(`operator config ${path}: approvals.allow must be an array of strings`);
+      }
+      stored.allow = [...(allow as string[])];
+    }
+    config.approvals = stored;
+  }
   return { path, text, config, warnings };
 }
 
@@ -112,6 +133,10 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   const parts: string[] = [];
   let fallback: string[] | undefined;
   let providers: Record<string, ProviderConfig> | undefined;
+  let approvalsSeen = false;
+  let approvalsAllowSeen = false;
+  const approvalsAllow: string[] = [];
+  const approvalsAllowKnown = new Set<string>();
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -120,10 +145,21 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
       providers ??= {};
       for (const [name, p] of Object.entries(layer.providers)) providers[name] = { ...providers[name], ...p };
     }
+    if (layer.approvals !== undefined) {
+      approvalsSeen = true;
+      if (layer.approvals.allow !== undefined) approvalsAllowSeen = true;
+      for (const entry of layer.approvals.allow ?? []) {
+        if (!approvalsAllowKnown.has(entry)) {
+          approvalsAllowKnown.add(entry);
+          approvalsAllow.push(entry);
+        }
+      }
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
   if (fallback !== undefined) out.fallback = [...fallback];
   if (providers !== undefined) out.providers = providers;
+  if (approvalsSeen) out.approvals = approvalsAllowSeen ? { allow: approvalsAllow } : {};
   return out;
 }

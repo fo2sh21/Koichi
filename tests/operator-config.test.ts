@@ -171,4 +171,68 @@ describe("operator config files", () => {
       ),
     ).toEqual({ instructions: "u\n\nl", fallback: ["b"], providers: { a: { model: "m2", apiKey: "k" } } });
   });
+
+  test("an approvals.allow list is accepted", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ approvals: { allow: ["write_file", "network_call"] } }), "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config).toEqual({ approvals: { allow: ["write_file", "network_call"] } });
+    expect(got?.warnings).toEqual([]);
+  });
+
+  test("a non-object approvals is refused", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ approvals: ["write_file"] }), "utf8");
+    let message = "";
+    try {
+      readConfigFile(path);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain(path);
+    expect(message).toContain("approvals must be an object");
+  });
+
+  test("a non-string approvals.allow is refused", () => {
+    const dir = freshDir();
+    const cases = [JSON.stringify({ approvals: { allow: "write_file" } }), JSON.stringify({ approvals: { allow: ["write_file", 1] } })];
+    for (let i = 0; i < cases.length; i++) {
+      const path = join(dir, `allow-bad-${i}.json`);
+      writeFileSync(path, cases[i]!, "utf8");
+      let message = "";
+      try {
+        readConfigFile(path);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toContain(path);
+      expect(message).toContain("approvals.allow must be an array of strings");
+    }
+  });
+
+  test("unknown approvals keys warn and are dropped", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ approvals: { allow: ["write_file"], extra: true } }), "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config).toEqual({ approvals: { allow: ["write_file"] } });
+    expect(got?.warnings).toHaveLength(1);
+    expect(got?.warnings[0]).toContain(path);
+    expect(got?.warnings[0]).toContain('unknown key "approvals.extra" ignored');
+  });
+
+  test("approvals.allow merges as a union in file order without duplicates", () => {
+    expect(
+      mergeConfigs({ approvals: { allow: ["write_file", "read_file"] } }, { fallback: ["a"] }, { approvals: { allow: ["read_file", "network_call"] } }, {
+        approvals: { allow: ["write_file", "gui_action"] },
+      }),
+    ).toEqual({ fallback: ["a"], approvals: { allow: ["write_file", "read_file", "network_call", "gui_action"] } });
+  });
+
+  test("approvals is absent from merged output when no layer sets it", () => {
+    expect(mergeConfigs({ instructions: "u" }, { fallback: ["a"] })).toEqual({ instructions: "u", fallback: ["a"] });
+    expect("approvals" in mergeConfigs(null, null)).toBe(false);
+  });
 });
