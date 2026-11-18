@@ -43,6 +43,7 @@ export async function governBeforeTurn(
   }
   markDistinctProgress(rc);
   resetGovernorStretch(rc);
+  if (run.result.steps.some((s) => s.strategy === "summarize")) rc.observations.length = 0;
   const after = decideLevel(cfg, run.result.tokens, 0).level;
   if (after === 3) {
     return stop(rc, "context_overflow", `context still at ${run.result.tokens} tokens after compaction`, { nodeId, tokens: run.result.tokens }, cursor, frames);
