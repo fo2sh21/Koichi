@@ -313,17 +313,31 @@ export function compactContext(db: Database, runId: string, summary: string): Co
   const pinnedConstraints = getPinnedConstraints(db, runId);
   const modifiedFileHashes = Array.from(getTouchedTargetHashes(db, runId));
   const events = readRun(db, runId);
-  const activeVerifierErrors: string[] = [];
+  const errorsByTarget = new Map<string, string[]>();
+  const verifierEventKey = (p: { targetNodeId?: unknown; nodeId?: unknown }): string =>
+    typeof p.targetNodeId === "string" ? p.targetNodeId : typeof p.nodeId === "string" ? p.nodeId : "";
   for (const e of events) {
+    if (e.kind !== "verifier.failed" && e.kind !== "verifier.passed") continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(e.payload);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const p = parsed as { reason?: unknown; targetNodeId?: unknown; nodeId?: unknown };
+    const key = verifierEventKey(p);
     if (e.kind === "verifier.failed") {
-      try {
-        const p = JSON.parse(e.payload) as { reason?: string };
-        if (typeof p.reason === "string") activeVerifierErrors.push(p.reason);
-      } catch {}
-    } else if (e.kind === "verifier.passed") {
-      activeVerifierErrors.length = 0;
+      if (typeof p.reason === "string") {
+        const list = errorsByTarget.get(key);
+        if (list) list.push(p.reason);
+        else errorsByTarget.set(key, [p.reason]);
+      }
+    } else {
+      errorsByTarget.delete(key);
     }
   }
+  const activeVerifierErrors = Array.from(errorsByTarget.values()).flat();
   const payload: CompactedContextSummary = {
     summary,
     pinnedConstraints,
