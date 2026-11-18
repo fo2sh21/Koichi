@@ -155,6 +155,7 @@ export async function executeModelTurn(
     costUsd: turnResp.estimatedCostUsd,
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
+  if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;
 
   const turnSig = canonicalJson({
     stopReason: turnResp.stopReason,

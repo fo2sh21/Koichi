@@ -351,6 +351,7 @@ export async function executeFromState(
                 }),
               );
               markDistinctProgress();
+              rc.stepEnded = true;
               return { checkpointId: ckpt.checkpointId, eventId: ckpt.seq, worldFingerprint: ckpt.worldFingerprint };
             },
             dispatchAsk: async (question, nextCursor) => {
