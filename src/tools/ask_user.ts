@@ -17,6 +17,6 @@ export const askUserTool: ToolDef = {
   validate: deriveValidate(askUserInputSchema, () => null),
   // Never auto-answered: until the kernel pauses on this call, it fails rather than invent a reply.
   run: () => {
-    throw new Error("ask_user cannot pause the run yet; state the question in your final answer instead");
+    throw new Error("ask_user pauses the run; it must never execute");
   },
 };

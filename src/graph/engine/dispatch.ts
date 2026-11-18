@@ -10,6 +10,7 @@ import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tool
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
+import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { canonicalJson, safeReadRun, stripEphemeralFields, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
@@ -37,6 +38,8 @@ export async function dispatchSingleTool(
   earlyReturn?: GraphRunOutcome;
 }> {
   const { db, opts, runId, desugared, stateMap, observations, trackedPaths, callHistory, repeatedWarnCap, repeatedPauseCap, maxFailuresCap } = rc;
+  const askAnswer = maybeRecordAskUserAnswer(rc, toolName, existingProposalEventId, toolCallId);
+  if (askAnswer) return askAnswer;
   const frozenArgs = deepFreeze(structuredClone(rawArgs));
   const formatted = formatProposalArgsForLog(toolName, frozenArgs);
   const isDeferred = Boolean(deferredResumeMeta) || formatted.deferred;
@@ -63,6 +66,19 @@ export async function dispatchSingleTool(
     proposalEventId = propEv.id;
   }
   const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
+  const askPause = maybePauseForAskUser(rc, {
+    nodeId,
+    toolName,
+    args: frozenArgs,
+    proposalEventId,
+    remainingProposals,
+    frames,
+    nextCursorNodeId,
+    stopReasonAfterPending,
+    nodeReversibility,
+    toolCallId,
+  });
+  if (askPause) return askPause;
   const breakerFrames = retryCursorNodeId !== undefined && retryFrames ? retryFrames : frames;
 
   const approvalToUse = rc.singleUseApprovalId;

@@ -273,6 +273,7 @@ export async function resumeGraph(
 
     let effectiveApprovalId = opts.humanApprovalId;
     let amendmentApproved = false;
+    let askAnswer: unknown;
 
     if (lastPauseReason === "awaiting-plan-approval") {
       if (!opts.approvePlan) {
@@ -449,12 +450,22 @@ export async function resumeGraph(
       effectiveApprovalId = undefined;
     } else if (lastPauseReason === "awaiting-ask") {
       if (persisted.cursor.pendingProposal !== null) {
-        if (!opts.humanApprovalId) {
-          throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
+        if (persisted.cursor.pendingProposal.tool === "ask_user") {
+          if (opts.answer === undefined) {
+            throw new Error(`run ${runId} is paused on ask_user: pass answer to resume`);
+          }
+          withLogWriteRetry("ask.resolved.ask_user", () =>
+            appendEvent(db, runId, "ask.resolved", { answer: opts.answer }, { actor: "user" }),
+          );
+          askAnswer = opts.answer;
+        } else {
+          if (!opts.humanApprovalId) {
+            throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
+          }
+          withLogWriteRetry("ask.resolved.tool", () =>
+            appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
+          );
         }
-        withLogWriteRetry("ask.resolved.tool", () =>
-          appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
-        );
       } else if (
         persisted.cursor.pendingUnverifiedEventIds &&
         persisted.cursor.pendingUnverifiedEventIds.length > 0
@@ -549,6 +560,7 @@ export async function resumeGraph(
     return await executeFromState(db, desugared, persisted, opts, {
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
+      askAnswer,
       heldLease,
       runLockHeld: Boolean(opts.stateDir),
     });

@@ -19,6 +19,7 @@ export const cloneSubStackFrame = (s: SubgraphStackFrame): SubgraphStackFrame =>
 export interface ResumeContext {
   humanApprovalId?: string;
   amendmentApproved?: boolean;
+  askAnswer?: unknown;
   heldLease?: AcquiredWorkspaceLease | null;
   /** The caller already holds the run process lock; executeFromState still releases it. */
   runLockHeld?: boolean;
@@ -45,6 +46,7 @@ export class RunContext {
   currentEnvelope: PlanEnvelope;
   singleUseApprovalId: string | undefined;
   singleUseAmendmentApproved: boolean;
+  singleUseAskAnswer: unknown;
   lastProgressAtMs: number;
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;
@@ -81,6 +83,7 @@ export class RunContext {
     this.currentEnvelope = persisted.planEnvelope;
     this.singleUseApprovalId = resumeCtx.humanApprovalId;
     this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved);
+    this.singleUseAskAnswer = resumeCtx.askAnswer;
     this.activeSubgraphs = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
     this.repeatedWarnCap = opts.repeatedCallWarn ?? 3;
     this.repeatedPauseCap = opts.repeatedCallPause ?? 5;
