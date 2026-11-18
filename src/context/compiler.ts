@@ -1,6 +1,7 @@
 import { canonicalJson } from "../core/jcs.ts";
 import { pairToolResults, type TranscriptItem } from "../core/transcript.ts";
 import { escapeMarkers, harnessNote } from "./markers.ts";
+import { renderOperatorContext, renderTaskContract, type TaskContract } from "./prefix-sections.ts";
 import type { DialectProfile } from "../providers/profiles.ts";
 import type { CompiledRequest, PassBackRule } from "../providers/types.ts";
 import { wireSchema, type ToolRegistry } from "../tools/registry.ts";
@@ -21,11 +22,14 @@ interface PinnedPrefix {
   tools: WireTool[];
 }
 
-export function compilePrefix(registry: ToolRegistry): string {
+export function compilePrefix(registry: ToolRegistry, extra: { contract?: TaskContract; operatorInstructions?: string } = {}): string {
   const tools: WireTool[] = [...registry.tools.values()]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((d) => ({ type: "function", function: { name: d.name, description: d.description, parameters: wireSchema(d) } }));
-  return canonicalJson({ system: KERNEL_INSTRUCTIONS, tools } satisfies PinnedPrefix);
+  const sections = [KERNEL_INSTRUCTIONS];
+  if (extra.contract) sections.push(renderTaskContract(extra.contract));
+  if (extra.operatorInstructions) sections.push(renderOperatorContext(extra.operatorInstructions));
+  return canonicalJson({ system: sections.join("\n\n"), tools } satisfies PinnedPrefix);
 }
 
 export interface CompileOptions {

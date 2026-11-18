@@ -68,7 +68,21 @@ function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
   if (ref) {
     rc.prefix = { ref, bytes: readDbBlob(rc.db, ref).toString("utf8"), stored: true };
   } else {
-    const bytes = compilePrefix(rc.opts.registry ?? defaultRegistry());
+    const g = rc.desugared;
+    const bytes = compilePrefix(rc.opts.registry ?? defaultRegistry(), {
+      contract: {
+        tier: g.tier,
+        allowedTools: g.planEnvelope.allowedTools,
+        maxEffectClass: g.planEnvelope.maxEffectClass,
+        allowOutsideRoot: g.planEnvelope.allowOutsideRoot === true,
+        maxLoopIterations: g.caps.maxLoopIterations,
+        maxToolsPerTurn: g.caps.maxToolsPerTurn,
+        ...(rc.opts.maxSteps !== undefined ? { maxSteps: rc.opts.maxSteps } : {}),
+        ...(rc.opts.maxTokens !== undefined ? { maxTokens: rc.opts.maxTokens } : {}),
+        ...(rc.opts.maxCostUsd !== undefined ? { maxCostUsd: rc.opts.maxCostUsd } : {}),
+      },
+      ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
+    });
     rc.prefix = { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
   }
   return rc.prefix;
