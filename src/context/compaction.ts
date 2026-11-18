@@ -1,0 +1,114 @@
+import { liveRows, maskTranscript, type LiveRow, type MaskOptions } from "./mask.ts";
+import { measureContext } from "./measure.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { rewriteTranscript, type TranscriptItem, type TranscriptRef } from "../core/transcript.ts";
+
+export type Summarizer = (items: readonly TranscriptItem[], previous?: string) => Promise<string>;
+
+export interface CompactionDeps {
+  prefixBytes: string;
+  target: number;
+  mask: MaskOptions;
+  summarize: Summarizer;
+  keepTail?: number;
+}
+
+export interface CompactionStep {
+  strategy: "mask" | "summarize";
+  tokensBefore: number;
+  tokensAfter: number;
+  seq?: number;
+}
+
+export interface CompactionResult {
+  steps: CompactionStep[];
+  tokens: number;
+  underTarget: boolean;
+}
+
+const STRATEGIES = ["mask", "summarize"] as const;
+
+export function measureLive(db: Database, runId: string, prefixBytes: string): number {
+  return measureContext({ prefixBytes, items: liveRows(db, runId).map((r) => r.item) }).tokens;
+}
+
+export function previousSummary(rows: readonly LiveRow[]): string | undefined {
+  let out: string | undefined;
+  for (const r of rows) {
+    if (r.item.kind === "summary") out = r.item.text;
+  }
+  return out;
+}
+
+export function planSummaryRewrite(
+  rows: readonly LiveRow[],
+  keepTail: number,
+): { supersedes: TranscriptRef[]; summarized: LiveRow[]; kept: LiveRow[]; seqFrom: number; seqTo: number } | null {
+  const firstIdx = rows.findIndex((r) => r.item.kind === "user_text");
+  if (firstIdx < 0) return null;
+  const after = rows.slice(firstIdx + 1);
+  if (after.length === 0) return null;
+  let kept: LiveRow[] = [];
+  if (keepTail > 0) {
+    let start = rows.length - keepTail;
+    if (start > firstIdx) {
+      while (start > firstIdx + 1) {
+        const kind = rows[start]!.item.kind;
+        if (kind === "assistant" || kind === "user_text") break;
+        start -= 1;
+      }
+      const kind = rows[start]!.item.kind;
+      if (start > firstIdx && (kind === "assistant" || kind === "user_text")) {
+        kept = rows.slice(start);
+      }
+    }
+  }
+  const summarized = after.slice(0, after.length - kept.length);
+  if (summarized.length === 0) return null;
+  const supersedes = after.map((r) => ({ seq: r.seq, idx: r.idx }));
+  let seqFrom = summarized[0]!.seq;
+  let seqTo = summarized[0]!.seq;
+  for (const r of summarized) {
+    if (r.seq < seqFrom) seqFrom = r.seq;
+    if (r.seq > seqTo) seqTo = r.seq;
+  }
+  return { supersedes, summarized, kept, seqFrom, seqTo };
+}
+
+export async function compact(db: Database, runId: string, deps: CompactionDeps): Promise<CompactionResult> {
+  const keepTail = deps.keepTail ?? 0;
+  const steps: CompactionStep[] = [];
+  let tokens = measureLive(db, runId, deps.prefixBytes);
+  if (tokens <= deps.target) return { steps, tokens, underTarget: true };
+  for (const strategy of STRATEGIES) {
+    if (tokens <= deps.target) break;
+    if (strategy === "mask") {
+      const masked = maskTranscript(db, runId, deps.mask);
+      if (masked) {
+        const after = measureLive(db, runId, deps.prefixBytes);
+        steps.push({ strategy: "mask", tokensBefore: tokens, tokensAfter: after, seq: masked.event.seq });
+        tokens = after;
+      }
+    } else {
+      const rows = liveRows(db, runId);
+      const plan = planSummaryRewrite(rows, keepTail);
+      if (!plan) continue;
+      const firstIdx = rows.findIndex((r) => r.item.kind === "user_text");
+      const items = [rows[firstIdx]!.item, ...plan.summarized.map((r) => r.item)];
+      const text = await deps.summarize(items, previousSummary(rows));
+      const { event } = rewriteTranscript(db, runId, {
+        kind: "compaction",
+        reason: `summarized events ${plan.seqFrom}–${plan.seqTo}`,
+        supersedes: plan.supersedes,
+        entries: [
+          { source: "harness", item: { kind: "summary", text } },
+          ...plan.kept.map((r) => ({ source: r.source, item: r.item })),
+        ],
+      });
+      const after = measureLive(db, runId, deps.prefixBytes);
+      steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq });
+      tokens = after;
+    }
+  }
+  return { steps, tokens, underTarget: tokens <= deps.target };
+}
