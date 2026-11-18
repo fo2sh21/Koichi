@@ -1,7 +1,10 @@
+import { SUMMARY_SECTIONS } from "../context/summary.ts";
 import { openLog } from "../core/event-log.ts";
 import { runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, buildReActGraph } from "../graph/nodes.ts";
+import { OPENCODE_GO, type DialectProfile } from "../providers/profiles.ts";
 import { createStubProvider, stubTurn } from "../providers/stub.ts";
+import type { CompiledRequest } from "../providers/types.ts";
 import { readFileTool } from "../tools/read_file.ts";
 import { createRegistry } from "../tools/registry.ts";
 import { writeFileTool } from "../tools/write_file.ts";
@@ -10,10 +13,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// One LoopNode is the longest real run: done is run-wide, and caps hold a run to 40 iterations x 16 tools per turn.
-const LONG_ITERATIONS = 40;
-const LONG_PER_TURN = 16;
+// Unbounded LoopNode across 2,000 turns (one read_file per turn, governor compaction enabled).
+const LONG_ITERATIONS = 2000;
+const LONG_PER_TURN = 1;
 const SLOPE_WINDOW = 100;
+const SUMMARY = SUMMARY_SECTIONS.map((s) => `## ${s}\n${s} notes`).join("\n");
+const LONG_PROFILE: DialectProfile = { ...OPENCODE_GO, passBack: "none", governor: { effectiveWindow: 20_000 } };
+const isSummaryRequest = (r: CompiledRequest): boolean =>
+  String((r.body.messages as { content?: unknown }[]).at(-1)?.content ?? "").includes("Stop working on the task");
 
 function percentile(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
@@ -29,7 +36,7 @@ mkdirSync(benchRoot, { recursive: true });
 mkdirSync(benchStateDir, { recursive: true });
 const longRoot = join(benchTmp, "long");
 mkdirSync(longRoot, { recursive: true });
-for (let i = 0; i < LONG_ITERATIONS * LONG_PER_TURN; i++) writeFileSync(join(longRoot, `f${i}.txt`), "x");
+for (let i = 0; i < (LONG_ITERATIONS - 1) * LONG_PER_TURN; i++) writeFileSync(join(longRoot, `f${i}.txt`), "x");
 
 const stamps: number[] = [];
 const stubRegistry = createRegistry([
@@ -49,6 +56,7 @@ const reactSamples: number[] = [];
 interface LongRun {
   status: string;
   calls: number;
+  compactions: number;
   deltas: number[];
 }
 
@@ -62,7 +70,6 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
     buildReActGraph({
       id: runId,
       tier: "plan",
-      maxIterations: LONG_ITERATIONS,
       declaredEffectClass: "read",
       planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
     }),
@@ -72,17 +79,21 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
       ...(stateDir ? { stateDir } : {}),
       approvePlan: true,
       registry: stubRegistry,
-      provider: createStubProvider(() => {
+      profile: LONG_PROFILE,
+      provider: createStubProvider((req) => {
+        const inputTokens = Math.max(1, Math.ceil(JSON.stringify(req.body).length / 4));
+        if (isSummaryRequest(req)) return stubTurn({ text: SUMMARY, usage: { inputTokens, outputTokens: 30 } });
         turn++;
-        if (turn === LONG_ITERATIONS) return stubTurn({ text: "done", usage: { inputTokens: 1, outputTokens: 1 } });
+        if (turn === LONG_ITERATIONS) return stubTurn({ text: "done", usage: { inputTokens, outputTokens: 1 } });
         const calls = Array.from({ length: LONG_PER_TURN }, () => ({ name: "read_file", args: { path: `f${next++}.txt` } }));
-        return stubTurn({ calls, usage: { inputTokens: 1, outputTokens: 1 } });
+        return stubTurn({ calls, usage: { inputTokens, outputTokens: 1 } });
       }),
     },
   );
   return {
     status: out.pauseReason ? `${out.status}:${out.pauseReason}` : out.status,
     calls: stamps.length,
+    compactions: out.events.filter((e) => e.kind === "governor.compacted").length,
     deltas: stamps.slice(1).map((t, i) => t - stamps[i]),
   };
 }
@@ -133,8 +144,8 @@ async function diskTurns(): Promise<{ status: string; deltas: number[] }> {
   return { status, deltas };
 }
 
-let kernel: LongRun = { status: "", calls: 0, deltas: [] };
-let withStateDir: LongRun = { status: "", calls: 0, deltas: [] };
+let kernel: LongRun = { status: "", calls: 0, compactions: 0, deltas: [] };
+let withStateDir: LongRun = { status: "", calls: 0, compactions: 0, deltas: [] };
 let disk: { status: string; deltas: number[] } = { status: "", deltas: [] };
 try {
   kernel = await longRun("bench-long", undefined);
@@ -209,11 +220,13 @@ console.log(
     {
       long_run_status: kernel.status,
       long_run_tool_calls: kernel.calls,
+      long_run_compactions: kernel.compactions,
       kernel_step_p50_ms: percentile(steps, 50),
       kernel_step_p95_ms: percentile(steps, 95),
       kernel_step_p99_ms: percentile(steps, 99),
       slope_ratio: slopeRatio,
       state_dir_run_status: withStateDir.status,
+      state_dir_run_compactions: withStateDir.compactions,
       state_dir_step_p50_ms: percentile(stateSteps, 50),
       state_dir_slope_ratio: slope(withStateDir.deltas),
       disk_turn_status: disk.status,
