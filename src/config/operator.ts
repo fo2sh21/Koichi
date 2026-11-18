@@ -32,6 +32,10 @@ export function projectConfigPath(projectRoot: string): string {
   return join(projectRoot, ".local-model-agent", "config.json");
 }
 
+export function localConfigPath(projectRoot: string): string {
+  return join(projectRoot, ".local-model-agent", "config.local.json");
+}
+
 export function readConfigFile(path: string): ConfigFile | null {
   if (!existsSync(path)) {
     return null;

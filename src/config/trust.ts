@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { sha256Hex, writeTmpThenRename } from "../core/state-dir.ts";
-import { mergeConfigs, projectConfigPath, readConfigFile, userConfigPath } from "./operator.ts";
-import type { OperatorConfig } from "./operator.ts";
+import { mergeConfigs, localConfigPath, projectConfigPath, readConfigFile, userConfigPath } from "./operator.ts";
+import type { ConfigFile, OperatorConfig } from "./operator.ts";
 
 export interface LoadedOperatorConfig {
   config: OperatorConfig;
-  untrustedProject: { path: string; sha256: string; text: string } | null;
+  warnings: string[];
+  untrustedProject: { path: string; sha256: string; text: string; files: { path: string; text: string }[] } | null;
 }
 
 export function trustStorePath(stateDir: string): string {
@@ -48,17 +49,25 @@ export function trustProjectConfig(stateDir: string, projectRoot: string, sha256
 
 export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; userPath?: string }): LoadedOperatorConfig {
   const user = readConfigFile(o.userPath ?? userConfigPath());
-  const project = readConfigFile(projectConfigPath(o.projectRoot));
-  if (!project) {
-    return { config: mergeConfigs(user?.config ?? null, null), untrustedProject: null };
+  const projectFiles = [readConfigFile(projectConfigPath(o.projectRoot)), readConfigFile(localConfigPath(o.projectRoot))].filter(
+    (f): f is ConfigFile => f !== null,
+  );
+  const userWarnings = user?.warnings ?? [];
+  if (projectFiles.length === 0) {
+    return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
   }
-  const sha256 = sha256Hex(project.text);
   const store = readStore(o.stateDir);
-  if (store[projectKey(o.projectRoot)] === sha256) {
-    return { config: mergeConfigs(user?.config ?? null, project.config), untrustedProject: null };
+  if (store[projectKey(o.projectRoot)] !== undefined) {
+    return {
+      config: mergeConfigs(user?.config ?? null, ...projectFiles.map((f) => f.config)),
+      warnings: [...userWarnings, ...projectFiles.flatMap((f) => f.warnings)],
+      untrustedProject: null,
+    };
   }
+  const first = projectFiles[0]!;
   return {
-    config: mergeConfigs(user?.config ?? null, null),
-    untrustedProject: { path: project.path, sha256, text: project.text },
+    config: mergeConfigs(user?.config ?? null),
+    warnings: userWarnings,
+    untrustedProject: { path: first.path, sha256: sha256Hex(first.text), text: first.text, files: projectFiles.map((f) => ({ path: f.path, text: f.text })) },
   };
 }

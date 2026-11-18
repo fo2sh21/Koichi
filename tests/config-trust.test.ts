@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadOperatorConfig, trustProjectConfig, trustStorePath } from "../src/config/trust.ts";
@@ -52,7 +52,7 @@ describe("project config trust", () => {
     expect(second.untrustedProject).toBeNull();
   });
 
-  test("a changed project file needs trust again", () => {
+  test("a trusted folder stays trusted after its config changes", () => {
     const { state, proj, userPath, projectPath } = setup();
     writeFileSync(userPath, JSON.stringify({ instructions: "u" }), "utf8");
     writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
@@ -60,8 +60,8 @@ describe("project config trust", () => {
     trustProjectConfig(state, proj, first.untrustedProject?.sha256 ?? "");
     writeFileSync(projectPath, JSON.stringify({ instructions: "p2" }), "utf8");
     const second = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
-    expect(second.config).toEqual({ instructions: "u" });
-    expect(second.untrustedProject).not.toBeNull();
+    expect(second.config).toEqual({ instructions: "u\n\np2" });
+    expect(second.untrustedProject).toBeNull();
   });
 
   test("no project file means nothing to trust", () => {
@@ -83,5 +83,57 @@ describe("project config trust", () => {
     }
     expect(message.length > 0).toBe(true);
     expect(message).toContain("trust store");
+  });
+
+  test("a folder approved under the old hash rule stays trusted", () => {
+    const { state, proj, userPath, projectPath } = setup();
+    writeFileSync(userPath, JSON.stringify({ instructions: "u" }), "utf8");
+    writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
+    writeFileSync(trustStorePath(state), JSON.stringify({ [realpathSync(proj)]: "0".repeat(64) }), "utf8");
+    const result = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(result.untrustedProject).toBeNull();
+    expect(result.config).toEqual({ instructions: "u\n\np" });
+  });
+
+  test("the local layer merges last, under the same folder trust", () => {
+    const { state, proj, userPath, projectPath } = setup();
+    writeFileSync(userPath, JSON.stringify({ instructions: "u", fallback: ["a"] }), "utf8");
+    writeFileSync(projectPath, JSON.stringify({ instructions: "p", fallback: ["b"] }), "utf8");
+    const localPath = join(proj, ".local-model-agent", "config.local.json");
+    writeFileSync(localPath, JSON.stringify({ instructions: "l", fallback: ["c"] }), "utf8");
+    const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(first.config).toEqual({ instructions: "u", fallback: ["a"] });
+    expect(first.untrustedProject?.files.map((f) => f.path)).toEqual([projectPath, localPath]);
+    trustProjectConfig(state, proj, first.untrustedProject?.sha256 ?? "");
+    const second = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(second.config).toEqual({ instructions: "u\n\np\n\nl", fallback: ["c"] });
+    expect(second.untrustedProject).toBeNull();
+  });
+
+  test("a local file alone still needs folder trust", () => {
+    const { state, proj, userPath } = setup();
+    writeFileSync(userPath, JSON.stringify({ instructions: "u" }), "utf8");
+    const localPath = join(proj, ".local-model-agent", "config.local.json");
+    writeFileSync(localPath, JSON.stringify({ instructions: "l" }), "utf8");
+    const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(first.untrustedProject?.path).toBe(localPath);
+    expect(first.config).toEqual({ instructions: "u" });
+    trustProjectConfig(state, proj, first.untrustedProject?.sha256 ?? "");
+    const second = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(second.untrustedProject).toBeNull();
+    expect(second.config).toEqual({ instructions: "u\n\nl" });
+  });
+
+  test("warnings come only from the files that are used", () => {
+    const { state, proj, userPath, projectPath } = setup();
+    writeFileSync(userPath, JSON.stringify({ instructions: "u", x: 1 }), "utf8");
+    writeFileSync(projectPath, JSON.stringify({ y: 1 }), "utf8");
+    const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(first.warnings).toHaveLength(1);
+    expect(first.warnings[0]).toContain("unknown key \"x\" ignored");
+    trustProjectConfig(state, proj, first.untrustedProject?.sha256 ?? "");
+    const second = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(second.warnings).toHaveLength(2);
+    expect(second.warnings[1]).toContain("unknown key \"y\" ignored");
   });
 });
