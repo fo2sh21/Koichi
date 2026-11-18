@@ -1,17 +1,16 @@
-import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
-import { OPENCODE_GO, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
-import type { Provider } from "../providers/types.ts";
 import type { ProviderConfig } from "../config/operator.ts";
+import { createFallbackProvider } from "../providers/fallback.ts";
+import type { DialectProfile } from "../providers/profiles.ts";
+import type { Provider } from "../providers/types.ts";
+import { checkFallbackNames, fallbackEntries, resolveNamedProvider } from "./provider-registry.ts";
 
-export function liveModel(providers?: Readonly<Record<string, ProviderConfig>>): { provider?: Provider; profile?: DialectProfile; model?: string } {
-  const cfg = providers?.["opencode-go"] ?? {};
-  const apiKey = process.env.OPENCODE_GO_API_KEY || cfg.apiKey;
-  if (!apiKey) return {};
-  const baseUrl = resolveBaseUrlEnv() ?? cfg.baseUrl;
-  const model = process.env.OPENCODE_GO_MODEL || cfg.model;
-  return {
-    provider: createOpenAICompatProvider(OPENCODE_GO, { apiKey, ...(baseUrl ? { baseUrl } : {}), random: Math.random, nowMs: Date.now }),
-    profile: OPENCODE_GO,
-    ...(model ? { model } : {}),
-  };
+export function liveModel(
+  providers?: Readonly<Record<string, ProviderConfig>>,
+  fallback: readonly string[] = [],
+): { provider?: Provider; profile?: DialectProfile; model?: string } {
+  checkFallbackNames(fallback, providers);
+  const primary = resolveNamedProvider("opencode-go", providers);
+  if (!primary) return {};
+  if (fallback.length === 0) return primary;
+  return { ...primary, provider: createFallbackProvider([{ provider: primary.provider }, ...fallbackEntries(fallback, providers)]) };
 }

@@ -437,7 +437,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
-        ...liveModel(op.providers),
+        ...liveModel(op.providers, op.fallback),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
       });
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
@@ -475,7 +475,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        ...liveModel(op.providers),
+        ...liveModel(op.providers, op.fallback),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),

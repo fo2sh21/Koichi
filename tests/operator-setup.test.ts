@@ -117,4 +117,16 @@ describe("CLI operator config", () => {
       restoreUserConfigEnv(saved);
     }
   });
+
+  test("the fallback list comes through", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ fallback: ["deepseek/m"] }), "utf8");
+      expect(loadCliOperatorConfig(state, proj)).toEqual({ fallback: ["deepseek/m"], warnings: [] });
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
 });

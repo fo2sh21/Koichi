@@ -6,6 +6,7 @@ import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 export interface CliOperatorConfig {
   operatorInstructions?: string;
   providers?: Readonly<Record<string, ProviderConfig>>;
+  fallback?: readonly string[];
   warnings: string[];
 }
 
@@ -23,6 +24,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
   return {
     ...(loaded.config.instructions ? { operatorInstructions: loaded.config.instructions } : {}),
     ...(loaded.config.providers ? { providers: loaded.config.providers } : {}),
+    ...(loaded.config.fallback ? { fallback: loaded.config.fallback } : {}),
     warnings,
   };
 }
