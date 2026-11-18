@@ -13,6 +13,7 @@ import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
+import { REWRITE_KINDS } from "../core/transcript.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
@@ -103,6 +104,8 @@ export interface AuditReport {
   unredactedSecretsFound: number;
   completionIntegrityOk: boolean;
   projectionsMatchRebuild: boolean;
+  rewrites: Record<string, number>;
+  compactions: { ok: number; failed: number };
   findings: string[];
 }
 
@@ -218,12 +221,31 @@ export function auditRun(
   let unconfirmedEffectsCount = 0;
   let secretSuspectCount = 0;
   let unredactedSecretsFound = 0;
+  const rewriteCounts: Record<string, number> = {};
+  let compactionsOk = 0;
+  let compactionsFailed = 0;
 
   for (const e of events) {
     if (e.kind === "unconfirmed_effect") {
       unconfirmedEffectsCount++;
       findings.push(`unconfirmed_effect at seq=${e.seq}`);
     }
+    if (e.kind === "transcript.rewrite") {
+      let kind: unknown;
+      try {
+        kind = (JSON.parse(e.payload) as { kind?: unknown }).kind;
+      } catch {
+        kind = undefined;
+      }
+      if (typeof kind === "string" && (REWRITE_KINDS as readonly string[]).includes(kind)) {
+        rewriteCounts[kind] = (rewriteCounts[kind] ?? 0) + 1;
+      } else {
+        rewriteCounts["unknown"] = (rewriteCounts["unknown"] ?? 0) + 1;
+        findings.push(`transcript.rewrite at seq=${e.seq} has unknown kind`);
+      }
+    }
+    if (e.kind === "governor.compacted") compactionsOk++;
+    if (e.kind === "governor.compaction_failed") compactionsFailed++;
     if (e.kind === "secret.suspect") {
       secretSuspectCount++;
     }
@@ -279,6 +301,12 @@ export function auditRun(
   const projections = verifyProjections(db, runId);
   findings.push(...projections.diffs);
 
+  const rewrites: Record<string, number> = {};
+  for (const k of REWRITE_KINDS) {
+    if (rewriteCounts[k] !== undefined) rewrites[k] = rewriteCounts[k]!;
+  }
+  if (rewriteCounts["unknown"] !== undefined) rewrites["unknown"] = rewriteCounts["unknown"]!;
+
   return {
     runId,
     ok:
@@ -296,6 +324,8 @@ export function auditRun(
     unredactedSecretsFound,
     completionIntegrityOk,
     projectionsMatchRebuild: projections.ok,
+    rewrites,
+    compactions: { ok: compactionsOk, failed: compactionsFailed },
     findings,
   };
 }
