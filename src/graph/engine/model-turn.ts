@@ -179,9 +179,6 @@ export async function executeModelTurn(
     rc.lastModelTurnSig = turnSig;
     markDistinctProgress(rc);
   }
-  if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) {
-    rc.consecutiveFailures = 0;
-  }
 
   if (turnResp.finalAnswer !== undefined) {
     stateMap.set("finalAnswer", turnResp.finalAnswer);
