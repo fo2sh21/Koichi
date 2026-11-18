@@ -90,13 +90,25 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
   return rc.prefix;
 }
 
-function pinnedSession(rc: RunContext): string {
+export function pinnedSession(rc: RunContext): string {
   if (rc.sessionId) return rc.sessionId;
-  const row = rc.db
-    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'model.request' ORDER BY id LIMIT 1")
-    .get(rc.runId) as { payload: string } | null;
-  const logged = row ? (JSON.parse(row.payload) as { sessionId?: string }).sessionId : undefined;
-  rc.sessionId = rc.persisted.sessionId ?? logged ?? newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
+  const rows = rc.db
+    .query("SELECT kind, payload FROM events WHERE run_id = ? AND kind IN ('governor.compacted', 'model.request') ORDER BY seq DESC")
+    .all(rc.runId) as { kind: string; payload: string }[];
+  for (const row of rows) {
+    let payload: { sessionId?: unknown; purpose?: unknown };
+    try {
+      payload = JSON.parse(row.payload) as { sessionId?: unknown; purpose?: unknown };
+    } catch {
+      continue;
+    }
+    if (typeof payload.sessionId !== "string" || payload.sessionId === "") continue;
+    if (row.kind === "model.request" && payload.purpose === "summary") continue;
+    rc.sessionId = payload.sessionId;
+    return rc.sessionId;
+  }
+  const persisted = rc.persisted.sessionId ?? null;
+  rc.sessionId = persisted ?? newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
   return rc.sessionId;
 }
 
@@ -118,6 +130,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       ),
     );
   }
+  if (rc.pendingNotes.length > 0) inputs.push(...rc.pendingNotes);
   const items = [...transcript, ...inputs.map((e) => e.item)];
   const prefix = pinnedPrefix(rc);
   const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });
@@ -187,6 +200,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     });
     prefix.stored = true;
     transcript.push(...appended);
+    if (resp.usage) rc.usageMark = { usage: { inputTokens: resp.usage.inputTokens, outputTokens: resp.usage.outputTokens }, atLength: transcript.length };
+    rc.pendingNotes = [];
   };
   return { turn, record };
 }
@@ -210,4 +225,5 @@ export function noteAppended(rc: RunContext, items: readonly TranscriptItem[]): 
 export function applyRewrite(rc: RunContext, r: Parameters<typeof rewriteTranscript>[2]): void {
   rewriteTranscript(rc.db, rc.runId, r);
   rc.transcript = null;
+  rc.usageMark = null;
 }

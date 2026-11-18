@@ -1,6 +1,8 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { AcquiredWorkspaceLease } from "../../core/lease.ts";
-import type { TranscriptItem } from "../../core/transcript.ts";
+import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
+import type { GovernorLevel } from "../../context/governor.ts";
+import type { Usage } from "../../context/measure.ts";
 import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
@@ -48,6 +50,11 @@ export class RunContext {
   transcript: TranscriptItem[] | null = null;
   prefix: { ref: string; bytes: string; stored: boolean } | null = null;
   sessionId: string | null = null;
+  usageMark: { usage: Usage; atLength: number } | null = null;
+  governorFired: GovernorLevel | null = null;
+  governorPending: GovernorLevel = 0;
+  stepEnded = false;
+  pendingNotes: TranscriptEntry[] = [];
 
   constructor(
     db: Database,
