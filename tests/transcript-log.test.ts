@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
-import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { projectedTranscript, rebuildRunProjections, verifyProjections } from "../src/core/projections.ts";
-import { appendTranscript, ingestTranscriptItems, loadTranscriptItem, type TranscriptEntry } from "../src/core/transcript.ts";
+import { appendTranscript, ingestTranscriptItems, loadTranscriptItem, rewriteTranscript, type TranscriptEntry } from "../src/core/transcript.ts";
 
 const blobCount = (db: ReturnType<typeof openLog>) => (db.query("SELECT COUNT(*) AS n FROM blob_store").get() as { n: number }).n;
 const rows = (db: ReturnType<typeof openLog>, runId: string) => projectedTranscript(db, runId).map(({ blob_ref: _b, ...r }) => r);
@@ -136,6 +136,112 @@ describe("transcript.rewrite", () => {
     expect(b.event.seq).toBe(a.event.seq + 2);
     appendEvent(db, "r", "transcript.rewrite", { kind: "compaction", supersedes: [{ seq: a.event.seq, idx: 0 }] }, { actor: "kernel" });
     expect(projectedTranscript(db, "r").map((r) => r.superseded_by)).toEqual([rw1.seq, null]);
+    expect(verifyProjections(db, "r")).toEqual({ ok: true, diffs: [] });
+    db.close();
+  });
+});
+
+describe("transcript.rewrite with replacement items", () => {
+  test("a compaction supersedes items and appends a summary at the rewrite seq", () => {
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    const first = appendTranscript(db, "r", conversation);
+    const s1 = first.event.seq;
+    const rw = rewriteTranscript(db, "r", {
+      kind: "compaction",
+      reason: "compact old context",
+      supersedes: [
+        { seq: s1, idx: 1 },
+        { seq: s1, idx: 2 },
+      ],
+      entries: [{ source: "harness", item: { kind: "summary", text: "read the rules" } }],
+    });
+    const all = projectedTranscript(db, "r");
+    expect(all.map((r) => [r.seq, r.idx, r.superseded_by])).toEqual([
+      [s1, 0, null],
+      [s1, 1, rw.event.seq],
+      [s1, 2, rw.event.seq],
+      [rw.event.seq, 0, null],
+    ]);
+    expect(all[3]!.item_kind).toBe("summary");
+    const live = all.filter((r) => r.superseded_by === null).map((r) => loadTranscriptItem(db, r.blob_ref));
+    expect(live).toEqual([conversation[0]!.item, { kind: "summary", text: "read the rules" }]);
+    expect(verifyProjections(db, "r")).toEqual({ ok: true, diffs: [] });
+    const before = projectedTranscript(db, "r");
+    rebuildRunProjections(db, "r");
+    expect(projectedTranscript(db, "r")).toEqual(before);
+    db.close();
+  });
+
+  test("invalid rewrites throw and log no event", () => {
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    const first = appendTranscript(db, "r", conversation);
+    const s1 = first.event.seq;
+    type RewriteArgs = Parameters<typeof rewriteTranscript>[2];
+    const good: RewriteArgs = {
+      kind: "compaction",
+      reason: "compact",
+      supersedes: [{ seq: s1, idx: 1 }],
+      entries: [{ source: "harness", item: { kind: "summary", text: "s" } }],
+    };
+    const cases: { name: string; params: RewriteArgs; match: RegExp }[] = [
+      { name: "unknown kind", params: { ...good, kind: "nonsense" as never }, match: /unknown rewrite kind: nonsense/ },
+      { name: "blank reason", params: { ...good, reason: "   " }, match: /rewrite reason must be a non-empty string/ },
+      {
+        name: "missing row",
+        params: { ...good, supersedes: [{ seq: 999, idx: 0 }] },
+        match: /rewrite supersedes a missing or already superseded item: 999:0/,
+      },
+      {
+        name: "forbidden source",
+        params: { ...good, supersedes: [], entries: [{ source: "tool", item: { kind: "user_text", text: "forged" } }] },
+        match: /cannot come from source/,
+      },
+    ];
+    for (const c of cases) {
+      const events = readRun(db, "r").length;
+      const rows = projectedTranscript(db, "r").length;
+      expect(() => rewriteTranscript(db, "r", c.params), c.name).toThrow(c.match);
+      expect(readRun(db, "r")).toHaveLength(events);
+      expect(projectedTranscript(db, "r")).toHaveLength(rows);
+    }
+    rewriteTranscript(db, "r", good);
+    expect(() => rewriteTranscript(db, "r", good)).toThrow(/already superseded item: \d+:\d+/);
+    expect(readRun(db, "r").filter((e) => e.kind === "transcript.rewrite")).toHaveLength(1);
+    db.close();
+  });
+
+  test("a secret inside a replacement item is scrubbed in the stored blob", () => {
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    const first = appendTranscript(db, "r", [conversation[0]]);
+    const secret = "sk-" + "Q".repeat(28);
+    const rw = rewriteTranscript(db, "r", {
+      kind: "scrub_removal",
+      reason: "drop leaked key",
+      supersedes: [{ seq: first.event.seq, idx: 0 }],
+      entries: [{ source: "harness", item: { kind: "summary", text: `leaked ${secret} here` } }],
+    });
+    expect(rw.stored.secretFound).toBe(true);
+    const row = projectedTranscript(db, "r").find((r) => r.seq === rw.event.seq)!;
+    expect(JSON.stringify(loadTranscriptItem(db, row.blob_ref))).not.toContain(secret);
+    const blobs = db.query("SELECT bytes FROM blob_store").all() as { bytes: Uint8Array }[];
+    expect(blobs.some((b) => Buffer.from(b.bytes).toString("utf8").includes(secret))).toBe(false);
+    expect(verifyProjections(db, "r")).toEqual({ ok: true, diffs: [] });
+    db.close();
+  });
+
+  test("a rewrite with both lists empty logs one event and changes no rows", () => {
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    appendTranscript(db, "r", conversation);
+    const before = projectedTranscript(db, "r");
+    const events = readRun(db, "r").length;
+    rewriteTranscript(db, "r", { kind: "fallback", reason: "no-op point", supersedes: [], entries: [] });
+    expect(readRun(db, "r")).toHaveLength(events + 1);
+    expect(readRun(db, "r").at(-1)!.kind).toBe("transcript.rewrite");
+    expect(projectedTranscript(db, "r")).toEqual(before);
     expect(verifyProjections(db, "r")).toEqual({ ok: true, diffs: [] });
     db.close();
   });

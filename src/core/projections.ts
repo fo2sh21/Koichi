@@ -54,6 +54,18 @@ function parse(payload: string): Record<string, unknown> | null {
   }
 }
 
+function insertTranscriptItems(db: Database, runId: string, seq: number, items: readonly unknown[]): void {
+  const ins = db.query(
+    "INSERT OR IGNORE INTO proj_transcript (run_id, seq, idx, role, item_kind, source, tool_call_id, blob_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const raw of items) {
+    const m = raw as Record<string, unknown>;
+    if (typeof m.idx !== "number" || typeof m.role !== "string" || typeof m.itemKind !== "string") continue;
+    if (typeof m.source !== "string" || !TRANSCRIPT_SOURCES.has(m.source) || typeof m.blobRef !== "string") continue;
+    ins.run(runId, seq, m.idx, m.role, m.itemKind, m.source, typeof m.toolCallId === "string" ? m.toolCallId : null, m.blobRef);
+  }
+}
+
 function ensureBudgetRow(db: Database, runId: string): void {
   db.query("INSERT OR IGNORE INTO proj_budget_window (run_id) VALUES (?)").run(runId);
 }
@@ -142,15 +154,7 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       if (e.actor !== "kernel") return;
       const items = parse(e.payload)?.items;
       if (!Array.isArray(items)) return;
-      const ins = db.query(
-        "INSERT OR IGNORE INTO proj_transcript (run_id, seq, idx, role, item_kind, source, tool_call_id, blob_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      );
-      for (const raw of items) {
-        const m = raw as Record<string, unknown>;
-        if (typeof m.idx !== "number" || typeof m.role !== "string" || typeof m.itemKind !== "string") continue;
-        if (typeof m.source !== "string" || !TRANSCRIPT_SOURCES.has(m.source) || typeof m.blobRef !== "string") continue;
-        ins.run(e.run_id, e.seq, m.idx, m.role, m.itemKind, m.source, typeof m.toolCallId === "string" ? m.toolCallId : null, m.blobRef);
-      }
+      insertTranscriptItems(db, e.run_id, e.seq, items);
       return;
     }
     case "transcript.rewrite": {
@@ -164,6 +168,8 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
         const r = raw as Record<string, unknown>;
         if (typeof r.seq === "number" && typeof r.idx === "number") upd.run(e.seq, e.run_id, r.seq, r.idx);
       }
+      const items = parse(e.payload)?.items;
+      if (Array.isArray(items)) insertTranscriptItems(db, e.run_id, e.seq, items);
       return;
     }
     case "budget.watch": {

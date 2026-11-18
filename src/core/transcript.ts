@@ -197,6 +197,41 @@ export function appendTranscript(db: Database, runId: string, entries: readonly 
   });
 }
 
+export const REWRITE_KINDS = ["compaction", "fold", "supersede", "starvation_stub", "fallback", "repin", "tool_amendment", "scrub_removal"] as const;
+
+export type RewriteKind = (typeof REWRITE_KINDS)[number];
+
+export interface TranscriptRef {
+  seq: number;
+  idx: number;
+}
+
+export function rewriteTranscript(
+  db: Database,
+  runId: string,
+  r: { kind: RewriteKind; reason: string; supersedes: readonly TranscriptRef[]; entries: readonly TranscriptEntry[] },
+): { event: LogEvent; stored: StoredTranscriptItems } {
+  if (!(REWRITE_KINDS as readonly string[]).includes(r.kind as string)) throw new Error(`unknown rewrite kind: ${r.kind}`);
+  if (typeof r.reason !== "string" || r.reason.trim() === "") throw new Error("rewrite reason must be a non-empty string");
+  return withEventTransaction(db, () => {
+    const check = db.query("SELECT 1 AS one FROM proj_transcript WHERE run_id = ? AND seq = ? AND idx = ? AND superseded_by IS NULL");
+    for (const ref of r.supersedes) {
+      if (!check.get(runId, ref.seq, ref.idx)) {
+        throw new Error(`rewrite supersedes a missing or already superseded item: ${ref.seq}:${ref.idx}`);
+      }
+    }
+    const stored = ingestTranscriptItems(db, r.entries);
+    const event = appendEvent(
+      db,
+      runId,
+      "transcript.rewrite",
+      { kind: r.kind, reason: r.reason, supersedes: r.supersedes, items: stored.meta },
+      { actor: "kernel" },
+    );
+    return { event, stored };
+  });
+}
+
 export function loadTranscriptItem(db: Database, blobRef: string): TranscriptItem {
   return decodeTranscriptItem(readDbBlob(db, blobRef).toString("utf8"));
 }
