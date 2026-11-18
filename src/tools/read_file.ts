@@ -93,6 +93,22 @@ function readBounded(
   }
 }
 
+export function readProjectFile(
+  projectRoot: string,
+  relPath: string,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): { ok: true; content: string; bytesRead: number; truncated: boolean } | { ok: false; reason: string } {
+  try {
+    const r = checkReadPath({ path: relPath }, projectRoot, { stateDir: opts?.stateDir, harnessRoot: opts?.harnessRoot });
+    if ("reason" in r) return { ok: false, reason: r.reason };
+    if (r.mtimeMs === undefined) return { ok: false, reason: `file changed or vanished between check and read: ${relPath}` };
+    const out = readBounded(r.abs, r.size, r.mtimeMs);
+    return { ok: true, content: out.content, bytesRead: out.bytesRead, truncated: out.truncated };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export const readFileTool: ToolDef = {
   name: "read_file",
   version: "1.0.0",
