@@ -38,7 +38,9 @@ export function usageBaseline(db: Database, runId: string): { usage: Usage; afte
     .query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'model.response' ORDER BY seq DESC")
     .all(runId) as { seq: number; payload: string }[];
   for (const r of responses) {
-    const usage = (JSON.parse(r.payload) as { usage?: Usage }).usage;
+    const payload = JSON.parse(r.payload) as { usage?: Usage; purpose?: string };
+    if (payload.purpose === "summary") continue;
+    const usage = payload.usage;
     if (!usage) continue;
     const rewrite = db.query("SELECT 1 AS one FROM events WHERE run_id = ? AND kind = 'transcript.rewrite' AND seq > ? LIMIT 1").get(runId, r.seq);
     if (rewrite) return null;

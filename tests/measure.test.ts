@@ -54,6 +54,17 @@ describe("estimates", () => {
 });
 
 describe("usageBaseline", () => {
+  test("summary responses are skipped", () => {
+    const db = setup();
+    appendTranscript(db, "r", [user]);
+    const seq = turn(db, "c1", { inputTokens: 100, outputTokens: 10 });
+    appendTranscript(db, "r", [result("c1")]);
+    appendEvent(db, "r", "model.response", { nodeId: "n", usage: { inputTokens: 999, outputTokens: 99 }, purpose: "summary" }, { actor: "kernel" });
+    expect(usageBaseline(db, "r")).toEqual({ usage: { inputTokens: 100, outputTokens: 10 }, afterSeq: seq });
+    rewriteTranscript(db, "r", { kind: "fallback", reason: "provider switch", supersedes: [], entries: [] });
+    expect(usageBaseline(db, "r")).toBeNull();
+  });
+
   test("no model response gives null", () => {
     const db = setup();
     appendTranscript(db, "r", [user]);
