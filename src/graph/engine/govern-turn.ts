@@ -1,0 +1,53 @@
+import { decideLevel } from "../../context/governor.ts";
+import type { Provider } from "../../providers/types.ts";
+import { runCompaction, type CompactionRun } from "./compact-run.ts";
+import { checkGovernor, governorConfig, resetGovernorStretch } from "./governor-check.ts";
+import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
+import { WatchdogTimeoutError } from "./log-retry.ts";
+import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
+import { ProviderTurnError } from "./provider-turn.ts";
+import type { RunContext } from "./run-context.ts";
+import type { CursorFrame, GraphRunOutcome } from "./types.ts";
+
+function stop(rc: RunContext, reason: string, summary: string, detail: Record<string, unknown>, cursor: string | null, frames: CursorFrame[]): GraphRunOutcome {
+  if (rc.desugared.tier === "auto") return failRunWithReason(rc, reason, summary, null, typeof detail.kind === "string" ? detail.kind : undefined);
+  return saveCursorAndPause(rc, reason, { summary, ...detail }, cursor, frames, null);
+}
+
+export async function governBeforeTurn(
+  rc: RunContext,
+  provider: Provider,
+  nodeId: string,
+  cursor: string | null,
+  frames: CursorFrame[],
+): Promise<GraphRunOutcome | null> {
+  const check = checkGovernor(rc);
+  if (check.compactLevel === 0) return null;
+  const level = check.compactLevel;
+  const cfg = governorConfig(rc);
+  let run: CompactionRun;
+  try {
+    run = await runWithInactivityTimeout(rc, `compaction(${nodeId})`, (signal) => runCompaction(rc, provider, nodeId, level, cfg, signal));
+  } catch (e) {
+    if (e instanceof WatchdogTimeoutError) {
+      return handleBreakerTrigger(rc, "no_progress", e.message, { nodeId, reason: e.message }, cursor, frames);
+    }
+    if (e instanceof ProviderTurnError) {
+      const detail = { nodeId, kind: e.error.kind, ...(e.error.status !== undefined ? { status: e.error.status } : {}) };
+      return stop(rc, "provider_error", e.message, detail, cursor, frames);
+    }
+    throw e;
+  }
+  if (!run.ok) {
+    return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
+  }
+  markDistinctProgress(rc);
+  resetGovernorStretch(rc);
+  const after = decideLevel(cfg, run.result.tokens, 0).level;
+  if (after === 3) {
+    return stop(rc, "context_overflow", `context still at ${run.result.tokens} tokens after compaction`, { nodeId, tokens: run.result.tokens }, cursor, frames);
+  }
+  // Levels still exceeded after a compaction must not refire every turn.
+  rc.governorFired = after;
+  return null;
+}

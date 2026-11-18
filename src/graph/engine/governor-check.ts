@@ -4,7 +4,7 @@ import { projectedTranscript } from "../../core/projections.ts";
 import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { TranscriptEntry } from "../../core/transcript.ts";
-import { runTranscript } from "./provider-turn.ts";
+import { pinnedPrefix, runTranscript } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
 export interface GovernorCheck {
@@ -22,7 +22,7 @@ export function governorConfig(rc: RunContext): GovernorConfig {
 
 export function governorTokens(rc: RunContext): number {
   const transcript = runTranscript(rc);
-  const prefixBytes = rc.prefix?.bytes ?? "";
+  const prefixBytes = pinnedPrefix(rc).bytes;
   let baseline: { usage: { inputTokens: number; outputTokens: number }; itemsAfter: number } | undefined;
   if (rc.usageMark && rc.usageMark.atLength <= transcript.length) {
     baseline = { usage: rc.usageMark.usage, itemsAfter: transcript.length - rc.usageMark.atLength };

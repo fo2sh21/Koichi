@@ -8,6 +8,7 @@ import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
+import { governBeforeTurn } from "./govern-turn.ts";
 import { appendToolResult, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
@@ -70,6 +71,9 @@ export async function executeModelTurn(
       ),
     };
   }
+
+  const governed = await governBeforeTurn(rc, provider, node.id, preTurnCursor, preTurnFrames);
+  if (governed) return { ok: false, earlyOutcome: governed };
 
   let sent: SentTurn;
   while (true) {
