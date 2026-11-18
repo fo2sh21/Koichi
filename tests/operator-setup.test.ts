@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { APP_DIR, USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { cliUserConfigPath, loadCliOperatorConfig, trustCliProject } from "../src/runtime/operator-setup.ts";
 
@@ -21,25 +22,25 @@ function setup(): { base: string; state: string; proj: string; projectPath: stri
   const state = join(base, "state");
   const proj = join(base, "proj");
   mkdirSync(state, { recursive: true });
-  mkdirSync(join(proj, ".local-model-agent"), { recursive: true });
-  const projectPath = join(proj, ".local-model-agent", "config.json");
+  mkdirSync(join(proj, APP_DIR), { recursive: true });
+  const projectPath = join(proj, APP_DIR, "config.json");
   return { base, state, proj, projectPath };
 }
 
 function saveUserConfigEnv(): string | undefined {
-  return process.env.LMA_USER_CONFIG;
+  return process.env[USER_CONFIG_ENV];
 }
 
 function restoreUserConfigEnv(saved: string | undefined): void {
-  if (saved === undefined) delete process.env.LMA_USER_CONFIG;
-  else process.env.LMA_USER_CONFIG = saved;
+  if (saved === undefined) delete process.env[USER_CONFIG_ENV];
+  else process.env[USER_CONFIG_ENV] = saved;
 }
 
 describe("CLI operator config", () => {
   test("the user config next to the state dir is used", () => {
     const saved = saveUserConfigEnv();
     try {
-      delete process.env.LMA_USER_CONFIG;
+      delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
       expect(loadCliOperatorConfig(state, proj)).toEqual({ operatorInstructions: "u", warnings: [] });
@@ -52,7 +53,7 @@ describe("CLI operator config", () => {
   test("an untrusted project is skipped with a warning naming the files", () => {
     const saved = saveUserConfigEnv();
     try {
-      delete process.env.LMA_USER_CONFIG;
+      delete process.env[USER_CONFIG_ENV];
       const { base, state, proj, projectPath } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
       writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
@@ -69,7 +70,7 @@ describe("CLI operator config", () => {
   test("trust once, then the project instructions are used", () => {
     const saved = saveUserConfigEnv();
     try {
-      delete process.env.LMA_USER_CONFIG;
+      delete process.env[USER_CONFIG_ENV];
       const { base, state, proj, projectPath } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
       writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
@@ -86,7 +87,7 @@ describe("CLI operator config", () => {
   test("the trust command works through runCli", async () => {
     const saved = saveUserConfigEnv();
     try {
-      delete process.env.LMA_USER_CONFIG;
+      delete process.env[USER_CONFIG_ENV];
       const { base, state, proj, projectPath } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
       writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
@@ -101,7 +102,7 @@ describe("CLI operator config", () => {
   test("providers come through without the key leaking into warnings", () => {
     const saved = saveUserConfigEnv();
     try {
-      delete process.env.LMA_USER_CONFIG;
+      delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(
         join(base, "config.json"),

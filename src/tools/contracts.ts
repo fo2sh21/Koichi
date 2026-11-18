@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 
 import type { z } from "zod";
 
@@ -258,8 +259,8 @@ const SECRET_DIR_SEGMENTS = new Set([
   ".gnupg",
   ".aws",
   ".kube",
-  ".harness-state",
-  ".local-model-agent",
+  APP_DIR,
+  ...LEGACY_APP_DIRS,
 ]);
 
 const SECRET_BASENAMES = new Set([

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { APP_DIR, USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { mergeConfigs, projectConfigPath, readConfigFile, userConfigPath } from "../src/config/operator.ts";
 
 const dirs: string[] = [];
@@ -88,19 +89,19 @@ describe("operator config files", () => {
     expect(mergeConfigs({ instructions: "" }, { instructions: "p" })).toEqual({ instructions: "p" });
   });
 
-  test("LMA_USER_CONFIG overrides the user path", () => {
+  test("the user config env var overrides the user path", () => {
     const dir = freshDir();
     const custom = join(dir, "custom.json");
-    const prev = process.env.LMA_USER_CONFIG;
-    process.env.LMA_USER_CONFIG = custom;
+    const prev = process.env[USER_CONFIG_ENV];
+    process.env[USER_CONFIG_ENV] = custom;
     try {
       expect(userConfigPath()).toBe(custom);
-      expect(projectConfigPath(dir)).toBe(join(dir, ".local-model-agent", "config.json"));
+      expect(projectConfigPath(dir)).toBe(join(dir, APP_DIR, "config.json"));
     } finally {
       if (prev === undefined) {
-        delete process.env.LMA_USER_CONFIG;
+        delete process.env[USER_CONFIG_ENV];
       } else {
-        process.env.LMA_USER_CONFIG = prev;
+        process.env[USER_CONFIG_ENV] = prev;
       }
     }
   });

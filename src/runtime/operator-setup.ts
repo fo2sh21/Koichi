@@ -1,4 +1,5 @@
 import { dirname, join, resolve } from "node:path";
+import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { ProviderConfig } from "../config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 
@@ -9,7 +10,7 @@ export interface CliOperatorConfig {
 }
 
 export function cliUserConfigPath(stateDir: string): string {
-  return process.env.LMA_USER_CONFIG || join(dirname(resolve(stateDir)), "config.json");
+  return process.env[USER_CONFIG_ENV] || join(dirname(resolve(stateDir)), "config.json");
 }
 
 export function loadCliOperatorConfig(stateDir: string, projectRoot: string): CliOperatorConfig {

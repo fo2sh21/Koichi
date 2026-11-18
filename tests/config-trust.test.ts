@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { APP_DIR } from "../src/core/app-name.ts";
 import { loadOperatorConfig, trustProjectConfig, trustStorePath } from "../src/config/trust.ts";
 
 const dirs: string[] = [];
@@ -20,9 +21,9 @@ function setup(): { base: string; state: string; proj: string; userPath: string;
   const state = join(base, "state");
   const proj = join(base, "proj");
   mkdirSync(state, { recursive: true });
-  mkdirSync(join(proj, ".local-model-agent"), { recursive: true });
+  mkdirSync(join(proj, APP_DIR), { recursive: true });
   const userPath = join(base, "user.json");
-  const projectPath = join(proj, ".local-model-agent", "config.json");
+  const projectPath = join(proj, APP_DIR, "config.json");
   return { base, state, proj, userPath, projectPath };
 }
 
@@ -42,7 +43,7 @@ describe("project config trust", () => {
   test("once trusted, the project file is merged", () => {
     const { state, proj, userPath } = setup();
     writeFileSync(userPath, JSON.stringify({ instructions: "u" }), "utf8");
-    writeFileSync(join(proj, ".local-model-agent", "config.json"), JSON.stringify({ instructions: "p" }), "utf8");
+    writeFileSync(join(proj, APP_DIR, "config.json"), JSON.stringify({ instructions: "p" }), "utf8");
     const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
     expect(first.untrustedProject).not.toBeNull();
     const sha256 = first.untrustedProject?.sha256 ?? "";
@@ -99,7 +100,7 @@ describe("project config trust", () => {
     const { state, proj, userPath, projectPath } = setup();
     writeFileSync(userPath, JSON.stringify({ instructions: "u", fallback: ["a"] }), "utf8");
     writeFileSync(projectPath, JSON.stringify({ instructions: "p", fallback: ["b"] }), "utf8");
-    const localPath = join(proj, ".local-model-agent", "config.local.json");
+    const localPath = join(proj, APP_DIR, "config.local.json");
     writeFileSync(localPath, JSON.stringify({ instructions: "l", fallback: ["c"] }), "utf8");
     const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
     expect(first.config).toEqual({ instructions: "u", fallback: ["a"] });
@@ -113,7 +114,7 @@ describe("project config trust", () => {
   test("a local file alone still needs folder trust", () => {
     const { state, proj, userPath } = setup();
     writeFileSync(userPath, JSON.stringify({ instructions: "u" }), "utf8");
-    const localPath = join(proj, ".local-model-agent", "config.local.json");
+    const localPath = join(proj, APP_DIR, "config.local.json");
     writeFileSync(localPath, JSON.stringify({ instructions: "l" }), "utf8");
     const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
     expect(first.untrustedProject?.path).toBe(localPath);

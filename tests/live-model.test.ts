@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { liveModel } from "../src/runtime/live-model.ts";
 
@@ -7,7 +8,7 @@ const ENV_KEYS = [
   "OPENCODE_GO_MODEL",
   "OPENCODE_GO_BASE_URL",
   "OPENCODE_GO_API_BASE",
-  "LMA_USER_CONFIG",
+  USER_CONFIG_ENV,
 ] as const;
 
 function saveEnv(): Record<string, string | undefined> {

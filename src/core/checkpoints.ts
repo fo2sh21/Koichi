@@ -18,6 +18,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
 import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest, writeTmpThenRename } from "./state-dir.ts";
@@ -36,7 +37,7 @@ import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
 
 const realpath = realpathSync.native;
-const IGNORED_DIRS = new Set([".git", "node_modules", ".harness-state", ".local-model-agent"]);
+const IGNORED_DIRS = new Set([".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS]);
 
 export interface CheckpointFileEntry {
   abs: string;

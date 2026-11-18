@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
 
@@ -25,15 +26,15 @@ export interface ConfigFile {
 }
 
 export function userConfigPath(): string {
-  return process.env.LMA_USER_CONFIG || join(homedir(), ".local-model-agent", "config.json");
+  return process.env[USER_CONFIG_ENV] || join(homedir(), APP_DIR, "config.json");
 }
 
 export function projectConfigPath(projectRoot: string): string {
-  return join(projectRoot, ".local-model-agent", "config.json");
+  return join(projectRoot, APP_DIR, "config.json");
 }
 
 export function localConfigPath(projectRoot: string): string {
-  return join(projectRoot, ".local-model-agent", "config.local.json");
+  return join(projectRoot, APP_DIR, "config.local.json");
 }
 
 export function readConfigFile(path: string): ConfigFile | null {

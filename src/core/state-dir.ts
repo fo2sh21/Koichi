@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { homedir, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
 import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
 const realpath = realpathSync.native;
@@ -82,7 +83,7 @@ export interface StateDirPaths {
 }
 
 export function defaultStateDir(): string {
-  return process.env.LMA_STATE_DIR || join(homedir(), ".local-model-agent", "state");
+  return process.env[STATE_DIR_ENV] || join(homedir(), APP_DIR, "state");
 }
 
 function ensureSafeDir(dirPath: string): string {

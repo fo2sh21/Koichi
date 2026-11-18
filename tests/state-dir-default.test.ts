@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { APP_DIR, STATE_DIR_ENV } from "../src/core/app-name.ts";
 import { pathToFileURL } from "node:url";
 
 // Each case runs in a child process whose home directory is a temp dir, never the real one.
@@ -25,7 +26,7 @@ ${body}
 console.log(JSON.stringify(out));
 `,
   );
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), USERPROFILE: home, HOME: home, LMA_STATE_DIR: "" };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), USERPROFILE: home, HOME: home, [STATE_DIR_ENV]: "" };
   const r = spawnSync(process.execPath, [script], { env, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`child failed: ${r.stderr}`);
   return JSON.parse(r.stdout.trim().split("\n").pop()!);
@@ -80,7 +81,7 @@ out.swept = sweepOrphans(db);
 db.close();`,
       );
       expect(out.swept).toEqual(["R5"]);
-      expect(existsSync(join(home, ".local-model-agent"))).toBe(false);
+      expect(existsSync(join(home, APP_DIR))).toBe(false);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
