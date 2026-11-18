@@ -1,3 +1,4 @@
+import { deepFreeze } from "../core/freeze.ts";
 import { canonicalJson } from "../core/jcs.ts";
 import { pairToolResults, type TranscriptItem } from "../core/transcript.ts";
 import { escapeMarkers, harnessNote } from "./markers.ts";
@@ -60,10 +61,30 @@ function toMessage(item: TranscriptItem, passBack: PassBackRule): Record<string,
   }
 }
 
+// Cached messages are shared across turns and their canonical bytes are cached by identity: frozen so an in-place edit throws.
+const messageCache = new WeakMap<TranscriptItem, Partial<Record<PassBackRule, Record<string, unknown>>>>();
+
+function cachedMessage(item: TranscriptItem, passBack: PassBackRule): Record<string, unknown> {
+  let byPassBack = messageCache.get(item);
+  if (!byPassBack) {
+    byPassBack = Object.create(null) as Partial<Record<PassBackRule, Record<string, unknown>>>;
+    messageCache.set(item, byPassBack);
+  }
+  let msg = byPassBack[passBack];
+  if (!msg) {
+    msg = deepFreeze(toMessage(item, passBack));
+    byPassBack[passBack] = msg;
+  }
+  return msg;
+}
+
 /** Pure: no I/O, clock or RNG, so a resumed run compiles the same bytes. */
 export function compile(prefixBytes: string, transcript: readonly TranscriptItem[], o: CompileOptions): CompiledRequest {
   const prefix = JSON.parse(prefixBytes) as PinnedPrefix;
-  const messages = [{ role: "system", content: prefix.system }, ...pairToolResults(transcript).items.map((i) => toMessage(i, o.passBack))];
+  const paired = pairToolResults(transcript).items;
+  const messages: Record<string, unknown>[] = new Array(paired.length + 1);
+  messages[0] = { role: "system", content: prefix.system };
+  for (let i = 0; i < paired.length; i++) messages[i + 1] = cachedMessage(paired[i]!, o.passBack);
   const body: Record<string, unknown> = {};
   const model = o.model ?? o.profile?.defaultModel;
   if (model) body.model = model;

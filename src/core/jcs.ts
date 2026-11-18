@@ -1,6 +1,6 @@
 // RFC 8785: registry hashes and wire goldens depend on these exact bytes.
 
-export function canonicalJson(value: unknown): string {
+function encode(value: unknown, cache?: WeakMap<object, string>): string {
   if (value === null) return "null";
   switch (typeof value) {
     case "boolean":
@@ -11,14 +11,35 @@ export function canonicalJson(value: unknown): string {
     case "string":
       return JSON.stringify(value);
     case "object": {
-      if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-      const rec = value as Record<string, unknown>;
-      const keys = Object.keys(rec)
-        .filter((k) => rec[k] !== undefined)
-        .sort();
-      return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+      const hit = cache ? cache.get(value) : undefined;
+      if (hit !== undefined) return hit;
+      let out: string;
+      if (Array.isArray(value)) {
+        out = `[${value.map((item) => encode(item, cache)).join(",")}]`;
+      } else {
+        const rec = value as Record<string, unknown>;
+        const keys = Object.keys(rec)
+          .filter((k) => rec[k] !== undefined)
+          .sort();
+        const parts = new Array<string>(keys.length);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i]!;
+          parts[i] = `${JSON.stringify(k)}:${encode(rec[k], cache)}`;
+        }
+        out = `{${parts.join(",")}}`;
+      }
+      if (cache) cache.set(value, out);
+      return out;
     }
     default:
       throw new Error(`JCS: unsupported value of type ${typeof value}`);
   }
+}
+
+export function canonicalJson(value: unknown): string {
+  return encode(value);
+}
+
+export function canonicalJsonCached(value: unknown, cache: WeakMap<object, string>): string {
+  return encode(value, cache);
 }

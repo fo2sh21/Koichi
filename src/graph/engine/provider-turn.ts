@@ -1,7 +1,7 @@
 import { entropySeed } from "../../core/clock.ts";
 import { readDbBlob, storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, withEventTransaction, type AppendOptions } from "../../core/event-log.ts";
-import { canonicalJson } from "../../core/jcs.ts";
+import { canonicalJsonCached } from "../../core/jcs.ts";
 import { projectedTranscript } from "../../core/projections.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import {
@@ -143,7 +143,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   if (resp.error) throw new ProviderTurnError(resp.error);
   const hop = resp.fallbacks[resp.fallbacks.length - 1];
   const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
-  const requestHash = sha256Hex(canonicalJson(sentBody));
+  const requestHash = sha256Hex(canonicalJsonCached(sentBody, rc.jcsCache));
 
   const proposals: ModelToolProposal[] = resp.toolCalls.map((c) => ({ tool: c.name, args: c.args, toolCallId: c.id }));
   const control = resp.stubControl;

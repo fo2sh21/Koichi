@@ -121,6 +121,7 @@ export class RunContext {
   readonly callHistory: { sig: string; resultHash: string }[];
   readonly repairCounts: Map<string, number>;
   readonly activeSubgraphs: SubgraphStackFrame[];
+  readonly jcsCache = new WeakMap<object, string>();
   readonly repeatedWarnCap: number;
   readonly repeatedPauseCap: number;
   readonly maxFailuresCap: number;
