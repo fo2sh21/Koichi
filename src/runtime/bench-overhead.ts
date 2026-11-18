@@ -72,7 +72,6 @@ async function longRun(runId: string, stateDir: string | undefined): Promise<Lon
       ...(stateDir ? { stateDir } : {}),
       approvePlan: true,
       registry: stubRegistry,
-      maxSteps: 1_000_000,
       provider: createStubProvider(() => {
         turn++;
         if (turn === LONG_ITERATIONS) return stubTurn({ text: "done", usage: { inputTokens: 1, outputTokens: 1 } });
@@ -117,7 +116,6 @@ async function diskTurns(): Promise<{ status: string; deltas: number[] }> {
           stateDir: diskState,
           approvePlan: true,
           registry: stubRegistry,
-          maxSteps: 1_000_000,
           provider: createStubProvider(() => {
             calls.push(performance.now());
             n++;
