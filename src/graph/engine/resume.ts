@@ -27,6 +27,7 @@ import {
   withLogWriteRetry,
 } from "./log-retry.ts";
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
+import { boundObservations } from "./observations.ts";
 
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
   const v = (blob as { v?: unknown }).v;
@@ -432,14 +433,14 @@ export async function resumeGraph(
       );
       persisted.cursor.consecutiveFailures = 0;
       persisted.cursor.callHistory = [];
-      persisted.cursor.observations = [
+      persisted.cursor.observations = boundObservations([
         ...persisted.cursor.observations,
         {
           kind: "breaker_resumed",
           pauseReason: lastPauseReason,
           guidance: opts.answer ?? opts.humanApprovalId ?? "resumed",
         },
-      ];
+      ]);
       if (opts.answer !== undefined) {
         const stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
         stateMap.set("lastAskAnswer", opts.answer);

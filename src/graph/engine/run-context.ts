@@ -5,6 +5,7 @@ import type { GovernorLevel } from "../../context/governor.ts";
 import type { Usage } from "../../context/measure.ts";
 import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
+import { boundObservations } from "./observations.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 
 export const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
@@ -72,7 +73,7 @@ export class RunContext {
     this.pinnedUsedTools = pinnedUsedTools;
     this.runId = persisted.runId;
     this.stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
-    this.observations = [...persisted.cursor.observations];
+    this.observations = boundObservations(persisted.cursor.observations);
     this.trackedPaths = new Set<string>(persisted.cursor.trackedPaths);
     this.callHistory = [...persisted.cursor.callHistory];
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);

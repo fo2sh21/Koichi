@@ -13,6 +13,7 @@ import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } 
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { canonicalJson, safeReadRun, stripEphemeralFields, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
+import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
 
@@ -203,7 +204,7 @@ export async function dispatchSingleTool(
       ),
     );
     rc.consecutiveFailures++;
-    observations.push({ tool: toolName, ok: false, denied: true, error: verdict.reason });
+    pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });
     if (rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
@@ -405,7 +406,7 @@ export async function dispatchSingleTool(
     );
     noteAppended(rc, errItems);
     rc.consecutiveFailures++;
-    observations.push({ tool: toolName, ok: false, error: errMsg });
+    pushObservation(observations, { tool: toolName, ok: false, error: errMsg });
     if (rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
@@ -539,7 +540,7 @@ export async function dispatchSingleTool(
   }
 
   rc.consecutiveFailures = 0;
-  observations.push({ tool: toolName, ok: true, output });
+  pushObservation(observations, { tool: toolName, ok: true, output });
   stateMap.set("lastToolOutput", output);
 
   const sig = `${toolName}:${canonicalJson(formatted.logArgs)}`;

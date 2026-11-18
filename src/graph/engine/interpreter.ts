@@ -31,6 +31,7 @@ import {
   withLogWriteRetryAsync,
 } from "./log-retry.ts";
 import { RunContext, bindRc, cloneFramesList, type ResumeContext } from "./run-context.ts";
+import { pushObservation } from "./observations.ts";
 import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
 import * as dispatch from "./dispatch.ts";
@@ -334,7 +335,7 @@ export async function executeFromState(
                   verifierHooks: opts.verifierHooks,
                 }),
               );
-              observations.push({ verifier: node.id, passed: vOut.passed, reason: vOut.reason });
+              pushObservation(observations, { verifier: node.id, passed: vOut.passed, reason: vOut.reason });
               markDistinctProgress();
               return vOut;
             },

@@ -14,6 +14,7 @@ import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinc
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
 import { cloneFramesList, type RunContext } from "./run-context.ts";
+import { pushObservation } from "./observations.ts";
 import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
 
 export interface ModelTurnSite {
@@ -106,7 +107,7 @@ export async function executeModelTurn(
       }
       const msg = e instanceof Error ? e.message : String(e);
       rc.consecutiveFailures++;
-      observations.push({ kind: "model_error", nodeId: node.id, error: msg });
+      pushObservation(observations, { kind: "model_error", nodeId: node.id, error: msg });
       withLogWriteRetry("loop.warn.model_error", () =>
         appendEvent(
           db,
@@ -340,7 +341,7 @@ export async function executeModelTurn(
     noteAppended(rc, items);
     for (const b of turnResp.brokenCalls) {
       rc.consecutiveFailures++;
-      observations.push({ kind: "malformed_tool_args", tool: b.name ?? "unknown", error: b.error });
+      pushObservation(observations, { kind: "malformed_tool_args", tool: b.name ?? "unknown", error: b.error });
       if (rc.consecutiveFailures >= maxFailuresCap) {
         return {
           ok: false,
@@ -364,7 +365,7 @@ export async function executeModelTurn(
       const prop = runnable[i];
       if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
         rc.consecutiveFailures++;
-        observations.push({
+        pushObservation(observations, {
           kind: "malformed_tool_args",
           tool: String(prop?.tool ?? "unknown"),
           error: "tool proposal requires string tool name and object args",
