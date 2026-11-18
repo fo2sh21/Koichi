@@ -63,7 +63,7 @@ export type NodeStep =
 export interface LoopStepInput extends NodeExecutionContextInput {
   phase: "begin" | "turn" | "after" | "finish";
   iteration: number;
-  maxIterations: number;
+  maxIterations?: number;
   resumedBodyNodeId?: string | null;
   hasBody: boolean;
   getLoopFrameCursor?: (isCompleted: boolean) => { cursorOnPause: string | null; framesOnPause: unknown[] };
@@ -296,10 +296,10 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
   }
 
   override async step(input: LoopStepInput, rt: SealedNodeRuntime): Promise<NodeStep> {
-    const maxIter = this.spec.maxIterations ?? input.maxIterations ?? DEFAULT_GRAPH_CAPS.maxLoopIterations;
+    const maxIter = this.spec.maxIterations ?? input.maxIterations;
     switch (input.phase) {
       case "begin":
-        if (input.iteration >= maxIter) return { kind: "loopExit" };
+        if (maxIter !== undefined && input.iteration >= maxIter) return { kind: "loopExit" };
         // A resumed body iteration skips the pre-check: it was already inside the iteration.
         if (input.resumedBodyNodeId === undefined && this.terminated(rt)) return { kind: "loopExit" };
         return input.hasBody ? { kind: "enterBody" } : { kind: "inlineTurn" };
@@ -318,7 +318,10 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
           rt.setState("done", true);
           return { kind: "loopExit" };
         }
-        return { kind: "loopIterate", willTerminate: input.iteration + 1 >= maxIter || this.terminated(rt) };
+        return {
+          kind: "loopIterate",
+          willTerminate: (maxIter === undefined ? false : input.iteration + 1 >= maxIter) || this.terminated(rt),
+        };
       }
       case "after":
         return this.terminated(rt) ? { kind: "loopExit" } : { kind: "loopIterate", willTerminate: false };
@@ -327,7 +330,9 @@ export class LoopNode extends BaseNode<NodeExecutionContextInput, NodeExecutionR
         const terminatedCleanly =
           Boolean(st.done) ||
           (this.spec.terminationCondition ? evaluateConditionExpr(this.spec.terminationCondition, st) : true);
-        if (!terminatedCleanly && input.iteration >= maxIter) return { kind: "loopExhausted", maxIterations: maxIter };
+        if (maxIter !== undefined && !terminatedCleanly && input.iteration >= maxIter) {
+          return { kind: "loopExhausted", maxIterations: maxIter };
+        }
         return { kind: "next", edge: "always" };
       }
     }
@@ -612,7 +617,7 @@ export interface GraphCaps {
   maxEdges: number;
   maxDepth: number;
   maxFanout: number;
-  maxLoopIterations: number;
+  maxLoopIterations?: number;
   maxRepairRounds: number;
   maxTotalRetry: number;
   maxRetryProduct: number;
@@ -624,7 +629,6 @@ export const DEFAULT_GRAPH_CAPS: Readonly<GraphCaps> = Object.freeze({
   maxEdges: 128,
   maxDepth: 12,
   maxFanout: 16,
-  maxLoopIterations: 40,
   maxRepairRounds: 5,
   maxTotalRetry: 64,
   maxRetryProduct: 64,

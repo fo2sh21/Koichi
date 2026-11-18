@@ -77,7 +77,7 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
         allowedTools: g.planEnvelope.allowedTools,
         maxEffectClass: g.planEnvelope.maxEffectClass,
         allowOutsideRoot: g.planEnvelope.allowOutsideRoot === true,
-        maxLoopIterations: g.caps.maxLoopIterations,
+        ...(g.caps.maxLoopIterations !== undefined ? { maxLoopIterations: g.caps.maxLoopIterations } : {}),
         maxToolsPerTurn: g.caps.maxToolsPerTurn,
         ...(rc.opts.maxSteps !== undefined ? { maxSteps: rc.opts.maxSteps } : {}),
         ...(rc.opts.maxTokens !== undefined ? { maxTokens: rc.opts.maxTokens } : {}),

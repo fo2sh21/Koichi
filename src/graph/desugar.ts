@@ -249,10 +249,9 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
       rawCaps.maxFanout !== undefined
         ? assertPositiveSafeInt(rawCaps.maxFanout, "caps.maxFanout", manifest.sourceSpan)
         : DEFAULT_GRAPH_CAPS.maxFanout,
-    maxLoopIterations:
-      rawCaps.maxLoopIterations !== undefined
-        ? assertPositiveSafeInt(rawCaps.maxLoopIterations, "caps.maxLoopIterations", manifest.sourceSpan)
-        : DEFAULT_GRAPH_CAPS.maxLoopIterations,
+    ...(rawCaps.maxLoopIterations !== undefined
+      ? { maxLoopIterations: assertPositiveSafeInt(rawCaps.maxLoopIterations, "caps.maxLoopIterations", manifest.sourceSpan) }
+      : {}),
     maxRepairRounds:
       rawCaps.maxRepairRounds !== undefined
         ? assertPositiveSafeInt(rawCaps.maxRepairRounds, "caps.maxRepairRounds", manifest.sourceSpan)
@@ -282,11 +281,6 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
   }
   if (!(caps.maxFanout <= DEFAULT_GRAPH_CAPS.maxFanout)) {
     throw new Error(`desugar cap overflow: caps.maxFanout=${caps.maxFanout} > ${DEFAULT_GRAPH_CAPS.maxFanout} at [${formatSpan(manifest.sourceSpan)}]`);
-  }
-  if (!(caps.maxLoopIterations <= DEFAULT_GRAPH_CAPS.maxLoopIterations)) {
-    throw new Error(
-      `desugar cap overflow: caps.maxLoopIterations=${caps.maxLoopIterations} > ${DEFAULT_GRAPH_CAPS.maxLoopIterations} at [${formatSpan(manifest.sourceSpan)}]`,
-    );
   }
   if (!(caps.maxRepairRounds <= DEFAULT_GRAPH_CAPS.maxRepairRounds)) {
     throw new Error(
@@ -471,28 +465,30 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
 
     let desugaredBody: DesugaredGraph | undefined;
     if (n.kind === "loop") {
-      const maxIter = assertPositiveSafeInt(
-        n.maxIterations ?? caps.maxLoopIterations,
-        `node(${n.id}).maxIterations`,
-        nodeSpan,
-      );
-      if (!(maxIter <= caps.maxLoopIterations)) {
+      const rawMaxIter = n.maxIterations ?? caps.maxLoopIterations;
+      const maxIter =
+        rawMaxIter !== undefined
+          ? assertPositiveSafeInt(rawMaxIter, `node(${n.id}).maxIterations`, nodeSpan)
+          : undefined;
+      if (maxIter !== undefined && caps.maxLoopIterations !== undefined && !(maxIter <= caps.maxLoopIterations)) {
         throw new Error(
           `desugar LoopNode '${n.id}' maxIterations=${maxIter} exceeds cap ${caps.maxLoopIterations} at [${formatSpan(nodeSpan)}]`,
         );
       }
-      const loopRetryProduct = parentMultiplier * maxIter;
-      if (!(loopRetryProduct <= caps.maxRetryProduct)) {
-        throw new Error(
-          `desugar LoopNode '${n.id}' retry product ${loopRetryProduct} exceeds maxRetryProduct (${caps.maxRetryProduct}) at [${formatSpan(nodeSpan)}]`,
-        );
-      }
-      maxRetryProduct = Math.max(maxRetryProduct, loopRetryProduct);
-      totalRetryBudget += maxIter;
-      if (!(totalRetryBudget <= caps.maxTotalRetry)) {
-        throw new Error(
-          `desugar totalRetryBudget ${totalRetryBudget} exceeds maxTotalRetry (${caps.maxTotalRetry}) at [${formatSpan(nodeSpan)}]`,
-        );
+      const loopRetryProduct = maxIter === undefined ? parentMultiplier : parentMultiplier * maxIter;
+      if (maxIter !== undefined) {
+        if (!(loopRetryProduct <= caps.maxRetryProduct)) {
+          throw new Error(
+            `desugar LoopNode '${n.id}' retry product ${loopRetryProduct} exceeds maxRetryProduct (${caps.maxRetryProduct}) at [${formatSpan(nodeSpan)}]`,
+          );
+        }
+        maxRetryProduct = Math.max(maxRetryProduct, loopRetryProduct);
+        totalRetryBudget += maxIter;
+        if (!(totalRetryBudget <= caps.maxTotalRetry)) {
+          throw new Error(
+            `desugar totalRetryBudget ${totalRetryBudget} exceeds maxTotalRetry (${caps.maxTotalRetry}) at [${formatSpan(nodeSpan)}]`,
+          );
+        }
       }
 
       if (n.terminationCondition) {

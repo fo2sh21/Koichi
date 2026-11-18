@@ -447,7 +447,7 @@ export async function executeFromState(
               };
             };
 
-            const enterLoopIteration = (iter: number, frameMaxIter: number): void => {
+            const enterLoopIteration = (iter: number, frameMaxIter: number | undefined): void => {
               if (enclosingLoopFrameIndex >= 0 && enclosingLoopFrameIndex < frames.length) {
                 frames[enclosingLoopFrameIndex].bodyNodeId = node.id;
               }
@@ -457,7 +457,7 @@ export async function executeFromState(
                 pathId: node.pathId,
                 kind: "loop",
                 iteration: iter,
-                maxIterations: frameMaxIter,
+                ...(frameMaxIter !== undefined ? { maxIterations: frameMaxIter } : {}),
                 repairRound: 0,
               };
               frames.push(activeLoopFrame);
@@ -475,7 +475,15 @@ export async function executeFromState(
               let resumed = loopResumedBodyNodeId;
               const loopStep = (phase: LoopStepInput["phase"], extra: Partial<LoopStepInput> = {}) =>
                 loopNode.step(
-                  { ...execInput, phase, iteration: iter, maxIterations: maxIter, resumedBodyNodeId: resumed, hasBody, ...extra },
+                  {
+                    ...execInput,
+                    phase,
+                    iteration: iter,
+                    ...(maxIter !== undefined ? { maxIterations: maxIter } : {}),
+                    resumedBodyNodeId: resumed,
+                    hasBody,
+                    ...extra,
+                  },
                   rt,
                 );
               while (true) {

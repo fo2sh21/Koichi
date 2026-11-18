@@ -15,7 +15,7 @@ export interface CursorFrame {
   pathId?: string;
   kind: string;
   iteration: number;
-  maxIterations: number;
+  maxIterations?: number;
   repairRound: number;
   bodyNodeId?: string | null;
 }

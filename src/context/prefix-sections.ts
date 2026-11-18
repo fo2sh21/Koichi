@@ -5,7 +5,7 @@ export interface TaskContract {
   allowedTools: readonly string[];
   maxEffectClass: EffectClass;
   allowOutsideRoot: boolean;
-  maxLoopIterations: number;
+  maxLoopIterations?: number;
   maxToolsPerTurn: number;
   maxSteps?: number;
   maxTokens?: number;
@@ -24,7 +24,7 @@ export function renderTaskContract(c: TaskContract): string {
     `Allowed tools: ${c.allowedTools.length > 0 ? [...c.allowedTools].sort().join(", ") : "none"}`,
     `Highest effect class: ${c.maxEffectClass}`,
     `Paths outside the project root: ${c.allowOutsideRoot ? "allowed" : "not allowed"}`,
-    `Loop iterations at most: ${c.maxLoopIterations}`,
+    ...(c.maxLoopIterations !== undefined ? [`Loop iterations at most: ${c.maxLoopIterations}`] : []),
     `Tool calls per turn at most: ${c.maxToolsPerTurn}`,
     `Budget: ${budget.length > 0 ? budget.join(", ") : "none set"}`,
   ].join("\n");
