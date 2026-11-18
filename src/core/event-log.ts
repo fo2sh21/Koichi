@@ -117,7 +117,7 @@ export interface AppendOptions {
 
 export interface BudgetStatus {
   stepsUsed: number;
-  stepsMax: number;
+  stepsMax: number | null;
   tokensUsed: number;
   tokensMax: number | null;
   costUsed: number;
@@ -129,9 +129,9 @@ export interface BudgetStatus {
 
 export interface BudgetWindowState {
   stepsUsed: number;
-  stepsMax: number;
+  stepsMax: number | null;
   windowStepsUsed: number;
-  windowStepsMax: number;
+  windowStepsMax: number | null;
   tokensUsed: number;
   tokensMax: number | null;
   windowTokensUsed: number;
@@ -316,7 +316,7 @@ export function startRun(db: Database, runId: string, opts: StartRunOptions = {}
     );
     q(db, "INSERT INTO budgets (run_id, max_steps, max_tokens, max_cost_usd) VALUES (?, ?, ?, ?)").run(
       runId,
-      opts.maxSteps ?? 100,
+      opts.maxSteps ?? null,
       opts.maxTokens ?? null,
       opts.maxCostUsd ?? null,
     );
@@ -917,7 +917,7 @@ export function budgetStatus(db: Database, runId: string): BudgetStatus {
     "SELECT steps_used, max_steps, tokens_used, max_tokens, cost_used, max_cost_usd FROM budgets WHERE run_id = ?",
   ).get(runId) as {
     steps_used: number;
-    max_steps: number;
+    max_steps: number | null;
     tokens_used: number;
     max_tokens: number | null;
     cost_used: number;
@@ -925,7 +925,7 @@ export function budgetStatus(db: Database, runId: string): BudgetStatus {
   } | null;
   if (!row) throw new Error(`no budget row for run ${runId}`);
   const reasons: string[] = [];
-  if (row.steps_used >= row.max_steps) reasons.push(`steps ${row.steps_used}/${row.max_steps}`);
+  if (row.max_steps !== null && row.steps_used >= row.max_steps) reasons.push(`steps ${row.steps_used}/${row.max_steps}`);
   if (row.max_tokens != null && row.tokens_used >= row.max_tokens) {
     reasons.push(`tokens ${row.tokens_used}/${row.max_tokens}`);
   }
@@ -955,7 +955,7 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
   const baseSteps = w.base_steps;
   const baseTokens = w.base_tokens;
   const baseCostUsd = w.base_cost;
-  const windowStepsMax = w.win_max_steps ?? base.stepsMax;
+  const windowStepsMax = w.win_steps_set ? w.win_max_steps : base.stepsMax;
   const windowTokensMax = w.win_tokens_set ? w.win_max_tokens : base.tokensMax;
   const windowCostMax = w.win_cost_set ? w.win_max_cost : base.costMax;
   const notifyOnly = w.notify_only === null ? (policy.notifyOnly ?? false) : w.notify_only === 1;
@@ -968,14 +968,16 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
 
   const reasons: string[] = [];
   const zeroCapBlocked =
-    windowStepsMax <= 0 ||
+    (windowStepsMax !== null && windowStepsMax <= 0) ||
     (windowTokensMax !== null && windowTokensMax <= 0) ||
     (windowCostMax !== null && windowCostMax <= 0);
 
-  if (windowStepsMax <= 0) {
-    reasons.push(`zero_cap:steps (${windowStepsMax})`);
-  } else if (windowStepsUsed >= windowStepsMax) {
-    reasons.push(`steps ${windowStepsUsed}/${windowStepsMax}`);
+  if (windowStepsMax !== null) {
+    if (windowStepsMax <= 0) {
+      reasons.push(`zero_cap:steps (${windowStepsMax})`);
+    } else if (windowStepsUsed >= windowStepsMax) {
+      reasons.push(`steps ${windowStepsUsed}/${windowStepsMax}`);
+    }
   }
 
   if (windowTokensMax !== null) {
@@ -994,7 +996,7 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
     }
   }
 
-  const stepWatchThreshold = windowStepsMax > 0 ? Math.ceil(0.8 * windowStepsMax) : 0;
+  const stepWatchThreshold = windowStepsMax !== null && windowStepsMax > 0 ? Math.ceil(0.8 * windowStepsMax) : null;
   const tokenWatchThreshold = windowTokensMax !== null && windowTokensMax > 0 ? Math.ceil(0.8 * windowTokensMax) : null;
   const costWatchThreshold = windowCostMax !== null && windowCostMax > 0 ? 0.8 * windowCostMax : null;
 
@@ -1003,7 +1005,7 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
   const watchReached =
     !zeroCapBlocked &&
     (!hardWindowReached || watchAlreadyEmitted) &&
-    ((windowStepsMax > 0 && windowStepsUsed >= stepWatchThreshold) ||
+    ((stepWatchThreshold !== null && windowStepsUsed >= stepWatchThreshold) ||
       (tokenWatchThreshold !== null && windowTokensUsed >= tokenWatchThreshold) ||
       (costWatchThreshold !== null && windowCostUsed >= costWatchThreshold));
 
@@ -1035,7 +1037,7 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
       reasons.length > 0
         ? reasons
         : wrapUpTurnUsed
-          ? [`wrap_up_completed ${windowStepsUsed}/${windowStepsMax}`]
+          ? [`wrap_up_completed ${windowStepsUsed}${windowStepsMax !== null ? `/${windowStepsMax}` : ""}`]
           : [],
   };
 }
@@ -1050,12 +1052,12 @@ export interface ResetBudgetWindowOptions {
 export function recordBudgetReset(db: Database, runId: string, opts: ResetBudgetWindowOptions = {}): LogEvent {
   const win = budgetWindowStatus(db, runId);
   const nextNotifyOnly = opts.notifyOnly ?? win.notifyOnly;
-  const nextStepsMax = opts.grantSteps !== undefined ? opts.grantSteps : win.windowStepsMax;
+  const nextStepsMax: number | null = opts.grantSteps !== undefined ? opts.grantSteps : win.windowStepsMax;
   const nextTokensMax = opts.grantTokens !== undefined ? opts.grantTokens : win.windowTokensMax;
   const nextCostMax = opts.grantCostUsd !== undefined ? opts.grantCostUsd : win.windowCostMax;
 
   if (!nextNotifyOnly) {
-    if (nextStepsMax <= 0) {
+    if (nextStepsMax !== null && nextStepsMax <= 0) {
       throw new Error(
         `zero-cap rule: cannot resume run ${runId} with windowMaxSteps=${nextStepsMax} without positive grantSteps or notifyOnly=true`,
       );

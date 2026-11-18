@@ -85,7 +85,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
   let baseSteps = 0;
   let baseTokens = 0;
   let baseCostUsd = 0;
-  let windowStepsMax = base.stepsMax;
+  let windowStepsMax: number | null = base.stepsMax;
   let windowTokensMax = base.tokensMax;
   let windowCostMax = base.costMax;
   let notifyOnly = policy.notifyOnly ?? false;
@@ -102,7 +102,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
           baseSteps?: number;
           baseTokens?: number;
           baseCostUsd?: number;
-          windowMaxSteps?: number;
+          windowMaxSteps?: number | null;
           windowMaxTokens?: number | null;
           windowMaxCostUsd?: number | null;
           notifyOnly?: boolean;
@@ -110,7 +110,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
         if (typeof p.baseSteps === "number") baseSteps = p.baseSteps;
         if (typeof p.baseTokens === "number") baseTokens = p.baseTokens;
         if (typeof p.baseCostUsd === "number") baseCostUsd = p.baseCostUsd;
-        if (typeof p.windowMaxSteps === "number") windowStepsMax = p.windowMaxSteps;
+        if (p.windowMaxSteps !== undefined) windowStepsMax = p.windowMaxSteps;
         if (p.windowMaxTokens !== undefined) windowTokensMax = p.windowMaxTokens;
         if (p.windowMaxCostUsd !== undefined) windowCostMax = p.windowMaxCostUsd;
         if (typeof p.notifyOnly === "boolean") notifyOnly = p.notifyOnly;
@@ -129,9 +129,13 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
   const windowCostUsed = Math.max(0, base.costUsed - baseCostUsd);
   const reasons: string[] = [];
   const zeroCapBlocked =
-    windowStepsMax <= 0 || (windowTokensMax !== null && windowTokensMax <= 0) || (windowCostMax !== null && windowCostMax <= 0);
-  if (windowStepsMax <= 0) reasons.push(`zero_cap:steps (${windowStepsMax})`);
-  else if (windowStepsUsed >= windowStepsMax) reasons.push(`steps ${windowStepsUsed}/${windowStepsMax}`);
+    (windowStepsMax !== null && windowStepsMax <= 0) ||
+    (windowTokensMax !== null && windowTokensMax <= 0) ||
+    (windowCostMax !== null && windowCostMax <= 0);
+  if (windowStepsMax !== null) {
+    if (windowStepsMax <= 0) reasons.push(`zero_cap:steps (${windowStepsMax})`);
+    else if (windowStepsUsed >= windowStepsMax) reasons.push(`steps ${windowStepsUsed}/${windowStepsMax}`);
+  }
   if (windowTokensMax !== null) {
     if (windowTokensMax <= 0) reasons.push(`zero_cap:tokens (${windowTokensMax})`);
     else if (windowTokensUsed >= windowTokensMax) reasons.push(`tokens ${windowTokensUsed}/${windowTokensMax}`);
@@ -140,7 +144,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
     if (windowCostMax <= 0) reasons.push(`zero_cap:estimated_cost (${windowCostMax})`);
     else if (windowCostUsed >= windowCostMax) reasons.push(`estimated_cost ${windowCostUsed}/${windowCostMax}`);
   }
-  const stepWatchThreshold = windowStepsMax > 0 ? Math.ceil(0.8 * windowStepsMax) : 0;
+  const stepWatchThreshold = windowStepsMax !== null && windowStepsMax > 0 ? Math.ceil(0.8 * windowStepsMax) : null;
   const tokenWatchThreshold = windowTokensMax !== null && windowTokensMax > 0 ? Math.ceil(0.8 * windowTokensMax) : null;
   const costWatchThreshold = windowCostMax !== null && windowCostMax > 0 ? 0.8 * windowCostMax : null;
   const hardWindowReached = reasons.length > 0;
@@ -148,7 +152,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
   const watchReached =
     !zeroCapBlocked &&
     (!hardWindowReached || watchAlreadyEmitted) &&
-    ((windowStepsMax > 0 && windowStepsUsed >= stepWatchThreshold) ||
+    ((stepWatchThreshold !== null && windowStepsUsed >= stepWatchThreshold) ||
       (tokenWatchThreshold !== null && windowTokensUsed >= tokenWatchThreshold) ||
       (costWatchThreshold !== null && windowCostUsed >= costWatchThreshold));
   const wrapUpTurnUsed = watchAlreadyEmitted && modelTurnsSinceWatch >= 1;
@@ -174,7 +178,7 @@ function scanBudgetWindow(db: Database, runId: string, policy: BudgetPolicyOptio
     wrapUpTurnUsed,
     shouldPause,
     exceeded: hardWindowReached || wrapUpTurnUsed,
-    reasons: reasons.length > 0 ? reasons : wrapUpTurnUsed ? [`wrap_up_completed ${windowStepsUsed}/${windowStepsMax}`] : [],
+    reasons: reasons.length > 0 ? reasons : wrapUpTurnUsed ? [`wrap_up_completed ${windowStepsUsed}${windowStepsMax !== null ? `/${windowStepsMax}` : ""}`] : [],
   };
 }
 

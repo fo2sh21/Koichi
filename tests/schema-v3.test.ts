@@ -86,10 +86,10 @@ describe("schema v3 migration", () => {
     }
   });
 
-  test("startRun still writes the old default step budget until M1.4", () => {
+  test("startRun writes no steps budget when none is given", () => {
     const db = openLog(":memory:");
     startRun(db, "d");
-    expect((db.query("SELECT max_steps FROM budgets WHERE run_id = 'd'").get() as { max_steps: number }).max_steps).toBe(100);
+    expect((db.query("SELECT max_steps FROM budgets WHERE run_id = 'd'").get() as { max_steps: number | null }).max_steps).toBeNull();
     db.close();
   });
 
