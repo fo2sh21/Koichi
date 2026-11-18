@@ -1,3 +1,4 @@
+import type { GovernorSettings } from "../context/governor.ts";
 import type { PassBackRule } from "./types.ts";
 
 export interface DialectProfile {
@@ -13,6 +14,7 @@ export interface DialectProfile {
   sessionHeader?: string;
   includeUsage: boolean;
   instructionFiles?: "pair" | "off";
+  governor?: GovernorSettings;
 }
 
 export const OPENCODE_GO: DialectProfile = {
