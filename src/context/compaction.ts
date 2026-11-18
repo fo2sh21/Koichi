@@ -11,6 +11,7 @@ export interface CompactionDeps {
   mask: MaskOptions;
   summarize: Summarizer;
   keepTail?: number;
+  label?: (text: string, seqFrom: number, seqTo: number) => string;
 }
 
 export interface CompactionStep {
@@ -101,7 +102,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         reason: `summarized events ${plan.seqFrom}–${plan.seqTo}`,
         supersedes: plan.supersedes,
         entries: [
-          { source: "harness", item: { kind: "summary", text } },
+          { source: "harness", item: { kind: "summary", text: deps.label ? deps.label(text, plan.seqFrom, plan.seqTo) : text } },
           ...plan.kept.map((r) => ({ source: r.source, item: r.item })),
         ],
       });

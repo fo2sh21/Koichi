@@ -11,6 +11,7 @@ import {
 } from "../src/core/transcript.ts";
 import { liveRows, maskTranscript, type LiveRow } from "../src/context/mask.ts";
 import { compact, measureLive, planSummaryRewrite } from "../src/context/compaction.ts";
+import { summaryItemText } from "../src/context/summary.ts";
 
 type Db = ReturnType<typeof openLog>;
 const opened: { db: Db; dir: string }[] = [];
@@ -279,5 +280,21 @@ describe("planSummaryRewrite", () => {
       { seq: 1, idx: 0, source: "model", blobRef: "b1", item: { kind: "assistant", text: "", reasoning: [], toolCalls: [] } },
     ];
     expect(planSummaryRewrite(rows, 1)).toBeNull();
+  });
+});
+
+describe("label", () => {
+  test("summary text carries the replaced range", async () => {
+    const db = setup("labelled");
+    sixTurns(db, "labelled");
+    const r = recorder("condensed work");
+    const out = await compact(db, "labelled", { prefixBytes: "", target: 1, mask: MASK, summarize: r.fn, label: summaryItemText });
+    expect(out.steps.map((s) => s.strategy)).toEqual(["mask", "summarize"]);
+    const rw = rewritesOf(db, "labelled").find((x) => x.kind === "compaction")!;
+    const m = rw.reason.match(/summarized events (\d+)–(\d+)/)!;
+    const item = liveRows(db, "labelled").map((x) => x.item).find((i) => i.kind === "summary")!;
+    expect(item).toEqual({ kind: "summary", text: `condensed work\n\n(This summary replaces events ${m[1]}–${m[2]} of the run log.)` });
+    expect((item as { kind: "summary"; text: string }).text.endsWith(`(This summary replaces events ${m[1]}–${m[2]} of the run log.)`)).toBe(true);
+    checkClean(db, "labelled");
   });
 });
