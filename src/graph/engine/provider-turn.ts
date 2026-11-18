@@ -39,7 +39,7 @@ export interface SentTurn {
   record: (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions) => void;
 }
 
-const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
+export const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
 
 export class ProviderTurnError extends Error {
   readonly error: Extract<StreamEvent, { type: "error" }>;
@@ -61,7 +61,7 @@ export function runTranscript(rc: RunContext): TranscriptItem[] {
   return rc.transcript;
 }
 
-function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
+export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
   if (rc.prefix) return rc.prefix;
   const row = rc.db
     .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'model.request' ORDER BY id LIMIT 1")

@@ -552,6 +552,7 @@ function checkTransition(db: Database, runId: string, status: RunStatus): void {
 
 const KERNEL_ONLY_EVENT_PREFIXES = [
   "budget.",
+  "governor.",
   "lease.",
   "verifier.",
   "plan.",
