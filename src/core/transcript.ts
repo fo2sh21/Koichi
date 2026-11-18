@@ -28,10 +28,17 @@ export interface TranscriptToolCall {
   args: unknown;
 }
 
+export interface MaskedOutput {
+  tool: string;
+  args: unknown;
+  chars: number;
+  blobRef: string;
+}
+
 export type TranscriptItem =
   | { kind: "user_text"; text: string }
   | { kind: "assistant"; text: string; reasoning: ReasoningBlock[]; toolCalls: TranscriptToolCall[] }
-  | { kind: "tool_result"; toolCallId: string; ok: boolean; content: string; synthetic?: boolean }
+  | { kind: "tool_result"; toolCallId: string; ok: boolean; content: string; synthetic?: boolean; masked?: MaskedOutput }
   | { kind: "prior_context"; text: string }
   | { kind: "summary"; text: string }
   | { kind: "note"; text: string };
@@ -197,7 +204,7 @@ export function appendTranscript(db: Database, runId: string, entries: readonly 
   });
 }
 
-export const REWRITE_KINDS = ["compaction", "fold", "supersede", "starvation_stub", "fallback", "repin", "tool_amendment", "scrub_removal"] as const;
+export const REWRITE_KINDS = ["compaction", "fold", "supersede", "starvation_stub", "fallback", "repin", "tool_amendment", "scrub_removal", "mask"] as const;
 
 export type RewriteKind = (typeof REWRITE_KINDS)[number];
 

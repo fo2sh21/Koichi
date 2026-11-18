@@ -1,14 +1,20 @@
 import { describe, test, expect } from "bun:test";
-import { openLog } from "../src/core/event-log.ts";
+import { openLog, startRun } from "../src/core/event-log.ts";
+import { projectedTranscript } from "../src/core/projections.ts";
+import { compile, compilePrefix } from "../src/context/compiler.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import {
+  appendTranscript,
   decodeTranscriptItem,
   encodeTranscriptItem,
   ingestTranscriptItems,
   loadTranscriptItem,
   pairToolResults,
+  rewriteTranscript,
   scrubTranscriptItem,
   seedItemsFromV1,
   SYNTHETIC_RESULT_TEXT,
+  type MaskedOutput,
   type TranscriptItem,
 } from "../src/core/transcript.ts";
 
@@ -130,5 +136,52 @@ describe("seed for runs paused under M0 code", () => {
 
   test("no prompt and no observations still gives one user item", () => {
     expect(seedItemsFromV1({ id: "m", nodes: [] }, [])).toEqual([{ kind: "user_text", text: "Task: m" }]);
+  });
+});
+
+describe("masked tool results", () => {
+  const masked: MaskedOutput = { tool: "read_file", args: { path: "a" }, chars: 100, blobRef: "blob:abc" };
+  const stub = "Output of read_file hidden to save context (100 characters, succeeded). Run the call again if you need it.";
+  const item: TranscriptItem = { kind: "tool_result", toolCallId: "c1", ok: true, content: stub, masked };
+
+  test("a masked item survives scrub, encode and decode byte-identically", () => {
+    const scrubbed = scrubTranscriptItem(item);
+    expect(scrubbed.secretFound).toBe(false);
+    expect(scrubbed.item).toEqual(item);
+    expect(decodeTranscriptItem(encodeTranscriptItem(item))).toEqual(item);
+    expect(encodeTranscriptItem(item)).toBe(encodeTranscriptItem(structuredClone(item)));
+    const db = openLog(":memory:");
+    const stored = ingestTranscriptItems(db, [{ source: "harness", item }]);
+    expect(loadTranscriptItem(db, stored.meta[0].blobRef)).toEqual(item);
+    db.close();
+  });
+
+  test("compile renders it as a tool message with no extra keys", () => {
+    const prefix = compilePrefix(defaultRegistry());
+    const items: TranscriptItem[] = [
+      { kind: "user_text", text: "do it" },
+      assistant({ toolCalls: [{ id: "c1", idGenerated: false, name: "read_file", args: { path: "a" } }] }),
+      item,
+    ];
+    const messages = compile(prefix, items, { passBack: "none" }).body.messages as Record<string, unknown>[];
+    const tool = messages.find((m) => m.role === "tool");
+    expect(Object.keys(tool!).sort()).toEqual(["content", "role", "tool_call_id"]);
+    expect(tool).toEqual({ role: "tool", tool_call_id: "c1", content: stub });
+  });
+
+  test("rewriteTranscript accepts kind mask", () => {
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    const first = appendTranscript(db, "r", [{ source: "user", item: { kind: "user_text", text: "hi" } }]);
+    const rw = rewriteTranscript(db, "r", {
+      kind: "mask",
+      reason: "masked 0 tool outputs older than 2 turns",
+      supersedes: [{ seq: first.event.seq, idx: 0 }],
+      entries: [{ source: "harness", item }],
+    });
+    expect(rw.event.kind).toBe("transcript.rewrite");
+    expect(JSON.parse(rw.event.payload).kind).toBe("mask");
+    expect(projectedTranscript(db, "r").filter((r) => r.superseded_by === null)).toHaveLength(1);
+    db.close();
   });
 });
