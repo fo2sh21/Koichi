@@ -1,0 +1,35 @@
+import type { EffectClass } from "../tools/contracts.ts";
+
+export interface TaskContract {
+  tier: "direct" | "plan" | "auto";
+  allowedTools: readonly string[];
+  maxEffectClass: EffectClass;
+  allowOutsideRoot: boolean;
+  maxLoopIterations: number;
+  maxToolsPerTurn: number;
+  maxSteps?: number;
+  maxTokens?: number;
+  maxCostUsd?: number;
+}
+
+export function renderTaskContract(c: TaskContract): string {
+  const budget = [
+    c.maxSteps !== undefined ? `${c.maxSteps} tool steps` : null,
+    c.maxTokens !== undefined ? `${c.maxTokens} tokens` : null,
+    c.maxCostUsd !== undefined ? `$${c.maxCostUsd.toFixed(2)}` : null,
+  ].filter((s): s is string => s !== null);
+  return [
+    "## Task contract",
+    `Tier: ${c.tier}`,
+    `Allowed tools: ${c.allowedTools.length > 0 ? [...c.allowedTools].sort().join(", ") : "none"}`,
+    `Highest effect class: ${c.maxEffectClass}`,
+    `Paths outside the project root: ${c.allowOutsideRoot ? "allowed" : "not allowed"}`,
+    `Loop iterations at most: ${c.maxLoopIterations}`,
+    `Tool calls per turn at most: ${c.maxToolsPerTurn}`,
+    `Budget: ${budget.length > 0 ? budget.join(", ") : "none set"}`,
+  ].join("\n");
+}
+
+export function renderOperatorContext(instructions: string): string {
+  return ["## Operator instructions", instructions].join("\n");
+}
