@@ -58,9 +58,17 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
   }
   const store = readStore(o.stateDir);
   if (store[projectKey(o.projectRoot)] !== undefined) {
+    const shared = projectConfigPath(o.projectRoot);
+    const ruleWarnings: string[] = [];
+    const layers = projectFiles.map((f) => {
+      if (f.path !== shared || f.config.approvals === undefined) return f.config;
+      ruleWarnings.push(`operator config ${f.path}: approvals is only read from the user file or config.local.json, ignored`);
+      const { approvals: _dropped, ...rest } = f.config;
+      return rest;
+    });
     return {
-      config: mergeConfigs(user?.config ?? null, ...projectFiles.map((f) => f.config)),
-      warnings: [...userWarnings, ...projectFiles.flatMap((f) => f.warnings)],
+      config: mergeConfigs(user?.config ?? null, ...layers),
+      warnings: [...userWarnings, ...projectFiles.flatMap((f) => f.warnings), ...ruleWarnings],
       untrustedProject: null,
     };
   }

@@ -137,4 +137,18 @@ describe("project config trust", () => {
     expect(second.warnings).toHaveLength(2);
     expect(second.warnings[1]).toContain("unknown key \"y\" ignored");
   });
+
+  test("approvals in the shared project file are ignored with a warning", () => {
+    const { state, proj, userPath, projectPath } = setup();
+    writeFileSync(userPath, JSON.stringify({ approvals: { allow: ["read_file"] } }), "utf8");
+    writeFileSync(projectPath, JSON.stringify({ instructions: "p", approvals: { allow: ["network_call"] } }), "utf8");
+    writeFileSync(join(proj, APP_DIR, "config.local.json"), JSON.stringify({ approvals: { allow: ["write_file"] } }), "utf8");
+    const first = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    trustProjectConfig(state, proj, first.untrustedProject?.sha256 ?? "");
+    const second = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(second.config).toEqual({ instructions: "p", approvals: { allow: ["read_file", "write_file"] } });
+    expect(second.warnings).toEqual([
+      `operator config ${projectPath}: approvals is only read from the user file or config.local.json, ignored`,
+    ]);
+  });
 });
