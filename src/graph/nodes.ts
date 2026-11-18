@@ -783,7 +783,7 @@ export function buildReActGraph(opts: BuildReActGraphOptions): GraphManifestSpec
       kind: "loop",
       declaredEffectClass: opts.declaredEffectClass ?? "file_write",
       prompt: opts.prompt,
-      maxIterations: opts.maxIterations ?? 10,
+      ...(opts.maxIterations !== undefined ? { maxIterations: opts.maxIterations } : {}),
       terminationCondition: { op: "eq", path: "done", value: true },
       ...(opts.maxSurface ? { maxSurface: opts.maxSurface } : {}),
     },

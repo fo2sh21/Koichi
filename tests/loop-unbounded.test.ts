@@ -8,6 +8,7 @@ import { renderTaskContract } from "../src/context/prefix-sections.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
 import { resumeGraph, runGraph, type PersistedGraphState } from "../src/graph/executor.ts";
 import {
+  buildReActGraph,
   hydrateGraphNode,
   type GraphManifestSpec,
   type GraphNodeSpec,
@@ -314,6 +315,22 @@ describe("unbounded loop nodes", () => {
       expect(resumed.status).toBe("succeeded");
     } finally {
       db.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("buildReActGraph with no maxIterations yields a loop node without maxIterations and desugars as unbounded", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "lma-react-unbounded-"));
+    try {
+      const m = buildReActGraph({ id: "x" });
+      const loopNode = m.nodes.find((n) => n.kind === "loop")!;
+      expect("maxIterations" in loopNode).toBe(false);
+      expect(loopNode.maxIterations).toBeUndefined();
+      const g = desugarManifest(m, { projectRoot: tmp });
+      expect(g.caps.maxLoopIterations).toBeUndefined();
+      expect(g.maxRetryProduct).toBe(1);
+      expect(g.totalRetryBudget).toBe(0);
+    } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
