@@ -13,3 +13,4 @@ tests/fixtures/pre-m0/paused-at-budget/state/manifests/b68c225ba81d3cfc38e4d5ded
 tests/fixtures/pre-m0/paused-at-budget/state/manifests/c446475798ca031d2e5652f20f75a736c2469641e4fa6783129dbffe643eb526 # pre-M0 fixture snapshot, content-addressed; records the capture build path, no user path
 tests/fixtures/pre-m0/paused-mid-subgraph/state/manifests/4821c1f665942e33ceea7fd4619a034cd7ce5dc1cc7907e9c8c306e87ca5d96c # pre-M0 fixture snapshot, content-addressed; records the capture build path, no user path
 tests/event-log.test.ts # fake sk- token fixture (api_key redaction case)
+tests/live-model.test.ts # mock OPENCODE_GO_API_KEY assignment, synthetic keys only
