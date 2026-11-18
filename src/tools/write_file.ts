@@ -336,7 +336,7 @@ export const writeFileTool: ToolDef = {
         throw new Error(`parent directory changed during write setup: ${rec.path}`);
       }
 
-      const tmpPath = join(verifiedParentReal, `.lma-${randomBytes(8).toString("hex")}.tmp`);
+      const tmpPath = join(verifiedParentReal, `.write-${randomBytes(8).toString("hex")}.tmp`);
       const fd = openSync(tmpPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o644);
       try {
         writeSync(fd, contentBuf, 0, contentBuf.byteLength);

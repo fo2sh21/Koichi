@@ -344,7 +344,7 @@ function restoreSingleFileSafe(
       throw new Error(`rollback refuses symlink, directory, or hardlink target: ${targetAbs}`);
     }
   }
-  const tmpPath = join(curDir, `.lma-rb-${randomBytes(8).toString("hex")}.tmp`);
+  const tmpPath = join(curDir, `.rollback-${randomBytes(8).toString("hex")}.tmp`);
   writeTmpThenRename(tmpPath, targetAbs, contentBuf, 0o644);
 }
 
