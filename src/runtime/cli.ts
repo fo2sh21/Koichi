@@ -11,6 +11,7 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { liveModel } from "./live-model.ts";
+import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -422,6 +423,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       }
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
+      const op = loadCliOperatorConfig(stateDir, projectRoot);
+      for (const w of op.warnings) console.error(w);
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -434,7 +437,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
-        ...liveModel(),
+        ...liveModel(op.providers),
+        ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
       });
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -455,6 +459,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const humanApprovalId =
         getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
 
+      const op = loadCliOperatorConfig(stateDir, projectRoot);
+      for (const w of op.warnings) console.error(w);
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -469,7 +475,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        ...liveModel(),
+        ...liveModel(op.providers),
+        ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),
           ...(grantTokens !== undefined ? { grantTokens } : {}),
@@ -478,6 +485,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         },
       });
       return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };
+    }
+
+    if (cmd === "trust") {
+      return { exitCode: 0, output: trustCliProject(stateDir, projectRoot) };
     }
 
     if (cmd === "slice") {
@@ -503,7 +514,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | slice`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | slice`,
     );
   } finally {
     db.close();
