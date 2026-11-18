@@ -7,6 +7,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import {
   ingestTranscriptItems,
   loadTranscriptItem,
+  rewriteTranscript,
   scrubTranscriptItem,
   type TranscriptEntry,
   type TranscriptItem,
@@ -204,4 +205,9 @@ export function appendToolResult(rc: RunContext, toolCallId: string, ok: boolean
 
 export function noteAppended(rc: RunContext, items: readonly TranscriptItem[]): void {
   if (rc.transcript) rc.transcript.push(...items);
+}
+
+export function applyRewrite(rc: RunContext, r: Parameters<typeof rewriteTranscript>[2]): void {
+  rewriteTranscript(rc.db, rc.runId, r);
+  rc.transcript = null;
 }
