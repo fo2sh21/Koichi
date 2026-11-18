@@ -2,16 +2,26 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { containsSecretValue } from "../core/state-dir.ts";
+import { parseJsonc } from "./jsonc.ts";
+
+export interface ProviderConfig {
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string;
+  dialect?: string;
+}
 
 export interface OperatorConfig {
   instructions?: string;
   fallback?: string[];
+  providers?: Record<string, ProviderConfig>;
 }
 
 export interface ConfigFile {
   path: string;
   text: string;
   config: OperatorConfig;
+  warnings: string[];
 }
 
 export function userConfigPath(): string {
@@ -27,12 +37,9 @@ export function readConfigFile(path: string): ConfigFile | null {
     return null;
   }
   const text = readFileSync(path, "utf8");
-  if (containsSecretValue(text)) {
-    throw new Error(`operator config ${path}: holds a secret value`);
-  }
   let value: unknown;
   try {
-    value = JSON.parse(text);
+    value = parseJsonc(text);
   } catch {
     throw new Error(`operator config ${path}: invalid JSON`);
   }
@@ -40,15 +47,23 @@ export function readConfigFile(path: string): ConfigFile | null {
     throw new Error(`operator config ${path}: must be a JSON object`);
   }
   const record = value as Record<string, unknown>;
+  const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key !== "instructions" && key !== "fallback") {
-      throw new Error(`operator config ${path}: unknown key "${key}"`);
+    if (key === "instructions" || key === "fallback" || key === "providers") {
+      continue;
     }
+    if (key === "$schema") {
+      continue;
+    }
+    warnings.push(`operator config ${path}: unknown key "${key}" ignored`);
   }
   const config: OperatorConfig = {};
   if ("instructions" in record) {
     if (typeof record.instructions !== "string") {
       throw new Error(`operator config ${path}: instructions must be a string`);
+    }
+    if (containsSecretValue(record.instructions)) {
+      throw new Error(`operator config ${path}: instructions holds a secret value`);
     }
     config.instructions = record.instructions;
   }
@@ -59,24 +74,51 @@ export function readConfigFile(path: string): ConfigFile | null {
     }
     config.fallback = [...(fallback as string[])];
   }
-  return { path, text, config };
+  if ("providers" in record) {
+    const providers = record.providers;
+    if (typeof providers !== "object" || providers === null || Array.isArray(providers)) {
+      throw new Error(`operator config ${path}: providers must be an object`);
+    }
+    const out: Record<string, ProviderConfig> = {};
+    for (const [name, entry] of Object.entries(providers as Record<string, unknown>)) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        throw new Error(`operator config ${path}: providers.${name} must be an object`);
+      }
+      const known = ["baseUrl", "model", "apiKey", "dialect"];
+      const stored: ProviderConfig = {};
+      for (const [field, fieldValue] of Object.entries(entry as Record<string, unknown>)) {
+        if (!known.includes(field)) {
+          warnings.push(`operator config ${path}: unknown key "providers.${name}.${field}" ignored`);
+          continue;
+        }
+        if (typeof fieldValue !== "string") {
+          throw new Error(`operator config ${path}: providers.${name}.${field} must be a string`);
+        }
+        (stored as Record<string, string>)[field] = fieldValue;
+      }
+      out[name] = stored;
+    }
+    config.providers = out;
+  }
+  return { path, text, config, warnings };
 }
 
-export function mergeConfigs(user: OperatorConfig | null, project: OperatorConfig | null): OperatorConfig {
+export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConfig {
   const parts: string[] = [];
-  if (user?.instructions !== undefined && user.instructions !== "") {
-    parts.push(user.instructions);
+  let fallback: string[] | undefined;
+  let providers: Record<string, ProviderConfig> | undefined;
+  for (const layer of layers) {
+    if (!layer) continue;
+    if (layer.instructions) parts.push(layer.instructions);
+    if (layer.fallback !== undefined) fallback = layer.fallback;
+    if (layer.providers !== undefined) {
+      providers ??= {};
+      for (const [name, p] of Object.entries(layer.providers)) providers[name] = { ...providers[name], ...p };
+    }
   }
-  if (project?.instructions !== undefined && project.instructions !== "") {
-    parts.push(project.instructions);
-  }
-  const fallback = project?.fallback ?? user?.fallback;
   const out: OperatorConfig = {};
-  if (parts.length > 0) {
-    out.instructions = parts.join("\n\n");
-  }
-  if (fallback !== undefined) {
-    out.fallback = [...fallback];
-  }
+  if (parts.length > 0) out.instructions = parts.join("\n\n");
+  if (fallback !== undefined) out.fallback = [...fallback];
+  if (providers !== undefined) out.providers = providers;
   return out;
 }

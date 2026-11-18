@@ -43,7 +43,6 @@ describe("operator config files", () => {
     const cases: Array<{ body: string; reason: string }> = [
       { body: "not json", reason: "invalid JSON" },
       { body: "[]", reason: "must be a JSON object" },
-      { body: JSON.stringify({ model: "x" }), reason: 'unknown key "model"' },
       { body: JSON.stringify({ instructions: 5 }), reason: "instructions must be a string" },
       { body: JSON.stringify({ fallback: ["a", 1] }), reason: "fallback must be an array of strings" },
     ];
@@ -104,5 +103,71 @@ describe("operator config files", () => {
         process.env.LMA_USER_CONFIG = prev;
       }
     }
+  });
+
+  test("unknown keys are warned about and ignored; $schema is silent", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ $schema: "x", model: "m", instructions: "i" }), "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config).toEqual({ instructions: "i" });
+    expect(got?.warnings).toHaveLength(1);
+    expect(got?.warnings[0]).toContain(path);
+    expect(got?.warnings[0]).toContain('unknown key "model" ignored');
+  });
+
+  test("comments and trailing commas are accepted", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    writeFileSync(path, "// top\n{\n  /* block */ \"instructions\": \"a // not a comment\",\n  \"fallback\": [\"x\",],\n}\n", "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config).toEqual({ instructions: "a // not a comment", fallback: ["x"] });
+    expect(got?.warnings).toEqual([]);
+  });
+
+  test("a provider key may hold a secret", () => {
+    const dir = freshDir();
+    const path = join(dir, "config.json");
+    const key = "sk-" + "a".repeat(40);
+    writeFileSync(path, JSON.stringify({ providers: { "opencode-go": { apiKey: key, model: "m" } } }), "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config.providers).toEqual({ "opencode-go": { apiKey: key, model: "m" } });
+  });
+
+  test("bad provider entries are errors; unknown provider fields warn", () => {
+    const dir = freshDir();
+    const bad: Array<{ body: string; reason: string }> = [
+      { body: JSON.stringify({ providers: [] }), reason: "providers must be an object" },
+      { body: JSON.stringify({ providers: { a: 1 } }), reason: "providers.a must be an object" },
+      { body: JSON.stringify({ providers: { a: { apiKey: 5 } } }), reason: "providers.a.apiKey must be a string" },
+    ];
+    for (let i = 0; i < bad.length; i++) {
+      const c = bad[i] as { body: string; reason: string };
+      const path = join(dir, `provider-bad-${i}.json`);
+      writeFileSync(path, c.body, "utf8");
+      let message = "";
+      try {
+        readConfigFile(path);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toContain(c.reason);
+    }
+    const path = join(dir, "provider-warn.json");
+    writeFileSync(path, JSON.stringify({ providers: { a: { color: "red" } } }), "utf8");
+    const got = readConfigFile(path);
+    expect(got?.config.providers).toEqual({ a: {} });
+    expect(got?.warnings).toHaveLength(1);
+    expect(got?.warnings[0]).toContain('unknown key "providers.a.color" ignored');
+  });
+
+  test("merge takes any number of layers", () => {
+    expect(
+      mergeConfigs(
+        { instructions: "u", providers: { a: { model: "m1", apiKey: "k" } } },
+        { fallback: ["a"] },
+        { instructions: "l", fallback: ["b"], providers: { a: { model: "m2" } } },
+      ),
+    ).toEqual({ instructions: "u\n\nl", fallback: ["b"], providers: { a: { model: "m2", apiKey: "k" } } });
   });
 });
