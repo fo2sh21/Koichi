@@ -12,6 +12,7 @@ import {
   type TranscriptItem,
 } from "../../core/transcript.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
+import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
@@ -108,6 +109,14 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const { db, runId, opts } = rc;
   const transcript = runTranscript(rc);
   const inputs = newInputs(rc, transcript, prompt);
+  if (opts.profile?.instructionFiles !== "off") {
+    inputs.push(
+      ...instructionFileEntries(
+        [...transcript, ...inputs.map((e) => e.item)],
+        readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
+      ),
+    );
+  }
   const items = [...transcript, ...inputs.map((e) => e.item)];
   const prefix = pinnedPrefix(rc);
   const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });

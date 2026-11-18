@@ -12,6 +12,7 @@ export interface DialectProfile {
   passBack: PassBackRule;
   sessionHeader?: string;
   includeUsage: boolean;
+  instructionFiles?: "pair" | "off";
 }
 
 export const OPENCODE_GO: DialectProfile = {
@@ -27,6 +28,7 @@ export const OPENCODE_GO: DialectProfile = {
   passBack: "required",
   sessionHeader: "x-opencode-session",
   includeUsage: true,
+  instructionFiles: "off",
 };
 
 export const DEEPSEEK: DialectProfile = {
@@ -40,6 +42,7 @@ export const DEEPSEEK: DialectProfile = {
   streamingToolCalls: true,
   passBack: "required",
   includeUsage: true,
+  instructionFiles: "off",
 };
 
 export function localProfile(baseUrl: string, overrides: Partial<DialectProfile> = {}): DialectProfile {
