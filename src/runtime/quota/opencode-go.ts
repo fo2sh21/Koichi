@@ -1,20 +1,12 @@
-import type { QuotaErrorKind, QuotaReading, QuotaWindow } from "../../providers/quota-types.ts";
+import type { QuotaReading, QuotaWindow } from "../../providers/quota-types.ts";
+import { fetchQuotaJson, isRecord, quotaErrorReading, type QuotaHttpDeps } from "./http.ts";
 
 const DEFAULT_USAGE_URL = "https://opencode.ai/zen/go/v1/usage";
-const DEFAULT_TIMEOUT_MS = 10_000;
+const SOURCE = "opencode-go";
 const WINDOW_ORDER = ["rolling", "weekly", "monthly"] as const;
 
-export interface ReadGoQuotaDeps {
-  fetch: typeof fetch;
-  apiKey: string;
+export interface ReadGoQuotaDeps extends QuotaHttpDeps {
   orgId?: string;
-  nowMs: () => number;
-  url?: string;
-  timeoutMs?: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function parseGoUsage(body: unknown): QuotaWindow[] | null {
@@ -37,8 +29,6 @@ export function parseGoUsage(body: unknown): QuotaWindow[] | null {
 }
 
 export async function readGoQuota(deps: ReadGoQuotaDeps): Promise<QuotaReading> {
-  const url = deps.url ?? DEFAULT_USAGE_URL;
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${deps.apiKey}`,
   };
@@ -46,50 +36,22 @@ export async function readGoQuota(deps: ReadGoQuotaDeps): Promise<QuotaReading> 
     headers["x-opencode-org-id"] = deps.orgId;
   }
 
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
-  const fail = (kind: QuotaErrorKind, status?: number): QuotaReading => ({
-    source: "opencode-go",
-    fetchedAtMs: deps.nowMs(),
-    error: status === undefined ? { kind } : { kind, status },
+  const fetched = await fetchQuotaJson({
+    source: SOURCE,
+    fetch: deps.fetch,
+    url: deps.url ?? DEFAULT_USAGE_URL,
+    headers,
+    nowMs: deps.nowMs,
+    timeoutMs: deps.timeoutMs,
+    mapStatus: (status) => (status === 403 ? "no_plan" : null),
   });
+  if (!fetched.ok) return fetched.reading;
 
-  try {
-    let res: Response;
-    try {
-      res = await deps.fetch(url, {
-        method: "GET",
-        headers,
-        signal: controller.signal,
-      });
-    } catch {
-      return fail(timedOut || controller.signal.aborted ? "timeout" : "network");
-    }
-
-    if (res.status === 403) return fail("no_plan");
-    if (res.status === 401) return fail("auth");
-    if (!res.ok) return fail("http", res.status);
-
-    let body: unknown;
-    try {
-      body = await res.json();
-    } catch {
-      return fail(timedOut || controller.signal.aborted ? "timeout" : "malformed");
-    }
-
-    const windows = parseGoUsage(body);
-    if (!windows) return fail("malformed");
-    return {
-      source: "opencode-go",
-      fetchedAtMs: deps.nowMs(),
-      windows,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+  const windows = parseGoUsage(fetched.body);
+  if (!windows) return quotaErrorReading(SOURCE, deps.nowMs(), "malformed");
+  return {
+    source: SOURCE,
+    fetchedAtMs: deps.nowMs(),
+    windows,
+  };
 }
