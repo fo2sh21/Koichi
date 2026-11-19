@@ -15,6 +15,7 @@ export type {
   PendingSubgraphState,
   PersistedGraphState,
   ResumeGraphOptions,
+  RunAttachment,
   SubgraphStackFrame,
 } from "./engine/types.ts";
 import type { GraphExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./engine/types.ts";

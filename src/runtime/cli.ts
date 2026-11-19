@@ -1,3 +1,4 @@
+import { loadAttachment, type AttachmentPart } from "../context/attachments.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -342,6 +343,20 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (idx >= 0 && idx + 1 < args.length) return args[idx + 1];
     return undefined;
   };
+  const getFlags = (name: string): string[] => {
+    const out: string[] = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]!;
+      if (a === name) {
+        if (i + 1 >= args.length) throw new Error(`missing value for ${name}`);
+        out.push(args[i + 1]!);
+        i++;
+      } else if (a.startsWith(`${name}=`)) {
+        out.push(a.slice(name.length + 1));
+      }
+    }
+    return out;
+  };
   const hasFlag = (name: string): boolean => args.includes(name);
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
@@ -454,7 +469,18 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "run") {
       const manifestPath = args[1];
       if (!manifestPath) {
-        throw new Error("usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--approve-plan]");
+        throw new Error("usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--approve-plan] [--attach <path>]");
+      }
+      const attachments: { part: AttachmentPart; content: Buffer }[] = [];
+      for (const attachPath of getFlags("--attach")) {
+        const res = loadAttachment(attachPath, {
+          projectRoot,
+          allowedRoots: outsideRootPolicy?.allowedRoots,
+          stateDir,
+          harnessRoot,
+        });
+        if (!res.ok) return { exitCode: 2, output: res.reason };
+        attachments.push({ part: res.part, content: res.content });
       }
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
@@ -474,6 +500,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
+        ...(attachments.length > 0 ? { attachments } : {}),
         ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }),
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),

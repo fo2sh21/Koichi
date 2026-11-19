@@ -4,14 +4,13 @@ import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcript.ts";
-import { compile } from "../../context/compiler.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import { summarize, SummaryFailed, summaryItemText, type SummaryAttempt, type SummarySend } from "../../context/summary.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
-import { FATAL, pinnedPrefix, ProviderTurnError } from "./provider-turn.ts";
+import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -23,11 +22,7 @@ export function compactionTarget(cfg: GovernorConfig): number {
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
   return async (items) => {
     const prefix = pinnedPrefix(rc);
-    const req = compile(prefix.bytes, items, {
-      passBack: provider.capabilities.passBack,
-      profile: rc.opts.profile,
-      model: rc.opts.model,
-    });
+    const req = compileRunRequest(rc, provider, items, prefix);
     const sessionHeader = rc.opts.profile?.sessionHeader;
     const sessionId = rc.sessionId ?? rc.persisted.sessionId ?? undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };

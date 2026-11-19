@@ -1,3 +1,4 @@
+import type { AttachmentPart } from "../../context/attachments.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
 import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { Provider } from "../../providers/types.ts";
@@ -93,6 +94,11 @@ export interface PersistedGraphState {
   };
 }
 
+export interface RunAttachment {
+  part: AttachmentPart;
+  content: Buffer;
+}
+
 export interface GraphExecutorOptions {
   mode: Mode;
   projectRoot: string;
@@ -110,6 +116,7 @@ export interface GraphExecutorOptions {
   provider?: Provider;
   profile?: DialectProfile;
   model?: string;
+  attachments?: readonly RunAttachment[];
   /** Merged operator config instructions; pinned into the prefix at run start, so later edits never reach a running run. */
   operatorInstructions?: string;
   approvalsAllow?: readonly string[];

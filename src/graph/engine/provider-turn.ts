@@ -12,12 +12,13 @@ import {
   type TranscriptEntry,
   type TranscriptItem,
 } from "../../core/transcript.ts";
+import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
-import type { BrokenToolCall, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
+import type { BrokenToolCall, CompiledRequest, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
@@ -113,10 +114,56 @@ export function pinnedSession(rc: RunContext): string {
   return rc.sessionId;
 }
 
+export function compileRunRequest(
+  rc: RunContext,
+  provider: Provider,
+  items: readonly TranscriptItem[],
+  prefix = pinnedPrefix(rc),
+): CompiledRequest {
+  const attachments = new Map<string, Buffer>();
+  for (const item of items) {
+    if (item.kind === "attachment" && !attachments.has(item.blobRef)) {
+      attachments.set(item.blobRef, readDbBlob(rc.db, item.blobRef));
+    }
+  }
+  return compile(prefix.bytes, items, {
+    passBack: provider.capabilities.passBack,
+    profile: rc.opts.profile,
+    model: rc.opts.model,
+    attachments,
+    imageInput: rc.opts.profile?.imageInput,
+  });
+}
+
+function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]): TranscriptEntry[] {
+  const list = rc.opts.attachments;
+  if (!list || list.length === 0) return [];
+  if (transcript.some((i) => i.kind === "user_text" || i.kind === "attachment" || i.kind === "summary")) return [];
+  return list.map(({ part, content }) => {
+    const blobRef =
+      part.media === "image"
+        ? storeDbBlob(rc.db, content, { allowBinary: true, maxBytes: MAX_IMAGE_BYTES })
+        : storeDbBlob(rc.db, content);
+    const item: TranscriptItem = {
+      kind: "attachment",
+      name: part.name,
+      media: part.media,
+      mime: part.mime,
+      bytes: part.bytes,
+      blobRef,
+    };
+    return { source: "user", item: scrubTranscriptItem(item).item };
+  });
+}
+
 function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
+  const entries: TranscriptEntry[] = [];
   const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
-  if (text === undefined || transcript.some((i) => i.kind === "user_text" && i.text === text)) return [];
-  return [{ source: "user", item: scrubTranscriptItem({ kind: "user_text", text }).item }];
+  if (text !== undefined && !transcript.some((i) => i.kind === "user_text" && i.text === text)) {
+    entries.push({ source: "user", item: scrubTranscriptItem({ kind: "user_text", text }).item });
+  }
+  entries.push(...attachmentEntries(rc, transcript));
+  return entries;
 }
 
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
@@ -134,7 +181,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   if (rc.pendingNotes.length > 0) inputs.push(...rc.pendingNotes);
   const items = [...transcript, ...inputs.map((e) => e.item)];
   const prefix = pinnedPrefix(rc);
-  const req = compile(prefix.bytes, items, { passBack: provider.capabilities.passBack, profile: opts.profile, model: opts.model });
+  const req = compileRunRequest(rc, provider, items, prefix);
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
