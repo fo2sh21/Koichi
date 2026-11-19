@@ -63,6 +63,12 @@ export async function runCalibrateCommand(
 
   const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;
   const profile = profileFor(providerName, cfg);
+  if (profile.wire === "anthropic") {
+    return {
+      exitCode: 2,
+      output: `calibrate does not support "${providerName}": its probes speak Chat Completions, not Anthropic Messages`,
+    };
+  }
   const apiKey = (profile.apiKeyEnv ? process.env[profile.apiKeyEnv] : undefined) || cfg?.apiKey;
   if (profile.keyRequired && !apiKey) {
     const missing = profile.apiKeyEnv ? `${profile.apiKeyEnv} is not set; ` : "";

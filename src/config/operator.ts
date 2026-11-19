@@ -8,12 +8,16 @@ import { mergePricingConfig, parsePricingConfig, type PricingConfig, type Pricin
 
 export type { PricingConfig, PricingModelConfig };
 
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ProviderConfig {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
   dialect?: string;
   imageInput?: boolean;
+  effort?: EffortLevel;
+  maxOutputTokens?: number;
 }
 
 export interface QuotaSourceConfig {
@@ -140,6 +144,7 @@ export function readConfigFile(path: string): ConfigFile | null {
         throw new Error(`operator config ${path}: providers.${name} must be an object`);
       }
       const known = ["baseUrl", "model", "apiKey", "dialect"];
+      const effortLevels = new Set(["low", "medium", "high", "xhigh", "max"]);
       const stored: ProviderConfig = {};
       for (const [field, fieldValue] of Object.entries(entry as Record<string, unknown>)) {
         if (field === "imageInput") {
@@ -147,6 +152,20 @@ export function readConfigFile(path: string): ConfigFile | null {
             throw new Error(`operator config ${path}: providers.${name}.imageInput must be a boolean`);
           }
           stored.imageInput = fieldValue;
+          continue;
+        }
+        if (field === "effort") {
+          if (typeof fieldValue !== "string" || !effortLevels.has(fieldValue)) {
+            throw new Error(`operator config ${path}: providers.${name}.effort must be one of low, medium, high, xhigh, max`);
+          }
+          stored.effort = fieldValue as EffortLevel;
+          continue;
+        }
+        if (field === "maxOutputTokens") {
+          if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
+            throw new Error(`operator config ${path}: providers.${name}.maxOutputTokens must be a positive integer`);
+          }
+          stored.maxOutputTokens = fieldValue;
           continue;
         }
         if (!known.includes(field)) {

@@ -17,6 +17,7 @@ export interface DialectProfile {
   sessionHeader?: string;
   includeUsage: boolean;
   cachedInsideInput?: boolean;
+  cacheWriteInsideInput?: boolean;
   reportsPrice?: boolean;
   imageInput?: boolean;
   instructionFiles?: "pair" | "off";
@@ -52,6 +53,25 @@ export const DEEPSEEK: DialectProfile = {
   includeUsage: true,
   cachedInsideInput: true,
   instructionFiles: "off",
+};
+
+export const ANTHROPIC: DialectProfile = {
+  id: "anthropic",
+  baseUrl: "https://api.anthropic.com/v1",
+  defaultModel: "claude-opus-5-5",
+  apiKeyEnv: "ANTHROPIC_API_KEY",
+  keyRequired: true,
+  maxTokensField: "max_tokens",
+  wire: "anthropic",
+  maxOutputTokens: 64000,
+  streaming: true,
+  streamingToolCalls: true,
+  passBack: "omit-as-run",
+  includeUsage: false,
+  cachedInsideInput: true,
+  cacheWriteInsideInput: true,
+  imageInput: true,
+  instructionFiles: "pair",
 };
 
 export function localProfile(baseUrl: string, overrides: Partial<DialectProfile> = {}): DialectProfile {

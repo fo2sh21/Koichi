@@ -14,7 +14,7 @@ export interface PriceTurnResult {
 }
 
 export interface PriceTurnContext {
-  profile: Pick<DialectProfile, "id" | "cachedInsideInput" | "reportsPrice">;
+  profile: Pick<DialectProfile, "id" | "cachedInsideInput" | "cacheWriteInsideInput" | "reportsPrice">;
   providerName?: string;
   model?: string;
   pricing?: PricingConfig;
@@ -30,7 +30,11 @@ interface TokenCounts {
   contextTokens: number;
 }
 
-function extractTokenCounts(usage: Usage, cachedInsideInput: boolean | undefined): TokenCounts | null {
+function extractTokenCounts(
+  usage: Usage,
+  cachedInsideInput: boolean | undefined,
+  cacheWriteInsideInput: boolean | undefined,
+): TokenCounts | null {
   const cachedRead = usage.cacheReadTokens ?? 0;
   const cacheWrite = usage.cacheWriteTokens ?? 0;
   if (
@@ -44,7 +48,8 @@ function extractTokenCounts(usage: Usage, cachedInsideInput: boolean | undefined
   if (usage.inputTokens < 0 || usage.outputTokens < 0 || cachedRead < 0 || cacheWrite < 0) {
     return null;
   }
-  const uncachedInput = cachedInsideInput ? usage.inputTokens - cachedRead : usage.inputTokens;
+  const uncachedInput =
+    usage.inputTokens - (cachedInsideInput ? cachedRead : 0) - (cacheWriteInsideInput ? cacheWrite : 0);
   if (uncachedInput < 0) return null;
   const contextTokens = cachedInsideInput ? usage.inputTokens : usage.inputTokens + cachedRead;
   return { uncachedInput, cachedRead, cacheWrite, output: usage.outputTokens, contextTokens };
@@ -105,7 +110,7 @@ export function priceTurnWithSource(usage: Usage, ctx: PriceTurnContext): PriceT
     return { usd: usage.providerCostUsd, source: "provider" };
   }
   if (!ctx.model) return { usd: null };
-  const tokens = extractTokenCounts(usage, ctx.profile.cachedInsideInput);
+  const tokens = extractTokenCounts(usage, ctx.profile.cachedInsideInput, ctx.profile.cacheWriteInsideInput);
   if (!tokens) return { usd: null };
 
   const providerName = ctx.providerName ?? ctx.profile.id;

@@ -3,15 +3,16 @@ import type { CalibratedFields } from "../calibrate/types.ts";
 import type { PricingConfig, ProviderConfig } from "../config/operator.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
+import { createAnthropicProvider } from "../providers/anthropic.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
 import { loadPriceCatalog, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
-import { DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
+import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import type { Provider } from "../providers/types.ts";
 
 type Providers = Readonly<Record<string, ProviderConfig>> | undefined;
 
-const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK };
+const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK, anthropic: ANTHROPIC };
 
 export interface ProviderPricingOptions {
   catalog?: PriceCatalogSource;
@@ -58,31 +59,29 @@ export interface NamedProvider {
   model?: string;
 }
 
+function configOverrides(cfg: ProviderConfig | undefined): Partial<DialectProfile> {
+  const out: Partial<DialectProfile> = {};
+  if (cfg?.imageInput !== undefined) out.imageInput = cfg.imageInput;
+  if (cfg?.effort !== undefined) out.effort = cfg.effort;
+  if (cfg?.maxOutputTokens !== undefined) out.maxOutputTokens = cfg.maxOutputTokens;
+  return out;
+}
+
 export function profileFor(name: string, cfg: ProviderConfig | undefined): DialectProfile {
   const builtIn = Object.hasOwn(BUILT_IN, name) ? BUILT_IN[name] : undefined;
+  const overrides = configOverrides(cfg);
   if (builtIn) {
-    return cfg?.imageInput !== undefined ? { ...builtIn, imageInput: cfg.imageInput } : builtIn;
+    return Object.keys(overrides).length > 0 ? { ...builtIn, ...overrides } : builtIn;
   }
   if (!cfg) throw new Error(`unknown provider "${name}": not built in and not defined under providers`);
   if (!cfg.baseUrl) throw new Error(`provider "${name}" needs a baseUrl`);
   if (cfg.dialect === undefined) {
-    return localProfile(cfg.baseUrl, { id: name, ...(cfg.imageInput !== undefined ? { imageInput: cfg.imageInput } : {}) });
+    return localProfile(cfg.baseUrl, { id: name, ...overrides });
   }
   const base = Object.hasOwn(BUILT_IN, cfg.dialect) ? BUILT_IN[cfg.dialect] : undefined;
   if (!base) throw new Error(`provider "${name}": unknown dialect "${cfg.dialect}"`);
-  return {
-    id: name,
-    baseUrl: cfg.baseUrl,
-    keyRequired: base.keyRequired,
-    maxTokensField: base.maxTokensField,
-    streaming: base.streaming,
-    streamingToolCalls: base.streamingToolCalls,
-    passBack: base.passBack,
-    includeUsage: base.includeUsage,
-    ...(base.cachedInsideInput !== undefined ? { cachedInsideInput: base.cachedInsideInput } : {}),
-    ...(base.reportsPrice !== undefined ? { reportsPrice: base.reportsPrice } : {}),
-    ...(cfg.imageInput !== undefined ? { imageInput: cfg.imageInput } : {}),
-  };
+  const { id: _id, baseUrl: _baseUrl, defaultModel: _defaultModel, apiKeyEnv: _apiKeyEnv, ...rest } = base;
+  return { ...rest, id: name, baseUrl: cfg.baseUrl, ...overrides };
 }
 
 function normalizeBaseUrl(url: string): string {
@@ -151,16 +150,19 @@ export function resolveNamedProvider(
     writeErr,
   );
   const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
+  const providerOpts = {
+    ...(apiKey ? { apiKey } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
+    env: {},
+    random: Math.random,
+    nowMs: Date.now,
+    catalog,
+    ...(pricingOpts?.pricing ? { pricing: pricingOpts.pricing } : {}),
+  };
+  const provider =
+    profile.wire === "anthropic" ? createAnthropicProvider(profile, providerOpts) : createOpenAICompatProvider(profile, providerOpts);
   return {
-    provider: createOpenAICompatProvider(profile, {
-      ...(apiKey ? { apiKey } : {}),
-      ...(baseUrl ? { baseUrl } : {}),
-      env: {},
-      random: Math.random,
-      nowMs: Date.now,
-      catalog,
-      ...(pricingOpts?.pricing ? { pricing: pricingOpts.pricing } : {}),
-    }),
+    provider,
     profile,
     ...(model ? { model } : {}),
   };

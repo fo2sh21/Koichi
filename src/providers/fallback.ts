@@ -11,8 +11,12 @@ export function createFallbackProvider(entries: readonly FallbackEntry[]): Provi
   const primary = entries[0];
   if (!primary) throw new Error("fallback chain is empty");
   if (primary.model !== undefined) throw new Error("the primary's model comes from the compiled request");
+  const wire = primary.provider.capabilities.wire ?? "openai";
   const required = primary.provider.capabilities.passBack === "required";
   for (const e of entries.slice(1)) {
+    if ((e.provider.capabilities.wire ?? "openai") !== wire) {
+      throw new Error(`fallback ${e.provider.id} uses ${e.provider.capabilities.wire ?? "openai"} wire, expected ${wire} like ${primary.provider.id}`);
+    }
     if ((e.provider.capabilities.passBack === "required") !== required) {
       throw new Error(`fallback ${e.provider.id} needs a different passBack body than ${primary.provider.id}`);
     }
