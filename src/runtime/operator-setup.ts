@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
-import type { ProviderConfig } from "../config/operator.ts";
+import type { ProviderConfig, QuotaConfig } from "../config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 import { defaultRegistry } from "../tools/registry.ts";
@@ -10,6 +10,7 @@ export interface CliOperatorConfig {
   providers?: Readonly<Record<string, ProviderConfig>>;
   fallback?: readonly string[];
   approvalsAllow?: readonly string[];
+  quota?: QuotaConfig;
   warnings: string[];
 }
 
@@ -45,6 +46,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
     ...(loaded.config.providers ? { providers: loaded.config.providers } : {}),
     ...(loaded.config.fallback ? { fallback: loaded.config.fallback } : {}),
     ...(approvalsAllow ? { approvalsAllow } : {}),
+    ...(loaded.config.quota ? { quota: loaded.config.quota } : {}),
     warnings,
   };
 }
