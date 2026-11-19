@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { assembleResponse } from "../src/providers/assemble.ts";
 import { createOpenAICompatProvider } from "../src/providers/openai-compat.ts";
 import { parsePriceCatalog } from "../src/providers/price-catalog.ts";
-import { priceTurn, type PriceCatalogSource } from "../src/providers/pricing.ts";
-import { DEEPSEEK, OPENCODE_GO, localProfile, type DialectProfile } from "../src/providers/profiles.ts";
+import { priceTurn, priceTurnWithSource, type PriceCatalogSource } from "../src/providers/pricing.ts";
+import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, type DialectProfile } from "../src/providers/profiles.ts";
 import type { CompiledRequest } from "../src/providers/types.ts";
 import { profileFor, resolveNamedProvider } from "../src/runtime/provider-registry.ts";
 
@@ -267,5 +267,26 @@ describe("provider integration", () => {
     const resp = await assembleResponse(named!.provider.send(req, new AbortController().signal), { toolNames: [] });
     expect(typeof resp.usage?.priceUsd).toBe("number");
     expect(resp.usage!.priceUsd!).toBeGreaterThan(0);
+  });
+});
+
+describe("anthropic snapshot prices", () => {
+  const catalog: PriceCatalogSource = { catalog: { anthropic: parsedSnapshot.anthropic! }, source: "snapshot" };
+
+  test("the snapshot prices the default Claude models", () => {
+    for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"]) {
+      const r = priceTurnWithSource({ inputTokens: 1000, outputTokens: 100 }, { profile: ANTHROPIC, model, catalog, nowMs: 0 });
+      expect(r.source).toBe("snapshot");
+      expect(r.usd!).toBeGreaterThan(0);
+    }
+  });
+
+  test("cache reads and 5m writes come out of the input total", () => {
+    const r = priceTurnWithSource(
+      { inputTokens: 100_000, cacheReadTokens: 60_000, cacheWriteTokens: 30_000, outputTokens: 2_000 },
+      { profile: ANTHROPIC, model: "claude-opus-5-5", catalog, nowMs: 0 },
+    );
+    expect(r.source).toBe("snapshot");
+    expect(r.usd).toBeCloseTo((10_000 * 4 + 60_000 * 0.2 + 30_000 * 5 + 2_000 * 20) / 1_000_000, 12);
   });
 });

@@ -167,7 +167,7 @@ describe("loadPriceCatalog", () => {
     expect(fetchCalls).toBe(0);
     expect(lookupCost(loaded.catalog, "deepseek", "deepseek-flash")).toBeDefined();
     expect(lookupCost(loaded.catalog, "opencode-go", "mimo-v2.5-pro")).toBeDefined();
-    expect(Object.keys(loaded.catalog).sort()).toEqual(["deepseek", "opencode", "opencode-go", "openrouter"]);
+    expect(Object.keys(loaded.catalog).sort()).toEqual(["anthropic", "deepseek", "opencode", "opencode-go", "openrouter"]);
     await loaded.refresh();
     expect(fetchCalls).toBe(0);
   });
@@ -488,7 +488,7 @@ describe("updatePriceSnapshot", () => {
         "https://example.test/api.json",
         outPath,
       ),
-    ).rejects.toThrow(/only 2 of 4/);
+    ).rejects.toThrow(/only 2 of 5/);
 
     await expect(
       updatePriceSnapshot(
@@ -504,7 +504,7 @@ describe("updatePriceSnapshot", () => {
           "opencode-go": { models: { a: { cost: makeCost(1, 2) } } },
           opencode: { models: { b: { cost: makeCost(1, 2) } } },
           deepseek: { models: { c: { cost: makeCost(1, 2) } } },
-          anthropic: { models: { d: { cost: makeCost(1, 2) } } },
+          google: { models: { d: { cost: makeCost(1, 2) } } },
         })) as unknown as typeof fetch,
       "https://example.test/api.json",
       outPath,

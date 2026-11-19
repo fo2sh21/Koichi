@@ -6,7 +6,7 @@ import {
   type PriceCatalog,
 } from "../src/providers/price-catalog.ts";
 
-export const SNAPSHOT_PROVIDERS = ["opencode-go", "opencode", "deepseek", "openrouter"] as const;
+export const SNAPSHOT_PROVIDERS = ["opencode-go", "opencode", "deepseek", "openrouter", "anthropic"] as const;
 const MIN_REQUIRED_PROVIDERS = 3;
 const OUT_PATH = join(import.meta.dir, "..", "src", "providers", "price-snapshot.json");
 
