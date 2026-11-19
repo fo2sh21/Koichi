@@ -382,9 +382,9 @@ describe("readAntigravityQuota", () => {
     const entry = DISPLAY_QUOTA_SOURCES.find((s) => s.name === "antigravity");
     expect(entry).toBeDefined();
     expect(entry?.restricted).toBe(true);
-    expect(enabledDisplaySources(undefined)).toEqual([]);
-    expect(enabledDisplaySources({ sources: { antigravity: { enabled: true } } }).map((s) => s.provider)).toEqual([
+    expect(enabledDisplaySources(undefined).map((s) => s.provider)).not.toContain("antigravity");
+    expect(enabledDisplaySources({ sources: { antigravity: { enabled: true } } }).map((s) => s.provider)).toContain(
       "antigravity",
-    ]);
+    );
   });
 });

@@ -72,9 +72,10 @@ const CLEAN_ENV = {
 };
 
 describe("display quota source registry and --all", () => {
-  test("registry registers antigravity as restricted display source", () => {
+  test("registry registers antigravity as restricted and codex as open display sources", () => {
     expect(DISPLAY_QUOTA_SOURCES.map((s) => ({ name: s.name, restricted: s.restricted }))).toEqual([
       { name: "antigravity", restricted: true },
+      { name: "codex", restricted: false },
     ]);
   });
 
@@ -294,7 +295,7 @@ describe("display quota source registry and --all", () => {
 
   test("--all prints display source auth hint and works without chain sources", async () => {
     const { base, state, proj } = setup({
-      quota: { sources: { "fake-auth": { enabled: true } } },
+      quota: { sources: { "fake-auth": { enabled: true }, codex: { enabled: false } } },
     });
     const displaySources: DisplayQuotaSource[] = [
       {

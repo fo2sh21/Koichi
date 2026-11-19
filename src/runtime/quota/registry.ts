@@ -1,6 +1,7 @@
 import type { QuotaConfig } from "../../config/operator.ts";
 import type { QuotaReading, QuotaSource } from "../../providers/quota-types.ts";
 import { readAntigravityQuota } from "./antigravity.ts";
+import { readCodexQuota } from "./codex.ts";
 
 export interface DisplayQuotaSource {
   name: string;
@@ -13,6 +14,11 @@ export const DISPLAY_QUOTA_SOURCES: readonly DisplayQuotaSource[] = [
     name: "antigravity",
     restricted: true,
     read: () => readAntigravityQuota(),
+  },
+  {
+    name: "codex",
+    restricted: false,
+    read: () => readCodexQuota(),
   },
 ];
 
