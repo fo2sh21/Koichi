@@ -6,10 +6,16 @@ export interface QuotaWindow {
   confidence: "reported" | "estimated";
 }
 
+export interface QuotaBalance {
+  currency: string;
+  amount: number;
+  available: boolean;
+}
+
 export type QuotaErrorKind = "no_plan" | "auth" | "http" | "network" | "timeout" | "malformed";
 
 export type QuotaReading =
-  | { source: string; fetchedAtMs: number; windows: QuotaWindow[] }
+  | { source: string; fetchedAtMs: number; windows: QuotaWindow[]; balances?: QuotaBalance[] }
   | { source: string; fetchedAtMs: number; error: { kind: QuotaErrorKind; status?: number } };
 
 export interface QuotaGate {
