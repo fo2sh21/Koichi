@@ -44,6 +44,9 @@ export interface Usage {
   cacheWriteTokens?: number;
   reasoningTokens?: number;
   providerCostUsd?: number;
+  listCostUsd?: number;
+  allowanceUsd?: number;
+  billingSource?: string;
 }
 
 // No wire parser may produce this: it lets a scripted turn steer the kernel in ways a real model turn cannot.

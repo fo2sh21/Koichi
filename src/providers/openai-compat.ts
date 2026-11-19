@@ -43,6 +43,7 @@ function mapFinish(raw: unknown): FinishReason | undefined {
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
 export function mapUsage(u: unknown): Usage | undefined {
   if (typeof u !== "object" || u === null) return undefined;
@@ -50,7 +51,8 @@ export function mapUsage(u: unknown): Usage | undefined {
   const inputTokens = num(o.prompt_tokens);
   const outputTokens = num(o.completion_tokens);
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
-  const go = typeof o.opencode?.tokens === "object" && o.opencode.tokens !== null ? (o.opencode.tokens as Record<string, unknown>) : undefined;
+  const opencode = typeof o.opencode === "object" && o.opencode !== null ? (o.opencode as Record<string, unknown>) : undefined;
+  const go = typeof opencode?.tokens === "object" && opencode.tokens !== null ? (opencode.tokens as Record<string, unknown>) : undefined;
   const usage: Usage = { inputTokens, outputTokens };
   const cacheRead = num(go?.cache_read) ?? num(o.prompt_tokens_details?.cached_tokens) ?? num(o.prompt_cache_hit_tokens);
   if (cacheRead !== undefined) usage.cacheReadTokens = cacheRead;
@@ -61,6 +63,12 @@ export function mapUsage(u: unknown): Usage | undefined {
   if (reasoning !== undefined) usage.reasoningTokens = reasoning;
   const cost = num(o.cost);
   if (cost !== undefined) usage.providerCostUsd = cost;
+  const listCost = num(opencode?.list_cost);
+  if (listCost !== undefined) usage.listCostUsd = listCost;
+  const allowance = num(opencode?.allowance);
+  if (allowance !== undefined) usage.allowanceUsd = allowance;
+  const billingSource = str(opencode?.billing_source);
+  if (billingSource !== undefined) usage.billingSource = billingSource;
   return usage;
 }
 
@@ -134,7 +142,6 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
       const headers: Record<string, string> = { "Content-Type": "application/json", ...req.headers };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       let body = JSON.stringify(applyHeals(req.body, healed));
-
       for (let attempt = 0; ; attempt++) {
         const attempts = attempt + 1;
         if (signal.aborted) {
