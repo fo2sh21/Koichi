@@ -72,8 +72,10 @@ const CLEAN_ENV = {
 };
 
 describe("display quota source registry and --all", () => {
-  test("registry has no built-in readers in R0", () => {
-    expect(DISPLAY_QUOTA_SOURCES).toEqual([]);
+  test("registry registers antigravity as restricted display source", () => {
+    expect(DISPLAY_QUOTA_SOURCES.map((s) => ({ name: s.name, restricted: s.restricted }))).toEqual([
+      { name: "antigravity", restricted: true },
+    ]);
   });
 
   test("isDisplaySourceEnabled requires enabled:true for restricted sources and defaults open sources on", () => {

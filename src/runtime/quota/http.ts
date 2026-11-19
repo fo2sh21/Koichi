@@ -14,10 +14,13 @@ export interface FetchQuotaJsonOptions {
   source: string;
   fetch: typeof fetch;
   url: string;
+  method?: "GET" | "POST";
   headers: Record<string, string>;
+  body?: string;
   nowMs: () => number;
   timeoutMs?: number;
   mapStatus?: (status: number) => QuotaErrorKind | null;
+  hintFor?: (kind: QuotaErrorKind, status?: number) => string | undefined;
 }
 
 export type FetchQuotaJsonResult =
@@ -57,15 +60,16 @@ export async function fetchQuotaJson(opts: FetchQuotaJsonOptions): Promise<Fetch
 
   const fail = (kind: QuotaErrorKind, status?: number): FetchQuotaJsonResult => ({
     ok: false,
-    reading: quotaErrorReading(opts.source, opts.nowMs(), kind, status),
+    reading: quotaErrorReading(opts.source, opts.nowMs(), kind, status, opts.hintFor?.(kind, status)),
   });
 
   try {
     let res: Response;
     try {
       res = await opts.fetch(opts.url, {
-        method: "GET",
+        method: opts.method ?? "GET",
         headers: opts.headers,
+        ...(opts.body !== undefined ? { body: opts.body } : {}),
         signal: controller.signal,
       });
     } catch {
