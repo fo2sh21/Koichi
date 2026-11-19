@@ -79,14 +79,20 @@ function fakeGate(readings: readonly QuotaReading[], stopAtPercent: number, ever
   const gate: QuotaGate & { calls: number } = {
     calls: 0,
     stopAtPercent,
+    minBalance: 0,
     everyTurns,
-    async read() {
-      gate.calls++;
-      const r = readings[Math.min(idx, readings.length - 1)];
-      idx++;
-      if (!r) throw new Error("fakeGate has no scripted reading");
-      return r;
-    },
+    sources: [
+      {
+        provider: "opencode-go",
+        async read() {
+          gate.calls++;
+          const r = readings[Math.min(idx, readings.length - 1)];
+          idx++;
+          if (!r) throw new Error("fakeGate has no scripted reading");
+          return r;
+        },
+      },
+    ],
   };
   return gate;
 }

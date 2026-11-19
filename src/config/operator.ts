@@ -14,6 +14,7 @@ export interface ProviderConfig {
 
 export interface QuotaConfig {
   stopAtPercent?: number;
+  minBalance?: number;
   everyTurns?: number;
   enabled?: boolean;
 }
@@ -145,6 +146,11 @@ export function readConfigFile(path: string): ConfigFile | null {
           throw new Error(`operator config ${path}: quota.stopAtPercent must be a finite number in 1..100`);
         }
         stored.stopAtPercent = fieldValue;
+      } else if (field === "minBalance") {
+        if (typeof fieldValue !== "number" || !Number.isFinite(fieldValue) || fieldValue < 0) {
+          throw new Error(`operator config ${path}: quota.minBalance must be a finite number >= 0`);
+        }
+        stored.minBalance = fieldValue;
       } else if (field === "everyTurns") {
         if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
           throw new Error(`operator config ${path}: quota.everyTurns must be an integer >= 1`);

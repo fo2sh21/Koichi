@@ -26,14 +26,27 @@ describe("quota operator config", () => {
   test("accepts valid quota fields and partial configs", () => {
     const dir = freshDir();
     const p1 = join(dir, "c1.json");
-    writeFileSync(p1, JSON.stringify({ quota: { stopAtPercent: 85.5, everyTurns: 4, enabled: true } }), "utf8");
+    writeFileSync(
+      p1,
+      JSON.stringify({ quota: { stopAtPercent: 85.5, minBalance: 2.5, everyTurns: 4, enabled: true } }),
+      "utf8",
+    );
     const r1 = readConfigFile(p1);
-    expect(r1?.config.quota).toEqual({ stopAtPercent: 85.5, everyTurns: 4, enabled: true });
+    expect(r1?.config.quota).toEqual({ stopAtPercent: 85.5, minBalance: 2.5, everyTurns: 4, enabled: true });
     expect(r1?.warnings).toEqual([]);
 
     const p2 = join(dir, "c2.json");
-    writeFileSync(p2, JSON.stringify({ quota: { stopAtPercent: 1, everyTurns: 1, enabled: false } }), "utf8");
-    expect(readConfigFile(p2)?.config.quota).toEqual({ stopAtPercent: 1, everyTurns: 1, enabled: false });
+    writeFileSync(
+      p2,
+      JSON.stringify({ quota: { stopAtPercent: 1, minBalance: 0, everyTurns: 1, enabled: false } }),
+      "utf8",
+    );
+    expect(readConfigFile(p2)?.config.quota).toEqual({
+      stopAtPercent: 1,
+      minBalance: 0,
+      everyTurns: 1,
+      enabled: false,
+    });
 
     const p3 = join(dir, "c3.json");
     writeFileSync(p3, JSON.stringify({ quota: { stopAtPercent: 100 } }), "utf8");
@@ -51,6 +64,10 @@ describe("quota operator config", () => {
       { body: { quota: { stopAtPercent: 100.1 } }, fragment: "quota.stopAtPercent" },
       { body: { quota: { stopAtPercent: "95" } }, fragment: "quota.stopAtPercent" },
       { body: { quota: { stopAtPercent: null } }, fragment: "quota.stopAtPercent" },
+      { body: { quota: { minBalance: -0.01 } }, fragment: "quota.minBalance" },
+      { body: { quota: { minBalance: -5 } }, fragment: "quota.minBalance" },
+      { body: { quota: { minBalance: "0" } }, fragment: "quota.minBalance" },
+      { body: { quota: { minBalance: null } }, fragment: "quota.minBalance" },
       { body: { quota: { everyTurns: 0 } }, fragment: "quota.everyTurns" },
       { body: { quota: { everyTurns: -1 } }, fragment: "quota.everyTurns" },
       { body: { quota: { everyTurns: 1.5 } }, fragment: "quota.everyTurns" },
@@ -88,11 +105,11 @@ describe("quota operator config", () => {
     expect("quota" in mergeConfigs({ instructions: "a" }, null)).toBe(false);
     expect(
       mergeConfigs(
-        { quota: { stopAtPercent: 80, everyTurns: 5 } },
-        { quota: { everyTurns: 12 } },
+        { quota: { stopAtPercent: 80, minBalance: 1, everyTurns: 5 } },
+        { quota: { minBalance: 2.5, everyTurns: 12 } },
         { quota: { enabled: false } },
       ),
-    ).toEqual({ quota: { stopAtPercent: 80, everyTurns: 12, enabled: false } });
+    ).toEqual({ quota: { stopAtPercent: 80, minBalance: 2.5, everyTurns: 12, enabled: false } });
     expect(mergeConfigs({ quota: { stopAtPercent: 75 } }, { quota: {} })).toEqual({
       quota: { stopAtPercent: 75 },
     });

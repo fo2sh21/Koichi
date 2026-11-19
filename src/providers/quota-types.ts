@@ -18,8 +18,15 @@ export type QuotaReading =
   | { source: string; fetchedAtMs: number; windows: QuotaWindow[]; balances?: QuotaBalance[] }
   | { source: string; fetchedAtMs: number; error: { kind: QuotaErrorKind; status?: number } };
 
-export interface QuotaGate {
+export interface QuotaSource {
+  provider: string;
   read(): Promise<QuotaReading>;
+}
+
+export interface QuotaGate {
+  sources: QuotaSource[];
+  chain?: readonly string[];
   stopAtPercent: number;
+  minBalance: number;
   everyTurns: number;
 }

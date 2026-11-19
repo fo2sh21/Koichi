@@ -13,7 +13,7 @@ import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
-import { buildQuotaGate, resolveProviderApiKey } from "./quota-gate.ts";
+import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
@@ -457,7 +457,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
       const op = loadCliOperatorConfig(stateDir, projectRoot);
       for (const w of op.warnings) console.error(w);
-      const quota = buildQuotaGate("opencode-go", resolveProviderApiKey("opencode-go", op.providers), op.quota);
+      const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -496,7 +496,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
       const op = loadCliOperatorConfig(stateDir, projectRoot);
       for (const w of op.warnings) console.error(w);
-      const quota = buildQuotaGate("opencode-go", resolveProviderApiKey("opencode-go", op.providers), op.quota);
+      const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,

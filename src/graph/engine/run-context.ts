@@ -144,7 +144,7 @@ export class RunContext {
   pendingNotes: TranscriptEntry[] = [];
   quotaTurnsSinceRead = 0;
   quotaFirstTurnSeen = false;
-  quotaStopped = false;
+  readonly quotaStoppedSources = new Set<string>();
   quotaReadNext = false;
   lastBillingSource: string | null = null;
 
