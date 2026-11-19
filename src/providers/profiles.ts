@@ -8,6 +8,9 @@ export interface DialectProfile {
   apiKeyEnv?: string;
   keyRequired: boolean;
   maxTokensField: "max_tokens" | "max_completion_tokens";
+  wire?: "openai" | "anthropic";
+  maxOutputTokens?: number;
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   streaming: boolean;
   streamingToolCalls: boolean;
   passBack: PassBackRule;

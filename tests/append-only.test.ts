@@ -40,4 +40,29 @@ describe("checkAppendOnly", () => {
     const next = base([system, user("hi")]);
     expect(checkAppendOnly(prev, next)).toEqual({ ok: false, reason: "message", index: 2 });
   });
+
+  test("top-level system bodies check system, tools, and messages from index 0", () => {
+    const sys = [{ type: "text", text: "s", cache_control: { type: "ephemeral" } }];
+    const tools = [{ name: "read_file", description: "r", input_schema: { type: "object" } }];
+    const u0 = { role: "user", content: [{ type: "text", text: "hi" }] };
+    const a1 = { role: "assistant", content: [{ type: "text", text: "yo" }] };
+    const topBase = (messages: unknown[], s: unknown = sys, t: unknown = tools) => ({
+      model: "m",
+      max_tokens: 64000,
+      system: s,
+      tools: t,
+      messages,
+      cache_control: { type: "ephemeral" },
+    });
+
+    expect(checkAppendOnly(topBase([u0]), topBase([u0, a1]))).toEqual({ ok: true });
+    expect(checkAppendOnly(topBase([u0]), topBase([u0], [{ type: "text", text: "changed" }]))).toEqual({ ok: false, reason: "system" });
+    expect(checkAppendOnly(topBase([u0]), topBase([u0], sys, [{ name: "write_file" }]))).toEqual({ ok: false, reason: "tools" });
+    expect(checkAppendOnly(topBase([u0]), topBase([{ role: "user", content: [{ type: "text", text: "edited" }] }]))).toEqual({
+      ok: false,
+      reason: "message",
+      index: 0,
+    });
+    expect(checkAppendOnly(topBase([u0, a1]), topBase([u0]))).toEqual({ ok: false, reason: "message", index: 1 });
+  });
 });
