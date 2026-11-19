@@ -12,6 +12,7 @@ export interface CompactionDeps {
   summarize: Summarizer;
   keepTail?: number;
   label?: (text: string, seqFrom: number, seqTo: number) => string;
+  strategies?: readonly ("mask" | "summarize")[];
 }
 
 export interface CompactionStep {
@@ -90,7 +91,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
   const steps: CompactionStep[] = [];
   let tokens = measureLive(db, runId, deps.prefixBytes);
   if (tokens <= deps.target) return { steps, tokens, underTarget: true };
-  for (const strategy of STRATEGIES) {
+  for (const strategy of deps.strategies ?? STRATEGIES) {
     if (tokens <= deps.target) break;
     if (strategy === "mask") {
       const masked = maskTranscript(db, runId, deps.mask);

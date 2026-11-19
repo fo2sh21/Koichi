@@ -107,11 +107,14 @@ export async function runCompaction(
   const sender = summarySender(rc, provider, nodeId, signal);
   let result: CompactionResult;
   try {
+    // Masking edits earlier tool results and a kept tail replays old thinking: both void Anthropic signatures.
+    const appendOnly = provider.capabilities.passBack === "omit-as-run";
     result = await compact(rc.db, rc.runId, {
       prefixBytes: pinnedPrefix(rc).bytes,
       target: compactionTarget(cfg),
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
-      keepTail: COMPACTION_PROVISIONAL.keepTail,
+      keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
+      ...(appendOnly ? { strategies: ["summarize"] } : {}),
       label: summaryItemText,
       summarize: async (items, previous) => (await summarize(sender, items, previous)).text,
     });
