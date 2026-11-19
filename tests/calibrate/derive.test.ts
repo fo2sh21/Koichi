@@ -124,4 +124,67 @@ describe("deriveProfile", () => {
       longArgumentOk: true,
     });
   });
+
+  test("maps streamUsage to includeUsage and cachedInsideInput from cache-reuse, omitting when unclear", () => {
+    const clearReport: CalibrationReport = {
+      probedAt: "2026-11-19T00:00:00.000Z",
+      results: {
+        "server-type": {
+          status: "pass",
+          observed: { serverType: "vllm", advertisedContext: 32768 },
+        },
+        "effective-context": {
+          status: "pass",
+          detail: "truncated",
+          observed: { effectiveContext: 4096 },
+        },
+        "usage-fields": {
+          status: "pass",
+          observed: {
+            streamUsage: true,
+            cachedTokensField: "usage.prompt_tokens_details.cached_tokens",
+            reasoningField: "reasoning",
+          },
+        },
+        "cache-reuse": {
+          status: "pass",
+          observed: { cacheReuse: true, cachedInsideInput: false },
+        },
+      },
+    };
+
+    const clear = deriveProfile(clearReport);
+    expect(clear.fields).toEqual({
+      includeUsage: true,
+      cachedInsideInput: false,
+    });
+    expect(clear.observed).toEqual({
+      serverType: "vllm",
+      advertisedContext: 32768,
+      effectiveContext: 4096,
+      streamUsage: true,
+      cachedTokensField: "usage.prompt_tokens_details.cached_tokens",
+      reasoningField: "reasoning",
+      cacheReuse: true,
+      cachedInsideInput: false,
+    });
+
+    const unclearReport: CalibrationReport = {
+      probedAt: "2026-11-19T00:00:00.000Z",
+      results: {
+        "usage-fields": {
+          status: "pass",
+          observed: { streamUsage: false, cachedTokensField: null, reasoningField: null },
+        },
+        "cache-reuse": {
+          status: "pass",
+          observed: { cacheReuse: true },
+        },
+      },
+    };
+
+    const unclear = deriveProfile(unclearReport);
+    expect(unclear.fields).toEqual({ includeUsage: false });
+    expect("cachedInsideInput" in unclear.fields).toBe(false);
+  });
 });

@@ -8,6 +8,7 @@ export interface ProbeContext {
   nowMs: () => number;
   timeoutMs: number;
   maxTokensField?: "max_tokens" | "max_completion_tokens";
+  contextProbeTokens?: number;
 }
 
 export type ProbeStatus = "pass" | "fail" | "unsupported" | "error";

@@ -33,6 +33,8 @@ export function deriveProfile(report: CalibrationReport): DerivedProfile {
     }
     if (typeof obs.includeUsage === "boolean") {
       fields.includeUsage = obs.includeUsage;
+    } else if (typeof obs.streamUsage === "boolean") {
+      fields.includeUsage = obs.streamUsage;
     }
     if (typeof obs.cachedInsideInput === "boolean") {
       fields.cachedInsideInput = obs.cachedInsideInput;
