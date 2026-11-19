@@ -13,12 +13,14 @@ export function estimateTokens(text: string): number {
   return Math.ceil(Buffer.byteLength(text, "utf8") / BYTES_PER_TOKEN);
 }
 
+export const IMAGE_ATTACHMENT_TOKENS = 1_000;
+
 export function estimateItemTokens(item: TranscriptItem): number {
-  const base = estimateTokens(encodeTranscriptItem(item));
-  if (item.kind === "attachment" && item.media === "text") {
-    return base + Math.ceil(item.bytes / BYTES_PER_TOKEN);
+  if (item.kind === "attachment") {
+    if (item.media === "image") return IMAGE_ATTACHMENT_TOKENS;
+    return estimateTokens(encodeTranscriptItem(item)) + Math.ceil(item.bytes / BYTES_PER_TOKEN);
   }
-  return base;
+  return estimateTokens(encodeTranscriptItem(item));
 }
 
 export function measureContext(m: {

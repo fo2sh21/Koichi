@@ -37,9 +37,46 @@ export interface CompileOptions {
   passBack: PassBackRule;
   profile?: DialectProfile;
   model?: string;
+  attachments?: ReadonlyMap<string, Buffer>;
+  imageInput?: boolean;
 }
 
-function toMessage(item: TranscriptItem, passBack: PassBackRule): Record<string, unknown> {
+function attachmentMessage(
+  item: TranscriptItem & { kind: "attachment" },
+  imageInput: boolean,
+  attachments: ReadonlyMap<string, Buffer> | undefined,
+): Record<string, unknown> {
+  if (item.media === "image" && !imageInput) {
+    return {
+      role: "user",
+      content: harnessNote(`The image "${item.name}" was attached, but this model can't read images. Ask the user if it matters.`),
+    };
+  }
+  const blob = attachments?.get(item.blobRef);
+  if (!blob) {
+    throw new Error(`missing attachment blob for ${item.name} (${item.blobRef})`);
+  }
+  if (item.media === "image") {
+    return {
+      role: "user",
+      content: [
+        { type: "text", text: `Attached image: ${item.name}` },
+        { type: "image_url", image_url: { url: `data:${item.mime};base64,${blob.toString("base64")}` } },
+      ],
+    };
+  }
+  return {
+    role: "user",
+    content: `Attached file ${item.name} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}`,
+  };
+}
+
+function toMessage(
+  item: TranscriptItem,
+  passBack: PassBackRule,
+  imageInput: boolean,
+  attachments: ReadonlyMap<string, Buffer> | undefined,
+): Record<string, unknown> {
   switch (item.kind) {
     case "assistant": {
       const msg: Record<string, unknown> = { role: "assistant", content: item.text };
@@ -57,25 +94,33 @@ function toMessage(item: TranscriptItem, passBack: PassBackRule): Record<string,
     case "note":
       return { role: "user", content: harnessNote(item.text) };
     case "attachment":
-      return { role: "user", content: `[attachment: ${item.name}]` };
+      return attachmentMessage(item, imageInput, attachments);
     default:
       return { role: "user", content: item.text };
   }
 }
 
-// Cached messages are shared across turns and their canonical bytes are cached by identity: frozen so an in-place edit throws.
-const messageCache = new WeakMap<TranscriptItem, Partial<Record<PassBackRule, Record<string, unknown>>>>();
+type MessageCacheKey = `${PassBackRule}:${0 | 1}`;
 
-function cachedMessage(item: TranscriptItem, passBack: PassBackRule): Record<string, unknown> {
-  let byPassBack = messageCache.get(item);
-  if (!byPassBack) {
-    byPassBack = Object.create(null) as Partial<Record<PassBackRule, Record<string, unknown>>>;
-    messageCache.set(item, byPassBack);
+// Cached messages are shared across turns and their canonical bytes are cached by identity: frozen so an in-place edit throws.
+const messageCache = new WeakMap<TranscriptItem, Partial<Record<MessageCacheKey, Record<string, unknown>>>>();
+
+function cachedMessage(
+  item: TranscriptItem,
+  passBack: PassBackRule,
+  imageInput: boolean,
+  attachments: ReadonlyMap<string, Buffer> | undefined,
+): Record<string, unknown> {
+  const key: MessageCacheKey = `${passBack}:${imageInput ? 1 : 0}`;
+  let byKey = messageCache.get(item);
+  if (!byKey) {
+    byKey = Object.create(null) as Partial<Record<MessageCacheKey, Record<string, unknown>>>;
+    messageCache.set(item, byKey);
   }
-  let msg = byPassBack[passBack];
+  let msg = byKey[key];
   if (!msg) {
-    msg = deepFreeze(toMessage(item, passBack));
-    byPassBack[passBack] = msg;
+    msg = deepFreeze(toMessage(item, passBack, imageInput, attachments));
+    byKey[key] = msg;
   }
   return msg;
 }
@@ -84,9 +129,10 @@ function cachedMessage(item: TranscriptItem, passBack: PassBackRule): Record<str
 export function compile(prefixBytes: string, transcript: readonly TranscriptItem[], o: CompileOptions): CompiledRequest {
   const prefix = JSON.parse(prefixBytes) as PinnedPrefix;
   const paired = pairToolResults(transcript).items;
+  const imageInput = o.imageInput ?? o.profile?.imageInput ?? false;
   const messages: Record<string, unknown>[] = new Array(paired.length + 1);
   messages[0] = { role: "system", content: prefix.system };
-  for (let i = 0; i < paired.length; i++) messages[i + 1] = cachedMessage(paired[i]!, o.passBack);
+  for (let i = 0; i < paired.length; i++) messages[i + 1] = cachedMessage(paired[i]!, o.passBack, imageInput, o.attachments);
   const body: Record<string, unknown> = {};
   const model = o.model ?? o.profile?.defaultModel;
   if (model) body.model = model;

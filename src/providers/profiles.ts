@@ -15,6 +15,7 @@ export interface DialectProfile {
   includeUsage: boolean;
   cachedInsideInput?: boolean;
   reportsPrice?: boolean;
+  imageInput?: boolean;
   instructionFiles?: "pair" | "off";
   governor?: GovernorSettings;
 }

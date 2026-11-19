@@ -13,6 +13,7 @@ export interface ProviderConfig {
   model?: string;
   apiKey?: string;
   dialect?: string;
+  imageInput?: boolean;
 }
 
 export interface QuotaSourceConfig {
@@ -141,6 +142,13 @@ export function readConfigFile(path: string): ConfigFile | null {
       const known = ["baseUrl", "model", "apiKey", "dialect"];
       const stored: ProviderConfig = {};
       for (const [field, fieldValue] of Object.entries(entry as Record<string, unknown>)) {
+        if (field === "imageInput") {
+          if (typeof fieldValue !== "boolean") {
+            throw new Error(`operator config ${path}: providers.${name}.imageInput must be a boolean`);
+          }
+          stored.imageInput = fieldValue;
+          continue;
+        }
         if (!known.includes(field)) {
           warnings.push(`operator config ${path}: unknown key "providers.${name}.${field}" ignored`);
           continue;

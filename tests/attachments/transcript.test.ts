@@ -6,6 +6,7 @@ import { loadAttachment, MAX_IMAGE_BYTES } from "../../src/context/attachments.t
 import { compact, planSummaryRewrite } from "../../src/context/compaction.ts";
 import { compile, compilePrefix } from "../../src/context/compiler.ts";
 import { liveRows } from "../../src/context/mask.ts";
+import { harnessNote } from "../../src/context/markers.ts";
 import { estimateItemTokens } from "../../src/context/measure.ts";
 import { readDbBlob, storeDbBlob } from "../../src/core/db-blobs.ts";
 import { openLog, readRun, startRun } from "../../src/core/event-log.ts";
@@ -124,7 +125,7 @@ describe("attachment transcript item", () => {
 });
 
 describe("attachment handling in compiler, compaction, measure and pairing", () => {
-  test("compiler emits temporary placeholder and pairing keeps attachment", () => {
+  test("compiler emits harness note when imageInput is unset and pairing keeps attachment", () => {
     const att: TranscriptItem = {
       kind: "attachment",
       name: "shot.png",
@@ -140,11 +141,14 @@ describe("attachment handling in compiler, compaction, measure and pairing", () 
     const messages = compile(prefix, items, { passBack: "none" }).body.messages as Record<string, unknown>[];
     expect(messages.slice(1)).toEqual([
       { role: "user", content: "look" },
-      { role: "user", content: "[attachment: shot.png]" },
+      {
+        role: "user",
+        content: harnessNote('The image "shot.png" was attached, but this model can\'t read images. Ask the user if it matters.'),
+      },
     ]);
   });
 
-  test("measure counts text attachment bytes and keeps image attachments small", () => {
+  test("measure counts text attachment bytes and fixed 1,000 tokens for images", () => {
     const textAtt: TranscriptItem = {
       kind: "attachment",
       name: "big.txt",
@@ -162,7 +166,7 @@ describe("attachment handling in compiler, compaction, measure and pairing", () 
       blobRef: "e".repeat(64),
     };
     expect(estimateItemTokens(textAtt)).toBeGreaterThanOrEqual(10_000);
-    expect(estimateItemTokens(imgAtt)).toBeLessThan(200);
+    expect(estimateItemTokens(imgAtt)).toBe(1_000);
   });
 
   test("compaction treats attachment like user_text", async () => {
