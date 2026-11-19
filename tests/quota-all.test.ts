@@ -72,10 +72,11 @@ const CLEAN_ENV = {
 };
 
 describe("display quota source registry and --all", () => {
-  test("registry registers antigravity as restricted and codex as open display sources", () => {
+  test("registry registers antigravity and claude as restricted and codex as open display sources", () => {
     expect(DISPLAY_QUOTA_SOURCES.map((s) => ({ name: s.name, restricted: s.restricted }))).toEqual([
       { name: "antigravity", restricted: true },
       { name: "codex", restricted: false },
+      { name: "claude", restricted: true },
     ]);
   });
 
