@@ -13,7 +13,7 @@ import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } 
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { canonicalJson, safeReadRun, stripEphemeralFields, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
-import { failRunWithReason, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
+import { failRunWithReason, failSingleToolDirect, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
@@ -222,6 +222,13 @@ export async function dispatchSingleTool(
     );
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });
+    const directFail = failSingleToolDirect(rc, nodeId, verdict.reason, deniedEv.id);
+    if (directFail) {
+      return {
+        result: { ok: false, denied: true, error: verdict.reason, eventId: deniedEv.id, earlyOutcome: directFail },
+        earlyReturn: directFail,
+      };
+    }
     if (rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
@@ -424,6 +431,13 @@ export async function dispatchSingleTool(
     noteAppended(rc, errItems);
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, error: errMsg });
+    const directFail = failSingleToolDirect(rc, nodeId, errMsg, errEv.id);
+    if (directFail) {
+      return {
+        result: { ok: false, error: errMsg, eventId: errEv.id, earlyOutcome: directFail },
+        earlyReturn: directFail,
+      };
+    }
     if (rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(

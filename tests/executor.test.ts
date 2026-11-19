@@ -45,7 +45,8 @@ describe("executor slice", () => {
 
   test("denied calls answerable per run with reason", async () => {
     const db = openLog(":memory:");
-    await runDirect(db, "q", { tool: "read_file", args: { path: "../outside.txt" } }, { mode: "plan", projectRoot: ROOT });
+    const out = await runDirect(db, "q", { tool: "read_file", args: { path: "../outside.txt" } }, { mode: "plan", projectRoot: ROOT });
+    expect(out.status).toBe("failed");
     const rows = db.query("SELECT kind, payload FROM events WHERE run_id = 'q' AND kind = 'tool.denied'").all() as {
       kind: string;
       payload: string;

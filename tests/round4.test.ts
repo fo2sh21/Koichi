@@ -42,6 +42,7 @@ describe("round 4: critique requirements", () => {
     const ok = await runDirect(openLog(":memory:"), "link-ok", { tool: "read_file", args: { path: "f.txt" } }, { mode: "build", projectRoot: link });
     expect(ok.status).toBe("succeeded");
     const esc = await runDirect(openLog(":memory:"), "link-esc", { tool: "read_file", args: { path: join("..", "real", "f.txt") } }, { mode: "build", projectRoot: link });
+    expect(esc.status).toBe("failed");
     expect(esc.events.some((e) => e.kind === "tool.denied")).toBe(true);
     expect(esc.events.some((e) => e.kind === "tool.result")).toBe(false);
   });
@@ -50,6 +51,7 @@ describe("round 4: critique requirements", () => {
     const dir = scratch("bin");
     writeFileSync(join(dir, "bin.dat"), Buffer.concat([Buffer.from("header"), Buffer.from([0]), Buffer.from("tail")]));
     const bin = await runDirect(openLog(":memory:"), "bin", { tool: "read_file", args: { path: "bin.dat" } }, { mode: "build", projectRoot: dir });
+    expect(bin.status).toBe("failed");
     expect(bin.events.some((e) => e.kind === "tool.result" && JSON.parse(e.payload).ok === false)).toBe(true);
     writeFileSync(join(dir, "wide.txt"), "a".repeat(65535) + "é" + "x".repeat(100));
     const wide = await runDirect(openLog(":memory:"), "wide", { tool: "read_file", args: { path: "wide.txt" } }, { mode: "build", projectRoot: dir });

@@ -127,6 +127,27 @@ export function failRunWithReason(
   };
 }
 
+export function failSingleToolDirect(
+  rc: RunContext,
+  nodeId: string,
+  reason: string,
+  eventId: number,
+): GraphRunOutcome | null {
+  if (rc.activeSubgraphs.length > 0 || rc.desugared.tier !== "direct") return null;
+  const node = rc.desugared.nodes.get(nodeId);
+  if (!node || (node.kind !== "retrieve" && node.kind !== "act")) return null;
+  let toolNodes = 0;
+  for (const n of rc.desugared.nodes.values()) {
+    if (n.kind === "retrieve" || n.kind === "act") {
+      toolNodes++;
+      if (toolNodes > 1) return null;
+    }
+  }
+  if (toolNodes !== 1) return null;
+  if ((rc.desugared.edgesByFrom.get(nodeId) ?? []).some((e) => e.when === "fail")) return null;
+  return failRunWithReason(rc, reason, undefined, eventId);
+}
+
 export function completeRunOrAwaitUnverified(
   rc: RunContext,
   nodeId: string | null,
