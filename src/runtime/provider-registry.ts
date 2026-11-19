@@ -1,13 +1,50 @@
-import type { ProviderConfig } from "../config/operator.ts";
+import type { PricingConfig, ProviderConfig } from "../config/operator.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
-import { PRICE_TABLE } from "../providers/pricing.ts";
+import { loadPriceCatalog, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
+import { PRICE_TABLE, type PriceCatalogSource } from "../providers/pricing.ts";
 import { DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import type { Provider } from "../providers/types.ts";
 
 type Providers = Readonly<Record<string, ProviderConfig>> | undefined;
 
 const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK };
+
+export interface ProviderPricingOptions {
+  catalog?: PriceCatalogSource;
+  pricing?: PricingConfig;
+}
+
+export interface RegistryPriceCatalogOptions {
+  stateDir: string;
+  pricing?: PricingConfig;
+  fetch?: typeof fetch;
+  nowMs?: () => number;
+  writeErr?: (line: string) => void;
+  forceRefresh?: boolean;
+  onFetchFailed?: () => void;
+}
+
+export function loadRegistryPriceCatalog(opts: RegistryPriceCatalogOptions): LoadedPriceCatalog {
+  const fetchEnabled = opts.forceRefresh
+    ? true
+    : opts.pricing?.fetch !== false && process.env.HARNESS_DISABLE_PRICE_FETCH !== "1";
+  const writeErr = opts.writeErr ?? ((line: string) => console.error(line));
+  let loaded: LoadedPriceCatalog | undefined;
+  loaded = loadPriceCatalog({
+    stateDir: opts.stateDir,
+    fetch: opts.fetch ?? globalThis.fetch,
+    fetchEnabled,
+    ...(opts.pricing?.url !== undefined ? { url: opts.pricing.url } : {}),
+    ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
+    warn: (reason) => {
+      if (reason.startsWith("price catalog fetch failed")) opts.onFetchFailed?.();
+      const source = loaded?.source ?? "snapshot";
+      writeErr(`pricing: ${reason}; using ${source} prices`);
+    },
+  });
+  return loaded;
+}
 
 export interface NamedProvider {
   provider: Provider;
@@ -37,7 +74,11 @@ export function profileFor(name: string, cfg: ProviderConfig | undefined): Diale
   };
 }
 
-export function resolveNamedProvider(name: string, providers: Providers): NamedProvider | null {
+export function resolveNamedProvider(
+  name: string,
+  providers: Providers,
+  pricingOpts?: ProviderPricingOptions,
+): NamedProvider | null {
   const cfg = providers && Object.hasOwn(providers, name) ? providers[name] : undefined;
   const profile = profileFor(name, cfg);
   const apiKey = (profile.apiKeyEnv ? process.env[profile.apiKeyEnv] : undefined) || cfg?.apiKey;
@@ -51,7 +92,8 @@ export function resolveNamedProvider(name: string, providers: Providers): NamedP
       env: {},
       random: Math.random,
       nowMs: Date.now,
-      prices: PRICE_TABLE,
+      ...(pricingOpts?.catalog ? { catalog: pricingOpts.catalog } : { prices: PRICE_TABLE }),
+      ...(pricingOpts?.pricing ? { pricing: pricingOpts.pricing } : {}),
     }),
     profile,
     ...(model ? { model } : {}),
@@ -72,10 +114,14 @@ export function checkFallbackNames(specs: readonly string[], providers: Provider
   }
 }
 
-export function fallbackEntries(specs: readonly string[], providers: Providers): FallbackEntry[] {
+export function fallbackEntries(
+  specs: readonly string[],
+  providers: Providers,
+  pricingOpts?: ProviderPricingOptions,
+): FallbackEntry[] {
   return specs.map((spec) => {
     const { name, model: pinned } = splitSpec(spec);
-    const named = resolveNamedProvider(name, providers);
+    const named = resolveNamedProvider(name, providers, pricingOpts);
     if (!named) {
       const env = profileFor(name, providers?.[name]).apiKeyEnv;
       throw new Error(`fallback "${name}" has no API key: set ${env ? `${env} or ` : ""}providers.${name}.apiKey`);

@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR_ENV } from "../../src/core/app-name.ts";
 
-const active: Array<{ prev: string | undefined; dir: string }> = [];
+const active: Array<{ prev: string | undefined; prevFetch: string | undefined; dir: string }> = [];
 
 beforeEach(() => {
   const prev = process.env[STATE_DIR_ENV];
+  const prevFetch = process.env.HARNESS_DISABLE_PRICE_FETCH;
   const dir = mkdtempSync(join(tmpdir(), "lma-state-"));
-  active.push({ prev, dir });
+  active.push({ prev, prevFetch, dir });
   process.env[STATE_DIR_ENV] = dir;
+  process.env.HARNESS_DISABLE_PRICE_FETCH = "1";
 });
 
 afterEach(() => {
@@ -20,6 +22,11 @@ afterEach(() => {
     delete process.env[STATE_DIR_ENV];
   } else {
     process.env[STATE_DIR_ENV] = entry.prev;
+  }
+  if (entry.prevFetch === undefined) {
+    delete process.env.HARNESS_DISABLE_PRICE_FETCH;
+  } else {
+    process.env.HARNESS_DISABLE_PRICE_FETCH = entry.prevFetch;
   }
   try {
     rmSync(entry.dir, { recursive: true, force: true });

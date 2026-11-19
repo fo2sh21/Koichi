@@ -37,6 +37,8 @@ export interface FallbackHop {
   status?: number;
 }
 
+export type PriceSource = "provider" | "config" | "catalog" | "snapshot" | "table";
+
 export interface Usage {
   inputTokens: number;
   outputTokens: number;
@@ -48,6 +50,7 @@ export interface Usage {
   allowanceUsd?: number;
   billingSource?: string;
   priceUsd?: number | null;
+  priceSource?: PriceSource;
 }
 
 // No wire parser may produce this: it lets a scripted turn steer the kernel in ways a real model turn cannot.

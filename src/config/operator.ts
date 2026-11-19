@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
+import { mergePricingConfig, parsePricingConfig, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
+
+export type { PricingConfig, PricingModelConfig };
 
 export interface ProviderConfig {
   baseUrl?: string;
@@ -31,6 +34,7 @@ export interface OperatorConfig {
   providers?: Record<string, ProviderConfig>;
   approvals?: { allow?: string[] };
   quota?: QuotaConfig;
+  pricing?: PricingConfig;
 }
 
 export interface ConfigFile {
@@ -99,7 +103,7 @@ export function readConfigFile(path: string): ConfigFile | null {
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota") {
+    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing") {
       continue;
     }
     if (key === "$schema") {
@@ -205,6 +209,9 @@ export function readConfigFile(path: string): ConfigFile | null {
     }
     config.quota = stored;
   }
+  if ("pricing" in record) {
+    config.pricing = parsePricingConfig(path, record.pricing, warnings);
+  }
   return { path, text, config, warnings };
 }
 
@@ -217,6 +224,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   const approvalsAllow: string[] = [];
   const approvalsAllowKnown = new Set<string>();
   let quota: QuotaConfig | undefined;
+  let pricing: PricingConfig | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -245,6 +253,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
       }
       quota = { ...quota, ...layer.quota, ...(sources !== undefined ? { sources } : {}) };
     }
+    if (layer.pricing !== undefined) {
+      pricing = mergePricingConfig(pricing, layer.pricing);
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -252,5 +263,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (providers !== undefined) out.providers = providers;
   if (approvalsSeen) out.approvals = approvalsAllowSeen ? { allow: approvalsAllow } : {};
   if (quota !== undefined) out.quota = quota;
+  if (pricing !== undefined) out.pricing = pricing;
   return out;
 }

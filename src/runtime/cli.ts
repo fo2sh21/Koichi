@@ -12,6 +12,8 @@ import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
+import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
+import { loadRegistryPriceCatalog } from "./provider-registry.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
@@ -457,6 +459,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
       const op = loadCliOperatorConfig(stateDir, projectRoot);
       for (const w of op.warnings) console.error(w);
+      const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
       const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -470,7 +473,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
-        ...liveModel(op.providers, op.fallback),
+        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing }),
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
@@ -496,6 +499,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
       const op = loadCliOperatorConfig(stateDir, projectRoot);
       for (const w of op.warnings) console.error(w);
+      const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
       const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -511,7 +515,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        ...liveModel(op.providers, op.fallback),
+        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing }),
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
@@ -531,6 +535,17 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "quota") {
       return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
+    }
+
+    if (cmd === "pricing") {
+      const sub = args[1];
+      if (sub === "refresh") {
+        return await runPricingRefreshCommand({ stateDir, projectRoot });
+      }
+      if (sub === "show") {
+        return runPricingShowCommand(args[2] ?? "", { stateDir, projectRoot });
+      }
+      throw new Error("usage: cli.ts pricing <refresh|show <provider>/<model>>");
     }
 
     if (cmd === "slice") {
@@ -556,7 +571,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | slice`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | slice`,
     );
   } finally {
     db.close();
