@@ -13,6 +13,8 @@ export interface DialectProfile {
   passBack: PassBackRule;
   sessionHeader?: string;
   includeUsage: boolean;
+  cachedInsideInput?: boolean;
+  reportsPrice?: boolean;
   instructionFiles?: "pair" | "off";
   governor?: GovernorSettings;
 }
@@ -44,6 +46,7 @@ export const DEEPSEEK: DialectProfile = {
   streamingToolCalls: true,
   passBack: "required",
   includeUsage: true,
+  cachedInsideInput: true,
   instructionFiles: "off",
 };
 

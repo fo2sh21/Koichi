@@ -1,6 +1,7 @@
 import type { ProviderConfig } from "../config/operator.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
+import { PRICE_TABLE } from "../providers/pricing.ts";
 import { DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import type { Provider } from "../providers/types.ts";
 
@@ -31,6 +32,8 @@ export function profileFor(name: string, cfg: ProviderConfig | undefined): Diale
     streamingToolCalls: base.streamingToolCalls,
     passBack: base.passBack,
     includeUsage: base.includeUsage,
+    ...(base.cachedInsideInput !== undefined ? { cachedInsideInput: base.cachedInsideInput } : {}),
+    ...(base.reportsPrice !== undefined ? { reportsPrice: base.reportsPrice } : {}),
   };
 }
 
@@ -48,6 +51,7 @@ export function resolveNamedProvider(name: string, providers: Providers): NamedP
       env: {},
       random: Math.random,
       nowMs: Date.now,
+      prices: PRICE_TABLE,
     }),
     profile,
     ...(model ? { model } : {}),

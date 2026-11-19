@@ -1,5 +1,6 @@
 // Posts the compiled body unchanged (its hash proves what was sent) and never sets tool_choice.
 import { backoffMs, classifyHttp, retryAfterMs } from "./errors.ts";
+import { priceTurn, type PriceTable } from "./pricing.ts";
 import { applyHeals, findHeal } from "./self-heal.ts";
 import type { DialectProfile } from "./profiles.ts";
 import { sseData } from "./sse.ts";
@@ -16,6 +17,7 @@ export interface OpenAICompatOptions {
   random: () => number;
   nowMs: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  prices?: PriceTable;
 }
 
 type ErrorEvent = Extract<StreamEvent, { type: "error" }>;
@@ -142,6 +144,19 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
       const headers: Record<string, string> = { "Content-Type": "application/json", ...req.headers };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       let body = JSON.stringify(applyHeals(req.body, healed));
+      const model = typeof req.body.model === "string" ? req.body.model : undefined;
+      const withPrice = (ev: StreamEvent): StreamEvent => {
+        if (ev.type !== "usage") return ev;
+        if (opts.prices === undefined && ev.usage.listCostUsd === undefined) return ev;
+        return {
+          type: "usage",
+          usage: {
+            ...ev.usage,
+            priceUsd: priceTurn(ev.usage, { profile, model, table: opts.prices, nowMs: opts.nowMs() }),
+          },
+        };
+      };
+
       for (let attempt = 0; ; attempt++) {
         const attempts = attempt + 1;
         if (signal.aborted) {
@@ -199,7 +214,7 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
                 return;
               }
               const events = wireEvents(chunk, true);
-              for (const ev of events) yield ev;
+              for (const ev of events) yield withPrice(ev);
               if (events.some((ev) => ev.type === "error")) return;
             }
           } else {
@@ -211,7 +226,7 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
               yield malformed(`invalid_json_response: ${e instanceof Error ? e.message : String(e)}`);
               return;
             }
-            for (const ev of wireEvents(parsed, false)) yield ev;
+            for (const ev of wireEvents(parsed, false)) yield withPrice(ev);
           }
         } catch (e) {
           if (signal.aborted) {
