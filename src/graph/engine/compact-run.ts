@@ -7,7 +7,7 @@ import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcrip
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import { summarize, SummaryFailed, summaryItemText, type SummaryAttempt, type SummarySend } from "../../context/summary.ts";
-import { assembleResponse } from "../../providers/assemble.ts";
+import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError } from "./provider-turn.ts";
@@ -44,13 +44,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     const requestHash = sha256Hex(canonicalJson(sentBody));
     const model = (sentBody.model as string | undefined) ?? undefined;
     const providerId = hop?.to ?? provider.id;
-    const echoedBroken = resp.brokenCalls.map((b) => ({ id: b.id, idGenerated: b.idGenerated, name: b.name ?? "unknown", args: {} }));
-    const assistant: TranscriptItem = {
-      kind: "assistant",
-      text: resp.text,
-      reasoning: resp.reasoning,
-      toolCalls: [...resp.toolCalls, ...echoedBroken],
-    };
+    const assistant: TranscriptItem = buildAssistantItem(resp);
     withEventTransaction(rc.db, () => {
       if (!prefix.stored) storeDbBlob(rc.db, prefix.bytes);
       appendEvent(

@@ -16,7 +16,7 @@ import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
-import { assembleResponse } from "../../providers/assemble.ts";
+import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
@@ -210,8 +210,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
     ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
   };
-  const echoedBroken = resp.brokenCalls.map((b) => ({ id: b.id, idGenerated: b.idGenerated, name: b.name ?? "unknown", args: {} }));
-  const assistant: TranscriptItem = { kind: "assistant", text: resp.text, reasoning: resp.reasoning, toolCalls: [...resp.toolCalls, ...echoedBroken] };
+  const assistant: TranscriptItem = buildAssistantItem(resp);
   const model = (sentBody.model as string | undefined) ?? undefined;
 
   const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {

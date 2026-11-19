@@ -1,4 +1,4 @@
-import type { ReasoningBlock, TranscriptToolCall } from "../core/transcript.ts";
+import type { AssistantBlockKind, ReasoningBlock, ReasoningField, TranscriptToolCall } from "../core/transcript.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 
 /** Posted unchanged by the provider, so its hash proves what was sent. */
@@ -63,8 +63,8 @@ export type StreamEvent =
   | { type: "stub_control"; control: StubControl }
   | { type: "degraded"; cause: HealCause }
   | ({ type: "fallback" } & FallbackHop)
-  | { type: "text"; delta: string }
-  | { type: "reasoning"; field: "reasoning_content" | "reasoning"; delta: string }
+  | { type: "text"; delta: string; block?: number }
+  | { type: "reasoning"; field: ReasoningField; delta: string; block?: number; signature?: string; redactedData?: string }
   | { type: "tool_call"; index: number; id?: string; name?: string; argsDelta?: string; args?: unknown }
   | { type: "usage"; usage: Usage }
   | { type: "finish"; reason: FinishReason; rawReason?: string }
@@ -100,11 +100,18 @@ export interface BrokenToolCall {
   error: string;
 }
 
+export interface CallOrderEntry {
+  kind: "call" | "broken";
+  idx: number;
+}
+
 export interface AssembledResponse {
   text: string;
   reasoning: ReasoningBlock[];
   toolCalls: TranscriptToolCall[];
   brokenCalls: BrokenToolCall[];
+  order?: AssistantBlockKind[];
+  assistantLayout?: { calls: CallOrderEntry[]; order: AssistantBlockKind[] };
   finishReason: FinishReason;
   /** finish_reason length: never a completed answer; a partial call is dropped, not an error. */
   truncated: boolean;

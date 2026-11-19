@@ -35,10 +35,12 @@ export interface MaskedOutput {
   blobRef: string;
 }
 
+export type AssistantBlockKind = "thinking" | "text" | "tool_use";
+
 export type TranscriptItem =
   | { kind: "user_text"; text: string }
   | { kind: "attachment"; name: string; media: "image" | "text"; mime: string; bytes: number; blobRef: string }
-  | { kind: "assistant"; text: string; reasoning: ReasoningBlock[]; toolCalls: TranscriptToolCall[] }
+  | { kind: "assistant"; text: string; reasoning: ReasoningBlock[]; toolCalls: TranscriptToolCall[]; order?: AssistantBlockKind[] }
   | { kind: "tool_result"; toolCallId: string; ok: boolean; content: string; synthetic?: boolean; masked?: MaskedOutput }
   | { kind: "prior_context"; text: string }
   | { kind: "summary"; text: string }
@@ -107,7 +109,13 @@ export function scrubTranscriptItem(item: TranscriptItem): ScrubResult {
         return { id: c.id, idGenerated: c.idGenerated, name: c.name, args };
       });
       return {
-        item: { kind: "assistant", text: scrubText(item.text, flag), reasoning, toolCalls },
+        item: {
+          kind: "assistant",
+          text: scrubText(item.text, flag),
+          reasoning,
+          toolCalls,
+          ...(item.order ? { order: [...item.order] } : {}),
+        },
         secretFound: flag.hit,
         reasoningDropped,
       };

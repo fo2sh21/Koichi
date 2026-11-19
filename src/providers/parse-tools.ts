@@ -19,6 +19,12 @@ export interface ParseInput {
   idPrefix?: string;
 }
 
+export interface ParsedCallEntry {
+  kind: "call" | "broken";
+  idx: number;
+  block?: number;
+}
+
 export interface ParseResult {
   calls: TranscriptToolCall[];
   broken: BrokenToolCall[];
@@ -27,7 +33,11 @@ export interface ParseResult {
   truncatedCall: boolean;
 }
 
-type Candidate = { id?: string; name?: unknown; args?: unknown; partial?: boolean };
+export interface DetailedParseResult extends ParseResult {
+  entries: ParsedCallEntry[];
+}
+
+type Candidate = { id?: string; name?: unknown; args?: unknown; partial?: boolean; block?: number };
 
 function parseArgs(args: unknown): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   if (args === undefined || args === null || args === "") return { ok: true, value: {} };
@@ -92,7 +102,7 @@ function between(text: string, open: string, close: string): Candidate[] {
 
 const FENCE = /```(?:json)?\s*\n([\s\S]*?)```/g;
 
-export function parseToolCalls(input: ParseInput): ParseResult {
+export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   const prefix = input.idPrefix ?? "gen";
   const truncated = input.finishReason === "length";
   const known = new Set(input.toolNames);
@@ -101,7 +111,7 @@ export function parseToolCalls(input: ParseInput): ParseResult {
   let cands: Candidate[] = [];
   if (input.nativeCalls.length > 0) {
     via = "native";
-    cands = [...input.nativeCalls].sort((a, b) => a.index - b.index).map((c) => ({ id: c.id, name: c.name, args: c.args }));
+    cands = [...input.nativeCalls].sort((a, b) => a.index - b.index).map((c) => ({ id: c.id, name: c.name, args: c.args, block: c.index }));
   } else if (input.content.includes("<tool_call>")) {
     via = "xml_content";
     cands = between(input.content, "<tool_call>", "</tool_call>");
@@ -128,6 +138,7 @@ export function parseToolCalls(input: ParseInput): ParseResult {
 
   const calls: TranscriptToolCall[] = [];
   const broken: BrokenToolCall[] = [];
+  const entries: ParsedCallEntry[] = [];
   let truncatedCall = false;
   cands.forEach((c, i) => {
     const isLast = i === cands.length - 1;
@@ -138,15 +149,24 @@ export function parseToolCalls(input: ParseInput): ParseResult {
       truncatedCall = true;
       return;
     }
+    const blockPart = c.block !== undefined ? { block: c.block } : {};
     if (typeof c.name !== "string" || c.name.length === 0) {
+      entries.push({ kind: "broken", idx: broken.length, ...blockPart });
       broken.push({ id, idGenerated, error: "tool call has no function name" });
       return;
     }
     if (!args.ok) {
+      entries.push({ kind: "broken", idx: broken.length, ...blockPart });
       broken.push({ id, idGenerated, name: c.name, error: args.error });
       return;
     }
+    entries.push({ kind: "call", idx: calls.length, ...blockPart });
     calls.push({ id, idGenerated, name: c.name, args: args.value });
   });
-  return { calls, broken, parsedVia: via, truncatedCall };
+  return { calls, broken, parsedVia: via, truncatedCall, entries };
+}
+
+export function parseToolCalls(input: ParseInput): ParseResult {
+  const { calls, broken, parsedVia, truncatedCall } = parseToolCallsDetailed(input);
+  return { calls, broken, parsedVia, truncatedCall };
 }
