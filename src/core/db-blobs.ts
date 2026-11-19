@@ -2,11 +2,19 @@
 import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue, MAX_BLOB_BYTES, sha256Hex } from "./state-dir.ts";
 
-export function storeDbBlob(db: Database, content: string | Buffer): string {
+export interface StoreDbBlobOptions {
+  allowBinary?: boolean;
+  maxBytes?: number;
+}
+
+export function storeDbBlob(db: Database, content: string | Buffer, opts?: StoreDbBlobOptions): string {
   const buf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
-  if (buf.byteLength > MAX_BLOB_BYTES) throw new Error(`blob size ${buf.byteLength}B exceeds cap ${MAX_BLOB_BYTES}B`);
-  if (buf.includes(0)) throw new Error("blob store refused binary content: NUL byte detected");
-  if (containsSecretValue(buf.toString("utf8"))) throw new Error("blob store refused content matching secret value pattern");
+  const maxBytes = opts?.maxBytes ?? MAX_BLOB_BYTES;
+  if (buf.byteLength > maxBytes) throw new Error(`blob size ${buf.byteLength}B exceeds cap ${maxBytes}B`);
+  if (!opts?.allowBinary) {
+    if (buf.includes(0)) throw new Error("blob store refused binary content: NUL byte detected");
+    if (containsSecretValue(buf.toString("utf8"))) throw new Error("blob store refused content matching secret value pattern");
+  }
   const hash = sha256Hex(buf);
   db.query("INSERT OR IGNORE INTO blob_store (hash, bytes) VALUES (?, ?)").run(hash, buf);
   return hash;

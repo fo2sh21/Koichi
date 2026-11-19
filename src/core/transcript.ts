@@ -37,6 +37,7 @@ export interface MaskedOutput {
 
 export type TranscriptItem =
   | { kind: "user_text"; text: string }
+  | { kind: "attachment"; name: string; media: "image" | "text"; mime: string; bytes: number; blobRef: string }
   | { kind: "assistant"; text: string; reasoning: ReasoningBlock[]; toolCalls: TranscriptToolCall[] }
   | { kind: "tool_result"; toolCallId: string; ok: boolean; content: string; synthetic?: boolean; masked?: MaskedOutput }
   | { kind: "prior_context"; text: string }
@@ -56,6 +57,7 @@ export interface TranscriptEntry {
 // Injection boundary: only the user's own input may become user_text, so a tool or file can't pose as the user.
 const ALLOWED_SOURCES: Record<TranscriptItem["kind"], readonly TranscriptSource[]> = {
   user_text: ["user"],
+  attachment: ["user"],
   assistant: ["model", "harness"],
   tool_result: ["tool", "project_file", "harness"],
   prior_context: ["harness"],
@@ -116,6 +118,8 @@ export function scrubTranscriptItem(item: TranscriptItem): ScrubResult {
         secretFound: flag.hit,
         reasoningDropped: false,
       };
+    case "attachment":
+      return { item, secretFound: false, reasoningDropped: false };
     default:
       return { item: { ...item, text: scrubText(item.text, flag) }, secretFound: flag.hit, reasoningDropped: false };
   }
@@ -180,6 +184,9 @@ export interface StoredTranscriptItems {
 export function ingestTranscriptItems(db: Database, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
   for (const { source, item } of entries) {
     if (!ALLOWED_SOURCES[item.kind]?.includes(source)) throw new Error(`transcript item ${item.kind} cannot come from source ${source}`);
+    if (item.kind === "attachment" && (!item.name || /[/\\]/.test(item.name) || item.name === "." || item.name === "..")) {
+      throw new Error(`attachment name must be a base name: ${item.name}`);
+    }
   }
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
   entries.forEach(({ source, item: raw }, idx) => {

@@ -56,6 +56,8 @@ function toMessage(item: TranscriptItem, passBack: PassBackRule): Record<string,
       return { role: "tool", tool_call_id: item.toolCallId, content: escapeMarkers(item.content) };
     case "note":
       return { role: "user", content: harnessNote(item.text) };
+    case "attachment":
+      return { role: "user", content: `[attachment: ${item.name}]` };
     default:
       return { role: "user", content: item.text };
   }

@@ -14,7 +14,11 @@ export function estimateTokens(text: string): number {
 }
 
 export function estimateItemTokens(item: TranscriptItem): number {
-  return estimateTokens(encodeTranscriptItem(item));
+  const base = estimateTokens(encodeTranscriptItem(item));
+  if (item.kind === "attachment" && item.media === "text") {
+    return base + Math.ceil(item.bytes / BYTES_PER_TOKEN);
+  }
+  return base;
 }
 
 export function measureContext(m: {

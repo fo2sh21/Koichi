@@ -41,11 +41,13 @@ export function previousSummary(rows: readonly LiveRow[]): string | undefined {
   return out;
 }
 
+const isUserItem = (kind: TranscriptItem["kind"]): boolean => kind === "user_text" || kind === "attachment";
+
 export function planSummaryRewrite(
   rows: readonly LiveRow[],
   keepTail: number,
 ): { supersedes: TranscriptRef[]; summarized: LiveRow[]; kept: LiveRow[]; seqFrom: number; seqTo: number } | null {
-  const firstIdx = rows.findIndex((r) => r.item.kind === "user_text");
+  const firstIdx = rows.findIndex((r) => isUserItem(r.item.kind));
   if (firstIdx < 0) return null;
   const after = rows.slice(firstIdx + 1);
   if (after.length === 0) return null;
@@ -55,11 +57,11 @@ export function planSummaryRewrite(
     if (start > firstIdx) {
       while (start > firstIdx + 1) {
         const kind = rows[start]!.item.kind;
-        if (kind === "assistant" || kind === "user_text") break;
+        if (kind === "assistant" || isUserItem(kind)) break;
         start -= 1;
       }
       const kind = rows[start]!.item.kind;
-      if (start > firstIdx && (kind === "assistant" || kind === "user_text")) {
+      if (start > firstIdx && (kind === "assistant" || isUserItem(kind))) {
         kept = rows.slice(start);
       }
     }
@@ -94,7 +96,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
       const rows = liveRows(db, runId);
       const plan = planSummaryRewrite(rows, keepTail);
       if (!plan) continue;
-      const firstIdx = rows.findIndex((r) => r.item.kind === "user_text");
+      const firstIdx = rows.findIndex((r) => isUserItem(r.item.kind));
       const items = [rows[firstIdx]!.item, ...plan.summarized.map((r) => r.item)];
       const text = await deps.summarize(items, previousSummary(rows));
       const { event } = rewriteTranscript(db, runId, {
