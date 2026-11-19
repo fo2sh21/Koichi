@@ -1601,7 +1601,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         return new Response(
           JSON.stringify({
             choices: [{ message: { role: "assistant", content: "budget granted complete" } }],
-            usage: { prompt_tokens: 10, completion_tokens: 5 },
+            usage: { prompt_tokens: 10, completion_tokens: 5, opencode: { list_cost: 0 } },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );

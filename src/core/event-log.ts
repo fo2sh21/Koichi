@@ -949,6 +949,15 @@ export interface BudgetPolicyOptions {
   notifyOnly?: boolean;
 }
 
+function hasUnknownCostTurnInWindow(db: Database, runId: string, lastResetSeq: number): boolean {
+  return (
+    q(
+      db,
+      "SELECT 1 FROM events WHERE run_id = ? AND seq > ? AND kind = 'model.turn' AND actor = 'model' AND json_valid(payload) AND json_extract(payload, '$.usageEstimated') = 1 LIMIT 1",
+    ).get(runId, lastResetSeq) != null
+  );
+}
+
 export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPolicyOptions = {}): BudgetWindowState {
   const base = budgetStatus(db, runId);
   const w = projectedBudgetWindow(db, runId);
@@ -993,6 +1002,9 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
       reasons.push(`zero_cap:estimated_cost (${windowCostMax})`);
     } else if (windowCostUsed >= windowCostMax) {
       reasons.push(`estimated_cost ${windowCostUsed}/${windowCostMax}`);
+    }
+    if (hasUnknownCostTurnInWindow(db, runId, w.last_reset_seq)) {
+      reasons.push("cost_unknown");
     }
   }
 
