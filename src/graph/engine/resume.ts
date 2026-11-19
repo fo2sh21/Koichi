@@ -10,7 +10,7 @@ import {
   WorkspaceLeaseConflictError,
   type AcquiredWorkspaceLease,
 } from "../../core/lease.ts";
-import { acquireRunProcessLock, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
+import { acquireRunProcessLock, defaultStateDir, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { getAlwaysAllow, getPinnedConstraints, setAlwaysAllow } from "../../gateway/gateway.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
@@ -70,8 +70,9 @@ export function findLatestPlanStateRef(db: Database, runId: string): string | nu
 export async function resumeGraph(
   db: Database,
   runId: string,
-  opts: ResumeGraphOptions,
+  optsIn: ResumeGraphOptions,
 ): Promise<GraphRunOutcome> {
+  const opts: ResumeGraphOptions = { ...optsIn, stateDir: optsIn.stateDir ?? defaultStateDir() };
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
   if (!row) throw new Error(`run not found: ${runId}`);
   if (row.status !== "paused") {

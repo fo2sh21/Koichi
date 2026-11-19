@@ -16,7 +16,9 @@ import {
   budgetWindowStatus,
   readRun,
 } from "../src/core/event-log.ts";
+import { resumeGraph } from "../src/graph/executor.ts";
 import { runDirect, runReadTurns } from "./direct-helper.ts";
+import { scripted } from "./scripted-provider.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const linkType = process.platform === "win32" ? "junction" : "dir";
@@ -124,6 +126,14 @@ describe("round 4: critique requirements", () => {
     expect(trail.some((e) => e.kind === "run.paused" && JSON.parse(e.payload).reason === "budget_threshold")).toBe(true);
     const last = trail[trail.length - 1];
     expect(JSON.parse(last.payload)).toEqual({ status: "paused" });
+    const resumed = await resumeGraph(db, "poor", {
+      mode: "build",
+      projectRoot: ROOT,
+      budgetGrant: { grantSteps: 1 },
+      provider: scripted(() => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 })),
+    });
+    expect(resumed.status).toBe("succeeded");
+    expect(resumed.terminal).toBe(true);
   });
 
   test("newer-schema database left unmodified", () => {
@@ -196,6 +206,23 @@ describe("round 4: critique requirements", () => {
     expect(post.steps_used).toBe(1);
     expect(budgetWindowStatus(db, "onestep").windowStepsUsed).toBe(1);
     expect(budgetWindowStatus(db, "onestep").shouldPause).toBe(true);
+    const r2 = await runReadTurns(db, "onestep-resume", { tool: "read_file", args: { path: "package.json" } }, { mode: "build", projectRoot: ROOT, maxSteps: 0 });
+    expect(r2.status).toBe("paused");
+    await expect(
+      resumeGraph(db, "onestep-resume", {
+        mode: "build",
+        projectRoot: ROOT,
+        provider: scripted(() => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 })),
+      }),
+    ).rejects.toThrow(/zero-cap rule/);
+    const resumed = await resumeGraph(db, "onestep-resume", {
+      mode: "build",
+      projectRoot: ROOT,
+      budgetGrant: { grantSteps: 1 },
+      provider: scripted(() => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 })),
+    });
+    expect(resumed.status).toBe("succeeded");
+    expect(resumed.terminal).toBe(true);
   });
 });
 

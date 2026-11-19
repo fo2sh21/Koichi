@@ -1,7 +1,7 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
-import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
+import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
 import { setAlwaysAllow } from "../gateway/gateway.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
@@ -116,11 +116,22 @@ export async function runGraph(
     }
 
     if (gateRes.status === "paused") {
-      if (opts.stateDir) {
-        withLogWriteRetry("capturePauseSnapshot", () =>
-          capturePauseSnapshot(db, runId, [], opts.stateDir!, opts.harnessRoot),
+      const stateDir = opts.stateDir ?? defaultStateDir();
+      if (!opts.stateDir) {
+        const planRef = writeManifest(stateDir, initialPersisted);
+        withLogWriteRetry("plan.state", () =>
+          appendEvent(
+            db,
+            runId,
+            "plan.state",
+            { planRef, registrySnapshotHash: desugared.registrySnapshot.snapshotHash },
+            { actor: "kernel" },
+          ),
         );
       }
+      withLogWriteRetry("capturePauseSnapshot", () =>
+        capturePauseSnapshot(db, runId, [], stateDir, opts.harnessRoot),
+      );
       return {
         runId,
         status: "paused",

@@ -1,6 +1,6 @@
 import { appendEvent, finishRun } from "../../core/event-log.ts";
 import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts";
-import { writeManifest } from "../../core/state-dir.ts";
+import { defaultStateDir, writeManifest } from "../../core/state-dir.ts";
 import { verifyCompletionIntegrity } from "../verifier.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { cloneFramesList, cloneSubStackFrame, stampUncompletedFramesIfDone, type RunContext } from "./run-context.ts";
@@ -64,15 +64,14 @@ export function saveCursorAndPause(
       pendingUnverifiedEventIds: pendingUnverifiedEventIds ?? null,
     },
   };
-  if (opts.stateDir) {
-    const planRef = writeManifest(opts.stateDir, nextPersisted);
-    withLogWriteRetry("plan.state.pause", () =>
-      appendEvent(db, runId, "plan.state", { planRef }, { actor: "kernel" }),
-    );
-    withLogWriteRetry("capturePauseSnapshot", () =>
-      capturePauseSnapshot(db, runId, Array.from(trackedPaths), opts.stateDir!, opts.harnessRoot),
-    );
-  }
+  const stateDir = opts.stateDir ?? defaultStateDir();
+  const planRef = writeManifest(stateDir, nextPersisted);
+  withLogWriteRetry("plan.state.pause", () =>
+    appendEvent(db, runId, "plan.state", { planRef }, { actor: "kernel" }),
+  );
+  withLogWriteRetry("capturePauseSnapshot", () =>
+    capturePauseSnapshot(db, runId, Array.from(trackedPaths), stateDir, opts.harnessRoot),
+  );
   releaseActiveLeaseSafe(rc);
   withLogWriteRetry("finishRun.paused", () =>
     finishRun(

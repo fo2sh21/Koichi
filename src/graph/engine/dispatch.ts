@@ -1,7 +1,7 @@
 import { appendEvent, appendEventGuarded, GuardRejected, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { acquireWorkspaceLease, checkWritePathFence, recordFenceLost, WorkspaceLeaseConflictError } from "../../core/lease.ts";
-import { discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
+import { defaultStateDir, discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check } from "../../gateway/gateway.ts";
 import { hashCanonicalPath, type Reversibility } from "../../tools/contracts.ts";
@@ -106,7 +106,8 @@ export async function dispatchSingleTool(
   });
 
   const stageDeferredIfNeeded = (): void => {
-    if (!deferredResumeMeta && formatted.deferred && opts.stateDir) {
+    if (!deferredResumeMeta && formatted.deferred) {
+      const stateDir = opts.stateDir ?? defaultStateDir();
       const rec = frozenArgs as {
         path: string;
         content: string;
@@ -115,7 +116,7 @@ export async function dispatchSingleTool(
         expectedMtimeMs?: number;
       };
       writeStagingPayload(
-        opts.stateDir,
+        stateDir,
         {
           proposalId: proposalEventId!,
           path: rec.path,
