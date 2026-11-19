@@ -81,4 +81,47 @@ describe("deriveProfile", () => {
       cachedInsideInput: 1,
     });
   });
+
+  test("maps streaming and streamingToolCalls from stream-tools and keeps other tool observations in observed only", () => {
+    const report: CalibrationReport = {
+      probedAt: "2026-11-19T00:00:00.000Z",
+      results: {
+        "tool-call": {
+          status: "pass",
+          observed: { toolCallMode: "xml_reasoning" },
+        },
+        "stream-tools": {
+          status: "pass",
+          observed: { streaming: true, streamingToolCalls: true },
+        },
+        parallel: {
+          status: "pass",
+          observed: { parallelToolCalls: false, parallelParamRejected: true },
+        },
+        "tool-choice-required": {
+          status: "unsupported",
+          observed: { toolChoiceRequired: "rejected" },
+        },
+        "long-argument": {
+          status: "pass",
+          observed: { longArgumentOk: true },
+        },
+      },
+    };
+
+    const derived = deriveProfile(report);
+    expect(derived.fields).toEqual({
+      streaming: true,
+      streamingToolCalls: true,
+    });
+    expect(derived.observed).toEqual({
+      toolCallMode: "xml_reasoning",
+      streaming: true,
+      streamingToolCalls: true,
+      parallelToolCalls: false,
+      parallelParamRejected: true,
+      toolChoiceRequired: "rejected",
+      longArgumentOk: true,
+    });
+  });
 });

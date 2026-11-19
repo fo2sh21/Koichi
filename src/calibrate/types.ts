@@ -7,6 +7,7 @@ export interface ProbeContext {
   fetch: typeof fetch;
   nowMs: () => number;
   timeoutMs: number;
+  maxTokensField?: "max_tokens" | "max_completion_tokens";
 }
 
 export type ProbeStatus = "pass" | "fail" | "unsupported" | "error";
