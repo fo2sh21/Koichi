@@ -1,6 +1,7 @@
 import type { QuotaBalance, QuotaReading, QuotaSource, QuotaWindow } from "../providers/quota-types.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
+import { enabledDisplaySources, type DisplayQuotaSource } from "./quota/registry.ts";
 
 export type QuotaReader = (source: QuotaSource) => Promise<QuotaReading>;
 
@@ -18,7 +19,7 @@ function formatBalanceLine(b: QuotaBalance): string {
 function formatSourceSection(provider: string, reading: QuotaReading): string[] {
   const lines = [provider];
   if ("error" in reading) {
-    lines.push(reading.error.kind);
+    lines.push(reading.error.hint ? `${reading.error.kind}  ${reading.error.hint}` : reading.error.kind);
     return lines;
   }
   for (const w of reading.windows) lines.push(formatWindowLine(w));
@@ -27,17 +28,32 @@ function formatSourceSection(provider: string, reading: QuotaReading): string[] 
 }
 
 export async function runQuotaCommand(
-  opts: { stateDir: string; projectRoot: string },
+  opts: {
+    stateDir: string;
+    projectRoot: string;
+    all?: boolean;
+    displaySources?: readonly DisplayQuotaSource[];
+    emitWarning?: (line: string) => void;
+  },
   reader: QuotaReader = (source) => source.read(),
 ): Promise<{ exitCode: number; output: string }> {
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
   for (const w of op.warnings) console.error(w);
   const gate = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
-  if (!gate) {
+  const sources: QuotaSource[] = [...(gate?.sources ?? [])];
+  if (opts.all) {
+    const seen = new Set(sources.map((s) => s.provider));
+    for (const source of enabledDisplaySources(op.quota, opts.displaySources, opts.emitWarning)) {
+      if (seen.has(source.provider)) continue;
+      seen.add(source.provider);
+      sources.push(source);
+    }
+  }
+  if (sources.length === 0) {
     return { exitCode: 1, output: "no quota source configured" };
   }
-  const readings = await Promise.all(gate.sources.map((source) => reader(source)));
-  const sections = gate.sources.map((source, i) => formatSourceSection(source.provider, readings[i]!).join("\n"));
+  const readings = await Promise.all(sources.map((source) => reader(source)));
+  const sections = sources.map((source, i) => formatSourceSection(source.provider, readings[i]!).join("\n"));
   const allFailed = readings.every((r) => "error" in r);
   return { exitCode: allFailed ? 1 : 0, output: sections.join("\n") };
 }

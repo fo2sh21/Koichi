@@ -16,7 +16,7 @@ export type QuotaErrorKind = "no_plan" | "auth" | "http" | "network" | "timeout"
 
 export type QuotaReading =
   | { source: string; fetchedAtMs: number; windows: QuotaWindow[]; balances?: QuotaBalance[] }
-  | { source: string; fetchedAtMs: number; error: { kind: QuotaErrorKind; status?: number } };
+  | { source: string; fetchedAtMs: number; error: { kind: QuotaErrorKind; status?: number; hint?: string } };
 
 export interface QuotaSource {
   provider: string;

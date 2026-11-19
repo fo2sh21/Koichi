@@ -1,0 +1,51 @@
+import type { QuotaConfig } from "../../config/operator.ts";
+import type { QuotaReading, QuotaSource } from "../../providers/quota-types.ts";
+
+export interface DisplayQuotaSource {
+  name: string;
+  restricted: boolean;
+  read: () => Promise<QuotaReading>;
+}
+
+export const DISPLAY_QUOTA_SOURCES: readonly DisplayQuotaSource[] = [];
+
+const warnedRestricted = new Set<string>();
+
+export function restrictedWarningMessage(name: string): string {
+  return `${name}: unofficial endpoint; the vendor may reject or limit it.`;
+}
+
+export function warnRestrictedOnce(
+  name: string,
+  emit: (line: string) => void = (line) => console.error(line),
+): void {
+  if (warnedRestricted.has(name)) return;
+  warnedRestricted.add(name);
+  emit(restrictedWarningMessage(name));
+}
+
+export function isDisplaySourceEnabled(source: DisplayQuotaSource, cfg?: QuotaConfig): boolean {
+  const entry = cfg?.sources && Object.hasOwn(cfg.sources, source.name) ? cfg.sources[source.name] : undefined;
+  if (source.restricted) {
+    return entry?.enabled === true;
+  }
+  return entry?.enabled !== false;
+}
+
+export function enabledDisplaySources(
+  cfg?: QuotaConfig,
+  sources: readonly DisplayQuotaSource[] = DISPLAY_QUOTA_SOURCES,
+  emit?: (line: string) => void,
+): QuotaSource[] {
+  return sources
+    .filter((entry) => isDisplaySourceEnabled(entry, cfg))
+    .map((entry) => ({
+      provider: entry.name,
+      read: () => {
+        if (entry.restricted) {
+          warnRestrictedOnce(entry.name, emit);
+        }
+        return entry.read();
+      },
+    }));
+}

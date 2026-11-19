@@ -530,7 +530,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "quota") {
-      return runQuotaCommand({ stateDir, projectRoot });
+      return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
     }
 
     if (cmd === "slice") {

@@ -33,11 +33,16 @@ export function quotaErrorReading(
   fetchedAtMs: number,
   kind: QuotaErrorKind,
   status?: number,
+  hint?: string,
 ): QuotaReading {
   return {
     source,
     fetchedAtMs,
-    error: status === undefined ? { kind } : { kind, status },
+    error: {
+      kind,
+      ...(status !== undefined ? { status } : {}),
+      ...(hint !== undefined ? { hint } : {}),
+    },
   };
 }
 

@@ -12,11 +12,16 @@ export interface ProviderConfig {
   dialect?: string;
 }
 
+export interface QuotaSourceConfig {
+  enabled?: boolean;
+}
+
 export interface QuotaConfig {
   stopAtPercent?: number;
   minBalance?: number;
   everyTurns?: number;
   enabled?: boolean;
+  sources?: Record<string, QuotaSourceConfig>;
 }
 
 export interface OperatorConfig {
@@ -44,6 +49,31 @@ export function projectConfigPath(projectRoot: string): string {
 
 export function localConfigPath(projectRoot: string): string {
   return join(projectRoot, APP_DIR, "config.local.json");
+}
+
+function parseQuotaSources(path: string, raw: unknown, warnings: string[]): Record<string, QuotaSourceConfig> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`operator config ${path}: quota.sources must be an object`);
+  }
+  const sources: Record<string, QuotaSourceConfig> = {};
+  for (const [name, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw new Error(`operator config ${path}: quota.sources.${name} must be an object`);
+    }
+    const stored: QuotaSourceConfig = {};
+    for (const [field, fieldValue] of Object.entries(entry as Record<string, unknown>)) {
+      if (field === "enabled") {
+        if (typeof fieldValue !== "boolean") {
+          throw new Error(`operator config ${path}: quota.sources.${name}.enabled must be a boolean`);
+        }
+        stored.enabled = fieldValue;
+      } else {
+        warnings.push(`operator config ${path}: unknown key "quota.sources.${name}.${field}" ignored`);
+      }
+    }
+    sources[name] = stored;
+  }
+  return sources;
 }
 
 export function readConfigFile(path: string): ConfigFile | null {
@@ -161,6 +191,8 @@ export function readConfigFile(path: string): ConfigFile | null {
           throw new Error(`operator config ${path}: quota.enabled must be a boolean`);
         }
         stored.enabled = fieldValue;
+      } else if (field === "sources") {
+        stored.sources = parseQuotaSources(path, fieldValue, warnings);
       } else {
         warnings.push(`operator config ${path}: unknown key "quota.${field}" ignored`);
       }
@@ -198,7 +230,14 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
       }
     }
     if (layer.quota !== undefined) {
-      quota = { ...quota, ...layer.quota };
+      let sources = quota?.sources;
+      if (layer.quota.sources !== undefined) {
+        sources = { ...sources };
+        for (const [name, s] of Object.entries(layer.quota.sources)) {
+          sources[name] = { ...sources[name], ...s };
+        }
+      }
+      quota = { ...quota, ...layer.quota, ...(sources !== undefined ? { sources } : {}) };
     }
   }
   const out: OperatorConfig = {};

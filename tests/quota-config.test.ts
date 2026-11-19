@@ -51,6 +51,18 @@ describe("quota operator config", () => {
     const p3 = join(dir, "c3.json");
     writeFileSync(p3, JSON.stringify({ quota: { stopAtPercent: 100 } }), "utf8");
     expect(readConfigFile(p3)?.config.quota).toEqual({ stopAtPercent: 100 });
+
+    const p4 = join(dir, "c4.json");
+    writeFileSync(
+      p4,
+      JSON.stringify({ quota: { sources: { alpha: { enabled: true }, beta: { enabled: false }, gamma: {} } } }),
+      "utf8",
+    );
+    const r4 = readConfigFile(p4);
+    expect(r4?.config.quota).toEqual({
+      sources: { alpha: { enabled: true }, beta: { enabled: false }, gamma: {} },
+    });
+    expect(r4?.warnings).toEqual([]);
   });
 
   test("rejects invalid quota containers and field values with path and field name", () => {
@@ -75,6 +87,15 @@ describe("quota operator config", () => {
       { body: { quota: { enabled: "true" } }, fragment: "quota.enabled" },
       { body: { quota: { enabled: 1 } }, fragment: "quota.enabled" },
       { body: { quota: { enabled: null } }, fragment: "quota.enabled" },
+      { body: { quota: { sources: null } }, fragment: "quota.sources must be an object" },
+      { body: { quota: { sources: [] } }, fragment: "quota.sources must be an object" },
+      { body: { quota: { sources: "yes" } }, fragment: "quota.sources must be an object" },
+      { body: { quota: { sources: { alpha: null } } }, fragment: "quota.sources.alpha must be an object" },
+      { body: { quota: { sources: { alpha: [] } } }, fragment: "quota.sources.alpha must be an object" },
+      { body: { quota: { sources: { alpha: true } } }, fragment: "quota.sources.alpha must be an object" },
+      { body: { quota: { sources: { alpha: { enabled: "true" } } } }, fragment: "quota.sources.alpha.enabled" },
+      { body: { quota: { sources: { alpha: { enabled: 1 } } } }, fragment: "quota.sources.alpha.enabled" },
+      { body: { quota: { sources: { alpha: { enabled: null } } } }, fragment: "quota.sources.alpha.enabled" },
     ];
 
     for (let i = 0; i < cases.length; i++) {
@@ -92,24 +113,39 @@ describe("quota operator config", () => {
     }
   });
 
-  test("warns on unknown keys inside quota and drops them", () => {
+  test("warns on unknown keys inside quota and quota.sources and drops them", () => {
     const dir = freshDir();
     const path = join(dir, "warn.json");
-    writeFileSync(path, JSON.stringify({ quota: { stopAtPercent: 90, extraFlag: true } }), "utf8");
+    writeFileSync(
+      path,
+      JSON.stringify({ quota: { stopAtPercent: 90, extraFlag: true, sources: { alpha: { enabled: true, extra: 1 } } } }),
+      "utf8",
+    );
     const got = readConfigFile(path);
-    expect(got?.config.quota).toEqual({ stopAtPercent: 90 });
-    expect(got?.warnings).toEqual([`operator config ${path}: unknown key "quota.extraFlag" ignored`]);
+    expect(got?.config.quota).toEqual({ stopAtPercent: 90, sources: { alpha: { enabled: true } } });
+    expect(got?.warnings).toEqual([
+      `operator config ${path}: unknown key "quota.extraFlag" ignored`,
+      `operator config ${path}: unknown key "quota.sources.alpha.extra" ignored`,
+    ]);
   });
 
   test("mergeConfigs merges quota field by field and omits it when absent", () => {
     expect("quota" in mergeConfigs({ instructions: "a" }, null)).toBe(false);
     expect(
       mergeConfigs(
-        { quota: { stopAtPercent: 80, minBalance: 1, everyTurns: 5 } },
-        { quota: { minBalance: 2.5, everyTurns: 12 } },
-        { quota: { enabled: false } },
+        { quota: { stopAtPercent: 80, minBalance: 1, everyTurns: 5, sources: { alpha: { enabled: true }, beta: { enabled: false } } } },
+        { quota: { minBalance: 2.5, everyTurns: 12, sources: { beta: { enabled: true }, gamma: { enabled: true } } } },
+        { quota: { enabled: false, sources: { alpha: {} } } },
       ),
-    ).toEqual({ quota: { stopAtPercent: 80, minBalance: 2.5, everyTurns: 12, enabled: false } });
+    ).toEqual({
+      quota: {
+        stopAtPercent: 80,
+        minBalance: 2.5,
+        everyTurns: 12,
+        enabled: false,
+        sources: { alpha: { enabled: true }, beta: { enabled: true }, gamma: { enabled: true } },
+      },
+    });
     expect(mergeConfigs({ quota: { stopAtPercent: 75 } }, { quota: {} })).toEqual({
       quota: { stopAtPercent: 75 },
     });
