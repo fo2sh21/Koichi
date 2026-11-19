@@ -79,10 +79,14 @@ export type StreamEvent =
 
 export type PassBackRule = "required" | "omit-as-run" | "none";
 
+export type WireProtocol = "openai" | "anthropic";
+
 export interface ProviderCapabilities {
   streaming: boolean;
   streamingToolCalls: boolean;
   passBack: PassBackRule;
+  /** Absent means "openai". */
+  wire?: WireProtocol;
 }
 
 export interface Provider {
