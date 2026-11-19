@@ -3,11 +3,12 @@ import type { QuotaReading, QuotaSource } from "../../providers/quota-types.ts";
 import { readAntigravityQuota } from "./antigravity.ts";
 import { readClaudeQuota } from "./claude.ts";
 import { readCodexQuota } from "./codex.ts";
+import { readCopilotQuota } from "./copilot.ts";
 
 export interface DisplayQuotaSource {
   name: string;
   restricted: boolean;
-  read: () => Promise<QuotaReading>;
+  read: (cfg?: QuotaConfig) => Promise<QuotaReading>;
 }
 
 export const DISPLAY_QUOTA_SOURCES: readonly DisplayQuotaSource[] = [
@@ -25,6 +26,11 @@ export const DISPLAY_QUOTA_SOURCES: readonly DisplayQuotaSource[] = [
     name: "claude",
     restricted: true,
     read: () => readClaudeQuota(),
+  },
+  {
+    name: "copilot",
+    restricted: true,
+    read: (cfg) => readCopilotQuota({ config: cfg }),
   },
 ];
 
@@ -64,7 +70,7 @@ export function enabledDisplaySources(
         if (entry.restricted) {
           warnRestrictedOnce(entry.name, emit);
         }
-        return entry.read();
+        return entry.read(cfg);
       },
     }));
 }

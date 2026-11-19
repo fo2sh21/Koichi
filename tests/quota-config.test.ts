@@ -53,14 +53,23 @@ describe("quota operator config", () => {
     expect(readConfigFile(p3)?.config.quota).toEqual({ stopAtPercent: 100 });
 
     const p4 = join(dir, "c4.json");
+    const ghLikeToken = "ghu_" + "a".repeat(24);
     writeFileSync(
       p4,
-      JSON.stringify({ quota: { sources: { alpha: { enabled: true }, beta: { enabled: false }, gamma: {} } } }),
+      JSON.stringify({
+        quota: {
+          sources: {
+            alpha: { enabled: true, token: ghLikeToken },
+            beta: { enabled: false },
+            gamma: {},
+          },
+        },
+      }),
       "utf8",
     );
     const r4 = readConfigFile(p4);
     expect(r4?.config.quota).toEqual({
-      sources: { alpha: { enabled: true }, beta: { enabled: false }, gamma: {} },
+      sources: { alpha: { enabled: true, token: ghLikeToken }, beta: { enabled: false }, gamma: {} },
     });
     expect(r4?.warnings).toEqual([]);
   });
@@ -96,6 +105,10 @@ describe("quota operator config", () => {
       { body: { quota: { sources: { alpha: { enabled: "true" } } } }, fragment: "quota.sources.alpha.enabled" },
       { body: { quota: { sources: { alpha: { enabled: 1 } } } }, fragment: "quota.sources.alpha.enabled" },
       { body: { quota: { sources: { alpha: { enabled: null } } } }, fragment: "quota.sources.alpha.enabled" },
+      { body: { quota: { sources: { alpha: { token: "" } } } }, fragment: "quota.sources.alpha.token" },
+      { body: { quota: { sources: { alpha: { token: "   " } } } }, fragment: "quota.sources.alpha.token" },
+      { body: { quota: { sources: { alpha: { token: 123 } } } }, fragment: "quota.sources.alpha.token" },
+      { body: { quota: { sources: { alpha: { token: null } } } }, fragment: "quota.sources.alpha.token" },
     ];
 
     for (let i = 0; i < cases.length; i++) {
@@ -133,8 +146,21 @@ describe("quota operator config", () => {
     expect("quota" in mergeConfigs({ instructions: "a" }, null)).toBe(false);
     expect(
       mergeConfigs(
-        { quota: { stopAtPercent: 80, minBalance: 1, everyTurns: 5, sources: { alpha: { enabled: true }, beta: { enabled: false } } } },
-        { quota: { minBalance: 2.5, everyTurns: 12, sources: { beta: { enabled: true }, gamma: { enabled: true } } } },
+        {
+          quota: {
+            stopAtPercent: 80,
+            minBalance: 1,
+            everyTurns: 5,
+            sources: { alpha: { enabled: true, token: "tok-1" }, beta: { enabled: false } },
+          },
+        },
+        {
+          quota: {
+            minBalance: 2.5,
+            everyTurns: 12,
+            sources: { beta: { enabled: true, token: "tok-2" }, gamma: { enabled: true } },
+          },
+        },
         { quota: { enabled: false, sources: { alpha: {} } } },
       ),
     ).toEqual({
@@ -143,7 +169,11 @@ describe("quota operator config", () => {
         minBalance: 2.5,
         everyTurns: 12,
         enabled: false,
-        sources: { alpha: { enabled: true }, beta: { enabled: true }, gamma: { enabled: true } },
+        sources: {
+          alpha: { enabled: true, token: "tok-1" },
+          beta: { enabled: true, token: "tok-2" },
+          gamma: { enabled: true },
+        },
       },
     });
     expect(mergeConfigs({ quota: { stopAtPercent: 75 } }, { quota: {} })).toEqual({

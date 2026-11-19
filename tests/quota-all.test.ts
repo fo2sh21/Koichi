@@ -72,12 +72,29 @@ const CLEAN_ENV = {
 };
 
 describe("display quota source registry and --all", () => {
-  test("registry registers antigravity and claude as restricted and codex as open display sources", () => {
+  test("registry registers antigravity, claude, and copilot as restricted and codex as open display sources", () => {
     expect(DISPLAY_QUOTA_SOURCES.map((s) => ({ name: s.name, restricted: s.restricted }))).toEqual([
       { name: "antigravity", restricted: true },
       { name: "codex", restricted: false },
       { name: "claude", restricted: true },
+      { name: "copilot", restricted: true },
     ]);
+  });
+
+  test("enabledDisplaySources passes merged quota config to each source read", async () => {
+    let seenCfg: unknown;
+    const fake: DisplayQuotaSource = {
+      name: "fake-cfg",
+      restricted: true,
+      read: async (cfg) => {
+        seenCfg = cfg;
+        return { source: "fake-cfg", fetchedAtMs: 1, windows: [] };
+      },
+    };
+    const cfg = { sources: { "fake-cfg": { enabled: true, token: "fixture-tok" } } };
+    const sources = enabledDisplaySources(cfg, [fake], () => {});
+    await sources[0]!.read();
+    expect(seenCfg).toEqual(cfg);
   });
 
   test("isDisplaySourceEnabled requires enabled:true for restricted sources and defaults open sources on", () => {

@@ -14,6 +14,7 @@ export interface ProviderConfig {
 
 export interface QuotaSourceConfig {
   enabled?: boolean;
+  token?: string;
 }
 
 export interface QuotaConfig {
@@ -67,6 +68,11 @@ function parseQuotaSources(path: string, raw: unknown, warnings: string[]): Reco
           throw new Error(`operator config ${path}: quota.sources.${name}.enabled must be a boolean`);
         }
         stored.enabled = fieldValue;
+      } else if (field === "token") {
+        if (typeof fieldValue !== "string" || fieldValue.trim().length === 0) {
+          throw new Error(`operator config ${path}: quota.sources.${name}.token must be a non-empty string`);
+        }
+        stored.token = fieldValue;
       } else {
         warnings.push(`operator config ${path}: unknown key "quota.sources.${name}.${field}" ignored`);
       }
