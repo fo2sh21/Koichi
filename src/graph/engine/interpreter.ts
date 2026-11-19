@@ -4,7 +4,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import { acquireWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { createCheckpoint } from "../../core/checkpoints.ts";
 import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
-import { type PlanEnvelope } from "../../gateway/gateway.ts";
+import { mergeActiveConstraints, type PlanEnvelope } from "../../gateway/gateway.ts";
 import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../../tools/registry.ts";
 import {
   collectUsedTools,
@@ -299,7 +299,7 @@ export async function executeFromState(
             nowMs,
             seed,
             stateMap,
-            getConstraints: () => desugared.constraints,
+            getConstraints: () => mergeActiveConstraints(dispatch.declaredConstraints(rc), db, runId),
             dispatchTool: async (tool, frozenArgs) => {
               const retryFrames = cloneFramesList(frames);
               const retryCursor = computeTopSavedCursor(node.id, retryFrames);

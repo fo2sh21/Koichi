@@ -103,6 +103,22 @@ export function getPinnedConstraints(db: Database, runId: string): ConstraintSpe
   return projectedConstraints<ConstraintSpec>(db, runId);
 }
 
+export function mergeActiveConstraints(
+  declared: readonly ConstraintSpec[] = [],
+  db?: Database,
+  runId?: string,
+): ConstraintSpec[] {
+  const active: ConstraintSpec[] = [...declared];
+  if (db && runId) {
+    for (const c of getPinnedConstraints(db, runId)) {
+      if (!active.some((x) => x.id === c.id)) {
+        active.push(c);
+      }
+    }
+  }
+  return active;
+}
+
 export function getTouchedTargetHashes(db: Database, runId: string): Set<string> {
   return projectedTouchedTargetHashes(db, runId);
 }
@@ -220,14 +236,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  const activeConstraints: ConstraintSpec[] = [...(opts.constraints ?? [])];
-  if (opts.db && opts.runId) {
-    for (const c of getPinnedConstraints(opts.db, opts.runId)) {
-      if (!activeConstraints.some((x) => x.id === c.id)) {
-        activeConstraints.push(c);
-      }
-    }
-  }
+  const activeConstraints = mergeActiveConstraints(opts.constraints, opts.db, opts.runId);
 
   for (const c of activeConstraints) {
     if (c.projectRootOnly && !inProjectRoot) {

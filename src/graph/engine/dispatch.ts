@@ -3,7 +3,7 @@ import type { TranscriptItem } from "../../core/transcript.ts";
 import { acquireWorkspaceLease, checkWritePathFence, recordFenceLost, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { defaultStateDir, discardStagingPayload, promoteStagingToBlob, sha256Hex, writeManifest, writeStagingPayload } from "../../core/state-dir.ts";
 import { deepFreeze } from "../../core/freeze.ts";
-import { check } from "../../gateway/gateway.ts";
+import { check, type ConstraintSpec } from "../../gateway/gateway.ts";
 import { hashCanonicalPath, type Reversibility } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
@@ -17,6 +17,10 @@ import { failRunWithReason, failSingleToolDirect, releaseActiveLeaseSafe, saveCu
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
+
+export function declaredConstraints(rc: RunContext): ConstraintSpec[] {
+  return [...rc.desugared.constraints, ...rc.activeSubgraphs.flatMap((f) => f.manifest.constraints ?? [])];
+}
 
 export async function dispatchSingleTool(
   rc: RunContext,
@@ -96,7 +100,7 @@ export async function dispatchSingleTool(
     planEnvelope: rc.currentEnvelope,
     // Constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
     // entries are all checked, so the tighter version wins.
-    constraints: [...desugared.constraints, ...rc.activeSubgraphs.flatMap((f) => f.manifest.constraints ?? [])],
+    constraints: declaredConstraints(rc),
     humanApprovalId: approvalToUse,
     amendmentApproved: amendToUse,
     nodeReversibility,
