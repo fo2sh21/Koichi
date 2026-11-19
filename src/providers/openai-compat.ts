@@ -1,7 +1,7 @@
 // Posts the compiled body unchanged (its hash proves what was sent) and never sets tool_choice.
 import type { PricingConfig } from "../config/pricing-config.ts";
 import { backoffMs, classifyHttp, retryAfterMs } from "./errors.ts";
-import { priceTurnWithSource, type PriceCatalogSource, type PriceTable } from "./pricing.ts";
+import { priceTurnWithSource, type PriceCatalogSource } from "./pricing.ts";
 import { applyHeals, findHeal } from "./self-heal.ts";
 import type { DialectProfile } from "./profiles.ts";
 import { sseData } from "./sse.ts";
@@ -18,7 +18,6 @@ export interface OpenAICompatOptions {
   random: () => number;
   nowMs: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-  prices?: PriceTable;
   pricing?: PricingConfig;
   catalog?: PriceCatalogSource;
 }
@@ -151,7 +150,6 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
       const withPrice = (ev: StreamEvent): StreamEvent => {
         if (ev.type !== "usage") return ev;
         if (
-          opts.prices === undefined &&
           opts.catalog === undefined &&
           opts.pricing === undefined &&
           ev.usage.listCostUsd === undefined &&
@@ -162,7 +160,6 @@ export function createOpenAICompatProvider(profile: DialectProfile, opts: OpenAI
         const priced = priceTurnWithSource(ev.usage, {
           profile,
           model,
-          ...(opts.prices !== undefined ? { table: opts.prices } : {}),
           ...(opts.pricing !== undefined ? { pricing: opts.pricing } : {}),
           ...(opts.catalog !== undefined ? { catalog: opts.catalog } : {}),
           nowMs: opts.nowMs(),

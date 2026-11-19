@@ -37,7 +37,7 @@ export interface FallbackHop {
   status?: number;
 }
 
-export type PriceSource = "provider" | "config" | "catalog" | "snapshot" | "table";
+export type PriceSource = "provider" | "config" | "catalog" | "snapshot";
 
 export interface Usage {
   inputTokens: number;

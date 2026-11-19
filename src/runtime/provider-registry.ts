@@ -1,8 +1,9 @@
 import type { PricingConfig, ProviderConfig } from "../config/operator.ts";
+import { defaultStateDir } from "../core/state-dir.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
 import { loadPriceCatalog, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
-import { PRICE_TABLE, type PriceCatalogSource } from "../providers/pricing.ts";
+import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import type { Provider } from "../providers/types.ts";
 
@@ -85,6 +86,7 @@ export function resolveNamedProvider(
   if (profile.keyRequired && !apiKey) return null;
   const baseUrl = (name === "opencode-go" ? resolveBaseUrlEnv() : undefined) ?? cfg?.baseUrl;
   const model = (name === "opencode-go" ? process.env.OPENCODE_GO_MODEL : undefined) || cfg?.model;
+  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
   return {
     provider: createOpenAICompatProvider(profile, {
       ...(apiKey ? { apiKey } : {}),
@@ -92,7 +94,7 @@ export function resolveNamedProvider(
       env: {},
       random: Math.random,
       nowMs: Date.now,
-      ...(pricingOpts?.catalog ? { catalog: pricingOpts.catalog } : { prices: PRICE_TABLE }),
+      catalog,
       ...(pricingOpts?.pricing ? { pricing: pricingOpts.pricing } : {}),
     }),
     profile,
@@ -119,9 +121,11 @@ export function fallbackEntries(
   providers: Providers,
   pricingOpts?: ProviderPricingOptions,
 ): FallbackEntry[] {
+  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
+  const opts: ProviderPricingOptions = { ...pricingOpts, catalog };
   return specs.map((spec) => {
     const { name, model: pinned } = splitSpec(spec);
-    const named = resolveNamedProvider(name, providers, pricingOpts);
+    const named = resolveNamedProvider(name, providers, opts);
     if (!named) {
       const env = profileFor(name, providers?.[name]).apiKeyEnv;
       throw new Error(`fallback "${name}" has no API key: set ${env ? `${env} or ` : ""}providers.${name}.apiKey`);

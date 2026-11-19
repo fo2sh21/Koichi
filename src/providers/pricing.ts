@@ -1,5 +1,4 @@
 import type { PricingConfig } from "../config/pricing-config.ts";
-import { deepFreeze } from "../core/freeze.ts";
 import { lookupCost, type LoadedPriceCatalog } from "./price-catalog.ts";
 import { resolvePrices, type ResolvedPrices } from "./price-resolve.ts";
 import type { DialectProfile } from "./profiles.ts";
@@ -14,90 +13,13 @@ export interface PriceTurnResult {
   source?: PriceSource;
 }
 
-export interface PeakSchedule {
-  readonly utcWindows: readonly (readonly [number, number])[];
-  readonly weekdaysOnly: boolean;
-}
-
-export interface PriceEntry {
-  readonly model: string;
-  readonly aliases?: readonly string[];
-  readonly inputPerM: number;
-  readonly cachedInputPerM: number;
-  readonly outputPerM: number;
-  readonly peak?: PeakSchedule;
-  readonly offPeakFactor?: number;
-  readonly source: string;
-  readonly date: string;
-}
-
-export type PriceTable = Readonly<Record<string, readonly PriceEntry[]>>;
-
 export interface PriceTurnContext {
   profile: Pick<DialectProfile, "id" | "cachedInsideInput" | "reportsPrice">;
   providerName?: string;
   model?: string;
-  table?: PriceTable;
   pricing?: PricingConfig;
   catalog?: PriceCatalogSource;
   nowMs: number;
-}
-
-const DEEPSEEK_SOURCE = "https://api-docs.deepseek.com/quick_start/pricing";
-const DEEPSEEK_DATE = "2026-11-19";
-const DEEPSEEK_PEAK: PeakSchedule = {
-  utcWindows: [
-    [1, 4],
-    [6, 10],
-  ],
-  weekdaysOnly: true,
-};
-
-export const PRICE_TABLE: PriceTable = deepFreeze({
-  deepseek: [
-    {
-      model: "deepseek-flash",
-      aliases: ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"],
-      inputPerM: 0.3,
-      cachedInputPerM: 0.006,
-      outputPerM: 1.2,
-      peak: DEEPSEEK_PEAK,
-      offPeakFactor: 0.5,
-      source: DEEPSEEK_SOURCE,
-      date: DEEPSEEK_DATE,
-    },
-    {
-      model: "deepseek-v4-pro",
-      inputPerM: 1.32,
-      cachedInputPerM: 0.044,
-      outputPerM: 3.96,
-      peak: DEEPSEEK_PEAK,
-      offPeakFactor: 0.5,
-      source: DEEPSEEK_SOURCE,
-      date: DEEPSEEK_DATE,
-    },
-  ],
-});
-
-function isPeakUtc(peak: PeakSchedule, nowMs: number): boolean {
-  const d = new Date(nowMs);
-  if (peak.weekdaysOnly) {
-    const day = d.getUTCDay();
-    if (day === 0 || day === 6) return false;
-  }
-  const hour = d.getUTCHours();
-  return peak.utcWindows.some(([start, end]) => hour >= start && hour < end);
-}
-
-function rateMultiplier(entry: PriceEntry, nowMs: number): number | null {
-  if (!entry.peak) return 1;
-  if (!Number.isFinite(nowMs)) return null;
-  return isPeakUtc(entry.peak, nowMs) ? 1 : (entry.offPeakFactor ?? 1);
-}
-
-function lookupEntry(table: PriceTable | undefined, profileId: string, model: string | undefined): PriceEntry | undefined {
-  if (!table || !model || !Object.hasOwn(table, profileId)) return undefined;
-  return table[profileId]?.find((e) => e.model === model || (e.aliases?.includes(model) ?? false));
 }
 
 interface TokenCounts {
@@ -196,23 +118,9 @@ export function priceTurnWithSource(usage: Usage, ctx: PriceTurnContext): PriceT
     contextTokens: tokens.contextTokens,
     nowMs: ctx.nowMs,
   });
-  if (resolved) {
-    const usd = computeUsd(tokens, resolved.prices);
-    return usd === null ? { usd: null } : { usd, source: resolved.source };
-  }
-  if (ctx.catalog !== undefined) return { usd: null };
-
-  const entry = lookupEntry(ctx.table, ctx.profile.id, ctx.model);
-  if (!entry) return { usd: null };
-  const mult = rateMultiplier(entry, ctx.nowMs);
-  if (mult === null) return { usd: null };
-  const usd = computeUsd(tokens, {
-    inputPerM: entry.inputPerM * mult,
-    cachedReadPerM: entry.cachedInputPerM * mult,
-    cacheWritePerM: 0,
-    outputPerM: entry.outputPerM * mult,
-  });
-  return usd === null ? { usd: null } : { usd, source: "table" };
+  if (!resolved) return { usd: null };
+  const usd = computeUsd(tokens, resolved.prices);
+  return usd === null ? { usd: null } : { usd, source: resolved.source };
 }
 
 export function priceTurn(usage: Usage, ctx: PriceTurnContext): number | null {
