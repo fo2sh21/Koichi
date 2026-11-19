@@ -112,7 +112,7 @@ export interface AppendOptions {
   payloadV?: number;
   tokensIn?: number;
   tokensOut?: number;
-  costUsd?: number;
+  costUsd?: number | null;
 }
 
 export interface BudgetStatus {

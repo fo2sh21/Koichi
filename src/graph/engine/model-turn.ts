@@ -145,13 +145,14 @@ export async function executeModelTurn(
   }
 
   const turnResp = sent.turn;
+  const unknownCost = turnResp.estimatedCostUsd === null;
   const turnPayload = {
     nodeId: node.id,
     ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
     proposalCount: turnResp.proposals.length,
     stopReason: turnResp.stopReason,
-    usageEstimated: false,
-    estimatedCostUsd: turnResp.estimatedCostUsd ?? 0,
+    usageEstimated: unknownCost,
+    estimatedCostUsd: unknownCost ? null : (turnResp.estimatedCostUsd ?? 0),
   };
   const turnOpts = {
     actor: "model" as const,

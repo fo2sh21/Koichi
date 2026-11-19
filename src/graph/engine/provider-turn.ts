@@ -29,7 +29,7 @@ export interface KernelTurn {
   stopReason: "completed" | "continue";
   tokensIn?: number;
   tokensOut?: number;
-  estimatedCostUsd?: number;
+  estimatedCostUsd?: number | null;
   emitSubgraph?: GraphManifestSpec;
 }
 
@@ -149,13 +149,14 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const control = resp.stubControl;
   const derived = proposals.length > 0 || resp.brokenCalls.length > 0 || resp.truncated || resp.finishReason !== "stop" ? "continue" : "completed";
   const stopReason = control?.stopReason ?? derived;
+  const estimatedCostUsd = resp.usage?.priceUsd !== undefined ? resp.usage.priceUsd : resp.usage?.providerCostUsd;
   const turn: KernelTurn = {
     proposals,
     brokenCalls: resp.brokenCalls,
     stopReason,
     ...(stopReason === "completed" && resp.text !== "" ? { finalAnswer: resp.text } : {}),
     ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
-    ...(resp.usage?.providerCostUsd !== undefined ? { estimatedCostUsd: resp.usage.providerCostUsd } : {}),
+    ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
     ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
   };
   const echoedBroken = resp.brokenCalls.map((b) => ({ id: b.id, idGenerated: b.idGenerated, name: b.name ?? "unknown", args: {} }));
