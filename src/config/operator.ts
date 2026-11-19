@@ -12,11 +12,18 @@ export interface ProviderConfig {
   dialect?: string;
 }
 
+export interface QuotaConfig {
+  stopAtPercent?: number;
+  everyTurns?: number;
+  enabled?: boolean;
+}
+
 export interface OperatorConfig {
   instructions?: string;
   fallback?: string[];
   providers?: Record<string, ProviderConfig>;
   approvals?: { allow?: string[] };
+  quota?: QuotaConfig;
 }
 
 export interface ConfigFile {
@@ -55,7 +62,7 @@ export function readConfigFile(path: string): ConfigFile | null {
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals") {
+    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota") {
       continue;
     }
     if (key === "$schema") {
@@ -126,6 +133,34 @@ export function readConfigFile(path: string): ConfigFile | null {
     }
     config.approvals = stored;
   }
+  if ("quota" in record) {
+    const quota = record.quota;
+    if (typeof quota !== "object" || quota === null || Array.isArray(quota)) {
+      throw new Error(`operator config ${path}: quota must be an object`);
+    }
+    const stored: QuotaConfig = {};
+    for (const [field, fieldValue] of Object.entries(quota as Record<string, unknown>)) {
+      if (field === "stopAtPercent") {
+        if (typeof fieldValue !== "number" || !Number.isFinite(fieldValue) || fieldValue < 1 || fieldValue > 100) {
+          throw new Error(`operator config ${path}: quota.stopAtPercent must be a finite number in 1..100`);
+        }
+        stored.stopAtPercent = fieldValue;
+      } else if (field === "everyTurns") {
+        if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
+          throw new Error(`operator config ${path}: quota.everyTurns must be an integer >= 1`);
+        }
+        stored.everyTurns = fieldValue;
+      } else if (field === "enabled") {
+        if (typeof fieldValue !== "boolean") {
+          throw new Error(`operator config ${path}: quota.enabled must be a boolean`);
+        }
+        stored.enabled = fieldValue;
+      } else {
+        warnings.push(`operator config ${path}: unknown key "quota.${field}" ignored`);
+      }
+    }
+    config.quota = stored;
+  }
   return { path, text, config, warnings };
 }
 
@@ -137,6 +172,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let approvalsAllowSeen = false;
   const approvalsAllow: string[] = [];
   const approvalsAllowKnown = new Set<string>();
+  let quota: QuotaConfig | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -155,11 +191,15 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
         }
       }
     }
+    if (layer.quota !== undefined) {
+      quota = { ...quota, ...layer.quota };
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
   if (fallback !== undefined) out.fallback = [...fallback];
   if (providers !== undefined) out.providers = providers;
   if (approvalsSeen) out.approvals = approvalsAllowSeen ? { allow: approvalsAllow } : {};
+  if (quota !== undefined) out.quota = quota;
   return out;
 }
