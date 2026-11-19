@@ -20,6 +20,7 @@ import { newSessionId } from "../../providers/profiles.ts";
 import type { BrokenToolCall, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
+import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import type { RunContext } from "./run-context.ts";
 
 export interface KernelTurn {
@@ -140,7 +141,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
   const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
   const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
-  if (resp.error) throw new ProviderTurnError(resp.error);
+  if (resp.error) {
+    if (resp.error.kind === "rate_limited") noteRateLimitedTurn(rc);
+    throw new ProviderTurnError(resp.error);
+  }
   const hop = resp.fallbacks[resp.fallbacks.length - 1];
   const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
   const requestHash = sha256Hex(canonicalJsonCached(sentBody, rc.jcsCache));
@@ -201,7 +205,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     });
     prefix.stored = true;
     transcript.push(...appended);
-    if (resp.usage) rc.usageMark = { usage: { inputTokens: resp.usage.inputTokens, outputTokens: resp.usage.outputTokens }, atLength: transcript.length };
+    if (resp.usage) {
+      rc.usageMark = { usage: { inputTokens: resp.usage.inputTokens, outputTokens: resp.usage.outputTokens }, atLength: transcript.length };
+      noteBillingSource(rc, resp.usage.billingSource);
+    }
     rc.pendingNotes = [];
   };
   return { turn, record };

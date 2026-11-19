@@ -1,4 +1,5 @@
 import type { DialectProfile } from "../../providers/profiles.ts";
+import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
@@ -102,6 +103,7 @@ export interface GraphExecutorOptions {
   maxTokens?: number;
   maxCostUsd?: number;
   notifyOnly?: boolean;
+  quota?: QuotaGate;
   /** Without it a run that pauses can never be resumed (no plan.state is saved), and no run lock is taken. */
   stateDir?: string;
   harnessRoot?: string;

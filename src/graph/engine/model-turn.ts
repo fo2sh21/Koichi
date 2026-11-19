@@ -11,6 +11,7 @@ import { dispatchSingleTool } from "./dispatch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { appendToolResult, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
+import { checkQuotaBeforeTurn } from "./quota-check.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
 import { cloneFramesList, markInnermostLoopCompleted, type RunContext } from "./run-context.ts";
@@ -58,6 +59,9 @@ export async function executeModelTurn(
 
   const preBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
   if (preBudget) return { ok: false, earlyOutcome: preBudget };
+
+  const preQuota = await checkQuotaBeforeTurn(rc, preTurnCursor, preTurnFrames);
+  if (preQuota) return { ok: false, earlyOutcome: preQuota };
 
   const provider = opts.provider;
   if (!provider) {

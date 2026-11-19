@@ -11,3 +11,9 @@ export type QuotaErrorKind = "no_plan" | "auth" | "http" | "network" | "timeout"
 export type QuotaReading =
   | { source: string; fetchedAtMs: number; windows: QuotaWindow[] }
   | { source: string; fetchedAtMs: number; error: { kind: QuotaErrorKind; status?: number } };
+
+export interface QuotaGate {
+  read(): Promise<QuotaReading>;
+  stopAtPercent: number;
+  everyTurns: number;
+}

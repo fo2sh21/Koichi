@@ -142,6 +142,11 @@ export class RunContext {
   governorPending: GovernorLevel = 0;
   stepEnded = false;
   pendingNotes: TranscriptEntry[] = [];
+  quotaTurnsSinceRead = 0;
+  quotaFirstTurnSeen = false;
+  quotaStopped = false;
+  quotaReadNext = false;
+  lastBillingSource: string | null = null;
 
   constructor(
     db: Database,
