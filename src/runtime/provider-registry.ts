@@ -1,3 +1,5 @@
+import { readCalibratedProfile } from "../calibrate/profile-store.ts";
+import type { CalibratedFields } from "../calibrate/types.ts";
 import type { PricingConfig, ProviderConfig } from "../config/operator.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
@@ -14,6 +16,9 @@ const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPEN
 export interface ProviderPricingOptions {
   catalog?: PriceCatalogSource;
   pricing?: PricingConfig;
+  stateDir?: string;
+  writeErr?: (line: string) => void;
+  model?: string;
 }
 
 export interface RegistryPriceCatalogOptions {
@@ -75,17 +80,71 @@ export function profileFor(name: string, cfg: ProviderConfig | undefined): Diale
   };
 }
 
+function normalizeBaseUrl(url: string): string {
+  return url.replace(/\/+$/, "");
+}
+
+function pickCalibratedFields(raw: CalibratedFields): CalibratedFields {
+  const out: CalibratedFields = {};
+  if (raw.maxTokensField === "max_tokens" || raw.maxTokensField === "max_completion_tokens") {
+    out.maxTokensField = raw.maxTokensField;
+  }
+  if (typeof raw.streaming === "boolean") out.streaming = raw.streaming;
+  if (typeof raw.streamingToolCalls === "boolean") out.streamingToolCalls = raw.streamingToolCalls;
+  if (typeof raw.includeUsage === "boolean") out.includeUsage = raw.includeUsage;
+  if (typeof raw.cachedInsideInput === "boolean") out.cachedInsideInput = raw.cachedInsideInput;
+  return out;
+}
+
+function applyCalibratedProfile(
+  baseProfile: DialectProfile,
+  providerName: string,
+  model: string | undefined,
+  resolvedBaseUrl: string,
+  stateDir: string | undefined,
+  writeErr: (line: string) => void,
+): DialectProfile {
+  if (!stateDir || !model) return baseProfile;
+  const calibrated = readCalibratedProfile(stateDir, providerName, model, { warn: writeErr });
+  if (!calibrated) return baseProfile;
+  if (normalizeBaseUrl(calibrated.baseUrl) !== normalizeBaseUrl(resolvedBaseUrl)) {
+    writeErr(
+      `calibrated profile for ${providerName}/${model} skipped: baseUrl ${calibrated.baseUrl} differs from ${resolvedBaseUrl}`,
+    );
+    return baseProfile;
+  }
+  const calibratedFields = pickCalibratedFields(calibrated.fields);
+  const configOverrides: Partial<DialectProfile> = {};
+  writeErr(`calibrated profile for ${providerName}/${model} from ${calibrated.probedAt}`);
+  return {
+    ...baseProfile,
+    ...calibratedFields,
+    ...configOverrides,
+  };
+}
+
 export function resolveNamedProvider(
   name: string,
   providers: Providers,
   pricingOpts?: ProviderPricingOptions,
 ): NamedProvider | null {
   const cfg = providers && Object.hasOwn(providers, name) ? providers[name] : undefined;
-  const profile = profileFor(name, cfg);
-  const apiKey = (profile.apiKeyEnv ? process.env[profile.apiKeyEnv] : undefined) || cfg?.apiKey;
-  if (profile.keyRequired && !apiKey) return null;
+  const baseProfile = profileFor(name, cfg);
+  const apiKey = (baseProfile.apiKeyEnv ? process.env[baseProfile.apiKeyEnv] : undefined) || cfg?.apiKey;
+  if (baseProfile.keyRequired && !apiKey) return null;
   const baseUrl = (name === "opencode-go" ? resolveBaseUrlEnv() : undefined) ?? cfg?.baseUrl;
   const model = (name === "opencode-go" ? process.env.OPENCODE_GO_MODEL : undefined) || cfg?.model;
+  const calibrationModel = pricingOpts?.model ?? model ?? baseProfile.defaultModel;
+  const resolvedBaseUrl = baseUrl ?? baseProfile.baseUrl;
+  const writeErr = pricingOpts?.writeErr ?? ((line: string) => console.error(line));
+  const profile = applyCalibratedProfile(
+    baseProfile,
+    name,
+    calibrationModel,
+    resolvedBaseUrl,
+    pricingOpts?.stateDir,
+    writeErr,
+  );
   const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
   return {
     provider: createOpenAICompatProvider(profile, {
@@ -125,7 +184,7 @@ export function fallbackEntries(
   const opts: ProviderPricingOptions = { ...pricingOpts, catalog };
   return specs.map((spec) => {
     const { name, model: pinned } = splitSpec(spec);
-    const named = resolveNamedProvider(name, providers, opts);
+    const named = resolveNamedProvider(name, providers, { ...opts, ...(pinned ? { model: pinned } : {}) });
     if (!named) {
       const env = profileFor(name, providers?.[name]).apiKeyEnv;
       throw new Error(`fallback "${name}" has no API key: set ${env ? `${env} or ` : ""}providers.${name}.apiKey`);

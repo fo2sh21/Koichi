@@ -10,6 +10,7 @@ import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gatewa
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
+import { runCalibrateCommand } from "./calibrate-cmd.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
@@ -473,7 +474,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
-        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing }),
+        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }),
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
@@ -515,7 +516,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing }),
+        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }),
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
@@ -548,6 +549,37 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       throw new Error("usage: cli.ts pricing <refresh|show <provider>/<model>>");
     }
 
+    if (cmd === "calibrate") {
+      const valueFlags = new Set([
+        "--state-dir",
+        "--db",
+        "--project-root",
+        "--harness-root",
+        "--allowed-roots",
+        "--model",
+        "--context-tokens",
+      ]);
+      let provider: string | undefined;
+      for (let i = 1; i < args.length; i++) {
+        const arg = args[i]!;
+        if (valueFlags.has(arg)) {
+          i++;
+          continue;
+        }
+        if (arg.startsWith("-")) continue;
+        provider = arg;
+        break;
+      }
+      const contextTokens = parseOptNum("--context-tokens");
+      return await runCalibrateCommand({
+        stateDir,
+        projectRoot,
+        provider,
+        model: getFlag("--model"),
+        ...(contextTokens !== undefined ? { contextTokens } : {}),
+      });
+    }
+
     if (cmd === "slice") {
       const runId = getFlag("--run-id") ?? `slice-${Date.now()}`;
       const tool = getFlag("--tool") ?? "read_file";
@@ -571,7 +603,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | slice`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | calibrate | slice`,
     );
   } finally {
     db.close();
