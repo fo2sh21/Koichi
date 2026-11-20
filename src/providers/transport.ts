@@ -140,6 +140,10 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
 
         if (!res.ok) {
           const text = await res.text().catch(() => "");
+          if (signal.aborted) {
+            yield { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts };
+            return;
+          }
           const c = classifyHttp(res.status, text);
           if (res.status === 400 && transport.onBadRequest) {
             const healed = transport.onBadRequest(text, req.body);
