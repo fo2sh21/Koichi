@@ -277,6 +277,15 @@ export interface PairingReport {
   droppedOrphans: number;
 }
 
+export function collectToolCallIds(items: readonly TranscriptItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "assistant") for (const c of item.toolCalls) ids.add(c.id);
+    else if (item.kind === "tool_result") ids.add(item.toolCallId);
+  }
+  return ids;
+}
+
 /** A view only: the canonical transcript is never changed. */
 export function pairToolResults(items: readonly TranscriptItem[]): PairingReport {
   const out: TranscriptItem[] = [];

@@ -5,6 +5,7 @@ import { canonicalJsonCached } from "../../core/jcs.ts";
 import { projectedTranscript, type TranscriptRow } from "../../core/projections.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import {
+  collectToolCallIds,
   encodeTranscriptItem,
   ingestTranscriptItems,
   loadTranscriptItem,
@@ -257,7 +258,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
   // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
-  const idPrefix = `call${items.filter((i) => i.kind === "assistant").length}`;
+  const usedIds = collectToolCallIds(items);
+  let callTurn = items.filter((i) => i.kind === "assistant").length;
+  while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
+  const idPrefix = `call${callTurn}`;
   const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
   if (resp.error) {
     if (resp.error.kind === "rate_limited") noteRateLimitedTurn(rc);
