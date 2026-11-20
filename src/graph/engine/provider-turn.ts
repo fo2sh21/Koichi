@@ -215,15 +215,22 @@ function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt
 
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
   const { db, runId, opts } = rc;
-  const transcript = runTranscript(rc);
+  let transcript = runTranscript(rc);
   const inputs = newInputs(rc, transcript, prompt);
   if (opts.profile?.instructionFiles !== "off") {
-    inputs.push(
-      ...instructionFileEntries(
-        [...transcript, ...inputs.map((e) => e.item)],
-        readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
-      ),
+    const hfileEntries = instructionFileEntries(
+      [...transcript, ...inputs.map((e) => e.item)],
+      readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
     );
+    const hasThinking = transcript.some(
+      (i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")),
+    );
+    if (hfileEntries.length > 0 && provider.capabilities.passBack === "omit-as-run" && hasThinking) {
+      applyRewrite(rc, { kind: "instruction_update", reason: "instruction files updated", supersedes: [], entries: hfileEntries });
+      transcript = runTranscript(rc);
+    } else {
+      inputs.push(...hfileEntries);
+    }
   }
   if (rc.pendingNotes.length > 0) inputs.push(...rc.pendingNotes);
   const items = [...transcript, ...inputs.map((e) => e.item)];

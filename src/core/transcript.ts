@@ -219,7 +219,18 @@ export function appendTranscript(db: Database, runId: string, entries: readonly 
   });
 }
 
-export const REWRITE_KINDS = ["compaction", "fold", "supersede", "starvation_stub", "fallback", "repin", "tool_amendment", "scrub_removal", "mask"] as const;
+export const REWRITE_KINDS = [
+  "compaction",
+  "fold",
+  "supersede",
+  "starvation_stub",
+  "fallback",
+  "repin",
+  "tool_amendment",
+  "scrub_removal",
+  "mask",
+  "instruction_update",
+] as const;
 
 export type RewriteKind = (typeof REWRITE_KINDS)[number];
 
