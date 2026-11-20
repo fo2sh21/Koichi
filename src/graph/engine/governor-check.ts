@@ -69,12 +69,49 @@ export function reminderNote(cfg: GovernorConfig): TranscriptEntry {
   };
 }
 
+function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending: GovernorLevel; stepEnded: boolean } {
+  const rows = rc.db
+    .query(
+      "SELECT seq, kind, payload FROM events WHERE run_id = ? AND kind IN ('governor.level', 'governor.compacted', 'governor.compaction_failed', 'checkpoint.created', 'model.turn') ORDER BY seq ASC",
+    )
+    .all(rc.runId) as { seq: number; kind: string; payload: string }[];
+  const cfg = governorConfig(rc);
+  let fired: GovernorLevel = 0;
+  let pending: GovernorLevel = 0;
+  let stepEnded = false;
+  for (const row of rows) {
+    let p: Record<string, unknown> = {};
+    try {
+      p = JSON.parse(row.payload) as Record<string, unknown>;
+    } catch {}
+    if (row.kind === "governor.compacted") {
+      fired = typeof p.tokens === "number" && Number.isFinite(p.tokens) && p.tokens >= 0 ? decideLevel(cfg, p.tokens, 0).level : 0;
+      pending = 0;
+      stepEnded = false;
+    } else if (row.kind === "governor.level") {
+      if (p.level === 1 || p.level === 2 || p.level === 3) {
+        if (p.level > fired) fired = p.level;
+        if (p.level > pending) pending = p.level;
+      }
+    } else if (row.kind === "governor.compaction_failed") {
+      if (pending === 1) stepEnded = true;
+    } else if (row.kind === "checkpoint.created") {
+      stepEnded = true;
+    } else if (row.kind === "model.turn") {
+      stepEnded = p.proposalCount === 0;
+    }
+  }
+  return { fired, pending, stepEnded };
+}
+
 export function checkGovernor(rc: RunContext): GovernorCheck {
   let fired = rc.governorFired;
   if (fired === null) {
-    fired = firedLevelFromLog(rc.db, rc.runId);
-    rc.governorPending = fired;
-    rc.governorFired = fired;
+    const restored = restoreGovernorFromLog(rc);
+    fired = restored.fired;
+    rc.governorFired = restored.fired;
+    rc.governorPending = restored.pending;
+    if (restored.stepEnded) rc.stepEnded = true;
   }
   const tokens = governorTokens(rc);
   const d = decideLevel(governorConfig(rc), tokens, fired);
