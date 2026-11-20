@@ -77,7 +77,7 @@ function assistantBlocks(item: TranscriptItem & { kind: "assistant" }, stripThin
     if (item.text !== "") blocks.push({ type: "text", text: item.text });
     for (const c of item.toolCalls) blocks.push(toolUseBlock(c));
   }
-  if (blocks.length === 0 && (stripThinking || item.reasoning.some((r) => Boolean(r.dropped)))) {
+  if (blocks.length === 0 && item.reasoning.length > 0 && (stripThinking || item.reasoning.some((r) => Boolean(r.dropped)))) {
     blocks.push({ type: "text", text: NO_VISIBLE_REPLY });
   }
   return blocks;
