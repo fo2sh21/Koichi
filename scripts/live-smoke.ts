@@ -249,6 +249,9 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
     };
     recordSpend("reachability", reachCost);
 
+    let capMessage: string | undefined;
+    let unknownCostStopped = reachCost === null;
+
     const iso = new Date(nowMs()).toISOString();
     const stamp = iso.replace(/[:.]/g, "-");
     const db = openLog(join(stateDir, "harness.db"));
@@ -295,10 +298,9 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
       },
     ];
 
-    let capMessage: string | undefined;
-    let unknownCostStopped = false;
     try {
       for (const t of taskDefs) {
+        if (unknownCostStopped) break;
         if (spend.totalUsd >= capUsd) {
           capMessage = `spend cap reached: totalUsd=${spend.totalUsd} >= cap=${capUsd}`;
           writeErr(capMessage);
