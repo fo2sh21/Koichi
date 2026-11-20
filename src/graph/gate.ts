@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { appendEvent, finishRun, readRun, setRunStatus, type LogEvent } from "../core/event-log.ts";
+import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, setRunStatus, type LogEvent } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
 import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -310,11 +310,12 @@ export interface CompactedContextSummary {
 }
 
 export function activeVerifierErrors(events: readonly LogEvent[]): string[] {
+  const intervals = getRollbackIntervals(events);
   const errorsByTarget = new Map<string, string[]>();
   const verifierEventKey = (p: { targetNodeId?: unknown; nodeId?: unknown }): string =>
     typeof p.targetNodeId === "string" ? p.targetNodeId : typeof p.nodeId === "string" ? p.nodeId : "";
   for (const e of events) {
-    if (e.kind !== "verifier.failed" && e.kind !== "verifier.passed") continue;
+    if ((e.kind !== "verifier.failed" && e.kind !== "verifier.passed") || isSeqRolledBack(e.seq, intervals)) continue;
     let parsed: unknown;
     try {
       parsed = JSON.parse(e.payload);
