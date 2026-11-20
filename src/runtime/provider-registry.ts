@@ -193,7 +193,7 @@ export function fallbackEntries(
   providers: Providers,
   pricingOpts?: ProviderPricingOptions,
 ): FallbackEntry[] {
-  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
+  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: pricingOpts?.stateDir ?? defaultStateDir(), fetchEnabled: false });
   const opts: ProviderPricingOptions = { ...pricingOpts, catalog };
   return specs.map((spec) => {
     const { name, model: pinned } = splitSpec(spec);
