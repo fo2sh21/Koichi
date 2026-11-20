@@ -133,6 +133,37 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
     const op = loadCliOperatorConfig(stateDir, initRoot);
     for (const w of op.warnings) writeErr(w);
 
+    const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;
+    let baseProfile: DialectProfile;
+    try {
+      baseProfile = profileFor(providerName, cfg);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      writeErr(message);
+      return { exitCode: 2, message };
+    }
+    const apiKey = (baseProfile.apiKeyEnv ? env[baseProfile.apiKeyEnv] : undefined) || cfg?.apiKey;
+    if (baseProfile.keyRequired && !apiKey) {
+      const message = `missing API key for ${providerName}: set ${baseProfile.apiKeyEnv ?? `providers.${providerName}.apiKey`}`;
+      writeErr(message);
+      return { exitCode: 2, message };
+    }
+
+    const spendPath = join(stateDir, "live-spend.json");
+    let spend: ReturnType<typeof readSpendFile>;
+    try {
+      spend = readSpendFile(spendPath);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      writeErr(message);
+      return { exitCode: 2, message };
+    }
+    if (spend.totalUsd >= capUsd) {
+      const message = `spend cap reached: totalUsd=${spend.totalUsd} >= cap=${capUsd}`;
+      writeErr(message);
+      return { exitCode: 3, message };
+    }
+
     const catalog = loadRegistryPriceCatalog({
       stateDir,
       pricing: env.HARNESS_DISABLE_PRICE_FETCH === "1" ? { ...op.pricing, fetch: false } : op.pricing,
@@ -160,20 +191,12 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
       return { exitCode: 2, message };
     }
     if (!named) {
-      const p = profileFor(providerName, op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined);
-      const message = `missing API key for ${providerName}: set ${p.apiKeyEnv ?? `providers.${providerName}.apiKey`}`;
+      const message = `missing API key for ${providerName}: set ${baseProfile.apiKeyEnv ?? `providers.${providerName}.apiKey`}`;
       writeErr(message);
       return { exitCode: 2, message };
     }
 
     const model = modelOverride ?? named.model ?? named.profile.defaultModel;
-    const spendPath = join(stateDir, "live-spend.json");
-    const spend = readSpendFile(spendPath);
-    if (spend.totalUsd >= capUsd) {
-      const message = `spend cap reached: totalUsd=${spend.totalUsd} >= cap=${capUsd}`;
-      writeErr(message);
-      return { exitCode: 3, message };
-    }
 
     const reachErrors: ProviderErrorRecord[] = [];
     const reachProvider = observeProvider(named.provider, reachErrors);

@@ -64,9 +64,19 @@ export interface LiveSmokeReport {
 
 export function readSpendFile(path: string): LiveSpendFile {
   if (!existsSync(path)) return { totalUsd: 0, runs: [] };
-  const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<LiveSpendFile>;
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<LiveSpendFile> | null;
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    typeof parsed.totalUsd !== "number" ||
+    !Number.isFinite(parsed.totalUsd) ||
+    parsed.totalUsd < 0
+  ) {
+    throw new Error(`invalid spend file ${path}: totalUsd must be a finite non-negative number`);
+  }
   return {
-    totalUsd: typeof parsed.totalUsd === "number" && Number.isFinite(parsed.totalUsd) ? parsed.totalUsd : 0,
+    totalUsd: parsed.totalUsd,
     runs: Array.isArray(parsed.runs) ? parsed.runs : [],
   };
 }
