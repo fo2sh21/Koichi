@@ -93,6 +93,8 @@ function toMessage(
           const kept = rc.filter((r) => !r.dropped);
           msg.reasoning_content = kept.length > 0 ? kept.map((r) => r.text).join("") : DROPPED_REASONING_PLACEHOLDER;
         }
+        const rs = item.reasoning.filter((r) => r.field === "reasoning" && !r.dropped);
+        if (rs.length > 0) msg.reasoning = rs.map((r) => r.text).join("");
       }
       return msg;
     }
