@@ -88,8 +88,9 @@ function attachmentBlocks(
   imageInput: boolean,
   attachments: ReadonlyMap<string, Buffer> | undefined,
 ): Block[] {
+  const safeName = escapeMarkers(item.name);
   if (item.media === "image" && !imageInput) {
-    return [{ type: "text", text: harnessNote(`The image "${item.name}" was attached, but this model can't read images. Ask the user if it matters.`) }];
+    return [{ type: "text", text: harnessNote(`The image "${safeName}" was attached, but this model can't read images. Ask the user if it matters.`) }];
   }
   const blob = attachments?.get(item.blobRef);
   if (!blob) {
@@ -97,11 +98,11 @@ function attachmentBlocks(
   }
   if (item.media === "image") {
     return [
-      { type: "text", text: `Attached image: ${item.name}` },
+      { type: "text", text: `Attached image: ${safeName}` },
       { type: "image", source: { type: "base64", media_type: item.mime, data: blob.toString("base64") } },
     ];
   }
-  return [{ type: "text", text: `Attached file ${item.name} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}` }];
+  return [{ type: "text", text: `Attached file ${safeName} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}` }];
 }
 
 function toBlocks(
@@ -125,7 +126,7 @@ function toBlocks(
     case "attachment":
       return attachmentBlocks(item, imageInput, attachments);
     default:
-      return [{ type: "text", text: item.text }];
+      return [{ type: "text", text: escapeMarkers(item.text) }];
   }
 }
 

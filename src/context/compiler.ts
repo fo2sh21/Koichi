@@ -48,10 +48,11 @@ function attachmentMessage(
   imageInput: boolean,
   attachments: ReadonlyMap<string, Buffer> | undefined,
 ): Record<string, unknown> {
+  const safeName = escapeMarkers(item.name);
   if (item.media === "image" && !imageInput) {
     return {
       role: "user",
-      content: harnessNote(`The image "${item.name}" was attached, but this model can't read images. Ask the user if it matters.`),
+      content: harnessNote(`The image "${safeName}" was attached, but this model can't read images. Ask the user if it matters.`),
     };
   }
   const blob = attachments?.get(item.blobRef);
@@ -62,14 +63,14 @@ function attachmentMessage(
     return {
       role: "user",
       content: [
-        { type: "text", text: `Attached image: ${item.name}` },
+        { type: "text", text: `Attached image: ${safeName}` },
         { type: "image_url", image_url: { url: `data:${item.mime};base64,${blob.toString("base64")}` } },
       ],
     };
   }
   return {
     role: "user",
-    content: `Attached file ${item.name} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}`,
+    content: `Attached file ${safeName} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}`,
   };
 }
 
@@ -105,7 +106,7 @@ function toMessage(
     case "attachment":
       return attachmentMessage(item, imageInput, attachments);
     default:
-      return { role: "user", content: item.text };
+      return { role: "user", content: escapeMarkers(item.text) };
   }
 }
 
