@@ -48,7 +48,7 @@ export function summaryItemText(text: string, seqFrom: number, seqTo: number): s
 
 export function appendUnresolvedVerifierErrors(text: string, errors: readonly string[]): string {
   if (errors.length === 0) return text;
-  const bullets = errors.map((e) => `- ${e}`).join("\n");
+  const bullets = errors.map((e) => `- ${e.replace(/\r?\n/g, "\n  ")}`).join("\n");
   return `${text}\n\n${UNRESOLVED_VERIFIER_ERRORS_HEADING}\n${bullets}`;
 }
 
