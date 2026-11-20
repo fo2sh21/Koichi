@@ -40,8 +40,39 @@ export function validateSummary(text: string): SummaryValidation {
   return { ok: true, text: trimmed };
 }
 
+export const UNRESOLVED_VERIFIER_ERRORS_HEADING = "## Unresolved verifier errors";
+
 export function summaryItemText(text: string, seqFrom: number, seqTo: number): string {
   return `${text}\n\n(This summary replaces events ${seqFrom}–${seqTo} of the run log.)`;
+}
+
+export function appendUnresolvedVerifierErrors(text: string, errors: readonly string[]): string {
+  if (errors.length === 0) return text;
+  const bullets = errors.map((e) => `- ${e}`).join("\n");
+  return `${text}\n\n${UNRESOLVED_VERIFIER_ERRORS_HEADING}\n${bullets}`;
+}
+
+export function stripUnresolvedVerifierErrors(text: string): string {
+  let out = text;
+  while (true) {
+    const lines = out.split("\n");
+    const start = lines.findIndex((l) => l.trimEnd() === UNRESOLVED_VERIFIER_ERRORS_HEADING);
+    if (start < 0) return out;
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+      if (lines[i]!.startsWith("## ")) {
+        end = i;
+        break;
+      }
+    }
+    const before = lines.slice(0, start);
+    while (before.length > 0 && before[before.length - 1]!.trim() === "") before.pop();
+    const after = lines.slice(end);
+    while (after.length > 0 && after[0]!.trim() === "") after.shift();
+    if (before.length === 0) out = after.join("\n");
+    else if (after.length === 0) out = before.join("\n");
+    else out = `${before.join("\n")}\n\n${after.join("\n")}`;
+  }
 }
 
 export interface SummaryReply {

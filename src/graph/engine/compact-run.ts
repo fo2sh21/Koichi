@@ -1,15 +1,24 @@
 import { entropySeed } from "../../core/clock.ts";
 import { storeDbBlob } from "../../core/db-blobs.ts";
-import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
+import { appendEvent, readRun, withEventTransaction } from "../../core/event-log.ts";
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
-import { summarize, SummaryFailed, summaryItemText, type SummaryAttempt, type SummarySend } from "../../context/summary.ts";
+import {
+  appendUnresolvedVerifierErrors,
+  stripUnresolvedVerifierErrors,
+  summarize,
+  SummaryFailed,
+  summaryItemText,
+  type SummaryAttempt,
+  type SummarySend,
+} from "../../context/summary.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
+import { activeVerifierErrors } from "../gate.ts";
 import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -117,8 +126,13 @@ export async function runCompaction(
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),
-      label: summaryItemText,
-      summarize: async (items, previous) => (await summarize(sender, items, previous)).text,
+      label: (text, seqFrom, seqTo) =>
+        appendUnresolvedVerifierErrors(
+          summaryItemText(text, seqFrom, seqTo),
+          activeVerifierErrors(readRun(rc.db, rc.runId)),
+        ),
+      summarize: async (items, previous) =>
+        (await summarize(sender, items, previous === undefined ? undefined : stripUnresolvedVerifierErrors(previous))).text,
     });
   } catch (e) {
     if (e instanceof SummaryFailed) {

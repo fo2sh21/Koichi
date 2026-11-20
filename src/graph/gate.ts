@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { appendEvent, finishRun, readRun, setRunStatus } from "../core/event-log.ts";
+import { appendEvent, finishRun, readRun, setRunStatus, type LogEvent } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
 import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -309,10 +309,7 @@ export interface CompactedContextSummary {
   activeVerifierErrors: string[];
 }
 
-export function compactContext(db: Database, runId: string, summary: string): CompactedContextSummary {
-  const pinnedConstraints = getPinnedConstraints(db, runId);
-  const modifiedFileHashes = Array.from(getTouchedTargetHashes(db, runId));
-  const events = readRun(db, runId);
+export function activeVerifierErrors(events: readonly LogEvent[]): string[] {
   const errorsByTarget = new Map<string, string[]>();
   const verifierEventKey = (p: { targetNodeId?: unknown; nodeId?: unknown }): string =>
     typeof p.targetNodeId === "string" ? p.targetNodeId : typeof p.nodeId === "string" ? p.nodeId : "";
@@ -337,12 +334,17 @@ export function compactContext(db: Database, runId: string, summary: string): Co
       errorsByTarget.delete(key);
     }
   }
-  const activeVerifierErrors = Array.from(errorsByTarget.values()).flat();
+  return Array.from(errorsByTarget.values()).flat();
+}
+
+export function compactContext(db: Database, runId: string, summary: string): CompactedContextSummary {
+  const pinnedConstraints = getPinnedConstraints(db, runId);
+  const modifiedFileHashes = Array.from(getTouchedTargetHashes(db, runId));
   const payload: CompactedContextSummary = {
     summary,
     pinnedConstraints,
     modifiedFileHashes,
-    activeVerifierErrors,
+    activeVerifierErrors: activeVerifierErrors(readRun(db, runId)),
   };
   appendEvent(db, runId, "context.compact", payload, { actor: "kernel" });
   return payload;
