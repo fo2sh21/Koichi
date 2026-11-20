@@ -104,6 +104,9 @@ export function loadAttachment(path: string, opts: LoadAttachmentOptions): LoadA
 
   const imageMime = detectImageMime(content);
   if (imageMime) {
+    if (containsSecretValue(content.toString("latin1"))) {
+      return { ok: false, reason: `attachment ${name} contains a secret value and was refused` };
+    }
     return { ok: true, part: { name, media: "image", mime: imageMime, bytes: content.byteLength }, content };
   }
 
