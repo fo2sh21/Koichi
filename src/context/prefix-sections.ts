@@ -1,4 +1,5 @@
 import type { EffectClass } from "../tools/contracts.ts";
+import { escapeMarkers } from "./markers.ts";
 
 export interface TaskContract {
   tier: "direct" | "plan" | "auto";
@@ -31,5 +32,5 @@ export function renderTaskContract(c: TaskContract): string {
 }
 
 export function renderOperatorContext(instructions: string): string {
-  return ["## Operator instructions", instructions].join("\n");
+  return ["## Operator instructions", escapeMarkers(instructions)].join("\n");
 }

@@ -70,7 +70,7 @@ function attachmentMessage(
   }
   return {
     role: "user",
-    content: `Attached file ${safeName} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}`,
+    content: `Attached file ${safeName} (${escapeMarkers(item.mime)}):\n${escapeMarkers(blob.toString("utf8"))}`,
   };
 }
 

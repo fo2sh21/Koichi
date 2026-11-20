@@ -102,7 +102,7 @@ function attachmentBlocks(
       { type: "image", source: { type: "base64", media_type: item.mime, data: blob.toString("base64") } },
     ];
   }
-  return [{ type: "text", text: `Attached file ${safeName} (${item.mime}):\n${escapeMarkers(blob.toString("utf8"))}` }];
+  return [{ type: "text", text: `Attached file ${safeName} (${escapeMarkers(item.mime)}):\n${escapeMarkers(blob.toString("utf8"))}` }];
 }
 
 function toBlocks(
