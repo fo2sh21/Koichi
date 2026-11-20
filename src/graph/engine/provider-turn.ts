@@ -17,8 +17,8 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
-import { newSessionId } from "../../providers/profiles.ts";
-import type { BrokenToolCall, CompiledRequest, Provider, ProviderErrorKind, StreamEvent } from "../../providers/types.ts";
+import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
+import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
@@ -52,6 +52,17 @@ export class ProviderTurnError extends Error {
     this.error = error;
     this.fatal = FATAL.has(error.kind);
   }
+}
+
+export function responsePromptTokens(
+  usage: Usage | undefined,
+  profile: Pick<DialectProfile, "cachedInsideInput"> | undefined,
+  hop: FallbackHop | undefined,
+): number | undefined {
+  if (hop !== undefined || usage === undefined) return undefined;
+  if (typeof usage.cacheReadTokens !== "number" || !Number.isFinite(usage.cacheReadTokens)) return undefined;
+  if (typeof usage.inputTokens !== "number" || !Number.isFinite(usage.inputTokens)) return undefined;
+  return profile?.cachedInsideInput ? usage.inputTokens : usage.inputTokens + usage.cacheReadTokens;
 }
 
 export function runTranscript(rc: RunContext): TranscriptItem[] {
@@ -193,6 +204,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     throw new ProviderTurnError(resp.error);
   }
   const hop = resp.fallbacks[resp.fallbacks.length - 1];
+  const promptTokens = responsePromptTokens(resp.usage, opts.profile, hop);
   const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
   const requestHash = sha256Hex(canonicalJsonCached(sentBody, rc.jcsCache));
 
@@ -242,6 +254,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
           finishReason: resp.finishReason,
           parsedVia: resp.parsedVia,
           ...(resp.usage ? { usage: resp.usage } : {}),
+          ...(promptTokens !== undefined ? { promptTokens } : {}),
         },
         { actor: "kernel" },
       );

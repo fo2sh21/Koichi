@@ -12,6 +12,7 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { runCalibrateCommand } from "./calibrate-cmd.ts";
+import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
@@ -112,6 +113,7 @@ export interface AuditReport {
   projectionsMatchRebuild: boolean;
   rewrites: Record<string, number>;
   compactions: { ok: number; failed: number };
+  cache: CacheAuditReport;
   findings: string[];
 }
 
@@ -307,6 +309,9 @@ export function auditRun(
   const projections = verifyProjections(db, runId);
   findings.push(...projections.diffs);
 
+  const cacheAudit = auditCache(events);
+  findings.push(...cacheAudit.findings);
+
   const rewrites: Record<string, number> = {};
   for (const k of REWRITE_KINDS) {
     if (rewriteCounts[k] !== undefined) rewrites[k] = rewriteCounts[k]!;
@@ -332,6 +337,7 @@ export function auditRun(
     projectionsMatchRebuild: projections.ok,
     rewrites,
     compactions: { ok: compactionsOk, failed: compactionsFailed },
+    cache: cacheAudit.cache,
     findings,
   };
 }

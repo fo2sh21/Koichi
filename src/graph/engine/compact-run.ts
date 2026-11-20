@@ -10,7 +10,7 @@ import { summarize, SummaryFailed, summaryItemText, type SummaryAttempt, type Su
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
-import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError } from "./provider-turn.ts";
+import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -40,6 +40,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
       return { text: "", toolCalls: 0, error: resp.error.message };
     }
     const hop = resp.fallbacks[resp.fallbacks.length - 1];
+    const promptTokens = responsePromptTokens(resp.usage, rc.opts.profile, hop);
     const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
     const requestHash = sha256Hex(canonicalJson(sentBody));
     const model = (sentBody.model as string | undefined) ?? undefined;
@@ -73,6 +74,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
           finishReason: resp.finishReason,
           parsedVia: resp.parsedVia,
           ...(resp.usage ? { usage: resp.usage } : {}),
+          ...(promptTokens !== undefined ? { promptTokens } : {}),
           purpose: "summary",
         },
         {
