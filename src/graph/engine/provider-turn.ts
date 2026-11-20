@@ -215,27 +215,34 @@ function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt
 
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
   const { db, runId, opts } = rc;
-  let transcript = runTranscript(rc);
+  const transcript = runTranscript(rc);
   const inputs = newInputs(rc, transcript, prompt);
+  let hfileEntries: TranscriptEntry[] = [];
+  let needsInstructionRewrite = false;
   if (opts.profile?.instructionFiles !== "off") {
-    const hfileEntries = instructionFileEntries(
+    hfileEntries = instructionFileEntries(
       [...transcript, ...inputs.map((e) => e.item)],
       readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
     );
-    const hasThinking = transcript.some(
-      (i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")),
-    );
+    const hasThinking = transcript
+      .slice(rc.stripThinkingBefore ?? 0)
+      .some((i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")));
     if (hfileEntries.length > 0 && provider.capabilities.passBack === "omit-as-run" && hasThinking) {
-      applyRewrite(rc, { kind: "instruction_update", reason: "instruction files updated", supersedes: [], entries: hfileEntries });
-      transcript = runTranscript(rc);
+      needsInstructionRewrite = true;
     } else {
       inputs.push(...hfileEntries);
     }
   }
-  if (rc.pendingNotes.length > 0) inputs.push(...rc.pendingNotes);
-  const items = [...transcript, ...inputs.map((e) => e.item)];
+  const notes = rc.pendingNotes.length > 0 ? [...rc.pendingNotes] : [];
+  if (!needsInstructionRewrite && notes.length > 0) inputs.push(...notes);
+  const items = [
+    ...transcript,
+    ...inputs.map((e) => e.item),
+    ...(needsInstructionRewrite ? [...hfileEntries, ...notes].map((e) => e.item) : []),
+  ];
   const prefix = pinnedPrefix(rc);
-  const req = compileRunRequest(rc, provider, items, prefix);
+  const stripBefore = needsInstructionRewrite ? transcript.length + inputs.length + 1 : undefined;
+  const req = compileRunRequest(rc, provider, items, prefix, stripBefore);
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
@@ -278,6 +285,20 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         appended.push(...inStored.items);
       }
+      if (needsInstructionRewrite) {
+        const rw = rewriteTranscript(db, runId, {
+          kind: "instruction_update",
+          reason: "instruction files updated",
+          supersedes: [],
+          entries: hfileEntries,
+        });
+        appended.push(...rw.stored.items);
+        if (notes.length > 0) {
+          const noteStored = ingestTranscriptItems(db, notes);
+          appendEvent(db, runId, "transcript.append", { items: noteStored.meta }, { actor: "kernel" });
+          appended.push(...noteStored.items);
+        }
+      }
       for (const f of resp.fallbacks) appendEvent(db, runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
       for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
       appendEvent(
@@ -318,7 +339,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     });
     prefix.stored = true;
     transcript.push(...appended);
-    if (didScrubRewrite) rc.stripThinkingBefore = null;
+    if (needsInstructionRewrite || didScrubRewrite) rc.stripThinkingBefore = null;
     if (resp.usage) {
       rc.usageMark = {
         usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: resp.usage.outputTokens },
