@@ -20,6 +20,10 @@ export interface ProviderPricingOptions {
   stateDir?: string;
   writeErr?: (line: string) => void;
   model?: string;
+  env?: Record<string, string | undefined>;
+  fetchImpl?: typeof fetch;
+  nowMs?: () => number;
+  random?: () => number;
 }
 
 export interface RegistryPriceCatalogOptions {
@@ -132,12 +136,13 @@ export function resolveNamedProvider(
   providers: Providers,
   pricingOpts?: ProviderPricingOptions,
 ): NamedProvider | null {
+  const env = pricingOpts?.env ?? process.env;
   const cfg = providers && Object.hasOwn(providers, name) ? providers[name] : undefined;
   const baseProfile = profileFor(name, cfg);
-  const apiKey = (baseProfile.apiKeyEnv ? process.env[baseProfile.apiKeyEnv] : undefined) || cfg?.apiKey;
+  const apiKey = (baseProfile.apiKeyEnv ? env[baseProfile.apiKeyEnv] : undefined) || cfg?.apiKey;
   if (baseProfile.keyRequired && !apiKey) return null;
-  const baseUrl = (name === "opencode-go" ? resolveBaseUrlEnv() : undefined) ?? cfg?.baseUrl;
-  const model = (name === "opencode-go" ? process.env.OPENCODE_GO_MODEL : undefined) || cfg?.model;
+  const baseUrl = (name === "opencode-go" ? resolveBaseUrlEnv(env) : undefined) ?? cfg?.baseUrl;
+  const model = (name === "opencode-go" ? env.OPENCODE_GO_MODEL : undefined) || cfg?.model;
   const calibrationModel = pricingOpts?.model ?? model ?? baseProfile.defaultModel;
   const resolvedBaseUrl = baseUrl ?? baseProfile.baseUrl;
   const writeErr = pricingOpts?.writeErr ?? ((line: string) => console.error(line));
@@ -149,13 +154,14 @@ export function resolveNamedProvider(
     pricingOpts?.stateDir,
     writeErr,
   );
-  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: defaultStateDir(), fetchEnabled: false });
+  const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: pricingOpts?.stateDir ?? defaultStateDir(), fetchEnabled: false });
   const providerOpts = {
     ...(apiKey ? { apiKey } : {}),
     ...(baseUrl ? { baseUrl } : {}),
+    ...(pricingOpts?.fetchImpl ? { fetchImpl: pricingOpts.fetchImpl } : {}),
     env: {},
-    random: Math.random,
-    nowMs: Date.now,
+    random: pricingOpts?.random ?? Math.random,
+    nowMs: pricingOpts?.nowMs ?? Date.now,
     catalog,
     ...(pricingOpts?.pricing ? { pricing: pricingOpts.pricing } : {}),
   };
