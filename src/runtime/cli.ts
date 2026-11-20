@@ -546,6 +546,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ackDrift,
         ackRegistryChange,
         rejectUnverified,
+        ...(notifyOnly ? { notifyOnly: true } : {}),
         answer,
         humanApprovalId,
         ...modelOpts,
