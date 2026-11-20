@@ -9,7 +9,7 @@ import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
-import { appendToolResult, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
+import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
@@ -152,7 +152,7 @@ export async function executeModelTurn(
   }
 
   const turnResp = sent.turn;
-  const unknownCost = turnResp.estimatedCostUsd === null;
+  const unknownCost = isUnknownTurnCost(turnResp.estimatedCostUsd, rc.opts.profile?.id);
   const turnPayload = {
     nodeId: node.id,
     ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
@@ -166,7 +166,7 @@ export async function executeModelTurn(
     actor: "model" as const,
     tokensIn: turnResp.tokensIn,
     tokensOut: turnResp.tokensOut,
-    costUsd: turnResp.estimatedCostUsd,
+    costUsd: unknownCost ? null : (turnResp.estimatedCostUsd ?? 0),
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
   if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;

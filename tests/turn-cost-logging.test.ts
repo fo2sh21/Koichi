@@ -72,7 +72,7 @@ describe("turn cost logging", () => {
     db.close();
   });
 
-  test("absent usage.priceUsd falls back to providerCostUsd or 0 with usageEstimated false", async () => {
+  test("absent usage.priceUsd falls back to providerCostUsd, else unknown cost", async () => {
     const { db: db1, opts: opts1 } = setup("legacy-cost");
     const p1 = createStubProvider([
       stubTurn({ text: "done", usage: { inputTokens: 100, outputTokens: 20, providerCostUsd: 0.02 } }),
@@ -88,7 +88,7 @@ describe("turn cost logging", () => {
     await runGraph(db2, "run-legacy-none", buildDirectGraph({ id: "g2", prompt: "hi" }), { ...opts2, provider: p2 });
     const ev2 = readRun(db2, "run-legacy-none").find((e) => e.kind === "model.turn")!;
     expect(ev2.cost_usd).toBeNull();
-    expect(JSON.parse(ev2.payload)).toMatchObject({ usageEstimated: false, estimatedCostUsd: 0 });
+    expect(JSON.parse(ev2.payload)).toMatchObject({ usageEstimated: true, estimatedCostUsd: null });
     db2.close();
   });
 });

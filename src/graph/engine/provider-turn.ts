@@ -56,6 +56,12 @@ export class ProviderTurnError extends Error {
   }
 }
 
+export function isUnknownTurnCost(cost: number | null | undefined, profileId?: string): boolean {
+  if (cost === null) return true;
+  if (cost === undefined) return profileId !== "local";
+  return false;
+}
+
 export function responsePromptTokens(
   usage: Usage | undefined,
   profile: Pick<DialectProfile, "cachedInsideInput"> | undefined,

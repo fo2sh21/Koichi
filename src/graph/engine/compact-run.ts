@@ -19,7 +19,7 @@ import { assembleResponse, buildAssistantItem } from "../../providers/assemble.t
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
-import { compileRunRequest, FATAL, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
+import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -59,7 +59,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     const model = (sentBody.model as string | undefined) ?? undefined;
     const providerId = hop?.to ?? provider.id;
     const estimatedCostUsd = resp.usage?.priceUsd !== undefined ? resp.usage.priceUsd : resp.usage?.providerCostUsd;
-    const unknownCost = estimatedCostUsd === null;
+    const unknownCost = isUnknownTurnCost(estimatedCostUsd, rc.opts.profile?.id);
     const assistant: TranscriptItem = buildAssistantItem(resp);
     withEventTransaction(rc.db, () => {
       if (!prefix.stored) storeDbBlob(rc.db, prefix.bytes);
@@ -97,13 +97,8 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
         },
         {
           actor: "kernel",
-          ...(resp.usage
-            ? {
-                tokensIn: resp.usage.inputTokens,
-                tokensOut: resp.usage.outputTokens,
-                ...(estimatedCostUsd !== undefined ? { costUsd: estimatedCostUsd } : {}),
-              }
-            : {}),
+          ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
+          costUsd: unknownCost ? null : (estimatedCostUsd ?? 0),
         },
       );
     });
