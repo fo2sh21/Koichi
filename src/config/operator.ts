@@ -92,11 +92,11 @@ function parseQuotaSources(path: string, raw: unknown, warnings: string[]): Reco
   return sources;
 }
 
-export function readConfigFile(path: string): ConfigFile | null {
-  if (!existsSync(path)) {
+export function readConfigFile(path: string, readPath = path): ConfigFile | null {
+  if (!existsSync(readPath)) {
     return null;
   }
-  const text = readFileSync(path, "utf8");
+  const text = readFileSync(readPath, "utf8");
   let value: unknown;
   try {
     value = parseJsonc(text);

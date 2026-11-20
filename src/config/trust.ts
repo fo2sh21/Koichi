@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { APP_DIR } from "../core/app-name.ts";
 import { sha256Hex, writeTmpThenRename } from "../core/state-dir.ts";
+import { resolveInRoot, statRegular } from "../tools/contracts.ts";
 import { mergeConfigs, localConfigPath, projectConfigPath, readConfigFile, userConfigPath } from "./operator.ts";
 import type { ConfigFile, OperatorConfig } from "./operator.ts";
 
@@ -47,16 +49,46 @@ export function trustProjectConfig(stateDir: string, projectRoot: string, sha256
   writeTmpThenRename(`${path}.tmp-${process.pid}`, path, Buffer.from(JSON.stringify(store, null, 2) + "\n", "utf8"), 0o600);
 }
 
+function resolveProjectConfig(
+  projectRoot: string,
+  relPath: string,
+  displayPath: string,
+): { status: "ok"; abs: string; displayPath: string } | { status: "missing" } | { status: "rejected"; reason: string } {
+  const rootAbs = resolve(projectRoot);
+  if (!existsSync(rootAbs)) return { status: "missing" };
+  const res = resolveInRoot(rootAbs, relPath);
+  if (res.status === "missing") return { status: "missing" };
+  if (res.status === "escape") {
+    return { status: "rejected", reason: `operator config ${displayPath}: symlink or outside-root path refused` };
+  }
+  if (res.status === "unreadable") {
+    return { status: "rejected", reason: `operator config ${displayPath}: ${res.detail}` };
+  }
+  if (!statRegular(res.abs)) {
+    return { status: "rejected", reason: `operator config ${displayPath}: not a regular file` };
+  }
+  return { status: "ok", abs: res.abs, displayPath };
+}
+
 export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; userPath?: string }): LoadedOperatorConfig {
   const user = readConfigFile(o.userPath ?? userConfigPath());
   const userWarnings = user?.warnings ?? [];
-  const candidatePaths = [projectConfigPath(o.projectRoot), localConfigPath(o.projectRoot)];
-  if (!candidatePaths.some((p) => existsSync(p))) {
+  const candidates = [
+    resolveProjectConfig(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot)),
+    resolveProjectConfig(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot)),
+  ];
+  if (candidates.every((c) => c.status === "missing")) {
     return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
   }
   const store = readStore(o.stateDir);
   if (store[projectKey(o.projectRoot)] !== undefined) {
-    const projectFiles = candidatePaths.map((p) => readConfigFile(p)).filter((f): f is ConfigFile => f !== null);
+    const projectFiles = candidates
+      .map((c) => {
+        if (c.status === "missing") return null;
+        if (c.status === "rejected") throw new Error(c.reason);
+        return readConfigFile(c.displayPath, c.abs);
+      })
+      .filter((f): f is ConfigFile => f !== null);
     if (projectFiles.length === 0) {
       return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
     }
@@ -76,9 +108,14 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
   }
   const skipWarnings: string[] = [];
   const projectFiles: ConfigFile[] = [];
-  for (const p of candidatePaths) {
+  for (const c of candidates) {
+    if (c.status === "missing") continue;
+    if (c.status === "rejected") {
+      skipWarnings.push(c.reason);
+      continue;
+    }
     try {
-      const f = readConfigFile(p);
+      const f = readConfigFile(c.displayPath, c.abs);
       if (f) projectFiles.push(f);
     } catch (e) {
       skipWarnings.push(e instanceof Error ? e.message : String(e));

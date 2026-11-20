@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadOperatorConfig } from "../src/config/trust.ts";
@@ -29,5 +29,18 @@ describe("untrusted project config and unsafe config keys", () => {
     const loaded = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
     expect(loaded.config).toEqual({ instructions: "u" });
     expect(loaded.warnings.some((w) => w.includes("invalid JSON"))).toBe(true);
+  });
+
+  test("symlinked/junctioned untrusted project config dir pointing outside projectRoot is not read into untrustedProject.text", () => {
+    const { base, state, userPath } = setup();
+    const proj = join(base, "proj-junc");
+    const outsideDir = join(base, "outside-dir");
+    mkdirSync(proj, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, "config.json"), JSON.stringify({ instructions: "outside-secret-note" }), "utf8");
+    const cfgDir = join(proj, APP_DIR);
+    symlinkSync(outsideDir, cfgDir, (process.platform === "win32" ? "junction" : "dir") as never);
+    const loaded = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+    expect(loaded.untrustedProject?.text ?? "").not.toContain("outside-secret-note");
   });
 });
