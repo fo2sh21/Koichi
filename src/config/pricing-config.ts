@@ -111,17 +111,32 @@ export function parsePricingConfig(path: string, raw: unknown, warnings: string[
   return stored;
 }
 
+function copySafeEntries<T>(
+  dst: Record<string, T>,
+  src: Record<string, T> | undefined,
+  mergeEntry?: (prev: T | undefined, next: T) => T,
+): void {
+  if (!src) return;
+  for (const [key, val] of Object.entries(src)) {
+    if (UNSAFE_KEYS.has(key)) continue;
+    dst[key] = mergeEntry ? mergeEntry(dst[key], val) : val;
+  }
+}
+
 export function mergePricingConfig(base: PricingConfig | undefined, layer: PricingConfig): PricingConfig {
   let models = base?.models;
   if (layer.models !== undefined) {
-    models = { ...models };
-    for (const [key, entry] of Object.entries(layer.models)) {
-      models[key] = { ...models[key], ...entry };
-    }
+    const nextModels: Record<string, PricingModelConfig> = {};
+    copySafeEntries(nextModels, models);
+    copySafeEntries(nextModels, layer.models, (prev, next) => ({ ...prev, ...next }));
+    models = nextModels;
   }
   let providers = base?.providers;
   if (layer.providers !== undefined) {
-    providers = { ...providers, ...layer.providers };
+    const nextProviders: Record<string, string> = {};
+    copySafeEntries(nextProviders, providers);
+    copySafeEntries(nextProviders, layer.providers);
+    providers = nextProviders;
   }
   return {
     ...base,
