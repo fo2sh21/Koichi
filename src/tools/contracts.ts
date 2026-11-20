@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 
 import type { z } from "zod";
@@ -282,10 +282,23 @@ const SECRET_BASENAMES = new Set([
 
 const SECRET_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".db", ".db-wal", ".db-shm"]);
 
+function canonicalizeNearestAncestor(p: string): string {
+  let cur = resolve(p);
+  const missing: string[] = [];
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) return resolve(p);
+    missing.unshift(basename(cur));
+    cur = parent;
+  }
+  const realBase = realpath(cur);
+  return missing.length > 0 ? join(realBase, ...missing) : realBase;
+}
+
 export function isSecretPath(absPath: string, stateDir?: string): boolean {
   if (stateDir) {
     try {
-      const stateReal = existsSync(stateDir) ? realpath(stateDir) : resolve(stateDir);
+      const stateReal = canonicalizeNearestAncestor(stateDir);
       if (containedIn(stateReal, absPath)) return true;
     } catch {
       if (containedIn(resolve(stateDir), absPath)) return true;
