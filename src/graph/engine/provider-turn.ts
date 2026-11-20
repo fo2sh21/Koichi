@@ -270,6 +270,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
 
   const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {
     const appended: TranscriptItem[] = [];
+    let didScrubRewrite = false;
     withEventTransaction(db, () => {
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
@@ -304,9 +305,20 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       appendEvent(db, runId, "model.turn", modelTurnPayload, modelTurnOpts);
       appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
       appended.push(...outStored.items);
+      if (outStored.reasoningDropped && provider.capabilities.passBack === "omit-as-run") {
+        didScrubRewrite = true;
+        appendEvent(
+          db,
+          runId,
+          "transcript.rewrite",
+          { kind: "scrub_removal", reason: "dropped reasoning block containing a secret", supersedes: [], items: [] },
+          { actor: "kernel" },
+        );
+      }
     });
     prefix.stored = true;
     transcript.push(...appended);
+    if (didScrubRewrite) rc.stripThinkingBefore = null;
     if (resp.usage) {
       rc.usageMark = { usage: { inputTokens: resp.usage.inputTokens, outputTokens: resp.usage.outputTokens }, atLength: transcript.length };
       noteBillingSource(rc, resp.usage.billingSource);

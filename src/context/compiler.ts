@@ -73,6 +73,8 @@ function attachmentMessage(
   };
 }
 
+const DROPPED_REASONING_PLACEHOLDER = "[reasoning removed: it contained a secret]";
+
 function toMessage(
   item: TranscriptItem,
   passBack: PassBackRule,
@@ -86,8 +88,11 @@ function toMessage(
         msg.tool_calls = item.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } }));
       }
       if (passBack === "required") {
-        const rc = item.reasoning.filter((r) => r.field === "reasoning_content" && !r.dropped);
-        if (rc.length > 0) msg.reasoning_content = rc.map((r) => r.text).join("");
+        const rc = item.reasoning.filter((r) => r.field === "reasoning_content");
+        if (rc.length > 0) {
+          const kept = rc.filter((r) => !r.dropped);
+          msg.reasoning_content = kept.length > 0 ? kept.map((r) => r.text).join("") : DROPPED_REASONING_PLACEHOLDER;
+        }
       }
       return msg;
     }
