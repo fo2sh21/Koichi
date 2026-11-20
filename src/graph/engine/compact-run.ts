@@ -137,8 +137,10 @@ export async function runCompaction(
           summaryItemText(text, seqFrom, seqTo),
           activeVerifierErrors(readRun(rc.db, rc.runId)),
         ),
-      summarize: async (items, previous) =>
-        (await summarize(sender, items, previous === undefined ? undefined : stripUnresolvedVerifierErrors(previous))).text,
+      summarize: async (items, previous) => {
+        const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: stripUnresolvedVerifierErrors(i.text) } : i));
+        return (await summarize(sender, cleaned, previous === undefined ? undefined : stripUnresolvedVerifierErrors(previous))).text;
+      },
     });
   } catch (e) {
     if (e instanceof SummaryFailed) {
