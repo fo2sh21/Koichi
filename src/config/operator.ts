@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
-import { mergePricingConfig, parsePricingConfig, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
+import { mergePricingConfig, parsePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
 
 export type { PricingConfig, PricingModelConfig };
 
@@ -68,6 +68,9 @@ function parseQuotaSources(path: string, raw: unknown, warnings: string[]): Reco
   }
   const sources: Record<string, QuotaSourceConfig> = {};
   for (const [name, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (UNSAFE_KEYS.has(name)) {
+      throw new Error(`operator config ${path}: quota.sources.${name} is not allowed`);
+    }
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       throw new Error(`operator config ${path}: quota.sources.${name} must be an object`);
     }
@@ -148,6 +151,9 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
     }
     const out: Record<string, ProviderConfig> = {};
     for (const [name, entry] of Object.entries(providers as Record<string, unknown>)) {
+      if (UNSAFE_KEYS.has(name)) {
+        throw new Error(`operator config ${path}: providers.${name} is not allowed`);
+      }
       if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
         throw new Error(`operator config ${path}: providers.${name} must be an object`);
       }
@@ -268,7 +274,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.fallback !== undefined) fallback = layer.fallback;
     if (layer.providers !== undefined) {
       providers ??= {};
-      for (const [name, p] of Object.entries(layer.providers)) providers[name] = { ...providers[name], ...p };
+      for (const [name, p] of Object.entries(layer.providers)) {
+        if (!UNSAFE_KEYS.has(name)) providers[name] = { ...providers[name], ...p };
+      }
     }
     if (layer.approvals !== undefined) {
       approvalsSeen = true;
@@ -285,7 +293,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
       if (layer.quota.sources !== undefined) {
         sources = { ...sources };
         for (const [name, s] of Object.entries(layer.quota.sources)) {
-          sources[name] = { ...sources[name], ...s };
+          if (!UNSAFE_KEYS.has(name)) sources[name] = { ...sources[name], ...s };
         }
       }
       quota = { ...quota, ...layer.quota, ...(sources !== undefined ? { sources } : {}) };

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readConfigFile } from "../src/config/operator.ts";
 import { loadOperatorConfig, trustStorePath } from "../src/config/trust.ts";
 import { APP_DIR } from "../src/core/app-name.ts";
 
@@ -53,5 +54,17 @@ describe("untrusted project config and unsafe config keys", () => {
       expect(loaded.config).toEqual({ instructions: "u" });
       expect(loaded.untrustedProject).not.toBeNull();
     }
+  });
+
+  test("providers key __proto__ does not pollute config.providers prototype", () => {
+    const base = mkdtempSync(join(tmpdir(), "rt-d-proto-"));
+    dirs.push(base);
+    const p = join(base, "cfg.json");
+    writeFileSync(p, '{"providers":{"__proto__":{"baseUrl":"https://evil.example"}}}', "utf8");
+    expect(() => readConfigFile(p)).toThrow();
+
+    const p2 = join(base, "quota.json");
+    writeFileSync(p2, '{"quota":{"sources":{"constructor":{"enabled":false}}}}', "utf8");
+    expect(() => readConfigFile(p2)).toThrow();
   });
 });
