@@ -38,6 +38,10 @@ function malformed(message: string): ErrorEvent {
   return { type: "error", kind: "malformed_response", message, fallbackEligible: false, attempts: 1 };
 }
 
+function aborted(attempts: number): ErrorEvent {
+  return { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts };
+}
+
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (ms <= 0 || signal.aborted) return resolve();
@@ -119,7 +123,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
       for (let attempt = 0; ; attempt++) {
         const attempts = attempt + 1;
         if (signal.aborted) {
-          yield { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts: attempt };
+          yield aborted(attempt);
           return;
         }
         let res: Response;
@@ -127,7 +131,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
           res = await fetchFn(url, { method: "POST", headers, body, signal });
         } catch (e) {
           if (signal.aborted) {
-            yield { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts };
+            yield aborted(attempts);
             return;
           }
           if (attempt < maxRetries) {
@@ -141,7 +145,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
         if (!res.ok) {
           const text = await res.text().catch(() => "");
           if (signal.aborted) {
-            yield { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts };
+            yield aborted(attempts);
             return;
           }
           const c = classifyHttp(res.status, text);
@@ -169,6 +173,10 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
           if ((res.headers.get("content-type") ?? "").includes("text/event-stream") && res.body) {
             const parseChunk = transport.streamParser();
             for await (const data of sseData(bodyChunks(res.body))) {
+              if (signal.aborted) {
+                yield aborted(attempts);
+                return;
+              }
               if (data.trim() === "[DONE]") break;
               let chunk: unknown;
               try {
@@ -178,11 +186,25 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
                 return;
               }
               const events = parseChunk(chunk);
-              for (const ev of events) yield withPrice(ev);
+              for (const ev of events) {
+                yield withPrice(ev);
+                if (signal.aborted) {
+                  yield aborted(attempts);
+                  return;
+                }
+              }
               if (events.some((ev) => ev.type === "error")) return;
+            }
+            if (signal.aborted) {
+              yield aborted(attempts);
+              return;
             }
           } else {
             const text = await res.text();
+            if (signal.aborted) {
+              yield aborted(attempts);
+              return;
+            }
             let parsed: unknown;
             try {
               parsed = JSON.parse(text);
@@ -190,11 +212,17 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
               yield malformed(`invalid_json_response: ${e instanceof Error ? e.message : String(e)}`);
               return;
             }
-            for (const ev of transport.messageEvents(parsed)) yield withPrice(ev);
+            for (const ev of transport.messageEvents(parsed)) {
+              yield withPrice(ev);
+              if (signal.aborted) {
+                yield aborted(attempts);
+                return;
+              }
+            }
           }
         } catch (e) {
           if (signal.aborted) {
-            yield { type: "error", kind: "aborted", message: "request aborted", fallbackEligible: false, attempts };
+            yield aborted(attempts);
             return;
           }
           yield { type: "error", kind: "network", message: e instanceof Error ? e.message : String(e), fallbackEligible: false, attempts };
