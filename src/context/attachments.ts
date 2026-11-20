@@ -7,6 +7,7 @@ import {
   isSelfConfigPath,
   resolveInAllowedRoots,
   rootRealOf,
+  SECRET_VALUE_PATTERNS,
   statRegular,
 } from "../tools/contracts.ts";
 
@@ -48,11 +49,24 @@ function imageContainsSecret(content: Buffer, imageMime: string): boolean {
   const raw = content.toString("latin1");
   const printable = raw.replace(/[^\x20-\x7e]+/g, "\n");
   if (containsSecretValue(printable)) return true;
+  const deanchored = SECRET_VALUE_PATTERNS.map(
+    (re) => new RegExp(re.source.startsWith("\\b") ? re.source.slice(2) : re.source, re.flags),
+  );
+  const hitsDeanchored = (text: string): boolean => {
+    for (const re of deanchored) {
+      re.lastIndex = 0;
+      if (re.test(text)) return true;
+    }
+    return false;
+  };
+  if (hitsDeanchored(printable)) return true;
   const headerLen = imageMime === "image/gif" ? 6 : imageMime === "image/webp" ? 12 : imageMime === "image/png" ? 8 : 0;
   if (headerLen > 0) {
     const bodyPrintable = raw.slice(headerLen).replace(/[^\x20-\x7e]+/g, "\n");
     if (containsSecretValue(bodyPrintable)) return true;
+    if (hitsDeanchored(bodyPrintable)) return true;
     if (imageMime === "image/png" && containsSecretValue(bodyPrintable.replace(PNG_CHUNK_TYPES, "\n"))) return true;
+    if (imageMime === "image/png" && hitsDeanchored(bodyPrintable.replace(PNG_CHUNK_TYPES, "\n"))) return true;
   }
   return false;
 }
