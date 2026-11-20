@@ -474,6 +474,9 @@ function walkRelativeSegmentsInRoot(
     if (!sameBase || SHORT_NAME_8_3_RE.test(realBase)) {
       return { ok: false, status: "unreadable", reason: `8.3 alias or non-canonical segment rejected: ${seg} -> ${realBase}` };
     }
+    if (i < relSegments.length - 1 && !lst.isDirectory()) {
+      return { ok: false, status: "unreadable", reason: `not a directory: ${seg}` };
+    }
     cur = realNext;
   }
   return { ok: true, canonicalTarget: cur, existed: true };
