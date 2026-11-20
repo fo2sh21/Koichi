@@ -264,7 +264,12 @@ export function createAnthropicMockServer(
       const expected = producedTurns[cursor++]!;
       const actualThinking = content.filter(isThinking);
       const actualNonThinking = content.filter((b) => !isThinking(b));
-      if (canonicalJson(actualNonThinking) !== canonicalJson(expected.nonThinkingBlocks)) {
+      const isStrippedPlaceholder =
+        expected.nonThinkingBlocks.length === 0 &&
+        expected.thinkingBlocks.length > 0 &&
+        actualThinking.length === 0 &&
+        canonicalJson(actualNonThinking) === canonicalJson([{ type: "text", text: "[no visible reply]" }]);
+      if (!isStrippedPlaceholder && canonicalJson(actualNonThinking) !== canonicalJson(expected.nonThinkingBlocks)) {
         return errorResponse(`messages.${i}: assistant turn does not match produced turn`);
       }
       if (expected.thinkingBlocks.length === 0) {

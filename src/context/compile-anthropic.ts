@@ -5,6 +5,7 @@ import type { CompileOptions, PinnedPrefix } from "./compiler.ts";
 import { escapeMarkers, harnessNote } from "./markers.ts";
 
 const EPHEMERAL = { type: "ephemeral" } as const;
+const NO_VISIBLE_REPLY = "[no visible reply]";
 
 type Block = Record<string, unknown>;
 type CacheKey = `anthropic:${0 | 1}:${0 | 1}`;
@@ -68,14 +69,17 @@ function assistantBlocks(item: TranscriptItem & { kind: "assistant" }, stripThin
         blocks.push(toolUseBlock(item.toolCalls[cIdx++]!));
       }
     }
-    return blocks;
+  } else {
+    for (const r of item.reasoning) {
+      const blk = reasoningBlock(r, stripThinking);
+      if (blk) blocks.push(blk);
+    }
+    if (item.text !== "") blocks.push({ type: "text", text: item.text });
+    for (const c of item.toolCalls) blocks.push(toolUseBlock(c));
   }
-  for (const r of item.reasoning) {
-    const blk = reasoningBlock(r, stripThinking);
-    if (blk) blocks.push(blk);
+  if (blocks.length === 0 && (stripThinking || item.reasoning.some((r) => Boolean(r.dropped)))) {
+    blocks.push({ type: "text", text: NO_VISIBLE_REPLY });
   }
-  if (item.text !== "") blocks.push({ type: "text", text: item.text });
-  for (const c of item.toolCalls) blocks.push(toolUseBlock(c));
   return blocks;
 }
 
