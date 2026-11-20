@@ -40,6 +40,7 @@ export interface CompileOptions {
   model?: string;
   attachments?: ReadonlyMap<string, Buffer>;
   imageInput?: boolean;
+  stripThinkingBefore?: number;
 }
 
 function attachmentMessage(

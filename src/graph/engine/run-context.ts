@@ -135,6 +135,7 @@ export class RunContext {
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;
   transcript: TranscriptItem[] | null = null;
+  stripThinkingBefore: number | null = null;
   prefix: { ref: string; bytes: string; stored: boolean } | null = null;
   sessionId: string | null = null;
   usageMark: { usage: Usage; atLength: number } | null = null;

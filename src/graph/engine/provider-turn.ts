@@ -2,7 +2,7 @@ import { entropySeed } from "../../core/clock.ts";
 import { readDbBlob, storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, withEventTransaction, type AppendOptions } from "../../core/event-log.ts";
 import { canonicalJsonCached } from "../../core/jcs.ts";
-import { projectedTranscript } from "../../core/projections.ts";
+import { projectedTranscript, type TranscriptRow } from "../../core/projections.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import {
   ingestTranscriptItems,
@@ -65,11 +65,32 @@ export function responsePromptTokens(
   return profile?.cachedInsideInput ? usage.inputTokens : usage.inputTokens + usage.cacheReadTokens;
 }
 
+function computeStripThinkingBefore(db: RunContext["db"], runId: string, liveRows: readonly TranscriptRow[]): number {
+  const rewrites = db
+    .query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'transcript.rewrite' AND actor = 'kernel' ORDER BY seq DESC")
+    .all(runId) as { seq: number; payload: string }[];
+  for (const r of rewrites) {
+    let kind: unknown;
+    try {
+      kind = (JSON.parse(r.payload) as { kind?: unknown }).kind;
+    } catch {
+      continue;
+    }
+    if (kind === "compaction" || kind === "fold") return 0;
+    if (typeof kind === "string") {
+      let count = 0;
+      for (const row of liveRows) if (row.seq < r.seq) count++;
+      return count;
+    }
+  }
+  return 0;
+}
+
 export function runTranscript(rc: RunContext): TranscriptItem[] {
-  if (!rc.transcript) {
-    rc.transcript = projectedTranscript(rc.db, rc.runId)
-      .filter((r) => r.superseded_by === null)
-      .map((r) => loadTranscriptItem(rc.db, r.blob_ref));
+  if (!rc.transcript || rc.stripThinkingBefore === null) {
+    const rows = projectedTranscript(rc.db, rc.runId).filter((r) => r.superseded_by === null);
+    if (!rc.transcript) rc.transcript = rows.map((r) => loadTranscriptItem(rc.db, r.blob_ref));
+    if (rc.stripThinkingBefore === null) rc.stripThinkingBefore = computeStripThinkingBefore(rc.db, rc.runId, rows);
   }
   return rc.transcript;
 }
@@ -137,12 +158,15 @@ export function compileRunRequest(
       attachments.set(item.blobRef, readDbBlob(rc.db, item.blobRef));
     }
   }
+  if (rc.stripThinkingBefore === null) runTranscript(rc);
+  const strip = rc.stripThinkingBefore ?? 0;
   return compile(prefix.bytes, items, {
     passBack: provider.capabilities.passBack,
     profile: rc.opts.profile,
     model: rc.opts.model,
     attachments,
     imageInput: rc.opts.profile?.imageInput,
+    ...(strip > 0 ? { stripThinkingBefore: strip } : {}),
   });
 }
 
@@ -292,5 +316,6 @@ export function noteAppended(rc: RunContext, items: readonly TranscriptItem[]): 
 export function applyRewrite(rc: RunContext, r: Parameters<typeof rewriteTranscript>[2]): void {
   rewriteTranscript(rc.db, rc.runId, r);
   rc.transcript = null;
+  rc.stripThinkingBefore = null;
   rc.usageMark = null;
 }

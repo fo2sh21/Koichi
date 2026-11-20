@@ -129,6 +129,7 @@ export async function runCompaction(
   } finally {
     // A mask rewrite may have landed before a failed or thrown summary.
     rc.transcript = null;
+    rc.stripThinkingBefore = null;
   }
   let rotated: string | undefined;
   if (result.steps.some((s) => s.strategy === "summarize") && rc.opts.profile?.sessionHeader) {

@@ -159,6 +159,10 @@ export function compileAnthropic(prefixBytes: string, transcript: readonly Trans
     }
   }
 
+  const rawStrip = o.stripThinkingBefore ?? 0;
+  const stripCount = Number.isFinite(rawStrip) && rawStrip > 0 ? Math.min(transcript.length, Math.floor(rawStrip)) : 0;
+  const stripBeforeItems = stripCount > 0 ? new Set(transcript.slice(0, stripCount)) : null;
+
   const messages: Block[] = [];
   let pendingToolResults: Block[] = [];
   const flushToolResults = (): void => {
@@ -170,7 +174,8 @@ export function compileAnthropic(prefixBytes: string, transcript: readonly Trans
 
   for (let i = 0; i < paired.length; i++) {
     const item = paired[i]!;
-    const stripThinking = item.kind === "assistant" && i <= stripBeforeOrAt;
+    const stripThinking =
+      item.kind === "assistant" && (i <= stripBeforeOrAt || (stripBeforeItems !== null && stripBeforeItems.has(item)));
     const blocks = cachedBlocks(item, imageInput, stripThinking, o.attachments);
     if (item.kind === "tool_result") {
       pendingToolResults.push(...blocks);
