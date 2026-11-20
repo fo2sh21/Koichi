@@ -1,6 +1,6 @@
 import { entropySeed } from "../../core/clock.ts";
 import { storeDbBlob } from "../../core/db-blobs.ts";
-import { appendEvent, readRun, withEventTransaction } from "../../core/event-log.ts";
+import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "../../core/event-log.ts";
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcript.ts";
@@ -30,6 +30,9 @@ export function compactionTarget(cfg: GovernorConfig): number {
 
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
   return async (items, stage) => {
+    if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) {
+      return { text: "", toolCalls: 0, error: "budget threshold reached", stop: true };
+    }
     const prefix = pinnedPrefix(rc);
     const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
     const req = compileRunRequest(rc, provider, items, prefix, strip);
@@ -105,7 +108,8 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
       );
     });
     prefix.stored = true;
-    return { text: resp.text, toolCalls: resp.toolCalls.length + resp.brokenCalls.length };
+    const stop = budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause;
+    return { text: resp.text, toolCalls: resp.toolCalls.length + resp.brokenCalls.length, ...(stop ? { stop: true } : {}) };
   };
 }
 

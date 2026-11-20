@@ -79,6 +79,7 @@ export interface SummaryReply {
   text: string;
   toolCalls: number;
   error?: string;
+  stop?: boolean;
 }
 
 export type SummaryStage = "whole" | "retry" | "first_half" | "second_half";
@@ -134,21 +135,28 @@ export async function summarize(
   previous?: string,
 ): Promise<{ text: string; attempts: SummaryAttempt[] }> {
   const attempts: SummaryAttempt[] = [];
+  let stopped = false;
   const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
-    const res = classify(await send(summaryRequestItems(part, prev), stage));
+    const reply = await send(summaryRequestItems(part, prev), stage);
+    const res = classify(reply);
     attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });
+    if (reply.stop) stopped = true;
     return res.ok ? res.text : null;
   };
   const fail = (): never => {
     throw new SummaryFailed(`summary failed after ${attempts.length} attempts`, [...attempts]);
   };
-  const text = (await attempt("whole", items, previous)) ?? (await attempt("retry", items, previous));
-  if (text !== null) return { text, attempts };
+  const whole = await attempt("whole", items, previous);
+  if (whole !== null) return { text: whole, attempts };
+  if (stopped) return fail();
+  const retry = await attempt("retry", items, previous);
+  if (retry !== null) return { text: retry, attempts };
+  if (stopped) return fail();
   const split = splitAtTurn(items);
   if (split === null) return fail();
   const [first, second] = split;
   const firstText = await attempt("first_half", first, previous);
-  if (firstText === null) return fail();
+  if (firstText === null || stopped) return fail();
   const secondText = await attempt("second_half", [first[0]!, ...second], firstText);
   return secondText === null ? fail() : { text: secondText, attempts };
 }

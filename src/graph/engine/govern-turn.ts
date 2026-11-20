@@ -1,3 +1,4 @@
+import { budgetWindowStatus } from "../../core/event-log.ts";
 import { decideLevel } from "../../context/governor.ts";
 import type { Provider } from "../../providers/types.ts";
 import { runCompaction, type CompactionRun } from "./compact-run.ts";
@@ -41,6 +42,7 @@ export async function governBeforeTurn(
     throw e;
   }
   if (!run.ok) {
+    if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) return null;
     return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
   }
   if (run.result.steps.length > 0) {
