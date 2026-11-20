@@ -19,7 +19,7 @@ import { assembleResponse, buildAssistantItem } from "../../providers/assemble.t
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
-import { compileRunRequest, FATAL, pinnedPrefix, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
+import { compileRunRequest, FATAL, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -37,7 +37,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
     const req = compileRunRequest(rc, provider, items, prefix, strip);
     const sessionHeader = rc.opts.profile?.sessionHeader;
-    const sessionId = rc.sessionId ?? rc.persisted.sessionId ?? undefined;
+    const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
     let resp;
     try {
