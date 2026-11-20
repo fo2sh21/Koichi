@@ -254,7 +254,10 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
     const db = openLog(join(stateDir, "harness.db"));
     const tasks: LiveSmokeTaskReport[] = [];
 
-    const pad = "Log entry padding line for compaction window sizing.\n".repeat(60);
+    // Hex groups cost about twice the real tokens per byte of prose, so compaction fires on a real tokenizer while the byte estimate stays put.
+    const pad = Array.from({ length: 60 }, (_, i) =>
+      Array.from({ length: 8 }, (_, j) => (((i * 8 + j + 1) * 2654435761) % 4294967296).toString(16).padStart(8, "0").slice(0, 5)).join(" "),
+    ).join("\n");
     const taskDefs: {
       id: string;
       prompt: string;
@@ -292,12 +295,14 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
       },
     ];
 
+    let capMessage: string | undefined;
+    let unknownCostStopped = false;
     try {
       for (const t of taskDefs) {
         if (spend.totalUsd >= capUsd) {
-          const message = `spend cap reached: totalUsd=${spend.totalUsd} >= cap=${capUsd}`;
-          writeErr(message);
-          return { exitCode: 3, message };
+          capMessage = `spend cap reached: totalUsd=${spend.totalUsd} >= cap=${capUsd}`;
+          writeErr(capMessage);
+          break;
         }
         const taskDir = join(tempBase, t.id);
         mkdirSync(taskDir, { recursive: true });
@@ -327,6 +332,10 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
         const summary = summarizeTask(t.id, runId, out, db, stateDir, taskErrors, t.pass);
         tasks.push(summary);
         recordSpend(t.id, summary.costUsd);
+        if (summary.costUnknown) {
+          unknownCostStopped = true;
+          break;
+        }
       }
     } finally {
       db.close();
@@ -348,7 +357,8 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
     mkdirSync(reportDir, { recursive: true });
     writeJsonAtomic(join(reportDir, `${stamp}.json`), report);
     writeOut(JSON.stringify(report, null, 2));
-    return { exitCode: tasks.every((t) => t.pass) ? 0 : 1, report };
+    if (capMessage) return { exitCode: 3, message: capMessage, report };
+    return { exitCode: !unknownCostStopped && tasks.every((t) => t.pass) ? 0 : 1, report };
   } finally {
     rmSync(tempBase, { recursive: true, force: true });
   }
