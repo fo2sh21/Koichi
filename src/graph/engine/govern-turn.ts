@@ -27,7 +27,9 @@ export async function governBeforeTurn(
   const cfg = governorConfig(rc);
   let run: CompactionRun;
   try {
-    run = await runWithInactivityTimeout(rc, `compaction(${nodeId})`, (signal) => runCompaction(rc, provider, nodeId, level, cfg, signal));
+    run = await runWithInactivityTimeout(rc, `compaction(${nodeId})`, (signal) =>
+      runCompaction(rc, provider, nodeId, level, cfg, signal, check.tokens),
+    );
   } catch (e) {
     if (e instanceof WatchdogTimeoutError) {
       return handleBreakerTrigger(rc, "no_progress", e.message, { nodeId, reason: e.message }, cursor, frames);
@@ -41,8 +43,10 @@ export async function governBeforeTurn(
   if (!run.ok) {
     return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
   }
-  markDistinctProgress(rc);
-  resetGovernorStretch(rc);
+  if (run.result.steps.length > 0) {
+    markDistinctProgress(rc);
+    resetGovernorStretch(rc);
+  }
   if (run.result.steps.some((s) => s.strategy === "summarize")) rc.observations.length = 0;
   const after = decideLevel(cfg, run.result.tokens, 0).level;
   if (after === 3) {

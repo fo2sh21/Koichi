@@ -120,6 +120,7 @@ export async function runCompaction(
   level: 1 | 2 | 3,
   cfg: GovernorConfig,
   signal: AbortSignal,
+  initialTokens?: number,
 ): Promise<CompactionRun> {
   const sender = summarySender(rc, provider, nodeId, signal);
   let result: CompactionResult;
@@ -129,6 +130,7 @@ export async function runCompaction(
     result = await compact(rc.db, rc.runId, {
       prefixBytes: pinnedPrefix(rc).bytes,
       target: compactionTarget(cfg),
+      ...(initialTokens !== undefined ? { initialTokens } : {}),
       ...(cfg.nowTokens !== undefined ? { maxTokens: cfg.nowTokens } : {}),
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,

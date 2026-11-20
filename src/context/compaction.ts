@@ -8,6 +8,7 @@ export type Summarizer = (items: readonly TranscriptItem[], previous?: string) =
 export interface CompactionDeps {
   prefixBytes: string;
   target: number;
+  initialTokens?: number;
   maxTokens?: number;
   mask: MaskOptions;
   summarize: Summarizer;
@@ -90,14 +91,16 @@ export function planSummaryRewrite(
 export async function compact(db: Database, runId: string, deps: CompactionDeps): Promise<CompactionResult> {
   const keepTail = deps.keepTail ?? 0;
   const steps: CompactionStep[] = [];
-  let tokens = measureLive(db, runId, deps.prefixBytes);
+  let tokens = Math.max(measureLive(db, runId, deps.prefixBytes), deps.initialTokens ?? 0);
   if (tokens <= deps.target) return { steps, tokens, underTarget: true };
   for (const strategy of deps.strategies ?? STRATEGIES) {
     if (tokens <= deps.target) break;
     if (strategy === "mask") {
+      const beforeMaskLive = measureLive(db, runId, deps.prefixBytes);
       const masked = maskTranscript(db, runId, deps.mask);
       if (masked) {
-        const after = measureLive(db, runId, deps.prefixBytes);
+        const afterLive = measureLive(db, runId, deps.prefixBytes);
+        const after = Math.max(afterLive, tokens - Math.max(0, beforeMaskLive - afterLive));
         steps.push({ strategy: "mask", tokensBefore: tokens, tokensAfter: after, seq: masked.event.seq });
         tokens = after;
       }
