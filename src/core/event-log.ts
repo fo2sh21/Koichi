@@ -1063,6 +1063,7 @@ export interface ResetBudgetWindowOptions {
 
 export function recordBudgetReset(db: Database, runId: string, opts: ResetBudgetWindowOptions = {}): LogEvent {
   const win = budgetWindowStatus(db, runId);
+  const prev = projectedBudgetWindow(db, runId);
   const nextNotifyOnly = opts.notifyOnly ?? win.notifyOnly;
   const nextStepsMax: number | null = opts.grantSteps !== undefined ? opts.grantSteps : win.windowStepsMax;
   const nextTokensMax = opts.grantTokens !== undefined ? opts.grantTokens : win.windowTokensMax;
@@ -1091,9 +1092,9 @@ export function recordBudgetReset(db: Database, runId: string, opts: ResetBudget
     runId,
     "budget.reset",
     {
-      baseSteps: win.stepsUsed,
-      baseTokens: win.tokensUsed,
-      baseCostUsd: win.costUsed,
+      baseSteps: opts.grantSteps !== undefined ? win.stepsUsed : prev.base_steps,
+      baseTokens: opts.grantTokens !== undefined ? win.tokensUsed : prev.base_tokens,
+      baseCostUsd: opts.grantCostUsd !== undefined ? win.costUsed : prev.base_cost,
       windowMaxSteps: nextStepsMax,
       windowMaxTokens: nextTokensMax,
       windowMaxCostUsd: nextCostMax,
