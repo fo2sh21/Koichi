@@ -966,13 +966,14 @@ export async function rollbackToCheckpoint(
 
     // rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
     // plan was read was never restored, so completing would hide a live write; leave the attempt unclaimed instead.
-    const late: { seq: number | null } = { seq: null };
+    const late: { seq: number | null; kind: string | null } = { seq: null, kind: null };
     withEventTransaction(db, () => {
       const row = db
-        .query("SELECT seq FROM events WHERE run_id = ? AND seq > ? AND kind = 'tool.result' ORDER BY seq ASC LIMIT 1")
-        .get(runId, plannedThroughSeq) as { seq: number } | null;
+        .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect') ORDER BY seq ASC LIMIT 1")
+        .get(runId, plannedThroughSeq) as { seq: number; kind: string } | null;
       if (row) {
         late.seq = row.seq;
+        late.kind = row.kind;
         return;
       }
       appendEvent(
@@ -997,7 +998,8 @@ export async function rollbackToCheckpoint(
       );
     });
     if (late.seq !== null) {
-      return emitBlocked(`a tool result (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
+      const what = late.kind === "unconfirmed_effect" ? "an unconfirmed_effect" : "a tool result";
+      return emitBlocked(`${what} (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
     }
 
     return {
