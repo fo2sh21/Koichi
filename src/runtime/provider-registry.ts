@@ -194,10 +194,11 @@ export function fallbackEntries(
   pricingOpts?: ProviderPricingOptions,
 ): FallbackEntry[] {
   const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: pricingOpts?.stateDir ?? defaultStateDir(), fetchEnabled: false });
-  const opts: ProviderPricingOptions = { ...pricingOpts, catalog };
+  const { model: _primaryModel, ...shared } = pricingOpts ?? {};
+  const opts: ProviderPricingOptions = { ...shared, catalog };
   return specs.map((spec) => {
     const { name, model: pinned } = splitSpec(spec);
-    const named = resolveNamedProvider(name, providers, { ...opts, ...(pinned ? { model: pinned } : {}) });
+    const named = resolveNamedProvider(name, providers, pinned ? { ...opts, model: pinned } : opts);
     if (!named) {
       const env = profileFor(name, providers?.[name]).apiKeyEnv;
       throw new Error(`fallback "${name}" has no API key: set ${env ? `${env} or ` : ""}providers.${name}.apiKey`);
