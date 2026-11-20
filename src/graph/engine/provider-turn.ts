@@ -76,12 +76,11 @@ function computeStripThinkingBefore(db: RunContext["db"], runId: string, liveRow
     } catch {
       continue;
     }
-    if (kind === "compaction" || kind === "fold") return 0;
     if (typeof kind === "string") {
       let count = 0;
       for (let i = 0; i < liveRows.length; i++) {
         const row = liveRows[i]!;
-        if (row.seq < r.seq || (row.seq === r.seq && row.item_kind === "assistant")) count = i + 1;
+        if (row.item_kind === "assistant" && row.seq <= r.seq) count = i + 1;
       }
       return count;
     }
