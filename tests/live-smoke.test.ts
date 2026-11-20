@@ -129,7 +129,7 @@ function makeGoMockFetch() {
           tool_calls: [{ id: "call_f3", type: "function", function: { name: "read_file", arguments: '{"path":"file3.txt"}' } }],
           finish_reason: "tool_calls",
         },
-        { prompt: 1400, out: 20, cached: 500, cost: 0.003 },
+        { prompt: 900, out: 20, cached: 500, cost: 0.003 },
       );
     }
     return reply({ content: `Beacon code: ${COMPACT_FACT_TOKEN}`, finish_reason: "stop" }, { prompt: 2500, out: 15, cached: 1000, cost: 0.003 });

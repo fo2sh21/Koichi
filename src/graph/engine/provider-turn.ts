@@ -320,7 +320,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     transcript.push(...appended);
     if (didScrubRewrite) rc.stripThinkingBefore = null;
     if (resp.usage) {
-      rc.usageMark = { usage: { inputTokens: resp.usage.inputTokens, outputTokens: resp.usage.outputTokens }, atLength: transcript.length };
+      rc.usageMark = {
+        usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: resp.usage.outputTokens },
+        atLength: transcript.length,
+      };
       noteBillingSource(rc, resp.usage.billingSource);
     }
     rc.pendingNotes = [];
