@@ -306,7 +306,8 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   return false;
 }
 
-export function isSelfConfigPath(absPath: string, harnessRootReal?: string): boolean {
+export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean {
+  const harnessRootReal = harnessRoot ? (rootRealOf(harnessRoot) ?? resolve(harnessRoot)) : undefined;
   if (harnessRootReal && containedIn(harnessRootReal, absPath)) {
     return true;
   }
