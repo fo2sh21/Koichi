@@ -39,8 +39,23 @@ const GIF89A = Buffer.from("GIF89a", "ascii");
 const RIFF = Buffer.from("RIFF", "ascii");
 const WEBP = Buffer.from("WEBP", "ascii");
 const PDF_MAGIC = Buffer.from("%PDF-", "ascii");
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+const PNG_CHUNK_TYPES = /(?:IHDR|PLTE|IDAT|IEND|tEXt|zTXt|iTXt|bKGD|cHRM|gAMA|hIST|iCCP|pHYs|sBIT|sPLT|sRGB|tIME|tRNS|eXIf)/g;
 
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+
+function imageContainsSecret(content: Buffer, imageMime: string): boolean {
+  const raw = content.toString("latin1");
+  const printable = raw.replace(/[^\x20-\x7e]+/g, "\n");
+  if (containsSecretValue(printable)) return true;
+  const headerLen = imageMime === "image/gif" ? 6 : imageMime === "image/webp" ? 12 : imageMime === "image/png" ? 8 : 0;
+  if (headerLen > 0) {
+    const bodyPrintable = raw.slice(headerLen).replace(/[^\x20-\x7e]+/g, "\n");
+    if (containsSecretValue(bodyPrintable)) return true;
+    if (imageMime === "image/png" && containsSecretValue(bodyPrintable.replace(PNG_CHUNK_TYPES, "\n"))) return true;
+  }
+  return false;
+}
 
 function detectImageMime(buf: Buffer): string | null {
   if (buf.length >= 8 && buf.subarray(0, 8).equals(PNG_MAGIC)) return "image/png";
@@ -104,7 +119,13 @@ export function loadAttachment(path: string, opts: LoadAttachmentOptions): LoadA
 
   const imageMime = detectImageMime(content);
   if (imageMime) {
-    if (containsSecretValue(content.toString("latin1"))) {
+    if (!IMAGE_EXTENSIONS.has(extname(name).toLowerCase()) && content.byteLength > MAX_TEXT_CHARS) {
+      return {
+        ok: false,
+        reason: `attachment ${name} exceeds ${MAX_TEXT_CHARS} byte text limit (${content.byteLength}B)`,
+      };
+    }
+    if (imageContainsSecret(content, imageMime)) {
       return { ok: false, reason: `attachment ${name} contains a secret value and was refused` };
     }
     return { ok: true, part: { name, media: "image", mime: imageMime, bytes: content.byteLength }, content };
