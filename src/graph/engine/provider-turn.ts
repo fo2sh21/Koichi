@@ -154,6 +154,7 @@ export function compileRunRequest(
   provider: Provider,
   items: readonly TranscriptItem[],
   prefix = pinnedPrefix(rc),
+  stripThinkingBefore?: number,
 ): CompiledRequest {
   const attachments = new Map<string, Buffer>();
   for (const item of items) {
@@ -161,8 +162,13 @@ export function compileRunRequest(
       attachments.set(item.blobRef, readDbBlob(rc.db, item.blobRef));
     }
   }
-  if (rc.stripThinkingBefore === null) runTranscript(rc);
-  const strip = rc.stripThinkingBefore ?? 0;
+  let strip: number;
+  if (stripThinkingBefore !== undefined) {
+    strip = stripThinkingBefore;
+  } else {
+    if (rc.stripThinkingBefore === null) runTranscript(rc);
+    strip = rc.stripThinkingBefore ?? 0;
+  }
   return compile(prefix.bytes, items, {
     passBack: provider.capabilities.passBack,
     profile: rc.opts.profile,

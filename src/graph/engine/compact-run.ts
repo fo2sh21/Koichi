@@ -29,9 +29,10 @@ export function compactionTarget(cfg: GovernorConfig): number {
 }
 
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
-  return async (items) => {
+  return async (items, stage) => {
     const prefix = pinnedPrefix(rc);
-    const req = compileRunRequest(rc, provider, items, prefix);
+    const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
+    const req = compileRunRequest(rc, provider, items, prefix, strip);
     const sessionHeader = rc.opts.profile?.sessionHeader;
     const sessionId = rc.sessionId ?? rc.persisted.sessionId ?? undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };

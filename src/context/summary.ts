@@ -81,10 +81,12 @@ export interface SummaryReply {
   error?: string;
 }
 
-export type SummarySend = (items: readonly TranscriptItem[]) => Promise<SummaryReply>;
+export type SummaryStage = "whole" | "retry" | "first_half" | "second_half";
+
+export type SummarySend = (items: readonly TranscriptItem[], stage?: SummaryStage) => Promise<SummaryReply>;
 
 export interface SummaryAttempt {
-  stage: "whole" | "retry" | "first_half" | "second_half";
+  stage: SummaryStage;
   ok: boolean;
   reason?: string;
 }
@@ -133,7 +135,7 @@ export async function summarize(
 ): Promise<{ text: string; attempts: SummaryAttempt[] }> {
   const attempts: SummaryAttempt[] = [];
   const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
-    const res = classify(await send(summaryRequestItems(part, prev)));
+    const res = classify(await send(summaryRequestItems(part, prev), stage));
     attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });
     return res.ok ? res.text : null;
   };
