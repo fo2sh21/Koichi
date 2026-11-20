@@ -98,7 +98,7 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
     } else if (row.kind === "checkpoint.created") {
       stepEnded = true;
     } else if (row.kind === "model.turn") {
-      stepEnded = p.proposalCount === 0;
+      stepEnded = p.proposalCount === 0 && (p.brokenCallCount ?? 0) === 0;
     }
   }
   return { fired, pending, stepEnded };

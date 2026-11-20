@@ -157,6 +157,7 @@ export async function executeModelTurn(
     nodeId: node.id,
     ...(req.iteration !== undefined ? { iteration: req.iteration } : {}),
     proposalCount: turnResp.proposals.length,
+    ...(turnResp.brokenCalls.length > 0 ? { brokenCallCount: turnResp.brokenCalls.length } : {}),
     stopReason: turnResp.stopReason,
     usageEstimated: unknownCost,
     estimatedCostUsd: unknownCost ? null : (turnResp.estimatedCostUsd ?? 0),
