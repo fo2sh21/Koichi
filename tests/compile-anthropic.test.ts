@@ -142,7 +142,7 @@ describe("compileAnthropic", () => {
     });
   });
 
-  test("falls back to thinking, text, tool_use when order is absent or inconsistent, skips unsignatured/other reasoning and empty assistant", () => {
+  test("falls back to thinking, text, tool_use when order is absent or inconsistent, strips thinking up to the last unemittable reasoning", () => {
     const prefix = compilePrefix(defaultRegistry());
     const profile = anthropicProfile();
     const transcript: TranscriptItem[] = [
@@ -176,11 +176,11 @@ describe("compileAnthropic", () => {
     const msgs = req.body.messages as { role: string; content: Record<string, unknown>[] }[];
     expect(msgs).toEqual([
       { role: "user", content: [{ type: "text", text: "turn 1" }] },
+      { role: "assistant", content: [{ type: "text", text: "[no visible reply]" }] },
       { role: "user", content: [{ type: "text", text: "earlier" }] },
       {
         role: "assistant",
         content: [
-          { type: "thinking", thinking: "signed", signature: "s2" },
           { type: "text", text: "answer" },
           { type: "tool_use", id: "t1", name: "read_file", input: {} },
         ],

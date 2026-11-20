@@ -155,11 +155,11 @@ export function compileAnthropic(prefixBytes: string, transcript: readonly Trans
   const paired = pairToolResults(transcript).items;
   const imageInput = o.imageInput ?? o.profile?.imageInput ?? false;
 
-  // Anthropic only accepts thinking removed as a leading run, so any dropped secret strips that item and all earlier ones.
+  // Anthropic only accepts thinking removed as a leading run, so any reasoning it cannot accept strips that item and all earlier ones.
   let stripBeforeOrAt = -1;
   for (let i = 0; i < paired.length; i++) {
     const it = paired[i]!;
-    if (it.kind === "assistant" && it.reasoning.some((r) => Boolean(r.dropped))) {
+    if (it.kind === "assistant" && it.reasoning.some((r) => reasoningBlock(r, false) === null)) {
       stripBeforeOrAt = i;
     }
   }
