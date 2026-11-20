@@ -102,7 +102,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
       }
     } else {
       const rows = liveRows(db, runId);
-      const plan = planSummaryRewrite(rows, keepTail);
+      const plan = planSummaryRewrite(rows, keepTail) ?? (keepTail > 0 ? planSummaryRewrite(rows, 0) : null);
       if (!plan) continue;
       const head = rows.slice(rows.findIndex((r) => isUserItem(r.item.kind)), headEnd(rows) + 1);
       const items = [...head.map((r) => r.item), ...plan.summarized.map((r) => r.item)];
