@@ -433,7 +433,7 @@ export async function rollbackToCheckpoint(
   // A PRE_RESTORE for this checkpoint that no rollback.completed claims means an earlier attempt
   // died after touching disk. Its restored bytes are not drift, and its finished compensations must not re-run.
   const completedPreRestoreSeqs = new Set(intervals.flatMap((iv) => iv.preservedSeqs ?? []));
-  const interruptedPreRestore = postEvents.find((e) => {
+  const interruptedPreRestore = postEvents.findLast((e) => {
     if (e.kind !== "checkpoint.created" || e.actor !== "kernel" || completedPreRestoreSeqs.has(e.seq)) return false;
     try {
       // Match the internal marker, never the label: a user can set the label.
@@ -801,8 +801,12 @@ export async function rollbackToCheckpoint(
     if (interruptedPreRestore) {
       for (const e of events) {
         if (e.kind !== "tool.result" || e.seq <= interruptedPreRestore.seq) continue;
-        const h = (JSON.parse(e.payload) as { targetHash?: unknown }).targetHash;
-        if (typeof h === "string") writtenSincePrior.add(h);
+        try {
+          const p = JSON.parse(e.payload) as { targetHash?: unknown; effectClass?: unknown; tool?: unknown };
+          const toolName = typeof p.tool === "string" ? p.tool : "";
+          if (p.effectClass === "read" || registry.tools.get(toolName)?.tier === "read" || toolName === "read_file") continue;
+          if (typeof p.targetHash === "string") writtenSincePrior.add(p.targetHash);
+        } catch {}
       }
     }
     const priorEntries = interruptedPreRestore
