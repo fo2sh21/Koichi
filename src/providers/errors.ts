@@ -41,7 +41,7 @@ export interface BackoffOptions {
   random: () => number;
 }
 
-/** A server's Retry-After is a floor, not capped. */
+/** A server's Retry-After is a floor, capped at capMs. */
 export function backoffMs(attempt: number, opts: BackoffOptions, retryAfter?: number): number {
   const ceiling = Math.min(opts.capMs, opts.baseMs * 2 ** attempt);
   const jitter = Math.floor(opts.random() * ceiling);
