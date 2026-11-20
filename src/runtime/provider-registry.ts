@@ -174,7 +174,7 @@ export function resolveNamedProvider(
   };
 }
 
-function splitSpec(spec: string): { name: string; model?: string } {
+export function splitSpec(spec: string): { name: string; model?: string } {
   const slash = spec.indexOf("/");
   if (slash === -1) return { name: spec };
   const model = spec.slice(slash + 1);

@@ -35,6 +35,7 @@ export interface QuotaConfig {
 
 export interface OperatorConfig {
   instructions?: string;
+  provider?: string;
   fallback?: string[];
   providers?: Record<string, ProviderConfig>;
   approvals?: { allow?: string[] };
@@ -108,7 +109,7 @@ export function readConfigFile(path: string): ConfigFile | null {
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing") {
       continue;
     }
     if (key === "$schema") {
@@ -125,6 +126,13 @@ export function readConfigFile(path: string): ConfigFile | null {
       throw new Error(`operator config ${path}: instructions holds a secret value`);
     }
     config.instructions = record.instructions;
+  }
+  if ("provider" in record) {
+    const provider = record.provider;
+    if (typeof provider !== "string" || provider.trim().length === 0) {
+      throw new Error(`operator config ${path}: provider must be a non-empty string`);
+    }
+    config.provider = provider;
   }
   if ("fallback" in record) {
     const fallback = record.fallback;
@@ -244,6 +252,7 @@ export function readConfigFile(path: string): ConfigFile | null {
 
 export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConfig {
   const parts: string[] = [];
+  let provider: string | undefined;
   let fallback: string[] | undefined;
   let providers: Record<string, ProviderConfig> | undefined;
   let approvalsSeen = false;
@@ -255,6 +264,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
+    if (layer.provider !== undefined) provider = layer.provider;
     if (layer.fallback !== undefined) fallback = layer.fallback;
     if (layer.providers !== undefined) {
       providers ??= {};
@@ -286,6 +296,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
+  if (provider !== undefined) out.provider = provider;
   if (fallback !== undefined) out.fallback = [...fallback];
   if (providers !== undefined) out.providers = providers;
   if (approvalsSeen) out.approvals = approvalsAllowSeen ? { allow: approvalsAllow } : {};

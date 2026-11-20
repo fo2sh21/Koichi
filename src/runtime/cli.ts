@@ -13,12 +13,10 @@ import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { runCalibrateCommand } from "./calibrate-cmd.ts";
 import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
-import { liveModel } from "./live-model.ts";
-import { loadCliOperatorConfig, trustCliProject } from "./operator-setup.ts";
+import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
-import { loadRegistryPriceCatalog } from "./provider-registry.ts";
+import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
-import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
@@ -475,7 +473,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "run") {
       const manifestPath = args[1];
       if (!manifestPath) {
-        throw new Error("usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--approve-plan] [--attach <path>]");
+        throw new Error(
+          "usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--provider <spec>] [--approve-plan] [--attach <path>]",
+        );
       }
       const attachments: { part: AttachmentPart; content: Buffer }[] = [];
       for (const attachPath of getFlags("--attach")) {
@@ -490,10 +490,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       }
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
-      const op = loadCliOperatorConfig(stateDir, projectRoot);
-      for (const w of op.warnings) console.error(w);
-      const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
-      const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
+      const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
+      if (!live.ok) return { exitCode: live.exitCode, output: live.output };
+      const { op, modelOpts, quota } = live;
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -507,7 +506,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         stateDir,
         harnessRoot,
         ...(attachments.length > 0 ? { attachments } : {}),
-        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }),
+        ...modelOpts,
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
@@ -531,10 +530,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const humanApprovalId =
         getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
 
-      const op = loadCliOperatorConfig(stateDir, projectRoot);
-      for (const w of op.warnings) console.error(w);
-      const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
-      const quota = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
+      const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
+      if (!live.ok) return { exitCode: live.exitCode, output: live.output };
+      const { op, primaryId, modelOpts, quota } = live;
+      warnIfProviderSwitched(db, runId, primaryId);
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -549,7 +548,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         rejectUnverified,
         answer,
         humanApprovalId,
-        ...liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }),
+        ...modelOpts,
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),

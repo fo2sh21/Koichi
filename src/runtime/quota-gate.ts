@@ -1,6 +1,6 @@
 import type { ProviderConfig, QuotaConfig } from "../config/operator.ts";
 import type { QuotaGate, QuotaSource } from "../providers/quota-types.ts";
-import { profileFor } from "./provider-registry.ts";
+import { profileFor, splitSpec } from "./provider-registry.ts";
 import { readDeepSeekBalance } from "./quota/deepseek.ts";
 import { readGoQuota } from "./quota/opencode-go.ts";
 import { readOpenRouterQuota } from "./quota/openrouter.ts";
@@ -15,14 +15,8 @@ const QUOTA_API_KEY_ENV: Readonly<Record<string, string>> = {
   openrouter: "OPENROUTER_API_KEY",
 };
 
-export function quotaChain(fallback: readonly string[] = []): string[] {
-  return [
-    "opencode-go",
-    ...fallback.map((spec) => {
-      const slash = spec.indexOf("/");
-      return slash === -1 ? spec : spec.slice(0, slash);
-    }),
-  ];
+export function quotaChain(fallback: readonly string[] = [], primaryName = "opencode-go"): string[] {
+  return [splitSpec(primaryName).name, ...fallback.map((spec) => splitSpec(spec).name)];
 }
 
 export function resolveProviderApiKey(

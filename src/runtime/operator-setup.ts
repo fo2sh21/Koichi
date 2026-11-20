@@ -7,6 +7,7 @@ import { defaultRegistry } from "../tools/registry.ts";
 
 export interface CliOperatorConfig {
   operatorInstructions?: string;
+  provider?: string;
   providers?: Readonly<Record<string, ProviderConfig>>;
   fallback?: readonly string[];
   approvalsAllow?: readonly string[];
@@ -44,6 +45,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
   }
   return {
     ...(loaded.config.instructions ? { operatorInstructions: loaded.config.instructions } : {}),
+    ...(loaded.config.provider !== undefined ? { provider: loaded.config.provider } : {}),
     ...(loaded.config.providers ? { providers: loaded.config.providers } : {}),
     ...(loaded.config.fallback ? { fallback: loaded.config.fallback } : {}),
     ...(approvalsAllow ? { approvalsAllow } : {}),
