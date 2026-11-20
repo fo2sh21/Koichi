@@ -10,6 +10,7 @@ export interface LoadedOperatorConfig {
   config: OperatorConfig;
   warnings: string[];
   untrustedProject: { path: string; sha256: string; text: string; files: { path: string; text: string }[] } | null;
+  projectConfigErrors?: string[];
 }
 
 export function trustStorePath(stateDir: string): string {
@@ -123,13 +124,20 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
       skipWarnings.push(e instanceof Error ? e.message : String(e));
     }
   }
+  const errorExtras = skipWarnings.length > 0 ? { projectConfigErrors: skipWarnings } : {};
   if (projectFiles.length === 0) {
-    return { config: mergeConfigs(user?.config ?? null), warnings: [...userWarnings, ...skipWarnings], untrustedProject: null };
+    return {
+      config: mergeConfigs(user?.config ?? null),
+      warnings: [...userWarnings, ...skipWarnings],
+      untrustedProject: null,
+      ...errorExtras,
+    };
   }
   const first = projectFiles[0]!;
   return {
     config: mergeConfigs(user?.config ?? null),
     warnings: [...userWarnings, ...skipWarnings],
     untrustedProject: { path: first.path, sha256: sha256Hex(first.text), text: first.text, files: projectFiles.map((f) => ({ path: f.path, text: f.text })) },
+    ...errorExtras,
   };
 }

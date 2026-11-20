@@ -57,6 +57,9 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
 
 export function trustCliProject(stateDir: string, projectRoot: string): { trusted: string[]; alreadyTrusted: boolean } {
   const loaded = loadOperatorConfig({ stateDir, projectRoot, userPath: cliUserConfigPath(stateDir) });
+  if (loaded.projectConfigErrors && loaded.projectConfigErrors.length > 0) {
+    throw new Error(loaded.projectConfigErrors.join("; "));
+  }
   if (!loaded.untrustedProject) return { trusted: [], alreadyTrusted: true };
   trustProjectConfig(stateDir, projectRoot, loaded.untrustedProject.sha256);
   return { trusted: loaded.untrustedProject.files.map((f) => f.path), alreadyTrusted: false };
