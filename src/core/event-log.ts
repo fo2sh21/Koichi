@@ -949,6 +949,14 @@ export interface BudgetPolicyOptions {
   notifyOnly?: boolean;
 }
 
+function watchThresholds(stepsMax: number | null, tokensMax: number | null, costMax: number | null) {
+  return {
+    steps: stepsMax !== null && stepsMax > 0 ? Math.ceil(0.8 * stepsMax) : null,
+    tokens: tokensMax !== null && tokensMax > 0 ? Math.ceil(0.8 * tokensMax) : null,
+    cost: costMax !== null && costMax > 0 ? 0.8 * costMax : null,
+  };
+}
+
 function hasUnknownCostTurnInWindow(db: Database, runId: string, lastResetSeq: number): boolean {
   return (
     q(
@@ -1008,18 +1016,16 @@ export function budgetWindowStatus(db: Database, runId: string, policy: BudgetPo
     }
   }
 
-  const stepWatchThreshold = windowStepsMax !== null && windowStepsMax > 0 ? Math.ceil(0.8 * windowStepsMax) : null;
-  const tokenWatchThreshold = windowTokensMax !== null && windowTokensMax > 0 ? Math.ceil(0.8 * windowTokensMax) : null;
-  const costWatchThreshold = windowCostMax !== null && windowCostMax > 0 ? 0.8 * windowCostMax : null;
+  const thresh = watchThresholds(windowStepsMax, windowTokensMax, windowCostMax);
 
   const hardWindowReached = reasons.length > 0;
   const watchAlreadyEmitted = watchSeqInWindow >= 0;
   const watchReached =
     !zeroCapBlocked &&
     (!hardWindowReached || watchAlreadyEmitted) &&
-    ((stepWatchThreshold !== null && windowStepsUsed >= stepWatchThreshold) ||
-      (tokenWatchThreshold !== null && windowTokensUsed >= tokenWatchThreshold) ||
-      (costWatchThreshold !== null && windowCostUsed >= costWatchThreshold));
+    ((thresh.steps !== null && windowStepsUsed >= thresh.steps) ||
+      (thresh.tokens !== null && windowTokensUsed >= thresh.tokens) ||
+      (thresh.cost !== null && windowCostUsed >= thresh.cost));
 
   const wrapUpTurnUsed = watchAlreadyEmitted && modelTurnsSinceWatch >= 1;
   const shouldPause = !notifyOnly && (zeroCapBlocked || hardWindowReached || wrapUpTurnUsed);
@@ -1087,6 +1093,17 @@ export function recordBudgetReset(db: Database, runId: string, opts: ResetBudget
     }
   }
 
+  const thresh = watchThresholds(win.windowStepsMax, win.windowTokensMax, win.windowCostMax);
+  const stepWatched = thresh.steps !== null && win.windowStepsUsed >= thresh.steps;
+  const tokenWatched = thresh.tokens !== null && win.windowTokensUsed >= thresh.tokens;
+  const costWatched = thresh.cost !== null && win.windowCostUsed >= thresh.cost;
+  const clearWatch =
+    nextNotifyOnly ||
+    ((!stepWatched || opts.grantSteps !== undefined) &&
+      (!tokenWatched || opts.grantTokens !== undefined) &&
+      (!costWatched || opts.grantCostUsd !== undefined));
+  const resetCost = opts.grantCostUsd !== undefined;
+
   return appendEvent(
     db,
     runId,
@@ -1099,6 +1116,8 @@ export function recordBudgetReset(db: Database, runId: string, opts: ResetBudget
       windowMaxTokens: nextTokensMax,
       windowMaxCostUsd: nextCostMax,
       notifyOnly: nextNotifyOnly,
+      resetCost,
+      clearWatch,
     },
     { actor: "kernel" },
   );

@@ -118,11 +118,13 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
     }
     case "budget.reset": {
       ensureBudgetRow(db, e.run_id);
-      db.query("UPDATE proj_budget_window SET last_reset_seq = ?, watch_seq = -1, turns_since_watch = 0 WHERE run_id = ?").run(
-        e.seq,
-        e.run_id,
-      );
       const p = parse(e.payload);
+      if (p?.resetCost !== false) {
+        db.query("UPDATE proj_budget_window SET last_reset_seq = ? WHERE run_id = ?").run(e.seq, e.run_id);
+      }
+      if (p?.clearWatch !== false) {
+        db.query("UPDATE proj_budget_window SET watch_seq = -1, turns_since_watch = 0 WHERE run_id = ?").run(e.run_id);
+      }
       if (!p) return;
       const sets: string[] = [];
       const vals: unknown[] = [];
