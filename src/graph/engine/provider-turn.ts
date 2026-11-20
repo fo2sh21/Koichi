@@ -133,6 +133,7 @@ export function pinnedSession(rc: RunContext): string {
   const rows = rc.db
     .query("SELECT kind, payload FROM events WHERE run_id = ? AND kind IN ('governor.compacted', 'model.request') ORDER BY seq DESC")
     .all(rc.runId) as { kind: string; payload: string }[];
+  let fallback: string | undefined;
   for (const row of rows) {
     let payload: { sessionId?: unknown; purpose?: unknown };
     try {
@@ -141,8 +142,15 @@ export function pinnedSession(rc: RunContext): string {
       continue;
     }
     if (typeof payload.sessionId !== "string" || payload.sessionId === "") continue;
-    if (row.kind === "model.request" && payload.purpose === "summary") continue;
+    if (row.kind === "model.request" && payload.purpose === "summary") {
+      fallback ??= payload.sessionId;
+      continue;
+    }
     rc.sessionId = payload.sessionId;
+    return rc.sessionId;
+  }
+  if (fallback !== undefined) {
+    rc.sessionId = fallback;
     return rc.sessionId;
   }
   const persisted = rc.persisted.sessionId ?? null;
