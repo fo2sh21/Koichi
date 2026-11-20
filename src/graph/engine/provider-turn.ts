@@ -340,11 +340,14 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     prefix.stored = true;
     transcript.push(...appended);
     if (needsInstructionRewrite || didScrubRewrite) rc.stripThinkingBefore = null;
+    if (didScrubRewrite) rc.usageMark = null;
     if (resp.usage) {
-      rc.usageMark = {
-        usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: resp.usage.outputTokens },
-        atLength: transcript.length,
-      };
+      if (!didScrubRewrite) {
+        rc.usageMark = {
+          usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: resp.usage.outputTokens },
+          atLength: transcript.length,
+        };
+      }
       noteBillingSource(rc, resp.usage.billingSource);
     }
     rc.pendingNotes = [];
