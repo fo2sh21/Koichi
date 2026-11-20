@@ -55,9 +55,13 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     const requestHash = sha256Hex(canonicalJson(sentBody));
     const model = (sentBody.model as string | undefined) ?? undefined;
     const providerId = hop?.to ?? provider.id;
+    const estimatedCostUsd = resp.usage?.priceUsd !== undefined ? resp.usage.priceUsd : resp.usage?.providerCostUsd;
+    const unknownCost = estimatedCostUsd === null;
     const assistant: TranscriptItem = buildAssistantItem(resp);
     withEventTransaction(rc.db, () => {
       if (!prefix.stored) storeDbBlob(rc.db, prefix.bytes);
+      for (const f of resp.fallbacks) appendEvent(rc.db, rc.runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
+      for (const cause of resp.degraded) appendEvent(rc.db, rc.runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
       appendEvent(
         rc.db,
         rc.runId,
@@ -85,6 +89,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
           parsedVia: resp.parsedVia,
           ...(resp.usage ? { usage: resp.usage } : {}),
           ...(promptTokens !== undefined ? { promptTokens } : {}),
+          ...(unknownCost ? { usageEstimated: true } : {}),
           purpose: "summary",
         },
         {
@@ -93,7 +98,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
             ? {
                 tokensIn: resp.usage.inputTokens,
                 tokensOut: resp.usage.outputTokens,
-                ...(resp.usage.providerCostUsd !== undefined ? { costUsd: resp.usage.providerCostUsd } : {}),
+                ...(estimatedCostUsd !== undefined ? { costUsd: estimatedCostUsd } : {}),
               }
             : {}),
         },

@@ -80,6 +80,9 @@ export async function executeModelTurn(
   const governed = await governBeforeTurn(rc, provider, node.id, preTurnCursor, preTurnFrames);
   if (governed) return { ok: false, earlyOutcome: governed };
 
+  const postGovernBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
+  if (postGovernBudget) return { ok: false, earlyOutcome: postGovernBudget };
+
   let sent: SentTurn;
   while (true) {
     try {

@@ -231,12 +231,12 @@ describe("L2 live-smoke script", () => {
     expect(res.report!.tasks[2]!.compactions.ok).toBeGreaterThanOrEqual(1);
     expect(res.report!.tasks[2]!.compactions.failed).toBe(0);
 
-    expect(res.report!.totals.spentThisRunUsd).toBeCloseTo(0.021, 12);
-    expect(res.report!.totals.totalUsdAfter).toBeCloseTo(1.521, 12);
+    expect(res.report!.totals.spentThisRunUsd).toBeCloseTo(0.023, 12);
+    expect(res.report!.totals.totalUsdAfter).toBeCloseTo(1.523, 12);
     expect(res.report!.totals.capUsd).toBe(2.0);
 
     const spend = JSON.parse(readFileSync(join(stateDir, "live-spend.json"), "utf8")) as LiveSpendFile;
-    expect(spend.totalUsd).toBeCloseTo(1.521, 12);
+    expect(spend.totalUsd).toBeCloseTo(1.523, 12);
     expect(spend.runs.map((r) => r.task)).toEqual(["reachability", "tool_call", "read_and_answer", "compaction"]);
 
     const db = openLog(join(stateDir, "harness.db"));
