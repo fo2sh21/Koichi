@@ -49,15 +49,17 @@ export function trustProjectConfig(stateDir: string, projectRoot: string, sha256
 
 export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; userPath?: string }): LoadedOperatorConfig {
   const user = readConfigFile(o.userPath ?? userConfigPath());
-  const projectFiles = [readConfigFile(projectConfigPath(o.projectRoot)), readConfigFile(localConfigPath(o.projectRoot))].filter(
-    (f): f is ConfigFile => f !== null,
-  );
   const userWarnings = user?.warnings ?? [];
-  if (projectFiles.length === 0) {
+  const candidatePaths = [projectConfigPath(o.projectRoot), localConfigPath(o.projectRoot)];
+  if (!candidatePaths.some((p) => existsSync(p))) {
     return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
   }
   const store = readStore(o.stateDir);
   if (store[projectKey(o.projectRoot)] !== undefined) {
+    const projectFiles = candidatePaths.map((p) => readConfigFile(p)).filter((f): f is ConfigFile => f !== null);
+    if (projectFiles.length === 0) {
+      return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
+    }
     const shared = projectConfigPath(o.projectRoot);
     const ruleWarnings: string[] = [];
     const layers = projectFiles.map((f) => {
@@ -72,10 +74,23 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
       untrustedProject: null,
     };
   }
+  const skipWarnings: string[] = [];
+  const projectFiles: ConfigFile[] = [];
+  for (const p of candidatePaths) {
+    try {
+      const f = readConfigFile(p);
+      if (f) projectFiles.push(f);
+    } catch (e) {
+      skipWarnings.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (projectFiles.length === 0) {
+    return { config: mergeConfigs(user?.config ?? null), warnings: [...userWarnings, ...skipWarnings], untrustedProject: null };
+  }
   const first = projectFiles[0]!;
   return {
     config: mergeConfigs(user?.config ?? null),
-    warnings: userWarnings,
+    warnings: [...userWarnings, ...skipWarnings],
     untrustedProject: { path: first.path, sha256: sha256Hex(first.text), text: first.text, files: projectFiles.map((f) => ({ path: f.path, text: f.text })) },
   };
 }
