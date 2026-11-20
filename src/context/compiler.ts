@@ -89,13 +89,13 @@ function toMessage(
         msg.tool_calls = item.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } }));
       }
       if (passBack === "required") {
-        const rc = item.reasoning.filter((r) => r.field === "reasoning_content");
-        if (rc.length > 0) {
-          const kept = rc.filter((r) => !r.dropped);
-          msg.reasoning_content = kept.length > 0 ? kept.map((r) => r.text).join("") : DROPPED_REASONING_PLACEHOLDER;
+        for (const field of ["reasoning_content", "reasoning"] as const) {
+          const blocks = item.reasoning.filter((r) => r.field === field);
+          if (blocks.length > 0) {
+            const kept = blocks.filter((r) => !r.dropped);
+            msg[field] = kept.length > 0 ? kept.map((r) => r.text).join("") : DROPPED_REASONING_PLACEHOLDER;
+          }
         }
-        const rs = item.reasoning.filter((r) => r.field === "reasoning" && !r.dropped);
-        if (rs.length > 0) msg.reasoning = rs.map((r) => r.text).join("");
       }
       return msg;
     }
