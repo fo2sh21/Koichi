@@ -444,12 +444,14 @@ export async function rollbackToCheckpoint(
   });
   const interruptedRollback = interruptedPreRestore !== undefined;
   const compensatedSeqs = new Set<number>();
+  const compensatedAbsHashes = new Set<string>();
   if (interruptedRollback) {
     for (const e of postEvents) {
       if (e.kind !== "compensation.succeeded") continue;
       try {
-        const t = (JSON.parse(e.payload) as { targetSeq?: number }).targetSeq;
-        if (typeof t === "number") compensatedSeqs.add(t);
+        const parsed = JSON.parse(e.payload) as { targetSeq?: number; absHash?: string | null };
+        if (typeof parsed.targetSeq === "number") compensatedSeqs.add(parsed.targetSeq);
+        if (typeof parsed.absHash === "string") compensatedAbsHashes.add(parsed.absHash);
       } catch {}
     }
   }
@@ -694,7 +696,9 @@ export async function rollbackToCheckpoint(
               return !st.isSymbolicLink() && st.isFile() && st.nlink <= 1 && sha256Hex(readFileSync(latest.abs)) === restoreTarget;
             })());
 
-      if (!opts.force && !alreadyRestored) {
+      const alreadyCompensated = interruptedRollback && compensatedAbsHashes.has(absHash);
+
+      if (!opts.force && !alreadyRestored && !alreadyCompensated) {
         if (!pathPresent(latest.abs)) {
           return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
         }
@@ -715,35 +719,37 @@ export async function rollbackToCheckpoint(
         }
       }
 
-      if (ckptEntry) {
-        if (!ckptEntry.existed) {
-          restorePlan.push({ abs: latest.abs, action: "unlink" });
-        } else {
-          if (!ckptEntry.blobRef) {
-            return emitBlocked(
-              `checkpoint baseline for ${latest.abs} is missing blobRef${ckptEntry.excludedReason ? ` (${ckptEntry.excludedReason})` : ""}`,
-            );
+      if (!alreadyCompensated) {
+        if (ckptEntry) {
+          if (!ckptEntry.existed) {
+            restorePlan.push({ abs: latest.abs, action: "unlink" });
+          } else {
+            if (!ckptEntry.blobRef) {
+              return emitBlocked(
+                `checkpoint baseline for ${latest.abs} is missing blobRef${ckptEntry.excludedReason ? ` (${ckptEntry.excludedReason})` : ""}`,
+              );
+            }
+            restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: ckptEntry.blobRef });
           }
-          restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: ckptEntry.blobRef });
-        }
-      } else if (manifest.scopedToPaths) {
-        return emitBlocked(
-          `scoped checkpoint ${checkpointId} does not cover post-checkpoint mutated path ${latest.abs}`,
-        );
-      } else {
-        if (!earliest.existedBefore) {
-          restorePlan.push({ abs: latest.abs, action: "unlink" });
-        } else if (earliest.backupBlobRef) {
-          restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+        } else if (manifest.scopedToPaths) {
+          return emitBlocked(
+            `scoped checkpoint ${checkpointId} does not cover post-checkpoint mutated path ${latest.abs}`,
+          );
         } else {
-          return emitBlocked(`mutated path ${latest.abs} lacks checkpoint entry and pre-write backupBlobRef`);
+          if (!earliest.existedBefore) {
+            restorePlan.push({ abs: latest.abs, action: "unlink" });
+          } else if (earliest.backupBlobRef) {
+            restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+          } else {
+            return emitBlocked(`mutated path ${latest.abs} lacks checkpoint entry and pre-write backupBlobRef`);
+          }
         }
       }
     }
 
     if (!opts.force) {
       for (const entry of manifest.entries) {
-        if (writesByHash.has(entry.absHash)) continue;
+        if (writesByHash.has(entry.absHash) || compensatedAbsHashes.has(entry.absHash)) continue;
         if (entry.existed) {
           if (!pathPresent(entry.abs)) {
             return emitBlocked(`drift detected: checkpointed file ${entry.abs} was externally deleted`);
@@ -762,7 +768,7 @@ export async function rollbackToCheckpoint(
       }
     }
 
-    const trackedAbsHashes = new Set<string>(writesByHash.keys());
+    const trackedAbsHashes = new Set<string>([...writesByHash.keys(), ...compensatedAbsHashes]);
     const sortedDirsDeepestFirst = [...allCreatedDirs].sort((a, b) => b.length - a.length);
     if (!opts.force) {
       for (const dir of sortedDirsDeepestFirst) {
@@ -819,8 +825,9 @@ export async function rollbackToCheckpoint(
         )
       : [];
     const priorHashes = new Set(priorEntries.map((e) => e.absHash));
+    const preRestorePaths = restorePlan.map((r) => r.abs);
     const reusedRow =
-      interruptedPreRestore && restorePlan.every((r) => priorHashes.has(hashCanonicalPath(r.abs)))
+      interruptedPreRestore && preRestorePaths.every((p) => priorHashes.has(hashCanonicalPath(p)))
         ? (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, interruptedPreRestore.id) as { id: number } | null)
         : null;
     const preRestore = reusedRow ? { checkpointId: reusedRow.id, seq: interruptedPreRestore!.seq } : createCheckpoint(db, runId, {
@@ -828,7 +835,7 @@ export async function rollbackToCheckpoint(
       inheritEntries: priorEntries,
       projectRoot: opts.projectRoot,
       allowedRoots: opts.allowedRoots,
-      paths: restorePlan.map((r) => r.abs),
+      paths: preRestorePaths,
       explicitScope: true,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
