@@ -129,6 +129,7 @@ export async function runCompaction(
     result = await compact(rc.db, rc.runId, {
       prefixBytes: pinnedPrefix(rc).bytes,
       target: compactionTarget(cfg),
+      ...(cfg.nowTokens !== undefined ? { maxTokens: cfg.nowTokens } : {}),
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),

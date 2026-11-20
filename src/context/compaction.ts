@@ -8,6 +8,7 @@ export type Summarizer = (items: readonly TranscriptItem[], previous?: string) =
 export interface CompactionDeps {
   prefixBytes: string;
   target: number;
+  maxTokens?: number;
   mask: MaskOptions;
   summarize: Summarizer;
   keepTail?: number;
@@ -75,7 +76,7 @@ export function planSummaryRewrite(
     }
   }
   const summarized = after.slice(0, after.length - kept.length);
-  if (summarized.length === 0) return null;
+  if (!summarized.some((r) => r.item.kind !== "summary")) return null;
   const supersedes = after.map((r) => ({ seq: r.seq, idx: r.idx }));
   let seqFrom = summarized[0]!.seq;
   let seqTo = summarized[0]!.seq;
@@ -101,24 +102,43 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         tokens = after;
       }
     } else {
-      const rows = liveRows(db, runId);
-      const plan = planSummaryRewrite(rows, keepTail) ?? (keepTail > 0 ? planSummaryRewrite(rows, 0) : null);
-      if (!plan) continue;
-      const head = rows.slice(rows.findIndex((r) => isUserItem(r.item.kind)), headEnd(rows) + 1);
-      const items = [...head.map((r) => r.item), ...plan.summarized.map((r) => r.item)];
-      const text = await deps.summarize(items, previousSummary(rows));
-      const { event } = rewriteTranscript(db, runId, {
-        kind: "compaction",
-        reason: `summarized events ${plan.seqFrom}–${plan.seqTo}`,
-        supersedes: plan.supersedes,
-        entries: [
-          { source: "harness", item: { kind: "summary", text: deps.label ? deps.label(text, plan.seqFrom, plan.seqTo) : text } },
-          ...plan.kept.map((r) => ({ source: r.source, item: r.item })),
-        ],
-      });
-      const after = measureLive(db, runId, deps.prefixBytes);
-      steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq });
-      tokens = after;
+      const applySummarize = async (tail: number): Promise<boolean> => {
+        const rows = liveRows(db, runId);
+        const head = rows.slice(rows.findIndex((r) => isUserItem(r.item.kind)), headEnd(rows) + 1);
+        let plan = planSummaryRewrite(rows, tail);
+        if (
+          plan &&
+          tail > 0 &&
+          deps.maxTokens !== undefined &&
+          measureContext({
+            prefixBytes: deps.prefixBytes,
+            items: [...head.map((r) => r.item), ...plan.kept.map((r) => r.item)],
+          }).tokens >= deps.maxTokens
+        ) {
+          plan = null;
+        }
+        if (!plan && tail > 0) plan = planSummaryRewrite(rows, 0);
+        if (!plan) return false;
+        const items = [...head.map((r) => r.item), ...plan.summarized.map((r) => r.item)];
+        const text = await deps.summarize(items, previousSummary(rows));
+        const { event } = rewriteTranscript(db, runId, {
+          kind: "compaction",
+          reason: `summarized events ${plan.seqFrom}–${plan.seqTo}`,
+          supersedes: plan.supersedes,
+          entries: [
+            { source: "harness", item: { kind: "summary", text: deps.label ? deps.label(text, plan.seqFrom, plan.seqTo) : text } },
+            ...plan.kept.map((r) => ({ source: r.source, item: r.item })),
+          ],
+        });
+        const after = measureLive(db, runId, deps.prefixBytes);
+        steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq });
+        tokens = after;
+        return plan.kept.length > 0;
+      };
+      const keptAny = await applySummarize(keepTail);
+      if (keptAny && deps.maxTokens !== undefined && tokens >= deps.maxTokens) {
+        await applySummarize(0);
+      }
     }
   }
   return { steps, tokens, underTarget: tokens <= deps.target };
