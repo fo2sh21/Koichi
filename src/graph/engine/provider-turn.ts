@@ -203,8 +203,11 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
 function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
   const entries: TranscriptEntry[] = [];
   const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
-  if (text !== undefined && !transcript.some((i) => i.kind === "user_text" && i.text === text)) {
-    entries.push({ source: "user", item: scrubTranscriptItem({ kind: "user_text", text }).item });
+  if (text !== undefined) {
+    const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
+    if (scrubbed.kind === "user_text" && !transcript.some((i) => i.kind === "user_text" && i.text === scrubbed.text)) {
+      entries.push({ source: "user", item: scrubbed });
+    }
   }
   entries.push(...attachmentEntries(rc, transcript));
   return entries;
