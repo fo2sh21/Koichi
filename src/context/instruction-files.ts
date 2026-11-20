@@ -58,7 +58,13 @@ export function instructionFileEntries(
   const newest = newestDeliveredContent(transcript);
   const due = files.filter((f) => newest.get(f.path) !== scrubbedByPath.get(f.path));
   if (due.length === 0) return [];
-  const n = transcript.filter((i) => i.kind === "assistant").length;
+  const usedIds = new Set<string>();
+  for (const item of transcript) {
+    if (item.kind === "assistant") for (const c of item.toolCalls) usedIds.add(c.id);
+    else if (item.kind === "tool_result") usedIds.add(item.toolCallId);
+  }
+  let n = transcript.filter((i) => i.kind === "assistant").length;
+  while (due.some((_, i) => usedIds.has(`hfile${n}_${i}`))) n++;
   const toolCalls = due.map((f, i) => ({
     id: `hfile${n}_${i}`,
     idGenerated: false,
