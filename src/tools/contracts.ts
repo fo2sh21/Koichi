@@ -295,16 +295,25 @@ function canonicalizeNearestAncestor(p: string): string {
   return missing.length > 0 ? join(realBase, ...missing) : realBase;
 }
 
-export function isSecretPath(absPath: string, stateDir?: string): boolean {
-  if (stateDir) {
-    try {
-      const stateReal = canonicalizeNearestAncestor(stateDir);
-      if (containedIn(stateReal, absPath)) return true;
-    } catch {
-      if (containedIn(resolve(stateDir), absPath)) return true;
-    }
+function safeCanonicalAbs(absPath: string): string {
+  if (!isAbsolute(absPath)) return absPath;
+  try {
+    return canonicalizeNearestAncestor(absPath);
+  } catch {
+    return absPath;
   }
-  const normalized = absPath.replace(/\\/g, "/");
+}
+
+function safeCanonicalDir(dir: string): string {
+  try {
+    return canonicalizeNearestAncestor(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+function matchesSecretPathComponents(targetPath: string): boolean {
+  const normalized = targetPath.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
   if (lower.endsWith("/.git/config") || lower === ".git/config") return true;
   const parts = lower.split("/").filter((s) => s.length > 0);
@@ -319,14 +328,20 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   return false;
 }
 
-export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean {
-  const harnessRootReal = harnessRoot ? (rootRealOf(harnessRoot) ?? resolve(harnessRoot)) : undefined;
-  if (harnessRootReal && containedIn(harnessRootReal, absPath)) {
-    return true;
+export function isSecretPath(absPath: string, stateDir?: string): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  if (stateDir) {
+    const stateReal = safeCanonicalDir(stateDir);
+    if (containedIn(stateReal, canonicalAbs) || containedIn(stateReal, absPath)) return true;
   }
-  const rawLower = absPath.replace(/\\/g, "/").toLowerCase();
+  if (matchesSecretPathComponents(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
+}
+
+function matchesSelfConfigPathSuffix(targetPath: string): boolean {
+  const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
   const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
-  if (
+  return (
     lower.includes("/.git/hooks/") ||
     lower.endsWith("/.git/hooks") ||
     lower.includes("/.git/modules/") ||
@@ -334,10 +349,17 @@ export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean
     lower.endsWith("/.vscode/tasks.json") ||
     lower.endsWith("/.vscode/launch.json") ||
     lower.endsWith("/.vscode/settings.json")
-  ) {
+  );
+}
+
+export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  const harnessRootReal = harnessRoot ? safeCanonicalDir(harnessRoot) : undefined;
+  if (harnessRootReal && (containedIn(harnessRootReal, canonicalAbs) || containedIn(harnessRootReal, absPath))) {
     return true;
   }
-  return false;
+  if (matchesSelfConfigPathSuffix(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesSelfConfigPathSuffix(absPath);
 }
 
 const CRITICAL_DENY_PREFIXES_POSIX = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/System", "/Library"];
