@@ -1,5 +1,6 @@
 import type { QuotaBalance, QuotaReading, QuotaSource, QuotaWindow } from "../providers/quota-types.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { splitSpec } from "./provider-registry.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 import { enabledDisplaySources, type DisplayQuotaSource } from "./quota/registry.ts";
 
@@ -39,7 +40,8 @@ export async function runQuotaCommand(
 ): Promise<{ exitCode: number; output: string }> {
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
   for (const w of op.warnings) console.error(w);
-  const gate = buildQuotaGate(quotaChain(op.fallback), op.providers, op.quota);
+  const primaryId = splitSpec(op.provider ?? "opencode-go").name;
+  const gate = buildQuotaGate(quotaChain(op.fallback, primaryId), op.providers, op.quota);
   const sources: QuotaSource[] = [...(gate?.sources ?? [])];
   if (opts.all) {
     const seen = new Set(sources.map((s) => s.provider));
