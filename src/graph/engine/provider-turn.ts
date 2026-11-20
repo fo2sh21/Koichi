@@ -5,6 +5,7 @@ import { canonicalJsonCached } from "../../core/jcs.ts";
 import { projectedTranscript, type TranscriptRow } from "../../core/projections.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import {
+  encodeTranscriptItem,
   ingestTranscriptItems,
   loadTranscriptItem,
   rewriteTranscript,
@@ -199,12 +200,22 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
   });
 }
 
+function hasDeliveredPrompt(rc: RunContext, transcript: readonly TranscriptItem[], item: TranscriptItem & { kind: "user_text" }): boolean {
+  if (transcript.some((i) => i.kind === "user_text" && i.text === item.text)) return true;
+  const blobRef = sha256Hex(Buffer.from(encodeTranscriptItem(item), "utf8"));
+  return (
+    rc.db
+      .query("SELECT 1 AS one FROM proj_transcript WHERE run_id = ? AND item_kind = 'user_text' AND blob_ref = ? LIMIT 1")
+      .get(rc.runId, blobRef) !== null
+  );
+}
+
 function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
   const entries: TranscriptEntry[] = [];
   const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
   if (text !== undefined) {
     const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
-    if (scrubbed.kind === "user_text" && !transcript.some((i) => i.kind === "user_text" && i.text === scrubbed.text)) {
+    if (scrubbed.kind === "user_text" && !hasDeliveredPrompt(rc, transcript, scrubbed)) {
       entries.push({ source: "user", item: scrubbed });
     }
   }
