@@ -19,11 +19,12 @@ function mapAnthropicError(err: unknown): ErrorEvent {
   const e = isObj(err) ? err : undefined;
   const errType = typeof e?.type === "string" && e.type !== "" ? e.type : "unknown_error";
   const errMsg = typeof e?.message === "string" && e.message !== "" ? e.message : "";
+  const kind = mapErrorKind(errType);
   return {
     type: "error",
-    kind: mapErrorKind(errType),
+    kind,
     message: errMsg ? `${errType}: ${errMsg}` : errType,
-    fallbackEligible: false,
+    fallbackEligible: kind === "server" || kind === "rate_limited",
     attempts: 1,
   };
 }
@@ -65,6 +66,7 @@ export function mapAnthropicUsage(u: unknown): Usage | undefined {
 export function createAnthropicStreamParser(): (chunk: unknown) => StreamEvent[] {
   let startUsage: Record<string, unknown> = {};
   let usageEmitted = false;
+  let contentStarted = false;
   const blocks = new Map<number, { type: string; emitted: boolean }>();
 
   return (chunk: unknown): StreamEvent[] => {
@@ -80,6 +82,7 @@ export function createAnthropicStreamParser(): (chunk: unknown) => StreamEvent[]
         const index = num(chunk.index);
         const cb = chunk.content_block;
         if (index === undefined || !isObj(cb)) return [];
+        contentStarted = true;
         switch (cb.type) {
           case "thinking": {
             const thinking = typeof cb.thinking === "string" ? cb.thinking : "";
@@ -122,24 +125,28 @@ export function createAnthropicStreamParser(): (chunk: unknown) => StreamEvent[]
           case "thinking_delta":
             if (typeof d.thinking === "string" && (d.thinking !== "" || (blk && !blk.emitted))) {
               if (blk) blk.emitted = true;
+              contentStarted = true;
               return [{ type: "reasoning", field: "thinking", delta: d.thinking, block: index }];
             }
             return [];
           case "signature_delta":
             if (typeof d.signature === "string" && d.signature !== "") {
               if (blk) blk.emitted = true;
+              contentStarted = true;
               return [{ type: "reasoning", field: "thinking", delta: "", block: index, signature: d.signature }];
             }
             return [];
           case "text_delta":
             if (typeof d.text === "string" && d.text !== "") {
               if (blk) blk.emitted = true;
+              contentStarted = true;
               return [{ type: "text", delta: d.text, block: index }];
             }
             return [];
           case "input_json_delta":
             if (typeof d.partial_json === "string" && d.partial_json !== "") {
               if (blk) blk.emitted = true;
+              contentStarted = true;
               return [{ type: "tool_call", index, argsDelta: d.partial_json }];
             }
             return [];
@@ -182,8 +189,11 @@ export function createAnthropicStreamParser(): (chunk: unknown) => StreamEvent[]
         }
         return out;
       }
-      case "error":
-        return [mapAnthropicError(chunk.error)];
+      case "error": {
+        const ev = mapAnthropicError(chunk.error);
+        if (contentStarted) ev.fallbackEligible = false;
+        return [ev];
+      }
       default:
         return [];
     }

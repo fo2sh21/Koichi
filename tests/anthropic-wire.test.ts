@@ -165,13 +165,13 @@ describe("Anthropic wire parser", () => {
       { type: "error", kind: "malformed_response", message: "response is not a JSON object", fallbackEligible: false, attempts: 1 },
     ]);
     expect(parse({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } })).toEqual([
-      { type: "error", kind: "server", message: "overloaded_error: Overloaded", fallbackEligible: false, attempts: 1 },
+      { type: "error", kind: "server", message: "overloaded_error: Overloaded", fallbackEligible: true, attempts: 1 },
     ]);
     expect(parse({ type: "error", error: { type: "api_error", message: "Internal" } })).toEqual([
-      { type: "error", kind: "server", message: "api_error: Internal", fallbackEligible: false, attempts: 1 },
+      { type: "error", kind: "server", message: "api_error: Internal", fallbackEligible: true, attempts: 1 },
     ]);
     expect(parse({ type: "error", error: { type: "rate_limit_error", message: "Slow down" } })).toEqual([
-      { type: "error", kind: "rate_limited", message: "rate_limit_error: Slow down", fallbackEligible: false, attempts: 1 },
+      { type: "error", kind: "rate_limited", message: "rate_limit_error: Slow down", fallbackEligible: true, attempts: 1 },
     ]);
     expect(parse({ type: "error", error: { type: "invalid_request_error", message: "Bad field" } })).toEqual([
       { type: "error", kind: "malformed_response", message: "invalid_request_error: Bad field", fallbackEligible: false, attempts: 1 },
