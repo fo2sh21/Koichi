@@ -799,10 +799,14 @@ export async function rollbackToCheckpoint(
     // A path a tool result wrote after that snapshot holds newer bytes, so it is snapshotted fresh, not inherited.
     const writtenSincePrior = new Set<string>();
     if (interruptedPreRestore) {
-      for (const e of events) {
+      for (const w of postWrites) {
+        if (w.seq > interruptedPreRestore.seq) writtenSincePrior.add(w.absHash);
+      }
+      for (const e of postEvents) {
         if (e.kind !== "tool.result" || e.seq <= interruptedPreRestore.seq) continue;
         try {
-          const p = JSON.parse(e.payload) as { targetHash?: unknown; effectClass?: unknown; tool?: unknown };
+          const p = JSON.parse(e.payload) as { ok?: unknown; targetHash?: unknown; effectClass?: unknown; tool?: unknown };
+          if (p.ok !== true) continue;
           const toolName = typeof p.tool === "string" ? p.tool : "";
           if (p.effectClass === "read" || registry.tools.get(toolName)?.tier === "read" || toolName === "read_file") continue;
           if (typeof p.targetHash === "string") writtenSincePrior.add(p.targetHash);
