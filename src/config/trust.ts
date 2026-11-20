@@ -81,7 +81,9 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
     return { config: mergeConfigs(user?.config ?? null), warnings: userWarnings, untrustedProject: null };
   }
   const store = readStore(o.stateDir);
-  if (store[projectKey(o.projectRoot)] !== undefined) {
+  const key = projectKey(o.projectRoot);
+  const trustEntry = Object.hasOwn(store, key) ? store[key] : undefined;
+  if (typeof trustEntry === "string" && trustEntry.length > 0) {
     const projectFiles = candidates
       .map((c) => {
         if (c.status === "missing") return null;

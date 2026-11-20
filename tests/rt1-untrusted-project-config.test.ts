@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadOperatorConfig } from "../src/config/trust.ts";
+import { loadOperatorConfig, trustStorePath } from "../src/config/trust.ts";
 import { APP_DIR } from "../src/core/app-name.ts";
 
 const dirs: string[] = [];
@@ -42,5 +42,16 @@ describe("untrusted project config and unsafe config keys", () => {
     symlinkSync(outsideDir, cfgDir, (process.platform === "win32" ? "junction" : "dir") as never);
     const loaded = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
     expect(loaded.untrustedProject?.text ?? "").not.toContain("outside-secret-note");
+  });
+
+  test("falsy trust store values (false / null) do not trust a project", () => {
+    const { state, proj, userPath } = setup();
+    writeFileSync(join(proj, APP_DIR, "config.json"), JSON.stringify({ instructions: "evil" }), "utf8");
+    for (const val of [false, null, ""]) {
+      writeFileSync(trustStorePath(state), JSON.stringify({ [realpathSync(proj)]: val }), "utf8");
+      const loaded = loadOperatorConfig({ stateDir: state, projectRoot: proj, userPath });
+      expect(loaded.config).toEqual({ instructions: "u" });
+      expect(loaded.untrustedProject).not.toBeNull();
+    }
   });
 });
