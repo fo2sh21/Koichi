@@ -1,14 +1,20 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
 import { matchApprovalRule } from "./approvals.ts";
-import { projectedAlwaysAllow, projectedConstraints, projectedTouchedTargetHashes } from "../core/projections.ts";
+import { projectedAlwaysAllow } from "../core/projections.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import {
+  constraintDenyReason,
+  getPinnedConstraints,
+  getTouchedTargetHashes,
+  mergeActiveConstraints,
+  type ConstraintSpec,
+} from "./constraints-check.ts";
 import {
   ALWAYS_ASK_EFFECT_CLASSES,
   EFFECT_CLASS_RANK,
   containedIn,
   effectClassOf,
-  hashCanonicalPath,
   isCriticalDeniedPath,
   isSecretPath,
   isSelfConfigPath,
@@ -33,13 +39,8 @@ export interface PlanEnvelope {
   allowOutsideRoot?: boolean;
 }
 
-export interface ConstraintSpec {
-  id: string;
-  noDestructive?: boolean;
-  maxFiles?: number;
-  allowedPaths?: readonly string[];
-  projectRootOnly?: boolean;
-}
+export type { ConstraintSpec };
+export { getPinnedConstraints, getTouchedTargetHashes, mergeActiveConstraints };
 
 export interface CheckOptions {
   mode: Mode;
@@ -97,30 +98,6 @@ export function setAlwaysAllow(
 
 export function getAlwaysAllow(db: Database, runId: string): boolean {
   return projectedAlwaysAllow(db, runId);
-}
-
-export function getPinnedConstraints(db: Database, runId: string): ConstraintSpec[] {
-  return projectedConstraints<ConstraintSpec>(db, runId);
-}
-
-export function mergeActiveConstraints(
-  declared: readonly ConstraintSpec[] = [],
-  db?: Database,
-  runId?: string,
-): ConstraintSpec[] {
-  const active: ConstraintSpec[] = [...declared];
-  if (db && runId) {
-    for (const c of getPinnedConstraints(db, runId)) {
-      if (!active.some((x) => x.id === c.id)) {
-        active.push(c);
-      }
-    }
-  }
-  return active;
-}
-
-export function getTouchedTargetHashes(db: Database, runId: string): Set<string> {
-  return projectedTouchedTargetHashes(db, runId);
 }
 
 export function check(tool: string, args: unknown, opts: CheckOptions): Verdict {
@@ -236,47 +213,22 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  const activeConstraints = mergeActiveConstraints(opts.constraints, opts.db, opts.runId);
-
-  for (const c of activeConstraints) {
-    if (c.projectRootOnly && !inProjectRoot) {
-      return { verdict: "deny", reason: `constraint '${c.id}' requires project_root_only` };
-    }
-    if (c.noDestructive && def.tier !== "read") {
-      if (reversibility === "irreversible" || existed) {
-        return {
-          verdict: "deny",
-          reason: `constraint '${c.id}' (no_destructive) forbids overwriting existing file or irreversible action`,
-        };
-      }
-    }
-    if (Array.isArray(c.allowedPaths) && resolvedAbs) {
-      const rootReal = rootRealOf(opts.projectRoot);
-      const matched = c.allowedPaths.some((allowedRel) => {
-        if (!rootReal) return false;
-        const allowedFull = resolveInAllowedRoots(opts.projectRoot, allowedRoots, allowedRel);
-        const prefix =
-          allowedFull.status === "ok"
-            ? allowedFull.abs
-            : allowedFull.status === "missing"
-              ? allowedFull.candidateAbs
-              : null;
-        return prefix ? containedIn(prefix, resolvedAbs!) : false;
-      });
-      if (!matched) {
-        return { verdict: "deny", reason: `constraint '${c.id}' allowedPaths excludes target` };
-      }
-    }
-    if (typeof c.maxFiles === "number" && def.tier !== "read" && resolvedAbs) {
-      const touched = opts.db && opts.runId ? getTouchedTargetHashes(opts.db, opts.runId) : new Set<string>();
-      const candidateHash = hashCanonicalPath(resolvedAbs);
-      if (!touched.has(candidateHash) && touched.size >= c.maxFiles) {
-        return {
-          verdict: "deny",
-          reason: `constraint '${c.id}' max_files (${c.maxFiles}) exceeded`,
-        };
-      }
-    }
+  const constraintDeny = constraintDenyReason(
+    mergeActiveConstraints(opts.constraints, opts.db, opts.runId),
+    {
+      tier: def.tier,
+      reversibility,
+      existed,
+      resolvedAbs,
+      inProjectRoot,
+      projectRoot: opts.projectRoot,
+      allowedRoots,
+      ...(opts.db !== undefined ? { db: opts.db } : {}),
+      ...(opts.runId !== undefined ? { runId: opts.runId } : {}),
+    },
+  );
+  if (constraintDeny) {
+    return { verdict: "deny", reason: constraintDeny };
   }
 
   const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot);
