@@ -14,6 +14,7 @@ export const askUserTool: ToolDef = {
   schemaVersion: 1,
   tier: "read",
   effectClass: "read",
+  concurrency: "serial",
   validate: deriveValidate(askUserInputSchema, () => null),
   // Never auto-answered: until the kernel pauses on this call, it fails rather than invent a reply.
   run: () => {

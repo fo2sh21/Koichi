@@ -147,6 +147,13 @@ export function auditToolsTierMatrix(
     if (!allowedSet || !allowedSet.has(eff)) {
       findings.push(`registered tool '${toolName}' has invalid tier=${def.tier} -> effectClass=${eff} mapping`);
     }
+    if (def.classifyRange) {
+      for (const cls of def.classifyRange) {
+        if (!allowedSet || !allowedSet.has(cls)) {
+          findings.push(`registered tool '${toolName}' classify may return ${cls}, not allowed for tier=${def.tier}`);
+        }
+      }
+    }
   }
 
   if (probeOpts?.projectRoot && registry === defaultRegistry().byName) {

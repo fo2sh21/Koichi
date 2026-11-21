@@ -23,8 +23,10 @@ import {
   schemaDenyReason,
   schemaIssueDetail,
   type EffectClass,
+  type Classification,
   type Reversibility,
 } from "../tools/contracts.ts";
+import { classifyContext, finalClassification, runClassify } from "./classify.ts";
 
 export type Mode = "plan" | "build";
 
@@ -69,6 +71,7 @@ export interface Verdict {
   inProjectRoot?: boolean;
   matchedRootReal?: string;
   effectiveEffectClass?: EffectClass;
+  classification?: Classification;
   reversibility?: Reversibility;
   askScope?: "outside_root" | "always_ask_class" | "irreversible" | "amendment";
   amendmentRequired?: boolean;
@@ -131,6 +134,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let matchedRootReal: string | undefined;
   let existed = false;
   let effectiveEffectClass: EffectClass = effectClassOf(def);
+  let baseClassification: Classification | undefined;
   let reversibility: Reversibility = def.reversibility ?? "reversible";
   if (opts.nodeReversibility === "irreversible") {
     reversibility = "irreversible";
@@ -157,6 +161,16 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
     if ("reason" in r) {
       return { verdict: "deny", reason: r.reason };
+    }
+    if (def.classify) {
+      const out = runClassify(
+        def,
+        args,
+        classifyContext(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, r.abs),
+      );
+      if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
+      baseClassification = out.classification;
+      effectiveEffectClass = out.classification.effectClass;
     }
     resolvedAbs = r.abs;
     existed = Boolean(r.exists);
@@ -196,6 +210,16 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       };
     }
     if (err) return { verdict: "deny", reason: err };
+    if (def.classify) {
+      const out = runClassify(
+        def,
+        args,
+        classifyContext(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, resolvedAbs),
+      );
+      if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
+      baseClassification = out.classification;
+      effectiveEffectClass = out.classification.effectClass;
+    }
   }
 
   if (resolvedAbs) {
@@ -253,6 +277,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
             inProjectRoot,
             matchedRootReal,
             effectiveEffectClass,
+            classification: finalClassification(def, baseClassification, effectiveEffectClass),
             reversibility,
             askScope: "amendment",
             amendmentRequired: true,
@@ -274,6 +299,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           inProjectRoot,
           matchedRootReal,
           effectiveEffectClass,
+          classification: finalClassification(def, baseClassification, effectiveEffectClass),
           reversibility,
           askScope: "always_ask_class",
         };
@@ -291,6 +317,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         inProjectRoot,
         matchedRootReal,
         effectiveEffectClass,
+        classification: finalClassification(def, baseClassification, effectiveEffectClass),
         reversibility,
         askScope: "irreversible",
       };
@@ -307,6 +334,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           inProjectRoot,
           matchedRootReal,
           effectiveEffectClass,
+          classification: finalClassification(def, baseClassification, effectiveEffectClass),
           reversibility,
           askScope: "outside_root",
         };
@@ -320,6 +348,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           inProjectRoot,
           matchedRootReal,
           effectiveEffectClass,
+          classification: finalClassification(def, baseClassification, effectiveEffectClass),
           reversibility,
           askScope: "outside_root",
         };
@@ -334,6 +363,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     inProjectRoot,
     matchedRootReal,
     effectiveEffectClass,
+    classification: finalClassification(def, baseClassification, effectiveEffectClass),
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
   };

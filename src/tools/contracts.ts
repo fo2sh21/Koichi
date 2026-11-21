@@ -80,6 +80,14 @@ export interface CompensateSpec {
   run: (effectPayload: unknown, ctx: ToolContext) => void | Promise<void>;
 }
 
+export interface Classification {
+  effectClass: EffectClass;
+  readOnly: boolean;
+  grantKey: string;
+  outsideWrite: boolean;
+  runsProjectCode: boolean;
+}
+
 export interface ToolDef {
   name: string;
   version?: string;
@@ -93,6 +101,11 @@ export interface ToolDef {
   compensate?: CompensateSpec;
   paths?: string[];
   autoGrant?: boolean;
+  concurrency?: "parallel" | "serial";
+  classify?: (args: unknown, ctx: ToolContext) => Classification;
+  classifyRange?: readonly EffectClass[];
+  fold?: (result: unknown, maxChars: number) => unknown;
+  taintsOutput?: boolean;
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
@@ -100,6 +113,11 @@ export interface ToolDef {
 
 export function effectClassOf(def: Pick<ToolDef, "effectClass" | "tier">): EffectClass {
   return def.effectClass ?? (def.tier === "read" ? "read" : "file_write");
+}
+
+export function concurrencyOf(def: Pick<ToolDef, "concurrency" | "effectClass" | "tier">): "parallel" | "serial" {
+  if (def.concurrency) return def.concurrency;
+  return effectClassOf(def) === "read" ? "parallel" : "serial";
 }
 
 // The semantic reason must win: tests and logs pin the existing deny strings.

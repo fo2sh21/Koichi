@@ -70,6 +70,12 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
     if (!Number.isInteger(def.schemaVersion) || def.schemaVersion < 1) {
       throw new Error(`tool ${def.name}: schemaVersion must be a positive integer`);
     }
+    if (def.classify && (!def.classifyRange || def.classifyRange.length === 0)) {
+      throw new Error(`tool ${def.name}: classify requires a non-empty classifyRange`);
+    }
+    if (!def.classify && def.classifyRange) {
+      throw new Error(`tool ${def.name}: classifyRange requires classify`);
+    }
     map.set(def.name, def);
     hashed.push(fingerprintInput(def));
   }
