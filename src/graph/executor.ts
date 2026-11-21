@@ -3,6 +3,7 @@ import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant } from "../gateway/grants.ts";
+import { ensurePlanDir } from "../gateway/plan-carve.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
@@ -58,6 +59,7 @@ export async function runGraph(
       }),
     );
 
+    if (opts.mode === "plan" && opts.stateDir) ensurePlanDir(opts.stateDir, runId);
     if (opts.alwaysAllow === true) {
       withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, (opts.registry ?? defaultRegistry()).version));
     }

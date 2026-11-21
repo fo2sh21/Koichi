@@ -13,6 +13,7 @@ import {
 import { acquireRunProcessLock, defaultStateDir, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { getPinnedConstraints } from "../../gateway/gateway.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
+import { ensurePlanDir } from "../../gateway/plan-carve.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
@@ -86,6 +87,7 @@ export async function resumeGraph(
     withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, registryVersion));
   }
   validateResumeGrantOptions(opts);
+  if (opts.mode === "plan" && opts.stateDir) ensurePlanDir(opts.stateDir, runId);
 
   const planRef = findLatestPlanStateRef(db, runId);
   if (!planRef) {

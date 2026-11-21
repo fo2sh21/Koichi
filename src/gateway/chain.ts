@@ -25,6 +25,7 @@ import {
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
 import { argHash, deniedHash, runAllowAll } from "./grants.ts";
 import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
+import { planCarveRoot } from "./plan-carve.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
 import type { CheckOptions, Verdict } from "./chain-types.ts";
@@ -45,9 +46,10 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     return { verdict: "deny", reason: `unknown tool: ${tool}` };
   }
 
-  if (opts.mode === "plan" && def.tier !== "read") {
-    return { verdict: "deny", reason: `${tool} is not read-tier (plan mode)` };
-  }
+  const planDeny: Verdict = { verdict: "deny", reason: `${tool} is not read-tier (plan mode)` };
+  const planWrite = opts.mode === "plan" && def.tier !== "read";
+  const planCarve = planWrite ? planCarveRoot(opts.stateDir, opts.runId, args) : undefined;
+  if (planWrite && !planCarve && !def.classify) return planDeny;
 
   let alwaysAllow = false;
   let allowAll = false;
@@ -63,7 +65,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     allowAll = true;
   }
 
-  const allowedRoots = opts.outsideRootPolicy?.allowedRoots ?? [];
+  const allowedRoots = planCarve ? [planCarve] : (opts.outsideRootPolicy?.allowedRoots ?? []);
+  const stateDir = planCarve ? undefined : opts.stateDir;
   const allowOutsideReads = opts.outsideRootPolicy?.allowReads ?? false;
 
   let resolvedAbs: string | undefined;
@@ -85,7 +88,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (def.resolve) {
     const r = def.resolve(args, opts.projectRoot, {
       allowedRoots,
-      stateDir: opts.stateDir,
+      stateDir,
       harnessRoot: opts.harnessRoot,
     });
     if (!parsed.success) {
@@ -103,7 +106,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, r.abs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, r.abs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;
@@ -151,7 +154,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, resolvedAbs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, resolvedAbs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;
@@ -159,11 +162,13 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
+  if (planWrite && !(planCarve ? effectiveEffectClass === "file_write" : baseClassification?.readOnly === true)) return planDeny;
+
   if (resolvedAbs) {
     if (isCriticalDeniedPath(resolvedAbs)) {
       return { verdict: "deny", reason: `critical OS/user path denied: ${resolvedAbs}` };
     }
-    if (isSecretPath(resolvedAbs, opts.stateDir)) {
+    if (isSecretPath(resolvedAbs, stateDir)) {
       return { verdict: "deny", reason: "secret path refused" };
     }
     if (isSelfConfigPath(resolvedAbs, opts.harnessRoot)) {
@@ -299,7 +304,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     return index === undefined ? undefined : { policyGrant: { sha256: opts.projectGrants!.sha256, index } };
   };
 
-  if (!inProjectRoot) {
+  if (!inProjectRoot && !planCarve) {
     if (def.tier === "read") {
       if (!allowOutsideReads && !alwaysAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
@@ -347,5 +352,6 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     classification: finalClassification(def, baseClassification, effectiveEffectClass),
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
+    ...(planCarve ? { planCarve } : {}),
   };
 }

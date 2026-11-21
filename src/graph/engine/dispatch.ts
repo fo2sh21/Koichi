@@ -235,8 +235,8 @@ export async function dispatchSingleTool(
             def.run(effectiveArgs, {
               projectRoot: opts.projectRoot,
               abs: verdict.abs,
-              allowedRoots: opts.outsideRootPolicy?.allowedRoots,
-              stateDir: opts.stateDir,
+              allowedRoots: verdict.planCarve ? [verdict.planCarve] : opts.outsideRootPolicy?.allowedRoots,
+              stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
             }),
           ),
