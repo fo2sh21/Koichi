@@ -9,7 +9,7 @@ import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { gitCommitTool, type GitCommitResult } from "../src/tools/git/git_commit.ts";
-import { createRegistry, defaultRegistry } from "../src/tools/registry.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 
 const dirs: string[] = [];
 
@@ -43,7 +43,7 @@ function makeRepo(): { base: string; repo: string; stateDir: string } {
   return { base, repo, stateDir };
 }
 
-const registry = createRegistry([...defaultRegistry().tools.values(), gitCommitTool]);
+const registry = defaultRegistry();
 
 function gitCommitManifest(): GraphManifestSpec {
   return {

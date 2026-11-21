@@ -185,7 +185,7 @@ describe("registry pinning", () => {
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
     expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
     expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);
-    expect(pinned.snapshotHash).toBe("a33a218674c63cd53392da56ac885500ac16bf8d665494cd741586f04f28da93");
+    expect(pinned.snapshotHash).toBe("92a54ec4960f00ef1a06f7b8b2095324f74ef422718c5c626a135267b5fb0630");
 
     const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
     const used = verifyRegistrySnapshotParity(pinned, undefined, bumped, ["read_file", "write_file"]);

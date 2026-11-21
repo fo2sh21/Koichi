@@ -119,7 +119,7 @@ function makeGoMockFetch() {
           tool_calls: [{ id: `call_f${toolCount + 1}`, type: "function", function: { name: "read_file", arguments: JSON.stringify({ path: file }) } }],
           finish_reason: "tool_calls",
         },
-        { prompt: 1000 + toolCount * 1100, out: 20, cached: 400, cost: 0.003 },
+        { prompt: 1400 + toolCount * 1300, out: 20, cached: 400, cost: 0.003 },
       );
     }
     if (sawSummary && toolCount < 2) {
