@@ -1,0 +1,102 @@
+import { realpathSync } from "node:fs";
+import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
+import { containedIn, isSecretPath, isSelfConfigPath, norm } from "./contracts.ts";
+
+export const MAX_SEARCH_FILE_BYTES = 2_097_152;
+export const MAX_SEARCH_SCAN_BYTES = 67_108_864;
+
+export const SKIPPED_DIR_NAMES: ReadonlySet<string> = new Set(
+  [".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS].map((s) => s.toLowerCase()),
+);
+
+export function isSkippedDirName(name: string): boolean {
+  return SKIPPED_DIR_NAMES.has(name.toLowerCase());
+}
+
+export function isSkippedSearchFile(
+  abs: string,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): boolean {
+  return isSecretPath(abs, opts?.stateDir) || isSelfConfigPath(abs, opts?.harnessRoot);
+}
+
+export function hasBinaryHead(buf: Buffer): boolean {
+  return buf.subarray(0, 8192).includes(0);
+}
+
+export function toForwardSlash(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
+export function relativeForward(abs: string, baseReal: string): string {
+  if (containedIn(baseReal, abs) && norm(abs) !== norm(baseReal)) {
+    return toForwardSlash(abs.slice(baseReal.length).replace(/^[/\\]+/, ""));
+  }
+  return toForwardSlash(abs);
+}
+
+export function isLinkLike(full: string, lst: { isSymbolicLink(): boolean; isDirectory(): boolean }): boolean {
+  if (lst.isSymbolicLink()) return true;
+  if (!lst.isDirectory()) return false;
+  try {
+    return norm(realpathSync.native(full)) !== norm(full);
+  } catch {
+    return true;
+  }
+}
+
+export function globToRegExp(glob: string): RegExp {
+  let re = "^";
+  let i = 0;
+  while (i < glob.length) {
+    const c = glob[i];
+    if (c === "*") {
+      let j = i;
+      while (glob[j] === "*") j++;
+      const stars = j - i;
+      i = j;
+      if (stars >= 2) {
+        if (glob[i] === "/") {
+          i++;
+          re += "(.*/)?";
+        } else {
+          re += ".*";
+        }
+      } else {
+        re += "[^/]*";
+      }
+      continue;
+    }
+    if (c === "?") {
+      re += "[^/]";
+      i++;
+      continue;
+    }
+    if ("\\^$.|+()[]{}".includes(c!)) re += "\\" + c;
+    else re += c;
+    i++;
+  }
+  return new RegExp(re + "$");
+}
+
+export function matchesGlob(relForwardPath: string, glob: string): boolean {
+  const target = glob.includes("/") ? relForwardPath : relForwardPath.slice(relForwardPath.lastIndexOf("/") + 1);
+  return globToRegExp(glob).test(target);
+}
+
+export function foldList<T>(items: readonly T[], maxChars: number): { kept: T[]; omitted: number } {
+  const kept: T[] = [];
+  let size = 2;
+  for (const item of items) {
+    const s = JSON.stringify(item)?.length ?? 0;
+    const add = s + (kept.length > 0 ? 1 : 0);
+    if (size + add > maxChars) break;
+    size += add;
+    kept.push(item);
+  }
+  return { kept, omitted: items.length - kept.length };
+}
+
+export function foldNote(kind: string, omitted: number): string {
+  return `... [${omitted} more ${kind} not shown] ...`;
+}

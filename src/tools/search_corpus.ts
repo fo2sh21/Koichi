@@ -1,0 +1,386 @@
+import { spawnSync } from "node:child_process";
+import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
+import {
+  containedIn,
+  deriveValidate,
+  isSecretPath,
+  resolveInAllowedRoots,
+  rootRealOf,
+  type ResolvedTarget,
+  type ToolContext,
+  type ToolDef,
+} from "./contracts.ts";
+import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
+import {
+  foldList,
+  foldNote,
+  hasBinaryHead,
+  isLinkLike,
+  isSkippedDirName,
+  isSkippedSearchFile,
+  matchesGlob,
+  MAX_SEARCH_FILE_BYTES,
+  MAX_SEARCH_SCAN_BYTES,
+  relativeForward,
+  toForwardSlash,
+} from "./search_common.ts";
+
+export const searchCorpusInputSchema = z.strictObject({
+  pattern: z.string().min(1).max(2000),
+  path: z.string().min(1).optional(),
+  glob: z.string().min(1).optional(),
+  regex: z.boolean().optional(),
+  caseSensitive: z.boolean().optional(),
+  maxMatches: z.number().int().min(1).max(2000).optional(),
+});
+
+export interface SearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface SearchCorpusOutput {
+  matches: SearchMatch[];
+  truncated: boolean;
+  engine: "rg" | "ts";
+}
+
+interface CheckedSearch {
+  abs: string;
+  matchedRootReal: string;
+  projectRootReal: string;
+  pattern: string;
+  subpath: string;
+  glob?: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  maxMatches: number;
+}
+
+interface ParsedSearchArgs {
+  pattern: string;
+  subpath: string;
+  glob?: string;
+  regex: boolean;
+  caseSensitive: boolean;
+  maxMatches: number;
+}
+
+function readArgs(args: unknown): ParsedSearchArgs | { reason: string } {
+  if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
+  const rec = args as Record<string, unknown>;
+  const pattern = rec.pattern;
+  if (typeof pattern !== "string" || pattern.length === 0) return { reason: "pattern must be a non-empty string" };
+  const subpath = rec.path === undefined ? "." : rec.path;
+  if (typeof subpath !== "string" || subpath.length === 0) return { reason: "path must be a non-empty string" };
+  const maxMatches = rec.maxMatches === undefined ? 200 : rec.maxMatches;
+  if (typeof maxMatches !== "number" || !Number.isInteger(maxMatches) || maxMatches < 1 || maxMatches > 2000) {
+    return { reason: "maxMatches must be an integer between 1 and 2000" };
+  }
+  if (rec.glob !== undefined && typeof rec.glob !== "string") return { reason: "glob must be a string" };
+  if (rec.regex === true) {
+    try {
+      new RegExp(pattern);
+    } catch {
+      return { reason: `invalid regex pattern: ${pattern}` };
+    }
+  }
+  return {
+    pattern,
+    subpath,
+    glob: rec.glob as string | undefined,
+    regex: rec.regex === true,
+    caseSensitive: rec.caseSensitive === true,
+    maxMatches,
+  };
+}
+
+export function checkSearchCorpusPath(
+  args: unknown,
+  projectRoot: string,
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; checked: CheckedSearch }) | { reason: string } {
+  const parsed = readArgs(args);
+  if ("reason" in parsed) return parsed;
+  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], parsed.subpath);
+  if (r.status === "escape") return { reason: `path escapes project root: ${parsed.subpath}` };
+  if (r.status === "unreadable") return { reason: `path unreachable: ${parsed.subpath} (${r.detail})` };
+  const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
+  if (isSecretPath(targetAbs, opts?.stateDir)) return { reason: "secret path refused" };
+  if (r.status === "missing") return { reason: `path not found: ${parsed.subpath}` };
+  let st;
+  try {
+    st = statSync(targetAbs);
+  } catch {
+    return { reason: `path not found: ${parsed.subpath}` };
+  }
+  if (!st.isDirectory()) return { reason: `search path is not a directory: ${parsed.subpath}` };
+  const rootReal = rootRealOf(projectRoot) ?? projectRoot;
+  return {
+    abs: targetAbs,
+    size: 0,
+    exists: true,
+    effectiveEffectClass: "read",
+    matchedRootReal: r.matchedRootReal,
+    inProjectRoot: r.inProjectRoot,
+    checked: {
+      abs: targetAbs,
+      matchedRootReal: r.matchedRootReal,
+      projectRootReal: rootReal,
+      pattern: parsed.pattern,
+      subpath: parsed.subpath,
+      glob: parsed.glob,
+      regex: parsed.regex,
+      caseSensitive: parsed.caseSensitive,
+      maxMatches: parsed.maxMatches,
+    },
+  };
+}
+
+export function parseRgJson(text: string): SearchMatch[] {
+  const out: SearchMatch[] = [];
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length === 0) continue;
+    let obj: unknown;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof obj !== "object" || obj === null) continue;
+    const rec = obj as Record<string, unknown>;
+    if (rec.type !== "match") continue;
+    const data = rec.data as Record<string, unknown> | undefined;
+    const pathObj = data?.path as Record<string, unknown> | undefined;
+    const linesObj = data?.lines as Record<string, unknown> | undefined;
+    const rawPath = pathObj?.text;
+    const rawText = linesObj?.text;
+    const lineNumber = data?.line_number;
+    if (typeof rawPath !== "string" || typeof rawText !== "string" || typeof lineNumber !== "number") continue;
+    const text = rawText.replace(/\r?\n$/, "").trim().slice(0, 300);
+    out.push({ path: toForwardSlash(rawPath), line: lineNumber, text });
+  }
+  return out;
+}
+
+function rgExcludeGlobs(): string[] {
+  return [".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS].map((d) => `!${d}/**`);
+}
+
+export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "regex" | "caseSensitive">): string[] {
+  const args = ["--json", "--no-config", "--no-ignore", "--hidden", "--max-filesize", String(MAX_SEARCH_FILE_BYTES)];
+  if (!checked.regex) args.push("--fixed-strings");
+  if (!checked.caseSensitive) args.push("-i");
+  for (const g of rgExcludeGlobs()) args.push("-g", g);
+  if (checked.glob) args.push("-g", checked.glob);
+  args.push("-e", checked.pattern, "--", ".");
+  return args;
+}
+
+function tryRgSearch(rootAbs: string, projectRoot: string, checked: CheckedSearch): SearchMatch[] | null {
+  const resolved = resolveExecutable("rg", { projectRoot, env: process.env as Record<string, string | undefined> });
+  if (resolved.kind !== "file") return null;
+  let stdout: string;
+  try {
+    const spawned = spawnSync(resolved.path, buildRgArgs(checked), {
+      cwd: rootAbs,
+      shell: false,
+      windowsHide: true,
+      encoding: "utf8",
+      maxBuffer: 16_777_216,
+    });
+    if (spawned.error || (spawned.status !== 0 && spawned.status !== 1)) return null;
+    stdout = typeof spawned.stdout === "string" ? spawned.stdout : "";
+  } catch {
+    return null;
+  }
+  return parseRgJson(stdout);
+}
+
+interface CompiledPattern {
+  regex: boolean;
+  literal: string;
+  literalLower: string;
+  re: RegExp | null;
+}
+
+function compilePattern(pattern: string, regex: boolean, caseSensitive: boolean): CompiledPattern {
+  if (!regex) return { regex: false, literal: pattern, literalLower: pattern.toLowerCase(), re: null };
+  return { regex: true, literal: pattern, literalLower: pattern, re: new RegExp(pattern, caseSensitive ? "" : "i") };
+}
+
+function lineMatches(line: string, lineLower: string, compiled: CompiledPattern, caseSensitive: boolean): boolean {
+  if (!compiled.regex) {
+    return caseSensitive ? line.includes(compiled.literal) : lineLower.includes(compiled.literalLower);
+  }
+  compiled.re!.lastIndex = 0;
+  return compiled.re!.test(line);
+}
+
+function finalizeMatches(
+  matches: SearchMatch[],
+  maxMatches: number,
+  extraTruncated: boolean,
+  engine: "rg" | "ts",
+): SearchCorpusOutput {
+  matches.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+  const truncated = matches.length > maxMatches || extraTruncated;
+  return { matches: matches.slice(0, maxMatches), truncated, engine };
+}
+
+export function runTsSearch(
+  checked: CheckedSearch,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): { matches: SearchMatch[]; byteCapHit: boolean } {
+  const compiled = compilePattern(checked.pattern, checked.regex, checked.caseSensitive);
+  const matches: SearchMatch[] = [];
+  let scannedBytes = 0;
+  let byteCapHit = false;
+  const stack: string[] = [checked.abs];
+  const projectBase = checked.projectRootReal;
+  const searchBase = checked.matchedRootReal;
+  const baseForRel = containedIn(projectBase, checked.abs) ? projectBase : searchBase;
+  outer: while (stack.length > 0) {
+    const dir = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const names = entries.map((e) => e.name).sort();
+    for (const name of names) {
+      const full = join(dir, name);
+      let lst;
+      try {
+        lst = lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (isLinkLike(full, lst)) continue;
+      if (lst.isDirectory()) {
+        if (isSkippedDirName(name)) continue;
+        if (isSecretPath(full, opts?.stateDir)) continue;
+        stack.push(full);
+        continue;
+      }
+      if (!lst.isFile() || lst.nlink > 1) continue;
+      if (isSkippedSearchFile(full, opts)) continue;
+      let size: number;
+      try {
+        size = statSync(full).size;
+      } catch {
+        continue;
+      }
+      if (size > MAX_SEARCH_FILE_BYTES) continue;
+      let buf: Buffer;
+      try {
+        buf = readFileSync(full);
+      } catch {
+        continue;
+      }
+      if (hasBinaryHead(buf)) continue;
+      scannedBytes += buf.byteLength;
+      if (scannedBytes > MAX_SEARCH_SCAN_BYTES) {
+        byteCapHit = true;
+        break outer;
+      }
+      const rel = relativeForward(full, baseForRel);
+      if (checked.glob && !matchesGlob(rel, checked.glob)) continue;
+      const text = buf.toString("utf8");
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]!.replace(/\r$/, "");
+        const hit = lineMatches(raw, raw.toLowerCase(), compiled, checked.caseSensitive);
+        if (hit) matches.push({ path: rel, line: i + 1, text: raw.trim().slice(0, 300) });
+      }
+    }
+  }
+  return { matches, byteCapHit };
+}
+
+function filterRgMatches(
+  raw: SearchMatch[],
+  checked: CheckedSearch,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): SearchMatch[] {
+  const out: SearchMatch[] = [];
+  const projectBase = checked.projectRootReal;
+  const baseForRel = containedIn(projectBase, checked.abs) ? projectBase : checked.matchedRootReal;
+  for (const m of raw) {
+    const abs = join(checked.abs, ...m.path.split("/"));
+    let lst;
+    try {
+      lst = lstatSync(abs);
+    } catch {
+      continue;
+    }
+    if (isLinkLike(abs, lst) || !lst.isFile() || lst.nlink > 1) continue;
+    if (isSkippedSearchFile(abs, opts)) continue;
+    let buf: Buffer;
+    try {
+      const st = statSync(abs);
+      if (st.size > MAX_SEARCH_FILE_BYTES) continue;
+      buf = readFileSync(abs);
+    } catch {
+      continue;
+    }
+    if (hasBinaryHead(buf)) continue;
+    const rel = relativeForward(abs, baseForRel);
+    if (checked.glob && !matchesGlob(rel, checked.glob)) continue;
+    out.push({ path: rel, line: m.line, text: m.text });
+  }
+  return out;
+}
+
+export function foldSearchCorpus(result: unknown, maxChars: number): unknown {
+  if (typeof result !== "object" || result === null) return result;
+  const rec = result as Record<string, unknown> & { matches?: SearchMatch[]; truncated?: boolean };
+  if (!Array.isArray(rec.matches)) return result;
+  const { kept, omitted } = foldList(rec.matches, maxChars);
+  return {
+    ...rec,
+    matches: kept,
+    truncated: rec.truncated === true || omitted > 0,
+    ...(omitted > 0 ? { note: foldNote("matches", omitted) } : {}),
+  };
+}
+
+export const searchCorpusTool: ToolDef = {
+  name: "search_corpus",
+  version: "1.0.0",
+  description: "Search workspace text for a literal or regex pattern, returning path, line, and text.",
+  inputSchema: searchCorpusInputSchema,
+  schemaVersion: 1,
+  tier: "read",
+  effectClass: "read",
+  reversibility: "reversible",
+  paths: ["path"],
+  validate: deriveValidate(searchCorpusInputSchema, (args, projectRoot) => {
+    const r = checkSearchCorpusPath(args, projectRoot);
+    return "reason" in r ? r.reason : null;
+  }),
+  resolve: (args, projectRoot, opts) => checkSearchCorpusPath(args, projectRoot, opts),
+  run: (args, ctx: ToolContext): SearchCorpusOutput => {
+    const checkedRes = checkSearchCorpusPath(args, ctx.projectRoot, {
+      allowedRoots: ctx.allowedRoots,
+      stateDir: ctx.stateDir,
+      harnessRoot: ctx.harnessRoot,
+    });
+    if ("reason" in checkedRes) throw new Error(checkedRes.reason);
+    const checked = checkedRes.checked;
+    const rgRaw = tryRgSearch(checked.abs, ctx.projectRoot, checked);
+    if (rgRaw !== null) {
+      const filtered = filterRgMatches(rgRaw, checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+      return finalizeMatches(filtered, checked.maxMatches, false, "rg");
+    }
+    const ts = runTsSearch(checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+    return finalizeMatches(ts.matches, checked.maxMatches, ts.byteCapHit, "ts");
+  },
+  fold: (result, maxChars) => foldSearchCorpus(result, maxChars),
+};
