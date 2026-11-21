@@ -354,6 +354,25 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
+  if (inProjectRoot && !planCarve) {
+    const writeClassification = finalClassification(def, baseClassification, effectiveEffectClass);
+    if (writeClassification.outsideWrite && !alwaysAllow && !opts.humanApprovalId) {
+      const source = grantSource(writeClassification);
+      if (source) return grantAllow(source, writeClassification, def.tier === "read" ? "read-tier" : "build-tier");
+      return {
+        verdict: "ask",
+        reason: "outside-root write requires approval",
+        abs: resolvedAbs,
+        inProjectRoot,
+        matchedRootReal,
+        effectiveEffectClass,
+        classification: writeClassification,
+        reversibility,
+        askScope: "outside_root",
+      };
+    }
+  }
+
   return {
     verdict: "allow",
     reason: def.tier === "read" ? "read-tier" : "build-tier",
