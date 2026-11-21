@@ -288,7 +288,7 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
         id: "compaction",
         prompt:
           "Read file1.txt, then file2.txt, then file3.txt one file per turn (call read_file only once per turn). After reading all three, state the lighthouse beacon code from file1.txt.",
-        profile: { ...named.profile, governor: { ...named.profile.governor, effectiveWindow: 6_000 } },
+        profile: { ...named.profile, governor: { ...named.profile.governor, effectiveWindow: 7_500 } },
         seed: (dir) => {
           writeFileSync(join(dir, "file1.txt"), `Lighthouse beacon code: ${COMPACT_FACT_TOKEN}\n${pad}`, "utf8");
           writeFileSync(join(dir, "file2.txt"), `Harbor report section 2.\n${pad}`, "utf8");

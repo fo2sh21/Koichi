@@ -27,7 +27,7 @@ function setup(name: string) {
   mkdirSync(root, { recursive: true });
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(root, "small.txt"), "ok");
-  writeFileSync(join(root, "mid.txt"), "m".repeat(3_500));
+  writeFileSync(join(root, "mid.txt"), "m".repeat(7_000));
   return {
     db: openLog(":memory:"),
     opts: { mode: "build" as const, projectRoot: root, stateDir },
@@ -61,7 +61,7 @@ describe("incomplete keepTail fallback in compact()", () => {
   test("1-turn stretch after an earlier compaction falls back to keepTail 0 instead of overflowing", async () => {
     const { db, opts } = setup("after-first-compaction");
     const profile = localProfile("http://127.0.0.1:9/v1", {
-      governor: { effectiveWindow: 2_000 },
+      governor: { effectiveWindow: 4_000 },
     });
 
     let modelTurn = 0;
@@ -73,7 +73,7 @@ describe("incomplete keepTail fallback in compact()", () => {
       if (modelTurn === 1 || modelTurn === 2) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "mid.txt" } }],
-          usage: { inputTokens: 1_100, outputTokens: 50 },
+          usage: { inputTokens: 2_200, outputTokens: 100 },
         });
       }
       return stubTurn({ text: "done" });
@@ -92,7 +92,7 @@ describe("incomplete keepTail fallback in compact()", () => {
   test("2-turn transcript where turn 2 in keepTail exceeds Level 3 falls back to keepTail 0", async () => {
     const { db, opts } = setup("two-turns-heavy-tail");
     const profile = localProfile("http://127.0.0.1:9/v1", {
-      governor: { effectiveWindow: 2_000 },
+      governor: { effectiveWindow: 4_000 },
     });
 
     let modelTurn = 0;
@@ -104,13 +104,13 @@ describe("incomplete keepTail fallback in compact()", () => {
       if (modelTurn === 1) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "small.txt" } }],
-          usage: { inputTokens: 500, outputTokens: 20 },
+          usage: { inputTokens: 1_000, outputTokens: 40 },
         });
       }
       if (modelTurn === 2) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "mid.txt" } }],
-          usage: { inputTokens: 1_100, outputTokens: 50 },
+          usage: { inputTokens: 2_200, outputTokens: 100 },
         });
       }
       return stubTurn({ text: "done" });

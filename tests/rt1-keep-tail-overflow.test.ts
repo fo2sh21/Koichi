@@ -26,7 +26,7 @@ function setup(name: string) {
   const stateDir = join(base, "state");
   mkdirSync(root, { recursive: true });
   mkdirSync(stateDir, { recursive: true });
-  writeFileSync(join(root, "mid.txt"), "m".repeat(1_800));
+  writeFileSync(join(root, "mid.txt"), "m".repeat(3_600));
   return {
     db: openLog(":memory:"),
     opts: { mode: "build" as const, projectRoot: root, stateDir },
@@ -60,7 +60,7 @@ describe("keepTail: 2 skips summarization and causes immediate context_overflow"
   test("1-turn transcript at level 3 summarizes instead of overflowing", async () => {
     const { db, opts } = setup("one-turn");
     const profile = localProfile("http://127.0.0.1:9/v1", {
-      governor: { effectiveWindow: 2_000 },
+      governor: { effectiveWindow: 4_000 },
     });
 
     let summaryCalls = 0;
@@ -72,7 +72,7 @@ describe("keepTail: 2 skips summarization and causes immediate context_overflow"
       if (turn === 0) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "mid.txt" } }],
-          usage: { inputTokens: 1_100, outputTokens: 50 },
+          usage: { inputTokens: 2_200, outputTokens: 100 },
         });
       }
       return stubTurn({ text: "done" });

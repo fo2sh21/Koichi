@@ -6,9 +6,14 @@ import { effectClassOf, type ToolDef } from "./contracts.ts";
 import { currentTimeTool } from "./current_time.ts";
 import { deletePathTool } from "./delete_path.ts";
 import { editFileTool } from "./edit_file.ts";
+import { listDirTool } from "./list_dir.ts";
 import { movePathTool } from "./move_path.ts";
 import { readFileTool } from "./read_file.ts";
+import { requestToolTool } from "./request_tool.ts";
+import { requestToolsetTool } from "./request_toolset.ts";
 import { runCmdTool } from "./run_cmd/index.ts";
+import { searchCorpusTool } from "./search_corpus.ts";
+import { todoTool } from "./todo.ts";
 import { writeFileTool } from "./write_file.ts";
 
 export interface ToolRegistry {
@@ -99,6 +104,11 @@ export function defaultRegistry(): ToolRegistry {
     movePathTool,
     deletePathTool,
     runCmdTool,
+    searchCorpusTool,
+    listDirTool,
+    todoTool,
+    requestToolTool,
+    requestToolsetTool,
   ]));
 }
 
