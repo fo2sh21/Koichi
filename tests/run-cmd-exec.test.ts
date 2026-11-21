@@ -166,7 +166,8 @@ describe("run_cmd execution", () => {
       const r = await run(`node ${join(bin, "env.mjs")}`);
       expect(r.exitCode).toBe(0);
       const env = JSON.parse(r.output) as Record<string, string>;
-      expect(env.PATH).toBe(bin);
+      const pathKey = Object.keys(env).find((k) => (process.platform === "win32" ? k.toUpperCase() : k) === "PATH");
+      expect(pathKey ? env[pathKey] : undefined).toBe(bin);
       expect(env.TERM).toBe("dumb");
       expect(env.NO_COLOR).toBe("1");
       expect(env.GIT_TERMINAL_PROMPT).toBe("0");
