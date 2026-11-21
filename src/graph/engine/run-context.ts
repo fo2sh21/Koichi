@@ -1,4 +1,5 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
+import type { Caller } from "../../core/caller.ts";
 import type { AcquiredWorkspaceLease } from "../../core/lease.ts";
 import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
 import type { GovernorLevel } from "../../context/governor.ts";
@@ -131,6 +132,7 @@ export class RunContext {
   singleUseApprovalId: string | undefined;
   singleUseAmendmentApproved: boolean;
   singleUseAskAnswer: unknown;
+  currentCaller?: Caller;
   lastProgressAtMs: number;
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;

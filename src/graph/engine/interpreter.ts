@@ -168,21 +168,27 @@ export async function executeFromState(
                 pathPrefix: activeSubTop.pathPrefix,
               }).nodes.get(pending.nodeId)?.reversibility
             : desugared.nodes.get(pending.nodeId)?.reversibility);
-        const disp = await dispatchSingleTool(
-          pending.nodeId,
-          pending.tool,
-          pending.args,
-          pending.proposalEventId,
-          pending.remainingProposals,
-          activeFramesForPending,
-          activeCursorForPending,
-          pending.stopReasonAfterPending,
-          undefined,
-          fallbackRev,
-          deferredResumeMeta,
-          undefined,
-          pending.toolCallId,
-        );
+        rc.currentCaller = pending.caller;
+        let disp: Awaited<ReturnType<typeof dispatchSingleTool>>;
+        try {
+          disp = await dispatchSingleTool(
+            pending.nodeId,
+            pending.tool,
+            pending.args,
+            pending.proposalEventId,
+            pending.remainingProposals,
+            activeFramesForPending,
+            activeCursorForPending,
+            pending.stopReasonAfterPending,
+            undefined,
+            fallbackRev,
+            deferredResumeMeta,
+            undefined,
+            pending.toolCallId,
+          );
+        } finally {
+          rc.currentCaller = undefined;
+        }
         if (disp.earlyReturn) return disp.earlyReturn;
         const priorSerialFailed =
           !disp.result.ok && isSerialTool(rc.opts.registry ?? defaultRegistry(), pending.tool);

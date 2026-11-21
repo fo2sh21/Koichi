@@ -66,6 +66,7 @@ export async function dispatchSingleTool(
           nodeId,
           tool: toolName,
           args: formatted.logArgs,
+          ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
           ...(formatted.deferred
             ? { deferred: true, contentSha256: formatted.contentSha256, bytes: formatted.bytes }
             : {}),
@@ -140,6 +141,7 @@ export async function dispatchSingleTool(
       deferredResumeMeta,
       nodeReversibility,
       toolCallId,
+      caller: rc.currentCaller,
     });
 
   const gated = handleGateVerdict({
@@ -288,6 +290,7 @@ export async function dispatchSingleTool(
             tool: toolName,
             ok: false,
             error: errMsg,
+            ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
           },
           { parentId: approvedEv.id, actor: "tool" },
         );

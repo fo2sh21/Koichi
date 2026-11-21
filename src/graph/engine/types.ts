@@ -1,4 +1,5 @@
 import type { AttachmentPart } from "../../context/attachments.ts";
+import type { Caller } from "../../core/caller.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
 import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { Provider } from "../../providers/types.ts";
@@ -39,6 +40,7 @@ export interface PendingProposalState {
   canonicalAbs?: string;
   nodeReversibility?: Reversibility;
   toolCallId?: string;
+  caller?: Caller;
 }
 
 export interface PendingSubgraphState {

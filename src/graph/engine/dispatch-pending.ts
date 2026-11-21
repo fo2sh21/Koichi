@@ -1,4 +1,5 @@
 import { defaultStateDir, promoteStagingToBlob, writeStagingPayload } from "../../core/state-dir.ts";
+import type { Caller } from "../../core/caller.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -67,8 +68,9 @@ export function buildPendingProposal(input: {
   deferredResumeMeta: DeferredResumeMeta | undefined;
   nodeReversibility: Reversibility | undefined;
   toolCallId: string | undefined;
+  caller: Caller | undefined;
 }): PendingProposalState {
-  const { proposalEventId, nodeId, toolName, formatted, frozenArgs, isDeferred, deferredSha256, verdict, stopReasonAfterPending, remainingProposals, deferredResumeMeta, nodeReversibility, toolCallId } = input;
+  const { proposalEventId, nodeId, toolName, formatted, frozenArgs, isDeferred, deferredSha256, verdict, stopReasonAfterPending, remainingProposals, deferredResumeMeta, nodeReversibility, toolCallId, caller } = input;
   return {
     proposalEventId: proposalEventId!,
     nodeId,
@@ -85,6 +87,7 @@ export function buildPendingProposal(input: {
     canonicalAbs: deferredResumeMeta?.canonicalAbs ?? verdict.abs,
     nodeReversibility,
     ...(toolCallId ? { toolCallId } : {}),
+    ...(caller?.kind === "script" ? { caller } : {}),
   };
 }
 

@@ -55,6 +55,7 @@ export function commitToolResult(input: {
             humanApprovalId: approvalToUse ?? null,
             ok: true,
             output,
+            ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
           },
           { parentId: approvedEv.id, actor: "tool" },
           () => {
