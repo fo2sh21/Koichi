@@ -174,7 +174,10 @@ export function recordAlwaysAllowGrant(db: Database, runId: string, registryVers
   return recordGrant(db, runId, { scope: "run", tool: "write_file", grantKey: ALWAYS_ALLOW_GRANT_KEY, taint: false, registryVersion }, "user");
 }
 
-export function runAlwaysAllow(db: Database, runId: string, registryVersion: string): boolean {
-  if (projectedAlwaysAllow(db, runId)) return true;
+export function runAllowAll(db: Database, runId: string, registryVersion: string): boolean {
   return activeGrants(db, runId, registryVersion).some((g) => g.scope === "run" && g.grantKey === ALWAYS_ALLOW_GRANT_KEY);
+}
+
+export function runAlwaysAllow(db: Database, runId: string, registryVersion: string): boolean {
+  return projectedAlwaysAllow(db, runId) || runAllowAll(db, runId, registryVersion);
 }

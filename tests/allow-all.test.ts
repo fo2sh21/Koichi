@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { openLog, readRun } from "../src/core/event-log.ts";
-import { check, type CheckOptions } from "../src/gateway/gateway.ts";
+import { openLog, readRun, startRun } from "../src/core/event-log.ts";
+import { check, setAlwaysAllow, type CheckOptions } from "../src/gateway/gateway.ts";
 import { ALLOW_ALL_AUTO } from "../src/gateway/grants.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildDirectGraph } from "../src/graph/nodes.ts";
-import { runCli } from "../src/runtime/cli.ts";
+import { auditRun, runCli } from "../src/runtime/cli.ts";
 import type { Classification, EffectClass, ToolDef } from "../src/tools/contracts.ts";
 import { createRegistry, defaultRegistry } from "../src/tools/registry.ts";
 
@@ -117,6 +117,33 @@ describe("allow-all", () => {
     const m = { ...buildDirectGraph({ id: "auto", tool: "read_file", args: { path: "a.txt" } }), tier: "auto" as const };
     await expect(runGraph(db, "auto-aa", m, { mode: "build", projectRoot: root, stateDir, alwaysAllow: true })).rejects.toThrow(ALLOW_ALL_AUTO);
     expect(db.query("SELECT id FROM runs").all()).toHaveLength(0);
+    db.close();
+  });
+
+  test("the old flag keeps its outside-root meaning and does not skip other asks", () => {
+    const { root, ext, stateDir } = setup();
+    const db = openLog(":memory:");
+    startRun(db, "old");
+    setAlwaysAllow(db, "old", true, "user");
+    const o = opts(root, ext, stateDir, { db, runId: "old" });
+    writeFileSync(join(ext, "in.txt"), "x");
+    expect(check("read_file", { path: join(ext, "in.txt") }, o).verdict).toBe("allow");
+    expect(check("irrev", {}, o).askScope).toBe("irreversible");
+    expect(check("s_self_config", {}, o).askScope).toBe("always_ask_class");
+    db.close();
+  });
+
+  test("an allow-all run performs an irreversible write without pausing and audits clean", async () => {
+    const { root, stateDir } = setup();
+    const db = openLog(":memory:");
+    const m = buildDirectGraph({ id: "irr", tool: "write_file", args: { path: "irr.txt", content: "done" } });
+    m.nodes = m.nodes.map((n) => (n.kind === "act" ? { ...n, reversibility: "irreversible" as const } : n));
+    const out = await runGraph(db, "irr", m, { mode: "build", projectRoot: root, stateDir, alwaysAllow: true, approvePlan: true });
+    expect(out.status).toBe("succeeded");
+    expect(readFileSync(join(root, "irr.txt"), "utf8")).toBe("done");
+    const approved = readRun(db, "irr").filter((e) => e.kind === "tool.approved").map((e) => JSON.parse(e.payload));
+    expect(approved.map((p) => p.autoApprovedBy)).toEqual(["allow-all"]);
+    expect(auditRun(db, "irr", stateDir).ok).toBe(true);
     db.close();
   });
 });

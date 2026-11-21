@@ -23,7 +23,7 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
-import { argHash, deniedHash, runAlwaysAllow } from "./grants.ts";
+import { argHash, deniedHash, runAllowAll } from "./grants.ts";
 import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
@@ -50,13 +50,17 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   }
 
   let alwaysAllow = false;
+  let allowAll = false;
   if (opts.db && opts.runId) {
-    alwaysAllow = runAlwaysAllow(opts.db, opts.runId, (opts.registry ?? defaultRegistry()).version);
+    allowAll = runAllowAll(opts.db, opts.runId, (opts.registry ?? defaultRegistry()).version);
+    // The old per-run flag only ever meant outside-root reads and writes; old paused runs must not gain the wider bypass.
+    alwaysAllow = allowAll || projectedAlwaysAllow(opts.db, opts.runId);
   } else if (opts.alwaysAllow === true) {
     if (!opts.outsideRootPolicy) {
       return { verdict: "deny", reason: "always-allow requires kernel run state or explicit outsideRootPolicy" };
     }
     alwaysAllow = true;
+    allowAll = true;
   }
 
   const allowedRoots = opts.outsideRootPolicy?.allowedRoots ?? [];
@@ -208,7 +212,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
     if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
       if (!opts.humanApprovalId && !opts.amendmentApproved) {
-        if (alwaysAllow) {
+        if (allowAll) {
           autoApprovedBy = ALLOW_ALL;
         } else if (approvalRule === null) {
           return {
@@ -233,7 +237,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const webGet = effectiveEffectClass === "network_call" && baseClassification?.readOnly === true;
   if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass) && !webGet) {
     if (!opts.humanApprovalId) {
-      if (alwaysAllow) {
+      if (allowAll) {
         autoApprovedBy = ALLOW_ALL;
       } else if (approvalRule === null) {
         return {
@@ -254,7 +258,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   }
 
   if (reversibility === "irreversible" && def.tier !== "read") {
-    if (alwaysAllow && !opts.humanApprovalId) {
+    if (allowAll && !opts.humanApprovalId) {
       autoApprovedBy = ALLOW_ALL;
     } else if (!opts.humanApprovalId) {
       return {
