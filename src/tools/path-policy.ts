@@ -1,0 +1,146 @@
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
+import { containedIn } from "./paths.ts";
+
+const realpath = realpathSync.native;
+
+const SECRET_DIR_SEGMENTS = new Set([
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".kube",
+  APP_DIR,
+  ...LEGACY_APP_DIRS,
+]);
+
+const SECRET_BASENAMES = new Set([
+  ".env",
+  ".envrc",
+  "id_rsa",
+  "id_ed25519",
+  "id_ecdsa",
+  "id_dsa",
+  "credentials.json",
+  "secrets.json",
+  "secrets.yaml",
+  "secrets.yml",
+  ".git-credentials",
+  ".npmrc",
+  ".netrc",
+  ".pypirc",
+]);
+
+const SECRET_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".db", ".db-wal", ".db-shm"]);
+
+function canonicalizeNearestAncestor(p: string): string {
+  let cur = resolve(p);
+  const missing: string[] = [];
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) return resolve(p);
+    missing.unshift(basename(cur));
+    cur = parent;
+  }
+  const realBase = realpath(cur);
+  return missing.length > 0 ? join(realBase, ...missing) : realBase;
+}
+
+function safeCanonicalAbs(absPath: string): string {
+  if (!isAbsolute(absPath)) return absPath;
+  try {
+    return canonicalizeNearestAncestor(absPath);
+  } catch {
+    return absPath;
+  }
+}
+
+function safeCanonicalDir(dir: string): string {
+  try {
+    return canonicalizeNearestAncestor(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+function matchesSecretPathComponents(targetPath: string): boolean {
+  const normalized = targetPath.replace(/\\/g, "/");
+  const lower = normalized.toLowerCase();
+  if (lower.endsWith("/.git/config") || lower === ".git/config") return true;
+  const parts = lower.split("/").filter((s) => s.length > 0);
+  for (const part of parts) {
+    if (SECRET_DIR_SEGMENTS.has(part)) return true;
+  }
+  const base = parts[parts.length - 1] ?? "";
+  if (SECRET_BASENAMES.has(base) || base.startsWith(".env.")) return true;
+  for (const ext of SECRET_EXTENSIONS) {
+    if (base.endsWith(ext)) return true;
+  }
+  return false;
+}
+
+export function isSecretPath(absPath: string, stateDir?: string): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  if (stateDir) {
+    const stateReal = safeCanonicalDir(stateDir);
+    if (containedIn(stateReal, canonicalAbs) || containedIn(stateReal, absPath)) return true;
+  }
+  if (matchesSecretPathComponents(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
+}
+
+function matchesSelfConfigPathSuffix(targetPath: string): boolean {
+  const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
+  const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
+  return (
+    lower.includes("/.git/hooks/") ||
+    lower.endsWith("/.git/hooks") ||
+    lower.includes("/.git/modules/") ||
+    lower.endsWith("/.git/modules") ||
+    lower.endsWith("/.vscode/tasks.json") ||
+    lower.endsWith("/.vscode/launch.json") ||
+    lower.endsWith("/.vscode/settings.json")
+  );
+}
+
+export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  const harnessRootReal = harnessRoot ? safeCanonicalDir(harnessRoot) : undefined;
+  if (harnessRootReal && (containedIn(harnessRootReal, canonicalAbs) || containedIn(harnessRootReal, absPath))) {
+    return true;
+  }
+  if (matchesSelfConfigPathSuffix(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesSelfConfigPathSuffix(absPath);
+}
+
+const CRITICAL_DENY_PREFIXES_POSIX = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/System", "/Library"];
+const CRITICAL_DENY_BASENAMES = new Set([
+  ".bashrc",
+  ".bash_profile",
+  ".zshrc",
+  ".zprofile",
+  ".profile",
+]);
+
+export function isCriticalDeniedPath(absPath: string): boolean {
+  const normalized = absPath.replace(/\\/g, "/");
+  const lower = normalized.toLowerCase();
+  const base = lower.split("/").pop() ?? "";
+  if (CRITICAL_DENY_BASENAMES.has(base)) return true;
+  if (process.platform === "win32") {
+    if (
+      /^[a-z]:\/windows(\/|$)/.test(lower) ||
+      /^[a-z]:\/program files(\/|$)/.test(lower) ||
+      /^[a-z]:\/program files \(x86\)(\/|$)/.test(lower) ||
+      lower.includes("/appdata/roaming/microsoft/windows/start menu/programs/startup")
+    ) {
+      return true;
+    }
+  } else {
+    for (const prefix of CRITICAL_DENY_PREFIXES_POSIX) {
+      const pLower = prefix.toLowerCase();
+      if (lower === pLower || lower.startsWith(pLower + "/")) return true;
+    }
+  }
+  return false;
+}
