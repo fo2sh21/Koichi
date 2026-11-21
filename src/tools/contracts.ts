@@ -65,6 +65,7 @@ export interface ToolContext {
   stateDir?: string;
   harnessRoot?: string;
   allowedRoots?: readonly string[];
+  approvedBy?: string | null;
 }
 
 export interface ResolvedTarget {

@@ -241,6 +241,11 @@ export async function dispatchSingleTool(
               allowedRoots: verdict.planCarve ? [verdict.planCarve] : opts.outsideRootPolicy?.allowedRoots,
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
+              approvedBy:
+                approvalToUse ??
+                verdict.autoApprovedBy ??
+                (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
+                (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
             }),
           ),
     );

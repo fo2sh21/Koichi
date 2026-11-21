@@ -9,6 +9,7 @@ import {
   type ToolDef,
 } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
+import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 
@@ -84,7 +85,6 @@ export const runCmdTool: ToolDef = {
     return "reason" in r ? r.reason : null;
   }),
   resolve: (args, projectRoot, opts) => checkRunCmd(args, projectRoot, opts),
-  run: () => {
-    throw new Error("run_cmd execution lands in the next task");
-  },
+  run: (args, ctx) => runRunCmd(args, ctx),
+  fold: (result, maxChars) => foldRunCmd(result, maxChars),
 };
