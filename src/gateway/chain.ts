@@ -1,11 +1,10 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { matchApprovalRule } from "./approvals.ts";
 import { projectedAlwaysAllow } from "../core/projections.ts";
-import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { defaultRegistry } from "../tools/registry.ts";
 import {
   constraintDenyReason,
   mergeActiveConstraints,
-  type ConstraintSpec,
 } from "./constraints-check.ts";
 import {
   ALWAYS_ASK_EFFECT_CLASSES,
@@ -26,57 +25,9 @@ import {
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
 import { argHash, deniedHash, runAlwaysAllow } from "./grants.ts";
 import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
-import type { ProjectGrants } from "./policy.ts";
 
-export type Mode = "plan" | "build";
-
-export interface OutsideRootPolicy {
-  allowedRoots: readonly string[];
-  allowReads?: boolean;
-}
-
-export interface PlanEnvelope {
-  allowedTools: readonly string[];
-  maxEffectClass: EffectClass;
-  allowOutsideRoot?: boolean;
-}
-
-export interface CheckOptions {
-  mode: Mode;
-  projectRoot: string;
-  alwaysAllow?: boolean;
-  db?: Database;
-  runId?: string;
-  outsideRootPolicy?: OutsideRootPolicy;
-  planEnvelope?: PlanEnvelope;
-  constraints?: readonly ConstraintSpec[];
-  approvalsAllow?: readonly string[];
-  humanApprovalId?: string;
-  amendmentApproved?: boolean;
-  projectGrants?: ProjectGrants;
-  nodeReversibility?: Reversibility;
-  stateDir?: string;
-  harnessRoot?: string;
-  registry?: ToolRegistry;
-}
-
-export interface Verdict {
-  verdict: "allow" | "deny" | "ask";
-  reason: string;
-  // Debug only: zod's text must never reach `reason`, which tests and logs pin.
-  schemaDetail?: string;
-  abs?: string;
-  inProjectRoot?: boolean;
-  matchedRootReal?: string;
-  effectiveEffectClass?: EffectClass;
-  classification?: Classification;
-  reversibility?: Reversibility;
-  askScope?: "outside_root" | "always_ask_class" | "irreversible" | "amendment";
-  amendmentRequired?: boolean;
-  autoApprovedBy?: string;
-  grantEventId?: number;
-  policyGrant?: { sha256: string; index: number };
-}
+export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
+import type { CheckOptions, Verdict } from "./chain-types.ts";
 
 const MAX_TOOL_NAME = 256;
 const ALLOW_ALL = "allow-all";
