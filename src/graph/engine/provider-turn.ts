@@ -22,6 +22,7 @@ import { assembleResponse, buildAssistantItem } from "../../providers/assemble.t
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
+import { renderTail } from "./tail.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import type { RunContext } from "./run-context.ts";
@@ -170,6 +171,7 @@ export function compileRunRequest(
   items: readonly TranscriptItem[],
   prefix = pinnedPrefix(rc),
   stripThinkingBefore?: number,
+  tail?: string,
 ): CompiledRequest {
   const attachments = new Map<string, Buffer>();
   for (const item of items) {
@@ -191,6 +193,7 @@ export function compileRunRequest(
     attachments,
     imageInput: rc.opts.profile?.imageInput,
     ...(strip > 0 ? { stripThinkingBefore: strip } : {}),
+    ...(tail !== undefined && tail !== "" ? { tail } : {}),
   });
 }
 
@@ -267,7 +270,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   ];
   const prefix = pinnedPrefix(rc);
   const stripBefore = needsInstructionRewrite ? transcript.length + inputs.length + 1 : undefined;
-  const req = compileRunRequest(rc, provider, items, prefix, stripBefore);
+  const req = compileRunRequest(rc, provider, items, prefix, stripBefore, renderTail(rc));
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };

@@ -41,6 +41,7 @@ export interface CompileOptions {
   attachments?: ReadonlyMap<string, Buffer>;
   imageInput?: boolean;
   stripThinkingBefore?: number;
+  tail?: string;
 }
 
 function attachmentMessage(
@@ -149,6 +150,9 @@ export function compile(prefixBytes: string, transcript: readonly TranscriptItem
   if (model) body.model = model;
   body.messages = messages;
   if (prefix.tools.length > 0) body.tools = prefix.tools;
+  if (typeof o.tail === "string" && o.tail !== "") {
+    messages.push({ role: "user", content: harnessNote(o.tail) });
+  }
   if (o.profile?.streaming) {
     body.stream = true;
     if (o.profile.includeUsage) body.stream_options = { include_usage: true };

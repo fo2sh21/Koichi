@@ -208,6 +208,15 @@ export function compileAnthropic(prefixBytes: string, transcript: readonly Trans
       ...(i === prefix.tools.length - 1 ? { cache_control: EPHEMERAL } : {}),
     }));
   }
+  if (typeof o.tail === "string" && o.tail !== "") {
+    const tailBlock = { type: "text", text: harnessNote(o.tail) };
+    const last = messages[messages.length - 1] as { role?: unknown; content?: unknown } | undefined;
+    if (last && last.role === "user" && Array.isArray(last.content)) {
+      messages[messages.length - 1] = { role: "user", content: [...(last.content as Block[]), tailBlock] };
+    } else {
+      messages.push({ role: "user", content: [tailBlock] });
+    }
+  }
   body.messages = messages;
   body.cache_control = EPHEMERAL;
   if (o.profile?.effort) body.output_config = { effort: o.profile.effort };

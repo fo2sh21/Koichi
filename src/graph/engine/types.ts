@@ -2,6 +2,7 @@ import type { AttachmentPart } from "../../context/attachments.ts";
 import type { Caller } from "../../core/caller.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
 import type { QuotaGate } from "../../providers/quota-types.ts";
+import type { TodoItem } from "../../tools/todo.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
@@ -85,6 +86,8 @@ export interface PersistedGraphState {
   readSet?: Record<string, string>;
   /** Absolute paths the model changed; absent on older blobs, read as empty. */
   modelWritten?: string[];
+  /** Run todo list; absent on older blobs, read as empty. */
+  todo?: TodoItem[];
   cursor: {
     currentNodeId: string | null;
     frames: CursorFrame[];

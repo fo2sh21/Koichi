@@ -51,6 +51,7 @@ export function saveCursorAndPause(
     planEnvelope: rc.currentEnvelope,
     ...(Object.keys(rc.readSet).length > 0 ? { readSet: { ...rc.readSet } } : {}),
     ...(rc.modelWritten.size > 0 ? { modelWritten: [...rc.modelWritten] } : {}),
+    ...(rc.todo.length > 0 ? { todo: rc.todo.map((t) => ({ ...t })) } : {}),
     cursor: {
       currentNodeId: savedTopNodeId,
       frames: savedTopFrames,

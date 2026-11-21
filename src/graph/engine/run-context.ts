@@ -8,6 +8,7 @@ import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
 import type { GraphNodeSpec } from "../nodes.ts";
 import { boundObservations } from "./observations.ts";
+import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 
 export const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
@@ -121,6 +122,7 @@ export class RunContext {
   readonly trackedPaths: Set<string>;
   readonly readSet: Record<string, string>;
   readonly modelWritten: Set<string>;
+  todo: TodoItem[];
   readonly callHistory: { sig: string; resultHash: string }[];
   readonly repairCounts: Map<string, number>;
   readonly activeSubgraphs: SubgraphStackFrame[];
@@ -173,6 +175,7 @@ export class RunContext {
     this.trackedPaths = new Set<string>(persisted.cursor.trackedPaths);
     this.readSet = { ...(persisted.readSet ?? {}) };
     this.modelWritten = new Set(persisted.modelWritten ?? []);
+    this.todo = [...(persisted.todo ?? [])];
     this.callHistory = [...persisted.cursor.callHistory];
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
     this.consecutiveFailures = persisted.cursor.consecutiveFailures;

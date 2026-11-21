@@ -32,6 +32,7 @@ import {
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
+import { applyTodoResult } from "./dispatch-todo.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -431,6 +432,7 @@ export async function dispatchSingleTool(
   });
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
+  applyTodoResult(rc, toolName, effectiveArgs);
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {
