@@ -349,11 +349,13 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       ],
       nodes: [
         { id: "r-1", kind: "reason", declaredEffectClass: "file_write" },
+        { id: "r-2", kind: "reason", declaredEffectClass: "file_write" },
         { id: "v-1", kind: "verify", verifier: { verifierKind: "file_hash", path: "f1.txt" } },
         { id: "s-1", kind: "stop", stopDisposition: "succeeded" },
       ],
       edges: [
-        { from: "r-1", to: "v-1" },
+        { from: "r-1", to: "r-2" },
+        { from: "r-2", to: "v-1" },
         { from: "v-1", to: "s-1", when: "pass" },
       ],
     };
@@ -362,27 +364,47 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
       mode: "build",
       projectRoot: root,
       stateDir,
-      provider: scripted(async () => ({
-        proposals: [
-          // 1. Overwriting existing keep.txt must be denied by no_destructive
-          { tool: "write_file", args: { path: "keep.txt", content: "hacked" } },
-          // 2. Creating f1.txt succeeds (1st distinct file)
-          { tool: "write_file", args: { path: "f1.txt", content: "v1" } },
-          // 3. Creating f2.txt must be denied by max_files: 1
-          { tool: "write_file", args: { path: "f2.txt", content: "v2" } },
-        ],
-        stopReason: "completed",
-      })),
+      provider: scripted(async (turn) => {
+        if (turn === 0) {
+          return {
+            proposals: [
+              // 1. Creating f1.txt succeeds (1st distinct file)
+              { tool: "write_file", args: { path: "f1.txt", content: "v1" } },
+              // 2. Creating f2.txt must be denied by max_files: 1
+              { tool: "write_file", args: { path: "f2.txt", content: "v2" } },
+            ],
+            stopReason: "completed",
+          };
+        }
+        return {
+          proposals: [
+            // 3. Overwriting existing keep.txt must be denied by no_destructive
+            { tool: "write_file", args: { path: "keep.txt", content: "hacked" } },
+            // 4. After that denial the later serial write is skipped, not run
+            { tool: "write_file", args: { path: "f3.txt", content: "v3" } },
+          ],
+          stopReason: "completed",
+        };
+      }),
     });
 
     expect(out.status).toBe("succeeded");
     expect(readFileSync(join(root, "keep.txt"), "utf8")).toBe("do-not-overwrite");
     expect(readFileSync(join(root, "f1.txt"), "utf8")).toBe("v1");
+    expect(readdirSync(root).sort()).toEqual(["f1.txt", "keep.txt"]);
     const deniedReasons = out.events
       .filter((e) => e.kind === "tool.denied")
       .map((e) => JSON.parse(e.payload).reason as string);
     expect(deniedReasons.some((r) => r.includes("no_destructive"))).toBe(true);
     expect(deniedReasons.some((r) => r.includes("max_files"))).toBe(true);
+    const skipped = out.events
+      .filter((e) => e.kind === "tool.result")
+      .map((e) => JSON.parse(e.payload) as Record<string, unknown>)
+      .filter((p) => p.reason === "skipped_after_failure");
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ tool: "write_file", ok: false });
+    expect("approvedEventId" in skipped[0]!).toBe(false);
+    expect(out.events.filter((e) => e.kind === "tool.approved")).toHaveLength(1);
 
     const compacted = compactContext(db, "c-run", "compacted mid-run");
     expect(compacted.pinnedConstraints.length).toBe(1);
@@ -785,10 +807,17 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
         if (turns === 1) {
           return {
             proposals: [
-              // Violates noDestructive (f1.txt exists) AND maxFiles=1 (f2.txt is 2nd distinct target)
+              // Violates noDestructive (f1.txt exists); the next serial call is then skipped
               { tool: "write_file", args: { path: "f1.txt", content: "clobber" } },
               { tool: "write_file", args: { path: "f2.txt", content: "second-file" } },
             ],
+            stopReason: "continue",
+          };
+        }
+        if (turns === 2) {
+          return {
+            // f2.txt is still the 2nd distinct target, so maxFiles: 1 denies it here
+            proposals: [{ tool: "write_file", args: { path: "f2.txt", content: "second-file" } }],
             stopReason: "completed",
           };
         }
@@ -798,11 +827,18 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     db2.close();
     expect(resOut.status).toBe("succeeded");
     expect(readFileSync(join(root, "f1.txt"), "utf8")).toBe("v1");
+    expect(readdirSync(root).sort()).toEqual(["f1.txt"]);
     const denied = resOut.events
       .filter((e) => e.kind === "tool.denied")
       .map((e) => JSON.parse(e.payload).reason as string);
     expect(denied.some((r) => r.includes("no_destructive"))).toBe(true);
     expect(denied.some((r) => r.includes("max_files"))).toBe(true);
+    const skipped = resOut.events
+      .filter((e) => e.kind === "tool.result")
+      .map((e) => JSON.parse(e.payload) as Record<string, unknown>)
+      .filter((p) => p.reason === "skipped_after_failure");
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toMatchObject({ tool: "write_file", ok: false });
   });
 
   test("emitSubgraph internal pauses (AskNode + outside-root ActNode) unwind cleanly to trailing proposals and parent post-nodes", async () => {

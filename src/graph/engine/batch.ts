@@ -1,7 +1,14 @@
+import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
+import { deepFreeze } from "../../core/freeze.ts";
+import { ingestTranscriptItems, type TranscriptEntry } from "../../core/transcript.ts";
+import { formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { Reversibility } from "../../tools/contracts.ts";
 import type { ModelToolProposal } from "../nodes.ts";
+import { planBatch } from "./batch-plan.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
 import { handleBreakerTrigger } from "./guards.ts";
+import { withLogWriteRetry } from "./log-retry.ts";
+import { noteAppended } from "./provider-turn.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome } from "./types.ts";
@@ -16,12 +23,16 @@ export interface BatchRequest {
   nodeReversibility?: Reversibility;
   retryFrames?: CursorFrame[];
   checkMalformed?: boolean;
+  priorSerialFailed?: boolean;
 }
 
 export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<GraphRunOutcome | undefined> {
   const { maxFailuresCap } = rc;
+  const plan = planBatch(rc, req.proposals, req.nodeReversibility);
+  let serialFailed = req.priorSerialFailed ?? false;
   for (let i = 0; i < req.proposals.length; i++) {
     const prop = req.proposals[i];
+    const entry = plan[i];
     if (
       req.checkMalformed &&
       (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null)
@@ -46,6 +57,10 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
       }
       continue;
     }
+    if (serialFailed && entry.serial) {
+      logSkippedCall(rc, req.nodeId, prop);
+      continue;
+    }
     const disp = await dispatchSingleTool(
       rc,
       req.nodeId,
@@ -61,8 +76,57 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
       undefined,
       req.retryFrames,
       prop.toolCallId,
+      entry.verdict,
     );
     if (disp.earlyReturn) return disp.earlyReturn;
+    if (!disp.result.ok && entry.serial) serialFailed = true;
   }
   return undefined;
+}
+
+function logSkippedCall(rc: RunContext, nodeId: string, prop: ModelToolProposal): void {
+  const { db, runId } = rc;
+  const frozenArgs = deepFreeze(structuredClone(prop.args));
+  const formatted = formatProposalArgsForLog(prop.tool, frozenArgs);
+  withLogWriteRetry("tool.result.skipped", () =>
+    withEventTransaction(db, () => {
+      const propEv = appendEvent(
+        db,
+        runId,
+        "tool.proposed",
+        {
+          nodeId,
+          tool: prop.tool,
+          args: formatted.logArgs,
+          ...(formatted.deferred
+            ? { deferred: true, contentSha256: formatted.contentSha256, bytes: formatted.bytes }
+            : {}),
+        },
+        { actor: "model" },
+      );
+      appendEvent(
+        db,
+        runId,
+        "tool.result",
+        { nodeId, proposalId: propEv.id, tool: prop.tool, ok: false, reason: "skipped_after_failure" },
+        { parentId: propEv.id, actor: "kernel" },
+      );
+      if (typeof prop.toolCallId === "string") {
+        const entries: TranscriptEntry[] = [
+          {
+            source: "harness",
+            item: {
+              kind: "tool_result",
+              toolCallId: prop.toolCallId,
+              ok: false,
+              content: "not run: skipped because an earlier call in this batch failed",
+            },
+          },
+        ];
+        const stored = ingestTranscriptItems(db, entries);
+        appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+        noteAppended(rc, stored.items);
+      }
+    }),
+  );
 }

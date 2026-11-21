@@ -1,7 +1,7 @@
 import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
-import { check, type ConstraintSpec } from "../../gateway/gateway.ts";
+import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
 import { hashCanonicalPath, type Reversibility } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
@@ -40,6 +40,7 @@ export async function dispatchSingleTool(
   deferredResumeMeta?: { proposalEventId: number; contentSha256: string; canonicalAbs?: string },
   retryFrames?: CursorFrame[],
   toolCallId?: string,
+  phase1Verdict?: Verdict,
 ): Promise<{
   result: ToolDispatchResult;
   earlyReturn?: GraphRunOutcome;
@@ -93,7 +94,7 @@ export async function dispatchSingleTool(
   const amendToUse = rc.singleUseAmendmentApproved;
   rc.singleUseAmendmentApproved = false;
 
-  const verdict = check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
+  const execVerdict = check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
     registry: opts.registry,
     mode: opts.mode,
     projectRoot: opts.projectRoot,
@@ -111,6 +112,8 @@ export async function dispatchSingleTool(
     harnessRoot: opts.harnessRoot,
     approvalsAllow: opts.approvalsAllow,
   });
+  const verdict =
+    phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
 
   const stageDeferredIfNeeded = (): void =>
     stageDeferredPayload({ rc, verdict, formatted, frozenArgs, proposalEventId, deferredResumeMeta });

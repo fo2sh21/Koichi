@@ -36,6 +36,7 @@ import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
 import * as dispatch from "./dispatch.ts";
 import * as batch from "./batch.ts";
+import { isSerialTool } from "./batch-plan.ts";
 import * as modelTurn from "./model-turn.ts";
 
 function stepResult(step: NodeStep): NodeExecutionResult {
@@ -183,6 +184,8 @@ export async function executeFromState(
           pending.toolCallId,
         );
         if (disp.earlyReturn) return disp.earlyReturn;
+        const priorSerialFailed =
+          !disp.result.ok && isSerialTool(rc.opts.registry ?? defaultRegistry(), pending.tool);
         if (pending.remainingProposals && pending.remainingProposals.length > 0) {
           const early = await dispatchBatch({
             nodeId: pending.nodeId,
@@ -191,6 +194,7 @@ export async function executeFromState(
             nextCursorNodeId: activeCursorForPending,
             stopReasonAfterPending: pending.stopReasonAfterPending,
             nodeReversibility: fallbackRev,
+            priorSerialFailed,
           });
           if (early) return early;
         }
