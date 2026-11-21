@@ -50,6 +50,7 @@ export function saveCursorAndPause(
     ...((rc.sessionId ?? persisted.sessionId) ? { sessionId: rc.sessionId ?? persisted.sessionId } : {}),
     planEnvelope: rc.currentEnvelope,
     ...(Object.keys(rc.readSet).length > 0 ? { readSet: { ...rc.readSet } } : {}),
+    ...(rc.modelWritten.size > 0 ? { modelWritten: [...rc.modelWritten] } : {}),
     cursor: {
       currentNodeId: savedTopNodeId,
       frames: savedTopFrames,

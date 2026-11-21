@@ -85,7 +85,7 @@ export interface CreatedCheckpoint {
   fileCount: number;
 }
 
-function walkWorkspaceRegularFiles(
+export function walkWorkspaceRegularFiles(
   dirReal: string,
   rootReal: string,
   stateDir: string | undefined,

@@ -13,7 +13,7 @@ import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
-import { failSingleToolDirect } from "./outcomes.ts";
+import { failRunWithReason, failSingleToolDirect } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
@@ -22,6 +22,14 @@ import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
+import {
+  diffWorkspaceAgainstCheckpoint,
+  isForegroundRunCmdArgs,
+  recordModelWrittenPaths,
+  shouldCheckpointWorkspace,
+  taintBlockReason,
+  takePreExecCheckpoint,
+} from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
 
@@ -60,6 +68,7 @@ export async function dispatchSingleTool(
   toolCallId?: string,
   phase1Verdict?: Verdict,
   prefetchedRun?: PrefetchedRun,
+  landedBefore?: string[],
 ): Promise<{
   result: ToolDispatchResult;
   earlyReturn?: GraphRunOutcome;
@@ -182,6 +191,36 @@ export async function dispatchSingleTool(
   if (gated) return gated;
 
   const def = (opts.registry ?? defaultRegistry()).tools.get(toolName)!;
+  const taintReason =
+    rc.desugared.tier === "auto" && verdict.classification
+      ? taintBlockReason({
+          db,
+          runId,
+          registry: opts.registry,
+          projectGrants: rc.opts.projectGrants?.grants,
+          toolName,
+          args: frozenArgs,
+          classification: verdict.classification,
+          modelWrittenSize: rc.modelWritten.size,
+          landedBefore: landedBefore ?? [],
+        })
+      : null;
+  if (taintReason !== null) {
+    const deniedEv = withLogWriteRetry("tool.denied.taint", () =>
+      appendEvent(
+        db,
+        runId,
+        "tool.denied",
+        { nodeId, tool: toolName, reason: taintReason, autoReason: "tainted_blocked" },
+        { parentId: proposalEventId, actor: "kernel" },
+      ),
+    );
+    const early = failRunWithReason(rc, "tainted_blocked", taintReason, proposalEventId);
+    return {
+      result: { ok: false, denied: true, error: taintReason, eventId: deniedEv.id, earlyOutcome: early },
+      earlyReturn: early,
+    };
+  }
   const effectiveReversibility: Reversibility =
     verdict.reversibility === "irreversible" || nodeReversibility === "irreversible"
       ? "irreversible"
@@ -245,7 +284,22 @@ export async function dispatchSingleTool(
   }
 
   let output: unknown;
+  let preExecManifestRef: string | null = null;
   try {
+    if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
+      try {
+        preExecManifestRef = takePreExecCheckpoint({
+          db,
+          runId,
+          projectRoot: opts.projectRoot,
+          allowedRoots: opts.outsideRootPolicy?.allowedRoots,
+          stateDir: opts.stateDir,
+          harnessRoot: opts.harnessRoot,
+        });
+      } catch (e) {
+        throw new Error(`PRE_EXEC checkpoint failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, () =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
@@ -378,6 +432,18 @@ export async function dispatchSingleTool(
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
+  recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
+  if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {
+    try {
+      for (const abs of diffWorkspaceAgainstCheckpoint({
+        stateDir: opts.stateDir,
+        manifestRef: preExecManifestRef,
+        harnessRoot: opts.harnessRoot,
+      })) {
+        rc.modelWritten.add(abs);
+      }
+    } catch {}
+  }
 
   if (toolName === "run_cmd" && isRunCmdBackgroundEvent(output)) {
     const bgCtx: ToolContext = { projectRoot: opts.projectRoot, stateDir: opts.stateDir, runId };

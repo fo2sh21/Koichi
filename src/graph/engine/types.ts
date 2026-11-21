@@ -83,6 +83,8 @@ export interface PersistedGraphState {
   planEnvelope: PlanEnvelope;
   /** Absent on older blobs; read as an empty set. */
   readSet?: Record<string, string>;
+  /** Absolute paths the model changed; absent on older blobs, read as empty. */
+  modelWritten?: string[];
   cursor: {
     currentNodeId: string | null;
     frames: CursorFrame[];

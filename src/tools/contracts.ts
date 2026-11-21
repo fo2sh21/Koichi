@@ -123,6 +123,7 @@ export interface ToolDef {
   paths?: string[];
   autoGrant?: boolean;
   concurrency?: "parallel" | "serial";
+  checkpointWorkspace?: boolean;
   classify?: (args: unknown, ctx: ToolContext) => Classification;
   classifyRange?: readonly EffectClass[];
   fold?: (result: unknown, maxChars: number) => unknown;

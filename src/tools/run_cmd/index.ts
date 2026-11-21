@@ -114,6 +114,7 @@ export const runCmdTool: ToolDef = {
     return baseClassification;
   },
   classifyRange: ["process_spawn", "network_call", "external_service", "opaque", "persistent_effect"],
+  checkpointWorkspace: true,
   validate: deriveValidate(runCmdInputSchema, (args, projectRoot) => {
     const r = checkRunCmd(args, projectRoot);
     return "reason" in r ? r.reason : null;
