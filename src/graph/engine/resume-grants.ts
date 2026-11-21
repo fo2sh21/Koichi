@@ -1,0 +1,88 @@
+import { appendEvent } from "../../core/event-log.ts";
+import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { check, getPinnedConstraints, type ConstraintSpec, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../../gateway/gateway.ts";
+import { argHash, recordDenial, recordGrant } from "../../gateway/grants.ts";
+import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
+import { argsForDeferredResumeCheck } from "../../tools/write_file.ts";
+import type { PendingProposalState, ResumeGraphOptions } from "./types.ts";
+
+export interface PendingGrantContext {
+  mode: Mode;
+  projectRoot: string;
+  outsideRootPolicy?: OutsideRootPolicy;
+  registry?: ToolRegistry;
+  stateDir?: string;
+  harnessRoot?: string;
+  approvalsAllow?: readonly string[];
+  planEnvelope?: PlanEnvelope;
+  constraints?: readonly ConstraintSpec[];
+}
+
+export function resumeGrantContext(db: Database, runId: string, opts: ResumeGraphOptions, planEnvelope: PlanEnvelope): PendingGrantContext {
+  return {
+    mode: opts.mode,
+    projectRoot: opts.projectRoot,
+    ...(opts.outsideRootPolicy ? { outsideRootPolicy: opts.outsideRootPolicy } : {}),
+    ...(opts.registry ? { registry: opts.registry } : {}),
+    ...(opts.stateDir ? { stateDir: opts.stateDir } : {}),
+    ...(opts.harnessRoot ? { harnessRoot: opts.harnessRoot } : {}),
+    ...(opts.approvalsAllow ? { approvalsAllow: opts.approvalsAllow } : {}),
+    planEnvelope,
+    constraints: getPinnedConstraints(db, runId),
+  };
+}
+
+export function validateResumeGrantOptions(opts: ResumeGraphOptions): void {
+  if (opts.denyAsk && opts.humanApprovalId !== undefined) {
+    throw new Error("denyAsk cannot be combined with humanApprovalId: denying resumes without an approval");
+  }
+  if (opts.grantScope !== undefined && opts.grantScope !== "run") {
+    throw new Error(`unsupported grantScope: ${String(opts.grantScope)}`);
+  }
+  if (opts.grantScope !== undefined && opts.humanApprovalId === undefined) {
+    throw new Error("grantScope requires an approval: pass humanApprovalId to resume");
+  }
+}
+
+function pendingCheckArgs(pending: PendingProposalState): unknown {
+  if (pending.deferred && typeof pending.contentSha256 === "string") return argsForDeferredResumeCheck(pending.args);
+  return pending.args;
+}
+
+export function pendingGrantKey(
+  db: Database,
+  runId: string,
+  pending: PendingProposalState,
+  ctx: PendingGrantContext,
+): { grantKey: string; hash: string } {
+  const registry = ctx.registry ?? defaultRegistry();
+  const args = pendingCheckArgs(pending);
+  const verdict = check(pending.tool, args, {
+    registry,
+    mode: ctx.mode,
+    projectRoot: ctx.projectRoot,
+    ...(ctx.outsideRootPolicy ? { outsideRootPolicy: ctx.outsideRootPolicy } : {}),
+    db,
+    runId,
+    ...(ctx.planEnvelope ? { planEnvelope: ctx.planEnvelope } : {}),
+    ...(ctx.constraints ? { constraints: ctx.constraints } : {}),
+    ...(pending.nodeReversibility ? { nodeReversibility: pending.nodeReversibility } : {}),
+    ...(ctx.stateDir ? { stateDir: ctx.stateDir } : {}),
+    ...(ctx.harnessRoot ? { harnessRoot: ctx.harnessRoot } : {}),
+    ...(ctx.approvalsAllow ? { approvalsAllow: ctx.approvalsAllow } : {}),
+  });
+  return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args) };
+}
+
+export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): void {
+  const registry = ctx.registry ?? defaultRegistry();
+  const { grantKey, hash } = pendingGrantKey(db, runId, pending, ctx);
+  recordDenial(db, runId, { tool: pending.tool, grantKey, argHash: hash, registryVersion: registry.version }, "user");
+  appendEvent(db, runId, "ask.resolved", { denied: true }, { actor: "user" });
+}
+
+export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): void {
+  const registry = ctx.registry ?? defaultRegistry();
+  const { grantKey } = pendingGrantKey(db, runId, pending, ctx);
+  recordGrant(db, runId, { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version }, "user");
+}

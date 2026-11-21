@@ -117,6 +117,13 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       db.query("UPDATE proj_grants SET revoked = 1 WHERE event_id = ? AND run_id = ?").run(id, e.run_id);
       return;
     }
+    case "tool.approved": {
+      if (e.actor !== "kernel") return;
+      const id = parse(e.payload)?.grantEventId;
+      if (typeof id !== "number" || !Number.isInteger(id)) return;
+      db.query("UPDATE proj_grants SET used = 1 WHERE event_id = ? AND run_id = ? AND scope = 'once'").run(id, e.run_id);
+      return;
+    }
     case "policy.always_allow_changed": {
       if (e.actor !== "user" && e.actor !== "kernel") return;
       const p = parse(e.payload);

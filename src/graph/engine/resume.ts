@@ -27,6 +27,7 @@ import {
   withLogWriteRetry,
 } from "./log-retry.ts";
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
+import { denyPendingAsk, grantPendingRunScope, resumeGrantContext, validateResumeGrantOptions } from "./resume-grants.ts";
 import { boundObservations } from "./observations.ts";
 
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
@@ -81,6 +82,7 @@ export async function resumeGraph(
   if (opts.alwaysAllow === true && !getAlwaysAllow(db, runId)) {
     withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
   }
+  validateResumeGrantOptions(opts);
 
   const planRef = findLatestPlanStateRef(db, runId);
   if (!planRef) {
@@ -452,6 +454,9 @@ export async function resumeGraph(
     } else if (lastPauseReason === "awaiting-ask") {
       if (persisted.cursor.pendingProposal !== null) {
         if (persisted.cursor.pendingProposal.tool === "ask_user") {
+          if (opts.denyAsk || opts.grantScope !== undefined) {
+            throw new Error(`run ${runId} is paused on ask_user: denyAsk and grantScope only apply to tool-approval asks`);
+          }
           if (opts.answer === undefined) {
             throw new Error(`run ${runId} is paused on ask_user: pass answer to resume`);
           }
@@ -460,12 +465,24 @@ export async function resumeGraph(
           );
           askAnswer = opts.answer;
         } else {
-          if (!opts.humanApprovalId) {
-            throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
+          const pending = persisted.cursor.pendingProposal;
+          if (opts.denyAsk) {
+            withLogWriteRetry("grant.denied", () =>
+              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope)),
+            );
+          } else {
+            if (!opts.humanApprovalId) {
+              throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
+            }
+            if (opts.grantScope === "run") {
+              withLogWriteRetry("grant.recorded", () =>
+                grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope)),
+              );
+            }
+            withLogWriteRetry("ask.resolved.tool", () =>
+              appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
+            );
           }
-          withLogWriteRetry("ask.resolved.tool", () =>
-            appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
-          );
         }
       } else if (
         persisted.cursor.pendingUnverifiedEventIds &&

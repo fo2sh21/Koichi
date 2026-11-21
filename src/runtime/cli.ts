@@ -8,6 +8,7 @@ import { verifyProjections } from "../core/projections.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
+import { listGrants, revokeGrant } from "../gateway/grants.ts";
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
@@ -536,6 +537,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const answer = getFlag("--answer");
       const humanApprovalId =
         getFlag("--approval-id") ?? (hasFlag("--approve-ask") ? `cli-approval-${Date.now()}` : undefined);
+      const grantScopeRaw = getFlag("--grant-scope");
+      if (grantScopeRaw !== undefined && grantScopeRaw !== "run") {
+        throw new Error("usage: cli.ts resume <runId> [--grant-scope run]");
+      }
 
       const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
@@ -556,6 +561,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(notifyOnly ? { notifyOnly: true } : {}),
         answer,
         humanApprovalId,
+        denyAsk: hasFlag("--deny-ask"),
+        ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
         ...modelOpts,
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
@@ -642,8 +649,22 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
     }
 
+    if (cmd === "grants") {
+      const sub = args[1];
+      const runId = args[2];
+      if (sub === "list" && runId) {
+        return { exitCode: 0, output: listGrants(db, runId).map((row) => JSON.stringify(row)).join("\n") };
+      }
+      if (sub === "revoke" && runId && args[3] !== undefined) {
+        const grantEventId = Number(args[3]);
+        if (!Number.isInteger(grantEventId)) throw new Error("usage: cli.ts grants revoke <runId> <grantEventId>");
+        return { exitCode: 0, output: revokeGrant(db, runId, grantEventId, "user") };
+      }
+      throw new Error("usage: cli.ts grants <list <runId>|revoke <runId> <grantEventId>>");
+    }
+
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | calibrate | slice`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | calibrate | slice | grants`,
     );
   } finally {
     db.close();

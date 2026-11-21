@@ -139,6 +139,10 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   ackRegistryChange?: boolean;
   rejectUnverified?: boolean;
   budgetGrant?: ResetBudgetWindowOptions;
+  /** Deny the pending tool-approval ask instead of approving it; records grant.denied for the pending call. */
+  denyAsk?: boolean;
+  /** Persist a run-scoped grant for the pending call before resuming with the approval. */
+  grantScope?: "run";
 }
 
 export interface GraphRunOutcome {

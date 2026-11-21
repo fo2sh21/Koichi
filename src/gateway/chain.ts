@@ -24,6 +24,8 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
+import { argHash, deniedHash } from "./grants.ts";
+import { matchingGrant } from "./grant-match.ts";
 
 export type Mode = "plan" | "build";
 
@@ -70,6 +72,7 @@ export interface Verdict {
   askScope?: "outside_root" | "always_ask_class" | "irreversible" | "amendment";
   amendmentRequired?: boolean;
   autoApprovedBy?: string;
+  grantEventId?: number;
 }
 
 const MAX_TOOL_NAME = 256;
@@ -229,6 +232,12 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (constraintDeny) {
     return { verdict: "deny", reason: constraintDeny };
   }
+  if (opts.db && opts.runId) {
+    const seenClassification = finalClassification(def, baseClassification, effectiveEffectClass);
+    if (deniedHash(opts.db, opts.runId, seenClassification.grantKey, argHash(tool, args))) {
+      return { verdict: "deny", reason: "denied earlier in this run with the same arguments", classification: seenClassification };
+    }
+  }
 
   const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot);
   let autoApprovedBy: string | undefined;
@@ -299,9 +308,29 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
+  const grantAllow = (
+    granted: { eventId: number },
+    classification: Classification,
+    reason: "read-tier" | "build-tier",
+  ): Verdict => ({
+    verdict: "allow",
+    reason,
+    abs: resolvedAbs,
+    inProjectRoot,
+    matchedRootReal,
+    effectiveEffectClass,
+    classification,
+    reversibility,
+    ...(autoApprovedBy ? { autoApprovedBy } : {}),
+    grantEventId: granted.eventId,
+  });
+
   if (!inProjectRoot) {
     if (def.tier === "read") {
       if (!allowOutsideReads && !alwaysAllow && !opts.humanApprovalId) {
+        const classification = finalClassification(def, baseClassification, effectiveEffectClass);
+        const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
+        if (granted) return grantAllow(granted, classification, "read-tier");
         return {
           verdict: "ask",
           reason: "outside-root read requires approval",
@@ -309,13 +338,16 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           inProjectRoot,
           matchedRootReal,
           effectiveEffectClass,
-          classification: finalClassification(def, baseClassification, effectiveEffectClass),
+          classification,
           reversibility,
           askScope: "outside_root",
         };
       }
     } else {
       if (!alwaysAllow && !opts.humanApprovalId) {
+        const classification = finalClassification(def, baseClassification, effectiveEffectClass);
+        const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
+        if (granted) return grantAllow(granted, classification, "build-tier");
         return {
           verdict: "ask",
           reason: "outside-root write requires approval",
@@ -323,7 +355,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           inProjectRoot,
           matchedRootReal,
           effectiveEffectClass,
-          classification: finalClassification(def, baseClassification, effectiveEffectClass),
+          classification,
           reversibility,
           askScope: "outside_root",
         };

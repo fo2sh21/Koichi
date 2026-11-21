@@ -212,6 +212,7 @@ export async function dispatchSingleTool(
         absHash: verdict.abs ? hashCanonicalPath(verdict.abs) : null,
         humanApprovalId: approvalToUse ?? null,
         ...(verdict.autoApprovedBy ? { autoApprovedBy: verdict.autoApprovedBy } : {}),
+        ...(verdict.grantEventId !== undefined ? { grantEventId: verdict.grantEventId } : {}),
       },
       { parentId: proposalEventId, actor: "kernel" },
     ),
