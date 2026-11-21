@@ -35,6 +35,7 @@ import { pushObservation } from "./observations.ts";
 import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
 import * as dispatch from "./dispatch.ts";
+import * as batch from "./batch.ts";
 import * as modelTurn from "./model-turn.ts";
 
 function stepResult(step: NodeStep): NodeExecutionResult {
@@ -104,6 +105,8 @@ export async function executeFromState(
   const checkBudgetBeforeTurn = bindRc(rc, guards.checkBudgetBeforeTurn);
 
   const dispatchSingleTool = bindRc(rc, dispatch.dispatchSingleTool);
+
+  const dispatchBatch = bindRc(rc, batch.dispatchBatch);
 
   try {
     try {
@@ -181,25 +184,15 @@ export async function executeFromState(
         );
         if (disp.earlyReturn) return disp.earlyReturn;
         if (pending.remainingProposals && pending.remainingProposals.length > 0) {
-          for (let i = 0; i < pending.remainingProposals.length; i++) {
-            const rem = pending.remainingProposals[i];
-            const remDisp = await dispatchSingleTool(
-              pending.nodeId,
-              rem.tool,
-              rem.args,
-              undefined,
-              pending.remainingProposals.slice(i + 1),
-              activeFramesForPending,
-              activeCursorForPending,
-              pending.stopReasonAfterPending,
-              undefined,
-              fallbackRev,
-              undefined,
-              undefined,
-              rem.toolCallId,
-            );
-            if (remDisp.earlyReturn) return remDisp.earlyReturn;
-          }
+          const early = await dispatchBatch({
+            nodeId: pending.nodeId,
+            proposals: pending.remainingProposals,
+            frames: activeFramesForPending,
+            nextCursorNodeId: activeCursorForPending,
+            stopReasonAfterPending: pending.stopReasonAfterPending,
+            nodeReversibility: fallbackRev,
+          });
+          if (early) return early;
         }
         if (pending.stopReasonAfterPending === "completed") {
           stateMap.set("done", true);
@@ -727,25 +720,15 @@ export async function executeFromState(
         if (finishedSub.remainingProposals && finishedSub.remainingProposals.length > 0) {
           const targetFrames = enclosingSub ? enclosingSub.frames : persisted.cursor.frames;
           const targetCursor = enclosingSub ? enclosingSub.currentNodeId : persisted.cursor.currentNodeId;
-          for (let i = 0; i < finishedSub.remainingProposals.length; i++) {
-            const rem = finishedSub.remainingProposals[i];
-            const remDisp = await dispatchSingleTool(
-              finishedSub.nodeId,
-              rem.tool,
-              rem.args,
-              undefined,
-              finishedSub.remainingProposals.slice(i + 1),
-              targetFrames,
-              targetCursor,
-              finishedSub.stopReasonAfterSubgraph,
-              undefined,
-              finishedSub.outerNodeReversibility ?? desugared.nodes.get(finishedSub.nodeId)?.reversibility,
-              undefined,
-              undefined,
-              rem.toolCallId,
-            );
-            if (remDisp.earlyReturn) return remDisp.earlyReturn;
-          }
+          const early = await dispatchBatch({
+            nodeId: finishedSub.nodeId,
+            proposals: finishedSub.remainingProposals,
+            frames: targetFrames,
+            nextCursorNodeId: targetCursor,
+            stopReasonAfterPending: finishedSub.stopReasonAfterSubgraph,
+            nodeReversibility: finishedSub.outerNodeReversibility ?? desugared.nodes.get(finishedSub.nodeId)?.reversibility,
+          });
+          if (early) return early;
         }
         if (finishedSub.stopReasonAfterSubgraph === "completed") {
           stateMap.set("done", true);

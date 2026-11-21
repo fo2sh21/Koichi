@@ -7,7 +7,7 @@ import { defaultRegistry } from "../../tools/registry.ts";
 import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts";
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
-import { dispatchSingleTool } from "./dispatch.ts";
+import { dispatchBatch } from "./batch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
@@ -367,50 +367,18 @@ export async function executeModelTurn(
   }
 
   if (runnable && runnable.length > 0) {
-    for (let i = 0; i < runnable.length; i++) {
-      const prop = runnable[i];
-      if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
-        rc.consecutiveFailures++;
-        pushObservation(observations, {
-          kind: "malformed_tool_args",
-          tool: String(prop?.tool ?? "unknown"),
-          error: "tool proposal requires string tool name and object args",
-        });
-        if (rc.consecutiveFailures >= maxFailuresCap) {
-          return {
-            ok: false,
-            earlyOutcome: handleBreakerTrigger(
-              rc,
-              "repeated_failures",
-              "malformed tool proposal arguments",
-              { nodeId: node.id, failures: rc.consecutiveFailures },
-              preTurnCursor,
-              preTurnFrames,
-              null,
-              runnable.slice(i + 1),
-            ),
-          };
-        }
-        continue;
-      }
-      const disp = await dispatchSingleTool(
-        rc,
-        node.id,
-        prop.tool,
-        prop.args,
-        undefined,
-        runnable.slice(i + 1),
-        postCursor.framesOnPause as CursorFrame[],
-        postCursor.cursorOnPause,
-        turnResp.stopReason,
-        preTurnCursor,
-        node.reversibility,
-        undefined,
-        preTurnFrames,
-        prop.toolCallId,
-      );
-      if (disp.earlyReturn) return { ok: false, earlyOutcome: disp.earlyReturn };
-    }
+    const early = await dispatchBatch(rc, {
+      nodeId: node.id,
+      proposals: runnable,
+      frames: postCursor.framesOnPause as CursorFrame[],
+      nextCursorNodeId: postCursor.cursorOnPause,
+      stopReasonAfterPending: turnResp.stopReason,
+      retryCursorNodeId: preTurnCursor,
+      nodeReversibility: node.reversibility,
+      retryFrames: preTurnFrames,
+      checkMalformed: true,
+    });
+    if (early) return { ok: false, earlyOutcome: early };
   }
 
   if (isCompleted) {
