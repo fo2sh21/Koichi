@@ -5,7 +5,7 @@ import { acquireWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/l
 import { createCheckpoint } from "../../core/checkpoints.ts";
 import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { mergeActiveConstraints, type PlanEnvelope } from "../../gateway/gateway.ts";
-import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../../tools/registry.ts";
+import { toolFingerprint, type ToolRegistry } from "../../tools/registry.ts";
 import {
   collectUsedTools,
   desugarManifest,
@@ -31,7 +31,7 @@ import {
   withLogWriteRetry,
   withLogWriteRetryAsync,
 } from "./log-retry.ts";
-import { RunContext, bindRc, cloneFramesList, isLoopNodeSpec, markInnermostLoopCompleted, normalizeLegacyDoneFrames, type ResumeContext } from "./run-context.ts";
+import { RunContext, bindRc, cloneFramesList, isLoopNodeSpec, markInnermostLoopCompleted, normalizeLegacyDoneFrames, rcRegistry, type ResumeContext } from "./run-context.ts";
 import { pushObservation } from "./observations.ts";
 import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
@@ -163,7 +163,7 @@ export async function executeFromState(
                 outsideRootPolicy: opts.outsideRootPolicy,
                 harnessRoot: opts.harnessRoot,
                 verifierHooks: opts.verifierHooks,
-                registry: opts.registry,
+                registry: rcRegistry(rc),
                 nestingDepth: activeSubTop.nestingDepth,
                 parentRetryMultiplier: activeSubTop.parentRetryMultiplier,
                 pathPrefix: activeSubTop.pathPrefix,
@@ -192,7 +192,7 @@ export async function executeFromState(
         }
         if (disp.earlyReturn) return disp.earlyReturn;
         const priorSerialFailed =
-          !disp.result.ok && isSerialTool(rc.opts.registry ?? defaultRegistry(), pending.tool);
+          !disp.result.ok && isSerialTool(rcRegistry(rc), pending.tool);
         if (pending.remainingProposals && pending.remainingProposals.length > 0) {
           const early = await dispatchBatch({
             nodeId: pending.nodeId,
@@ -243,7 +243,7 @@ export async function executeFromState(
           const wd = checkWatchdog(wdCursor, wdFrames);
           if (wd) return { outcome: wd };
 
-          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, opts.registry, [
+          const parity = verifyRegistrySnapshotParity(persisted.registrySnapshot, opts.verifierHooks, rcRegistry(rc), [
             ...pinnedUsedTools,
             ...rc.currentEnvelope.allowedTools,
           ]);
@@ -299,7 +299,7 @@ export async function executeFromState(
             tier: graph.tier,
             mode: opts.mode,
             projectRoot: opts.projectRoot,
-            registryVersion: (opts.registry ?? defaultRegistry()).version,
+            registryVersion: rcRegistry(rc).version,
             nowMs,
             seed,
             stateMap,
@@ -337,7 +337,7 @@ export async function executeFromState(
                   allowedRoots: opts.outsideRootPolicy?.allowedRoots,
                   allowOutsideReads: opts.outsideRootPolicy?.allowReads,
                   alwaysAllow: opts.alwaysAllow,
-                  registry: opts.registry,
+                  registry: rcRegistry(rc),
                   stateDir: opts.stateDir,
                   harnessRoot: opts.harnessRoot,
                   verifierHooks: opts.verifierHooks,
@@ -631,7 +631,7 @@ export async function executeFromState(
               outsideRootPolicy: opts.outsideRootPolicy,
               harnessRoot: opts.harnessRoot,
               verifierHooks: opts.verifierHooks,
-              registry: opts.registry,
+              registry: rcRegistry(rc),
               nestingDepth: enclosingSub.nestingDepth,
               parentRetryMultiplier: enclosingSub.parentRetryMultiplier,
               pathPrefix: enclosingSub.pathPrefix,
@@ -654,7 +654,7 @@ export async function executeFromState(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
-          registry: opts.registry,
+          registry: rcRegistry(rc),
           nestingDepth: subDepth,
           parentRetryMultiplier: subParentRetry,
           pathPrefix: subPathPrefix,
@@ -702,7 +702,7 @@ export async function executeFromState(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
-          registry: opts.registry,
+          registry: rcRegistry(rc),
           nestingDepth: activeSub.nestingDepth,
           parentRetryMultiplier: activeSub.parentRetryMultiplier,
           pathPrefix: activeSub.pathPrefix,

@@ -3,7 +3,6 @@ import { writeManifest } from "../../core/state-dir.ts";
 import { desugarManifest, type DesugaredGraph, type DesugaredNode } from "../desugar.ts";
 import { getPinnedConstraints } from "../../gateway/gateway.ts";
 import { effectClassOf } from "../../tools/contracts.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
 import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts";
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
@@ -12,9 +11,10 @@ import { governBeforeTurn } from "./govern-turn.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
+import { maybeSwapToolsets } from "./toolset-swap.ts";
 import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
-import { cloneFramesList, markInnermostLoopCompleted, type RunContext } from "./run-context.ts";
+import { cloneFramesList, markInnermostLoopCompleted, rcRegistry, type RunContext } from "./run-context.ts";
 import { pushObservation } from "./observations.ts";
 import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
 
@@ -82,6 +82,11 @@ export async function executeModelTurn(
 
   const postGovernBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
   if (postGovernBudget) return { ok: false, earlyOutcome: postGovernBudget };
+
+  const swapped = await runWithInactivityTimeout(rc, `toolset-swap(${node.id})`, (signal) =>
+    maybeSwapToolsets(rc, provider, node.id, signal, preTurnCursor, preTurnFrames),
+  );
+  if (swapped) return { ok: false, earlyOutcome: swapped };
 
   let sent: SentTurn;
   while (true) {
@@ -232,7 +237,7 @@ export async function executeModelTurn(
         outsideRootPolicy: opts.outsideRootPolicy,
         harnessRoot: opts.harnessRoot,
         verifierHooks: opts.verifierHooks,
-        registry: opts.registry,
+        registry: rcRegistry(rc),
         nestingDepth: nestingDepth + 1,
         parentRetryMultiplier: graph.maxRetryProduct,
         pathPrefix: node.pathId,
@@ -327,7 +332,7 @@ export async function executeModelTurn(
 
   let runnable = turnResp.proposals;
   if (turnResp.brokenCalls.length > 0) {
-    const registry = opts.registry ?? defaultRegistry();
+    const registry = rcRegistry(rc);
     const allReads = turnResp.proposals.every((p) => {
       const def = registry.tools.get(p.tool);
       return def !== undefined && effectClassOf(def) === "read";

@@ -561,6 +561,7 @@ const KERNEL_ONLY_EVENT_PREFIXES = [
   "rollback.",
   "compensation.",
   "process.",
+  "toolset.",
 ];
 
 const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([

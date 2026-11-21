@@ -1,10 +1,10 @@
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type Verdict } from "../../gateway/gateway.ts";
 import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
-import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
-import type { RunContext } from "./run-context.ts";
+import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export interface BatchPlanEntry {
   index: number;
@@ -21,7 +21,7 @@ export function isSerialTool(registry: ToolRegistry, toolName: string): boolean 
 
 export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown, nodeReversibility?: Reversibility): Verdict {
   return check(tool, frozenArgs, {
-    registry: rc.opts.registry ?? defaultRegistry(),
+    registry: rcRegistry(rc),
     mode: rc.opts.mode,
     projectRoot: rc.opts.projectRoot,
     outsideRootPolicy: rc.opts.outsideRootPolicy,
@@ -43,7 +43,7 @@ export function planBatch(
   proposals: readonly ModelToolProposal[],
   nodeReversibility?: Reversibility,
 ): BatchPlanEntry[] {
-  const registry = rc.opts.registry ?? defaultRegistry();
+  const registry = rcRegistry(rc);
   const entries: BatchPlanEntry[] = [];
   const landed: string[] = [];
   for (let i = 0; i < proposals.length; i++) {

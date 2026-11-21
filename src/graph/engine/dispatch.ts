@@ -3,7 +3,7 @@ import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
 import { hashCanonicalPath, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import { rcRegistry } from "./run-context.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
@@ -33,6 +33,7 @@ import {
 import { trackRepeatCall } from "./dispatch-repeat.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
+import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -124,8 +125,11 @@ export async function dispatchSingleTool(
   const amendToUse = rc.singleUseAmendmentApproved;
   rc.singleUseAmendmentApproved = false;
 
-  const execVerdict = check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
-    registry: opts.registry,
+  const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
+  const execVerdict = toolsetError !== null
+    ? { verdict: "deny" as const, reason: toolsetError }
+    : check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
+    registry: rcRegistry(rc),
     mode: opts.mode,
     projectRoot: opts.projectRoot,
     outsideRootPolicy: opts.outsideRootPolicy,
@@ -191,13 +195,13 @@ export async function dispatchSingleTool(
   });
   if (gated) return gated;
 
-  const def = (opts.registry ?? defaultRegistry()).tools.get(toolName)!;
+  const def = rcRegistry(rc).tools.get(toolName)!;
   const taintReason =
     rc.desugared.tier === "auto" && verdict.classification
       ? taintBlockReason({
           db,
           runId,
-          registry: opts.registry,
+          registry: rcRegistry(rc),
           projectGrants: rc.opts.projectGrants?.grants,
           toolName,
           args: frozenArgs,
@@ -433,6 +437,7 @@ export async function dispatchSingleTool(
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
   applyTodoResult(rc, toolName, effectiveArgs);
+  applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {

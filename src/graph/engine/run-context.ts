@@ -8,6 +8,8 @@ import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
 import type { GraphNodeSpec } from "../nodes.ts";
 import { boundObservations } from "./observations.ts";
+import { activeRegistry } from "../../tools/toolsets.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 
@@ -123,6 +125,8 @@ export class RunContext {
   readonly readSet: Record<string, string>;
   readonly modelWritten: Set<string>;
   todo: TodoItem[];
+  pendingToolsets: string[];
+  activeToolsets: string[];
   readonly callHistory: { sig: string; resultHash: string }[];
   readonly repairCounts: Map<string, number>;
   readonly activeSubgraphs: SubgraphStackFrame[];
@@ -176,6 +180,8 @@ export class RunContext {
     this.readSet = { ...(persisted.readSet ?? {}) };
     this.modelWritten = new Set(persisted.modelWritten ?? []);
     this.todo = [...(persisted.todo ?? [])];
+    this.pendingToolsets = [...(persisted.pendingToolsets ?? [])];
+    this.activeToolsets = [...(persisted.activeToolsets ?? [])];
     this.callHistory = [...persisted.cursor.callHistory];
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
     this.consecutiveFailures = persisted.cursor.consecutiveFailures;
@@ -195,4 +201,8 @@ export class RunContext {
 
 export function bindRc<A extends unknown[], R>(rc: RunContext, f: (rc: RunContext, ...a: A) => R): (...a: A) => R {
   return (...a: A) => f(rc, ...a);
+}
+
+export function rcRegistry(rc: RunContext): ToolRegistry {
+  return activeRegistry(rc.opts.registry, rc.activeToolsets);
 }

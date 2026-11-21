@@ -52,6 +52,8 @@ export function saveCursorAndPause(
     ...(Object.keys(rc.readSet).length > 0 ? { readSet: { ...rc.readSet } } : {}),
     ...(rc.modelWritten.size > 0 ? { modelWritten: [...rc.modelWritten] } : {}),
     ...(rc.todo.length > 0 ? { todo: rc.todo.map((t) => ({ ...t })) } : {}),
+    ...(rc.pendingToolsets.length > 0 ? { pendingToolsets: [...rc.pendingToolsets] } : {}),
+    ...(rc.activeToolsets.length > 0 ? { activeToolsets: [...rc.activeToolsets] } : {}),
     cursor: {
       currentNodeId: savedTopNodeId,
       frames: savedTopFrames,

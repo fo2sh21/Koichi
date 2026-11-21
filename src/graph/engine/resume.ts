@@ -15,6 +15,7 @@ import { getPinnedConstraints } from "../../gateway/gateway.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
 import { ensurePlanDir } from "../../gateway/plan-carve.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
+import { activeRegistry } from "../../tools/toolsets.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
 import { commitPlanApprovalFromPause, validateAmendmentConstraints } from "../gate.ts";
@@ -94,6 +95,7 @@ export async function resumeGraph(
     throw new Error(`cannot resume run ${runId}: missing plan.state manifest reference`);
   }
   let persisted = readPersistedState(readManifest<PersistedGraphState>(opts.stateDir, planRef));
+  const activeToolsets = persisted.activeToolsets ?? [];
 
   let heldLease: AcquiredWorkspaceLease | null = null;
   let leaseHandedOff = false;
@@ -103,13 +105,13 @@ export async function resumeGraph(
     const parity = verifyRegistrySnapshotParity(
       persisted.registrySnapshot,
       opts.verifierHooks,
-      opts.registry,
+      activeRegistry(opts.registry, activeToolsets),
       usedToolsOf(persisted, persisted.planEnvelope),
     );
     if (!parity.ok && parity.changed) {
       // No run.paused here: the original pause must stay the one resume handles after the ack.
       const previous = persisted.registrySnapshot;
-      const fresh = captureRegistrySnapshot(opts.verifierHooks, opts.registry);
+      const fresh = captureRegistrySnapshot(opts.verifierHooks, activeRegistry(opts.registry, activeToolsets));
       if (!opts.ackRegistryChange) {
         withLogWriteRetry("plan.registry_changed", () =>
           appendEvent(
@@ -173,7 +175,7 @@ export async function resumeGraph(
       outsideRootPolicy: opts.outsideRootPolicy,
       harnessRoot: opts.harnessRoot,
       verifierHooks: opts.verifierHooks,
-      registry: opts.registry,
+      registry: activeRegistry(opts.registry, activeToolsets),
     });
 
     const rootsToLock = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
@@ -288,7 +290,7 @@ export async function resumeGraph(
         throw new Error(`run ${runId} is paused at awaiting-plan-approval: pass approvePlan=true to resume`);
       }
       const commitRes = withLogWriteRetry("commitPlanApprovalFromPause", () =>
-        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, opts.registry, usedToolsOf(persisted, persisted.planEnvelope)),
+        commitPlanApprovalFromPause(db, runId, persisted.registrySnapshot, opts.verifierHooks, activeRegistry(opts.registry, activeToolsets), usedToolsOf(persisted, persisted.planEnvelope)),
       );
       if (!commitRes.ok) {
         return {
@@ -354,7 +356,7 @@ export async function resumeGraph(
           outsideRootPolicy: opts.outsideRootPolicy,
           harnessRoot: opts.harnessRoot,
           verifierHooks: opts.verifierHooks,
-          registry: opts.registry,
+          registry: activeRegistry(opts.registry, activeToolsets),
           nestingDepth: persisted.cursor.pendingSubgraph.nestingDepth ?? 1,
           parentRetryMultiplier:
             persisted.cursor.pendingSubgraph.parentRetryMultiplier ?? desugared.maxRetryProduct,
@@ -400,7 +402,7 @@ export async function resumeGraph(
       persisted.registrySnapshot = pinAmendedTools(
         persisted.registrySnapshot,
         persisted.planEnvelope,
-        opts.registry ?? defaultRegistry(),
+        activeRegistry(opts.registry, activeToolsets),
       );
       withLogWriteRetry("plan.amendment_approved", () =>
         appendEvent(
@@ -473,7 +475,7 @@ export async function resumeGraph(
           const pending = persisted.cursor.pendingProposal;
           if (opts.denyAsk) {
             withLogWriteRetry("grant.denied", () =>
-              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope)),
+              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets)),
             );
           } else {
             if (!opts.humanApprovalId) {
@@ -481,7 +483,7 @@ export async function resumeGraph(
             }
             if (opts.grantScope === "run") {
               withLogWriteRetry("grant.recorded", () =>
-                grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope)),
+                grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets)),
               );
             }
             withLogWriteRetry("ask.resolved.tool", () =>

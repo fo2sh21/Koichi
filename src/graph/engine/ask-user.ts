@@ -1,13 +1,12 @@
 import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { ingestTranscriptItems, type TranscriptEntry } from "../../core/transcript.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { Reversibility } from "../../tools/contracts.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { pushObservation } from "./observations.ts";
 import { saveCursorAndPause } from "./outcomes.ts";
 import { noteAppended } from "./provider-turn.ts";
-import type { RunContext } from "./run-context.ts";
+import { rcRegistry, type RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
 
 export const ASK_USER_TOOL = "ask_user";
@@ -66,7 +65,7 @@ export function maybePauseForAskUser(
   req: AskPauseRequest,
 ): { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } | undefined {
   if (req.toolName !== ASK_USER_TOOL) return undefined;
-  const def = (rc.opts.registry ?? defaultRegistry()).tools.get(ASK_USER_TOOL);
+  const def = rcRegistry(rc).tools.get(ASK_USER_TOOL);
   if (!def) return undefined;
   if (def.validate(req.args, rc.opts.projectRoot) !== null) return undefined;
   const parsed = req.args as { question: string; options?: string[]; why?: string };

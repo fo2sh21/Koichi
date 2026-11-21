@@ -3,7 +3,8 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { check, getPinnedConstraints, type ConstraintSpec, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
 import { argHash, recordDenial, recordGrant } from "../../gateway/grants.ts";
-import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
+import { activeRegistry } from "../../tools/toolsets.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck } from "../../tools/write_file.ts";
 import type { PendingProposalState, ResumeGraphOptions } from "./types.ts";
 
@@ -11,7 +12,7 @@ export interface PendingGrantContext {
   mode: Mode;
   projectRoot: string;
   outsideRootPolicy?: OutsideRootPolicy;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   stateDir?: string;
   harnessRoot?: string;
   approvalsAllow?: readonly string[];
@@ -20,12 +21,12 @@ export interface PendingGrantContext {
   constraints?: readonly ConstraintSpec[];
 }
 
-export function resumeGrantContext(db: Database, runId: string, opts: ResumeGraphOptions, planEnvelope: PlanEnvelope): PendingGrantContext {
+export function resumeGrantContext(db: Database, runId: string, opts: ResumeGraphOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): PendingGrantContext {
   return {
     mode: opts.mode,
     projectRoot: opts.projectRoot,
     ...(opts.outsideRootPolicy ? { outsideRootPolicy: opts.outsideRootPolicy } : {}),
-    ...(opts.registry ? { registry: opts.registry } : {}),
+    registry: activeRegistry(opts.registry, activeToolsets),
     ...(opts.stateDir ? { stateDir: opts.stateDir } : {}),
     ...(opts.harnessRoot ? { harnessRoot: opts.harnessRoot } : {}),
     ...(opts.approvalsAllow ? { approvalsAllow: opts.approvalsAllow } : {}),
@@ -58,7 +59,7 @@ export function pendingGrantKey(
   pending: PendingProposalState,
   ctx: PendingGrantContext,
 ): { grantKey: string; hash: string } {
-  const registry = ctx.registry ?? defaultRegistry();
+  const registry = ctx.registry;
   const args = pendingCheckArgs(pending);
   const verdict = check(pending.tool, args, {
     registry,
@@ -79,14 +80,14 @@ export function pendingGrantKey(
 }
 
 export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): void {
-  const registry = ctx.registry ?? defaultRegistry();
+  const registry = ctx.registry;
   const { grantKey, hash } = pendingGrantKey(db, runId, pending, ctx);
   recordDenial(db, runId, { tool: pending.tool, grantKey, argHash: hash, registryVersion: registry.version }, "user");
   appendEvent(db, runId, "ask.resolved", { denied: true }, { actor: "user" });
 }
 
 export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): void {
-  const registry = ctx.registry ?? defaultRegistry();
+  const registry = ctx.registry;
   const { grantKey } = pendingGrantKey(db, runId, pending, ctx);
   recordGrant(db, runId, { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version }, "user");
 }

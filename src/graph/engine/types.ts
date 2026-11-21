@@ -88,6 +88,10 @@ export interface PersistedGraphState {
   modelWritten?: string[];
   /** Run todo list; absent on older blobs, read as empty. */
   todo?: TodoItem[];
+  /** Requested but not yet swapped-in toolsets; absent on older blobs, read as empty. */
+  pendingToolsets?: string[];
+  /** Swapped-in toolsets; absent on older blobs, read as empty. */
+  activeToolsets?: string[];
   cursor: {
     currentNodeId: string | null;
     frames: CursorFrame[];

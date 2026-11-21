@@ -1,9 +1,8 @@
 import { deepFreeze } from "../../core/freeze.ts";
 import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { checkProposal, type BatchPlanEntry } from "./batch-plan.ts";
-import type { RunContext } from "./run-context.ts";
+import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export interface PrefetchedRun {
   abs: string | undefined;
@@ -29,7 +28,7 @@ export function startGroupPrefetch(
   indices: readonly number[],
   nodeReversibility?: Reversibility,
 ): Map<number, PrefetchedRun> {
-  const registry = rc.opts.registry ?? defaultRegistry();
+  const registry = rcRegistry(rc);
   const started = new Map<number, PrefetchedRun>();
   for (const i of indices) {
     const prop = proposals[i];

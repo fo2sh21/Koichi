@@ -21,11 +21,11 @@ import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import type { TaskContract } from "../../context/prefix-sections.ts";
 import { renderTail } from "./tail.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
-import type { RunContext } from "./run-context.ts";
+import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export interface KernelTurn {
   proposals: ModelToolProposal[];
@@ -106,6 +106,21 @@ export function runTranscript(rc: RunContext): TranscriptItem[] {
   return rc.transcript;
 }
 
+export function prefixContract(rc: RunContext): TaskContract {
+  const g = rc.desugared;
+  return {
+    tier: g.tier,
+    allowedTools: g.planEnvelope.allowedTools,
+    maxEffectClass: g.planEnvelope.maxEffectClass,
+    allowOutsideRoot: g.planEnvelope.allowOutsideRoot === true,
+    ...(g.caps.maxLoopIterations !== undefined ? { maxLoopIterations: g.caps.maxLoopIterations } : {}),
+    maxToolsPerTurn: g.caps.maxToolsPerTurn,
+    ...(rc.opts.maxSteps !== undefined ? { maxSteps: rc.opts.maxSteps } : {}),
+    ...(rc.opts.maxTokens !== undefined ? { maxTokens: rc.opts.maxTokens } : {}),
+    ...(rc.opts.maxCostUsd !== undefined ? { maxCostUsd: rc.opts.maxCostUsd } : {}),
+  };
+}
+
 export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> {
   if (rc.prefix) return rc.prefix;
   const row = rc.db
@@ -115,19 +130,8 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
   if (ref) {
     rc.prefix = { ref, bytes: readDbBlob(rc.db, ref).toString("utf8"), stored: true };
   } else {
-    const g = rc.desugared;
-    const bytes = compilePrefix(rc.opts.registry ?? defaultRegistry(), {
-      contract: {
-        tier: g.tier,
-        allowedTools: g.planEnvelope.allowedTools,
-        maxEffectClass: g.planEnvelope.maxEffectClass,
-        allowOutsideRoot: g.planEnvelope.allowOutsideRoot === true,
-        ...(g.caps.maxLoopIterations !== undefined ? { maxLoopIterations: g.caps.maxLoopIterations } : {}),
-        maxToolsPerTurn: g.caps.maxToolsPerTurn,
-        ...(rc.opts.maxSteps !== undefined ? { maxSteps: rc.opts.maxSteps } : {}),
-        ...(rc.opts.maxTokens !== undefined ? { maxTokens: rc.opts.maxTokens } : {}),
-        ...(rc.opts.maxCostUsd !== undefined ? { maxCostUsd: rc.opts.maxCostUsd } : {}),
-      },
+    const bytes = compilePrefix(rcRegistry(rc), {
+      contract: prefixContract(rc),
       ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
     });
     rc.prefix = { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };

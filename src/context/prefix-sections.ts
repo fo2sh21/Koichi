@@ -11,6 +11,7 @@ export interface TaskContract {
   maxSteps?: number;
   maxTokens?: number;
   maxCostUsd?: number;
+  activeToolsets?: readonly string[];
 }
 
 export function renderTaskContract(c: TaskContract): string {
@@ -23,6 +24,9 @@ export function renderTaskContract(c: TaskContract): string {
     "## Task contract",
     `Tier: ${c.tier}`,
     `Allowed tools: ${c.allowedTools.length > 0 ? [...c.allowedTools].sort().join(", ") : "none"}`,
+    ...(c.activeToolsets && c.activeToolsets.length > 0
+      ? [`Active toolsets: ${[...c.activeToolsets].sort().join(", ")}`]
+      : []),
     `Highest effect class: ${c.maxEffectClass}`,
     `Paths outside the project root: ${c.allowOutsideRoot ? "allowed" : "not allowed"}`,
     ...(c.maxLoopIterations !== undefined ? [`Loop iterations at most: ${c.maxLoopIterations}`] : []),
