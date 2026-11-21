@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { check } from "../src/gateway/gateway.ts";
 import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../src/tools/git/hardened.ts";
+import { classifyCommand } from "../src/tools/run_cmd/classify.ts";
 import type { RunCmdResult } from "../src/tools/run_cmd/exec.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
 
@@ -209,5 +211,33 @@ describe("run_cmd hardened git execution", () => {
     expect(show.output).toContain("+initial line");
 
     expect(existsSync(marker)).toBe(false);
+  });
+
+  test("run_cmd denies git write subcommands with a hint and marks global options opaque", () => {
+    for (const cmd of [
+      "git -C . status",
+      "git --git-dir=.git status",
+      "git --work-tree=. status",
+      "git --exec-path=/tmp status",
+      "git --no-pager log",
+    ]) {
+      const c = classifyCommand(cmd, { projectRoot: repo });
+      expect(c.effectClass).toBe("opaque");
+      expect(c.readOnly).toBe(false);
+    }
+
+    const commitV = check("run_cmd", { command: "git commit -m hi" }, { mode: "build", projectRoot: repo });
+    expect(commitV.verdict).toBe("deny");
+    if (commitV.verdict === "deny") expect(commitV.reason).toContain("git_commit");
+
+    const globalCommitV = check("run_cmd", { command: "git -C . commit -m hi" }, { mode: "build", projectRoot: repo });
+    expect(globalCommitV.verdict).toBe("deny");
+    if (globalCommitV.verdict === "deny") expect(globalCommitV.reason).toContain("git_commit");
+
+    for (const sub of ["push", "reset --hard", "rebase main", "checkout main"]) {
+      const v = check("run_cmd", { command: `git ${sub}` }, { mode: "build", projectRoot: repo });
+      expect(v.verdict).toBe("deny");
+      if (v.verdict === "deny") expect(v.reason).toContain("ask the user");
+    }
   });
 });

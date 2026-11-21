@@ -13,6 +13,32 @@ import { classifyCommand } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
+import { exeBaseOf } from "./table.ts";
+
+const DENIED_GIT_WRITES = new Set(["commit", "push", "reset", "rebase", "checkout"]);
+const GIT_VALUED_GLOBAL_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
+
+function deniedGitWriteReason(argv: readonly string[]): string | null {
+  if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    if (a === "--") return null;
+    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-")) {
+      i += 1;
+      continue;
+    }
+    if (!DENIED_GIT_WRITES.has(a)) return null;
+    return a === "commit"
+      ? "git commit is denied in run_cmd; use the git_commit tool instead"
+      : `git ${a} is denied in run_cmd; ask the user instead`;
+  }
+  return null;
+}
 
 export const runCmdInputSchema = z.strictObject({
   command: z.string().min(1).max(8000).optional(),
@@ -74,6 +100,8 @@ function checkRunCmd(
   if (!parsed.ok) return { abs: rootReal, size: 0, exists: false, ...base };
   let abs = rootReal;
   for (const stage of parsed.chain.stages) {
+    const gitDeny = deniedGitWriteReason(stage.argv);
+    if (gitDeny) return { reason: gitDeny };
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });
     if (res.kind === "refused") return { reason: res.reason };
     if (abs === rootReal) abs = res.kind === "node-shim" ? res.script : res.path;

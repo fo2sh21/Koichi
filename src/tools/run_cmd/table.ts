@@ -126,6 +126,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "bun" && rest.some((a) => a === "-e" || a === "--eval" || a.startsWith("--eval="))) return OPAQUE;
   if (isPython(exe) && rest.includes("-c")) return OPAQUE;
   if (rest.length === 1 && VERSION_FLAGS.has(rest[0]!)) return READONLY;
+  if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-")) return OPAQUE;
   if (exe === "git" && gitHasConfigOverride(rest)) return OPAQUE;
   if (exe === "git" && gitSubcommand(rest)[0] === "push") return EXTERNAL;
   if (exe === "gh") return EXTERNAL;

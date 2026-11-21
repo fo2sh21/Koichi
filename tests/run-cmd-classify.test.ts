@@ -49,7 +49,6 @@ describe("classifyCommand table", () => {
       "git grep foo",
       "git branch",
       "git branch --list",
-      "git -C . status",
       "rg foo",
       "grep foo bar",
       "ls -la",
@@ -78,7 +77,6 @@ describe("classifyCommand table", () => {
     const { root } = scratch();
     for (const cmd of [
       "git push",
-      "git --no-pager push origin",
       "gh pr list",
       "npm publish",
       "bun publish",
@@ -221,13 +219,15 @@ describe("run_cmd through check()", () => {
     }
   });
 
-  test("git push asks as always_ask_class", () => {
+  test("git push is denied in run_cmd with a hint", () => {
     const { bin, db, opts } = setup();
     try {
       withPath(bin, () => {
         const v = check("run_cmd", { command: "git push" }, opts);
-        expect(v.verdict).toBe("ask");
-        expect(v.askScope).toBe("always_ask_class");
+        expect(v.verdict).toBe("deny");
+        if (v.verdict === "deny") {
+          expect(v.reason).toContain("ask the user");
+        }
       });
     } finally {
       db.close();
@@ -238,12 +238,12 @@ describe("run_cmd through check()", () => {
     const { ext, bin, db, registry, opts } = setup();
     try {
       withPath(bin, () => {
-        const args = { command: `git -C ${ext} status` };
+        const args = { command: `tar -cf ${ext}/out.tar .` };
         const asked = check("run_cmd", args, opts);
         expect(asked.verdict).toBe("ask");
         expect(asked.askScope).toBe("outside_root");
         const grantKey = asked.classification!.grantKey;
-        expect(grantKey).toBe("run_cmd:git -C");
+        expect(grantKey).toBe("run_cmd:tar");
         recordGrant(db, "r", { scope: "run", tool: "run_cmd", grantKey, taint: false, registryVersion: registry.version }, "user");
         expect(check("run_cmd", args, opts).verdict).toBe("ask");
         recordGrant(
