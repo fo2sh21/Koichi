@@ -49,18 +49,20 @@ function appendChunk(sink: Sink, chunk: Buffer): void {
   sink.keptBytes += Math.min(room, chunk.length);
 }
 
-function collapseCarriageReturns(text: string): string {
+export function collapseCarriageReturns(text: string): string {
   return text
     .split("\n")
     .map((line) => line.slice(line.lastIndexOf("\r") + 1))
     .join("\n");
 }
 
+export function renderCapturedText(raw: string): string {
+  return scrubSecrets(collapseCarriageReturns(raw).replace(ANSI_PATTERN, "")) as string;
+}
+
 function finishOutput(sink: Sink): { output: string; truncated: boolean } {
   const raw = Buffer.concat(sink.chunks).toString("utf8");
-  const collapsed = collapseCarriageReturns(raw);
-  const stripped = collapsed.replace(ANSI_PATTERN, "");
-  return { output: scrubSecrets(stripped) as string, truncated: sink.totalBytes > RAW_OUTPUT_CAP };
+  return { output: renderCapturedText(raw), truncated: sink.totalBytes > RAW_OUTPUT_CAP };
 }
 
 function stageDone(child: ChildProcess): Promise<number | null> {

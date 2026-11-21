@@ -21,6 +21,7 @@ import {
   type SealedNodeRuntime,
 } from "../runtime.ts";
 import { executeVerifyNode } from "../verifier.ts";
+import { cleanupRunBackgroundAtEnd } from "./background-cleanup.ts";
 
 import type { CursorFrame, GraphExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
 import {
@@ -778,6 +779,7 @@ export async function executeFromState(
     }
   } finally {
     releaseActiveLeaseSafe();
+    await cleanupRunBackgroundAtEnd(db, runId);
     if (opts.stateDir) {
       releaseRunProcessLock(opts.stateDir, runId);
     }

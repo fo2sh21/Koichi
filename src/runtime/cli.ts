@@ -18,6 +18,7 @@ import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
 import { runPolicyCommand } from "./cli-policy.ts";
+import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
@@ -593,6 +594,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return runPolicyCommand(args.slice(1), { stateDir, projectRoot });
     }
 
+    if (cmd === "procs") {
+      return runProcsCommand(args.slice(1), { stateDir, db });
+    }
+
     if (cmd === "quota") {
       return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
     }
@@ -676,7 +681,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | calibrate | slice | grants`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | grants`,
     );
   } finally {
     db.close();

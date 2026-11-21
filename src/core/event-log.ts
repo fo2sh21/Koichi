@@ -560,6 +560,7 @@ const KERNEL_ONLY_EVENT_PREFIXES = [
   "checkpoint.",
   "rollback.",
   "compensation.",
+  "process.",
 ];
 
 const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
@@ -625,6 +626,7 @@ function isPostTerminalAllowedKind(kind: string): boolean {
     kind === "secret.suspect" ||
     kind === "secret.exposure" ||
     kind === "secret.quarantined" ||
+    kind === "process.stopped" ||
     kind.startsWith("checkpoint.") ||
     kind.startsWith("rollback.") ||
     kind.startsWith("compensation.") ||

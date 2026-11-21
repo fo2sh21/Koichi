@@ -34,11 +34,13 @@ export function handleGateVerdict(input: {
         discardStagingPayload(opts.stateDir, deferredProposalId);
       }
       const autoReason =
-        verdict.effectiveEffectClass === "self_config" || verdict.effectiveEffectClass === "persistent_effect"
-          ? "self_config_blocked"
-          : verdict.amendmentRequired
-            ? "amendment_rejected"
-            : "out_of_allowlist";
+        toolName === "run_cmd" && verdict.effectiveEffectClass === "persistent_effect"
+          ? "detached_blocked"
+          : verdict.effectiveEffectClass === "self_config" || verdict.effectiveEffectClass === "persistent_effect"
+            ? "self_config_blocked"
+            : verdict.amendmentRequired
+              ? "amendment_rejected"
+              : "out_of_allowlist";
       withLogWriteRetry("tool.denied.ask_auto", () =>
         appendEvent(
           db,

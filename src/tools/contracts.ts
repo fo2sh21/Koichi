@@ -66,6 +66,7 @@ export interface ToolContext {
   harnessRoot?: string;
   allowedRoots?: readonly string[];
   approvedBy?: string | null;
+  runId?: string;
 }
 
 export interface ResolvedTarget {

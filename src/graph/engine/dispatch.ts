@@ -2,7 +2,7 @@ import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
-import { hashCanonicalPath, type Reversibility } from "../../tools/contracts.ts";
+import { hashCanonicalPath, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -23,6 +23,21 @@ import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
+import { stopBackground } from "../../tools/run_cmd/background.ts";
+
+function isRunCmdBackgroundEvent(output: unknown): output is {
+  handle: string;
+  pid: number;
+  background: "run" | "detached";
+  command?: string;
+  stopped?: boolean;
+  reason?: string;
+  output?: string;
+} {
+  if (typeof output !== "object" || output === null) return false;
+  const rec = output as Record<string, unknown>;
+  return typeof rec.handle === "string" && (rec.background === "run" || rec.background === "detached");
+}
 
 export function declaredConstraints(rc: RunContext): ConstraintSpec[] {
   return [...rc.desugared.constraints, ...rc.activeSubgraphs.flatMap((f) => f.manifest.constraints ?? [])];
@@ -241,6 +256,7 @@ export async function dispatchSingleTool(
               allowedRoots: verdict.planCarve ? [verdict.planCarve] : opts.outsideRootPolicy?.allowedRoots,
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
+              runId,
               approvedBy:
                 approvalToUse ??
                 verdict.autoApprovedBy ??
@@ -362,6 +378,40 @@ export async function dispatchSingleTool(
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
+
+  if (toolName === "run_cmd" && isRunCmdBackgroundEvent(output)) {
+    const bgCtx: ToolContext = { projectRoot: opts.projectRoot, stateDir: opts.stateDir, runId };
+    try {
+      if (output.stopped === true && typeof output.reason === "string") {
+        withLogWriteRetry("process.stopped", () =>
+          appendEvent(
+            db,
+            runId,
+            "process.stopped",
+            { handle: output.handle, pid: output.pid, reason: output.reason },
+            { parentId: resEv.id, actor: "kernel" },
+          ),
+        );
+      } else if (typeof output.output !== "string" && typeof output.command === "string") {
+        withLogWriteRetry("process.started", () =>
+          appendEvent(
+            db,
+            runId,
+            "process.started",
+            { handle: output.handle, pid: output.pid, background: output.background, command: output.command },
+            { parentId: resEv.id, actor: "kernel" },
+          ),
+        );
+      }
+    } catch (e) {
+      if (output.stopped !== true) {
+        try {
+          await stopBackground(output.handle, "log_failed", bgCtx);
+        } catch {}
+      }
+      throw e;
+    }
+  }
 
   const repeated = trackRepeatCall({
     rc,

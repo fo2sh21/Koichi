@@ -8,20 +8,29 @@ import {
   type ResolvedTarget,
   type ToolDef,
 } from "../contracts.ts";
+import { readBackground, startBackground, stopBackground } from "./background.ts";
 import { classifyCommand } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 
 export const runCmdInputSchema = z.strictObject({
-  command: z.string().min(1).max(8000),
+  command: z.string().min(1).max(8000).optional(),
+  background: z.enum(["run", "detached"]).optional(),
+  readHandle: z.string().min(1).max(256).optional(),
+  tail: z.number().int().positive().max(65536).optional(),
+  stopHandle: z.string().min(1).max(256).optional(),
   cwd: z.string().optional(),
   timeoutSeconds: z.number().int().positive().max(3600).optional(),
   stallSeconds: z.number().int().positive().max(3600).optional(),
 });
 
 export type RunCmdArgs = {
-  command: string;
+  command?: string;
+  background?: "run" | "detached";
+  readHandle?: string;
+  tail?: number;
+  stopHandle?: string;
   cwd?: string;
   timeoutSeconds?: number;
   stallSeconds?: number;
@@ -38,9 +47,22 @@ function checkRunCmd(
   const base = { inProjectRoot: true, matchedRootReal: rootReal };
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
-  if (typeof rec.command !== "string" || rec.command.length === 0) {
-    return { reason: "command must be a non-empty string" };
+  const hasCommand = typeof rec.command === "string" && rec.command.length > 0;
+  const hasRead = typeof rec.readHandle === "string" && rec.readHandle.length > 0;
+  const hasStop = typeof rec.stopHandle === "string" && rec.stopHandle.length > 0;
+  const forms = (hasCommand ? 1 : 0) + (hasRead ? 1 : 0) + (hasStop ? 1 : 0);
+  if (forms > 1) return { reason: "exactly one of command, readHandle, stopHandle is required" };
+  if (rec.tail !== undefined && !hasRead) return { reason: "tail requires readHandle" };
+  if (forms === 0) return { reason: "command must be a non-empty string" };
+  if (hasRead || hasStop) {
+    if (rec.background !== undefined) return { reason: "background requires command" };
+    if (rec.tail !== undefined && !hasRead) return { reason: "tail requires readHandle" };
+    if (hasRead && typeof rec.tail !== "number" && rec.tail !== undefined) {
+      return { reason: "tail must be a positive integer" };
+    }
+    return { abs: rootReal, size: 0, exists: true, ...base };
   }
+  if (rec.tail !== undefined) return { reason: "tail requires readHandle" };
   if (rec.cwd !== undefined) {
     if (typeof rec.cwd !== "string" || rec.cwd.length === 0) return { reason: "cwd must be a non-empty string" };
     const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], rec.cwd);
@@ -48,7 +70,7 @@ function checkRunCmd(
       return { reason: `cwd escapes allowed roots: ${rec.cwd}` };
     }
   }
-  const parsed = parseCommand(rec.command);
+  const parsed = parseCommand(rec.command as string);
   if (!parsed.ok) return { abs: rootReal, size: 0, exists: false, ...base };
   let abs = rootReal;
   for (const stage of parsed.chain.stages) {
@@ -74,17 +96,41 @@ export const runCmdTool: ToolDef = {
   tier: "spawn",
   classify: (args, ctx) => {
     const rec = args as Record<string, unknown>;
-    return classifyCommand(rec.command as string, {
-      projectRoot: ctx.projectRoot,
-      cwd: typeof rec.cwd === "string" ? rec.cwd : undefined,
-    });
+    if (typeof rec.readHandle === "string" && rec.readHandle.length > 0) {
+      return { effectClass: "process_spawn", readOnly: true, grantKey: "run_cmd:read", outsideWrite: false, runsProjectCode: false };
+    }
+    if (typeof rec.stopHandle === "string" && rec.stopHandle.length > 0) {
+      return { effectClass: "process_spawn", readOnly: false, grantKey: "run_cmd:stop", outsideWrite: false, runsProjectCode: false };
+    }
+    const command = rec.command as string;
+    const cwd = typeof rec.cwd === "string" ? rec.cwd : undefined;
+    const baseClassification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd });
+    if (rec.background === "detached") {
+      return { ...baseClassification, effectClass: "persistent_effect", readOnly: false };
+    }
+    if (rec.background === "run") {
+      return { ...baseClassification, readOnly: false };
+    }
+    return baseClassification;
   },
-  classifyRange: ["process_spawn", "network_call", "external_service", "opaque"],
+  classifyRange: ["process_spawn", "network_call", "external_service", "opaque", "persistent_effect"],
   validate: deriveValidate(runCmdInputSchema, (args, projectRoot) => {
     const r = checkRunCmd(args, projectRoot);
     return "reason" in r ? r.reason : null;
   }),
   resolve: (args, projectRoot, opts) => checkRunCmd(args, projectRoot, opts),
-  run: (args, ctx) => runRunCmd(args, ctx),
+  run: (args, ctx) => {
+    const rec = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+    if (typeof rec.readHandle === "string" && rec.readHandle.length > 0) {
+      return Promise.resolve().then(() => readBackground(args, ctx));
+    }
+    if (typeof rec.stopHandle === "string" && rec.stopHandle.length > 0) {
+      return stopBackground(rec.stopHandle, "stopHandle", ctx);
+    }
+    if (rec.background === "run" || rec.background === "detached") {
+      return startBackground(args, ctx);
+    }
+    return runRunCmd(args, ctx);
+  },
   fold: (result, maxChars) => foldRunCmd(result, maxChars),
 };
