@@ -19,6 +19,23 @@ export function isSerialTool(registry: ToolRegistry, toolName: string): boolean 
   return !def || concurrencyOf(def) === "serial";
 }
 
+export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown, nodeReversibility?: Reversibility): Verdict {
+  return check(tool, frozenArgs, {
+    registry: rc.opts.registry ?? defaultRegistry(),
+    mode: rc.opts.mode,
+    projectRoot: rc.opts.projectRoot,
+    outsideRootPolicy: rc.opts.outsideRootPolicy,
+    db: rc.db,
+    runId: rc.runId,
+    planEnvelope: rc.currentEnvelope,
+    constraints: declaredConstraints(rc),
+    nodeReversibility,
+    stateDir: rc.opts.stateDir,
+    harnessRoot: rc.opts.harnessRoot,
+    approvalsAllow: rc.opts.approvalsAllow,
+  });
+}
+
 export function planBatch(
   rc: RunContext,
   proposals: readonly ModelToolProposal[],
@@ -34,20 +51,7 @@ export function planBatch(
       continue;
     }
     const frozenArgs = deepFreeze(structuredClone(prop.args));
-    const verdict = check(prop.tool, frozenArgs, {
-      registry,
-      mode: rc.opts.mode,
-      projectRoot: rc.opts.projectRoot,
-      outsideRootPolicy: rc.opts.outsideRootPolicy,
-      db: rc.db,
-      runId: rc.runId,
-      planEnvelope: rc.currentEnvelope,
-      constraints: declaredConstraints(rc),
-      nodeReversibility,
-      stateDir: rc.opts.stateDir,
-      harnessRoot: rc.opts.harnessRoot,
-      approvalsAllow: rc.opts.approvalsAllow,
-    });
+    const verdict = checkProposal(rc, prop.tool, frozenArgs, nodeReversibility);
     const serial = isSerialTool(registry, prop.tool) || verdict.classification?.readOnly === false;
     entries.push({ index: i, tool: prop.tool, verdict, serial, landedBefore: [...landed] });
     if (verdict.verdict !== "deny" && verdict.classification?.readOnly === false && typeof verdict.abs === "string") {

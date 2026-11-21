@@ -5,6 +5,7 @@ import { formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { Reversibility } from "../../tools/contracts.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { planBatch } from "./batch-plan.ts";
+import { prefetchableGroup, startGroupPrefetch, type PrefetchedRun } from "./batch-prefetch.ts";
 import { dispatchSingleTool } from "./dispatch.ts";
 import { handleBreakerTrigger } from "./guards.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
@@ -30,6 +31,7 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
   const { maxFailuresCap } = rc;
   const plan = planBatch(rc, req.proposals, req.nodeReversibility);
   let serialFailed = req.priorSerialFailed ?? false;
+  const prefetched = new Map<number, PrefetchedRun>();
   for (let i = 0; i < req.proposals.length; i++) {
     const prop = req.proposals[i];
     const entry = plan[i];
@@ -61,6 +63,14 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
       logSkippedCall(rc, req.nodeId, prop);
       continue;
     }
+    let pre: PrefetchedRun | undefined = prefetched.get(i);
+    if (pre === undefined) {
+      const group = prefetchableGroup(plan, i);
+      if (group) {
+        for (const [k, v] of startGroupPrefetch(rc, req.proposals, group, req.nodeReversibility)) prefetched.set(k, v);
+        pre = prefetched.get(i);
+      }
+    }
     const disp = await dispatchSingleTool(
       rc,
       req.nodeId,
@@ -77,6 +87,7 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
       req.retryFrames,
       prop.toolCallId,
       entry.verdict,
+      pre,
     );
     if (disp.earlyReturn) return disp.earlyReturn;
     if (!disp.result.ok && entry.serial) serialFailed = true;

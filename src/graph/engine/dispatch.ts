@@ -16,6 +16,7 @@ import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
 import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } from "./dispatch-pending.ts";
+import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -41,6 +42,7 @@ export async function dispatchSingleTool(
   retryFrames?: CursorFrame[],
   toolCallId?: string,
   phase1Verdict?: Verdict,
+  prefetchedRun?: PrefetchedRun,
 ): Promise<{
   result: ToolDispatchResult;
   earlyReturn?: GraphRunOutcome;
@@ -222,15 +224,17 @@ export async function dispatchSingleTool(
   let output: unknown;
   try {
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, () =>
-      Promise.resolve(
-        def.run(effectiveArgs, {
-          projectRoot: opts.projectRoot,
-          abs: verdict.abs,
-          allowedRoots: opts.outsideRootPolicy?.allowedRoots,
-          stateDir: opts.stateDir,
-          harnessRoot: opts.harnessRoot,
-        }),
-      ),
+      prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
+        ? prefetchedRun.promise
+        : Promise.resolve(
+            def.run(effectiveArgs, {
+              projectRoot: opts.projectRoot,
+              abs: verdict.abs,
+              allowedRoots: opts.outsideRootPolicy?.allowedRoots,
+              stateDir: opts.stateDir,
+              harnessRoot: opts.harnessRoot,
+            }),
+          ),
     );
   } catch (e) {
     if (e instanceof WatchdogTimeoutError) {
