@@ -79,6 +79,7 @@ export interface Verdict {
 }
 
 const MAX_TOOL_NAME = 256;
+const ALLOW_ALL = "allow-all";
 
 export function getAlwaysAllow(db: Database, runId: string): boolean {
   return projectedAlwaysAllow(db, runId);
@@ -256,7 +257,9 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
     if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
       if (!opts.humanApprovalId && !opts.amendmentApproved) {
-        if (approvalRule === null) {
+        if (alwaysAllow) {
+          autoApprovedBy = ALLOW_ALL;
+        } else if (approvalRule === null) {
           return {
             verdict: "ask",
             reason: `proposal (${tool}, effect=${effectiveEffectClass}, inRoot=${inProjectRoot}) exceeds plan envelope`,
@@ -269,16 +272,19 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
             askScope: "amendment",
             amendmentRequired: true,
           };
+        } else {
+          autoApprovedBy = approvalRule;
         }
-        autoApprovedBy = approvalRule;
       }
     }
   }
 
-  // alwaysAllow must never bypass always-ask classes or irreversible actions, or one outside-root toggle could authorize self_config or destructive actions.
-  if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass)) {
+  const webGet = effectiveEffectClass === "network_call" && baseClassification?.readOnly === true;
+  if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass) && !webGet) {
     if (!opts.humanApprovalId) {
-      if (approvalRule === null) {
+      if (alwaysAllow) {
+        autoApprovedBy = ALLOW_ALL;
+      } else if (approvalRule === null) {
         return {
           verdict: "ask",
           reason: `effect class '${effectiveEffectClass}' always requires explicit human approval`,
@@ -290,13 +296,16 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           reversibility,
           askScope: "always_ask_class",
         };
+      } else {
+        autoApprovedBy = approvalRule;
       }
-      autoApprovedBy = approvalRule;
     }
   }
 
   if (reversibility === "irreversible" && def.tier !== "read") {
-    if (!opts.humanApprovalId) {
+    if (alwaysAllow && !opts.humanApprovalId) {
+      autoApprovedBy = ALLOW_ALL;
+    } else if (!opts.humanApprovalId) {
       return {
         verdict: "ask",
         reason: `irreversible tool '${tool}' requires explicit human approval`,

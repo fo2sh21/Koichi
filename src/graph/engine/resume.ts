@@ -12,7 +12,7 @@ import {
 } from "../../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { getPinnedConstraints } from "../../gateway/gateway.ts";
-import { recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
+import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
@@ -75,12 +75,13 @@ export async function resumeGraph(
   optsIn: ResumeGraphOptions,
 ): Promise<GraphRunOutcome> {
   const opts: ResumeGraphOptions = { ...optsIn, stateDir: optsIn.stateDir ?? defaultStateDir() };
-  const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+  const row = db.query("SELECT status, tier FROM runs WHERE id = ?").get(runId) as { status: string; tier: string } | null;
   if (!row) throw new Error(`run not found: ${runId}`);
   if (row.status !== "paused") {
     throw new Error(`cannot resume run ${runId}: status is '${row.status}' (expected 'paused')`);
   }
   const registryVersion = (opts.registry ?? defaultRegistry()).version;
+  if (opts.alwaysAllow === true && row.tier === "auto") throw new Error(ALLOW_ALL_AUTO);
   if (opts.alwaysAllow === true && !runAlwaysAllow(db, runId, registryVersion)) {
     withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, registryVersion));
   }

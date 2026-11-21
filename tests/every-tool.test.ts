@@ -222,7 +222,6 @@ describe("every tool offered on the wire; envelope and always-ask enforced at ga
         stateDir,
         registry,
         approvePlan: true,
-        alwaysAllow: true,
         provider,
       });
       expect(out.status).toBe("paused");

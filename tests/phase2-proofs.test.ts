@@ -729,7 +729,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(rLoop.events.some((e) => e.kind === "verifier.passed")).toBe(true);
   });
 
-  test("Item 1: All 5 ALWAYS_ASK_EFFECT_CLASSES and irreversible PlanGate always ask even under alwaysAllow, while auto blocks self_config/persistent", async () => {
+  test("Item 1: All 5 ALWAYS_ASK_EFFECT_CLASSES and irreversible PlanGate ask without allow-all, while auto blocks self_config/persistent", async () => {
     const { root, stateDir } = scratch("all-always-ask");
     const db = openLog(":memory:");
     const alwaysAskClasses = Array.from(ALWAYS_ASK_EFFECT_CLASSES);
@@ -802,7 +802,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       mode: "build",
       projectRoot: root,
       stateDir,
-      alwaysAllow: true,
       approvePlan: false,
     });
     expect(pIrrev.status).toBe("paused");
@@ -811,7 +810,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       mode: "build",
       projectRoot: root,
       stateDir,
-      alwaysAllow: true,
       approvePlan: true,
     });
     expect(rIrrevAsk.status).toBe("paused");
@@ -820,7 +818,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       mode: "build",
       projectRoot: root,
       stateDir,
-      alwaysAllow: true,
       humanApprovalId: "usr-item1-irrev",
     });
     expect(rIrrev.status).toBe("succeeded");
@@ -2130,7 +2127,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         projectRoot: root,
         stateDir,
         approvePlan: true,
-        alwaysAllow: true,
         provider: scripted(async () => ({
           emitSubgraph: {
             id: "emitted-oversized",
@@ -2163,7 +2159,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        alwaysAllow: true,
         approveAmendment: true,
       });
       expect(pAsk.status).toBe("paused");
@@ -2178,7 +2173,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        alwaysAllow: true,
         humanApprovalId: "usr-maj1-irrev",
       });
       expect(pDone.status).toBe("succeeded");
@@ -2677,7 +2671,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         projectRoot: root,
         stateDir,
         approvePlan: true,
-        alwaysAllow: true,
       });
       expect(pAsk.status).toBe("paused");
       expect(pAsk.pauseReason).toBe("awaiting-ask");
@@ -2686,7 +2679,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        alwaysAllow: true,
         humanApprovalId: "usr-ask-only",
       });
       expect(pAfterAsk.status).toBe("paused");
@@ -2734,7 +2726,6 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         mode: "build",
         projectRoot: root,
         stateDir,
-        alwaysAllow: true,
         maxConsecutiveFailures: 1,
         humanApprovalId: "usr-brk-only",
       });

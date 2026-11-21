@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
-import { recordAlwaysAllowGrant } from "../gateway/grants.ts";
+import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant } from "../gateway/grants.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
@@ -44,6 +44,7 @@ export async function runGraph(
     registry: opts.registry,
   });
 
+  if (opts.alwaysAllow === true && desugared.tier === "auto") throw new Error(ALLOW_ALL_AUTO);
   // A run row without a live lock is an orphan to every other process's sweep.
   if (opts.stateDir) acquireRunProcessLock(opts.stateDir, runId);
   try {

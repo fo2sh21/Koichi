@@ -168,6 +168,7 @@ export function deniedHash(db: Database, runId: string, grantKey: string, hash: 
 }
 
 export const ALWAYS_ALLOW_GRANT_KEY = "always_allow";
+export const ALLOW_ALL_AUTO = "allow-all is not allowed for unattended auto runs";
 
 export function recordAlwaysAllowGrant(db: Database, runId: string, registryVersion: string): LogEvent {
   return recordGrant(db, runId, { scope: "run", tool: "write_file", grantKey: ALWAYS_ALLOW_GRANT_KEY, taint: false, registryVersion }, "user");
