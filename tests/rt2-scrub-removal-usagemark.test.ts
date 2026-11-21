@@ -177,11 +177,11 @@ describe("rt2: scrub_removal clears rc.usageMark so live and resumed runs agree"
   });
 
   test("pausing and resuming after scrub_removal compiles the same next request as continuing without pause", async () => {
-    const { root, stateDir } = makeScratch("lma-r2d-scrub-pause-", "x".repeat(7_000));
+    const { root, stateDir } = makeScratch("lma-r2d-scrub-pause-", "x".repeat(14_000));
     const profile: DialectProfile = {
       ...ANTHROPIC,
       instructionFiles: "off",
-      governor: { effectiveWindow: 10_000 },
+      governor: { effectiveWindow: 20_000 },
     };
 
     const makeManifest = (allowedTools: string[]): GraphManifestSpec => ({
@@ -205,20 +205,20 @@ describe("rt2: scrub_removal clears rc.usageMark so live and resumed runs agree"
           const msgs = req.body.messages as { role: string; content: { type: string; text?: string }[] }[];
           const lastText = msgs.at(-1)?.content.map((b) => b.text ?? "").join("") ?? "";
           if (lastText.includes("Stop working on the task")) {
-            return stubTurn({ text: SUMMARY, usage: { inputTokens: 100, outputTokens: 20 } });
+            return stubTurn({ text: SUMMARY, usage: { inputTokens: 200, outputTokens: 40 } });
           }
           turn++;
           if (turn === 1) {
             return [
               { type: "reasoning", field: "thinking", delta: `val ${FAKE_VAL}`, block: 0, signature: "sig-1" },
               { type: "tool_call", index: 1, id: "c1", name: "read_file", args: { path: "a.txt" } },
-              { type: "usage", usage: { inputTokens: 2_300, outputTokens: 300 } },
+              { type: "usage", usage: { inputTokens: 4_600, outputTokens: 600 } },
               { type: "finish", reason: "tool_calls", rawReason: "tool_use" },
             ];
           }
           return [
             { type: "text", delta: "done", block: 0 },
-            { type: "usage", usage: { inputTokens: 200, outputTokens: 10 } },
+            { type: "usage", usage: { inputTokens: 400, outputTokens: 20 } },
             { type: "finish", reason: "stop", rawReason: "end_turn" },
           ];
         },

@@ -219,7 +219,7 @@ describe("governor level checks", () => {
   });
 
   test("resume reads the fired level from the log; compaction resets it", async () => {
-    const { db, rc } = setup("gov-resume");
+    const { db, rc } = setup("gov-resume", { reminderTokens: 3000, effectiveWindow: 10000 });
     try {
       await driveTurn(rc, "do the thing", [7000, 7000]);
       expect(checkGovernor(rc).level).toBe(2);
