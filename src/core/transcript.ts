@@ -49,7 +49,7 @@ export type TranscriptItem =
 export type TranscriptRole = "user" | "assistant" | "tool";
 
 /** Never inferred: the compiler maps it to a provider role. */
-export type TranscriptSource = "user" | "model" | "tool" | "harness" | "project_file";
+export type TranscriptSource = "user" | "model" | "tool" | "external" | "harness" | "project_file";
 
 export interface TranscriptEntry {
   source: TranscriptSource;
@@ -61,7 +61,7 @@ const ALLOWED_SOURCES: Record<TranscriptItem["kind"], readonly TranscriptSource[
   user_text: ["user"],
   attachment: ["user"],
   assistant: ["model", "harness"],
-  tool_result: ["tool", "project_file", "harness"],
+  tool_result: ["tool", "external", "project_file", "harness"],
   prior_context: ["harness"],
   summary: ["harness"],
   note: ["harness"],

@@ -73,7 +73,7 @@ export function commitToolResult(input: {
             return null;
           },
         );
-        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output) : [];
+        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, def.taintsOutput ? "external" : "tool") : [];
         return ev;
       }),
     );

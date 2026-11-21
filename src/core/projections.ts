@@ -43,7 +43,7 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
 
 const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript"];
 
-const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "harness", "project_file"]);
+const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
 
 function parse(payload: string): Record<string, unknown> | null {
   try {

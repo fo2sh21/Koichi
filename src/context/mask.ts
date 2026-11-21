@@ -49,7 +49,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
   }
   const targets = rows.map((r) => {
     if (r.item.kind !== "tool_result") return false;
-    if (r.source !== "tool") return false;
+    if (r.source !== "tool" && r.source !== "external") return false;
     if (r.item.synthetic) return false;
     if (r.item.masked) return false;
     if (keptIds.has(r.item.toolCallId)) return false;

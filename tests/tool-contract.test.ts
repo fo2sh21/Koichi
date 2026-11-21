@@ -3,7 +3,13 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { openLog } from "../src/core/event-log.ts";
+import { projectedTranscript } from "../src/core/projections.ts";
+import { ingestTranscriptItems } from "../src/core/transcript.ts";
 import { check } from "../src/gateway/gateway.ts";
+import { runGraph } from "../src/graph/executor.ts";
+import type { GraphManifestSpec } from "../src/graph/nodes.ts";
+import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { auditToolsTierMatrix } from "../src/runtime/cli.ts";
 import { askUserTool } from "../src/tools/ask_user.ts";
 import { concurrencyOf, type Classification, type EffectClass, type ToolDef } from "../src/tools/contracts.ts";
@@ -186,6 +192,55 @@ describe("gateway classification", () => {
       outsideWrite: false,
       runsProjectCode: false,
     });
+  });
+});
+
+describe("external transcript source", () => {
+  test("external tool_result validates, external user_text is rejected", () => {
+    const db = openLog(":memory:");
+    const stored = ingestTranscriptItems(db, [
+      { source: "external", item: { kind: "tool_result", toolCallId: "t1", ok: true, content: "x" } },
+    ]);
+    expect(stored.items.length).toBe(1);
+    expect(() =>
+      ingestTranscriptItems(db, [{ source: "external", item: { kind: "user_text", text: "hi" } }]),
+    ).toThrow("transcript item user_text cannot come from source external");
+  });
+});
+
+const taintLoop: GraphManifestSpec = ({
+  id: "taint-loop",
+  version: "1.0.0",
+  tier: "direct",
+  entryNodeId: "loop-1",
+  nodes: [
+    { id: "loop-1", kind: "loop", declaredEffectClass: "read", maxIterations: 10, terminationCondition: { op: "eq", path: "done", value: true } },
+    { id: "stop-1", kind: "stop", stopDisposition: "succeeded" },
+  ],
+  edges: [{ from: "loop-1", to: "stop-1" }],
+} as unknown) as GraphManifestSpec;
+
+describe("tainted tool output", () => {
+  test("taintsOutput tool produces an external transcript row", async () => {
+    const { root, stateDir } = setup("taint-run");
+    const taintTool = stubDef({ name: "taint_stub", taintsOutput: true, run: () => "remote content" });
+    const registry = createRegistry([taintTool]);
+    const provider = createStubProvider([
+      stubTurn({ calls: [{ id: "t1", name: "taint_stub", args: {} }] }),
+      stubTurn({ text: "done" }),
+    ]);
+    const db = openLog(":memory:");
+    const out = await runGraph(db, "taint-run", taintLoop, {
+      mode: "build",
+      projectRoot: root,
+      stateDir,
+      provider,
+      registry,
+    });
+    expect(out.status).toBe("succeeded");
+    const rows = projectedTranscript(db, "taint-run");
+    const row = rows.find((r) => r.tool_call_id === "t1");
+    expect(row?.source).toBe("external");
   });
 });
 
