@@ -4,9 +4,11 @@ import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
 import { childEnv } from "./env.ts";
+import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../git/hardened.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
+import { exeBaseOf } from "./table.ts";
 
 export interface RunCmdResult {
   exitCode: number | null;
@@ -20,6 +22,7 @@ export interface RunCmdResult {
 export interface StageSpec {
   file: string;
   args: string[];
+  env?: Record<string, string>;
 }
 
 export interface ChainOpts {
@@ -76,7 +79,7 @@ async function runPipeline(group: StageSpec[], opts: ChainOpts, sink: Sink, live
   const children = group.map((spec) => {
     const child = spawn(spec.file, spec.args, {
       cwd: opts.cwd,
-      env: opts.env,
+      env: spec.env ?? opts.env,
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
@@ -256,10 +259,23 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
   }
   const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : 600;
   const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : 120;
-  const specs = parsed.chain.stages.map((stage) => resolveStage(stage.argv, ctx.projectRoot));
+  const baseEnv = childEnv(ctx.projectRoot);
+  let emptyHooksDir: string | undefined;
+  const specs = parsed.chain.stages.map((stage) => {
+    const spec = resolveStage(stage.argv, ctx.projectRoot);
+    if (exeBaseOf(stage.argv[0]!) === "git") {
+      emptyHooksDir ??= ensureEmptyHooksDir(ctx.stateDir);
+      return {
+        file: spec.file,
+        args: hardenGitArgs(spec.args, emptyHooksDir),
+        env: hardenedGitEnv(baseEnv, emptyHooksDir),
+      };
+    }
+    return spec;
+  });
   return executeChain(specs, parsed.chain.ops, {
     cwd,
-    env: childEnv(ctx.projectRoot),
+    env: baseEnv,
     timeoutMs: timeoutSeconds * 1000,
     stallMs: stallSeconds * 1000,
   });
