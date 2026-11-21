@@ -150,6 +150,7 @@ describe("batch parallel: adjacent reads overlap, bookkeeping stays sequential",
     writeFileSync(join(root, "x.txt"), "zero");
     const registry = createRegistry([writeFileTool, readFileTool]);
     const provider = createStubProvider([
+      stubTurn({ calls: [{ id: "r0", name: "read_file", args: { path: "x.txt" } }] }),
       stubTurn({
         calls: [
           { id: "w1", name: "write_file", args: { path: "x.txt", content: "one" } },

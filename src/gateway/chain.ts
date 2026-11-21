@@ -26,6 +26,7 @@ import { classifyContext, finalClassification, runClassify } from "./classify.ts
 import { argHash, deniedHash, runAllowAll } from "./grants.ts";
 import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
 import { planCarveRoot } from "./plan-carve.ts";
+import { readBeforeWriteReason } from "../tools/read-set.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
 import type { CheckOptions, Verdict } from "./chain-types.ts";
@@ -195,6 +196,17 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   );
   if (constraintDeny) {
     return { verdict: "deny", reason: constraintDeny };
+  }
+  if (opts.readSet && (tool === "edit_file" || tool === "write_file") && resolvedAbs) {
+    const rawPath = (args as { path?: unknown } | null)?.path;
+    const reason = readBeforeWriteReason(
+      opts.readSet,
+      tool,
+      typeof rawPath === "string" ? rawPath : "",
+      resolvedAbs,
+      existed,
+    );
+    if (reason) return { verdict: "deny", reason };
   }
   if (opts.db && opts.runId) {
     const seenClassification = finalClassification(def, baseClassification, effectiveEffectClass);

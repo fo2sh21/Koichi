@@ -49,6 +49,7 @@ export function saveCursorAndPause(
     ...((rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef) ? { prefixRef: rc.prefix?.stored ? rc.prefix.ref : persisted.prefixRef } : {}),
     ...((rc.sessionId ?? persisted.sessionId) ? { sessionId: rc.sessionId ?? persisted.sessionId } : {}),
     planEnvelope: rc.currentEnvelope,
+    ...(Object.keys(rc.readSet).length > 0 ? { readSet: { ...rc.readSet } } : {}),
     cursor: {
       currentNodeId: savedTopNodeId,
       frames: savedTopFrames,

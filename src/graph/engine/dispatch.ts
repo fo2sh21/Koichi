@@ -8,6 +8,8 @@ import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tool
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, runWithInactivityTimeout } from "./guards.ts";
+import { recordToolReadSet } from "../../tools/read-set.ts";
+import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
@@ -104,6 +106,7 @@ export async function dispatchSingleTool(
     outsideRootPolicy: opts.outsideRootPolicy,
     db,
     runId,
+    readSet: readSetForDispatch(rc, nodeId),
     planEnvelope: rc.currentEnvelope,
     // Constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
     // entries are all checked, so the tighter version wins.
@@ -353,6 +356,7 @@ export async function dispatchSingleTool(
   });
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
+  if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
 
   const repeated = trackRepeatCall({
     rc,

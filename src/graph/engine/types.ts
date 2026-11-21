@@ -81,6 +81,8 @@ export interface PersistedGraphState {
   /** Sent as the profile's session header; pinned so a resume keeps the provider's cache routing. */
   sessionId?: string;
   planEnvelope: PlanEnvelope;
+  /** Absent on older blobs; read as an empty set. */
+  readSet?: Record<string, string>;
   cursor: {
     currentNodeId: string | null;
     frames: CursorFrame[];

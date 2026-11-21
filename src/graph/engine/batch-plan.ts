@@ -33,6 +33,7 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
     stateDir: rc.opts.stateDir,
     harnessRoot: rc.opts.harnessRoot,
     approvalsAllow: rc.opts.approvalsAllow,
+    readSet: rc.readSet,
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
   });
 }

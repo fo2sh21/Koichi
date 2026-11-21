@@ -34,6 +34,7 @@ export interface CheckOptions {
   stateDir?: string;
   harnessRoot?: string;
   registry?: ToolRegistry;
+  readSet?: Readonly<Record<string, string>>;
 }
 
 export interface Verdict {

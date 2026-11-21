@@ -119,6 +119,7 @@ export class RunContext {
   readonly stateMap: Map<string, unknown>;
   readonly observations: unknown[];
   readonly trackedPaths: Set<string>;
+  readonly readSet: Record<string, string>;
   readonly callHistory: { sig: string; resultHash: string }[];
   readonly repairCounts: Map<string, number>;
   readonly activeSubgraphs: SubgraphStackFrame[];
@@ -169,6 +170,7 @@ export class RunContext {
     this.stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
     this.observations = boundObservations(persisted.cursor.observations);
     this.trackedPaths = new Set<string>(persisted.cursor.trackedPaths);
+    this.readSet = { ...(persisted.readSet ?? {}) };
     this.callHistory = [...persisted.cursor.callHistory];
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
     this.consecutiveFailures = persisted.cursor.consecutiveFailures;
