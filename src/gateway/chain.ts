@@ -25,7 +25,8 @@ import {
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
 import { argHash, deniedHash } from "./grants.ts";
-import { matchingGrant } from "./grant-match.ts";
+import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
+import type { ProjectGrants } from "./policy.ts";
 
 export type Mode = "plan" | "build";
 
@@ -52,6 +53,7 @@ export interface CheckOptions {
   approvalsAllow?: readonly string[];
   humanApprovalId?: string;
   amendmentApproved?: boolean;
+  projectGrants?: ProjectGrants;
   nodeReversibility?: Reversibility;
   stateDir?: string;
   harnessRoot?: string;
@@ -73,6 +75,7 @@ export interface Verdict {
   amendmentRequired?: boolean;
   autoApprovedBy?: string;
   grantEventId?: number;
+  policyGrant?: { sha256: string; index: number };
 }
 
 const MAX_TOOL_NAME = 256;
@@ -309,7 +312,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   }
 
   const grantAllow = (
-    granted: { eventId: number },
+    source: { grantEventId: number } | { policyGrant: { sha256: string; index: number } },
     classification: Classification,
     reason: "read-tier" | "build-tier",
   ): Verdict => ({
@@ -322,15 +325,22 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     classification,
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
-    grantEventId: granted.eventId,
+    ...source,
   });
+
+  const grantSource = (classification: Classification) => {
+    const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
+    if (granted) return { grantEventId: granted.eventId };
+    const index = opts.projectGrants ? matchingPolicyGrant(opts.projectGrants.grants, tool, args, classification) : undefined;
+    return index === undefined ? undefined : { policyGrant: { sha256: opts.projectGrants!.sha256, index } };
+  };
 
   if (!inProjectRoot) {
     if (def.tier === "read") {
       if (!allowOutsideReads && !alwaysAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
-        if (granted) return grantAllow(granted, classification, "read-tier");
+        const source = grantSource(classification);
+        if (source) return grantAllow(source, classification, "read-tier");
         return {
           verdict: "ask",
           reason: "outside-root read requires approval",
@@ -346,8 +356,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     } else {
       if (!alwaysAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
-        if (granted) return grantAllow(granted, classification, "build-tier");
+        const source = grantSource(classification);
+        if (source) return grantAllow(source, classification, "build-tier");
         return {
           verdict: "ask",
           reason: "outside-root write requires approval",

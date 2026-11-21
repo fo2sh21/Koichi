@@ -5,6 +5,7 @@ import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
+import type { ProjectGrants } from "../../gateway/policy.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
@@ -122,6 +123,7 @@ export interface GraphExecutorOptions {
   /** Merged operator config instructions; pinned into the prefix at run start, so later edits never reach a running run. */
   operatorInstructions?: string;
   approvalsAllow?: readonly string[];
+  projectGrants?: ProjectGrants;
   random?: () => number;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
   repeatedCallWarn?: number;

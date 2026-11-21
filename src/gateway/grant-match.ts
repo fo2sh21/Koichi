@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Classification } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { activeGrants, argHash, type GrantRow } from "./grants.ts";
+import type { PolicyGrant } from "./policy.ts";
 
 export function matchingGrant(
   db: Database,
@@ -18,6 +19,24 @@ export function matchingGrant(
     if (classification.outsideWrite && row.argHash === null) continue;
     if (classification.runsProjectCode && row.taint !== true) continue;
     return row;
+  }
+  return undefined;
+}
+
+export function matchingPolicyGrant(
+  grants: readonly PolicyGrant[],
+  tool: string,
+  args: unknown,
+  classification: Classification,
+): number | undefined {
+  const wanted = argHash(tool, args);
+  for (let i = 0; i < grants.length; i++) {
+    const grant = grants[i]!;
+    if (grant.grantKey !== classification.grantKey) continue;
+    if (grant.argHash !== undefined && grant.argHash !== wanted) continue;
+    if (classification.outsideWrite && grant.argHash === undefined) continue;
+    if (classification.runsProjectCode && grant.taint !== true) continue;
+    return i;
   }
   return undefined;
 }

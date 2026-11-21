@@ -8,6 +8,7 @@ import { verifyProjections } from "../core/projections.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
+import { loadProjectPolicy } from "../gateway/policy.ts";
 import { listGrants, revokeGrant } from "../gateway/grants.ts";
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
@@ -16,6 +17,7 @@ import { runCalibrateCommand } from "./calibrate-cmd.ts";
 import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
+import { runPolicyCommand } from "./cli-policy.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
@@ -501,6 +503,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, modelOpts, quota } = live;
+      const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
+      if (policy.status === "ignored") console.error(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`);
       const out = await runGraph(db, runId, manifest, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -513,6 +517,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         notifyOnly: hasFlag("--notify-only"),
         stateDir,
         harnessRoot,
+        ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...modelOpts,
         ...(quota ? { quota } : {}),
@@ -546,6 +551,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
+      const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
+      if (policy.status === "ignored") console.error(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`);
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -562,6 +569,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         answer,
         humanApprovalId,
         denyAsk: hasFlag("--deny-ask"),
+        ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
         ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
         ...modelOpts,
         ...(quota ? { quota } : {}),
@@ -579,6 +587,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "trust") {
       return { exitCode: 0, output: trustCliProject(stateDir, projectRoot) };
+    }
+
+    if (cmd === "policy") {
+      return runPolicyCommand(args.slice(1), { stateDir, projectRoot });
     }
 
     if (cmd === "quota") {

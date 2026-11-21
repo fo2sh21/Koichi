@@ -114,6 +114,7 @@ export async function dispatchSingleTool(
     stateDir: opts.stateDir,
     harnessRoot: opts.harnessRoot,
     approvalsAllow: opts.approvalsAllow,
+    ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
   });
   const verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
@@ -215,6 +216,7 @@ export async function dispatchSingleTool(
         humanApprovalId: approvalToUse ?? null,
         ...(verdict.autoApprovedBy ? { autoApprovedBy: verdict.autoApprovedBy } : {}),
         ...(verdict.grantEventId !== undefined ? { grantEventId: verdict.grantEventId } : {}),
+        ...(verdict.policyGrant ? { policyGrant: verdict.policyGrant } : {}),
       },
       { parentId: proposalEventId, actor: "kernel" },
     ),
