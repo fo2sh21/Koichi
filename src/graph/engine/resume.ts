@@ -11,7 +11,8 @@ import {
   type AcquiredWorkspaceLease,
 } from "../../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, readManifest, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
-import { getAlwaysAllow, getPinnedConstraints, setAlwaysAllow } from "../../gateway/gateway.ts";
+import { getPinnedConstraints } from "../../gateway/gateway.ts";
+import { recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
@@ -79,8 +80,9 @@ export async function resumeGraph(
   if (row.status !== "paused") {
     throw new Error(`cannot resume run ${runId}: status is '${row.status}' (expected 'paused')`);
   }
-  if (opts.alwaysAllow === true && !getAlwaysAllow(db, runId)) {
-    withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
+  const registryVersion = (opts.registry ?? defaultRegistry()).version;
+  if (opts.alwaysAllow === true && !runAlwaysAllow(db, runId, registryVersion)) {
+    withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, registryVersion));
   }
   validateResumeGrantOptions(opts);
 

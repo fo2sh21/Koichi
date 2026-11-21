@@ -1,3 +1,4 @@
+import { projectedAlwaysAllow } from "../core/projections.ts";
 import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
 import { canonicalJson } from "../core/jcs.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
@@ -164,4 +165,15 @@ export function deniedHash(db: Database, runId: string, grantKey: string, hash: 
     )
     .get(runId, grantKey, hash) as { one: number } | null;
   return row !== null;
+}
+
+export const ALWAYS_ALLOW_GRANT_KEY = "always_allow";
+
+export function recordAlwaysAllowGrant(db: Database, runId: string, registryVersion: string): LogEvent {
+  return recordGrant(db, runId, { scope: "run", tool: "write_file", grantKey: ALWAYS_ALLOW_GRANT_KEY, taint: false, registryVersion }, "user");
+}
+
+export function runAlwaysAllow(db: Database, runId: string, registryVersion: string): boolean {
+  if (projectedAlwaysAllow(db, runId)) return true;
+  return activeGrants(db, runId, registryVersion).some((g) => g.scope === "run" && g.grantKey === ALWAYS_ALLOW_GRANT_KEY);
 }

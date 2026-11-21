@@ -7,7 +7,7 @@ import { getAlwaysAllow } from "../src/gateway/gateway.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { buildDirectGraph } from "../src/graph/nodes.ts";
 
-// --always-allow must record setAlwaysAllow for the run; it used to be accepted and silently ignored.
+// --always-allow must record a run grant for the run; it used to be accepted and silently ignored.
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -34,14 +34,14 @@ const common = (s: ReturnType<typeof setup>) => [
 ];
 
 describe("CLI --always-allow", () => {
-  test("run --always-allow logs policy.always_allow_changed and the outside-root write proceeds", async () => {
+  test("run --always-allow records a run grant and the outside-root write proceeds", async () => {
     const s = setup();
     const out = await runCli(["run", s.manifestPath, "--run-id", "aa-run", "--always-allow", ...common(s)]);
     const db = openLog(s.dbPath);
     try {
-      const ev = readRun(db, "aa-run").filter((e) => e.kind === "policy.always_allow_changed");
-      expect(ev.map((e) => [e.actor, JSON.parse(e.payload).enabled])).toEqual([["user", true]]);
-      expect(getAlwaysAllow(db, "aa-run")).toBe(true);
+      const ev = readRun(db, "aa-run").filter((e) => e.kind === "grant.recorded");
+      expect(ev.map((e) => [e.actor, JSON.parse(e.payload).scope, JSON.parse(e.payload).grantKey])).toEqual([["user", "run", "always_allow"]]);
+      expect(readRun(db, "aa-run").some((e) => e.kind === "policy.always_allow_changed")).toBe(false);
     } finally {
       db.close();
     }
@@ -61,16 +61,16 @@ describe("CLI --always-allow", () => {
     }
   });
 
-  test("resume --always-allow logs the policy once and the paused write proceeds", async () => {
+  test("resume --always-allow records the grant once and the paused write proceeds", async () => {
     const s = setup();
     const paused = await runCli(["run", s.manifestPath, "--run-id", "aa-res", ...common(s)]);
     expect((paused.output as { status: string }).status).toBe("paused");
     const res = await runCli(["resume", "aa-res", "--always-allow", "--approve-plan", ...common(s)]);
     const db = openLog(s.dbPath);
     try {
-      const ev = readRun(db, "aa-res").filter((e) => e.kind === "policy.always_allow_changed");
+      const ev = readRun(db, "aa-res").filter((e) => e.kind === "grant.recorded");
       expect(ev.length).toBe(1);
-      expect(getAlwaysAllow(db, "aa-res")).toBe(true);
+      expect(getAlwaysAllow(db, "aa-res")).toBe(false);
     } finally {
       db.close();
     }

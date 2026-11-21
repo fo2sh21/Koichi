@@ -336,6 +336,7 @@ export async function executeFromState(
                   allowedRoots: opts.outsideRootPolicy?.allowedRoots,
                   allowOutsideReads: opts.outsideRootPolicy?.allowReads,
                   alwaysAllow: opts.alwaysAllow,
+                  registry: opts.registry,
                   stateDir: opts.stateDir,
                   harnessRoot: opts.harnessRoot,
                   verifierHooks: opts.verifierHooks,

@@ -1,8 +1,9 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, setRunStatus, type LogEvent } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
-import { getAlwaysAllow, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
-import type { ToolRegistry } from "../tools/registry.ts";
+import { getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { runAlwaysAllow } from "../gateway/grants.ts";
 import { verifyRegistrySnapshotParity, type DesugaredGraph, type RegistrySnapshot } from "./desugar.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import type { StaticMaxSurface } from "./nodes.ts";
@@ -98,7 +99,7 @@ export function evaluatePlanGate(
     return { status: "failed", reason: "self_config_blocked" };
   }
 
-  const alwaysAllow = getAlwaysAllow(db, runId);
+  const alwaysAllow = runAlwaysAllow(db, runId, (opts.registry ?? defaultRegistry()).version);
   const needsApproval =
     ALWAYS_ASK_EFFECT_CLASSES.has(graph.maxEffectClass) ||
     graph.hasIrreversible ||

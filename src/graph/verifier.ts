@@ -1,7 +1,8 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { appendEvent, getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
-import { getAlwaysAllow } from "../gateway/gateway.ts";
+import { runAlwaysAllow } from "../gateway/grants.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { MAX_BLOB_BYTES, readManifest, sha256Hex } from "../core/state-dir.ts";
 import {
   hashCanonicalPath,
@@ -38,6 +39,7 @@ export interface RunVerifierOptions {
   allowedRoots?: readonly string[];
   allowOutsideReads?: boolean;
   alwaysAllow?: boolean;
+  registry?: ToolRegistry;
   stateDir?: string;
   harnessRoot?: string;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
@@ -173,7 +175,7 @@ function safeReadVerifierFile(
 export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<VerifierOutcome> {
   const opts: RunVerifierOptions = {
     ...optsIn,
-    alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? getAlwaysAllow(optsIn.db, optsIn.runId) : false),
+    alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? runAlwaysAllow(optsIn.db, optsIn.runId, (optsIn.registry ?? defaultRegistry()).version) : false),
   };
   const { db, runId, nodeId, spec } = opts;
   const activeEffects = collectActiveEffectRecords(db, runId, opts.stateDir);

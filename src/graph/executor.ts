@@ -2,7 +2,8 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
-import { setAlwaysAllow } from "../gateway/gateway.ts";
+import { recordAlwaysAllowGrant } from "../gateway/grants.ts";
+import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
 import { type GraphManifestSpec } from "./nodes.ts";
@@ -56,9 +57,8 @@ export async function runGraph(
       }),
     );
 
-    // A caller's alwaysAllow becomes per-run policy only through the logged setAlwaysAllow event, never an unlogged side channel.
     if (opts.alwaysAllow === true) {
-      withLogWriteRetry("setAlwaysAllow", () => setAlwaysAllow(db, runId, true, "user"));
+      withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, (opts.registry ?? defaultRegistry()).version));
     }
     withLogWriteRetry("sweepOrphans", () => sweepOrphans(db, runId, { stateDir: opts.stateDir }));
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));

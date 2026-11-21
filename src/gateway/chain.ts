@@ -24,7 +24,7 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
-import { argHash, deniedHash } from "./grants.ts";
+import { argHash, deniedHash, runAlwaysAllow } from "./grants.ts";
 import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
 import type { ProjectGrants } from "./policy.ts";
 
@@ -99,7 +99,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
   let alwaysAllow = false;
   if (opts.db && opts.runId) {
-    alwaysAllow = getAlwaysAllow(opts.db, opts.runId);
+    alwaysAllow = runAlwaysAllow(opts.db, opts.runId, (opts.registry ?? defaultRegistry()).version);
   } else if (opts.alwaysAllow === true) {
     if (!opts.outsideRootPolicy) {
       return { verdict: "deny", reason: "always-allow requires kernel run state or explicit outsideRootPolicy" };
