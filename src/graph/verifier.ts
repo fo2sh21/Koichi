@@ -14,6 +14,7 @@ import {
   type EffectClass,
 } from "../tools/contracts.ts";
 import { readFileTool } from "../tools/read_file.ts";
+import { readMovedFiles, unscrubHomeDir } from "../core/checkpoint-multipath.ts";
 import type { VerifierCheckSpec } from "./nodes.ts";
 
 export interface HostVerifierContext {
@@ -114,6 +115,23 @@ function collectActiveEffectRecords(db: Database, runId: string, stateDir?: stri
           postSha256: typeof p.output?.postSha256 === "string" ? p.output.postSha256 : null,
           humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
         });
+        const moved = p.output && typeof p.output === "object" ? readMovedFiles(p.output) : null;
+        if (moved) {
+          for (const m of moved) {
+            const toAbs = unscrubHomeDir(m.toAbs);
+            out.push({
+              eventId: e.id,
+              seq: e.seq,
+              nodeId: typeof p.nodeId === "string" ? p.nodeId : null,
+              tool: toolName,
+              effectClass,
+              abs: toAbs,
+              targetHash: hashCanonicalPath(toAbs),
+              postSha256: m.sha256,
+              humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
+            });
+          }
+        }
       } catch {}
     }
   }

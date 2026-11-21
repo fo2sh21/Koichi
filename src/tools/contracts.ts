@@ -88,6 +88,25 @@ export interface Classification {
   runsProjectCode: boolean;
 }
 
+export interface MovedFileRecord {
+  fromAbs: string;
+  toAbs: string;
+  sha256: string;
+  size: number;
+  blobRef: string | null;
+  blobExcludedReason?: string;
+  toExistedBefore: boolean;
+  toPreSha256: string | null;
+  toBackupBlobRef: string | null;
+}
+
+export interface DeletedFileRecord {
+  abs: string;
+  preSha256: string | null;
+  backupBlobRef: string | null;
+  blobExcludedReason?: string;
+}
+
 export interface ToolDef {
   name: string;
   version?: string;

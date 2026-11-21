@@ -18,6 +18,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
 import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
@@ -137,7 +138,17 @@ export function createCheckpoint(
     for (const p of opts.paths) {
       const resolved = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], p);
       if (resolved.status === "ok") {
-        candidateFiles.push(resolved.abs);
+        let dirWalk: string[] | null = null;
+        try {
+          const lst = lstatSync(resolved.abs);
+          if (!lst.isSymbolicLink() && lst.isDirectory()) dirWalk = [];
+        } catch {}
+        if (dirWalk) {
+          walkWorkspaceRegularFiles(resolved.abs, rootReal, opts.stateDir, opts.harnessRoot, dirWalk);
+          candidateFiles.push(...dirWalk);
+        } else {
+          candidateFiles.push(resolved.abs);
+        }
       } else if (resolved.status === "missing") {
         candidateFiles.push(resolved.candidateAbs);
       }
@@ -298,6 +309,7 @@ interface PostCheckpointWrite {
   preSha256: string | null;
   postSha256: string;
   backupBlobRef: string | null;
+  expectAbsent: boolean;
   createdDirs: string[];
   rawOutput: unknown;
 }
@@ -543,7 +555,13 @@ export async function rollbackToCheckpoint(
             seq: e.seq,
           });
         }
-        if (p.output && typeof p.output.abs === "string" && typeof p.output.postSha256 === "string") {
+        const hasMultiPath = p.output ? hasMultiPathOutput(p.output) : false;
+        if (
+            p.output &&
+            typeof p.output.abs === "string" &&
+            typeof p.output.postSha256 === "string" &&
+            !hasMultiPath
+          ) {
           let unScrubbedAbs: string | null = null;
           if (opts.stateDir && typeof (p as { targetManifestRef?: unknown }).targetManifestRef === "string") {
             try {
@@ -570,7 +588,8 @@ export async function rollbackToCheckpoint(
           const resolvedCreatedDirs = Array.isArray(p.output.createdDirs)
             ? p.output.createdDirs
                 .map((cd) => {
-                  const rCd = resolveInAllowedRoots(writeRootReal, opts.allowedRoots ?? [], cd);
+                  if (typeof cd !== "string") return null;
+                  const rCd = resolveInAllowedRoots(writeRootReal, opts.allowedRoots ?? [], unscrubHomeDir(cd));
                   return rCd.status === "ok" ? rCd.abs : rCd.status === "missing" ? rCd.candidateAbs : null;
                 })
                 .filter((x): x is string => typeof x === "string")
@@ -589,9 +608,20 @@ export async function rollbackToCheckpoint(
             preSha256: p.output.preSha256 ?? null,
             postSha256: p.output.postSha256,
             backupBlobRef: p.output.backupBlobRef ?? null,
+            expectAbsent: false,
             createdDirs: resolvedCreatedDirs,
             rawOutput: p.output,
           });
+        } else if (p.output && hasMultiPath) {
+          for (const w of multiPathWrites(p.output, {
+            tool: toolName,
+            reversibility: rev,
+            projectRoot: opts.projectRoot,
+            allowedRoots: opts.allowedRoots ?? [],
+            rootRealFor: findMatchedRootReal,
+          })) {
+            postWrites.push({ eventId: e.id, seq: e.seq, ...w });
+          }
         }
       } catch {}
     }
@@ -700,17 +730,24 @@ export async function rollbackToCheckpoint(
 
       if (!opts.force && !alreadyRestored && !alreadyCompensated) {
         if (!pathPresent(latest.abs)) {
-          return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
-        }
-        const lstNow = lstatSync(latest.abs);
-        if (lstNow.isSymbolicLink() || !lstNow.isFile() || lstNow.nlink > 1) {
-          return emitBlocked(`drift detected: mutated path ${latest.abs} is now a symlink/directory/hardlink`);
-        }
-        const currentSha = sha256Hex(readFileSync(latest.abs));
-        if (currentSha !== latest.postSha256) {
+          if (!latest.expectAbsent) {
+            return emitBlocked(`drift detected: mutated path ${latest.abs} was externally deleted before rollback`);
+          }
+        } else if (latest.expectAbsent) {
           return emitBlocked(
-            `drift detected on ${latest.abs}: disk sha256 ${currentSha.slice(0, 12)} != expected postSha256 ${latest.postSha256.slice(0, 12)}`,
+            `drift detected: path ${latest.abs} was expected absent after move/delete but is present`,
           );
+        } else {
+          const lstNow = lstatSync(latest.abs);
+          if (lstNow.isSymbolicLink() || !lstNow.isFile() || lstNow.nlink > 1) {
+            return emitBlocked(`drift detected: mutated path ${latest.abs} is now a symlink/directory/hardlink`);
+          }
+          const currentSha = sha256Hex(readFileSync(latest.abs));
+          if (currentSha !== latest.postSha256) {
+            return emitBlocked(
+              `drift detected on ${latest.abs}: disk sha256 ${currentSha.slice(0, 12)} != expected postSha256 ${latest.postSha256.slice(0, 12)}`,
+            );
+          }
         }
       } else if (pathPresent(latest.abs)) {
         const lstNow = lstatSync(latest.abs);
@@ -732,9 +769,13 @@ export async function rollbackToCheckpoint(
             restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: ckptEntry.blobRef });
           }
         } else if (manifest.scopedToPaths) {
-          return emitBlocked(
-            `scoped checkpoint ${checkpointId} does not cover post-checkpoint mutated path ${latest.abs}`,
-          );
+          if (latest.expectAbsent && earliest.backupBlobRef) {
+            restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+          } else {
+            return emitBlocked(
+              `scoped checkpoint ${checkpointId} does not cover post-checkpoint mutated path ${latest.abs}`,
+            );
+          }
         } else {
           if (!earliest.existedBefore) {
             restorePlan.push({ abs: latest.abs, action: "unlink" });

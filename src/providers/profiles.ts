@@ -22,6 +22,12 @@ export interface DialectProfile {
   imageInput?: boolean;
   instructionFiles?: "pair" | "off";
   governor?: GovernorSettings;
+  editPolicy?: "exact" | "cascade";
+}
+
+export function editPolicyOf(profile: DialectProfile): "exact" | "cascade" {
+  if (profile.editPolicy) return profile.editPolicy;
+  return profile.keyRequired === false ? "cascade" : "exact";
 }
 
 export const OPENCODE_GO: DialectProfile = {
