@@ -1,0 +1,226 @@
+import { describe, expect, test } from "bun:test";
+import { isBlockedIp, safeFetch, validateFetchUrl, type FetchTarget, type LookupEntry, type RawFetchResponse } from "../src/net/ssrf.ts";
+
+describe("isBlockedIp", () => {
+  test("blocks private, loopback, link-local, CGNAT, zero, multicast, and reserved IPv4 addresses", () => {
+    const blocked = [
+      "0.0.0.0",
+      "0.1.2.3",
+      "10.0.0.1",
+      "10.255.255.254",
+      "100.64.0.1",
+      "100.127.255.254",
+      "127.0.0.1",
+      "127.255.255.254",
+      "169.254.169.254",
+      "172.16.0.1",
+      "172.31.255.254",
+      "192.0.0.1",
+      "192.168.1.1",
+      "198.18.0.1",
+      "198.19.255.254",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip)).toBe(true);
+    }
+  });
+
+  test("allows public IPv4 addresses", () => {
+    const allowed = ["93.184.216.34", "1.1.1.1", "8.8.8.8", "100.128.0.1", "172.32.0.1", "198.20.0.1"];
+    for (const ip of allowed) {
+      expect(isBlockedIp(ip)).toBe(false);
+    }
+  });
+
+  test("blocks special and IPv4-mapped blocked IPv6 addresses", () => {
+    const blocked = [
+      "::",
+      "::1",
+      "fc00::1",
+      "fd00::1",
+      "fe80::1",
+      "ff02::1",
+      "100::1",
+      "2001:db8::1",
+      "::ffff:127.0.0.1",
+      "::ffff:169.254.169.254",
+      "::ffff:7f00:1",
+      "0:0:0:0:0:ffff:7f00:1",
+      "0000:0000:0000:0000:0000:ffff:a9fe:a9fe",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip)).toBe(true);
+    }
+  });
+
+  test("allows public IPv6 and IPv4-mapped public IPv6 addresses", () => {
+    expect(isBlockedIp("2606:2800:220:1:248:1893:25c8:1946")).toBe(false);
+    expect(isBlockedIp("::ffff:93.184.216.34")).toBe(false);
+    expect(isBlockedIp("::ffff:5db8:d822")).toBe(false);
+  });
+
+  test("fails closed on invalid or unparseable IP strings", () => {
+    for (const bad of ["", "not-an-ip", "999.0.0.1", "127.0.1", "fe80::1%eth0", "1::2::3", "::ffff:999.1.1.1"]) {
+      expect(isBlockedIp(bad)).toBe(true);
+    }
+  });
+});
+
+describe("validateFetchUrl", () => {
+  test("rejects disallowed schemes, credentials, empty hostnames, and literal blocked IPs", () => {
+    expect(validateFetchUrl("file:///etc/passwd").ok).toBe(false);
+    expect(validateFetchUrl("ftp://example.com/resource").ok).toBe(false);
+    expect(validateFetchUrl("http://user:pass@example.com/").ok).toBe(false);
+    expect(validateFetchUrl("https://token@example.com/").ok).toBe(false);
+    expect(validateFetchUrl("http://127.0.0.1/").ok).toBe(false);
+    expect(validateFetchUrl("http://169.254.169.254/latest/meta-data").ok).toBe(false);
+    expect(validateFetchUrl("http://[::1]/").ok).toBe(false);
+    expect(validateFetchUrl("http://[::ffff:7f00:1]/").ok).toBe(false);
+    expect(validateFetchUrl("not a url").ok).toBe(false);
+  });
+
+  test("accepts valid http and https URLs with public hosts or public literal IPs", () => {
+    const r1 = validateFetchUrl("https://example.com/docs?q=1");
+    expect(r1.ok).toBe(true);
+    expect(validateFetchUrl("http://93.184.216.34/").ok).toBe(true);
+    expect(validateFetchUrl("http://[2606:2800:220:1:248:1893:25c8:1946]/").ok).toBe(true);
+  });
+});
+
+describe("safeFetch", () => {
+  test("resolves DNS once per hop and passes the pinned IP directly to request (anti-rebinding)", async () => {
+    let lookupCalls = 0;
+    const seenTargets: FetchTarget[] = [];
+
+    const lookup = async (_hostname: string): Promise<readonly LookupEntry[]> => {
+      lookupCalls += 1;
+      if (lookupCalls === 1) return [{ address: "93.184.216.34", family: 4 }];
+      return [{ address: "127.0.0.1", family: 4 }];
+    };
+
+    const request = async (target: FetchTarget) => {
+      seenTargets.push(target);
+      return {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+        body: Buffer.from("ok", "utf8"),
+        truncated: false,
+      };
+    };
+
+    const res = await safeFetch("https://rebind.example/data", { lookup, request });
+    expect(lookupCalls).toBe(1);
+    expect(seenTargets).toHaveLength(1);
+    expect(seenTargets[0]!.ip).toBe("93.184.216.34");
+    expect(seenTargets[0]!.hostHeader).toBe("rebind.example");
+    expect(seenTargets[0]!.servername).toBe("rebind.example");
+    expect(res.status).toBe(200);
+    expect(res.body.toString("utf8")).toBe("ok");
+  });
+
+  test("fails closed when DNS returns empty list or includes any blocked IP", async () => {
+    let requestCalled = false;
+    const request = async () => {
+      requestCalled = true;
+      return { status: 200, headers: {}, body: Buffer.alloc(0), truncated: false };
+    };
+
+    await expect(
+      safeFetch("https://empty.example/", { lookup: async () => [], request }),
+    ).rejects.toThrow(/no addresses/i);
+
+    await expect(
+      safeFetch("https://mixed.example/", {
+        lookup: async () => [
+          { address: "93.184.216.34", family: 4 },
+          { address: "127.0.0.1", family: 4 },
+        ],
+        request,
+      }),
+    ).rejects.toThrow(/blocked/i);
+
+    expect(requestCalled).toBe(false);
+  });
+
+  test("re-checks SSRF rules on redirect to metadata IP or private hostname", async () => {
+    const lookup = async (hostname: string): Promise<readonly LookupEntry[]> => {
+      if (hostname === "public.example") return [{ address: "93.184.216.34", family: 4 }];
+      if (hostname === "internal.example") return [{ address: "127.0.0.1", family: 4 }];
+      throw new Error(`unexpected lookup: ${hostname}`);
+    };
+
+    await expect(
+      safeFetch("https://public.example/start", {
+        lookup,
+        request: async () => ({
+          status: 302,
+          headers: { location: "http://169.254.169.254/latest/meta-data" },
+          body: Buffer.alloc(0),
+          truncated: false,
+        }),
+      }),
+    ).rejects.toThrow(/blocked/i);
+
+    await expect(
+      safeFetch("https://public.example/start", {
+        lookup,
+        request: async (target): Promise<RawFetchResponse> => {
+          if (target.url.hostname === "public.example") {
+            return {
+              status: 302,
+              headers: { location: "https://internal.example/secret" },
+              body: Buffer.alloc(0),
+              truncated: false,
+            };
+          }
+          throw new Error("should never connect to internal.example");
+        },
+      }),
+    ).rejects.toThrow(/blocked/i);
+  });
+
+  test("follows valid relative redirects and rejects loops exceeding maxRedirects", async () => {
+    const lookup = async (_hostname: string): Promise<readonly LookupEntry[]> => [
+      { address: "93.184.216.34", family: 4 },
+    ];
+
+    const res = await safeFetch("https://example.com/old", {
+      lookup,
+      request: async (target): Promise<RawFetchResponse> => {
+        if (target.url.pathname === "/old") {
+          return {
+            status: 301,
+            headers: { location: "/new" },
+            body: Buffer.alloc(0),
+            truncated: false,
+          };
+        }
+        return {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+          body: Buffer.from("arrived", "utf8"),
+          truncated: false,
+        };
+      },
+    });
+    expect(res.url).toBe("https://example.com/new");
+    expect(res.redirects).toBe(1);
+    expect(res.body.toString("utf8")).toBe("arrived");
+
+    await expect(
+      safeFetch("https://example.com/loop", {
+        maxRedirects: 2,
+        lookup,
+        request: async () => ({
+          status: 302,
+          headers: { location: "/loop" },
+          body: Buffer.alloc(0),
+          truncated: false,
+        }),
+      }),
+    ).rejects.toThrow(/too many redirects/i);
+  });
+});
