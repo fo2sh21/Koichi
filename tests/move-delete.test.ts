@@ -9,7 +9,7 @@ import { runGraph } from "../src/graph/executor.ts";
 import { resumeGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, editPolicyOf, localProfile } from "../src/providers/profiles.ts";
-import { createRegistry, defaultRegistry } from "../src/tools/registry.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { movePathTool } from "../src/tools/move_path.ts";
 import { deletePathTool } from "../src/tools/delete_path.ts";
 
@@ -35,7 +35,7 @@ function scratch(): { root: string; ext: string; stateDir: string; dbPath: strin
   return { root, ext, stateDir, dbPath: join(base, "runs.db") };
 }
 
-const registry = createRegistry([...defaultRegistry().tools.values(), movePathTool, deletePathTool]);
+const registry = defaultRegistry();
 
 function ctxFor(root: string, stateDir: string) {
   return { projectRoot: root, stateDir };

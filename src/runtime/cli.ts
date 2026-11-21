@@ -21,7 +21,7 @@ import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
-import { SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
+import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -153,7 +153,7 @@ export function auditToolsTierMatrix(
     }
     if (def.classifyRange) {
       for (const cls of def.classifyRange) {
-        if (!allowedSet || !allowedSet.has(cls)) {
+        if (!allowedSet || (!allowedSet.has(cls) && (def.tier === "read" || EFFECT_CLASS_RANK[cls] <= EFFECT_CLASS_RANK[eff]))) {
           findings.push(`registered tool '${toolName}' classify may return ${cls}, not allowed for tier=${def.tier}`);
         }
       }

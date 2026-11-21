@@ -94,6 +94,7 @@ export const runCmdTool: ToolDef = {
   inputSchema: runCmdInputSchema,
   schemaVersion: 1,
   tier: "spawn",
+  effectClass: "process_spawn",
   classify: (args, ctx) => {
     const rec = args as Record<string, unknown>;
     if (typeof rec.readHandle === "string" && rec.readHandle.length > 0) {

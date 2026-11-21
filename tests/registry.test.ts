@@ -150,6 +150,9 @@ describe("envelope defaults from registry metadata (#15c)", () => {
     expect(desugarManifest(reasonGraph("file_write"), { projectRoot: root }).planEnvelope.allowedTools).toEqual([
       "ask_user",
       "current_time",
+      "delete_path",
+      "edit_file",
+      "move_path",
       "read_file",
       "write_file",
     ]);
@@ -178,7 +181,7 @@ describe("registry pinning", () => {
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
     expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
     expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);
-    expect(pinned.snapshotHash).toBe("445bd75c34eac3a77d653dd03cac5dc5f2c467afd1b61e49af7153b1ae95e867");
+    expect(pinned.snapshotHash).toBe("475746d50a0fe97c31a1b1b039e66e45b9feb870063c42c2d9fee1a6dce83a77");
 
     const bumped = createRegistry([readFileTool, { ...writeFileTool, schemaVersion: 2 }]);
     const used = verifyRegistrySnapshotParity(pinned, undefined, bumped, ["read_file", "write_file"]);

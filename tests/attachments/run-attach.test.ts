@@ -13,6 +13,11 @@ import type { GraphManifestSpec } from "../../src/graph/nodes.ts";
 import { localProfile } from "../../src/providers/profiles.ts";
 import { createStubProvider, stubTurn } from "../../src/providers/stub.ts";
 import { auditRun, replayRun } from "../../src/runtime/cli.ts";
+import { askUserTool } from "../../src/tools/ask_user.ts";
+import { currentTimeTool } from "../../src/tools/current_time.ts";
+import { readFileTool } from "../../src/tools/read_file.ts";
+import { createRegistry } from "../../src/tools/registry.ts";
+import { writeFileTool } from "../../src/tools/write_file.ts";
 
 const tempDirs: string[] = [];
 
@@ -256,6 +261,7 @@ describe("run attachments", () => {
       stateDir,
       attachments,
       provider,
+      registry: createRegistry([askUserTool, currentTimeTool, readFileTool, writeFileTool]),
       repeatedCallWarn: 99,
       repeatedCallPause: 99,
       profile: localProfile("http://127.0.0.1:9/v1", {

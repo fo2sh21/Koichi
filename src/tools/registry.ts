@@ -4,7 +4,11 @@ import { sha256Hex } from "../core/state-dir.ts";
 import { askUserTool } from "./ask_user.ts";
 import { effectClassOf, type ToolDef } from "./contracts.ts";
 import { currentTimeTool } from "./current_time.ts";
+import { deletePathTool } from "./delete_path.ts";
+import { editFileTool } from "./edit_file.ts";
+import { movePathTool } from "./move_path.ts";
 import { readFileTool } from "./read_file.ts";
+import { runCmdTool } from "./run_cmd/index.ts";
 import { writeFileTool } from "./write_file.ts";
 
 export interface ToolRegistry {
@@ -86,7 +90,16 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
 let defaultInstance: ToolRegistry | undefined;
 
 export function defaultRegistry(): ToolRegistry {
-  return (defaultInstance ??= createRegistry([askUserTool, currentTimeTool, readFileTool, writeFileTool]));
+  return (defaultInstance ??= createRegistry([
+    askUserTool,
+    currentTimeTool,
+    readFileTool,
+    writeFileTool,
+    editFileTool,
+    movePathTool,
+    deletePathTool,
+    runCmdTool,
+  ]));
 }
 
 export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {
