@@ -1,0 +1,167 @@
+import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
+import { canonicalJson } from "../core/jcs.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { sha256Hex } from "../core/state-dir.ts";
+
+export type GrantScope = "once" | "run" | "project";
+
+export interface GrantRecord {
+  scope: GrantScope;
+  tool: string;
+  grantKey: string;
+  argHash?: string;
+  taint: boolean;
+  registryVersion: string;
+}
+
+export interface DenialRecord {
+  tool: string;
+  grantKey: string;
+  argHash: string;
+  registryVersion: string;
+}
+
+export interface GrantRow {
+  eventId: number;
+  kind: "grant" | "denial";
+  scope: GrantScope | null;
+  tool: string;
+  grantKey: string;
+  argHash: string | null;
+  taint: boolean;
+  registryVersion: string;
+  revoked: boolean;
+  used: boolean;
+}
+
+interface GrantRowRaw {
+  event_id: number;
+  kind: string;
+  scope: string | null;
+  tool: string;
+  grant_key: string;
+  arg_hash: string | null;
+  taint: number;
+  registry_version: string;
+  revoked: number;
+  used: number;
+}
+
+export function argHash(tool: string, args: unknown): string {
+  return sha256Hex(canonicalJson([tool, args]));
+}
+
+function requireNonEmptyString(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`${field} must be a non-empty string`);
+  }
+  return value;
+}
+
+function requireRegistryVersion(value: unknown): string {
+  return requireNonEmptyString(value, "registryVersion");
+}
+
+export function recordGrant(db: Database, runId: string, grant: GrantRecord, actor: Actor): LogEvent {
+  const scope = grant.scope;
+  if (scope !== "once" && scope !== "run" && scope !== "project") {
+    throw new Error(`scope must be 'once', 'run', or 'project', got '${String(scope)}'`);
+  }
+  const tool = requireNonEmptyString(grant.tool, "tool");
+  const grantKey = requireNonEmptyString(grant.grantKey, "grantKey");
+  const registryVersion = requireRegistryVersion(grant.registryVersion);
+  if (typeof grant.taint !== "boolean") {
+    throw new Error("taint must be a boolean");
+  }
+  let argHashValue: string | undefined;
+  if (scope === "once") {
+    argHashValue = requireNonEmptyString(grant.argHash, "argHash");
+  } else if (grant.argHash !== undefined) {
+    argHashValue = requireNonEmptyString(grant.argHash, "argHash");
+  }
+  return appendEvent(
+    db,
+    runId,
+    "grant.recorded",
+    {
+      scope,
+      tool,
+      grantKey,
+      ...(argHashValue !== undefined ? { argHash: argHashValue } : {}),
+      taint: grant.taint,
+      registryVersion,
+    },
+    { actor },
+  );
+}
+
+export function recordDenial(db: Database, runId: string, denial: DenialRecord, actor: Actor): LogEvent {
+  const tool = requireNonEmptyString(denial.tool, "tool");
+  const grantKey = requireNonEmptyString(denial.grantKey, "grantKey");
+  const argHashValue = requireNonEmptyString(denial.argHash, "argHash");
+  const registryVersion = requireRegistryVersion(denial.registryVersion);
+  return appendEvent(
+    db,
+    runId,
+    "grant.denied",
+    { tool, grantKey, argHash: argHashValue, registryVersion },
+    { actor },
+  );
+}
+
+export function revokeGrant(
+  db: Database,
+  runId: string,
+  grantEventId: number,
+  actor: Actor,
+): LogEvent {
+  if (typeof grantEventId !== "number" || !Number.isInteger(grantEventId)) {
+    throw new Error("grantEventId must be an integer");
+  }
+  return appendEvent(db, runId, "grant.revoked", { grantEventId }, { actor });
+}
+
+function toGrantRow(raw: GrantRowRaw): GrantRow {
+  const kind = raw.kind === "grant" ? "grant" : "denial";
+  const scope = raw.scope === "once" || raw.scope === "run" || raw.scope === "project" ? raw.scope : null;
+  return {
+    eventId: raw.event_id,
+    kind,
+    scope,
+    tool: raw.tool,
+    grantKey: raw.grant_key,
+    argHash: raw.arg_hash,
+    taint: raw.taint !== 0,
+    registryVersion: raw.registry_version,
+    revoked: raw.revoked !== 0,
+    used: raw.used !== 0,
+  };
+}
+
+const GRANT_ROW_COLUMNS =
+  "event_id, kind, scope, tool, grant_key, arg_hash, taint, registry_version, revoked, used";
+
+export function listGrants(db: Database, runId: string): GrantRow[] {
+  const rows = db
+    .query(`SELECT ${GRANT_ROW_COLUMNS} FROM proj_grants WHERE run_id = ? ORDER BY event_id`)
+    .all(runId) as GrantRowRaw[];
+  return rows.map(toGrantRow);
+}
+
+export function activeGrants(db: Database, runId: string, registryVersion: string): GrantRow[] {
+  const rows = db
+    .query(
+      `SELECT ${GRANT_ROW_COLUMNS} FROM proj_grants WHERE run_id = ? AND kind = 'grant' AND revoked = 0 AND used = 0 AND registry_version = ? ORDER BY event_id`,
+    )
+    .all(runId, registryVersion) as GrantRowRaw[];
+  return rows.map(toGrantRow);
+}
+
+export function deniedHash(db: Database, runId: string, grantKey: string, hash: string): boolean {
+  const row = db
+    .query(
+      "SELECT 1 AS one FROM proj_grants WHERE run_id = ? AND kind = 'denial' AND grant_key = ? AND arg_hash = ? LIMIT 1",
+    )
+    .get(runId, grantKey, hash) as { one: number } | null;
+  return row !== null;
+}

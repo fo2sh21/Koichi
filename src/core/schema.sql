@@ -117,6 +117,20 @@ CREATE TABLE IF NOT EXISTS proj_transcript (
   PRIMARY KEY (run_id, seq, idx)
 );
 
+CREATE TABLE IF NOT EXISTS proj_grants (
+  event_id INTEGER PRIMARY KEY REFERENCES events(id),
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  kind TEXT NOT NULL CHECK (kind IN ('grant', 'denial')),
+  scope TEXT CHECK (scope IN ('once', 'run', 'project')),
+  tool TEXT NOT NULL,
+  grant_key TEXT NOT NULL,
+  arg_hash TEXT,
+  taint INTEGER NOT NULL DEFAULT 0,
+  registry_version TEXT NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  used INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
 BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a new event instead');

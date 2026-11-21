@@ -41,7 +41,7 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
   win_steps_set: 0,
 };
 
-const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript"];
+const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript", "proj_grants"];
 
 const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
 
@@ -72,6 +72,51 @@ function ensureBudgetRow(db: Database, runId: string): void {
 
 export function applyProjections(db: Database, e: ProjectionEvent): void {
   switch (e.kind) {
+    case "grant.recorded": {
+      if (e.actor !== "user") return;
+      const p = parse(e.payload);
+      const scope = p?.scope;
+      const tool = p?.tool;
+      const grantKey = p?.grantKey;
+      const argHash = p?.argHash;
+      const taint = p?.taint;
+      const registryVersion = p?.registryVersion;
+      if (scope !== "once" && scope !== "run" && scope !== "project") return;
+      if (typeof tool !== "string" || tool.length === 0) return;
+      if (typeof grantKey !== "string" || grantKey.length === 0) return;
+      if (typeof registryVersion !== "string" || registryVersion.length === 0) return;
+      if (typeof taint !== "boolean") return;
+      if (scope === "once") {
+        if (typeof argHash !== "string" || argHash.length === 0) return;
+      } else if (argHash !== undefined && typeof argHash !== "string") return;
+      db.query(
+        "INSERT INTO proj_grants (event_id, run_id, kind, scope, tool, grant_key, arg_hash, taint, registry_version, revoked, used) VALUES (?, ?, 'grant', ?, ?, ?, ?, ?, ?, 0, 0)",
+      ).run(e.id, e.run_id, scope, tool, grantKey, argHash ?? null, taint ? 1 : 0, registryVersion);
+      return;
+    }
+    case "grant.denied": {
+      if (e.actor !== "user") return;
+      const p = parse(e.payload);
+      const tool = p?.tool;
+      const grantKey = p?.grantKey;
+      const argHash = p?.argHash;
+      const registryVersion = p?.registryVersion;
+      if (typeof tool !== "string" || tool.length === 0) return;
+      if (typeof grantKey !== "string" || grantKey.length === 0) return;
+      if (typeof argHash !== "string" || argHash.length === 0) return;
+      if (typeof registryVersion !== "string" || registryVersion.length === 0) return;
+      db.query(
+        "INSERT INTO proj_grants (event_id, run_id, kind, scope, tool, grant_key, arg_hash, taint, registry_version, revoked, used) VALUES (?, ?, 'denial', NULL, ?, ?, ?, 0, ?, 0, 0)",
+      ).run(e.id, e.run_id, tool, grantKey, argHash, registryVersion);
+      return;
+    }
+    case "grant.revoked": {
+      if (e.actor !== "user") return;
+      const id = parse(e.payload)?.grantEventId;
+      if (typeof id !== "number" || !Number.isInteger(id)) return;
+      db.query("UPDATE proj_grants SET revoked = 1 WHERE event_id = ? AND run_id = ?").run(id, e.run_id);
+      return;
+    }
     case "policy.always_allow_changed": {
       if (e.actor !== "user" && e.actor !== "kernel") return;
       const p = parse(e.payload);

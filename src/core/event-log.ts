@@ -7,7 +7,7 @@ import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -585,9 +585,17 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
   "run.completed",
 ]);
 
+const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);
+
 function checkEventActorRules(kind: string, actor: Actor): void {
   if (kind === "run.status") {
     throw new Error("run.status cannot be appended via raw appendEvent: use setRunStatus or finishRun");
+  }
+  if (USER_ONLY_KINDS.has(kind)) {
+    if (actor !== "user") {
+      throw new Error(`event kind ${kind} requires actor 'user', got '${actor}'`);
+    }
+    return;
   }
   if (KERNEL_ONLY_EXACT_KINDS.has(kind)) {
     if (actor !== "kernel") {
