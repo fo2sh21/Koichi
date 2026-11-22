@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
-import { containedIn, isSecretPath, isSelfConfigPath, norm } from "./contracts.ts";
+import { containedIn, isSecretPath, norm } from "./contracts.ts";
 
 export const MAX_SEARCH_FILE_BYTES = 2_097_152;
 export const MAX_SEARCH_SCAN_BYTES = 67_108_864;
@@ -17,7 +17,7 @@ export function isSkippedSearchFile(
   abs: string,
   opts?: { stateDir?: string; harnessRoot?: string },
 ): boolean {
-  return isSecretPath(abs, opts?.stateDir) || isSelfConfigPath(abs, opts?.harnessRoot);
+  return isSecretPath(abs, opts?.stateDir);
 }
 
 export function hasBinaryHead(buf: Buffer): boolean {

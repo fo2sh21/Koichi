@@ -6,7 +6,7 @@ import {
   deriveValidate,
   isCriticalDeniedPath,
   isSecretPath,
-  isSelfConfigWritePath,
+  isSelfConfigPath,
   resolveInAllowedRoots,
   rootRealOf,
   type ResolvedTarget,
@@ -101,7 +101,7 @@ function checkGitCommit(
       if (isSecretPath(targetAbs, opts?.stateDir)) {
         return { reason: `secret path refused: ${p}` };
       }
-      if (isSelfConfigWritePath(targetAbs, opts?.harnessRoot)) {
+      if (isSelfConfigPath(targetAbs, opts?.harnessRoot)) {
         return { reason: `self-config path refused: ${p}` };
       }
       rawPaths.push(p);
