@@ -162,7 +162,7 @@ function parseAnchorFromRoot(root: Parser.SyntaxNode, source: string, family: As
   while (stack.length > 0) {
     const node = stack.pop()!;
     const name = declarationName(node, family);
-    if (name !== null) return extractNodeSpanInfo(node, name, source, family, 0);
+    if (name !== null) return node.hasError ? null : extractNodeSpanInfo(node, name, source, family, 0);
     const children = node.namedChildren;
     for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);
   }

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolContext } from "../src/tools/contracts.ts";
+import { planCascadeAstEdit } from "../src/tools/edit-cascade-ast.ts";
 import { editFileTool, type EditFileOutput } from "../src/tools/edit_file.ts";
 
 const dirs: string[] = [];
@@ -555,6 +556,30 @@ function targetAction(x: number): number {
     expect(readFileSync(join(root, "ctx.ts"), "utf8")).toBe(
       "// real header comment\nconst expectedFlag = true;\nfunction targetAction(x: number): number {\n  return x * 10;\n}\n",
     );
+  });
+
+  test("a truncated function in old_string never anchors at stage 5", async () => {
+    const file = `export function total(items: number[], rate: number): number {
+  const subtotal = items.reduce((s, i) => s + i, 0);
+  const fee = subtotal > 100 ? 0 : 15;
+  const off = subtotal > 250 ? 25 : 0;
+  const taxable = subtotal - off;
+  const tax = Math.round(taxable * rate * 100) / 100;
+  return taxable + tax + fee;
+}
+`;
+    const oldString = `export function total(items: number[], rate: number): number {
+  const subtotal = items.reduce((acc, it) => acc + it, 0);
+  const fee = subtotal > 100 ? 0 : 20;
+  const off = subtotal > 250 ? 25 : 0;
+  const taxable = subtotal - off;`;
+    const stage2 = { normalizeWithMap: (t: string) => ({ norm: t, map: [...t].map((_, i) => i) }), spanEnd: (_m: number[], _b: string, at: number) => at };
+    const replacement = ["export function total(): number {", "  return 0;", "}"].join("\n");
+    expect(await planCascadeAstEdit("trunc.ts", file, oldString, replacement, stage2)).toBeNull();
+    const noBrace = [oldString, "  const tax = Math.round(taxable * rate * 100) / 100;", "  return taxable + tax + fee;"].join("\n");
+    expect(await planCascadeAstEdit("trunc.ts", file, noBrace, replacement, stage2)).toBeNull();
+    const complete = [oldString, "  return taxable;", "}"].join("\n");
+    expect(await planCascadeAstEdit("trunc.ts", file, complete, replacement, stage2)).not.toBeNull();
   });
 
   test("stage 5 finishes on a 5000-line TS file in under 1 second", async () => {
