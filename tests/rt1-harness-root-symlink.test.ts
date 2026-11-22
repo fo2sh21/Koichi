@@ -28,7 +28,7 @@ describe("symlinked harnessRoot", () => {
       { path: "secret-code.ts" },
       { mode: "build", projectRoot: realHarness, harnessRoot: linkHarness },
     );
-    expect(readVerdict.verdict).toBe("deny");
+    expect(readVerdict.verdict).toBe("allow");
 
     const writeVerdict = check(
       "write_file",

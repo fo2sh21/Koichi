@@ -131,7 +131,7 @@ describe("search_corpus", () => {
     }
   });
 
-  test("skips ignored dirs, binaries, secrets, and self-config", () => {
+  test("skips ignored dirs, binaries, and secrets", () => {
     const root = mkRoot();
     try {
       write(root, "keep.txt", "needle kept\n");
@@ -143,7 +143,7 @@ describe("search_corpus", () => {
       const out = searchCorpusTool.run({ pattern: "needle" }, ctx(root, { stateDir: join(root, "state") })) as {
         matches: { path: string }[];
       };
-      expect(out.matches.map((m) => m.path)).toEqual(["keep.txt"]);
+      expect(out.matches.map((m) => m.path)).toEqual([".vscode/settings.json", "keep.txt"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

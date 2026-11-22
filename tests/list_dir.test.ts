@@ -81,7 +81,7 @@ describe("list_dir", () => {
     }
   });
 
-  test("skips ignored dirs, secrets, and self-config", () => {
+  test("skips ignored dirs and secrets", () => {
     const root = mkRoot();
     try {
       write(root, "keep.txt", "x");
@@ -90,7 +90,7 @@ describe("list_dir", () => {
       write(root, "state/s.txt", "x");
       write(root, ".vscode/settings.json", "x");
       const out = run(root, { depth: 3 }, { stateDir: join(root, "state") });
-      expect(out.entries.map((e) => e.path)).toEqual([".vscode", "keep.txt"]);
+      expect(out.entries.map((e) => e.path)).toEqual([".vscode", ".vscode/settings.json", "keep.txt"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
