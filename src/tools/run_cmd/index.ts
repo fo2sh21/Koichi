@@ -150,6 +150,7 @@ function checkRunCmd(
   if (forms === 0) return { reason: "command must be a non-empty string" };
   if (hasRead || hasStop) {
     if (rec.background !== undefined) return { reason: "background requires command" };
+    if (rec.tail !== undefined && !hasRead) return { reason: "tail requires readHandle" };
     if (typeof rec.tail !== "number" && rec.tail !== undefined) {
       return { reason: "tail must be a positive integer" };
     }
