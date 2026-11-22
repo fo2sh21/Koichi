@@ -15,9 +15,7 @@ function canonicalTop(out: string): string | null {
 }
 
 export function gitProbeEnv(projectRoot: string, emptyHooksDir: string): Record<string, string> {
-  const base = childEnv(projectRoot);
-  delete base["GIT_CEILING_DIRECTORIES"];
-  return hardenedGitEnv(base, emptyHooksDir);
+  return hardenedGitEnv(childEnv(projectRoot), emptyHooksDir);
 }
 
 export function repoTopLevelSync(projectRoot: string, rootReal: string): string | null {

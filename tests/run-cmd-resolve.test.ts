@@ -182,7 +182,7 @@ describe("childEnv", () => {
     expect(out.TERM).toBe("dumb");
     expect(out.NO_COLOR).toBe("1");
     expect(out.GIT_TERMINAL_PROMPT).toBe("0");
-    expect(out.GIT_CEILING_DIRECTORIES).toBe(dirname(root));
+    expect("GIT_CEILING_DIRECTORIES" in out).toBe(false);
     for (const k of ["NODE_OPTIONS", "GITHUB_TOKEN", "npm_config_x", "BUN_X", "GIT_DIR", "PAGER", "EDITOR", "SSH_AUTH_SOCK"]) {
       expect(k in out).toBe(false);
     }

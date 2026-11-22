@@ -171,7 +171,7 @@ describe("run_cmd execution", () => {
       expect(env.TERM).toBe("dumb");
       expect(env.NO_COLOR).toBe("1");
       expect(env.GIT_TERMINAL_PROMPT).toBe("0");
-      expect(env.GIT_CEILING_DIRECTORIES).toBe(dirname(root));
+      expect("GIT_CEILING_DIRECTORIES" in env).toBe(false);
       expect("NODE_OPTIONS" in env).toBe(false);
       expect("GITHUB_TOKEN" in env).toBe(false);
     } finally {

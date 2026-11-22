@@ -1,5 +1,3 @@
-import { dirname, resolve } from "node:path";
-
 const ALLOW = new Set([
   "PATH",
   "PATHEXT",
@@ -25,7 +23,7 @@ const ALLOW = new Set([
 ]);
 
 export function childEnv(
-  projectRoot: string,
+  _projectRoot: string,
   source: Record<string, string | undefined> = process.env,
 ): Record<string, string> {
   const win = process.platform === "win32";
@@ -38,6 +36,5 @@ export function childEnv(
   out["TERM"] = "dumb";
   out["NO_COLOR"] = "1";
   out["GIT_TERMINAL_PROMPT"] = "0";
-  out["GIT_CEILING_DIRECTORIES"] = dirname(resolve(projectRoot));
   return out;
 }
