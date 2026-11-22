@@ -113,6 +113,20 @@ export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean
   return canonicalAbs !== absPath && matchesSelfConfigPathSuffix(absPath);
 }
 
+function matchesDotGitWriteSegments(targetPath: string): boolean {
+  const parts = targetPath.replace(/\\/g, "/").split("/");
+  if (process.platform === "win32") {
+    return parts.some((seg) => seg.toLowerCase() === ".git");
+  }
+  return parts.includes(".git");
+}
+
+export function isDotGitWritePath(absPath: string): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  if (matchesDotGitWriteSegments(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesDotGitWriteSegments(absPath);
+}
+
 const CRITICAL_DENY_PREFIXES_POSIX = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/System", "/Library"];
 const CRITICAL_DENY_BASENAMES = new Set([
   ".bashrc",

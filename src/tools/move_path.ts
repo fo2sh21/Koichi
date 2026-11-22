@@ -19,6 +19,7 @@ import { sha256Hex } from "../core/state-dir.ts";
 import {
   containedIn,
   deriveValidate,
+  isDotGitWritePath,
   isSecretPath,
   isSelfConfigPath,
   norm,
@@ -111,14 +112,15 @@ export function checkMovePaths(
   const toAbs = rTo.status === "ok" ? rTo.abs : rTo.candidateAbs;
   if (norm(fromAbs) === norm(toAbs)) return { reason: "move source and target are the same path" };
 
-  if (isSecretPath(fromAbs, opts?.stateDir)) {
+  const dotGitWrite = isDotGitWritePath(fromAbs) || isDotGitWritePath(toAbs);
+  if (!dotGitWrite && isSecretPath(fromAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${fromAbs.split(/[/\\]/).pop() ?? ""}` };
   }
-  if (isSecretPath(toAbs, opts?.stateDir)) {
+  if (!dotGitWrite && isSecretPath(toAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${toAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   const effectiveEffectClass =
-    isSelfConfigPath(fromAbs, opts?.harnessRoot) || isSelfConfigPath(toAbs, opts?.harnessRoot)
+    dotGitWrite || isSelfConfigPath(fromAbs, opts?.harnessRoot) || isSelfConfigPath(toAbs, opts?.harnessRoot)
       ? "self_config"
       : "file_write";
 

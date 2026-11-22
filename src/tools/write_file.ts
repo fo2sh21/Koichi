@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import {
   containedIn,
   deriveValidate,
+  isDotGitWritePath,
   isSecretPath,
   isSelfConfigPath,
   resolveInAllowedRoots,
@@ -113,12 +114,12 @@ export function checkWritePath(
 
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
   const base = targetAbs.split(/[/\\]/).pop() ?? "";
-  if (isSecretPath(targetAbs, opts?.stateDir)) {
+  const dotGitWrite = isDotGitWritePath(targetAbs);
+  if (!dotGitWrite && isSecretPath(targetAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${base}` };
   }
-  const effectiveEffectClass: EffectClass = isSelfConfigPath(targetAbs, opts?.harnessRoot)
-    ? "self_config"
-    : "file_write";
+  const effectiveEffectClass: EffectClass =
+    dotGitWrite || isSelfConfigPath(targetAbs, opts?.harnessRoot) ? "self_config" : "file_write";
 
   if (r.status === "ok") {
     let lst;

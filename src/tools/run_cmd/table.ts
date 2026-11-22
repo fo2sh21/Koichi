@@ -48,6 +48,7 @@ const SCRIPT_EXT = /\.(js|mjs|cjs|ts|mts|cts|tsx|jsx|py)$/i;
 
 const READONLY: StageClass = { effectClass: "process_spawn", readOnly: true, runsProjectCode: false };
 const OPAQUE: StageClass = { effectClass: "opaque", readOnly: false, runsProjectCode: false };
+const SELF_CONFIG: StageClass = { effectClass: "self_config", readOnly: false, runsProjectCode: false };
 const EXTERNAL: StageClass = { effectClass: "external_service", readOnly: false, runsProjectCode: false };
 const NETWORK: StageClass = { effectClass: "network_call", readOnly: false, runsProjectCode: false };
 const RUNS_CODE: StageClass = { effectClass: "process_spawn", readOnly: false, runsProjectCode: true };
@@ -107,6 +108,29 @@ function isHostArg(a: string): boolean {
   return a.includes(":") && !/^[A-Za-z]:([\\/]|$)/.test(a);
 }
 
+const GIT_CONFIG_READ_FLAGS = new Set([
+  "--get",
+  "--get-all",
+  "--get-regexp",
+  "--get-urlmatch",
+  "--list",
+  "-l",
+]);
+
+function isGitConfigRead(rest: string[]): boolean {
+  if (rest.some((a) => GIT_CONFIG_READ_FLAGS.has(a))) return true;
+  for (let i = 1; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === "--file" || a === "--blob") {
+      i++;
+      continue;
+    }
+    if (a.startsWith("-")) continue;
+    return a === "get" || a === "list";
+  }
+  return false;
+}
+
 export function classifyStage(argv: string[]): StageClass {
   if (argv.length === 0) return OPAQUE;
   const exe = exeBaseOf(argv[0]!);
@@ -153,6 +177,9 @@ export function classifyStage(argv: string[]): StageClass {
   }
   if (exe === "git") {
     const sub = gitSubcommand(rest);
+    if (sub[0] === "config") {
+      return isGitConfigRead(rest) ? READONLY : SELF_CONFIG;
+    }
     if (
       sub[0] === "commit" ||
       sub[0] === "merge" ||

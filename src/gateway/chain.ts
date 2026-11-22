@@ -12,6 +12,7 @@ import {
   containedIn,
   effectClassOf,
   isCriticalDeniedPath,
+  isDotGitWritePath,
   isSecretPath,
   isSelfConfigPath,
   resolveInAllowedRoots,
@@ -169,14 +170,18 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (isCriticalDeniedPath(resolvedAbs)) {
       return { verdict: "deny", reason: `critical OS/user path denied: ${resolvedAbs}` };
     }
-    if (isSecretPath(resolvedAbs, stateDir)) {
-      return { verdict: "deny", reason: "secret path refused" };
-    }
-    if (isSelfConfigPath(resolvedAbs, opts.harnessRoot)) {
-      if (def.tier === "read") {
-        return { verdict: "deny", reason: "self-config path refused for read" };
-      }
+    if (def.tier !== "read" && isDotGitWritePath(resolvedAbs)) {
       effectiveEffectClass = "self_config";
+    } else {
+      if (isSecretPath(resolvedAbs, stateDir)) {
+        return { verdict: "deny", reason: "secret path refused" };
+      }
+      if (isSelfConfigPath(resolvedAbs, opts.harnessRoot)) {
+        if (def.tier === "read") {
+          return { verdict: "deny", reason: "self-config path refused for read" };
+        }
+        effectiveEffectClass = "self_config";
+      }
     }
   }
 

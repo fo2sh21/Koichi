@@ -4,6 +4,7 @@ import { sha256Hex } from "../core/state-dir.ts";
 import {
   containedIn,
   deriveValidate,
+  isDotGitWritePath,
   isSecretPath,
   isSelfConfigPath,
   norm,
@@ -66,7 +67,8 @@ export function checkDeletePath(
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
 
-  if (isSecretPath(targetAbs, opts?.stateDir)) {
+  const dotGitWrite = isDotGitWritePath(targetAbs);
+  if (!dotGitWrite && isSecretPath(targetAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${targetAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   if (r.status !== "ok") return { reason: `delete target not found: ${p}` };
@@ -94,7 +96,7 @@ export function checkDeletePath(
   }
 
   const effectiveEffectClass =
-    isSelfConfigPath(targetAbs, opts?.harnessRoot)
+    dotGitWrite || isSelfConfigPath(targetAbs, opts?.harnessRoot)
       ? "self_config"
       : kind === "directory"
         ? "persistent_effect"
