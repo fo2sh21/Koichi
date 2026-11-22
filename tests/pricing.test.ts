@@ -45,7 +45,7 @@ describe("profiles", () => {
   test("DEEPSEEK sets cachedInsideInput; reportsPrice is unset on built-in profiles; profileFor copies both", () => {
     expect(DEEPSEEK.cachedInsideInput).toBe(true);
     expect(DEEPSEEK.reportsPrice).toBeUndefined();
-    expect(OPENCODE_GO.cachedInsideInput).toBeUndefined();
+    expect(OPENCODE_GO.cachedInsideInput).toBe(true);
     expect(OPENCODE_GO.reportsPrice).toBeUndefined();
 
     const customDeepSeek = profileFor("custom-ds", { baseUrl: "http://127.0.0.1:9/v1", dialect: "deepseek" });
@@ -53,7 +53,7 @@ describe("profiles", () => {
     expect(customDeepSeek.reportsPrice).toBeUndefined();
 
     const customGo = profileFor("custom-go", { baseUrl: "http://127.0.0.1:9/v1", dialect: "opencode-go" });
-    expect(customGo.cachedInsideInput).toBeUndefined();
+    expect(customGo.cachedInsideInput).toBe(true);
     expect(customGo.reportsPrice).toBeUndefined();
   });
 });

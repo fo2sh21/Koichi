@@ -43,6 +43,7 @@ export const OPENCODE_GO: DialectProfile = {
   passBack: "required",
   sessionHeader: "x-opencode-session",
   includeUsage: true,
+  cachedInsideInput: true,
   instructionFiles: "off",
 };
 

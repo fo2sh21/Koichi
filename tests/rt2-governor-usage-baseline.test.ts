@@ -76,16 +76,16 @@ describe("compact() honors usage baseline", () => {
       if (turn === 1) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "a.txt" } }],
-          usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 9_000 },
+          usage: { inputTokens: 9_100, outputTokens: 50, cacheReadTokens: 9_000 },
         });
       }
       if (turn === 2) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "b.txt" } }],
-          usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 9_100 },
+          usage: { inputTokens: 9_200, outputTokens: 50, cacheReadTokens: 9_100 },
         });
       }
-      return stubTurn({ text: "done", usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 9_200 } });
+      return stubTurn({ text: "done", usage: { inputTokens: 9_300, outputTokens: 10, cacheReadTokens: 9_200 } });
     });
 
     const out = await runGraph(db, "gov-cache-noop", loopManifest, {

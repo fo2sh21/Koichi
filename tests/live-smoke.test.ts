@@ -64,7 +64,7 @@ function makeGoMockFetch() {
           },
         ],
         usage: {
-          prompt_tokens: usage.prompt,
+          prompt_tokens: usage.prompt + usage.cached,
           completion_tokens: usage.out,
           prompt_tokens_details: { cached_tokens: usage.cached },
           ...(usage.reasoning !== undefined ? { completion_tokens_details: { reasoning_tokens: usage.reasoning } } : {}),

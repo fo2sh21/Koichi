@@ -70,10 +70,10 @@ describe("rt1: governor undercounts context when cachedInsideInput is unset", ()
       if (turn === 1) {
         return stubTurn({
           calls: [{ name: "read_file", args: { path: "a.txt" } }],
-          usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 9_000 },
+          usage: { inputTokens: 9_100, outputTokens: 50, cacheReadTokens: 9_000 },
         });
       }
-      return stubTurn({ text: "done", usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 9_100 } });
+      return stubTurn({ text: "done", usage: { inputTokens: 9_200, outputTokens: 10, cacheReadTokens: 9_100 } });
     });
 
     const out = await runGraph(db, "gov-cache", loopManifest, {
