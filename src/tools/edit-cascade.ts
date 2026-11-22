@@ -359,7 +359,6 @@ function tryStage4(
   let bestScore = -1;
 
   for (let start = 0; start <= n - m; start += 1) {
-    // Only windows >= max(0.87, bestScore - 0.05) can win or tie; threshold rises monotonically.
     const minNeeded = bestScore >= STAGE4_MIN_SCORE ? bestScore - STAGE4_TIE_MARGIN : candidateFloor;
     const score = scoreStage4Window(normFile, normOld, start, m * (1 - minNeeded) + BOUND_EPS);
     if (score >= minNeeded - BOUND_EPS) {
