@@ -67,6 +67,7 @@ export interface ToolContext {
   allowedRoots?: readonly string[];
   approvedBy?: string | null;
   runId?: string;
+  editPolicy?: "exact" | "cascade";
 }
 
 export interface ResolvedTarget {

@@ -1,4 +1,5 @@
 import { deepFreeze } from "../../core/freeze.ts";
+import { editPolicyOf } from "../../providers/profiles.ts";
 import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { checkProposal, type BatchPlanEntry } from "./batch-plan.ts";
@@ -29,6 +30,7 @@ export function startGroupPrefetch(
   nodeReversibility?: Reversibility,
 ): Map<number, PrefetchedRun> {
   const registry = rcRegistry(rc);
+  const editPolicy = rc.opts.profile ? editPolicyOf(rc.opts.profile) : undefined;
   const started = new Map<number, PrefetchedRun>();
   for (const i of indices) {
     const prop = proposals[i];
@@ -46,6 +48,7 @@ export function startGroupPrefetch(
         allowedRoots: rc.opts.outsideRootPolicy?.allowedRoots,
         stateDir: rc.opts.stateDir,
         harnessRoot: rc.opts.harnessRoot,
+        ...(editPolicy !== undefined ? { editPolicy } : {}),
       }),
     );
     promise.catch(() => {});

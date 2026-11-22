@@ -2,6 +2,7 @@ import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
+import { editPolicyOf } from "../../providers/profiles.ts";
 import { hashCanonicalPath, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
 import { rcRegistry } from "./run-context.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
@@ -305,6 +306,7 @@ export async function dispatchSingleTool(
         throw new Error(`PRE_EXEC checkpoint failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    const editPolicy = opts.profile ? editPolicyOf(opts.profile) : undefined;
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, () =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
@@ -316,6 +318,7 @@ export async function dispatchSingleTool(
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
               runId,
+              ...(editPolicy !== undefined ? { editPolicy } : {}),
               approvedBy:
                 approvalToUse ??
                 verdict.autoApprovedBy ??
