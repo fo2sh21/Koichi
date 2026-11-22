@@ -76,9 +76,8 @@ export function sanitizePathInput(p: string): { ok: true; segments: string[] } |
       if (seg.endsWith(".") || seg.endsWith(" ")) {
         return { ok: false, reason: `trailing dot or space rejected in path segment: ${seg}` };
       }
-      if (SHORT_NAME_8_3_RE.test(seg)) {
-        return { ok: false, reason: `8.3 short-name segment rejected: ${seg}` };
-      }
+      // 8.3 short names pass the lexical gate on purpose: the walk below
+      // expands existing short segments via realpath and rejects the rest.
       const dotIdx = seg.indexOf(".");
       const stemRaw = dotIdx >= 0 ? seg.slice(0, dotIdx) : seg;
       const stem = stemRaw.replace(/[ .]+$/g, "").toLowerCase();
@@ -123,19 +122,44 @@ function extractRelativeSegmentsForRoot(baseInput: string, baseReal: string, p: 
     return p.split(/[/\\]/).filter((s) => s.length > 0);
   }
   const pSegs = p.replace(/^\\\\\?\\(UNC\\)?/, (_m, unc) => (unc ? "\\\\" : "")).split(/[/\\]/).filter((s) => s.length > 0);
-  const tryPrefix = (prefixPath: string): string[] | null => {
-    if (!containedIn(prefixPath, resolve(p))) return null;
+  const tryPrefix = (prefixPath: string, segs: string[] = pSegs): string[] | null => {
+    if (!containedIn(prefixPath, resolve(segs.join(sep)))) return null;
     const baseSegs = prefixPath
       .replace(/^\\\\\?\\(UNC\\)?/, (_m, unc) => (unc ? "\\\\" : ""))
       .split(/[/\\]/)
       .filter((s) => s.length > 0);
-    if (pSegs.length < baseSegs.length) return null;
+    if (segs.length < baseSegs.length) return null;
     for (let i = 0; i < baseSegs.length; i++) {
-      if (norm(pSegs[i]) !== norm(baseSegs[i])) return null;
+      if (norm(segs[i]) !== norm(baseSegs[i])) return null;
     }
-    return pSegs.slice(baseSegs.length);
+    return segs.slice(baseSegs.length);
   };
-  return tryPrefix(baseReal) ?? tryPrefix(inputResolved);
+  const direct = tryPrefix(baseReal) ?? tryPrefix(inputResolved);
+  if (direct) return direct;
+  // Absolute 8.3 short-name path: no lexical prefix matches the expanded
+  // root. Expand the longest existing ancestor and reattach the untouched
+  // tail so the walk expands existing short segments and rejects the rest.
+  if (process.platform === "win32" && /^[a-zA-Z]:$/.test(pSegs[0] ?? "") && pSegs.some((s) => SHORT_NAME_8_3_RE.test(s))) {
+    for (let end = pSegs.length; end > 0; end--) {
+      const ancestor = pSegs.slice(0, end).join(sep);
+      try {
+        if (lstatSync(ancestor).isSymbolicLink()) return null;
+      } catch {
+        continue;
+      }
+      let realAncestor: string;
+      try {
+        realAncestor = realpath(ancestor);
+      } catch {
+        return null;
+      }
+      const realSegs = realAncestor.split(/[/\\]/).filter((s) => s.length > 0);
+      const ancestorRel = tryPrefix(baseReal, realSegs) ?? tryPrefix(inputResolved, realSegs);
+      if (!ancestorRel) return null;
+      return [...ancestorRel, ...pSegs.slice(end)];
+    }
+  }
+  return null;
 }
 
 function walkRelativeSegmentsInRoot(
@@ -192,7 +216,11 @@ function walkRelativeSegmentsInRoot(
     const realBase = realNext.split(/[/\\]/).pop() ?? "";
     const sameBase =
       process.platform === "win32" ? realBase.toLowerCase() === seg.toLowerCase() : realBase === seg;
-    if (!sameBase || SHORT_NAME_8_3_RE.test(realBase)) {
+    // An existing 8.3 short segment keeps its expanded long target so every
+    // later policy check runs on the real location.
+    const expandedShort =
+      process.platform === "win32" && SHORT_NAME_8_3_RE.test(seg) && !SHORT_NAME_8_3_RE.test(realBase);
+    if ((!sameBase && !expandedShort) || SHORT_NAME_8_3_RE.test(realBase)) {
       return { ok: false, status: "unreadable", reason: `8.3 alias or non-canonical segment rejected: ${seg} -> ${realBase}` };
     }
     if (i < relSegments.length - 1 && !lst.isDirectory()) {

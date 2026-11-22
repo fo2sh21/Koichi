@@ -10,6 +10,7 @@ jobs:
       - name: Use long-named temp dir
         shell: bash
         run: |
+          echo "SHORT_TEMP=$TEMP" >> "$GITHUB_ENV"
           echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Setup Bun
@@ -40,6 +41,7 @@ jobs:
       - name: Use long-named temp dir
         shell: bash
         run: |
+          echo "SHORT_TEMP=$TEMP" >> "$GITHUB_ENV"
           echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
           echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Setup Node
