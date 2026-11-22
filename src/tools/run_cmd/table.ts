@@ -47,7 +47,7 @@ const OPAQUE_EXES = new Set([
 const GRANT_ARITY_2 = new Set(["git", "npm", "bun", "pnpm", "yarn", "cargo", "go", "docker", "gh"]);
 const FIND_WRITE_FLAGS = new Set(["-exec", "-execdir", "-delete", "-ok"]);
 const VERSION_FLAGS = new Set(["--version", "-v", "--help"]);
-const WRITING_ARGS = new Set(["-o", "--output", "--out", "--out-file", "--outDir", "--outdir", "--target-dir", "--prefix"]);
+const WRITING_ARGS = new Set(["-o", "-O", "--output", "--out", "--out-file", "--outDir", "--outdir", "--target-dir", "--prefix", "--directory", "--output-dir"]);
 const ONLY_MATCHING_O = new Set(["rg", "grep", "git", "findstr"]);
 const FIND_FILE_ACTIONS = new Set(["-fprint", "-fprint0", "-fprintf", "-fls"]);
 const INSTALL_SUBS = new Set(["install", "i", "add", "ci"]);
@@ -72,7 +72,7 @@ export function grantArity(exeBase: string): number {
   return GRANT_ARITY_2.has(exeBase) ? 2 : 1;
 }
 
-function gitSubcommand(rest: string[]): string[] {
+export function gitSubcommand(rest: string[]): string[] {
   const out = [...rest];
   while (out.length > 0) {
     const a = out[0]!;
@@ -100,7 +100,11 @@ function gitHasConfigOverride(rest: string[]): boolean {
 }
 
 export function writesOutput(exe: string, a: string): boolean {
-  if (a === "-o") return !ONLY_MATCHING_O.has(exe);
+  if (a === "-o" || a === "-O") return !ONLY_MATCHING_O.has(exe);
+  if (a === "-d") return exe === "unzip";
+  if ((a.startsWith("-o") || a.startsWith("-O")) && a.length > 2 && !a.startsWith("--")) {
+    return !ONLY_MATCHING_O.has(exe);
+  }
   return WRITING_ARGS.has(a) || [...WRITING_ARGS].some((f) => f.startsWith("--") && a.startsWith(`${f}=`));
 }
 

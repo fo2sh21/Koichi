@@ -8,7 +8,7 @@ import {
   type EffectClass,
 } from "../contracts.ts";
 import { parseCommand } from "./parse.ts";
-import { classifyStage, exeBaseOf, grantArity, writesOutput } from "./table.ts";
+import { classifyStage, exeBaseOf, gitSubcommand, grantArity, writesOutput } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
 
 export interface RunCmdClassifyContext {
@@ -18,6 +18,7 @@ export interface RunCmdClassifyContext {
 
 const WRITE_FLAGS = new Set([
   "-o",
+  "-O",
   "--output",
   "--out",
   "--out-file",
@@ -25,6 +26,7 @@ const WRITE_FLAGS = new Set([
   "--outdir",
   "--target-dir",
   "--prefix",
+  "--output-dir",
 ]);
 
 function rootOf(projectRoot: string): string {
@@ -52,6 +54,9 @@ function flagValue(flag: string, argv: string[], i: number): string | undefined 
   if (flag.startsWith("--")) {
     const eq = flag.indexOf("=");
     if (eq > 0 && WRITE_FLAGS.has(flag.slice(0, eq))) return flag.slice(eq + 1);
+  }
+  if ((flag.startsWith("-o") || flag.startsWith("-O")) && flag.length > 2 && !flag.startsWith("--")) {
+    return flag.slice(2);
   }
   return undefined;
 }
@@ -96,7 +101,14 @@ function positionalOperands(exeBase: string, argv: string[]): string[] {
   return out;
 }
 
-function positionalWriteTargets(exeBase: string, argv: string[]): string[] {
+export function positionalWriteTargets(exeBase: string, argv: string[]): string[] {
+  if (exeBase === "rm" || exeBase === "unlink" || exeBase === "shred" || exeBase === "rmdir") {
+    return positionalOperands(exeBase, argv);
+  }
+  if (exeBase === "find" && argv.some((a) => a === "-delete")) {
+    return positionalOperands(exeBase, argv);
+  }
+  if (exeBase === "git") return gitDestTargets(argv);
   if (exeBase === "cp" || exeBase === "mv" || exeBase === "install") {
     const dir = targetDirFlag(argv);
     if (dir !== undefined) return [dir];
@@ -119,6 +131,116 @@ function positionalWriteTargets(exeBase: string, argv: string[]): string[] {
   return [];
 }
 
+const GIT_VALUED_DEST_FLAGS = new Set([
+  "-b",
+  "-B",
+  "--branch",
+  "--depth",
+  "--origin",
+  "-o",
+  "--template",
+  "--config",
+  "-c",
+  "-u",
+  "--upload-pack",
+  "--receive-pack",
+  "--name",
+  "--reference",
+  "--jobs",
+  "-j",
+]);
+
+function gitPositionals(args: string[]): string[] {
+  const out: string[] = [];
+  let endOfFlags = false;
+  for (let k = 0; k < args.length; k++) {
+    const t = args[k]!;
+    if (endOfFlags) {
+      out.push(t);
+      continue;
+    }
+    if (t === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (t.startsWith("-")) {
+      if (GIT_VALUED_DEST_FLAGS.has(t)) k++;
+      continue;
+    }
+    out.push(t);
+  }
+  return out;
+}
+
+function gitDestTargets(argv: string[]): string[] {
+  const sub = gitSubcommand(argv.slice(1));
+  if (sub[0] === "clone") {
+    const ops = gitPositionals(sub.slice(1));
+    return ops.length >= 2 ? [ops[1]!] : [];
+  }
+  if (sub[0] === "worktree" && sub[1] === "add") {
+    const ops = gitPositionals(sub.slice(2));
+    return ops.length >= 1 ? [ops[0]!] : [];
+  }
+  if (sub[0] === "submodule" && sub[1] === "add") {
+    const ops = gitPositionals(sub.slice(2));
+    return ops.length >= 2 ? [ops[1]!] : [];
+  }
+  return [];
+}
+
+export function flagWriteValues(exeBase: string, argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (exeBase === "git" && (a === "-C" || a === "--git-dir" || a === "--work-tree")) {
+      const v = argv[i + 1];
+      if (v !== undefined) out.push(v);
+      continue;
+    }
+    if (exeBase === "git" && (a.startsWith("--git-dir=") || a.startsWith("--work-tree="))) {
+      out.push(a.slice(a.indexOf("=") + 1));
+      continue;
+    }
+    if (exeBase === "unzip" && a === "-d") {
+      const v = argv[i + 1];
+      if (v !== undefined) out.push(v);
+      continue;
+    }
+    if (exeBase === "tar" && (a === "-C" || a === "--file" || a === "--directory")) {
+      const v = argv[i + 1];
+      if (v !== undefined) out.push(v);
+      continue;
+    }
+    if (exeBase === "tar" && (a.startsWith("--file=") || a.startsWith("--directory="))) {
+      out.push(a.slice(a.indexOf("=") + 1));
+      continue;
+    }
+    if (exeBase === "tar" && !a.startsWith("--") && /^-[a-zA-Z]+/.test(a)) {
+      const m = /^(-[a-zA-Z]*f)(.*)$/.exec(a);
+      if (m) {
+        const rest = m[2]!;
+        if (rest.length > 0) {
+          out.push(rest);
+        } else {
+          const v = argv[i + 1];
+          if (v !== undefined) out.push(v);
+        }
+        continue;
+      }
+    }
+    if (a === "-o" && !writesOutput(exeBase, a)) continue;
+    if (a === "-O" && !writesOutput(exeBase, a)) continue;
+    const v = flagValue(a, argv, i);
+    if (v !== undefined && v.length > 0) out.push(v);
+  }
+  return out;
+}
+
+export function stageWriteTargets(exeBase: string, argv: string[]): string[] {
+  return [...flagWriteValues(exeBase, argv), ...positionalWriteTargets(exeBase, argv)];
+}
+
 function stageOutsideWrite(
   projectRoot: string,
   cwd: string | undefined,
@@ -130,30 +252,7 @@ function stageOutsideWrite(
       if (isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) return true;
     }
   }
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (exeBase === "git" && (a === "-C" || a === "--git-dir" || a === "--work-tree")) {
-      const v = argv[i + 1];
-      if (v !== undefined && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) return true;
-      continue;
-    }
-    if (exeBase === "git" && (a.startsWith("--git-dir=") || a.startsWith("--work-tree="))) {
-      const v = a.slice(a.indexOf("=") + 1);
-      if (v.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) return true;
-      continue;
-    }
-    let v: string | undefined;
-    if (exeBase === "tar" && a === "-C") v = argv[i + 1];
-    else if (exeBase === "tar" && a === "--file") v = argv[i + 1];
-    else if (exeBase === "tar" && a.startsWith("--file=")) v = a.slice("--file=".length);
-    else if (exeBase === "tar" && /^-[a-zA-Z]+$/.test(a) && a.includes("f")) v = argv[i + 1];
-    else if (a === "-o" && !writesOutput(exeBase, a)) v = undefined;
-    else v = flagValue(a, argv, i);
-    if (v !== undefined && v.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) {
-      return true;
-    }
-  }
-  for (const t of positionalWriteTargets(exeBase, argv)) {
+  for (const t of stageWriteTargets(exeBase, argv)) {
     if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t))) return true;
   }
   return false;
