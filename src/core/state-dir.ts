@@ -17,6 +17,7 @@ import {
 import { homedir, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
+import { containsLoadedSecret } from "./scrub.ts";
 import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
 const realpath = realpathSync.native;
@@ -136,6 +137,7 @@ export function sha256Hex(input: string | Buffer): string {
 }
 
 export function containsSecretValue(text: string): boolean {
+  if (containsLoadedSecret(text)) return true;
   for (const re of SECRET_VALUE_PATTERNS) {
     re.lastIndex = 0;
     if (re.test(text)) return true;

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
+import { registerLoadedSecret } from "../core/scrub.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
 import { mergePricingConfig, parsePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
@@ -275,6 +276,16 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
       }
     }
     config.tools = stored;
+  }
+  if (config.providers) {
+    for (const p of Object.values(config.providers)) {
+      if (p.apiKey) registerLoadedSecret(p.apiKey);
+    }
+  }
+  if (config.quota?.sources) {
+    for (const s of Object.values(config.quota.sources)) {
+      if (s.token) registerLoadedSecret(s.token);
+    }
   }
   return { path, text, config, warnings };
 }

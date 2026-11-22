@@ -1,10 +1,9 @@
 import { openDatabase, type SqlDb as Database } from "./sqlite.ts";
 import { readFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
+import { scrubStringWithFlag } from "./scrub.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
 const SCHEMA_VERSION = 4;
@@ -1175,42 +1174,8 @@ export function rebuildProjections(
   return { status, steps, tokens, cost };
 }
 
-const HOME_DIR = homedir();
-const HOME_DIR_LOWER = HOME_DIR ? HOME_DIR.toLowerCase() : "";
-
-function replaceHomeDirCaseInsensitive(input: string): string {
-  if (!HOME_DIR) return input;
-  if (process.platform !== "win32") {
-    return input.includes(HOME_DIR) ? input.split(HOME_DIR).join("~") : input;
-  }
-  let out = "";
-  let idx = 0;
-  const lower = input.toLowerCase();
-  while (idx < input.length) {
-    const matchIdx = lower.indexOf(HOME_DIR_LOWER, idx);
-    if (matchIdx === -1) {
-      out += input.slice(idx);
-      break;
-    }
-    out += input.slice(idx, matchIdx) + "~";
-    idx = matchIdx + HOME_DIR.length;
-  }
-  return out;
-}
-
 function scrubSecretValuesWithFlag(s: string): { out: string; matchedSecretValue: boolean } {
-  let out = s;
-  let matchedSecretValue = false;
-  for (const re of SECRET_VALUE_PATTERNS) {
-    re.lastIndex = 0;
-    if (re.test(out)) {
-      matchedSecretValue = true;
-      re.lastIndex = 0;
-      out = out.replace(re, "[REDACTED:VALUE]");
-    }
-  }
-  out = replaceHomeDirCaseInsensitive(out);
-  return { out, matchedSecretValue };
+  return scrubStringWithFlag(s);
 }
 
 function isSecretKeyName(key: string): boolean {
