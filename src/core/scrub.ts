@@ -3,6 +3,7 @@ import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 
 const MAX_JSON_SCRUB_BYTES = 1_048_576;
 const MIN_LOADED_SECRET_LENGTH = 8;
+const ENCODED_VARIANT_MIN_LENGTH = 12;
 const DEFAULT_STREAM_TAIL = 128;
 
 const JSON_SECRET_KEY_SUFFIXES = [
@@ -36,12 +37,34 @@ interface ReplacementSpan extends Span {
 
 export function registerLoadedSecret(value: string): void {
   if (typeof value !== "string" || value.length < MIN_LOADED_SECRET_LENGTH || value.trim().length === 0) return;
+  addLoadedSecret(value);
+  if (value.length >= ENCODED_VARIANT_MIN_LENGTH) {
+    for (const variant of encodedSecretVariants(value)) {
+      addLoadedSecret(variant);
+    }
+  }
+}
+
+function addLoadedSecret(value: string): void {
   if (!loadedSecrets.has(value)) {
     loadedSecrets.add(value);
     if (value.length > maxLoadedSecretLength) {
       maxLoadedSecretLength = value.length;
     }
   }
+}
+
+function encodedSecretVariants(value: string): string[] {
+  const buf = Buffer.from(value, "utf8");
+  const standard = buf.toString("base64");
+  const urlSafe = buf.toString("base64url");
+  const variants = [standard, urlSafe];
+  for (const v of [standard, urlSafe]) {
+    const unpadded = v.replace(/=+$/, "");
+    if (unpadded !== v && !variants.includes(unpadded)) variants.push(unpadded);
+  }
+  variants.push(buf.toString("hex"));
+  return variants;
 }
 
 export function isSecretEnvName(name: string): boolean {
