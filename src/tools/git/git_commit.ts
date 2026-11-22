@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
-import { relative } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { join, relative } from "node:path";
 import { z } from "zod";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { containsSecretValue } from "../../core/state-dir.ts";
 import {
   deriveValidate,
   isCriticalDeniedPath,
@@ -54,6 +55,90 @@ function isDotGitSegment(rel: string): boolean {
     .some((seg) => seg.toLowerCase() === ".git");
 }
 
+function stagedEntryRefusal(
+  rootReal: string,
+  rel: string,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): string | null {
+  if (rel.length === 0 || rel.startsWith("/") || rel.split("/").some((s) => s === "..")) {
+    return `staged file escapes project root: ${rel}`;
+  }
+  const targetAbs = join(rootReal, rel);
+  if (isDotGitSegment(rel)) {
+    return `staged file targets .git directory: ${rel}`;
+  }
+  if (isCriticalDeniedPath(targetAbs)) {
+    return `staged file targets critical OS/user path: ${rel}`;
+  }
+  if (isSecretPath(targetAbs, opts?.stateDir)) {
+    return `staged file is a secret path: ${rel}`;
+  }
+  if (isSelfConfigPath(targetAbs, opts?.harnessRoot)) {
+    return `staged file is a self-config path: ${rel}`;
+  }
+  return null;
+}
+
+function listStagedAsync(
+  gitBin: string,
+  cwd: string,
+  env: Record<string, string>,
+  emptyHooksDir: string,
+  driverOverrides: readonly string[],
+): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(gitBin, hardenGitArgs(["diff", "--cached", "--name-only", "-z"], emptyHooksDir, driverOverrides), {
+      cwd,
+      env,
+      shell: false,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let over = false;
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (over) return;
+      bytes += chunk.length;
+      if (bytes > RAW_OUTPUT_CAP) {
+        over = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.stderr?.resume();
+    child.on("error", (err) => reject(err));
+    child.on("close", (code) => {
+      if (over) {
+        reject(new Error("staged set too large to verify; refusing commit"));
+        return;
+      }
+      if (code !== 0) {
+        reject(new Error(`cannot verify staged set before commit (git diff --cached exit ${code})`));
+        return;
+      }
+      resolve(Buffer.concat(chunks).toString("utf8").split("\0").filter((s) => s.length > 0));
+    });
+  });
+}
+
+function listStagedSync(projectRoot: string, rootReal: string): string[] | null {
+  const gitRes = resolveExecutable("git", { projectRoot, env: process.env });
+  if (gitRes.kind !== "file") return null;
+  const emptyHooksDir = ensureEmptyHooksDir();
+  const env = hardenedGitEnv(childEnv(projectRoot), emptyHooksDir);
+  const proc = spawnSync(gitRes.path, hardenGitArgs(["diff", "--cached", "--name-only", "-z"], emptyHooksDir), {
+    cwd: rootReal,
+    env,
+    shell: false,
+    windowsHide: true,
+    timeout: 15000,
+  });
+  if (proc.error || proc.status !== 0) return null;
+  const out = (proc.stdout ?? Buffer.of()).toString("utf8").split("\0").filter((s) => s.length > 0);
+  return out;
+}
+
 function checkGitCommit(
   args: unknown,
   projectRoot: string,
@@ -70,6 +155,9 @@ function checkGitCommit(
   }
   if (msg.includes("\0")) {
     return { reason: "commit message contains NUL byte" };
+  }
+  if (containsSecretValue(msg)) {
+    return { reason: "commit message matches a secret value pattern" };
   }
 
   const rootReal = rootRealOf(projectRoot);
@@ -106,6 +194,14 @@ function checkGitCommit(
       }
       rawPaths.push(p);
       relPaths.push(rel.length === 0 ? "." : rel.replace(/\\/g, "/"));
+    }
+  } else {
+    const staged = listStagedSync(projectRoot, rootReal);
+    if (staged) {
+      for (const rel of staged) {
+        const refusal = stagedEntryRefusal(rootReal, rel, opts);
+        if (refusal) return { reason: refusal };
+      }
     }
   }
 
@@ -201,6 +297,14 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
         exitCode: addRes.exitCode,
         output: scrubSecrets(addOutput) as string,
       };
+    }
+  }
+
+  const staged = await listStagedAsync(gitBin, cwd, env, emptyHooksDir, overrides);
+  for (const rel of staged) {
+    const refusal = stagedEntryRefusal(cwd, rel, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+    if (refusal) {
+      throw new Error(refusal);
     }
   }
 
