@@ -19,6 +19,28 @@ import { isVercelExe } from "./vercel.ts";
 const DENIED_GIT_WRITES = new Set(["commit", "push", "reset", "rebase", "checkout"]);
 const GIT_VALUED_GLOBAL_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
 
+function gitConfigOverrideReason(argv: readonly string[]): string | null {
+  if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    if (a === "--") return null;
+    if (a === "-c" || (a.startsWith("-c") && a.length > 2) || a === "--config-env" || a.startsWith("--config-env=")) {
+      return "git -c and --config-env overrides are not allowed in run_cmd; ask the user instead";
+    }
+    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-")) {
+      i += 1;
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
 function deniedGitWriteReason(argv: readonly string[]): string | null {
   if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
   let i = 1;
@@ -101,6 +123,8 @@ function checkRunCmd(
   if (!parsed.ok) return { abs: rootReal, size: 0, exists: false, ...base };
   let abs = rootReal;
   for (const stage of parsed.chain.stages) {
+    const gitConfigDeny = gitConfigOverrideReason(stage.argv);
+    if (gitConfigDeny) return { reason: gitConfigDeny };
     const gitDeny = deniedGitWriteReason(stage.argv);
     if (gitDeny) return { reason: gitDeny };
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });

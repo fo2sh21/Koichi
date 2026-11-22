@@ -120,6 +120,27 @@ function findGitSubcommandIndex(args: readonly string[]): number {
   return -1;
 }
 
+function findModelConfigOverride(args: readonly string[], end: number): string | null {
+  let i = 0;
+  while (i < end) {
+    const a = args[i]!;
+    if (a === "--") break;
+    if (a === "-c" || (a.startsWith("-c") && a.length > 2) || a === "--config-env" || a.startsWith("--config-env=")) {
+      return a;
+    }
+    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-")) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return null;
+}
+
 export function hardenGitArgs(args: readonly string[], emptyHooksDir: string): string[];
 export function hardenGitArgs(
   args: readonly string[],
@@ -152,6 +173,10 @@ export function hardenGitArgs(
   }
   prefix.push("--no-pager");
   const subIdx = findGitSubcommandIndex(args);
+  const override = findModelConfigOverride(args, subIdx === -1 ? args.length : subIdx);
+  if (override !== null) {
+    throw new Error(`refusing to run git with model-supplied config override: ${override}`);
+  }
   if (subIdx === -1 || !DIFF_READ_SUBCOMMANDS.has(args[subIdx]!)) {
     return [...prefix, ...args];
   }
