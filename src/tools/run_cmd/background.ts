@@ -13,6 +13,7 @@ import {
 import { classifyCommand } from "./classify.ts";
 import { childEnv } from "./env.ts";
 import { renderCapturedText, type ChainOpts, type StageSpec } from "./exec.ts";
+import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
@@ -108,7 +109,7 @@ function spawnBgGroup(entry: BgLive, group: StageSpec[]): ChildProcess[] {
   return group.map((spec) => {
     const child = spawn(spec.file, spec.args, {
       cwd: entry.cwd,
-      env: entry.opts.env,
+      env: spec.env ?? entry.opts.env,
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
@@ -169,7 +170,9 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
     if (r.status === "escape" || r.status === "unreadable") throw new Error(`cwd escapes allowed roots: ${cwdInput}`);
     cwd = r.status === "ok" ? r.abs : r.candidateAbs;
   }
-  const specs = parsed.chain.stages.map((stage) => resolveBgStage(stage.argv, ctx.projectRoot));
+  const baseEnv = childEnv(ctx.projectRoot);
+  const rawArgv = parsed.chain.stages.map((s) => s.argv);
+  const specs = await hardenGitStageSpecs(rawArgv.map((a) => resolveBgStage(a, ctx.projectRoot)), rawArgv, { projectRoot: ctx.projectRoot, cwd, baseEnv, stateDir: ctx.stateDir });
   const { groups, connectors } = splitBgGroups(specs, parsed.chain.ops);
   const entry: BgLive = {
     handle: newHandle(),
@@ -184,7 +187,7 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
     children: new Set(),
     groups,
     connectors,
-    opts: { cwd, env: childEnv(ctx.projectRoot), timeoutMs: 0, stallMs: 0 },
+    opts: { cwd, env: baseEnv, timeoutMs: 0, stallMs: 0 },
     chunks: [],
     keptBytes: 0,
     totalBytes: 0,

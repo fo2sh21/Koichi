@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitCommitTool, type GitCommitResult } from "../src/tools/git/git_commit.ts";
 import { hardenGitArgs } from "../src/tools/git/hardened.ts";
+import type { BgReadResult, BgStartResult } from "../src/tools/run_cmd/background.ts";
 import type { RunCmdResult } from "../src/tools/run_cmd/exec.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
 
@@ -150,6 +151,35 @@ describe("hostile git driver neutralization", () => {
     });
     await expect(run("git status --short", h)).rejects.toThrow(/un-neutralizable/);
     expect(gone(oddMarker)).toBe(true);
+  });
+});
+
+describe("background run parity", () => {
+  test("background git runs reuse the same hardened args and env", async () => {
+    const h = makeHostile();
+    writeFileSync(join(h.repo, "a.txt"), "one\ntwo\n", "utf8");
+    writeFileSync(join(h.repo, "f.dat"), "payload\nmore\n", "utf8");
+    const runId = `drivers-bg-${randomBytes(4).toString("hex")}`;
+    const ctx = { projectRoot: h.repo, stateDir: h.stateDir, runId };
+    const started = (await runCmdTool.run(
+      { command: "git diff --stat", background: "run", timeoutSeconds: 60 },
+      ctx,
+    )) as BgStartResult;
+    let read: BgReadResult | undefined;
+    for (let i = 0; i < 200; i++) {
+      const r = (await runCmdTool.run({ readHandle: started.handle }, ctx)) as BgReadResult;
+      if (!r.alive) {
+        read = r;
+        break;
+      }
+      await Bun.sleep(25);
+    }
+    expect(read).toBeDefined();
+    expect(read!.exitCode).toBe(0);
+    expect(read!.output).toContain("a.txt");
+    expect(gone(h.cleanMarker)).toBe(true);
+    expect(gone(h.procMarker)).toBe(true);
+    expect(gone(h.gpgMarker)).toBe(true);
   });
 });
 
