@@ -198,11 +198,11 @@ function walkJsonValue(
   state: { changed: boolean; secretSuspect: boolean },
 ): unknown {
   if (typeof node === "string") {
-    if (underSecretField) {
+    const { out, matchedSecretValue } = scrubSecretValuesOnlyWithFlag(node);
+    if (underSecretField && !matchedSecretValue) {
       if (node !== "[REDACTED]") state.changed = true;
       return "[REDACTED]";
     }
-    const { out, matchedSecretValue } = scrubSecretValuesOnlyWithFlag(node);
     if (out !== node) state.changed = true;
     if (matchedSecretValue) state.secretSuspect = true;
     return out;
