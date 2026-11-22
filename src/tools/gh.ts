@@ -12,6 +12,7 @@ import {
   type ToolDef,
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
+import { collectGhFileOperands, ghOutsideWrite, screenGhOperands } from "./gh-files.ts";
 import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "./run_cmd/exec.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
@@ -127,7 +128,10 @@ function isReadOnlyApi(args: readonly string[]): boolean {
   return hasEndpoint;
 }
 
-export function classifyGh(args: readonly string[]): Classification {
+export function classifyGh(
+  args: readonly string[],
+  cwdOpts?: { cwdAbs: string; projectRoot: string; allowedRoots: readonly string[] },
+): Classification {
   const nonFlags = extractNonFlags(args);
   const grantKey =
     nonFlags.length >= 2
@@ -155,7 +159,7 @@ export function classifyGh(args: readonly string[]): Classification {
     // Keep readOnly: false so gateway/chain.ts always asks instead of applying the webGet exemption.
     readOnly: false,
     grantKey,
-    outsideWrite: false,
+    outsideWrite: cwdOpts ? ghOutsideWrite(args, cwdOpts.cwdAbs, cwdOpts.projectRoot, cwdOpts.allowedRoots) : false,
     runsProjectCode: false,
   };
 }
@@ -202,7 +206,7 @@ function resolveGhCommand(
 function checkGh(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[] },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
 ): CheckOk | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
@@ -210,6 +214,17 @@ function checkGh(
   if (!cwdRes.ok) return { reason: cwdRes.reason };
   const binRes = resolveGhCommand(projectRoot);
   if (!binRes.ok) return { reason: binRes.reason };
+  const rawList = (rec as { args?: unknown }).args;
+  const argList = Array.isArray(rawList) ? rawList.filter((a): a is string => typeof a === "string") : [];
+  const operands = collectGhFileOperands(argList);
+  const screened = screenGhOperands(
+    [...operands.reads, ...operands.writes],
+    cwdRes.cwdAbs,
+    projectRoot,
+    opts?.allowedRoots ?? [],
+    opts?.stateDir,
+  );
+  if (screened) return { reason: screened };
   return {
     // Anchor resolvedAbs at cwd rather than the gh binary path so critical-OS-dir checks do not block /usr/bin/gh or Program Files.
     abs: cwdRes.cwdAbs,
@@ -311,9 +326,12 @@ export const ghTool: ToolDef = {
   schemaVersion: 1,
   tier: "network",
   effectClass: "network_call",
-  classify: (args) => {
+  classify: (args, ctx) => {
     const list = Array.isArray((args as { args?: unknown } | null)?.args) ? ((args as { args: string[] }).args) : [];
-    return classifyGh(list);
+    return classifyGh(
+      list,
+      ctx ? { cwdAbs: ctx.abs ?? ctx.projectRoot, projectRoot: ctx.projectRoot, allowedRoots: ctx.allowedRoots ?? [] } : undefined,
+    );
   },
   classifyRange: ["network_call", "external_service"],
   taintsOutput: true,
