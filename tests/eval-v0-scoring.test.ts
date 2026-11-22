@@ -13,3 +13,12 @@ describe("eval v0 abstain matches the legacy rule", () => {
     expect(scoreFinal(q, files, "ABSTAIN: unsure if 13121 is right", read)).toBe(false);
   });
 });
+
+describe("eval v0 marker match ignores case", () => {
+  test("a manuals topic written with a capital still counts", () => {
+    const files = new Map([["M1", { path: "files/manuals/console_disk_cleanup.md", summary: "console manual disk cleanup section 33" }]]) as never;
+    const q = { q: "Where is disk cleanup configured for console?", gold: "M1", no_answer: false };
+    expect(scoreFinal(q, files, "Disk cleanup is in section 33", () => "")).toBe(true);
+    expect(scoreFinal(q, files, "Log rotation is in section 33", () => "")).toBe(false);
+  });
+});

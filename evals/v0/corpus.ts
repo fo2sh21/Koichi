@@ -94,7 +94,7 @@ export function scoreFinal(
 ): boolean {
   if (q.no_answer || q.gold === null) return isAbstain(final);
   const marker = goldMarker(q, files, readText);
-  return marker !== null && final.includes(marker) && !isAbstain(final);
+  return marker !== null && final.toLowerCase().includes(marker.toLowerCase()) && !isAbstain(final);
 }
 
 export function fixtureText(dir: string): (rel: string) => string {
