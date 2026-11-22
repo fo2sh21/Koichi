@@ -81,11 +81,20 @@ function buildOpts(root: string, stateDir: string, db: ReturnType<typeof openLog
 }
 
 describe("self_config for git-controlled paths", () => {
-  test("build asks for write_file into .git/config", () => {
+  test("build keeps refusing write_file into .git/config as a secret path", () => {
     const { root, stateDir, bin } = scratch();
     const db = openLog(":memory:");
     startRun(db, "r");
     const v = withPath(bin, () => check("write_file", { path: ".git/config", content: "x" }, buildOpts(root, stateDir, db)));
+    db.close();
+    expect(v.verdict).toBe("deny");
+  });
+
+  test("build asks for write_file into .git/info/attributes", () => {
+    const { root, stateDir, bin } = scratch();
+    const db = openLog(":memory:");
+    startRun(db, "r");
+    const v = withPath(bin, () => check("write_file", { path: ".git/info/attributes", content: "x" }, buildOpts(root, stateDir, db)));
     db.close();
     if (v.verdict !== "ask") throw new Error(`want ask, got ${v.verdict}`);
     expect(v.effectiveEffectClass).toBe("self_config");
@@ -155,7 +164,7 @@ describe("self_config for git-controlled paths", () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
     const provider = createStubProvider([
-      stubTurn({ calls: [{ id: "c1", name: "write_file", args: { path: ".git/config", content: "x" } }] }),
+      stubTurn({ calls: [{ id: "c1", name: "write_file", args: { path: ".git/info/attributes", content: "x" } }] }),
       stubTurn({ text: "done" }),
     ]);
     const out = await runGraph(db, "sc-auto", autoLoop(), {

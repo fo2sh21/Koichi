@@ -113,10 +113,10 @@ export function checkMovePaths(
   if (norm(fromAbs) === norm(toAbs)) return { reason: "move source and target are the same path" };
 
   const dotGitWrite = isDotGitWritePath(fromAbs) || isDotGitWritePath(toAbs);
-  if (!dotGitWrite && isSecretPath(fromAbs, opts?.stateDir)) {
+  if (isSecretPath(fromAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${fromAbs.split(/[/\\]/).pop() ?? ""}` };
   }
-  if (!dotGitWrite && isSecretPath(toAbs, opts?.stateDir)) {
+  if (isSecretPath(toAbs, opts?.stateDir)) {
     return { reason: `secret file refused: ${toAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   const effectiveEffectClass =
