@@ -53,6 +53,17 @@ function parseArgs(args: unknown): { ok: true; value: Record<string, unknown> } 
   return { ok: true, value: v as Record<string, unknown> };
 }
 
+function rawOf(args: unknown): string | undefined {
+  if (typeof args === "string") return args;
+  if (args === undefined || args === null) return undefined;
+  try {
+    const s = JSON.stringify(args);
+    return typeof s === "string" ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function fromJsonShape(v: unknown): Candidate | null {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
@@ -150,14 +161,17 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
       return;
     }
     const blockPart = c.block !== undefined ? { block: c.block } : {};
+    const raw = rawOf(c.args);
+    const stashPart = raw !== undefined ? { raw } : {};
+    const truncPart = truncated ? { truncated: true } : {};
     if (typeof c.name !== "string" || c.name.length === 0) {
       entries.push({ kind: "broken", idx: broken.length, ...blockPart });
-      broken.push({ id, idGenerated, error: "tool call has no function name" });
+      broken.push({ id, idGenerated, error: "tool call has no function name", ...stashPart, ...truncPart });
       return;
     }
     if (!args.ok) {
       entries.push({ kind: "broken", idx: broken.length, ...blockPart });
-      broken.push({ id, idGenerated, name: c.name, error: args.error });
+      broken.push({ id, idGenerated, name: c.name, error: args.error, ...stashPart, ...truncPart });
       return;
     }
     entries.push({ kind: "call", idx: calls.length, ...blockPart });

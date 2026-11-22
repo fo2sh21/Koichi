@@ -28,6 +28,13 @@ export interface TranscriptToolCall {
   args: unknown;
 }
 
+export const RAW_STASH_CAP = 200;
+
+export function capRawStash(raw: string): string {
+  if (raw.length <= RAW_STASH_CAP) return raw;
+  return `${raw.slice(0, RAW_STASH_CAP)}…[+${raw.length - RAW_STASH_CAP} chars]`;
+}
+
 export interface MaskedOutput {
   tool: string;
   args: unknown;

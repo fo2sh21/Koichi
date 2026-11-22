@@ -8,6 +8,7 @@ import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchBatch } from "./batch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
+import { brokenResultText, noteTextToolCall } from "./mangled-calls.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
@@ -175,6 +176,7 @@ export async function executeModelTurn(
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
   if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;
+  if (turnResp.proposals.length === 0) noteTextToolCall(rc, node.id, turnResp.text);
 
   const turnSig = canonicalJson({
     stopReason: turnResp.stopReason,
@@ -343,7 +345,7 @@ export async function executeModelTurn(
     withLogWriteRetry("transcript.broken_calls", () =>
       withEventTransaction(db, () => {
         items = [];
-        for (const b of turnResp.brokenCalls) items.push(...appendToolResult(rc, b.id, false, `malformed tool call: ${b.error}`));
+        for (const b of turnResp.brokenCalls) items.push(...appendToolResult(rc, b.id, false, brokenResultText(b)));
         if (!allReads) {
           for (const p of turnResp.proposals) if (p.toolCallId) items.push(...appendToolResult(rc, p.toolCallId, false, notRun));
         }

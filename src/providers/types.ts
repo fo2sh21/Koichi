@@ -102,6 +102,8 @@ export interface BrokenToolCall {
   idGenerated: boolean;
   name?: string;
   error: string;
+  raw?: string;
+  truncated?: boolean;
 }
 
 export interface CallOrderEntry {

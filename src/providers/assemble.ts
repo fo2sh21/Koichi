@@ -1,5 +1,6 @@
 // One model.response per completed response, never per token.
 import type { AssistantBlockKind, OpaqueFields, ReasoningBlock, ReasoningField, TranscriptItem, TranscriptToolCall } from "../core/transcript.ts";
+import { capRawStash } from "../core/transcript.ts";
 import { parseToolCallsDetailed, type NativeCall } from "./parse-tools.ts";
 import type { AssembledResponse, BrokenToolCall, CallOrderEntry, FallbackHop, FinishReason, HealCause, StreamEvent, StubControl, Usage } from "./types.ts";
 
@@ -37,7 +38,7 @@ export function buildAssistantItem(resp: AssembledResponse): TranscriptItem & { 
     id: b.id,
     idGenerated: b.idGenerated,
     name: b.name ?? "unknown",
-    args: {},
+    args: b.raw !== undefined && b.raw !== "" ? { raw: capRawStash(b.raw) } : {},
   });
   if (resp.assistantLayout) {
     const toolCalls = resp.assistantLayout.calls.map((c) =>

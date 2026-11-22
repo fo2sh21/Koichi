@@ -30,6 +30,7 @@ import { rcRegistry, type RunContext } from "./run-context.ts";
 export interface KernelTurn {
   proposals: ModelToolProposal[];
   brokenCalls: BrokenToolCall[];
+  text: string;
   finalAnswer?: string;
   stopReason: "completed" | "continue";
   tokensIn?: number;
@@ -301,6 +302,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const turn: KernelTurn = {
     proposals,
     brokenCalls: resp.brokenCalls,
+    text: resp.text,
     stopReason,
     ...(stopReason === "completed" && resp.text !== "" ? { finalAnswer: resp.text } : {}),
     ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
