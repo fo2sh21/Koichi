@@ -45,17 +45,9 @@ beforeAll(() => {
   root = join(base, "proj");
   bin = join(base, "bin");
   stateDir = join(base, "state");
-  mkdirSync(root, { recursive: true });
-  mkdirSync(bin, { recursive: true });
-  mkdirSync(stateDir, { recursive: true });
-
+  for (const d of [root, bin, stateDir]) mkdirSync(d, { recursive: true });
   const nodeLink = join(bin, `node${EXE}`);
-  try {
-    linkSync(process.execPath, nodeLink);
-  } catch {
-    copyFileSync(process.execPath, nodeLink);
-  }
-
+  try { linkSync(process.execPath, nodeLink); } catch { copyFileSync(process.execPath, nodeLink); }
   const envDump = join(bin, "dump-env.mjs");
   writeFileSync(envDump, 'process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), env: process.env }));\n');
   const okOut = join(bin, "ok-out.mjs");
@@ -63,25 +55,21 @@ beforeAll(() => {
   writeStubExe(bin, "agent-browser", envDump);
   writeStubExe(bin, "agent-desktop", envDump);
   writeStubExe(bin, "rg", okOut);
-
   savedPath = process.env.PATH;
   process.env.PATH = [bin, savedPath ?? ""].join(delimiter);
 });
 
 afterAll(() => {
   if (savedPath !== undefined) process.env.PATH = savedPath;
-  for (const d of dirs) {
-    try {
-      rmSync(d, { recursive: true, force: true });
-    } catch {}
-  }
+  for (const d of dirs) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
 });
 
 const c = (cmd: string) => classifyCommand(cmd, { projectRoot: root });
 
-const BROWSER_OBSERVE = ["snapshot", "get", "is", "read", "console", "errors", "network", "a11y", "inspect", "vitals", "wait", "screenshot", "diff", "skills", "status", "doctor"];
-const DESKTOP_OBSERVE = ["snapshot", "find", "get", "is", "screenshot", "list-surfaces", "list-apps", "list-windows", "list-displays", "list-notifications", "wait", "status", "version", "skills", "permissions"];
+const BROWSER_OBSERVE = ["snapshot", "get", "is", "read", "console", "errors", "a11y", "vitals", "wait", "screenshot", "diff", "skills", "status", "doctor"];
+const DESKTOP_OBSERVE = ["snapshot", "find", "get", "is", "screenshot", "list-surfaces", "list-apps", "list-windows", "list-displays", "list-notifications", "wait", "status", "version", "skills", "permissions", "help"];
 const ISOLATION_FLAGS = ["--session", "--namespace", "--profile", "--state", "--restore", "--cdp", "--auto-connect", "--config", "--proxy", "--proxy-bypass", "--allowed-domains", "--action-policy", "--ignore-https-errors", "--ca-cert", "--agent-id"];
+const BROWSER_EXTRA_ISOLATION_VALUED = ["--executable-path", "--extension", "--init-script", "--args", "-p", "--provider", "--cdp-headers", "--restore-check-fn", "--session-name", "--restore-save", "--capture"];
 
 describe("vercel run_cmd classification", () => {
   test("every observe subcommand of both exes is read-only process_spawn", () => {
@@ -92,13 +80,12 @@ describe("vercel run_cmd classification", () => {
       expect([sub, c(`agent-desktop ${sub}`)]).toEqual([sub, { effectClass: "process_spawn", readOnly: true, grantKey: `run_cmd:agent-desktop ${sub}`, outsideWrite: false, runsProjectCode: false }]);
     }
     for (const cmd of [
-      "agent-browser --version",
-      "agent-browser --help",
-      "agent-desktop --version",
-      "agent-desktop --help",
-      "agent-browser skills get dogfood",
-      "agent-desktop skills get desktop",
-      "agent-browser --wait-timeout 5000 snapshot",
+      "agent-browser --version", "agent-browser --help", "agent-browser -h", "agent-browser network requests",
+      "agent-desktop --version", "agent-desktop --help", "agent-desktop -V", "agent-desktop -h", "agent-desktop help",
+      "agent-browser skills get dogfood", "agent-desktop skills get desktop",
+      "agent-browser --user-agent myua --json snapshot", "agent-browser --user-agent=myua snapshot",
+      "agent-desktop --wait-timeout 5000 -w 100 --trace-strict snapshot", "agent-desktop --wait-for=#ok snapshot",
+      "agent-browser snapshot --some-subcmd-flag",
     ]) {
       expect([cmd, c(cmd).effectClass, c(cmd).readOnly]).toEqual([cmd, "process_spawn", true]);
     }
@@ -110,34 +97,44 @@ describe("vercel run_cmd classification", () => {
       "agent-browser press Enter", "agent-browser back", "agent-browser forward", "agent-browser reload",
       "agent-browser pushstate /next", "agent-browser tab", "agent-browser tab new", "agent-browser frame main",
       "agent-browser find role button", "agent-browser cookies", "agent-browser storage",
+      "agent-browser scrollintoview @e1", "agent-browser removeinitscript id1", "agent-browser inspect",
+      "agent-browser network route https://example.com --abort", "agent-browser network unroute", "agent-browser network har start",
       "agent-desktop click @e1", "agent-desktop double-click @e1", "agent-desktop type @e1 hi",
       "agent-desktop focus-window 1", "agent-desktop close-app Notes", "agent-desktop clipboard-get", "agent-desktop clipboard-set abc",
     ]) {
       expect([cmd, c(cmd).effectClass, c(cmd).readOnly]).toEqual([cmd, "gui_action", false]);
     }
-    expect(c("agent-desktop launch Safari")).toEqual({
-      effectClass: "process_spawn",
-      readOnly: false,
-      grantKey: "run_cmd:agent-desktop launch",
-      outsideWrite: false,
-      runsProjectCode: false,
-    });
+    expect(c("agent-desktop launch Safari")).toEqual({ effectClass: "process_spawn", readOnly: false, grantKey: "run_cmd:agent-desktop launch", outsideWrite: false, runsProjectCode: false });
   });
 
-  test("open and tab new with URL are network_call including loopback", () => {
-    for (const cmd of ["agent-browser open http://127.0.0.1:5173", "agent-browser open https://example.com", "agent-browser tab new https://example.com", "agent-browser tab new http://127.0.0.1:5173"]) {
+  test("open, tab new <url>, and URL-taking subcommands are network_call", () => {
+    for (const cmd of [
+      "agent-browser open http://127.0.0.1:5173", "agent-browser open https://example.com",
+      "agent-browser tab new https://example.com", "agent-browser tab new http://127.0.0.1:5173",
+      "agent-browser read https://example.com", "agent-browser vitals https://example.com",
+      "agent-browser a11y https://example.com", "agent-browser diff url https://a.com https://b.com",
+      "agent-browser record start out.webm https://example.com",
+    ]) {
       expect([cmd, c(cmd).effectClass, c(cmd).readOnly]).toEqual([cmd, "network_call", false]);
     }
+    expect(c("agent-browser record start ../../out.webm https://example.com")).toMatchObject({ effectClass: "network_call", readOnly: false, outsideWrite: true });
+    expect(c("agent-browser record start out.webm")).toMatchObject({ effectClass: "process_spawn", readOnly: false, outsideWrite: false });
+    expect(c("agent-browser diff snapshot")).toMatchObject({ effectClass: "process_spawn", readOnly: true });
   });
 
-  test("opaque subcommands and unknown subcommands", () => {
+  test("opaque subcommands, unknown subcommands, and unknown flags before subcommand", () => {
     for (const cmd of [
       "agent-browser eval 1+1", "agent-browser upload @e1 a.txt", "agent-browser auth login", "agent-browser connect ws://x",
       "agent-browser mcp", "agent-browser webmcp", "agent-browser flow", "agent-browser chat", "agent-browser batch",
       "agent-browser plugin", "agent-browser install", "agent-browser upgrade", "agent-browser profiles", "agent-browser state save s.json",
       "agent-browser session list", "agent-browser stream", "agent-browser dashboard", "agent-browser react", "agent-browser bogus-cmd",
+      "agent-browser network", "agent-browser network bogus",
+      "agent-browser --user-agent snapshot eval \"x\"", "agent-browser --unknown-flag snapshot",
+      "agent-browser --wait-timeout 5000 snapshot", "agent-browser --json=true snapshot", "agent-browser --headed=true snapshot",
       "agent-desktop sandbox exec x", "agent-desktop batch", "agent-desktop mcp", "agent-desktop session",
-      "agent-desktop trace start", "agent-desktop cursor-overlay", "agent-desktop bogus-cmd", "agent-browser", "agent-desktop",
+      "agent-desktop trace start", "agent-desktop cursor-overlay", "agent-desktop bogus-cmd",
+      "agent-desktop --unknown snapshot", "agent-desktop --headed=true snapshot", "agent-desktop -v",
+      "agent-browser", "agent-desktop",
     ]) {
       expect([cmd, c(cmd).effectClass, c(cmd).readOnly]).toEqual([cmd, "opaque", false]);
     }
@@ -149,6 +146,14 @@ describe("vercel run_cmd classification", () => {
       const eq = `agent-browser ${flag}=val snapshot`;
       expect([spaced, c(spaced).effectClass, c(spaced).readOnly]).toEqual([spaced, "opaque", false]);
       expect([eq, c(eq).effectClass, c(eq).readOnly]).toEqual([eq, "opaque", false]);
+    }
+    for (const flag of BROWSER_EXTRA_ISOLATION_VALUED) {
+      for (const cmd of [`agent-browser ${flag} val snapshot`, `agent-browser ${flag}=val snapshot`, `agent-browser snapshot ${flag} val`]) {
+        expect([cmd, c(cmd).effectClass, c(cmd).readOnly]).toEqual([cmd, "opaque", false]);
+      }
+    }
+    for (const cmd of ["agent-browser --allow-file-access snapshot", "agent-browser snapshot --allow-file-access", "agent-browser --restore snapshot", "agent-browser --restore mysave snapshot"]) {
+      expect([cmd, c(cmd).effectClass, c(cmd).grantKey]).toEqual([cmd, "opaque", "run_cmd:agent-browser snapshot"]);
     }
     const cdp = c("agent-browser --cdp 9222 snapshot");
     expect(cdp.effectClass).toBe("opaque");
@@ -199,16 +204,12 @@ describe("vercel run_cmd classification", () => {
     expect(c("agent-desktop --trace out.json snapshot")).toMatchObject({ effectClass: "process_spawn", readOnly: false, outsideWrite: false });
     expect(c("agent-desktop --trace ../../out.json snapshot")).toMatchObject({ effectClass: "process_spawn", readOnly: false, outsideWrite: true });
     expect(c("agent-desktop --screenshot=../../shot.png click @e1")).toMatchObject({ effectClass: "gui_action", readOnly: false, outsideWrite: true });
+    expect(c("agent-browser network har stop out.har")).toMatchObject({ effectClass: "gui_action", readOnly: false, outsideWrite: false });
+    expect(c("agent-browser network har stop ../../out.har")).toMatchObject({ effectClass: "gui_action", readOnly: false, outsideWrite: true });
   });
 
   test("pipeline agent-browser snapshot | rg button stays read-only", () => {
-    expect(c("agent-browser snapshot | rg button")).toEqual({
-      effectClass: "process_spawn",
-      readOnly: true,
-      grantKey: "run_cmd:agent-browser snapshot",
-      outsideWrite: false,
-      runsProjectCode: false,
-    });
+    expect(c("agent-browser snapshot | rg button")).toEqual({ effectClass: "process_spawn", readOnly: true, grantKey: "run_cmd:agent-browser snapshot", outsideWrite: false, runsProjectCode: false });
   });
 });
 
@@ -224,10 +225,7 @@ describe("vercelEnv and child env", () => {
 
     const env = vercelEnv([["agent-browser", "snapshot"]], { stateDir: sDir, runId: "r/1:2?3_a-Z" });
     const vercelRoot = join(resolve(sDir), "vercel");
-    expect(Object.keys(env).sort()).toEqual([
-      "AGENT_BROWSER_DOWNLOAD_PATH", "AGENT_BROWSER_SCREENSHOT_DIR", "AGENT_BROWSER_SESSION",
-      "AGENT_BROWSER_SOCKET_DIR", "AGENT_DESKTOP_HOME", "AGENT_DESKTOP_SESSION",
-    ]);
+    expect(Object.keys(env).sort()).toEqual(["AGENT_BROWSER_DOWNLOAD_PATH", "AGENT_BROWSER_SCREENSHOT_DIR", "AGENT_BROWSER_SESSION", "AGENT_BROWSER_SOCKET_DIR", "AGENT_DESKTOP_HOME", "AGENT_DESKTOP_SESSION"]);
     expect(env).toEqual({
       AGENT_DESKTOP_HOME: join(vercelRoot, "desktop"),
       AGENT_DESKTOP_SESSION: "run-r-1-2-3_a-Z",
@@ -290,22 +288,10 @@ describe("vercel taint and profile instructions", () => {
     const db = openLog(":memory:");
     try {
       const provider = createStubProvider([
-        stubTurn({
-          calls: [
-            { id: "c-browser", name: "run_cmd", args: { command: "agent-browser snapshot" } },
-            { id: "c-desktop", name: "run_cmd", args: { command: "agent-desktop snapshot" } },
-            { id: "c-rg", name: "run_cmd", args: { command: "rg button" } },
-          ],
-        }),
+        stubTurn({ calls: [{ id: "c-browser", name: "run_cmd", args: { command: "agent-browser snapshot" } }, { id: "c-desktop", name: "run_cmd", args: { command: "agent-desktop snapshot" } }, { id: "c-rg", name: "run_cmd", args: { command: "rg button" } }] }),
         stubTurn({ text: "done" }),
       ]);
-      const out = await runGraph(db, "taint-vercel", loopFor(undefined, { allowedTools: ["run_cmd"], maxEffectClass: "process_spawn", allowOutsideRoot: false }), {
-        mode: "build",
-        projectRoot: root,
-        stateDir,
-        provider,
-        registry: createRegistry([runCmdTool]),
-      });
+      const out = await runGraph(db, "taint-vercel", loopFor(undefined, { allowedTools: ["run_cmd"], maxEffectClass: "process_spawn", allowOutsideRoot: false }), { mode: "build", projectRoot: root, stateDir, provider, registry: createRegistry([runCmdTool]) });
       expect(out.status).toBe("paused");
       const finalOut = await resumeGraph(db, "taint-vercel", { mode: "build", projectRoot: root, stateDir, provider, registry: createRegistry([runCmdTool]), humanApprovalId: "ack-vercel" });
       expect(finalOut.status).toBe("succeeded");
@@ -313,9 +299,7 @@ describe("vercel taint and profile instructions", () => {
       expect(rows.find((r) => r.tool_call_id === "c-browser")?.source).toBe("external");
       expect(rows.find((r) => r.tool_call_id === "c-desktop")?.source).toBe("external");
       expect(rows.find((r) => r.tool_call_id === "c-rg")?.source).toBe("tool");
-    } finally {
-      db.close();
-    }
+    } finally { db.close(); }
   });
 
   test("plan/build gateway verdicts and tier matrix audit handle gui_action and vercel commands", () => {
@@ -332,43 +316,21 @@ describe("vercel taint and profile instructions", () => {
       expect(check("run_cmd", { command: "agent-browser eval 1" }, build).verdict).toBe("ask");
       expect(check("run_cmd", { command: "agent-browser tab new" }, build)).toMatchObject({ verdict: "allow", effectiveEffectClass: "gui_action" });
       expect(check("run_cmd", { command: "agent-browser tab new --json" }, build)).toMatchObject({ verdict: "allow", effectiveEffectClass: "gui_action" });
-      expect(check("run_cmd", { command: "agent-desktop --trace ../../t.json trace start" }, build)).toMatchObject({
-        verdict: "ask",
-        effectiveEffectClass: "opaque",
-        classification: expect.objectContaining({ outsideWrite: true }),
-      });
-    } finally {
-      db.close();
-    }
+      expect(check("run_cmd", { command: "agent-desktop --trace ../../t.json trace start" }, build)).toMatchObject({ verdict: "ask", effectiveEffectClass: "opaque", classification: expect.objectContaining({ outsideWrite: true }) });
+    } finally { db.close(); }
   });
 
   test("taintsOutput function also marks failed tool calls external when tainted", async () => {
     const db = openLog(":memory:");
     try {
-      const throwTool = {
-        name: "taint_fn_stub",
-        description: "throws on taint",
-        inputSchema: z.strictObject({ taint: z.boolean() }),
-        schemaVersion: 1,
-        tier: "read" as const,
-        taintsOutput: (args: unknown) => Boolean((args as { taint?: boolean })?.taint),
-        validate: () => null,
-        run: () => {
-          throw new Error("boom");
-        },
-      };
-      const provider = createStubProvider([
-        stubTurn({ calls: [{ id: "c-ext-err", name: "taint_fn_stub", args: { taint: true } }, { id: "c-tool-err", name: "taint_fn_stub", args: { taint: false } }] }),
-        stubTurn({ text: "done" }),
-      ]);
+      const throwTool = { name: "taint_fn_stub", description: "throws on taint", inputSchema: z.strictObject({ taint: z.boolean() }), schemaVersion: 1, tier: "read" as const, taintsOutput: (args: unknown) => Boolean((args as { taint?: boolean })?.taint), validate: () => null, run: () => { throw new Error("boom"); } };
+      const provider = createStubProvider([stubTurn({ calls: [{ id: "c-ext-err", name: "taint_fn_stub", args: { taint: true } }, { id: "c-tool-err", name: "taint_fn_stub", args: { taint: false } }] }), stubTurn({ text: "done" })]);
       const out = await runGraph(db, "taint-err", loopFor(), { mode: "build", projectRoot: root, stateDir, provider, registry: createRegistry([throwTool]) });
       expect(out.status).toBe("succeeded");
       const rows = projectedTranscript(db, "taint-err");
       expect(rows.find((r) => r.tool_call_id === "c-ext-err")?.source).toBe("external");
       expect(rows.find((r) => r.tool_call_id === "c-tool-err")?.source).toBe("tool");
-    } finally {
-      db.close();
-    }
+    } finally { db.close(); }
   });
 
   test("tester and desktop instruction line appears only for those profiles", async () => {
