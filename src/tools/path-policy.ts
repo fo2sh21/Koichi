@@ -9,6 +9,7 @@ const SECRET_DIR_SEGMENTS = new Set([
   ".ssh",
   ".gnupg",
   ".aws",
+  ".azure",
   ".kube",
   APP_DIR,
   ...LEGACY_APP_DIRS,
@@ -28,6 +29,7 @@ const SECRET_BASENAMES = new Set([
   ".git-credentials",
   ".npmrc",
   ".netrc",
+  "_netrc",
   ".pypirc",
 ]);
 
@@ -67,6 +69,16 @@ function matchesSecretPathComponents(targetPath: string): boolean {
   const normalized = targetPath.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
   if (lower.endsWith("/.git/config") || lower === ".git/config") return true;
+  if (lower.endsWith("/gh/hosts.yml") || lower === "gh/hosts.yml") return true;
+  if (lower.endsWith("/.docker/config.json") || lower === ".docker/config.json") return true;
+  if (
+    lower.includes("/.config/gcloud/") ||
+    lower.endsWith("/.config/gcloud") ||
+    lower === ".config/gcloud" ||
+    lower.startsWith(".config/gcloud/")
+  ) {
+    return true;
+  }
   const parts = lower.split("/").filter((s) => s.length > 0);
   for (const part of parts) {
     if (SECRET_DIR_SEGMENTS.has(part)) return true;
