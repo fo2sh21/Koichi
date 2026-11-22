@@ -12,7 +12,7 @@ import { readFileTool } from "../../src/tools/read_file.ts";
 import { createRegistry } from "../../src/tools/registry.ts";
 import { searchCorpusTool } from "../../src/tools/search_corpus.ts";
 import { GOLDEN, seedProject, takeLastOutcomes } from "../../tests/golden/scenarios.ts";
-import { normPath, scoreFinal, type CorpusFile, type CorpusQuery } from "./corpus.ts";
+import { isAbstain, normPath, scoreFinal, type CorpusFile, type CorpusQuery } from "./corpus.ts";
 import { metricsFromEvents, type TaskResult } from "./metrics.ts";
 
 export const SYS =
@@ -133,7 +133,8 @@ export async function runCorpusTask(opts: CorpusRunOpts): Promise<{ result: Task
         status: statusOf(outcome),
         ...(outcome.reason || outcome.pauseReason ? { reason: outcome.pauseReason ?? outcome.reason } : {}),
         answerable,
-        ...(answerable ? { falseAbstain: final.startsWith("ABSTAIN") } : { falseAnswer: !final.startsWith("ABSTAIN") }),
+        ...(answerable ? { falseAbstain: isAbstain(final) } : { falseAnswer: !isAbstain(final) }),
+        ...(success ? {} : { final: final.slice(0, 500) }),
       },
       final,
       events: outcome.events,

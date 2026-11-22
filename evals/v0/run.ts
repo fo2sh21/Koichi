@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../../src/core/event-log.ts";
@@ -49,6 +49,7 @@ export async function runEval(opts: EvalOpts = {}): Promise<{ jsonPath: string; 
 
   const corpusTasks: TaskResult[] = [];
   const corpusEvents: import("../../src/core/event-log.ts").LogEvent[] = [];
+  const failedEvents: string[] = [];
   let spent = 0;
   for (let i = 0; i < tasks.length; i++) {
     const q = tasks[i]!;
@@ -82,6 +83,9 @@ export async function runEval(opts: EvalOpts = {}): Promise<{ jsonPath: string; 
     spent += ran.result.costUsd;
     corpusTasks.push(ran.result);
     corpusEvents.push(...ran.events);
+    if (!stub && !ran.result.success) {
+      for (const e of ran.events) failedEvents.push(JSON.stringify(e));
+    }
   }
 
   const golden = await runGoldenTasks(db, stateDir);
@@ -100,11 +104,12 @@ export async function runEval(opts: EvalOpts = {}): Promise<{ jsonPath: string; 
     goldenTasks: golden.results,
     ...(!stub ? { takenAt: new Date().toISOString() } : {}),
   };
-  const { jsonPath, mdPath } = writeReport(
-    opts.outDir ?? join(harnessRoot, "evals", "v0", "out"),
-    label,
-    report,
-  );
+  const outDir = opts.outDir ?? join(harnessRoot, "evals", "v0", "out");
+  const { jsonPath, mdPath } = writeReport(outDir, label, report);
+  if (failedEvents.length > 0) {
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, `${label}.failed-events.jsonl`), `${failedEvents.join("\n")}\n`);
+  }
   return { jsonPath, mdPath, markdown: renderMarkdown(report) };
 }
 

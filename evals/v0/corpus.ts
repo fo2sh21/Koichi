@@ -82,15 +82,19 @@ export function goldMarker(
   return text.match(/core-\d+/)![0]!;
 }
 
+export function isAbstain(final: string): boolean {
+  return final.trim().toUpperCase().startsWith("ABSTAIN");
+}
+
 export function scoreFinal(
   q: CorpusQuery,
   files: Map<string, CorpusFile>,
   final: string,
   readText: (rel: string) => string,
 ): boolean {
-  if (q.no_answer || q.gold === null) return final.startsWith("ABSTAIN");
+  if (q.no_answer || q.gold === null) return isAbstain(final);
   const marker = goldMarker(q, files, readText);
-  return marker !== null && final.includes(marker);
+  return marker !== null && final.includes(marker) && !isAbstain(final);
 }
 
 export function fixtureText(dir: string): (rel: string) => string {

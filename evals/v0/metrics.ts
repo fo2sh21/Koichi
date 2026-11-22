@@ -15,6 +15,7 @@ export interface TaskResult {
   answerable?: boolean;
   falseAbstain?: boolean;
   falseAnswer?: boolean;
+  final?: string;
 }
 
 export interface SuiteSummary {
@@ -50,7 +51,7 @@ function usageOf(e: LogEvent): { cost: number; prompt: number; cached: number } 
   if (typeof u !== "object" || u === null) return null;
   const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const price = num(u.priceUsd) ?? num(u.providerCostUsd) ?? 0;
-  return { cost: price, prompt: num(u.inputTokens) ?? 0, cached: num(u.cacheReadTokens) ?? 0 };
+  return { cost: price, prompt: num(payload.promptTokens) ?? num(u.inputTokens) ?? 0, cached: num(u.cacheReadTokens) ?? 0 };
 }
 
 export function metricsFromEvents(events: readonly LogEvent[]): {
