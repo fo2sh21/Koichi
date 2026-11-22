@@ -51,15 +51,86 @@ function decodeHtmlEntities(text: string): string {
   });
 }
 
+const BLOCK_TAG_RE = /^<\/?(?:p|div|br|li|h[1-6]|tr)\b[^>]*\/?>$/i;
+
+function asciiLower(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code;
+}
+
+function isTagWord(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || code === 95 || (code >= 97 && code <= 122)
+  );
+}
+
+function matchTagName(html: string, pos: number, name: string): boolean {
+  if (pos + name.length > html.length) return false;
+  for (let k = 0; k < name.length; k++) {
+    if (asciiLower(html.charCodeAt(pos + k)) !== name.charCodeAt(k)) return false;
+  }
+  return true;
+}
+
+function blockCloseEnd(html: string, from: number, name: string): number {
+  let open = html.indexOf("</", from);
+  while (open !== -1) {
+    if (matchTagName(html, open + 2, name)) {
+      let k = open + 2 + name.length;
+      while (k < html.length && /\s/.test(html[k] as string)) k++;
+      if (html[k] === ">") return k + 1;
+    }
+    open = html.indexOf("</", open + 2);
+  }
+  return -1;
+}
+
+function stripTags(html: string): string {
+  const out: string[] = [];
+  const n = html.length;
+  let i = 0;
+  while (i < n) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) {
+      out.push(html.slice(i));
+      break;
+    }
+    if (lt > i) out.push(html.slice(i, lt));
+    const c = asciiLower(html.charCodeAt(lt + 1));
+    if (!((c >= 97 && c <= 122) || c === 47 || c === 33 || c === 63)) {
+      out.push("<");
+      i = lt + 1;
+      continue;
+    }
+    if (html.startsWith("<!--", lt)) {
+      const end = html.indexOf("-->", lt + 4);
+      if (end === -1) break;
+      i = end + 3;
+      continue;
+    }
+    let block = "";
+    if (matchTagName(html, lt + 1, "script") && !isTagWord(html.charCodeAt(lt + 7))) block = "script";
+    else if (matchTagName(html, lt + 1, "style") && !isTagWord(html.charCodeAt(lt + 6))) block = "style";
+    else if (matchTagName(html, lt + 1, "noscript") && !isTagWord(html.charCodeAt(lt + 9)))
+      block = "noscript";
+    if (block !== "") {
+      const gt = html.indexOf(">", lt + 1);
+      if (gt === -1) break;
+      const next = blockCloseEnd(html, gt + 1, block);
+      if (next === -1) break;
+      i = next;
+      continue;
+    }
+    const gt = html.indexOf(">", lt + 1);
+    if (gt === -1) break;
+    if (gt === lt + 1) out.push("<>");
+    else if (BLOCK_TAG_RE.test(html.slice(lt, gt + 1))) out.push("\n");
+    i = gt + 1;
+  }
+  return out.join("");
+}
+
 export function htmlToText(html: string): string {
-  const stripped = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "")
-    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<\/?(?:p|div|br|li|h[1-6]|tr)\b[^>]*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "");
-  return decodeHtmlEntities(stripped)
+  return decodeHtmlEntities(stripTags(html))
     .replace(/\r\n?/g, "\n")
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ *\n */g, "\n")
