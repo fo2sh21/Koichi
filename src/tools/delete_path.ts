@@ -16,7 +16,7 @@ import {
   type ToolContext,
   type ToolDef,
 } from "./contracts.ts";
-import { backupOneFile, collectTreeFiles, type FileBackup } from "./effect-backup.ts";
+import { backupOneFile, collectTreeFiles, refuseSecretTreeReason, type FileBackup } from "./effect-backup.ts";
 
 const realpath = realpathSync.native;
 
@@ -93,6 +93,10 @@ export function checkDeletePath(
   }
   if (kind === "directory" && !recursive) {
     return { reason: `target is a directory (pass recursive: true to delete): ${p}` };
+  }
+  if (kind === "directory") {
+    const treeReason = refuseSecretTreeReason(targetAbs, { projectRoot }, opts?.stateDir);
+    if (treeReason) return { reason: treeReason };
   }
 
   const effectiveEffectClass =

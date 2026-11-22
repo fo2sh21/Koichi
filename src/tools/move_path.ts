@@ -31,7 +31,7 @@ import {
   type ToolContext,
   type ToolDef,
 } from "./contracts.ts";
-import { backupOneFile, collectTreeFiles, type FileBackup } from "./effect-backup.ts";
+import { backupOneFile, collectTreeFiles, refuseSecretTreeReason, type FileBackup } from "./effect-backup.ts";
 
 const realpath = realpathSync.native;
 
@@ -146,6 +146,10 @@ export function checkMovePaths(
     return { reason: `source canonical path mismatch: ${from}` };
   }
   const fromKind = fromSt.isDirectory() ? "directory" : "file";
+  if (fromKind === "directory") {
+    const treeReason = refuseSecretTreeReason(fromAbs, { projectRoot }, opts?.stateDir);
+    if (treeReason) return { reason: treeReason };
+  }
 
   let toExists = false;
   let toKindBefore: "file" | "directory" | null = null;
@@ -165,6 +169,10 @@ export function checkMovePaths(
     }
     toExists = true;
     toKindBefore = toSt.isDirectory() ? "directory" : "file";
+    if (toKindBefore === "directory") {
+      const treeReason = refuseSecretTreeReason(toAbs, { projectRoot }, opts?.stateDir);
+      if (treeReason) return { reason: treeReason };
+    }
     if (!overwrite) return { reason: `move target exists (pass overwrite: true to replace): ${to}` };
     if (fromKind !== toKindBefore) {
       return { reason: `move source/target kind mismatch (${fromKind} onto ${toKindBefore}): ${to}` };

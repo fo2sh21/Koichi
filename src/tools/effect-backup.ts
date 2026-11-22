@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_BLOB_BYTES, sha256Hex, storeBlob } from "../core/state-dir.ts";
+import { isSecretPath } from "./contracts.ts";
 import type { ToolContext } from "./contracts.ts";
 
 export interface FileBackup {
@@ -51,4 +52,21 @@ export function collectTreeFiles(dirAbs: string, ctx: ToolContext, out: FileBack
     }
     out.push(backupOneFile(full, ctx));
   }
+}
+
+export function refuseSecretTreeReason(dirAbs: string, ctx: ToolContext, stateDir?: string): string | null {
+  const files: FileBackup[] = [];
+  const dirs: string[] = [];
+  try {
+    collectTreeFiles(dirAbs, { ...ctx, stateDir: undefined }, files, dirs);
+  } catch (e) {
+    return e instanceof Error ? e.message : "refused: unable to walk directory tree";
+  }
+  for (const abs of dirs) {
+    if (isSecretPath(abs, stateDir)) return `secret file refused: ${abs.split(/[/\\]/).pop() ?? ""}`;
+  }
+  for (const f of files) {
+    if (isSecretPath(f.abs, stateDir)) return `secret file refused: ${f.abs.split(/[/\\]/).pop() ?? ""}`;
+  }
+  return null;
 }
