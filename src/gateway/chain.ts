@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { matchApprovalRule } from "./approvals.ts";
+import { matchApprovalRule, type RuleTarget } from "./approvals.ts";
+import { relativeForward } from "../tools/search_common.ts";
 import { projectedAlwaysAllow } from "../core/projections.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import {
@@ -166,10 +167,17 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
   if (planWrite && !(planCarve ? effectiveEffectClass === "file_write" : baseClassification?.readOnly === true)) return planDeny;
 
+  let ruleTarget: RuleTarget = {};
   if (resolvedAbs) {
     if (isCriticalDeniedPath(resolvedAbs)) {
       return { verdict: "deny", reason: `critical OS/user path denied: ${resolvedAbs}` };
     }
+    const projectReal = rootRealOf(opts.projectRoot);
+    const harnessReal = opts.harnessRoot ? rootRealOf(opts.harnessRoot) : null;
+    ruleTarget = {
+      ...(inProjectRoot && projectReal ? { rel: relativeForward(resolvedAbs, projectReal) } : {}),
+      harnessFile: harnessReal ? containedIn(harnessReal, resolvedAbs) : false,
+    };
     if (isSecretPath(resolvedAbs, stateDir)) {
       return { verdict: "deny", reason: "secret path refused" };
     }
@@ -218,7 +226,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot);
+  const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot, ruleTarget);
   let autoApprovedBy: string | undefined;
 
   if (opts.planEnvelope) {
