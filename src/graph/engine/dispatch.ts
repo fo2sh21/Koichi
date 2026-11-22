@@ -147,6 +147,7 @@ export async function dispatchSingleTool(
     stateDir: opts.stateDir,
     harnessRoot: opts.harnessRoot,
     approvalsAllow: opts.approvalsAllow,
+    autoTier: rc.desugared.tier === "auto",
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
   });
   const verdict =

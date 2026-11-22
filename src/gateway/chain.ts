@@ -35,6 +35,7 @@ import type { CheckOptions, Verdict } from "./chain-types.ts";
 
 const MAX_TOOL_NAME = 256;
 const ALLOW_ALL = "allow-all";
+const AUTO_TIER = "auto-tier";
 
 export function getAlwaysAllow(db: Database, runId: string): boolean {
   return projectedAlwaysAllow(db, runId);
@@ -262,11 +263,19 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
+  const autoTierGrant =
+    opts.autoTier === true &&
+    inProjectRoot &&
+    effectiveEffectClass !== "self_config" &&
+    effectiveEffectClass !== "persistent_effect";
+
   const webGet = effectiveEffectClass === "network_call" && baseClassification?.readOnly === true;
   if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass) && !webGet) {
     if (!opts.humanApprovalId) {
       if (allowAll) {
         autoApprovedBy = ALLOW_ALL;
+      } else if (approvalRule === null && autoTierGrant) {
+        autoApprovedBy = AUTO_TIER;
       } else if (approvalRule === null) {
         return {
           verdict: "ask",
@@ -288,6 +297,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (reversibility === "irreversible" && def.tier !== "read") {
     if (allowAll && !opts.humanApprovalId) {
       autoApprovedBy = ALLOW_ALL;
+    } else if (autoTierGrant && !opts.humanApprovalId) {
+      autoApprovedBy = AUTO_TIER;
     } else if (!opts.humanApprovalId) {
       return {
         verdict: "ask",

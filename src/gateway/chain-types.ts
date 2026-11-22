@@ -27,6 +27,7 @@ export interface CheckOptions {
   planEnvelope?: PlanEnvelope;
   constraints?: readonly ConstraintSpec[];
   approvalsAllow?: readonly string[];
+  autoTier?: boolean;
   humanApprovalId?: string;
   amendmentApproved?: boolean;
   projectGrants?: ProjectGrants;
