@@ -1,7 +1,7 @@
 import { appendEvent, appendEventGuarded, GuardRejected, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
 import { checkWritePathFence, recordFenceLost } from "../../core/lease.ts";
 import { writeManifest } from "../../core/state-dir.ts";
-import { hashCanonicalPath, type Reversibility, type ToolDef } from "../../tools/contracts.ts";
+import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolDef } from "../../tools/contracts.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
@@ -17,6 +17,7 @@ export function commitToolResult(input: {
   verdict: Verdict;
   nodeId: string;
   toolName: string;
+  args?: unknown;
   output: unknown;
   effectiveReversibility: Reversibility;
   approvalToUse: string | undefined;
@@ -24,7 +25,7 @@ export function commitToolResult(input: {
   approvedEv: LogEvent;
   toolCallId: string | undefined;
 }): { resEv: LogEvent } | { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } {
-  const { rc, def, verdict, nodeId, toolName, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId } = input;
+  const { rc, def, verdict, nodeId, toolName, args, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId } = input;
   const { db, opts, runId, stateMap } = rc;
   const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
   const resultEffectClass = verdict.effectiveEffectClass ?? def.effectClass ?? "read";
@@ -74,7 +75,7 @@ export function commitToolResult(input: {
             return null;
           },
         );
-        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, def.taintsOutput ? "external" : "tool", def.fold) : [];
+        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, toolOutputSource(def, args), def.fold) : [];
         return ev;
       }),
     );

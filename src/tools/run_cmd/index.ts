@@ -14,6 +14,7 @@ import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf } from "./table.ts";
+import { isVercelExe } from "./vercel.ts";
 
 const DENIED_GIT_WRITES = new Set(["commit", "push", "reset", "rebase", "checkout"]);
 const GIT_VALUED_GLOBAL_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
@@ -142,7 +143,15 @@ export const runCmdTool: ToolDef = {
     }
     return baseClassification;
   },
-  classifyRange: ["process_spawn", "network_call", "external_service", "opaque", "persistent_effect", "self_config"],
+  classifyRange: ["process_spawn", "gui_action", "network_call", "external_service", "opaque", "persistent_effect", "self_config"],
+  taintsOutput: (args) => {
+    if (typeof args !== "object" || args === null) return false;
+    const command = (args as Record<string, unknown>).command;
+    if (typeof command !== "string" || command.length === 0) return false;
+    const parsed = parseCommand(command);
+    if (!parsed.ok) return false;
+    return parsed.chain.stages.some((s) => isVercelExe(exeBaseOf(s.argv[0] ?? "")));
+  },
   checkpointWorkspace: true,
   validate: deriveValidate(runCmdInputSchema, (args, projectRoot) => {
     const r = checkRunCmd(args, projectRoot);

@@ -128,7 +128,7 @@ export interface ToolDef {
   classify?: (args: unknown, ctx: ToolContext) => Classification;
   classifyRange?: readonly EffectClass[];
   fold?: (result: unknown, maxChars: number) => unknown;
-  taintsOutput?: boolean;
+  taintsOutput?: boolean | ((args: unknown) => boolean);
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
@@ -141,6 +141,11 @@ export function effectClassOf(def: Pick<ToolDef, "effectClass" | "tier">): Effec
 export function concurrencyOf(def: Pick<ToolDef, "concurrency" | "effectClass" | "tier">): "parallel" | "serial" {
   if (def.concurrency) return def.concurrency;
   return effectClassOf(def) === "read" ? "parallel" : "serial";
+}
+
+export function toolOutputSource(def: Pick<ToolDef, "taintsOutput">, args: unknown): "external" | "tool" {
+  const tainted = typeof def.taintsOutput === "function" ? def.taintsOutput(args) : def.taintsOutput === true;
+  return tainted ? "external" : "tool";
 }
 
 // The semantic reason must win: tests and logs pin the existing deny strings.

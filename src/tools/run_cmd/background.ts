@@ -12,6 +12,7 @@ import {
 } from "./bg-store.ts";
 import { classifyCommand } from "./classify.ts";
 import { childEnv } from "./env.ts";
+import { vercelEnv } from "./vercel.ts";
 import { renderCapturedText, type ChainOpts, type StageSpec } from "./exec.ts";
 import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
@@ -170,8 +171,8 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
     if (r.status === "escape" || r.status === "unreadable") throw new Error(`cwd escapes allowed roots: ${cwdInput}`);
     cwd = r.status === "ok" ? r.abs : r.candidateAbs;
   }
-  const baseEnv = childEnv(ctx.projectRoot);
   const rawArgv = parsed.chain.stages.map((s) => s.argv);
+  const baseEnv = { ...childEnv(ctx.projectRoot), ...vercelEnv(rawArgv, ctx) };
   const specs = await hardenGitStageSpecs(rawArgv.map((a) => resolveBgStage(a, ctx.projectRoot)), rawArgv, { projectRoot: ctx.projectRoot, cwd, baseEnv, stateDir: ctx.stateDir });
   const { groups, connectors } = splitBgGroups(specs, parsed.chain.ops);
   const entry: BgLive = {

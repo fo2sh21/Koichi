@@ -3,7 +3,7 @@ import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
 import { editPolicyOf } from "../../providers/profiles.ts";
-import { hashCanonicalPath, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
+import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
 import { rcRegistry } from "./run-context.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -383,7 +383,7 @@ export async function dispatchSingleTool(
           },
           { parentId: approvedEv.id, actor: "tool" },
         );
-        errItems = toolCallId ? appendToolResult(rc, toolCallId, false, errMsg, def.taintsOutput ? "external" : "tool", def.fold) : [];
+        errItems = toolCallId ? appendToolResult(rc, toolCallId, false, errMsg, toolOutputSource(def, frozenArgs), def.fold) : [];
         return ev;
       }),
     );
@@ -431,6 +431,7 @@ export async function dispatchSingleTool(
     verdict,
     nodeId,
     toolName,
+    args: frozenArgs,
     output,
     effectiveReversibility,
     approvalToUse,

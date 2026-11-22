@@ -67,6 +67,7 @@ export async function maybeSwapToolsets(
   const bytes = compilePrefix(rcRegistry(rc), {
     contract: { ...prefixContract(rc), activeToolsets: [...rc.activeToolsets] },
     ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
+    nodeProfile: rc.desugared.profile,
   });
   const ref = storeDbBlob(rc.db, bytes);
   rc.prefix = { ref, bytes, stored: true };

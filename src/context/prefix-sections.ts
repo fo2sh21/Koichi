@@ -35,6 +35,19 @@ export function renderTaskContract(c: TaskContract): string {
   ].join("\n");
 }
 
-export function renderOperatorContext(instructions: string): string {
-  return ["## Operator instructions", escapeMarkers(instructions)].join("\n");
+export type NodeProfile = "coding" | "file-research" | "desktop" | "tester";
+
+const PROFILE_OPERATOR_LINE: Readonly<Partial<Record<NodeProfile, string>>> = {
+  tester: "To test, run `agent-browser skills get dogfood` with run_cmd and follow it.",
+  desktop: "For desktop tasks, run `agent-desktop skills get desktop` with run_cmd and follow it.",
+};
+
+export function profileOperatorInstruction(profile?: NodeProfile): string | undefined {
+  return profile ? PROFILE_OPERATOR_LINE[profile] : undefined;
+}
+
+export function renderOperatorContext(instructions: string, profile?: NodeProfile): string {
+  const extra = profileOperatorInstruction(profile);
+  const body = extra ? (instructions ? `${instructions}\n${extra}` : extra) : instructions;
+  return ["## Operator instructions", escapeMarkers(body)].join("\n");
 }

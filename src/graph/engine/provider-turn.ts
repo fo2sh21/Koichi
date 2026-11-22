@@ -133,6 +133,7 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
     const bytes = compilePrefix(rcRegistry(rc), {
       contract: prefixContract(rc),
       ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
+      nodeProfile: rc.desugared.profile,
     });
     rc.prefix = { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
   }

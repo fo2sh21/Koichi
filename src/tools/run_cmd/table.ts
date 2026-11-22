@@ -1,4 +1,5 @@
 import type { EffectClass } from "../contracts.ts";
+import { classifyVercelStage } from "./vercel.ts";
 
 export interface StageClass {
   effectClass: EffectClass;
@@ -135,6 +136,9 @@ export function classifyStage(argv: string[]): StageClass {
   if (argv.length === 0) return OPAQUE;
   const exe = exeBaseOf(argv[0]!);
   const rest = argv.slice(1);
+  if (exe === "agent-browser" || exe === "agent-desktop") {
+    return classifyVercelStage(exe, rest);
+  }
   if (exe === "bun" && rest[0] === "x") {
     const target = rest[1];
     if (target !== undefined && exeBaseOf(target) === "tsc" && rest.slice(2).includes("--noEmit")) {

@@ -9,6 +9,7 @@ import {
 } from "../contracts.ts";
 import { parseCommand } from "./parse.ts";
 import { classifyStage, exeBaseOf, grantArity, writesOutput } from "./table.ts";
+import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
 
 export interface RunCmdClassifyContext {
   projectRoot: string;
@@ -61,6 +62,11 @@ function stageOutsideWrite(
   exeBase: string,
   argv: string[],
 ): boolean {
+  if (isVercelExe(exeBase)) {
+    for (const v of vercelOutsideWritePaths(exeBase, argv.slice(1))) {
+      if (isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) return true;
+    }
+  }
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     if (exeBase === "git" && (a === "-C" || a === "--git-dir" || a === "--work-tree")) {
@@ -118,11 +124,14 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
       outsideWrite = true;
     }
   }
-  const arity = grantArity(exeBaseOf(strictest[0]!));
+  const strictestExe = exeBaseOf(strictest[0]!);
+  const grantKey = isVercelExe(strictestExe)
+    ? vercelGrantKey(strictestExe, strictest.slice(1))
+    : `run_cmd:${strictest.slice(0, grantArity(strictestExe)).join(" ")}`;
   return {
     effectClass,
     readOnly,
-    grantKey: `run_cmd:${strictest.slice(0, arity).join(" ")}`,
+    grantKey,
     outsideWrite,
     runsProjectCode,
   };
