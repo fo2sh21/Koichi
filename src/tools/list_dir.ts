@@ -22,7 +22,7 @@ import {
 } from "./search_common.ts";
 
 export const listDirInputSchema = z.strictObject({
-  path: z.string().min(1).optional(),
+  path: z.string().optional(),
   glob: z.string().min(1).optional(),
   depth: z.number().int().min(1).max(10).optional(),
 });
@@ -52,7 +52,7 @@ interface CheckedList {
 function readListArgs(args: unknown): Omit<CheckedList, "abs" | "matchedRootReal" | "projectRootReal"> | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
-  const subpath = rec.path === undefined ? "." : rec.path;
+  const subpath = rec.path === undefined || rec.path === "" ? "." : rec.path;
   if (typeof subpath !== "string" || subpath.length === 0) return { reason: "path must be a non-empty string" };
   const depth = rec.depth === undefined ? 1 : rec.depth;
   if (typeof depth !== "number" || !Number.isInteger(depth) || depth < 1 || depth > 10) {

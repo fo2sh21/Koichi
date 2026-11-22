@@ -30,7 +30,7 @@ import {
 
 export const searchCorpusInputSchema = z.strictObject({
   pattern: z.string().min(1).max(2000),
-  path: z.string().min(1).optional(),
+  path: z.string().optional(),
   glob: z.string().min(1).optional(),
   regex: z.boolean().optional(),
   caseSensitive: z.boolean().optional(),
@@ -75,7 +75,7 @@ function readArgs(args: unknown): ParsedSearchArgs | { reason: string } {
   const rec = args as Record<string, unknown>;
   const pattern = rec.pattern;
   if (typeof pattern !== "string" || pattern.length === 0) return { reason: "pattern must be a non-empty string" };
-  const subpath = rec.path === undefined ? "." : rec.path;
+  const subpath = rec.path === undefined || rec.path === "" ? "." : rec.path;
   if (typeof subpath !== "string" || subpath.length === 0) return { reason: "path must be a non-empty string" };
   const maxMatches = rec.maxMatches === undefined ? 200 : rec.maxMatches;
   if (typeof maxMatches !== "number" || !Number.isInteger(maxMatches) || maxMatches < 1 || maxMatches > 2000) {
