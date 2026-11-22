@@ -523,6 +523,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...modelOpts,
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+        ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
       });
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
@@ -575,6 +576,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...modelOpts,
         ...(quota ? { quota } : {}),
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+        ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),

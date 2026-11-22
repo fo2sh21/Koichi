@@ -379,7 +379,7 @@ export async function dispatchSingleTool(
           },
           { parentId: approvedEv.id, actor: "tool" },
         );
-        errItems = toolCallId ? appendToolResult(rc, toolCallId, false, errMsg, def.taintsOutput ? "external" : "tool") : [];
+        errItems = toolCallId ? appendToolResult(rc, toolCallId, false, errMsg, def.taintsOutput ? "external" : "tool", def.fold) : [];
         return ev;
       }),
     );

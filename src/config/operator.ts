@@ -33,6 +33,10 @@ export interface QuotaConfig {
   sources?: Record<string, QuotaSourceConfig>;
 }
 
+export interface ToolsConfig {
+  outputBudget?: number;
+}
+
 export interface OperatorConfig {
   instructions?: string;
   provider?: string;
@@ -41,6 +45,7 @@ export interface OperatorConfig {
   approvals?: { allow?: string[] };
   quota?: QuotaConfig;
   pricing?: PricingConfig;
+  tools?: ToolsConfig;
 }
 
 export interface ConfigFile {
@@ -112,7 +117,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools") {
       continue;
     }
     if (key === "$schema") {
@@ -253,6 +258,24 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   if ("pricing" in record) {
     config.pricing = parsePricingConfig(path, record.pricing, warnings);
   }
+  if ("tools" in record) {
+    const tools = record.tools;
+    if (typeof tools !== "object" || tools === null || Array.isArray(tools)) {
+      throw new Error(`operator config ${path}: tools must be an object`);
+    }
+    const stored: ToolsConfig = {};
+    for (const [field, fieldValue] of Object.entries(tools as Record<string, unknown>)) {
+      if (field === "outputBudget") {
+        if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
+          throw new Error(`operator config ${path}: tools.outputBudget must be a positive integer`);
+        }
+        stored.outputBudget = fieldValue;
+      } else {
+        warnings.push(`operator config ${path}: unknown key "tools.${field}" ignored`);
+      }
+    }
+    config.tools = stored;
+  }
   return { path, text, config, warnings };
 }
 
@@ -267,6 +290,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   const approvalsAllowKnown = new Set<string>();
   let quota: QuotaConfig | undefined;
   let pricing: PricingConfig | undefined;
+  let toolsOutputBudget: number | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -301,6 +325,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.pricing !== undefined) {
       pricing = mergePricingConfig(pricing, layer.pricing);
     }
+    if (layer.tools?.outputBudget !== undefined) {
+      toolsOutputBudget = layer.tools.outputBudget;
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -310,5 +337,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (approvalsSeen) out.approvals = approvalsAllowSeen ? { allow: approvalsAllow } : {};
   if (quota !== undefined) out.quota = quota;
   if (pricing !== undefined) out.pricing = pricing;
+  if (toolsOutputBudget !== undefined) out.tools = { outputBudget: toolsOutputBudget };
   return out;
 }

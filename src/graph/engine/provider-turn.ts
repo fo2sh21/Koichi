@@ -17,7 +17,6 @@ import {
 import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
-import { spill, SPILL_THRESHOLD } from "../../context/spill.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
@@ -393,16 +392,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
 }
 
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
-export function appendToolResult(rc: RunContext, toolCallId: string, ok: boolean, content: unknown, source: "tool" | "external" = "tool"): TranscriptItem[] {
-  let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
-  if (text.length > SPILL_THRESHOLD) {
-    const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
-    if (scrubbed.kind === "tool_result") text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
-  }
-  const stored = ingestTranscriptItems(rc.db, [{ source, item: { kind: "tool_result", toolCallId, ok, content: text } }]);
-  appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
-  return stored.items;
-}
+export { appendToolResult } from "./tool-result.ts";
 
 export function noteAppended(rc: RunContext, items: readonly TranscriptItem[]): void {
   if (rc.transcript) rc.transcript.push(...items);
