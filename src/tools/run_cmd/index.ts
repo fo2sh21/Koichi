@@ -1,22 +1,68 @@
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
+  containedIn,
   deriveValidate,
+  isCriticalDeniedPath,
+  isDotGitWritePath,
+  isSecretPath,
+  isSelfConfigWritePath,
   resolveInAllowedRoots,
   rootRealOf,
   type ResolvedTarget,
   type ToolDef,
 } from "../contracts.ts";
 import { readBackground, startBackground, stopBackground } from "./background.ts";
-import { classifyCommand } from "./classify.ts";
+import { classifyCommand, stageWriteTargets } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
-import { exeBaseOf } from "./table.ts";
+import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
 import { isVercelExe } from "./vercel.ts";
 
 const DENIED_GIT_WRITES = new Set(["commit", "push", "reset", "rebase", "checkout"]);
+const GIT_REF_WRITERS = new Set([
+  "update-ref",
+  "symbolic-ref",
+  "replace",
+  "notes",
+  "gc",
+  "prune",
+  "filter-branch",
+]);
+
+function stageOperandCandidates(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  let endOfFlags = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (endOfFlags) {
+      out.push(a);
+      continue;
+    }
+    if (a === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq > 0) out.push(a.slice(eq + 1));
+      continue;
+    }
+    if (a.startsWith("-")) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+function gitWritesRefs(argv: readonly string[]): boolean {
+  if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return false;
+  const sub = gitSubcommand([...argv].slice(1));
+  if (sub.length === 0) return false;
+  if (GIT_REF_WRITERS.has(sub[0]!)) return true;
+  return sub[0] === "config" && !isGitConfigRead(sub);
+}
 const GIT_VALUED_GLOBAL_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
 
 function gitConfigOverrideReason(argv: readonly string[]): string | null {
@@ -90,10 +136,9 @@ type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: strin
 function checkRunCmd(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[] },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
 ): CheckOk | { reason: string } {
   const rootReal = rootRealOf(projectRoot) ?? resolve(projectRoot);
-  const base = { inProjectRoot: true, matchedRootReal: rootReal };
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
   const hasCommand = typeof rec.command === "string" && rec.command.length > 0;
@@ -105,23 +150,25 @@ function checkRunCmd(
   if (forms === 0) return { reason: "command must be a non-empty string" };
   if (hasRead || hasStop) {
     if (rec.background !== undefined) return { reason: "background requires command" };
-    if (rec.tail !== undefined && !hasRead) return { reason: "tail requires readHandle" };
-    if (hasRead && typeof rec.tail !== "number" && rec.tail !== undefined) {
+    if (typeof rec.tail !== "number" && rec.tail !== undefined) {
       return { reason: "tail must be a positive integer" };
     }
-    return { abs: rootReal, size: 0, exists: true, ...base };
+    return { abs: rootReal, size: 0, exists: true, inProjectRoot: true, matchedRootReal: rootReal };
   }
   if (rec.tail !== undefined) return { reason: "tail requires readHandle" };
+  let cwdAbs = rootReal;
   if (rec.cwd !== undefined) {
     if (typeof rec.cwd !== "string" || rec.cwd.length === 0) return { reason: "cwd must be a non-empty string" };
     const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], rec.cwd);
     if (r.status === "escape" || r.status === "unreadable") {
       return { reason: `cwd escapes allowed roots: ${rec.cwd}` };
     }
+    cwdAbs = r.status === "ok" ? r.abs : r.candidateAbs;
   }
   const parsed = parseCommand(rec.command as string);
-  if (!parsed.ok) return { abs: rootReal, size: 0, exists: false, ...base };
-  let abs = rootReal;
+  const base = { inProjectRoot: containedIn(rootReal, cwdAbs), matchedRootReal: rootReal };
+  if (!parsed.ok) return { abs: cwdAbs, size: 0, exists: false, ...base };
+  let selfConfig = false;
   for (const stage of parsed.chain.stages) {
     const gitConfigDeny = gitConfigOverrideReason(stage.argv);
     if (gitConfigDeny) return { reason: gitConfigDeny };
@@ -129,15 +176,40 @@ function checkRunCmd(
     if (gitDeny) return { reason: gitDeny };
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });
     if (res.kind === "refused") return { reason: res.reason };
-    if (abs === rootReal) abs = res.kind === "node-shim" ? res.script : res.path;
+    const exeBase = exeBaseOf(stage.argv[0]!);
+    const seen = new Set<string>();
+    const candidates = [...stageOperandCandidates(stage.argv), ...stageWriteTargets(exeBase, stage.argv)];
+    for (const c of candidates) {
+      if (c.length === 0 || seen.has(c)) continue;
+      seen.add(c);
+      const abs = isAbsolute(c) ? c : resolve(cwdAbs, c);
+      if (isSecretPath(abs, opts?.stateDir)) return { reason: "secret path refused" };
+      if (isCriticalDeniedPath(abs)) return { reason: `critical OS/user path denied: ${abs}` };
+    }
+    if (!selfConfig) {
+      if (gitWritesRefs(stage.argv)) {
+        selfConfig = true;
+      } else {
+        for (const t of stageWriteTargets(exeBase, stage.argv)) {
+          if (t.length === 0) continue;
+          const abs = isAbsolute(t) ? t : resolve(cwdAbs, t);
+          if (isSelfConfigWritePath(abs, opts?.harnessRoot) || isDotGitWritePath(abs)) {
+            selfConfig = true;
+            break;
+          }
+        }
+      }
+    }
   }
   let size = 0;
+  let exists = true;
   try {
-    size = statSync(abs).size;
+    size = statSync(cwdAbs).size;
   } catch {
     size = 0;
+    exists = false;
   }
-  return { abs, size, exists: true, ...base };
+  return { abs: cwdAbs, size, exists, ...base, ...(selfConfig ? { effectiveEffectClass: "self_config" as const } : {}) };
 }
 
 export const runCmdTool: ToolDef = {

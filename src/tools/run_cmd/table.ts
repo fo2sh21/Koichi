@@ -176,7 +176,7 @@ const GIT_CONFIG_READ_FLAGS = new Set([
   "-l",
 ]);
 
-function isGitConfigRead(rest: string[]): boolean {
+export function isGitConfigRead(rest: string[]): boolean {
   if (rest.some((a) => GIT_CONFIG_READ_FLAGS.has(a))) return true;
   for (let i = 1; i < rest.length; i++) {
     const a = rest[i]!;
