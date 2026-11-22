@@ -5,6 +5,7 @@ import { sha256Hex } from "../core/state-dir.ts";
 import { checkWritePath, MAX_WRITE_BYTES, writeFileTool, type WriteFileOutput } from "./write_file.ts";
 import { astBreaksSyntax } from "./ast-gate.ts";
 import { planCascadeEdit } from "./edit-cascade.ts";
+import { planCascadeAstEdit } from "./edit-cascade-ast.ts";
 
 export const editFileInputSchema = z.strictObject({
   path: z.string().min(1),
@@ -15,7 +16,7 @@ export const editFileInputSchema = z.strictObject({
 
 export interface EditFileOutput extends WriteFileOutput {
   replacements: number;
-  matchStage: 1 | 2 | 3 | 4;
+  matchStage: 1 | 2 | 3 | 4 | 5;
 }
 
 export function checkEditPath(
@@ -63,7 +64,7 @@ const normalizeText = (text: string): string => normalizeWithMap(text).norm;
 interface EditPlan {
   after: string;
   replacements: number;
-  matchStage: 1 | 2 | 3 | 4;
+  matchStage: 1 | 2 | 3 | 4 | 5;
 }
 
 function spanEnd(map: number[], text: string, normEnd: number): number {
@@ -73,14 +74,14 @@ function spanEnd(map: number[], text: string, normEnd: number): number {
   return end;
 }
 
-function planEdit(
-  _argsPath: string,
+async function planEdit(
+  argsPath: string,
   before: string,
   oldString: string,
   newString: string,
   replaceAll: boolean,
   editPolicy?: "exact" | "cascade",
-): EditPlan {
+): Promise<EditPlan> {
   if (oldString.length === 0) throw new Error("old_string must be a non-empty string");
   if (oldString === newString) throw new Error("old_string and new_string must differ");
   const exactParts = before.split(oldString);
@@ -116,7 +117,9 @@ function planEdit(
     return { after, replacements: spans.length, matchStage: 2 };
   }
   if (editPolicy === "cascade") {
-    const cascade = planCascadeEdit(before, oldString, newString);
+    const cascade =
+      planCascadeEdit(before, oldString, newString) ??
+      (await planCascadeAstEdit(argsPath, before, oldString, newString, { normalizeWithMap, spanEnd }));
     if (cascade !== null) return cascade;
   }
   throw new Error(`no match for old_string; ${closestRegion(before, normNeedle)}`);
@@ -184,7 +187,7 @@ export const editFileTool: ToolDef = {
     if (raw.includes(0)) throw new Error("binary file refused in edit_file: NUL byte detected");
     const before = raw.toString("utf8");
     const preSha256 = sha256Hex(raw);
-    const plan = planEdit(rec.path, before, rec.old_string, rec.new_string, rec.replace_all ?? false, ctx.editPolicy);
+    const plan = await planEdit(rec.path, before, rec.old_string, rec.new_string, rec.replace_all ?? false, ctx.editPolicy);
     const astReason = await astBreaksSyntax(rec.path, before, plan.after);
     if (astReason) throw new Error(astReason);
     const out = writeFileTool.run(

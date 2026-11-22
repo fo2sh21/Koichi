@@ -1,7 +1,7 @@
 export interface CascadeEditPlan {
   after: string;
   replacements: 1;
-  matchStage: 3 | 4;
+  matchStage: 3 | 4 | 5;
 }
 
 interface LineSpan {
@@ -29,13 +29,13 @@ function parseFileLines(text: string): LineSpan[] {
   return lines;
 }
 
-function stripOneTrailingEol(text: string): { stripped: string; hadTrailingEol: boolean } {
+export function stripOneTrailingEol(text: string): { stripped: string; hadTrailingEol: boolean } {
   if (text.endsWith("\r\n") && text.length > 2) return { stripped: text.slice(0, -2), hadTrailingEol: true };
   if (text.endsWith("\n") && text.length > 1) return { stripped: text.slice(0, -1), hadTrailingEol: true };
   return { stripped: text, hadTrailingEol: false };
 }
 
-function splitNeedleAndNew(oldString: string, newString: string): { oldLines: string[]; newLines: string[] } {
+export function splitNeedleAndNew(oldString: string, newString: string): { oldLines: string[]; newLines: string[] } {
   const { stripped: oldBody, hadTrailingEol } = stripOneTrailingEol(oldString);
   const oldLines = oldBody.split(/\r\n|\n/);
   if (newString === "") return { oldLines, newLines: hadTrailingEol ? [] : [""] };
@@ -46,7 +46,7 @@ function splitNeedleAndNew(oldString: string, newString: string): { oldLines: st
 
 const isBlankLine = (line: string): boolean => line.replace(/[ \t]+$/, "").length === 0;
 
-function leadingIndent(line: string): string {
+export function leadingIndent(line: string): string {
   let i = 0;
   while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
   return line.slice(0, i);
@@ -59,7 +59,7 @@ function commonPrefix(a: string, b: string): string {
   return a.slice(0, i);
 }
 
-function commonIndentSlice(lines: readonly string[], start: number, count: number): string {
+export function commonIndentSlice(lines: readonly string[], start: number, count: number): string {
   let common: string | null = null;
   for (let k = 0; k < count; k += 1) {
     const line = lines[start + k]!;
@@ -71,7 +71,7 @@ function commonIndentSlice(lines: readonly string[], start: number, count: numbe
   return common ?? "";
 }
 
-function normalizeStage3Needle(lines: readonly string[]): string[] {
+export function normalizeStage3Needle(lines: readonly string[]): string[] {
   const common = commonIndentSlice(lines, 0, lines.length);
   return lines.map((line) => {
     const trimmed = line.replace(/[ \t]+$/, "");
@@ -79,7 +79,7 @@ function normalizeStage3Needle(lines: readonly string[]): string[] {
   });
 }
 
-function reindentNewLines(newLines: readonly string[], baseIndent: string): string[] {
+export function reindentNewLines(newLines: readonly string[], baseIndent: string): string[] {
   const newCommon = commonIndentSlice(newLines, 0, newLines.length);
   return newLines.map((line) => (isBlankLine(line) ? "" : baseIndent + line.slice(newCommon.length)));
 }
@@ -306,9 +306,9 @@ export function boundedLevenshtein(a: string, b: string, maxDist: number): numbe
   return dp[shortLen]!;
 }
 
-const normFuzzyLine = (line: string): string => line.trim().replace(/\s+/g, " ");
+export const normFuzzyLine = (line: string): string => line.trim().replace(/\s+/g, " ");
 
-function scoreStage4Window(
+export function scoreStage4Window(
   normFile: readonly string[],
   normOld: readonly string[],
   start: number,

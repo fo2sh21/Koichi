@@ -54,7 +54,7 @@ export function countErrorNodes(source: string, language: Parser.Language): numb
   return count;
 }
 
-export async function astBreaksSyntax(argsPath: string, before: string, after: string): Promise<string | null> {
+export async function loadLanguage(argsPath: string): Promise<{ wasmFile: string; language: Parser.Language } | null> {
   const wasmFile = grammarForPath(argsPath);
   if (wasmFile === null) return null;
   if (!initPromise) initPromise = Parser.init();
@@ -64,8 +64,14 @@ export async function astBreaksSyntax(argsPath: string, before: string, after: s
     language = await Parser.Language.load(wasmPath(wasmFile));
     languageCache.set(wasmFile, language);
   }
-  const beforeCount = countErrorNodes(before, language);
-  const afterCount = countErrorNodes(after, language);
+  return { wasmFile, language };
+}
+
+export async function astBreaksSyntax(argsPath: string, before: string, after: string): Promise<string | null> {
+  const loaded = await loadLanguage(argsPath);
+  if (loaded === null) return null;
+  const beforeCount = countErrorNodes(before, loaded.language);
+  const afterCount = countErrorNodes(after, loaded.language);
   if (afterCount > beforeCount) return `edit would break the syntax of ${argsPath}`;
   return null;
 }
