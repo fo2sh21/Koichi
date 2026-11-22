@@ -276,43 +276,6 @@ describe("batch dispatch: skip after a failed serial call", () => {
     db.close();
   });
 
-  test("landedBefore lists the earlier write's path for a later call", () => {
-    const { root } = setup("landed");
-    const pathWrite = stubDef({
-      name: "path_write",
-      tier: "write",
-      effectClass: "file_write",
-      paths: ["path"],
-      inputSchema: z.strictObject({ path: z.string() }),
-      classify: () => ({ ...grantBase, effectClass: "file_write" as EffectClass, readOnly: false }),
-      classifyRange: ["read", "file_write"],
-    });
-    const registry = createRegistry([pathWrite]);
-    const rc = {
-      db: undefined,
-      runId: undefined,
-      opts: { mode: "build", projectRoot: root, registry },
-      desugared: { constraints: [] },
-      activeSubgraphs: [],
-      currentEnvelope: undefined,
-    } as unknown as RunContext;
-    const plan = planBatch(rc, [
-      { tool: "path_write", args: { path: "f1.txt" } },
-      { tool: "path_write", args: { path: "f2.txt" } },
-    ]);
-    expect(plan).toHaveLength(2);
-    expect(plan[0]!.verdict.verdict).toBe("allow");
-    expect(plan[0]!.serial).toBe(true);
-    expect(plan[0]!.landedBefore).toEqual([]);
-    expect(plan[1]!.verdict.verdict).toBe("allow");
-    expect(plan[1]!.landedBefore).toHaveLength(1);
-    const firstAbs = plan[0]!.verdict.abs;
-    const landed = plan[1]!.landedBefore[0]!;
-    expect(firstAbs).toBeDefined();
-    expect(landed).toBe(firstAbs!);
-    expect(landed.endsWith("f1.txt")).toBe(true);
-  });
-
   test("resume with approval where the approved call fails skips its remaining serial calls", async () => {
     const { root, stateDir, db } = setup("resume-fail");
     let runs = 0;

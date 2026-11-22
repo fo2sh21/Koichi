@@ -11,7 +11,6 @@ export interface BatchPlanEntry {
   tool: string;
   verdict: Verdict;
   serial: boolean;
-  landedBefore: string[];
 }
 
 export function isSerialTool(registry: ToolRegistry, toolName: string): boolean {
@@ -46,20 +45,16 @@ export function planBatch(
 ): BatchPlanEntry[] {
   const registry = rcRegistry(rc);
   const entries: BatchPlanEntry[] = [];
-  const landed: string[] = [];
   for (let i = 0; i < proposals.length; i++) {
     const prop = proposals[i];
     if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) {
-      entries.push({ index: i, tool: String(prop?.tool ?? "unknown"), verdict: { verdict: "deny", reason: "malformed proposal" }, serial: false, landedBefore: [...landed] });
+      entries.push({ index: i, tool: String(prop?.tool ?? "unknown"), verdict: { verdict: "deny", reason: "malformed proposal" }, serial: false });
       continue;
     }
     const frozenArgs = deepFreeze(structuredClone(prop.args));
     const verdict = checkProposal(rc, prop.tool, frozenArgs, nodeReversibility);
     const serial = isSerialTool(registry, prop.tool) || verdict.classification?.readOnly === false;
-    entries.push({ index: i, tool: prop.tool, verdict, serial, landedBefore: [...landed] });
-    if (verdict.verdict !== "deny" && verdict.classification?.readOnly === false && typeof verdict.abs === "string") {
-      landed.push(verdict.abs);
-    }
+    entries.push({ index: i, tool: prop.tool, verdict, serial });
   }
   return entries;
 }

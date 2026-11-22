@@ -88,7 +88,6 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
       prop.toolCallId,
       entry.verdict,
       pre,
-      entry.landedBefore,
     );
     if (disp.earlyReturn) return disp.earlyReturn;
     if (!disp.result.ok && entry.serial) serialFailed = true;

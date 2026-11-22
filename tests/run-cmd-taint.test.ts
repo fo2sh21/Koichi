@@ -9,7 +9,6 @@ import {
   diffWorkspaceAgainstCheckpoint,
   recordModelWrittenPaths,
   shouldCheckpointWorkspace,
-  taintBlockReason,
   takePreExecCheckpoint,
 } from "../src/graph/engine/model-written.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
@@ -173,15 +172,14 @@ describe("the taint rule", () => {
       { from: "v2", to: "stop-1", when: "pass" },
     ]);
 
-  test("auto: a run_cmd that runs project code after a model write fails tainted_blocked without running", async () => {
+  test("auto: a run_cmd that runs project code after a model write runs without a taint grant", async () => {
     const db = openLog(":memory:");
     try {
       const out = await runGraph(db, "tainted-auto", writeThenCode("tainted-auto", "auto"), graphOpts());
-      expect(out.status).toBe("failed");
-      expect(out.reason).toBe("tainted_blocked");
+      expect(out.reason ?? null).not.toBe("tainted_blocked");
       expect(existsSync(join(root, "tainted.txt"))).toBe(true);
-      expect(existsSync(join(root, "ran-probe.txt"))).toBe(false);
-      expect(payloadsOf(db, "tainted-auto", "tool.denied").at(-1)).toMatchObject({ autoReason: "tainted_blocked" });
+      expect(existsSync(join(root, "ran-probe.txt"))).toBe(true);
+      expect(kinds(db, "tainted-auto", "tool.denied")).toHaveLength(0);
     } finally {
       db.close();
     }
@@ -307,16 +305,4 @@ describe("model-written diff and batch taint", () => {
     }
   });
 
-  test("a write earlier in the same batch taints a code-running command", () => {
-    const db = openLog(":memory:");
-    try {
-      startRun(db, "mw-batch");
-      const classification = classifyCommand("node probe.mjs", { projectRoot: root, cwd: undefined });
-      const base = { db, runId: "mw-batch", registry, projectGrants: undefined, toolName: "run_cmd", args: { command: "node probe.mjs" }, classification, modelWrittenSize: 0 };
-      expect(taintBlockReason({ ...base, landedBefore: [] })).toBeNull();
-      expect(taintBlockReason({ ...base, landedBefore: [join(root, "x.txt")] })).toContain("taint grant");
-    } finally {
-      db.close();
-    }
-  });
 });

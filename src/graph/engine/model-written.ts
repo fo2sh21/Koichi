@@ -1,15 +1,12 @@
 import { createCheckpoint, walkWorkspaceRegularFiles, type CheckpointManifest } from "../../core/checkpoints.ts";
 import { readManifest } from "../../core/state-dir.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { matchingGrant, matchingPolicyGrant } from "../../gateway/grant-match.ts";
-import type { PolicyGrant } from "../../gateway/policy.ts";
 import {
   hashCanonicalPath,
   type Classification,
   type ToolDef,
 } from "../../tools/contracts.ts";
 import { hashFileSync } from "../../tools/read-set.ts";
-import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
 
 const MODEL_WRITING_TOOLS = new Set(["write_file", "edit_file", "move_path", "delete_path"]);
 
@@ -123,41 +120,4 @@ export function takePreExecCheckpoint(opts: {
     harnessRoot: opts.harnessRoot,
   });
   return created.manifestRef;
-}
-
-export function taintBlockReason(opts: {
-  db: Database;
-  runId: string;
-  registry: ToolRegistry | undefined;
-  projectGrants: readonly PolicyGrant[] | undefined;
-  toolName: string;
-  args: unknown;
-  classification: Classification;
-  modelWrittenSize: number;
-  landedBefore: readonly string[];
-}): string | null {
-  if (opts.classification.runsProjectCode !== true) return null;
-  if (opts.modelWrittenSize === 0 && opts.landedBefore.length === 0) return null;
-  if (
-    matchingGrant(
-      opts.db,
-      opts.runId,
-      opts.registry ?? defaultRegistry(),
-      opts.toolName,
-      opts.args,
-      opts.classification,
-    ) !== undefined
-  ) {
-    return null;
-  }
-  if (
-    matchingPolicyGrant(opts.projectGrants ?? [], opts.toolName, opts.args, opts.classification) !==
-    undefined
-  ) {
-    return null;
-  }
-  return (
-    `refusing to run project code after the model changed files without a taint grant ` +
-    `(grantKey ${opts.classification.grantKey})`
-  );
 }

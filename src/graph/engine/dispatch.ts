@@ -28,7 +28,6 @@ import {
   isForegroundRunCmdArgs,
   recordModelWrittenPaths,
   shouldCheckpointWorkspace,
-  taintBlockReason,
   takePreExecCheckpoint,
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
@@ -71,7 +70,6 @@ export async function dispatchSingleTool(
   toolCallId?: string,
   phase1Verdict?: Verdict,
   prefetchedRun?: PrefetchedRun,
-  landedBefore?: string[],
 ): Promise<{
   result: ToolDispatchResult;
   earlyReturn?: GraphRunOutcome;
@@ -198,36 +196,6 @@ export async function dispatchSingleTool(
   if (gated) return gated;
 
   const def = rcRegistry(rc).tools.get(toolName)!;
-  const taintReason =
-    rc.desugared.tier === "auto" && verdict.classification
-      ? taintBlockReason({
-          db,
-          runId,
-          registry: rcRegistry(rc),
-          projectGrants: rc.opts.projectGrants?.grants,
-          toolName,
-          args: frozenArgs,
-          classification: verdict.classification,
-          modelWrittenSize: rc.modelWritten.size,
-          landedBefore: landedBefore ?? [],
-        })
-      : null;
-  if (taintReason !== null) {
-    const deniedEv = withLogWriteRetry("tool.denied.taint", () =>
-      appendEvent(
-        db,
-        runId,
-        "tool.denied",
-        { nodeId, tool: toolName, reason: taintReason, autoReason: "tainted_blocked" },
-        { parentId: proposalEventId, actor: "kernel" },
-      ),
-    );
-    const early = failRunWithReason(rc, "tainted_blocked", taintReason, proposalEventId);
-    return {
-      result: { ok: false, denied: true, error: taintReason, eventId: deniedEv.id, earlyOutcome: early },
-      earlyReturn: early,
-    };
-  }
   const effectiveReversibility: Reversibility =
     verdict.reversibility === "irreversible" || nodeReversibility === "irreversible"
       ? "irreversible"
