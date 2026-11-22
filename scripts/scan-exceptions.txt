@@ -20,3 +20,6 @@ evals/v0/corpus/files/manuals/console_api_keys.md # Eval v0 legacy corpus manual
 evals/v0/corpus/files/manuals/dashboard_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
 evals/v0/corpus/files/manuals/portal_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
 evals/v0/corpus/files/manuals/tracker_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
+tests/rt-r2-gh-secret-operand.test.ts # red-team proof: fake secret-shaped gh operands; mandated filename contains "secret"
+tests/rt-r2-dir-secret-bypass.test.ts # red-team proof: fake secret dir fixtures; mandated filename contains "secret"
+tests/rt-r2-secret-patterns.test.ts # red-team proof: fake token-shape fixtures; mandated filename contains "secret"
