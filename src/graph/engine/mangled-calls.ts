@@ -49,8 +49,9 @@ export function detectTextToolCall(text: string, isKnown: (name: string) => bool
     const open = text.indexOf("```", idx);
     if (open === -1) break;
     let start = open + 3;
-    const nl = text.indexOf("\n", start);
-    if (nl !== -1 && /^\s*(json)?\s*$/.test(text.slice(start, nl))) start = nl + 1;
+    const head = text.slice(start, start + 16);
+    const nl = head.indexOf("\n");
+    if (nl !== -1 && /^\s*(json)?\s*$/.test(head.slice(0, nl))) start += nl + 1;
     const close = text.indexOf("```", start);
     const hit = knownInSegment(close === -1 ? text.slice(start, start + 2000) : text.slice(start, close), isKnown);
     if (hit) return hit;
