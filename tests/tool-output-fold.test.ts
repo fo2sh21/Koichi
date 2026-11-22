@@ -176,15 +176,15 @@ describe("tool output fold", () => {
       expect(out.status).toBe("succeeded");
       return toolResultItem(db, name, "c1").content;
     };
-    expect(await runOnce("fold-4a", { profile: profile({ effectiveWindow: 10_000 }) })).toBe(
-      JSON.stringify({ content: "FOLDED-BUDGET" }),
-    );
+    expect(await runOnce("fold-4a", { profile: profile({ effectiveWindow: 10_000 }) })).toBe(midText);
     expect(await runOnce("fold-4b", {})).toBe(midText);
     expect(await runOnce("fold-4c", { toolsOutputBudget: 1_000 })).toBe(JSON.stringify({ content: "FOLDED-BUDGET" }));
     const rc = (opts: object) => ({ opts }) as RunContext;
     expect(resolveOutputBudget(rc({}))).toBe(8_000);
     expect(resolveOutputBudget(rc({ toolsOutputBudget: 1_000 }))).toBe(1_000);
-    expect(resolveOutputBudget(rc({ profile: profile({ effectiveWindow: 10_000 }) }))).toBe(4_000);
+    expect(resolveOutputBudget(rc({ profile: profile({ effectiveWindow: 10_000 }) }))).toBe(8_000);
+    expect(resolveOutputBudget(rc({ toolsOutputBudget: 50_000, profile: profile({ effectiveWindow: 10_000 }) }))).toBe(8_000);
+    expect(resolveOutputBudget(rc({ toolsOutputBudget: 50_000, profile: profile({ effectiveWindow: 100_000 }) }))).toBe(40_000);
     expect(resolveOutputBudget(rc({ toolsOutputBudget: 1_000, profile: profile({ effectiveWindow: 10_000 }) }))).toBe(1_000);
     expect(resolveOutputBudget(rc({ toolsOutputBudget: 100_000, profile: profile({ effectiveWindow: 1_000_000 }) }))).toBe(
       100_000,

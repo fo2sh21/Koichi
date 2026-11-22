@@ -19,7 +19,7 @@ export function resolveOutputBudget(rc: RunContext): number {
     typeof configured === "number" && Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_OUTPUT_BUDGET;
   const w = rc.opts.profile?.governor?.effectiveWindow;
   if (typeof w !== "number" || !Number.isFinite(w) || w <= 0) return base;
-  return Math.min(base, Math.floor(w * 4 * 0.1));
+  return Math.min(base, Math.max(DEFAULT_OUTPUT_BUDGET, Math.floor(w * 4 * 0.1)));
 }
 
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
