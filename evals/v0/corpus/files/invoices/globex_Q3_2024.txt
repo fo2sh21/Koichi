@@ -1,0 +1,3 @@
+vendor: globex
+quarter: Q3 2024
+total: 57271

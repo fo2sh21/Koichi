@@ -1,0 +1,3 @@
+vendor: stark
+quarter: Q2 2023
+total: 69808

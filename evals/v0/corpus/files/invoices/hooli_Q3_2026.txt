@@ -1,0 +1,3 @@
+vendor: hooli
+quarter: Q3 2026
+total: 36585

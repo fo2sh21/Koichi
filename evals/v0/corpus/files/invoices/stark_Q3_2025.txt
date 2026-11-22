@@ -1,0 +1,3 @@
+vendor: stark
+quarter: Q3 2025
+total: 85042

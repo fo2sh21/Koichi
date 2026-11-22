@@ -5,6 +5,7 @@ node_modules/
 *.db-shm
 .env
 evals/baseline.json
+evals/v0/out/
 dist/
 build/
 coverage/

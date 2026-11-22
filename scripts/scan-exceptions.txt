@@ -15,3 +15,7 @@ tests/fixtures/pre-m0/paused-mid-subgraph/state/manifests/4821c1f665942e33ceea7f
 tests/event-log.test.ts # fake sk- token fixture (api_key redaction case)
 tests/live-model.test.ts # mock OPENCODE_GO_API_KEY assignment, synthetic keys only
 src/calibrate/probes/max-tokens.ts # probe filename contains "tokens" (API max_tokens field), no secrets
+evals/v0/corpus/files/manuals/console_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
+evals/v0/corpus/files/manuals/dashboard_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
+evals/v0/corpus/files/manuals/portal_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets
+evals/v0/corpus/files/manuals/tracker_api_keys.md # Eval v0 legacy corpus manual stub ("api keys: section N"), filename only, no secrets

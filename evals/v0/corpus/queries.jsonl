@@ -1,0 +1,249 @@
+{"q": "What is the Q4 2024 invoice total for acme?", "gold": "F0005", "no_answer": false}
+{"q": "Which ticket covers vpn in tracker (TKT-1020)?", "gold": "F0080", "no_answer": false}
+{"q": "Where is the 2049 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "Where is the retry helper 15 for tracker?", "gold": "F0175", "no_answer": false}
+{"q": "Where is the retry helper 8 for portal?", "gold": "F0168", "no_answer": false}
+{"q": "Where is the 2049 merger memo for hooli?", "gold": null, "no_answer": true}
+{"q": "Where is the 2034 merger memo for acme?", "gold": null, "no_answer": true}
+{"q": "Where is the 2093 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers printer in console (TKT-1051)?", "gold": "F0111", "no_answer": false}
+{"q": "What is the Q2 2023 invoice total for stark?", "gold": "F0017", "no_answer": false}
+{"q": "What is the Q4 2024 invoice total for globex?", "gold": "F0027", "no_answer": false}
+{"q": "Where is the retry helper 24 for dashboard?", "gold": "F0184", "no_answer": false}
+{"q": "Which ticket covers email in console (TKT-1019)?", "gold": "F0079", "no_answer": false}
+{"q": "Which ticket covers email in dashboard (TKT-1039)?", "gold": "F0099", "no_answer": false}
+{"q": "Where is backups configured for dashboard?", "gold": "F0148", "no_answer": false}
+{"q": "Which ticket covers vpn in console (TKT-1029)?", "gold": "F0089", "no_answer": false}
+{"q": "Where is the retry helper 17 for tracker?", "gold": "F0177", "no_answer": false}
+{"q": "What is the Q3 2024 invoice total for umbrella?", "gold": "F0048", "no_answer": false}
+{"q": "Where is rate limits configured for console?", "gold": "F0157", "no_answer": false}
+{"q": "Which ticket covers vpn in console (TKT-1053)?", "gold": "F0113", "no_answer": false}
+{"q": "What is the Q4 2026 invoice total for globex?", "gold": "F0046", "no_answer": false}
+{"q": "Where is the 2096 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers laptop in console (TKT-1023)?", "gold": "F0083", "no_answer": false}
+{"q": "What is the Q3 2023 invoice total for acme?", "gold": "F0001", "no_answer": false}
+{"q": "What is the Q1 2026 invoice total for stark?", "gold": "F0034", "no_answer": false}
+{"q": "Where is the retry helper 27 for console?", "gold": "F0187", "no_answer": false}
+{"q": "Which ticket covers email in dashboard (TKT-1028)?", "gold": "F0088", "no_answer": false}
+{"q": "What is the Q4 2026 invoice total for umbrella?", "gold": "F0011", "no_answer": false}
+{"q": "What is the Q4 2025 invoice total for hooli?", "gold": "F0014", "no_answer": false}
+{"q": "Which ticket covers backup in tracker (TKT-1011)?", "gold": "F0071", "no_answer": false}
+{"q": "Where is the retry helper 18 for tracker?", "gold": "F0178", "no_answer": false}
+{"q": "Which ticket covers wifi in console (TKT-1046)?", "gold": "F0106", "no_answer": false}
+{"q": "What is the Q1 2023 invoice total for stark?", "gold": "F0028", "no_answer": false}
+{"q": "Where is the 2044 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers printer in portal (TKT-1007)?", "gold": "F0067", "no_answer": false}
+{"q": "Find the blue network diagram with 5 switches core-8.", "gold": "F0208", "no_answer": false}
+{"q": "Where is the 2069 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2023 invoice total for globex?", "gold": "F0043", "no_answer": false}
+{"q": "What is the Q4 2025 invoice total for stark?", "gold": "F0054", "no_answer": false}
+{"q": "Where is api keys configured for dashboard?", "gold": "F0145", "no_answer": false}
+{"q": "Where is the 2046 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Find the blue network diagram with 5 switches core-11.", "gold": "F0211", "no_answer": false}
+{"q": "What is the Q3 2026 invoice total for hooli?", "gold": "F0047", "no_answer": false}
+{"q": "Where is disk cleanup configured for tracker?", "gold": "F0123", "no_answer": false}
+{"q": "Which ticket covers wifi in portal (TKT-1009)?", "gold": "F0069", "no_answer": false}
+{"q": "Where is disk cleanup configured for console?", "gold": "F0153", "no_answer": false}
+{"q": "What is the Q1 2024 invoice total for stark?", "gold": "F0040", "no_answer": false}
+{"q": "Where is the retry helper 5 for console?", "gold": "F0165", "no_answer": false}
+{"q": "Where is retry backoff configured for dashboard?", "gold": "F0140", "no_answer": false}
+{"q": "Where is the retry helper 9 for tracker?", "gold": "F0169", "no_answer": false}
+{"q": "Where is api keys configured for console?", "gold": "F0155", "no_answer": false}
+{"q": "Where is oauth login configured for dashboard?", "gold": "F0141", "no_answer": false}
+{"q": "Which ticket covers vpn in portal (TKT-1026)?", "gold": "F0086", "no_answer": false}
+{"q": "What is the Q4 2024 invoice total for hooli?", "gold": "F0031", "no_answer": false}
+{"q": "Where is the retry helper 34 for dashboard?", "gold": "F0194", "no_answer": false}
+{"q": "Which ticket covers email in tracker (TKT-1013)?", "gold": "F0073", "no_answer": false}
+{"q": "Where is the retry helper 30 for tracker?", "gold": "F0190", "no_answer": false}
+{"q": "What is the Q3 2026 invoice total for umbrella?", "gold": "F0024", "no_answer": false}
+{"q": "Which ticket covers backup in tracker (TKT-1010)?", "gold": "F0070", "no_answer": false}
+{"q": "Where is the 2045 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers email in portal (TKT-1044)?", "gold": "F0104", "no_answer": false}
+{"q": "What is the Q4 2023 invoice total for globex?", "gold": "F0035", "no_answer": false}
+{"q": "What is the Q4 2026 invoice total for acme?", "gold": "F0044", "no_answer": false}
+{"q": "What is the Q3 2024 invoice total for initech?", "gold": "F0013", "no_answer": false}
+{"q": "Where is the retry helper 7 for console?", "gold": "F0167", "no_answer": false}
+{"q": "Which ticket covers backup in portal (TKT-1030)?", "gold": "F0090", "no_answer": false}
+{"q": "Where is the 2064 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers wifi in console (TKT-1052)?", "gold": "F0112", "no_answer": false}
+{"q": "Which ticket covers printer in tracker (TKT-1018)?", "gold": "F0078", "no_answer": false}
+{"q": "Which ticket covers email in tracker (TKT-1000)?", "gold": "F0060", "no_answer": false}
+{"q": "What is the Q2 2023 invoice total for umbrella?", "gold": "F0012", "no_answer": false}
+{"q": "What is the Q1 2024 invoice total for acme?", "gold": "F0006", "no_answer": false}
+{"q": "What is the Q2 2026 invoice total for hooli?", "gold": "F0058", "no_answer": false}
+{"q": "Which ticket covers backup in tracker (TKT-1047)?", "gold": "F0107", "no_answer": false}
+{"q": "What is the Q1 2026 invoice total for initech?", "gold": "F0059", "no_answer": false}
+{"q": "Which ticket covers backup in portal (TKT-1025)?", "gold": "F0085", "no_answer": false}
+{"q": "Where is the retry helper 28 for console?", "gold": "F0188", "no_answer": false}
+{"q": "What is the Q2 2024 invoice total for globex?", "gold": "F0045", "no_answer": false}
+{"q": "Where is the retry helper 33 for tracker?", "gold": "F0193", "no_answer": false}
+{"q": "Where is disk cleanup configured for dashboard?", "gold": "F0143", "no_answer": false}
+{"q": "Which ticket covers printer in console (TKT-1056)?", "gold": "F0116", "no_answer": false}
+{"q": "Which ticket covers backup in portal (TKT-1002)?", "gold": "F0062", "no_answer": false}
+{"q": "What is the Q4 2023 invoice total for hooli?", "gold": "F0018", "no_answer": false}
+{"q": "Where is sso configured for tracker?", "gold": "F0122", "no_answer": false}
+{"q": "Where is oauth login configured for console?", "gold": "F0151", "no_answer": false}
+{"q": "What is the Q1 2023 invoice total for umbrella?", "gold": "F0004", "no_answer": false}
+{"q": "Which ticket covers email in dashboard (TKT-1033)?", "gold": "F0093", "no_answer": false}
+{"q": "Which ticket covers backup in portal (TKT-1058)?", "gold": "F0118", "no_answer": false}
+{"q": "What is the Q1 2025 invoice total for initech?", "gold": "F0036", "no_answer": false}
+{"q": "Where is the 2041 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Where is webhooks configured for dashboard?", "gold": "F0146", "no_answer": false}
+{"q": "Where is the retry helper 1 for tracker?", "gold": "F0161", "no_answer": false}
+{"q": "What is the Q1 2026 invoice total for globex?", "gold": "F0020", "no_answer": false}
+{"q": "Find the blue network diagram with 4 switches core-7.", "gold": "F0207", "no_answer": false}
+{"q": "Where is api keys configured for portal?", "gold": "F0135", "no_answer": false}
+{"q": "Where is webhooks configured for portal?", "gold": "F0136", "no_answer": false}
+{"q": "Where is the retry helper 10 for portal?", "gold": "F0170", "no_answer": false}
+{"q": "Where is oauth login configured for tracker?", "gold": "F0121", "no_answer": false}
+{"q": "Where is the retry helper 20 for portal?", "gold": "F0180", "no_answer": false}
+{"q": "Which ticket covers email in tracker (TKT-1003)?", "gold": "F0063", "no_answer": false}
+{"q": "Where is oauth login configured for portal?", "gold": "F0131", "no_answer": false}
+{"q": "Where is the 2063 merger memo for hooli?", "gold": null, "no_answer": true}
+{"q": "What is the Q3 2026 invoice total for initech?", "gold": "F0032", "no_answer": false}
+{"q": "Which ticket covers email in console (TKT-1012)?", "gold": "F0072", "no_answer": false}
+{"q": "Which ticket covers wifi in tracker (TKT-1004)?", "gold": "F0064", "no_answer": false}
+{"q": "Where is rate limits configured for portal?", "gold": "F0137", "no_answer": false}
+{"q": "Where is retry backoff configured for portal?", "gold": "F0130", "no_answer": false}
+{"q": "Where is the 2085 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2026 invoice total for globex?", "gold": "F0000", "no_answer": false}
+{"q": "Where is the retry helper 26 for tracker?", "gold": "F0186", "no_answer": false}
+{"q": "Where is the retry helper 36 for dashboard?", "gold": "F0196", "no_answer": false}
+{"q": "Which ticket covers email in dashboard (TKT-1042)?", "gold": "F0102", "no_answer": false}
+{"q": "Where is the 2035 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers wifi in console (TKT-1059)?", "gold": "F0119", "no_answer": false}
+{"q": "Find the blue network diagram with 4 switches core-10.", "gold": "F0210", "no_answer": false}
+{"q": "Where is the retry helper 23 for dashboard?", "gold": "F0183", "no_answer": false}
+{"q": "Which ticket covers laptop in console (TKT-1017)?", "gold": "F0077", "no_answer": false}
+{"q": "Where is the 2032 merger memo for acme?", "gold": null, "no_answer": true}
+{"q": "Where is the retry helper 39 for dashboard?", "gold": "F0199", "no_answer": false}
+{"q": "Where is the retry helper 16 for portal?", "gold": "F0176", "no_answer": false}
+{"q": "Which ticket covers vpn in tracker (TKT-1001)?", "gold": "F0061", "no_answer": false}
+{"q": "Which ticket covers backup in dashboard (TKT-1045)?", "gold": "F0105", "no_answer": false}
+{"q": "Where is the retry helper 37 for tracker?", "gold": "F0197", "no_answer": false}
+{"q": "Where is the 2080 merger memo for hooli?", "gold": null, "no_answer": true}
+{"q": "Find the blue network diagram with 5 switches core-5.", "gold": "F0205", "no_answer": false}
+{"q": "Which ticket covers backup in tracker (TKT-1008)?", "gold": "F0068", "no_answer": false}
+{"q": "Where is backups configured for console?", "gold": "F0158", "no_answer": false}
+{"q": "What is the Q2 2024 invoice total for hooli?", "gold": "F0052", "no_answer": false}
+{"q": "Which ticket covers backup in dashboard (TKT-1049)?", "gold": "F0109", "no_answer": false}
+{"q": "What is the Q1 2025 invoice total for hooli?", "gold": "F0019", "no_answer": false}
+{"q": "What is the Q3 2025 invoice total for acme?", "gold": "F0023", "no_answer": false}
+{"q": "What is the Q3 2026 invoice total for stark?", "gold": "F0008", "no_answer": false}
+{"q": "Where is backups configured for tracker?", "gold": "F0128", "no_answer": false}
+{"q": "Where is the retry helper 6 for tracker?", "gold": "F0166", "no_answer": false}
+{"q": "Where is alerts configured for tracker?", "gold": "F0129", "no_answer": false}
+{"q": "Which ticket covers wifi in dashboard (TKT-1035)?", "gold": "F0095", "no_answer": false}
+{"q": "Where is the retry helper 29 for tracker?", "gold": "F0189", "no_answer": false}
+{"q": "Where is the retry helper 25 for portal?", "gold": "F0185", "no_answer": false}
+{"q": "What is the Q2 2025 invoice total for hooli?", "gold": "F0041", "no_answer": false}
+{"q": "Which ticket covers email in portal (TKT-1024)?", "gold": "F0084", "no_answer": false}
+{"q": "Where is the 2064 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2026 invoice total for acme?", "gold": "F0003", "no_answer": false}
+{"q": "Which ticket covers backup in dashboard (TKT-1016)?", "gold": "F0076", "no_answer": false}
+{"q": "Where is rate limits configured for dashboard?", "gold": "F0147", "no_answer": false}
+{"q": "What is the Q4 2026 invoice total for stark?", "gold": "F0033", "no_answer": false}
+{"q": "What is the Q1 2023 invoice total for acme?", "gold": "F0057", "no_answer": false}
+{"q": "Where is retry backoff configured for console?", "gold": "F0150", "no_answer": false}
+{"q": "Where is the retry helper 35 for portal?", "gold": "F0195", "no_answer": false}
+{"q": "Where is the 2067 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Where is the 2098 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "Find the blue network diagram with 3 switches core-9.", "gold": "F0209", "no_answer": false}
+{"q": "Where is retry backoff configured for tracker?", "gold": "F0120", "no_answer": false}
+{"q": "Which ticket covers printer in tracker (TKT-1015)?", "gold": "F0075", "no_answer": false}
+{"q": "Where is the 2035 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers wifi in tracker (TKT-1037)?", "gold": "F0097", "no_answer": false}
+{"q": "What is the Q4 2025 invoice total for acme?", "gold": "F0039", "no_answer": false}
+{"q": "Where is log rotation configured for console?", "gold": "F0154", "no_answer": false}
+{"q": "Where is the 2070 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Where is the retry helper 21 for tracker?", "gold": "F0181", "no_answer": false}
+{"q": "Where is the 2091 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2025 invoice total for umbrella?", "gold": "F0009", "no_answer": false}
+{"q": "Where is the retry helper 12 for console?", "gold": "F0172", "no_answer": false}
+{"q": "Which ticket covers backup in console (TKT-1021)?", "gold": "F0081", "no_answer": false}
+{"q": "Which ticket covers printer in dashboard (TKT-1027)?", "gold": "F0087", "no_answer": false}
+{"q": "Where is the 2060 merger memo for acme?", "gold": null, "no_answer": true}
+{"q": "Where is the 2088 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Where is webhooks configured for console?", "gold": "F0156", "no_answer": false}
+{"q": "Where is backups configured for portal?", "gold": "F0138", "no_answer": false}
+{"q": "Find the blue network diagram with 5 switches core-2.", "gold": "F0202", "no_answer": false}
+{"q": "Where is the retry helper 2 for console?", "gold": "F0162", "no_answer": false}
+{"q": "Where is the retry helper 11 for tracker?", "gold": "F0171", "no_answer": false}
+{"q": "Find the blue network diagram with 3 switches core-0.", "gold": "F0200", "no_answer": false}
+{"q": "Which ticket covers printer in dashboard (TKT-1022)?", "gold": "F0082", "no_answer": false}
+{"q": "Find the blue network diagram with 3 switches core-3.", "gold": "F0203", "no_answer": false}
+{"q": "Where is webhooks configured for tracker?", "gold": "F0126", "no_answer": false}
+{"q": "Where is disk cleanup configured for portal?", "gold": "F0133", "no_answer": false}
+{"q": "Where is the 2056 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "Where is the retry helper 14 for dashboard?", "gold": "F0174", "no_answer": false}
+{"q": "Where is the 2044 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers backup in dashboard (TKT-1043)?", "gold": "F0103", "no_answer": false}
+{"q": "Where is the 2072 merger memo for stark?", "gold": null, "no_answer": true}
+{"q": "Find the blue network diagram with 4 switches core-4.", "gold": "F0204", "no_answer": false}
+{"q": "Where is log rotation configured for tracker?", "gold": "F0124", "no_answer": false}
+{"q": "Where is sso configured for console?", "gold": "F0152", "no_answer": false}
+{"q": "Where is the 2081 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "What is the Q4 2023 invoice total for initech?", "gold": "F0038", "no_answer": false}
+{"q": "Where is alerts configured for portal?", "gold": "F0139", "no_answer": false}
+{"q": "Which ticket covers backup in console (TKT-1032)?", "gold": "F0092", "no_answer": false}
+{"q": "Where is the 2034 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers vpn in dashboard (TKT-1057)?", "gold": "F0117", "no_answer": false}
+{"q": "Where is the 2068 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2025 invoice total for globex?", "gold": "F0026", "no_answer": false}
+{"q": "What is the Q3 2024 invoice total for hooli?", "gold": "F0037", "no_answer": false}
+{"q": "Where is alerts configured for console?", "gold": "F0159", "no_answer": false}
+{"q": "Where is the 2067 merger memo for acme?", "gold": null, "no_answer": true}
+{"q": "What is the Q1 2023 invoice total for globex?", "gold": "F0010", "no_answer": false}
+{"q": "Where is the retry helper 4 for dashboard?", "gold": "F0164", "no_answer": false}
+{"q": "What is the Q3 2024 invoice total for globex?", "gold": "F0053", "no_answer": false}
+{"q": "Which ticket covers laptop in tracker (TKT-1005)?", "gold": "F0065", "no_answer": false}
+{"q": "Which ticket covers wifi in dashboard (TKT-1041)?", "gold": "F0101", "no_answer": false}
+{"q": "Where is rate limits configured for tracker?", "gold": "F0127", "no_answer": false}
+{"q": "What is the Q3 2025 invoice total for stark?", "gold": "F0030", "no_answer": false}
+{"q": "What is the Q1 2025 invoice total for umbrella?", "gold": "F0051", "no_answer": false}
+{"q": "Where is the 2047 merger memo for globex?", "gold": null, "no_answer": true}
+{"q": "Where is the retry helper 32 for console?", "gold": "F0192", "no_answer": false}
+{"q": "Which ticket covers backup in tracker (TKT-1055)?", "gold": "F0115", "no_answer": false}
+{"q": "Where is log rotation configured for portal?", "gold": "F0134", "no_answer": false}
+{"q": "What is the Q3 2023 invoice total for stark?", "gold": "F0007", "no_answer": false}
+{"q": "Where is the retry helper 19 for tracker?", "gold": "F0179", "no_answer": false}
+{"q": "Where is the 2073 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "What is the Q2 2024 invoice total for initech?", "gold": "F0029", "no_answer": false}
+{"q": "Which ticket covers vpn in console (TKT-1031)?", "gold": "F0091", "no_answer": false}
+{"q": "What is the Q1 2026 invoice total for hooli?", "gold": "F0049", "no_answer": false}
+{"q": "Which ticket covers printer in portal (TKT-1050)?", "gold": "F0110", "no_answer": false}
+{"q": "What is the Q2 2023 invoice total for acme?", "gold": "F0042", "no_answer": false}
+{"q": "Where is the retry helper 38 for portal?", "gold": "F0198", "no_answer": false}
+{"q": "Where is the 2073 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers vpn in tracker (TKT-1006)?", "gold": "F0066", "no_answer": false}
+{"q": "Where is the 2039 merger memo for initech?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers backup in dashboard (TKT-1034)?", "gold": "F0094", "no_answer": false}
+{"q": "Where is the 2043 merger memo for acme?", "gold": null, "no_answer": true}
+{"q": "Which ticket covers vpn in portal (TKT-1048)?", "gold": "F0108", "no_answer": false}
+{"q": "What is the Q4 2025 invoice total for initech?", "gold": "F0055", "no_answer": false}
+{"q": "Where is the retry helper 13 for console?", "gold": "F0173", "no_answer": false}
+{"q": "Where is the retry helper 22 for portal?", "gold": "F0182", "no_answer": false}
+{"q": "Where is alerts configured for dashboard?", "gold": "F0149", "no_answer": false}
+{"q": "Find the blue network diagram with 4 switches core-1.", "gold": "F0201", "no_answer": false}
+{"q": "Where is api keys configured for tracker?", "gold": "F0125", "no_answer": false}
+{"q": "Which ticket covers backup in console (TKT-1054)?", "gold": "F0114", "no_answer": false}
+{"q": "Which ticket covers laptop in tracker (TKT-1014)?", "gold": "F0074", "no_answer": false}
+{"q": "Where is sso configured for portal?", "gold": "F0132", "no_answer": false}
+{"q": "Where is sso configured for dashboard?", "gold": "F0142", "no_answer": false}
+{"q": "Which ticket covers printer in portal (TKT-1040)?", "gold": "F0100", "no_answer": false}
+{"q": "What is the Q4 2025 invoice total for globex?", "gold": "F0025", "no_answer": false}
+{"q": "What is the Q3 2026 invoice total for acme?", "gold": "F0002", "no_answer": false}
+{"q": "Which ticket covers laptop in tracker (TKT-1038)?", "gold": "F0098", "no_answer": false}
+{"q": "What is the Q1 2025 invoice total for acme?", "gold": "F0015", "no_answer": false}
+{"q": "What is the Q4 2024 invoice total for stark?", "gold": "F0056", "no_answer": false}
+{"q": "Where is the retry helper 31 for dashboard?", "gold": "F0191", "no_answer": false}
+{"q": "What is the Q3 2023 invoice total for hooli?", "gold": "F0050", "no_answer": false}
+{"q": "What is the Q2 2025 invoice total for acme?", "gold": "F0021", "no_answer": false}
+{"q": "Where is the 2093 merger memo for umbrella?", "gold": null, "no_answer": true}
+{"q": "What is the Q4 2026 invoice total for initech?", "gold": "F0016", "no_answer": false}
+{"q": "What is the Q3 2023 invoice total for globex?", "gold": "F0022", "no_answer": false}
+{"q": "Where is the retry helper 3 for dashboard?", "gold": "F0163", "no_answer": false}
+{"q": "Find the blue network diagram with 3 switches core-6.", "gold": "F0206", "no_answer": false}
+{"q": "Which ticket covers printer in tracker (TKT-1036)?", "gold": "F0096", "no_answer": false}
+{"q": "Where is log rotation configured for dashboard?", "gold": "F0144", "no_answer": false}
+{"q": "Where is the retry helper 0 for tracker?", "gold": "F0160", "no_answer": false}

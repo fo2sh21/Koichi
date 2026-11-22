@@ -1,0 +1,3 @@
+vendor: globex
+quarter: Q2 2026
+total: 12773

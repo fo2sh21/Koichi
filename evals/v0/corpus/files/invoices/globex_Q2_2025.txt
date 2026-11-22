@@ -1,0 +1,3 @@
+vendor: globex
+quarter: Q2 2025
+total: 37072

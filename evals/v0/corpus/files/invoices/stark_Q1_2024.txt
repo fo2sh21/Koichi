@@ -1,0 +1,3 @@
+vendor: stark
+quarter: Q1 2024
+total: 44944

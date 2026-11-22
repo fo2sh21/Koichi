@@ -1,0 +1,3 @@
+vendor: globex
+quarter: Q1 2023
+total: 71857
