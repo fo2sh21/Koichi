@@ -4,11 +4,10 @@ import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
 import { childEnv } from "./env.ts";
-import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../git/hardened.ts";
+import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
-import { exeBaseOf } from "./table.ts";
 
 export interface RunCmdResult {
   exitCode: number | null;
@@ -260,19 +259,11 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
   const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : 600;
   const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : 120;
   const baseEnv = childEnv(ctx.projectRoot);
-  let emptyHooksDir: string | undefined;
-  const specs = parsed.chain.stages.map((stage) => {
-    const spec = resolveStage(stage.argv, ctx.projectRoot);
-    if (exeBaseOf(stage.argv[0]!) === "git") {
-      emptyHooksDir ??= ensureEmptyHooksDir(ctx.stateDir);
-      return {
-        file: spec.file,
-        args: hardenGitArgs(spec.args, emptyHooksDir),
-        env: hardenedGitEnv(baseEnv, emptyHooksDir),
-      };
-    }
-    return spec;
-  });
+  const specs = await hardenGitStageSpecs(
+    parsed.chain.stages.map((stage) => resolveStage(stage.argv, ctx.projectRoot)),
+    parsed.chain.stages.map((stage) => stage.argv),
+    { projectRoot: ctx.projectRoot, cwd, baseEnv, stateDir: ctx.stateDir },
+  );
   return executeChain(specs, parsed.chain.ops, {
     cwd,
     env: baseEnv,

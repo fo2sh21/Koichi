@@ -36,6 +36,49 @@ const GIT_VALUED_GLOBAL_OPTS = new Set([
 
 const DIFF_READ_SUBCOMMANDS = new Set(["diff", "log", "show"]);
 
+export const DRIVER_SETTING_RE = /^(filter|diff|merge)\..+\.(clean|smudge|process|textconv|command|driver)$/i;
+
+const FILTER_REQUIRED_RE = /^filter\..+\.required$/i;
+
+const GPG_PIN_ARGS = [
+  "-c",
+  "log.showSignature=false",
+  "-c",
+  "commit.gpgsign=false",
+  "-c",
+  "tag.gpgsign=false",
+  "-c",
+  "push.gpgSign=false",
+  "-c",
+  "gpg.program=",
+  "-c",
+  "gpg.openpgp.program=",
+  "-c",
+  "gpg.x509.program=",
+  "-c",
+  "gpg.ssh.program=",
+  "-c",
+  "gpg.ssh.defaultKeyCommand=",
+];
+
+function assertSafeDriverOverride(assignment: string): void {
+  const fail = (): Error => new Error(`refusing to run git with unsafe driver override: ${assignment}`);
+  const eq = assignment.indexOf("=");
+  if (eq <= 0) throw fail();
+  const key = assignment.slice(0, eq);
+  const value = assignment.slice(eq + 1);
+  if (/[\0\r\n]/.test(key)) throw fail();
+  if (FILTER_REQUIRED_RE.test(key)) {
+    if (value !== "false") throw fail();
+    return;
+  }
+  if (DRIVER_SETTING_RE.test(key)) {
+    if (value !== "") throw fail();
+    return;
+  }
+  throw fail();
+}
+
 export function ensureEmptyHooksDir(baseDir?: string): string {
   const dir = baseDir ? join(baseDir, "empty-git-hooks") : join(tmpdir(), "lma-empty-git-hooks");
   mkdirSync(dir, { recursive: true });
@@ -77,8 +120,18 @@ function findGitSubcommandIndex(args: readonly string[]): number {
   return -1;
 }
 
-export function hardenGitArgs(args: readonly string[], emptyHooksDir: string): string[] {
-  const prefix = [
+export function hardenGitArgs(args: readonly string[], emptyHooksDir: string): string[];
+export function hardenGitArgs(
+  args: readonly string[],
+  emptyHooksDir: string,
+  driverOverrides: readonly string[],
+): string[];
+export function hardenGitArgs(
+  args: readonly string[],
+  emptyHooksDir: string,
+  driverOverrides?: readonly string[],
+): string[] {
+  const prefix: string[] = [
     "-c",
     `core.hooksPath=${emptyHooksDir}`,
     "-c",
@@ -89,8 +142,15 @@ export function hardenGitArgs(args: readonly string[], emptyHooksDir: string): s
     "diff.external=",
     "-c",
     "credential.helper=",
-    "--no-pager",
   ];
+  if (driverOverrides !== undefined) {
+    prefix.push(...GPG_PIN_ARGS);
+    for (const override of driverOverrides) {
+      assertSafeDriverOverride(override);
+      prefix.push("-c", override);
+    }
+  }
+  prefix.push("--no-pager");
   const subIdx = findGitSubcommandIndex(args);
   if (subIdx === -1 || !DIFF_READ_SUBCOMMANDS.has(args[subIdx]!)) {
     return [...prefix, ...args];

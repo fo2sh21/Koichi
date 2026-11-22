@@ -16,6 +16,7 @@ import {
 import { childEnv } from "../run_cmd/env.ts";
 import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "../run_cmd/exec.ts";
 import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
+import { gitDriverOverrides } from "./drivers.ts";
 import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "./hardened.ts";
 
 export const gitCommitInputSchema = z.strictObject({
@@ -126,9 +127,10 @@ function runGitInvocation(
   env: Record<string, string>,
   emptyHooksDir: string,
   gitArgs: readonly string[],
+  driverOverrides: readonly string[],
 ): Promise<GitInvocationResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(gitBin, hardenGitArgs(gitArgs, emptyHooksDir), {
+    const child = spawn(gitBin, hardenGitArgs(gitArgs, emptyHooksDir, driverOverrides), {
       cwd,
       env,
       shell: false,
@@ -183,6 +185,7 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
   const cwd = checked.matchedRootReal;
   const emptyHooksDir = ensureEmptyHooksDir(ctx.stateDir);
   const env = hardenedGitEnv(childEnv(ctx.projectRoot), emptyHooksDir);
+  const overrides = await gitDriverOverrides(gitBin, cwd, env, emptyHooksDir);
 
   let addOutput = "";
   if (checked.relPaths.length > 0) {
@@ -190,7 +193,7 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
       "add",
       "--",
       ...checked.relPaths,
-    ]);
+    ], overrides);
     addOutput = addRes.output;
     if (addRes.exitCode !== 0) {
       return {
@@ -205,7 +208,7 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
     "commit",
     "-m",
     checked.message,
-  ]);
+  ], overrides);
   const combined = [addOutput, commitRes.output].filter((s) => s.length > 0).join("\n");
   if (commitRes.exitCode !== 0) {
     return {
@@ -215,7 +218,7 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
     };
   }
 
-  const revRes = await runGitInvocation(gitBin, cwd, env, emptyHooksDir, ["rev-parse", "HEAD"]);
+  const revRes = await runGitInvocation(gitBin, cwd, env, emptyHooksDir, ["rev-parse", "HEAD"], overrides);
   if (revRes.exitCode !== 0) {
     throw new Error(`git rev-parse HEAD failed: ${scrubSecrets(revRes.output)}`);
   }
