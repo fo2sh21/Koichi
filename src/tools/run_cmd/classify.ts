@@ -56,6 +56,69 @@ function flagValue(flag: string, argv: string[], i: number): string | undefined 
   return undefined;
 }
 
+function targetDirFlag(argv: string[]): string | undefined {
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-t" || a === "--target-directory") {
+      const v = argv[i + 1];
+      if (v !== undefined) return v;
+      return undefined;
+    }
+    if (a.startsWith("--target-directory=")) return a.slice("--target-directory=".length);
+    if (a.length > 2 && a[0] === "-" && a[1] === "t" && a[2] !== "-") return a.slice(2);
+  }
+  return undefined;
+}
+
+function positionalOperands(exeBase: string, argv: string[]): string[] {
+  const out: string[] = [];
+  let endOfFlags = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (endOfFlags) {
+      out.push(a);
+      continue;
+    }
+    if (a === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (a === "-t" || a === "--target-directory") {
+      i++;
+      continue;
+    }
+    if (a.startsWith("--target-directory=")) continue;
+    if (a.length > 2 && a[0] === "-" && a[1] === "t" && a[2] !== "-") continue;
+    if (a.startsWith("-")) continue;
+    if ((exeBase === "robocopy" || exeBase === "xcopy") && a.startsWith("/")) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+function positionalWriteTargets(exeBase: string, argv: string[]): string[] {
+  if (exeBase === "cp" || exeBase === "mv" || exeBase === "install") {
+    const dir = targetDirFlag(argv);
+    if (dir !== undefined) return [dir];
+    const ops = positionalOperands(exeBase, argv);
+    return ops.length > 0 ? [ops[ops.length - 1]!] : [];
+  }
+  if (exeBase === "robocopy" || exeBase === "xcopy") {
+    const ops = positionalOperands(exeBase, argv);
+    return ops.length >= 2 ? [ops[1]!] : [];
+  }
+  if (exeBase === "tee") return positionalOperands(exeBase, argv);
+  if (exeBase === "dd") {
+    const out: string[] = [];
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i]!;
+      if (a.startsWith("of=")) out.push(a.slice("of=".length));
+    }
+    return out;
+  }
+  return [];
+}
+
 function stageOutsideWrite(
   projectRoot: string,
   cwd: string | undefined,
@@ -89,6 +152,9 @@ function stageOutsideWrite(
     if (v !== undefined && v.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) {
       return true;
     }
+  }
+  for (const t of positionalWriteTargets(exeBase, argv)) {
+    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t))) return true;
   }
   return false;
 }
