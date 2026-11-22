@@ -21,7 +21,7 @@ import {
   deriveValidate,
   isDotGitWritePath,
   isSecretPath,
-  isSelfConfigPath,
+  isSelfConfigWritePath,
   norm,
   resolveInAllowedRoots,
   sanitizePathInput,
@@ -120,7 +120,7 @@ export function checkMovePaths(
     return { reason: `secret file refused: ${toAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   const effectiveEffectClass =
-    dotGitWrite || isSelfConfigPath(fromAbs, opts?.harnessRoot) || isSelfConfigPath(toAbs, opts?.harnessRoot)
+    dotGitWrite || isSelfConfigWritePath(fromAbs, opts?.harnessRoot) || isSelfConfigWritePath(toAbs, opts?.harnessRoot)
       ? "self_config"
       : "file_write";
 

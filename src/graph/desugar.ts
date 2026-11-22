@@ -3,7 +3,7 @@ import {
   ALWAYS_ASK_EFFECT_CLASSES,
   EFFECT_CLASS_RANK,
   effectClassOf,
-  isSelfConfigPath,
+  isSelfConfigWritePath,
   isValidDeclaredEffectClass,
   resolveInAllowedRoots,
   type EffectClass,
@@ -378,7 +378,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
         if (resolved.status === "ok" || resolved.status === "missing") {
           inProjectRoot = resolved.inProjectRoot;
           const targetAbs = resolved.status === "ok" ? resolved.abs : resolved.candidateAbs;
-          if (isSelfConfigPath(targetAbs, opts.harnessRoot)) {
+          if (def.tier !== "read" && isSelfConfigWritePath(targetAbs, opts.harnessRoot)) {
             registryEffective = "self_config";
           }
           if (!inProjectRoot && def.tier !== "read") {

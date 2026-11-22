@@ -8,7 +8,6 @@ import {
   hashCanonicalPath,
   isCriticalDeniedPath,
   isSecretPath,
-  isSelfConfigPath,
   resolveInAllowedRoots,
   sanitizePathInput,
   type EffectClass,
@@ -151,7 +150,7 @@ function safeReadVerifierFile(
   if (resolved.status === "unreadable") return { ok: false, reason: `verifier path unreadable: ${resolved.detail}` };
 
   const abs = resolved.abs;
-  if (isCriticalDeniedPath(abs) || isSecretPath(abs, opts.stateDir) || isSelfConfigPath(abs, opts.harnessRoot)) {
+  if (isCriticalDeniedPath(abs) || isSecretPath(abs, opts.stateDir)) {
     return { ok: false, reason: `verifier refused restricted path: ${pathInput}` };
   }
 
@@ -295,7 +294,7 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
       return fail(`verifier target not found or unreachable: ${pathToCheck}`);
     }
     const abs = resolved.abs;
-    if (isCriticalDeniedPath(abs) || isSecretPath(abs, opts.stateDir) || isSelfConfigPath(abs, opts.harnessRoot)) {
+    if (isCriticalDeniedPath(abs) || isSecretPath(abs, opts.stateDir)) {
       return fail(`verifier refused restricted path: ${pathToCheck}`);
     }
     if (!resolved.inProjectRoot) {

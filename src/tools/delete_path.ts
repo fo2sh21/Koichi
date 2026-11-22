@@ -6,7 +6,7 @@ import {
   deriveValidate,
   isDotGitWritePath,
   isSecretPath,
-  isSelfConfigPath,
+  isSelfConfigWritePath,
   norm,
   resolveInAllowedRoots,
   sanitizePathInput,
@@ -96,7 +96,7 @@ export function checkDeletePath(
   }
 
   const effectiveEffectClass =
-    dotGitWrite || isSelfConfigPath(targetAbs, opts?.harnessRoot)
+    dotGitWrite || isSelfConfigWritePath(targetAbs, opts?.harnessRoot)
       ? "self_config"
       : kind === "directory"
         ? "persistent_effect"

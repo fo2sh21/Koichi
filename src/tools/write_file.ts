@@ -24,6 +24,7 @@ import {
   isDotGitWritePath,
   isSecretPath,
   isSelfConfigPath,
+  isSelfConfigWritePath,
   resolveInAllowedRoots,
   sanitizePathInput,
   verifyCanonicalExistingChain,
@@ -119,7 +120,7 @@ export function checkWritePath(
     return { reason: `secret file refused: ${base}` };
   }
   const effectiveEffectClass: EffectClass =
-    dotGitWrite || isSelfConfigPath(targetAbs, opts?.harnessRoot) ? "self_config" : "file_write";
+    dotGitWrite || isSelfConfigWritePath(targetAbs, opts?.harnessRoot) ? "self_config" : "file_write";
 
   if (r.status === "ok") {
     let lst;

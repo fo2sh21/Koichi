@@ -113,6 +113,23 @@ export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean
   return canonicalAbs !== absPath && matchesSelfConfigPathSuffix(absPath);
 }
 
+function matchesSelfConfigWritePathSuffix(targetPath: string): boolean {
+  const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
+  const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
+  if (lower.includes("/.github/workflows/") || lower.endsWith("/.github/workflows")) return true;
+  const appSeg = `/${APP_DIR.toLowerCase()}/`;
+  if (lower.includes(appSeg) || lower.endsWith(`/${APP_DIR.toLowerCase()}`)) return true;
+  const base = lower.split("/").pop() ?? "";
+  return base === "agents.md" || base === "claude.md";
+}
+
+export function isSelfConfigWritePath(absPath: string, harnessRoot?: string): boolean {
+  if (isSelfConfigPath(absPath, harnessRoot)) return true;
+  const canonicalAbs = safeCanonicalAbs(absPath);
+  if (matchesSelfConfigWritePathSuffix(canonicalAbs)) return true;
+  return canonicalAbs !== absPath && matchesSelfConfigWritePathSuffix(absPath);
+}
+
 function matchesDotGitWriteSegments(targetPath: string): boolean {
   const parts = targetPath.replace(/\\/g, "/").split("/");
   if (process.platform === "win32") {

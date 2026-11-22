@@ -4,7 +4,6 @@ import {
   resolveInAllowedRoots,
   sanitizePathInput,
   isSecretPath,
-  isSelfConfigPath,
   statRegular,
   deriveValidate,
   type ToolDef,
@@ -33,7 +32,6 @@ function checkReadPath(
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
   const base = r.abs.split(/[/\\]/).pop() ?? "";
   if (isSecretPath(r.abs, opts?.stateDir)) return { reason: `secret file refused: ${base}` };
-  if (isSelfConfigPath(r.abs, opts?.harnessRoot)) return { reason: `self-config path refused for read: ${base}` };
   let lst;
   let st;
   try {

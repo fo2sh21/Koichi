@@ -1,12 +1,10 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { basename, extname, resolve } from "node:path";
+import { basename, extname } from "node:path";
 import { containsSecretValue } from "../core/state-dir.ts";
 import {
   isCriticalDeniedPath,
   isSecretPath,
-  isSelfConfigPath,
   resolveInAllowedRoots,
-  rootRealOf,
   SECRET_VALUE_PATTERNS,
   statRegular,
 } from "../tools/contracts.ts";
@@ -114,8 +112,6 @@ export function loadAttachment(path: string, opts: LoadAttachmentOptions): LoadA
   const name = basename(abs);
   if (isCriticalDeniedPath(abs)) return { ok: false, reason: `critical path denied: ${name}` };
   if (isSecretPath(abs, opts.stateDir)) return { ok: false, reason: `secret path refused: ${name}` };
-  const harnessRootReal = opts.harnessRoot ? (rootRealOf(opts.harnessRoot) ?? resolve(opts.harnessRoot)) : undefined;
-  if (isSelfConfigPath(abs, harnessRootReal)) return { ok: false, reason: `self-config path refused: ${name}` };
 
   const st = statRegular(abs);
   if (!st) return { ok: false, reason: `not a regular file: ${name}` };

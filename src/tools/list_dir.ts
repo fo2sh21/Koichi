@@ -5,7 +5,6 @@ import {
   containedIn,
   deriveValidate,
   isSecretPath,
-  isSelfConfigPath,
   resolveInAllowedRoots,
   rootRealOf,
   type ResolvedTarget,
@@ -135,7 +134,6 @@ export function runTsListDir(
       const isDir = !isLink && lst.isDirectory();
       if (isDir && isSkippedDirName(name)) continue;
       if (isSecretPath(full, opts?.stateDir)) continue;
-      if (!isDir && isSelfConfigPath(full, opts?.harnessRoot)) continue;
       const rel = relativeForward(full, baseForRel);
       if (checked.glob && !matchesGlob(rel, checked.glob)) {
         if (isDir && !isLink && depth < checked.depth) stack.push({ dir: full, depth: depth + 1 });

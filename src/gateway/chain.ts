@@ -15,7 +15,7 @@ import {
   isCriticalDeniedPath,
   isDotGitWritePath,
   isSecretPath,
-  isSelfConfigPath,
+  isSelfConfigWritePath,
   resolveInAllowedRoots,
   rootRealOf,
   schemaDenyReason,
@@ -182,11 +182,10 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (isSecretPath(resolvedAbs, stateDir)) {
       return { verdict: "deny", reason: "secret path refused" };
     }
-    if (isSelfConfigPath(resolvedAbs, opts.harnessRoot)) {
-      if (def.tier === "read") {
-        return { verdict: "deny", reason: "self-config path refused for read" };
+    if (isSelfConfigWritePath(resolvedAbs, opts.harnessRoot)) {
+      if (def.tier !== "read") {
+        effectiveEffectClass = "self_config";
       }
-      effectiveEffectClass = "self_config";
     } else if (def.tier !== "read" && isDotGitWritePath(resolvedAbs)) {
       effectiveEffectClass = "self_config";
     }
