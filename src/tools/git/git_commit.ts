@@ -1,24 +1,27 @@
 import { spawn, spawnSync } from "node:child_process";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { scrubSecrets } from "../../core/event-log.ts";
 import { containsSecretValue } from "../../core/state-dir.ts";
 import {
+  containedIn,
   deriveValidate,
   isCriticalDeniedPath,
   isSecretPath,
   isSelfConfigPath,
   resolveInAllowedRoots,
   rootRealOf,
+  verifyCanonicalExistingChain,
+  type Classification,
   type ResolvedTarget,
   type ToolContext,
   type ToolDef,
 } from "../contracts.ts";
-import { childEnv } from "../run_cmd/env.ts";
 import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "../run_cmd/exec.ts";
 import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
 import { gitDriverOverrides } from "./drivers.ts";
-import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "./hardened.ts";
+import { ensureEmptyHooksDir, hardenGitArgs } from "./hardened.ts";
+import { gitProbeEnv, repoTopLevelAsync, repoTopLevelSync } from "./repo-top.ts";
 
 export const gitCommitInputSchema = z.strictObject({
   message: z.string().min(1).max(4000),
@@ -57,13 +60,14 @@ function isDotGitSegment(rel: string): boolean {
 
 function stagedEntryRefusal(
   rootReal: string,
+  repoTopReal: string,
   rel: string,
   opts?: { stateDir?: string; harnessRoot?: string },
 ): string | null {
-  if (rel.length === 0 || rel.startsWith("/") || rel.split("/").some((s) => s === "..")) {
+  if (rel.length === 0 || rel.startsWith("/") || isAbsolute(rel) || rel.split("/").some((s) => s === "..")) {
     return `staged file escapes project root: ${rel}`;
   }
-  const targetAbs = join(rootReal, rel);
+  const targetAbs = join(repoTopReal, rel);
   if (isDotGitSegment(rel)) {
     return `staged file targets .git directory: ${rel}`;
   }
@@ -126,7 +130,7 @@ function listStagedSync(projectRoot: string, rootReal: string): string[] | null 
   const gitRes = resolveExecutable("git", { projectRoot, env: process.env });
   if (gitRes.kind !== "file") return null;
   const emptyHooksDir = ensureEmptyHooksDir();
-  const env = hardenedGitEnv(childEnv(projectRoot), emptyHooksDir);
+  const env = gitProbeEnv(projectRoot, emptyHooksDir);
   const proc = spawnSync(gitRes.path, hardenGitArgs(["diff", "--cached", "--name-only", "-z"], emptyHooksDir), {
     cwd: rootReal,
     env,
@@ -137,6 +141,19 @@ function listStagedSync(projectRoot: string, rootReal: string): string[] | null 
   if (proc.error || proc.status !== 0) return null;
   const out = (proc.stdout ?? Buffer.of()).toString("utf8").split("\0").filter((s) => s.length > 0);
   return out;
+}
+
+function policyRefusal(
+  targetAbs: string,
+  dotRel: string,
+  p: string,
+  opts?: { stateDir?: string; harnessRoot?: string },
+): string | null {
+  if (isDotGitSegment(dotRel)) return `path targets .git directory: ${p}`;
+  if (isCriticalDeniedPath(targetAbs)) return `critical OS/user path denied: ${p}`;
+  if (isSecretPath(targetAbs, opts?.stateDir)) return `secret path refused: ${p}`;
+  if (isSelfConfigPath(targetAbs, opts?.harnessRoot)) return `self-config path refused: ${p}`;
+  return null;
 }
 
 function checkGitCommit(
@@ -167,6 +184,8 @@ function checkGitCommit(
 
   const rawPaths: string[] = [];
   const relPaths: string[] = [];
+  const repoTopReal = repoTopLevelSync(projectRoot, rootReal) ?? rootReal;
+  let anyOutside = false;
   if (rec.paths !== undefined) {
     if (!Array.isArray(rec.paths)) return { reason: "paths must be an array of strings" };
     if (rec.paths.length === 0) return { reason: "paths must not be empty when provided" };
@@ -175,23 +194,30 @@ function checkGitCommit(
       if (typeof p !== "string" || p.length === 0 || p.length > 1024) {
         return { reason: "each path must be a 1..1024 character string" };
       }
-      const r = resolveInAllowedRoots(projectRoot, [], p);
-      if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
+      const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p);
       if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
-      const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
+      if (r.status === "ok" || r.status === "missing") {
+        const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
+        if (!r.inProjectRoot && !containedIn(repoTopReal, targetAbs)) {
+          return { reason: `path escapes project root: ${p}` };
+        }
+        const rel = relative(rootReal, targetAbs);
+        const refused = policyRefusal(targetAbs, r.inProjectRoot ? rel : relative(repoTopReal, targetAbs), p, opts);
+        if (refused) return { reason: refused };
+        if (!r.inProjectRoot) anyOutside = true;
+        rawPaths.push(p);
+        relPaths.push(rel.length === 0 ? "." : rel.replace(/\\/g, "/"));
+        continue;
+      }
+      const lexicalAbs = isAbsolute(p) ? p : resolve(rootReal, p);
+      const againstRepo = verifyCanonicalExistingChain(repoTopReal, lexicalAbs);
+      if (!againstRepo.ok) return { reason: `path escapes project root: ${p}` };
+      const targetAbs = againstRepo.canonicalTarget;
+      if (!containedIn(repoTopReal, targetAbs)) return { reason: `path escapes project root: ${p}` };
+      const refused = policyRefusal(targetAbs, relative(repoTopReal, targetAbs), p, opts);
+      if (refused) return { reason: refused };
+      if (!containedIn(rootReal, targetAbs)) anyOutside = true;
       const rel = relative(rootReal, targetAbs);
-      if (isDotGitSegment(rel)) {
-        return { reason: `path targets .git directory: ${p}` };
-      }
-      if (isCriticalDeniedPath(targetAbs)) {
-        return { reason: `critical OS/user path denied: ${p}` };
-      }
-      if (isSecretPath(targetAbs, opts?.stateDir)) {
-        return { reason: `secret path refused: ${p}` };
-      }
-      if (isSelfConfigPath(targetAbs, opts?.harnessRoot)) {
-        return { reason: `self-config path refused: ${p}` };
-      }
       rawPaths.push(p);
       relPaths.push(rel.length === 0 ? "." : rel.replace(/\\/g, "/"));
     }
@@ -199,8 +225,9 @@ function checkGitCommit(
     const staged = listStagedSync(projectRoot, rootReal);
     if (staged) {
       for (const rel of staged) {
-        const refusal = stagedEntryRefusal(rootReal, rel, opts);
+        const refusal = stagedEntryRefusal(rootReal, repoTopReal, rel, opts);
         if (refusal) return { reason: refusal };
+        if (!containedIn(rootReal, join(repoTopReal, rel))) anyOutside = true;
       }
     }
   }
@@ -209,7 +236,7 @@ function checkGitCommit(
     abs: rootReal,
     size: 0,
     exists: true,
-    inProjectRoot: true,
+    inProjectRoot: !anyOutside,
     matchedRootReal: rootReal,
     relPaths,
     message: msg,
@@ -280,7 +307,7 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
   const gitBin = gitRes.path;
   const cwd = checked.matchedRootReal;
   const emptyHooksDir = ensureEmptyHooksDir(ctx.stateDir);
-  const env = hardenedGitEnv(childEnv(ctx.projectRoot), emptyHooksDir);
+  const env = gitProbeEnv(ctx.projectRoot, emptyHooksDir);
   const overrides = await gitDriverOverrides(gitBin, cwd, env, emptyHooksDir);
 
   let addOutput = "";
@@ -301,8 +328,9 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
   }
 
   const staged = await listStagedAsync(gitBin, cwd, env, emptyHooksDir, overrides);
+  const repoTopReal = (await repoTopLevelAsync(gitBin, cwd, env, emptyHooksDir, overrides)) ?? cwd;
   for (const rel of staged) {
-    const refusal = stagedEntryRefusal(cwd, rel, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+    const refusal = stagedEntryRefusal(cwd, repoTopReal, rel, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
     if (refusal) {
       throw new Error(refusal);
     }
@@ -345,13 +373,21 @@ export const gitCommitTool: ToolDef = {
   effectClass: "git_commit",
   reversibility: "compensable",
   checkpointWorkspace: true,
-  classify: () => ({
-    effectClass: "git_commit",
-    readOnly: false,
-    grantKey: "git_commit",
-    outsideWrite: false,
-    runsProjectCode: false,
-  }),
+  classify: (args, ctx): Classification => {
+    const r = checkGitCommit(args, ctx.projectRoot, {
+      allowedRoots: ctx.allowedRoots,
+      stateDir: ctx.stateDir,
+      harnessRoot: ctx.harnessRoot,
+    });
+    if ("reason" in r) throw new Error(r.reason);
+    return {
+      effectClass: "git_commit",
+      readOnly: false,
+      grantKey: "git_commit",
+      outsideWrite: !r.inProjectRoot,
+      runsProjectCode: false,
+    };
+  },
   classifyRange: ["git_commit"],
   fold: (result, maxChars) => foldRunCmd(result, maxChars),
   validate: deriveValidate(gitCommitInputSchema, (args, projectRoot) => {
