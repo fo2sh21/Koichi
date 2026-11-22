@@ -43,6 +43,10 @@ const OPAQUE_EXES = new Set([
   "eval",
   "sudo",
   "runas",
+  "cscript",
+  "wscript",
+  "mshta",
+  "rundll32",
 ]);
 const GRANT_ARITY_2 = new Set(["git", "npm", "bun", "pnpm", "yarn", "cargo", "go", "docker", "gh"]);
 const FIND_WRITE_FLAGS = new Set(["-exec", "-execdir", "-delete", "-ok"]);
@@ -120,6 +124,49 @@ function isHostArg(a: string): boolean {
   return a.includes(":") && !/^[A-Za-z]:([\\/]|$)/.test(a);
 }
 
+function isEnvAssignment(a: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9_]*=/.test(a);
+}
+
+function envRunsCommand(rest: string[]): boolean {
+  let i = 0;
+  while (i < rest.length) {
+    const a = rest[i]!;
+    if (a === "--") {
+      i++;
+      while (i < rest.length && isEnvAssignment(rest[i]!)) i++;
+      return i < rest.length;
+    }
+    if (a === "-u" || a === "--unset") {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-") && !a.includes("=")) {
+      i++;
+      continue;
+    }
+    if (isEnvAssignment(a)) {
+      i++;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function gitRunsUploadPack(rest: string[]): boolean {
+  const afterSub = gitSubcommand(rest).slice(1);
+  return afterSub.some(
+    (a) =>
+      a === "-u" ||
+      a === "--upload-pack" ||
+      a === "--receive-pack" ||
+      a.startsWith("--upload-pack=") ||
+      a.startsWith("--receive-pack=") ||
+      (a.startsWith("-u") && a.length > 2),
+  );
+}
+
 const GIT_CONFIG_READ_FLAGS = new Set([
   "--get",
   "--get-all",
@@ -158,7 +205,19 @@ export function classifyStage(argv: string[]): StageClass {
     return OPAQUE;
   }
   if (exe === "npm" && rest[0] === "exec") return OPAQUE;
+  if (exe === "pnpm" && (rest[0] === "exec" || rest[0] === "dlx")) return OPAQUE;
+  if (exe === "yarn" && rest[0] === "dlx") return OPAQUE;
   if (OPAQUE_EXES.has(exe)) return OPAQUE;
+  if (exe === "find" && rest.some((a) => a === "-exec" || a === "-execdir" || a === "-ok" || a === "-okdir")) {
+    return OPAQUE;
+  }
+  if (exe === "xargs") return OPAQUE;
+  if (exe === "env" && envRunsCommand(rest)) return OPAQUE;
+  if (exe === "perl" && rest.some((a) => a.startsWith("-e") || a.startsWith("-E"))) return OPAQUE;
+  if (exe === "ruby" && rest.some((a) => a.startsWith("-e"))) return OPAQUE;
+  if (exe === "php" && rest.some((a) => a.startsWith("-r"))) return OPAQUE;
+  if ((exe === "pypy" || exe === "pypy3") && rest.some((a) => a.startsWith("-c"))) return OPAQUE;
+  if (exe === "git" && gitRunsUploadPack(rest)) return OPAQUE;
   if (exe === "node" && rest.some((a) => a === "-e" || a === "--eval" || a.startsWith("--eval=") || a === "-p")) {
     return OPAQUE;
   }
