@@ -51,12 +51,15 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   /gh[pousr]_[A-Za-z0-9]{8,}/g,
   /github_pat_[A-Za-z0-9_]{20,}/g,
   /AKIA[0-9A-Z]{16}/g,
-  /xox[abcdeoprs]-[A-Za-z0-9-]{8,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
   /\bxapp-\d-[A-Za-z0-9-]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{20,}/g,
   // Fixed length: npm_package_version and friends are ordinary env names.
   /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{12,}/g,
+  /\bAIza[0-9A-Za-z_-]{35,}/g,
+  /\baws_secret_access_key\s*[=:]\s*[A-Za-z0-9/+]{40}/gi,
+  /\bxox[a-z]-[A-Za-z0-9_/-]{8,}/g,
 ]);
 
 export interface ToolContext {
