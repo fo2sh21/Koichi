@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../../src/core/event-log.ts";
+import { defaultStateDir } from "../../src/core/state-dir.ts";
 import { resolveCliLiveOptions } from "../../src/runtime/cli-live.ts";
 import { fixtureDir, loadCorpus, selectSubset } from "./corpus.ts";
 import { summarize, summarizeCorpus, type TaskResult } from "./metrics.ts";
@@ -41,7 +42,7 @@ export async function runEval(opts: EvalOpts = {}): Promise<{ jsonPath: string; 
   const stub = providerSpec === "stub";
   let live: { provider?: import("../../src/providers/types.ts").Provider; profile?: import("../../src/providers/profiles.ts").DialectProfile; model?: string } | undefined;
   if (!stub) {
-    const resolved = resolveCliLiveOptions([providerSpec], stateDir, harnessRoot);
+    const resolved = resolveCliLiveOptions([providerSpec], defaultStateDir(), harnessRoot);
     if (!resolved.ok) throw new Error(resolved.output);
     live = resolved.modelOpts;
     if (!live.provider) throw new Error(`provider "${providerSpec}" resolved without a provider`);
