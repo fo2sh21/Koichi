@@ -7,6 +7,8 @@ const IDENTITY_KEYS = [
   ["user.email", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"],
 ] as const;
 
+const LINE_ENDING_KEYS = ["core.autocrlf", "core.eol", "core.safecrlf"] as const;
+
 function readConfig(gitBin: string, cwd: string, emptyHooksDir: string, key: string, projectRoot: string): string | null {
   const proc = spawnSync(gitBin, hardenGitArgs(["config", "--get", key], emptyHooksDir), {
     cwd,
@@ -21,7 +23,7 @@ function readConfig(gitBin: string, cwd: string, emptyHooksDir: string, key: str
   return value.length > 0 && !/[\0\r\n]/.test(value) ? value : null;
 }
 
-export function commitIdentityEnv(
+export function userGitEnv(
   gitBin: string,
   cwd: string,
   emptyHooksDir: string,
@@ -36,5 +38,14 @@ export function commitIdentityEnv(
     if (author) out[authorVar] = author;
     if (committer) out[committerVar] = committer;
   }
+  let count = 0;
+  for (const key of LINE_ENDING_KEYS) {
+    const value = readConfig(gitBin, cwd, emptyHooksDir, key, projectRoot);
+    if (value === null) continue;
+    out[`GIT_CONFIG_KEY_${count}`] = key;
+    out[`GIT_CONFIG_VALUE_${count}`] = value;
+    count++;
+  }
+  if (count > 0) out["GIT_CONFIG_COUNT"] = String(count);
   return out;
 }
