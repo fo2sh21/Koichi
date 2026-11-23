@@ -208,7 +208,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (constraintDeny) {
     return { verdict: "deny", reason: constraintDeny };
   }
-  if (opts.readSet && (tool === "edit_file" || tool === "write_file") && resolvedAbs) {
+  if (opts.readSet && (tool === "edit_file" || tool === "write_file" || tool === "hashline_edit") && resolvedAbs) {
     const rawPath = (args as { path?: unknown } | null)?.path;
     const reason = readBeforeWriteReason(
       opts.readSet,

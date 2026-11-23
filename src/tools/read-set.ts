@@ -13,7 +13,7 @@ export function hashFileSync(abs: string): string | null {
 
 export function readBeforeWriteReason(
   readSet: Readonly<Record<string, string>>,
-  tool: "write_file" | "edit_file",
+  tool: "write_file" | "edit_file" | "hashline_edit",
   argsPath: string,
   abs: string,
   existed: boolean,
@@ -25,7 +25,7 @@ export function readBeforeWriteReason(
 }
 
 export function recordToolReadSet(readSet: Record<string, string>, toolName: string, abs: string, output: unknown): void {
-  if (toolName === "write_file" || toolName === "edit_file") {
+  if (toolName === "write_file" || toolName === "edit_file" || toolName === "hashline_edit") {
     const post = (output as { postSha256?: unknown } | null)?.postSha256;
     if (typeof post === "string") readSet[abs] = post;
     return;
