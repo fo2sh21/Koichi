@@ -268,6 +268,15 @@ export function classifyStage(argv: string[]): StageClass {
   if (isPython(exe) && hasScriptFile(rest)) return RUNS_CODE;
   if (exe === "pytest" || exe === "vitest" || exe === "jest") return RUNS_CODE;
   if (exe === "make") return RUNS_CODE;
+  if (isPython(exe) && rest.includes("-m")) return RUNS_CODE;
+  if (exe === "pip" && rest[0] === "install") return RUNS_CODE;
+  if (exe === "uv" && rest[0] === "run") return RUNS_CODE;
+  if (exe === "uv" && rest[0] === "pip" && rest[1] === "install") return RUNS_CODE;
+  if (exe === "node" && rest.some((a) => a === "--test" || a === "--run" || a.startsWith("--test=") || a.startsWith("--run=") || a.startsWith("--test-")))
+    return RUNS_CODE;
+  if (exe === "dotnet" && (rest[0] === "run" || rest[0] === "test" || rest[0] === "build")) return RUNS_CODE;
+  if (exe === "gradle" || exe === "gradlew" || exe === "mvn" || exe === "mvnw") return RUNS_CODE;
+  if (exe === "deno" && (rest[0] === "run" || rest[0] === "test")) return RUNS_CODE;
   if ((exe === "cargo" || exe === "go") && (rest[0] === "test" || rest[0] === "run" || rest[0] === "build")) {
     return RUNS_CODE;
   }

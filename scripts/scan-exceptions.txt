@@ -23,3 +23,4 @@ evals/v0/corpus/files/manuals/tracker_api_keys.md # Eval v0 legacy corpus manual
 tests/rt-r2-gh-secret-operand.test.ts # red-team proof: fake secret-shaped gh operands; mandated filename contains "secret"
 tests/rt-r2-dir-secret-bypass.test.ts # red-team proof: fake secret dir fixtures; mandated filename contains "secret"
 tests/rt-r2-secret-patterns.test.ts # red-team proof: fake token-shape fixtures; mandated filename contains "secret"
+tests/rt-r3-cmd-4.test.ts # red-team proof: mandated verbatim comment cites doc 37 section marker (§23)
