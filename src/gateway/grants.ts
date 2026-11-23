@@ -1,5 +1,4 @@
 import { projectedAlwaysAllow } from "../core/projections.ts";
-import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
 import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
 import { canonicalJson } from "../core/jcs.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
@@ -159,25 +158,12 @@ export function activeGrants(db: Database, runId: string, registryVersion: strin
   return rows.map(toGrantRow);
 }
 
-function unscrubArgs(value: unknown): unknown {
-  if (typeof value === "string") return unscrubHomeDir(value);
-  if (Array.isArray(value)) return value.map(unscrubArgs);
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = unscrubArgs(v);
-    return out;
-  }
-  return value;
-}
-
 export function onceGrantSpentBySkip(
   db: Database,
   runId: string,
   grantEventId: number,
   tool: string,
-  hash: string | null,
 ): boolean {
-  if (hash === null) return false;
   const skips = db
     .query("SELECT id, payload FROM events WHERE run_id = ? AND kind = 'tool.result' AND id > ?")
     .all(runId, grantEventId) as { id: number; payload: string }[];
@@ -194,15 +180,13 @@ export function onceGrantSpentBySkip(
       .query("SELECT payload FROM events WHERE id = ? AND run_id = ?")
       .get(result.proposalId, runId) as { payload: string } | null;
     if (!prop) continue;
-    let proposed: { tool?: unknown; args?: unknown };
+    let proposed: { tool?: unknown };
     try {
-      proposed = JSON.parse(prop.payload) as { tool?: unknown; args?: unknown };
+      proposed = JSON.parse(prop.payload) as { tool?: unknown };
     } catch {
       continue;
     }
-    if (proposed.tool !== tool) continue;
-    if (argHash(tool, unscrubArgs(proposed.args)) !== hash) continue;
-    return true;
+    if (proposed.tool === tool) return true;
   }
   return false;
 }

@@ -18,7 +18,7 @@ export function matchingGrant(
     if (row.argHash !== null && row.argHash !== wanted) continue;
     if (classification.outsideWrite && row.argHash === null) continue;
     if (classification.runsProjectCode && row.taint !== true) continue;
-    if (row.scope === "once" && row.argHash !== null && onceGrantSpentBySkip(db, runId, row.eventId, tool, row.argHash)) {
+    if (row.scope === "once" && onceGrantSpentBySkip(db, runId, row.eventId, tool)) {
       continue;
     }
     return row;
