@@ -37,7 +37,7 @@ export const requestToolTool: ToolDef = {
 };
 
 function findKnownTool(capability: string, knownTools: readonly string[]): string | undefined {
-  if ((knownTools as readonly string[]).includes(capability)) return capability;
+  if (knownTools.includes(capability)) return capability;
   const words = new Set(capability.toLowerCase().split(/[^a-z0-9_]+/));
   return [...knownTools].sort().find((name) => words.has(name.toLowerCase()));
 }
