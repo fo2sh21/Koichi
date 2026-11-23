@@ -210,31 +210,14 @@ describe("run_cmd background processes", () => {
     }
   });
 
-  test("auto mode refuses detached with detached_blocked", async () => {
-    const base = realpathSync(mkdtempSync(join(tmpdir(), "lma-runcmd-bgauto-")));
-    dirs.push(base);
-    const db = openLog(join(base, "runs.db"));
-    try {
-      const registry = createRegistry([runCmdTool]);
-      const manifest = {
-        ...buildDirectGraph({
-          id: "bg-auto",
-          tool: "run_cmd",
-          args: { command: "node quick.mjs", background: "detached" },
-          planEnvelope: { allowedTools: ["run_cmd"], maxEffectClass: "persistent_effect" as const, allowOutsideRoot: false },
-        }),
-        tier: "auto" as const,
-      };
-      const out = await runGraph(db, "bg-auto", manifest, { mode: "build", projectRoot: root, stateDir: join(base, "state"), registry, approvePlan: true });
-      expect(out.status).toBe("failed");
-      expect(JSON.stringify(out)).toContain("detached_blocked");
-      const events = readRun(db, "bg-auto");
-      expect(events.filter((e) => e.kind === "tool.denied").map((e) => JSON.stringify(e.payload))).toEqual(
-        expect.arrayContaining([expect.stringContaining("detached_blocked")]),
-      );
-    } finally {
-      db.close();
-    }
+  test("auto mode approves detached like allow-all", () => {
+    const registry = createRegistry([runCmdTool]);
+    const v = check("run_cmd", { command: "node quick.mjs", background: "detached" }, {
+      mode: "build", projectRoot: root, registry, autoTier: true,
+    });
+    expect(v.verdict).toBe("allow");
+    expect(v.autoApprovedBy).toBe("auto-tier");
+    expect(v.classification!.effectClass).toBe("persistent_effect");
   });
 
   test("a graph run kills its run processes on pause and on failure", async () => {

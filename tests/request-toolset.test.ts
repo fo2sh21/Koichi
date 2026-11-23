@@ -179,7 +179,7 @@ describe("request_toolset", () => {
     db.close();
   });
 
-  test("auto tier fails self_config_blocked", async () => {
+  test("auto tier approves the swap like allow-all, then fails unverified_effect", async () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
     const provider = createStubProvider([
@@ -190,8 +190,13 @@ describe("request_toolset", () => {
       mode: "build", projectRoot: root, stateDir, provider, profile, registry, approvePlan: true,
     });
     expect(out.status).toBe("failed");
-    expect(out.reason).toBe("self_config_blocked");
-    expect(deniedReasons(db, "ts-auto").length).toBe(1);
+    expect(out.reason).toBe("unverified_effect");
+    expect(deniedReasons(db, "ts-auto")).toEqual([]);
+    const approved = readRun(db, "ts-auto")
+      .filter((e) => e.kind === "tool.approved")
+      .map((e) => JSON.parse(e.payload) as { tool: string; effectClass: string; autoApprovedBy?: string });
+    expect(approved.length).toBe(1);
+    expect(approved[0]).toMatchObject({ tool: "request_toolset", effectClass: "self_config", autoApprovedBy: "auto-tier" });
     db.close();
   });
 

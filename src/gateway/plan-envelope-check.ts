@@ -8,6 +8,7 @@ export interface EnvelopeInput {
   inProjectRoot: boolean;
   approvalRule: string | null;
   allowAll: boolean;
+  autoAllow: boolean;
   humanApprovalId: string | undefined;
   amendmentApproved: boolean | undefined;
   abs: string | undefined;
@@ -21,7 +22,7 @@ export interface EnvelopeDecision {
   autoApprovedBy?: string;
 }
 
-export function decidePlanEnvelope(input: EnvelopeInput, ALLOW_ALL: string): EnvelopeDecision {
+export function decidePlanEnvelope(input: EnvelopeInput, ALLOW_ALL: string, AUTO_TIER: string): EnvelopeDecision {
   const env = input.planEnvelope;
   const toolAllowed = env.allowedTools.includes(input.tool);
   const rankAllowed = EFFECT_CLASS_RANK[input.effectiveEffectClass] <= EFFECT_CLASS_RANK[env.maxEffectClass];
@@ -32,8 +33,8 @@ export function decidePlanEnvelope(input: EnvelopeInput, ALLOW_ALL: string): Env
 
   if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
     if (!input.humanApprovalId && !input.amendmentApproved) {
-      if (input.allowAll) {
-        return { autoApprovedBy: ALLOW_ALL };
+      if (input.allowAll || input.autoAllow) {
+        return { autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
       } else if (input.approvalRule === null) {
         return {
           ask: {

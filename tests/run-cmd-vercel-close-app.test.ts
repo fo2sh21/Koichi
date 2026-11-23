@@ -61,7 +61,7 @@ function logLaunch(
 }
 
 describe("agent-desktop close-app asks unless this run launched the app", () => {
-  test("asks with no prior launch, in build and auto tiers", () => {
+  test("asks with no prior launch in build, allows in auto like allow-all", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "close-fresh");
@@ -74,7 +74,8 @@ describe("agent-desktop close-app asks unless this run launched the app", () => 
       expect(check("run_cmd", { command: "agent-desktop close-app Notepad --force" }, build).verdict).toBe("ask");
       const auto = { ...build, autoTier: true };
       expect(check("run_cmd", { command: "agent-desktop close-app Notepad" }, auto)).toMatchObject({
-        verdict: "ask",
+        verdict: "allow",
+        autoApprovedBy: "auto-tier",
         effectiveEffectClass: "persistent_effect",
       });
     } finally {

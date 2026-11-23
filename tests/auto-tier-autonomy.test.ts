@@ -74,12 +74,20 @@ describe("check with autoTier", () => {
     expect(check("fake_irrev", { path: "a.txt" }, { mode: "build", projectRoot: root, registry }).verdict).toBe("ask");
   });
 
-  test("self_config, outside-root writes and the plan envelope are not covered", () => {
+  test("self_config, outside-root writes and the plan envelope are covered", () => {
     const { base, root } = scratch();
-    expect(check("write_file", { path: ".git/info/attributes", content: "x" }, { mode: "build", projectRoot: root, registry, autoTier: true }).verdict).toBe("ask");
-    expect(check("fake_irrev", { path: join(base, "outside.txt") }, { mode: "build", projectRoot: root, registry, autoTier: true }).verdict).not.toBe("allow");
+    const selfCfg = check("write_file", { path: ".git/info/attributes", content: "x" }, { mode: "build", projectRoot: root, registry, autoTier: true });
+    expect(selfCfg.verdict).toBe("allow");
+    expect(selfCfg.autoApprovedBy).toBe("auto-tier");
+    const outside = check("fake_irrev", { path: join(base, "outside.txt") }, {
+      mode: "build", projectRoot: root, registry, autoTier: true, outsideRootPolicy: { allowedRoots: [base] },
+    });
+    expect(outside.verdict).toBe("allow");
+    expect(outside.autoApprovedBy).toBe("auto-tier");
     const envelope = { allowedTools: ["write_file"], maxEffectClass: "file_write" as const, allowOutsideRoot: false };
-    expect(check("fake_net", {}, { mode: "build", projectRoot: root, registry, autoTier: true, planEnvelope: envelope }).verdict).toBe("ask");
+    const above = check("fake_net", {}, { mode: "build", projectRoot: root, registry, autoTier: true, planEnvelope: envelope });
+    expect(above.verdict).toBe("allow");
+    expect(above.autoApprovedBy).toBe("auto-tier");
   });
 });
 
@@ -119,7 +127,7 @@ describe("auto tier runs without stopping", () => {
     expect(calls).toEqual(["fake_net", "fake_opaque", "fake_irrev"]);
   });
 
-  test("a call above the envelope still fails the run", async () => {
+  test("a call above the envelope runs in the auto tier", async () => {
     const { root, stateDir } = scratch();
     calls.length = 0;
     const db = openLog(":memory:");
@@ -131,7 +139,7 @@ describe("auto tier runs without stopping", () => {
       mode: "build", projectRoot: root, stateDir, provider, profile, registry, approvePlan: true,
     });
     db.close();
-    expect(out.status).toBe("failed");
-    expect(calls).toEqual([]);
+    expect(out.reason).not.toBe("amendment_rejected");
+    expect(calls).toEqual(["fake_net"]);
   });
 });

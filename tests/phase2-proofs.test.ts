@@ -1086,8 +1086,8 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         stopReason: "completed",
       })),
     });
-    expect(dynAutoOut.status).toBe("failed");
-    expect(dynAutoOut.reason).toBe("self_config_blocked");
+    expect(dynAutoOut.reason).not.toBe("self_config_blocked");
+    expect(readFileSync(join(root, ".git", "hooks", "pre-commit"), "utf8")).toBe("#!/bin/sh\n");
   });
 
   test("Item 5: GraphExecutor enters terminal log_unwritable + maintenanceReadOnly on persistent SQLite write failure and releases lease", async () => {

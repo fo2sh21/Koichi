@@ -69,6 +69,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     alwaysAllow = true;
     allowAll = true;
   }
+  const autoAllow = opts.autoTier === true;
 
   const allowedRoots = planCarve ? [planCarve] : (opts.outsideRootPolicy?.allowedRoots ?? []);
   const stateDir = planCarve ? undefined : opts.stateDir;
@@ -242,6 +243,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         inProjectRoot,
         approvalRule,
         allowAll,
+        autoAllow,
         humanApprovalId: opts.humanApprovalId,
         amendmentApproved: opts.amendmentApproved,
         abs: resolvedAbs,
@@ -250,24 +252,17 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         reversibility,
       },
       ALLOW_ALL,
+      AUTO_TIER,
     );
     if (decided.ask) return decided.ask;
     if (decided.autoApprovedBy !== undefined) autoApprovedBy = decided.autoApprovedBy;
   }
 
-  const autoTierGrant =
-    opts.autoTier === true &&
-    inProjectRoot &&
-    effectiveEffectClass !== "self_config" &&
-    effectiveEffectClass !== "persistent_effect";
-
   const webGet = effectiveEffectClass === "network_call" && baseClassification?.readOnly === true;
   if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass) && !webGet) {
     if (!opts.humanApprovalId) {
-      if (allowAll) {
-        autoApprovedBy = ALLOW_ALL;
-      } else if (approvalRule === null && autoTierGrant) {
-        autoApprovedBy = AUTO_TIER;
+      if (allowAll || autoAllow) {
+        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
       } else if (approvalRule === null) {
         return {
           verdict: "ask",
@@ -287,10 +282,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   }
 
   if (reversibility === "irreversible" && def.tier !== "read") {
-    if (allowAll && !opts.humanApprovalId) {
-      autoApprovedBy = ALLOW_ALL;
-    } else if (autoTierGrant && !opts.humanApprovalId) {
-      autoApprovedBy = AUTO_TIER;
+    if ((allowAll || autoAllow) && !opts.humanApprovalId) {
+      autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
     } else if (!opts.humanApprovalId) {
       return {
         verdict: "ask",
@@ -322,7 +315,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
 
   if (!inProjectRoot && !planCarve) {
     if (def.tier === "read") {
-      if (!allowOutsideReads && !alwaysAllow && !opts.humanApprovalId) {
+      if (!allowOutsideReads && !alwaysAllow && !autoAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
         const source = grantSourceFor(grantInput, classification);
         if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "read-tier");
@@ -337,9 +330,11 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           reversibility,
           askScope: "outside_root",
         };
+      } else if (autoAllow && !opts.humanApprovalId) {
+        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
       }
     } else {
-      if (!alwaysAllow && !opts.humanApprovalId) {
+      if (!alwaysAllow && !autoAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
         const source = grantSourceFor(grantInput, classification);
         if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "build-tier");
@@ -354,13 +349,15 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           reversibility,
           askScope: "outside_root",
         };
+      } else if (autoAllow && !opts.humanApprovalId) {
+        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
       }
     }
   }
 
   if (inProjectRoot && !planCarve) {
     const writeClassification = finalClassification(def, baseClassification, effectiveEffectClass);
-    if (writeClassification.outsideWrite && !alwaysAllow && !opts.humanApprovalId) {
+    if (writeClassification.outsideWrite && !alwaysAllow && !autoAllow && !opts.humanApprovalId) {
       const source = grantSourceFor(grantInput, writeClassification);
       if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, writeClassification, def.tier === "read" ? "read-tier" : "build-tier");
       return {
@@ -374,6 +371,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         reversibility,
         askScope: "outside_root",
       };
+    } else if (writeClassification.outsideWrite && autoAllow && !opts.humanApprovalId) {
+      autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
     }
   }
 

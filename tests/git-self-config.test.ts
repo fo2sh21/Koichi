@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
@@ -160,7 +160,7 @@ describe("self_config for git-controlled paths", () => {
     expect(denied.verdict).toBe("deny");
   });
 
-  test("auto tier fails self_config_blocked for .git write", async () => {
+  test("auto tier allows a .git write like allow-all", async () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
     const provider = createStubProvider([
@@ -171,8 +171,8 @@ describe("self_config for git-controlled paths", () => {
       mode: "build", projectRoot: root, stateDir, provider, profile, registry, approvePlan: true,
     });
     db.close();
-    expect(out.status).toBe("failed");
-    expect(out.reason).toBe("self_config_blocked");
+    expect(out.reason).not.toBe("self_config_blocked");
+    expect(readFileSync(join(root, ".git", "info", "attributes"), "utf8")).toBe("x");
   });
 });
 
