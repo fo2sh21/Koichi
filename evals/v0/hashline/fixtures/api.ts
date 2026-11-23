@@ -1,5 +1,3 @@
-import { serve } from "./server.ts";
-
 const routes: Record<string, (req: Request) => Response> = {
   "/health": () => new Response("ok", { status: 200 }),
   "/users": () => new Response(JSON.stringify([]), { status: 200 }),
@@ -18,6 +16,6 @@ export function handler(req: Request): Response {
   return new Response("not found", { status: statusOf(url.pathname) });
 }
 
-export function start(port: number): void {
-  serve(handler, port);
+export function start(port: number): string {
+  return `listening on ${port}`;
 }
