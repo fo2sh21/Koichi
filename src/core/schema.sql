@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS runs (
   fork_event_id INTEGER,
   tier TEXT NOT NULL DEFAULT 'direct' CHECK (tier IN ('direct', 'plan', 'auto')),
   profile TEXT NOT NULL DEFAULT 'coding' CHECK (profile IN ('coding', 'file-research', 'desktop', 'tester')),
-  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted')),
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   ended_at TEXT
 );
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS events (
   UNIQUE (run_id, seq)
 );
 CREATE INDEX IF NOT EXISTS idx_events_run_seq ON events(run_id, seq);
-CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted');
+CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified');
 
 CREATE TABLE IF NOT EXISTS checkpoints (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

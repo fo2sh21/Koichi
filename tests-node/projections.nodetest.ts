@@ -19,7 +19,7 @@ test("pre-M0 (v1) fixture DBs migrate to v2 with consistent projections (Node)",
         const versions = (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map(
           (r) => r.version,
         );
-        assert.deepEqual(versions, [1, 2, 3, 4]);
+        assert.deepEqual(versions, [1, 2, 3, 4, 5]);
         for (const r of db.query("SELECT id FROM runs").all() as { id: string }[]) {
           assert.deepEqual(verifyProjections(db, r.id), { ok: true, diffs: [] });
         }

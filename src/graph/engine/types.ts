@@ -164,7 +164,7 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
 
 export interface GraphRunOutcome {
   runId: string;
-  status: "succeeded" | "failed" | "paused" | "cancelled" | "timed_out" | "interrupted";
+  status: "succeeded" | "failed" | "paused" | "cancelled" | "timed_out" | "interrupted" | "done_unverified";
   terminal: boolean;
   reason?: string;
   subReason?: string;

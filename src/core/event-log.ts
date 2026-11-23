@@ -6,7 +6,7 @@ import { applyProjections, backfillAllProjections, projectedBudgetWindow } from 
 import { scrubStringWithFlag } from "./scrub.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -78,7 +78,8 @@ export type RunStatus =
   | "failed"
   | "cancelled"
   | "timed_out"
-  | "interrupted";
+  | "interrupted"
+  | "done_unverified";
 
 export interface LogEvent {
   id: number;
@@ -282,22 +283,60 @@ function ensureV3Shapes(db: Database): void {
   }
 }
 
+const RUNS_V5 = `CREATE TABLE runs_v5 (
+  id TEXT PRIMARY KEY,
+  parent_run_id TEXT REFERENCES runs(id),
+  fork_event_id INTEGER,
+  tier TEXT NOT NULL DEFAULT 'direct' CHECK (tier IN ('direct', 'plan', 'auto')),
+  profile TEXT NOT NULL DEFAULT 'coding' CHECK (profile IN ('coding', 'file-research', 'desktop', 'tester')),
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'approved', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  ended_at TEXT
+)`;
+const RUNS_COLS = "id, parent_run_id, fork_event_id, tier, profile, status, created_at, ended_at";
+const IDX_RUNS_OPEN_V5 =
+  "CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified')";
+
+function runsStatusNeedsWidening(db: Database): boolean {
+  const row = q(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() as {
+    sql: string;
+  } | null;
+  return !row?.sql.includes("done_unverified");
+}
+
+function widenRunsStatus(db: Database): void {
+  db.exec(RUNS_V5);
+  db.exec(`INSERT INTO runs_v5 (${RUNS_COLS}) SELECT ${RUNS_COLS} FROM runs`);
+  db.exec("DROP TABLE runs");
+  db.exec("ALTER TABLE runs_v5 RENAME TO runs");
+  db.exec(IDX_RUNS_OPEN_V5);
+}
+
 function migrate(db: Database): void {
-  db.exec("BEGIN IMMEDIATE");
+  // PRAGMA foreign_keys is a no-op inside a transaction, so toggle it outside.
+  db.exec("PRAGMA foreign_keys=OFF");
   try {
-    // Re-read inside the lock: a concurrent opener may have migrated already.
-    const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
-    if (cur.version < SCHEMA_VERSION) {
-      ensureV3Shapes(db);
-      backfillAllProjections(db);
-      for (let v = cur.version + 1; v <= SCHEMA_VERSION; v++) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(v);
-    }
-    db.exec("COMMIT");
-  } catch (e) {
+    db.exec("BEGIN IMMEDIATE");
     try {
-      db.exec("ROLLBACK");
-    } catch {}
-    throw e;
+      // Re-read inside the lock: a concurrent opener may have migrated already.
+      const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
+      if (cur.version < SCHEMA_VERSION) {
+        if (runsStatusNeedsWidening(db)) widenRunsStatus(db);
+        ensureV3Shapes(db);
+        backfillAllProjections(db);
+        for (let v = cur.version + 1; v <= SCHEMA_VERSION; v++) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(v);
+      }
+      db.exec("COMMIT");
+    } catch (e) {
+      try {
+        db.exec("ROLLBACK");
+      } catch {}
+      throw e;
+    }
+    const violations = q(db, "PRAGMA foreign_key_check").all() as unknown[];
+    if (violations.length > 0) throw new Error(`v5 migration left ${violations.length} foreign-key violations`);
+  } finally {
+    db.exec("PRAGMA foreign_keys=ON");
   }
 }
 
@@ -428,13 +467,14 @@ function withRetrySeq(db: Database, runId: string, write: (seq: number) => numbe
   throw new Error("unreachable: seq retry loop exhausted");
 }
 
-const TERMINAL_STATUSES_SQL = "'succeeded','failed','cancelled','timed_out','interrupted'";
+const TERMINAL_STATUSES_SQL = "'succeeded','failed','cancelled','timed_out','interrupted','done_unverified'";
 const TERMINAL_STATUS_SET: ReadonlySet<string> = new Set([
   "succeeded",
   "failed",
   "cancelled",
   "timed_out",
   "interrupted",
+  "done_unverified",
 ]);
 // Exact predicate match required for SQLite to use partial index idx_runs_open.
 const SWEEP_SQL = `SELECT id, status FROM runs WHERE status NOT IN (${TERMINAL_STATUSES_SQL}) AND id != ?`;
@@ -442,13 +482,14 @@ const SWEEP_SQL = `SELECT id, status FROM runs WHERE status NOT IN (${TERMINAL_S
 const TRANSITIONS: Record<string, ReadonlySet<string>> = {
   proposed: new Set(["approved", "paused", "cancelled", "failed", "interrupted"]),
   approved: new Set(["running", "paused", "cancelled", "failed", "interrupted"]),
-  running: new Set(["succeeded", "failed", "paused", "cancelled", "timed_out", "interrupted"]),
+  running: new Set(["succeeded", "failed", "paused", "cancelled", "timed_out", "interrupted", "done_unverified"]),
   paused: new Set(["approved", "running", "failed", "cancelled", "interrupted"]),
   succeeded: new Set(),
   failed: new Set(),
   cancelled: new Set(),
   timed_out: new Set(),
   interrupted: new Set(),
+  done_unverified: new Set(),
 };
 
 function getLatestPauseReason(db: Database, runId: string): string | null {
@@ -584,6 +625,7 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
   "run.paused",
   "run.failed",
   "run.completed",
+  "run.done_unverified",
 ]);
 
 const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);
@@ -791,7 +833,7 @@ export function finishRun(
   const statusActor: Actor = opts.actor === "user" ? "user" : "kernel";
   const update = q(
     db,
-    "UPDATE runs SET status = ?, ended_at = CASE WHEN ? IN ('succeeded','failed','cancelled','timed_out','interrupted') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE ended_at END WHERE id = ?",
+    "UPDATE runs SET status = ?, ended_at = CASE WHEN ? IN ('succeeded','failed','cancelled','timed_out','interrupted','done_unverified') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE ended_at END WHERE id = ?",
   );
   const seq = withRetrySeq(db, runId, (s) => {
     checkTransition(db, runId, status);
@@ -1143,6 +1185,7 @@ const KNOWN_STATUSES: ReadonlySet<string> = new Set([
   "cancelled",
   "timed_out",
   "interrupted",
+  "done_unverified",
 ]);
 
 export function rebuildProjections(
