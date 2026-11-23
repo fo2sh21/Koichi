@@ -40,7 +40,7 @@ describe("hashline bench", () => {
 
   test("bench read prefixes match line hashes", () => {
     const start = startContent(TASKS[0]!);
-    const first = start.split("\n")[0] as string;
-    expect(prefixLines(start).split("\n")[0]).toBe(`1:${lineHash(first)}|${first}`);
+    const first = start.split(/\r?\n/)[0] as string;
+    expect(prefixLines(start).split(/\r?\n/)[0]).toBe(`1:${lineHash(first)}|${first}`);
   });
 });
