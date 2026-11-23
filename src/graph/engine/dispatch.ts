@@ -287,6 +287,8 @@ export async function dispatchSingleTool(
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
               runId,
+              allowedTools: rc.currentEnvelope.allowedTools,
+              knownTools: [...rcRegistry(rc).tools.keys()],
               ...(editPolicy !== undefined ? { editPolicy } : {}),
               approvedBy:
                 approvalToUse ??

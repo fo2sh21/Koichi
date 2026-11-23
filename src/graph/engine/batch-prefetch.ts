@@ -48,6 +48,8 @@ export function startGroupPrefetch(
         allowedRoots: rc.opts.outsideRootPolicy?.allowedRoots,
         stateDir: rc.opts.stateDir,
         harnessRoot: rc.opts.harnessRoot,
+        allowedTools: rc.currentEnvelope.allowedTools,
+        knownTools: [...registry.tools.keys()],
         ...(editPolicy !== undefined ? { editPolicy } : {}),
       }),
     );

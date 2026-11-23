@@ -10,14 +10,24 @@ export const requestToolInputSchema = z.strictObject({
 export const requestToolTool: ToolDef = {
   name: "request_tool",
   version: "1.0.0",
-  description: "Ask for a capability no tool provides; records the gap in the event log.",
+  description: "Ask for a capability; reports when a matching tool exists but is not allowed in this run.",
   inputSchema: requestToolInputSchema,
   schemaVersion: 1,
   tier: "read",
   effectClass: "read",
   validate: deriveValidate(requestToolInputSchema, () => null),
-  run: (args) => {
+  run: (args, ctx) => {
     const capability = (args as { capability: string }).capability;
+    const match = findKnownTool(capability, ctx.knownTools ?? []);
+    if (match !== undefined && !(ctx.allowedTools ?? []).includes(match)) {
+      return {
+        available: false,
+        exists: true,
+        tool: match,
+        capability,
+        message: `${match} exists but is not allowed in this run. Ask the user to allow it, or continue with the fallback.`,
+      };
+    }
     return {
       available: false,
       capability,
@@ -25,3 +35,9 @@ export const requestToolTool: ToolDef = {
     };
   },
 };
+
+function findKnownTool(capability: string, knownTools: readonly string[]): string | undefined {
+  if ((knownTools as readonly string[]).includes(capability)) return capability;
+  const words = new Set(capability.toLowerCase().split(/[^a-z0-9_]+/));
+  return [...knownTools].sort().find((name) => words.has(name.toLowerCase()));
+}
