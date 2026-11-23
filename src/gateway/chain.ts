@@ -10,7 +10,6 @@ import {
 } from "./constraints-check.ts";
 import {
   ALWAYS_ASK_EFFECT_CLASSES,
-  EFFECT_CLASS_RANK,
   containedIn,
   effectClassOf,
   isCriticalDeniedPath,
@@ -27,9 +26,10 @@ import {
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
 import { argHash, deniedHash, runAllowAll } from "./grants.ts";
-import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
 import { planCarveRoot } from "./plan-carve.ts";
 import { readBeforeWriteReason } from "../tools/read-set.ts";
+import { decidePlanEnvelope } from "./plan-envelope-check.ts";
+import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "./grant-verdict.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
 import type { CheckOptions, Verdict } from "./chain-types.ts";
@@ -234,36 +234,25 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let autoApprovedBy: string | undefined;
 
   if (opts.planEnvelope) {
-    const env = opts.planEnvelope;
-    const toolAllowed = env.allowedTools.includes(tool);
-    const rankAllowed = EFFECT_CLASS_RANK[effectiveEffectClass] <= EFFECT_CLASS_RANK[env.maxEffectClass];
-    const stickyBlocked =
-      (effectiveEffectClass === "self_config" && env.maxEffectClass !== "self_config") ||
-      (effectiveEffectClass === "persistent_effect" && env.maxEffectClass !== "persistent_effect");
-    const rootAllowed = inProjectRoot || env.allowOutsideRoot === true;
-
-    if (!toolAllowed || !rankAllowed || stickyBlocked || !rootAllowed) {
-      if (!opts.humanApprovalId && !opts.amendmentApproved) {
-        if (allowAll) {
-          autoApprovedBy = ALLOW_ALL;
-        } else if (approvalRule === null) {
-          return {
-            verdict: "ask",
-            reason: `proposal (${tool}, effect=${effectiveEffectClass}, inRoot=${inProjectRoot}) exceeds plan envelope`,
-            abs: resolvedAbs,
-            inProjectRoot,
-            matchedRootReal,
-            effectiveEffectClass,
-            classification: finalClassification(def, baseClassification, effectiveEffectClass),
-            reversibility,
-            askScope: "amendment",
-            amendmentRequired: true,
-          };
-        } else {
-          autoApprovedBy = approvalRule;
-        }
-      }
-    }
+    const decided = decidePlanEnvelope(
+      {
+        tool,
+        planEnvelope: opts.planEnvelope,
+        effectiveEffectClass,
+        inProjectRoot,
+        approvalRule,
+        allowAll,
+        humanApprovalId: opts.humanApprovalId,
+        amendmentApproved: opts.amendmentApproved,
+        abs: resolvedAbs,
+        matchedRootReal,
+        classification: finalClassification(def, baseClassification, effectiveEffectClass),
+        reversibility,
+      },
+      ALLOW_ALL,
+    );
+    if (decided.ask) return decided.ask;
+    if (decided.autoApprovedBy !== undefined) autoApprovedBy = decided.autoApprovedBy;
   }
 
   const autoTierGrant =
@@ -317,36 +306,26 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  const grantAllow = (
-    source: { grantEventId: number } | { policyGrant: { sha256: string; index: number } },
-    classification: Classification,
-    reason: "read-tier" | "build-tier",
-  ): Verdict => ({
-    verdict: "allow",
-    reason,
+  const grantInput: GrantAllowInput = {
+    tool,
+    args,
+    registry: opts.registry,
+    db: opts.db,
+    runId: opts.runId,
+    projectGrants: opts.projectGrants,
     abs: resolvedAbs,
     inProjectRoot,
     matchedRootReal,
     effectiveEffectClass,
-    classification,
     reversibility,
-    ...(autoApprovedBy ? { autoApprovedBy } : {}),
-    ...source,
-  });
-
-  const grantSource = (classification: Classification) => {
-    const granted = opts.db && opts.runId ? matchingGrant(opts.db, opts.runId, opts.registry, tool, args, classification) : undefined;
-    if (granted) return { grantEventId: granted.eventId };
-    const index = opts.projectGrants ? matchingPolicyGrant(opts.projectGrants.grants, tool, args, classification) : undefined;
-    return index === undefined ? undefined : { policyGrant: { sha256: opts.projectGrants!.sha256, index } };
   };
 
   if (!inProjectRoot && !planCarve) {
     if (def.tier === "read") {
       if (!allowOutsideReads && !alwaysAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const source = grantSource(classification);
-        if (source) return grantAllow(source, classification, "read-tier");
+        const source = grantSourceFor(grantInput, classification);
+        if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "read-tier");
         return {
           verdict: "ask",
           reason: "outside-root read requires approval",
@@ -362,8 +341,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     } else {
       if (!alwaysAllow && !opts.humanApprovalId) {
         const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const source = grantSource(classification);
-        if (source) return grantAllow(source, classification, "build-tier");
+        const source = grantSourceFor(grantInput, classification);
+        if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "build-tier");
         return {
           verdict: "ask",
           reason: "outside-root write requires approval",
@@ -382,8 +361,8 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (inProjectRoot && !planCarve) {
     const writeClassification = finalClassification(def, baseClassification, effectiveEffectClass);
     if (writeClassification.outsideWrite && !alwaysAllow && !opts.humanApprovalId) {
-      const source = grantSource(writeClassification);
-      if (source) return grantAllow(source, writeClassification, def.tier === "read" ? "read-tier" : "build-tier");
+      const source = grantSourceFor(grantInput, writeClassification);
+      if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, writeClassification, def.tier === "read" ? "read-tier" : "build-tier");
       return {
         verdict: "ask",
         reason: "outside-root write requires approval",

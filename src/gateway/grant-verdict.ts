@@ -1,0 +1,55 @@
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import type { Classification, EffectClass, Reversibility } from "../tools/contracts.ts";
+import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import { matchingGrant, matchingPolicyGrant } from "./grant-match.ts";
+import type { ProjectGrants } from "./policy.ts";
+import type { Verdict } from "./chain-types.ts";
+
+export interface GrantAllowInput {
+  tool: string;
+  args: unknown;
+  registry?: ToolRegistry;
+  db?: Database;
+  runId?: string;
+  projectGrants?: ProjectGrants;
+  abs: string | undefined;
+  inProjectRoot: boolean;
+  matchedRootReal: string | undefined;
+  effectiveEffectClass: EffectClass;
+  reversibility: Reversibility;
+}
+
+export type GrantSource = { grantEventId: number } | { policyGrant: { sha256: string; index: number } };
+
+export function grantSourceFor(input: GrantAllowInput, classification: Classification): GrantSource | undefined {
+  const granted =
+    input.db && input.runId
+      ? matchingGrant(input.db, input.runId, input.registry ?? defaultRegistry(), input.tool, input.args, classification)
+      : undefined;
+  if (granted) return { grantEventId: granted.eventId };
+  const index = input.projectGrants
+    ? matchingPolicyGrant(input.projectGrants.grants, input.tool, input.args, classification)
+    : undefined;
+  return index === undefined ? undefined : { policyGrant: { sha256: input.projectGrants!.sha256, index } };
+}
+
+export function grantAllowVerdict(
+  input: GrantAllowInput,
+  autoApprovedBy: string | undefined,
+  source: GrantSource,
+  classification: Classification,
+  reason: "read-tier" | "build-tier",
+): Verdict {
+  return {
+    verdict: "allow",
+    reason,
+    abs: input.abs,
+    inProjectRoot: input.inProjectRoot,
+    matchedRootReal: input.matchedRootReal,
+    effectiveEffectClass: input.effectiveEffectClass,
+    classification,
+    reversibility: input.reversibility,
+    ...(autoApprovedBy ? { autoApprovedBy } : {}),
+    ...source,
+  };
+}
