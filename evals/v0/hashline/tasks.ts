@@ -139,7 +139,7 @@ export function fixturesDir(): string {
 export function startContent(task: BenchTask): string {
   const raw = readFileSync(join(fixturesDir(), task.file), "utf8");
   if (task.crlf === true) return raw.replace(/\r?\n/g, "\r\n");
-  return raw;
+  return raw.replace(/\r\n/g, "\n");
 }
 
 function refsFor(task: BenchTask, start: string): { start: string; end: string } {
