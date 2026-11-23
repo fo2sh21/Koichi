@@ -208,7 +208,7 @@ export function isGitConfigRead(rest: string[]): boolean {
 }
 
 function isWindowsTimeoutSleep(rest: string[]): boolean {
-  return rest.length > 0 && rest.every((a) => a.startsWith("/") || /^\d+$/.test(a));
+  return rest.length > 0 && rest.every((a) => /^\/(t|nobreak)$/i.test(a) || /^-?\d+$/.test(a));
 }
 
 export function classifyStage(argv: string[]): StageClass {
@@ -230,6 +230,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "yarn" && rest[0] === "dlx") return OPAQUE;
   if (exe === "timeout" && isWindowsTimeoutSleep(rest)) return DEFAULT;
   if (OPAQUE_EXES.has(exe)) return OPAQUE;
+  if (exe === "rg" && rest.some((a) => a === "--pre" || a.startsWith("--pre="))) return OPAQUE;
   if (exe === "find" && rest.some((a) => a === "-exec" || a === "-execdir" || a === "-ok" || a === "-okdir")) {
     return OPAQUE;
   }
@@ -298,7 +299,6 @@ export function classifyStage(argv: string[]): StageClass {
     }
   }
   if (rest.some((a) => writesOutput(exe, a))) return DEFAULT;
-  if (exe === "rg" && rest.some((a) => a === "--pre" || a.startsWith("--pre="))) return OPAQUE;
   if (exe === "git" && gitSubcommand(rest)[0] === "grep" && rest.some((a) => a === "-O" || a.startsWith("-O") || a.startsWith("--open-files-in-pager"))) {
     return DEFAULT;
   }
