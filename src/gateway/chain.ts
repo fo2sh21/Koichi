@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { matchApprovalRule, type RuleTarget } from "./approvals.ts";
+import { closeAppNeedsAsk } from "../tools/run_cmd/close-app.ts";
 import { relativeForward } from "../tools/search_common.ts";
 import { projectedAlwaysAllow } from "../core/projections.ts";
 import { defaultRegistry } from "../tools/registry.ts";
@@ -188,6 +189,9 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       }
     } else if (def.tier !== "read" && isDotGitWritePath(resolvedAbs)) {
       effectiveEffectClass = "self_config";
+    }
+    if (tool === "run_cmd" && def.tier !== "read" && closeAppNeedsAsk(args, opts.db, opts.runId)) {
+      effectiveEffectClass = "persistent_effect";
     }
   }
 

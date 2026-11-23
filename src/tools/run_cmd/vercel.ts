@@ -98,7 +98,7 @@ interface ParsedVercelArgs {
   vercelDirPaths: string[];
 }
 
-function parseVercelArgs(exe: string, rest: readonly string[]): ParsedVercelArgs {
+export function parseVercelArgs(exe: string, rest: readonly string[]): ParsedVercelArgs {
   const isBrowser = exe === "agent-browser";
   const valuedSet = isBrowser ? BROWSER_VALUED_FLAGS : DESKTOP_VALUED_FLAGS;
   const booleanSet = isBrowser ? BROWSER_BOOLEAN_FLAGS : DESKTOP_BOOLEAN_FLAGS;
