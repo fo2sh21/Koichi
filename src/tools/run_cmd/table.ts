@@ -43,6 +43,23 @@ const OPAQUE_EXES = new Set([
   "eval",
   "sudo",
   "runas",
+  "timeout",
+  "nohup",
+  "setsid",
+  "nice",
+  "stdbuf",
+  "taskset",
+  "flock",
+  "unshare",
+  "chroot",
+  "su",
+  "doas",
+  "pkexec",
+  "strace",
+  "valgrind",
+  "watch",
+  "runuser",
+  "nsenter",
   "cscript",
   "wscript",
   "mshta",
@@ -190,6 +207,10 @@ export function isGitConfigRead(rest: string[]): boolean {
   return false;
 }
 
+function isWindowsTimeoutSleep(rest: string[]): boolean {
+  return rest.length > 0 && rest.every((a) => a.startsWith("/") || /^\d+$/.test(a));
+}
+
 export function classifyStage(argv: string[]): StageClass {
   if (argv.length === 0) return OPAQUE;
   const exe = exeBaseOf(argv[0]!);
@@ -207,6 +228,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "npm" && rest[0] === "exec") return OPAQUE;
   if (exe === "pnpm" && (rest[0] === "exec" || rest[0] === "dlx")) return OPAQUE;
   if (exe === "yarn" && rest[0] === "dlx") return OPAQUE;
+  if (exe === "timeout" && isWindowsTimeoutSleep(rest)) return DEFAULT;
   if (OPAQUE_EXES.has(exe)) return OPAQUE;
   if (exe === "find" && rest.some((a) => a === "-exec" || a === "-execdir" || a === "-ok" || a === "-okdir")) {
     return OPAQUE;
@@ -267,7 +289,7 @@ export function classifyStage(argv: string[]): StageClass {
     }
   }
   if (rest.some((a) => writesOutput(exe, a))) return DEFAULT;
-  if (exe === "rg" && rest.some((a) => a === "--pre" || a.startsWith("--pre="))) return DEFAULT;
+  if (exe === "rg" && rest.some((a) => a === "--pre" || a.startsWith("--pre="))) return OPAQUE;
   if (exe === "git" && gitSubcommand(rest)[0] === "grep" && rest.some((a) => a === "-O" || a.startsWith("-O") || a.startsWith("--open-files-in-pager"))) {
     return DEFAULT;
   }
