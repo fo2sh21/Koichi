@@ -131,12 +131,12 @@ export type RunCmdArgs = {
   stallSeconds?: number;
 };
 
-type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: string };
+type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string };
 
 function checkRunCmd(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
 ): CheckOk | { reason: string } {
   const rootReal = rootRealOf(projectRoot) ?? resolve(projectRoot);
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
@@ -158,16 +158,18 @@ function checkRunCmd(
   }
   if (rec.tail !== undefined) return { reason: "tail requires readHandle" };
   let cwdAbs = rootReal;
+  let cwdAutoRoot: string | undefined;
   if (rec.cwd !== undefined) {
     if (typeof rec.cwd !== "string" || rec.cwd.length === 0) return { reason: "cwd must be a non-empty string" };
-    const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], rec.cwd);
+    const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], rec.cwd, opts?.autoTier === true ? { autoTier: true } : undefined);
     if (r.status === "escape" || r.status === "unreadable") {
       return { reason: `cwd escapes allowed roots: ${rec.cwd}` };
     }
     cwdAbs = r.status === "ok" ? r.abs : r.candidateAbs;
+    if (r.autoRoot) cwdAutoRoot = r.autoRoot;
   }
   const parsed = parseCommand(rec.command as string);
-  const base = { inProjectRoot: containedIn(rootReal, cwdAbs), matchedRootReal: rootReal };
+  const base = { inProjectRoot: containedIn(rootReal, cwdAbs), matchedRootReal: cwdAutoRoot ?? rootReal, ...(cwdAutoRoot ? { autoRoot: cwdAutoRoot } : {}) };
   if (!parsed.ok) return { abs: cwdAbs, size: 0, exists: false, ...base };
   let selfConfig = false;
   for (const stage of parsed.chain.stages) {

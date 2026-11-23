@@ -102,11 +102,11 @@ function readArgs(args: unknown): ParsedSearchArgs | { reason: string } {
 export function checkSearchCorpusPath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
-): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; checked: CheckedSearch }) | { reason: string } {
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; checked: CheckedSearch; autoRoot?: string }) | { reason: string } {
   const parsed = readArgs(args);
   if ("reason" in parsed) return parsed;
-  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], parsed.subpath);
+  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], parsed.subpath, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { reason: `path escapes project root: ${parsed.subpath}` };
   if (r.status === "unreadable") return { reason: `path unreachable: ${parsed.subpath} (${r.detail})` };
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
@@ -127,6 +127,7 @@ export function checkSearchCorpusPath(
     effectiveEffectClass: "read",
     matchedRootReal: r.matchedRootReal,
     inProjectRoot: r.inProjectRoot,
+    ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}),
     checked: {
       abs: targetAbs,
       matchedRootReal: r.matchedRootReal,

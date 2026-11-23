@@ -22,8 +22,8 @@ export interface EditFileOutput extends WriteFileOutput {
 export function checkEditPath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
-): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean }) | { reason: string } {
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; autoRoot?: string }) | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const p = (args as Record<string, unknown>).path;
   if (typeof p !== "string" || p.length === 0) return { reason: "path must be a non-empty string" };

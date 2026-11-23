@@ -74,8 +74,8 @@ export interface WriteFileOutput {
 export function checkWritePath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
-): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean }) | { reason: string } {
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; autoRoot?: string }) | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
   if ("contentRef" in rec) {
@@ -109,7 +109,7 @@ export function checkWritePath(
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { reason: sanitized.reason };
 
-  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p);
+  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
 
@@ -164,6 +164,7 @@ export function checkWritePath(
       effectiveEffectClass,
       matchedRootReal: r.matchedRootReal,
       inProjectRoot: r.inProjectRoot,
+      ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}),
     };
   }
 
@@ -178,6 +179,7 @@ export function checkWritePath(
     effectiveEffectClass,
     matchedRootReal: r.matchedRootReal,
     inProjectRoot: r.inProjectRoot,
+    ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}),
   };
 }
 

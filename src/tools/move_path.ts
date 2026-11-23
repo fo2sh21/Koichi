@@ -84,8 +84,8 @@ interface CheckedMove {
 export function checkMovePaths(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
-): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; move: CheckedMove }) | { reason: string } {
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; move: CheckedMove; autoRoot?: string }) | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
   const from = rec.from;
@@ -101,10 +101,10 @@ export function checkMovePaths(
   const sanitizedTo = sanitizePathInput(to);
   if (!sanitizedTo.ok) return { reason: sanitizedTo.reason };
 
-  const rFrom = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], from);
+  const rFrom = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], from, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (rFrom.status === "escape") return { reason: `path escapes project root: ${from}` };
   if (rFrom.status === "unreadable") return { reason: `path unreachable: ${from} (${rFrom.detail})` };
-  const rTo = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], to);
+  const rTo = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], to, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (rTo.status === "escape") return { reason: `path escapes project root: ${to}` };
   if (rTo.status === "unreadable") return { reason: `path unreachable: ${to} (${rTo.detail})` };
 
@@ -217,6 +217,7 @@ export function checkMovePaths(
     effectiveEffectClass,
     matchedRootReal: fromOutside ? rFrom.matchedRootReal : rTo.matchedRootReal,
     inProjectRoot: move.fromInProject && move.toInProject,
+    ...((fromOutside ? rFrom.autoRoot : rTo.autoRoot) ? { autoRoot: (fromOutside ? rFrom.autoRoot : rTo.autoRoot) as string } : {}),
     move,
   };
 }

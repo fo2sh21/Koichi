@@ -55,4 +55,5 @@ export interface Verdict {
   grantEventId?: number;
   policyGrant?: { sha256: string; index: number };
   planCarve?: string;
+  autoRoot?: string;
 }

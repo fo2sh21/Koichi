@@ -42,6 +42,7 @@ export type GitCommitResult =
 interface CheckedGitCommit extends ResolvedTarget {
   inProjectRoot: boolean;
   matchedRootReal: string;
+  autoRoot?: string;
   relPaths: string[];
   message: string;
   rawPaths: string[];
@@ -69,7 +70,7 @@ function policyRefusal(
 function checkGitCommit(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
 ): CheckedGitCommit | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
@@ -104,7 +105,7 @@ function checkGitCommit(
       if (typeof p !== "string" || p.length === 0 || p.length > 1024) {
         return { reason: "each path must be a 1..1024 character string" };
       }
-      const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p);
+      const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p, opts?.autoTier === true ? { autoTier: true } : undefined);
       if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
       if (r.status === "ok" || r.status === "missing") {
         const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;

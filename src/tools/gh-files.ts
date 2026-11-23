@@ -218,6 +218,7 @@ export function screenGhOperands(
   allowedRoots: readonly string[],
   stateDir?: string,
   harnessRoot?: string,
+  autoTier?: boolean,
 ): string | null {
   for (const op of operands) {
     if (op === "-" || op.length === 0) continue;
@@ -225,7 +226,7 @@ export function screenGhOperands(
     if (isCriticalDeniedPath(joined)) return `critical OS/user path denied: ${op}`;
     if (isSecretPath(joined, stateDir)) return `secret file refused: ${op}`;
     if (isGhSelfConfigWriteTarget(op, cwdAbs, harnessRoot)) return `gh operand targets a protected path: ${op}`;
-    const r = resolveInAllowedRoots(projectRoot, allowedRoots, joined);
+    const r = resolveInAllowedRoots(projectRoot, allowedRoots, joined, autoTier === true ? { autoTier: true } : undefined);
     if (r.status === "unreadable" && r.detail.includes("critical")) return `critical OS/user path denied: ${op}`;
   }
   return null;

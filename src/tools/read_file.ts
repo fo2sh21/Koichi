@@ -19,14 +19,14 @@ export const readFileInputSchema = z.strictObject({
 function checkReadPath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
-): ResolvedTarget | { reason: string } {
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; autoRoot?: string }) | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const p = (args as Record<string, unknown>).path;
   if (typeof p !== "string" || p.length === 0) return { reason: "path must be a non-empty string" };
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { reason: sanitized.reason };
-  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p);
+  const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
   if (r.status === "missing") return { reason: `path not found: ${p}` };
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
@@ -44,7 +44,7 @@ function checkReadPath(
   if (st.isDirectory()) return { reason: `path is a directory: ${p}` };
   if (!st.isFile()) return { reason: `not a regular file: ${p}` };
   if (st.nlink > 1) return { reason: `hardlinked file refused (nlink=${st.nlink}): ${p}` };
-  return { abs: r.abs, size: st.size, mtimeMs: st.mtimeMs, exists: true, effectiveEffectClass: "read" };
+  return { abs: r.abs, size: st.size, mtimeMs: st.mtimeMs, exists: true, effectiveEffectClass: "read", matchedRootReal: r.matchedRootReal, inProjectRoot: r.inProjectRoot, ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}) };
 }
 
 function trimCharBoundary(buf: Buffer, end: number, total: number): number {

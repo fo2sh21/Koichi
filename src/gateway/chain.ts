@@ -78,6 +78,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let resolvedAbs: string | undefined;
   let inProjectRoot = true;
   let matchedRootReal: string | undefined;
+  let autoRoot: string | undefined;
   let existed = false;
   let effectiveEffectClass: EffectClass = effectClassOf(def);
   let baseClassification: Classification | undefined;
@@ -96,6 +97,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       allowedRoots,
       stateDir,
       harnessRoot: opts.harnessRoot,
+      ...(opts.autoTier === true ? { autoTier: true as const } : {}),
     });
     if (!parsed.success) {
       const semantic = "reason" in r ? r.reason : null;
@@ -123,7 +125,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (r.effectiveEffectClass) {
       effectiveEffectClass = r.effectiveEffectClass;
     }
-    const rExt = r as { inProjectRoot?: boolean; matchedRootReal?: string };
+    const rExt = r as { inProjectRoot?: boolean; matchedRootReal?: string; autoRoot?: string };
     if (typeof rExt.inProjectRoot === "boolean") {
       inProjectRoot = rExt.inProjectRoot;
     } else {
@@ -131,18 +133,20 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       inProjectRoot = rootReal ? containedIn(rootReal, r.abs) : false;
     }
     matchedRootReal = rExt.matchedRootReal ?? rootRealOf(opts.projectRoot) ?? undefined;
+    autoRoot = rExt.autoRoot;
   } else {
     const declaredPathsReason = (): string | null => {
       for (const key of def.paths ?? []) {
         const v = (args as Record<string, unknown> | null)?.[key];
         if (typeof v !== "string" || v.length === 0) return "path must be a non-empty string";
-        const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v);
+        const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v, opts.autoTier === true ? { autoTier: true } : undefined);
         if (r.status === "escape") return `path escapes project root: ${v}`;
         if (r.status === "missing" && def.tier === "read") return `path not found: ${v}`;
         if (r.status === "unreadable") return `path unreachable: ${v} (${r.detail})`;
         resolvedAbs = r.status === "ok" ? r.abs : r.candidateAbs;
         inProjectRoot = r.inProjectRoot;
         matchedRootReal = r.matchedRootReal;
+        if (r.status === "ok" || r.status === "missing") autoRoot = r.autoRoot;
         existed = r.status === "ok";
       }
       return def.validate(args, opts.projectRoot);
@@ -274,6 +278,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           classification: finalClassification(def, baseClassification, effectiveEffectClass),
           reversibility,
           askScope: "always_ask_class",
+          ...(autoRoot ? { autoRoot } : {}),
         };
       } else {
         autoApprovedBy = approvalRule;
@@ -295,6 +300,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         classification: finalClassification(def, baseClassification, effectiveEffectClass),
         reversibility,
         askScope: "irreversible",
+        ...(autoRoot ? { autoRoot } : {}),
       };
     }
   }
@@ -329,6 +335,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           classification,
           reversibility,
           askScope: "outside_root",
+          ...(autoRoot ? { autoRoot } : {}),
         };
       } else if (autoAllow && !opts.humanApprovalId) {
         autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
@@ -348,6 +355,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           classification,
           reversibility,
           askScope: "outside_root",
+          ...(autoRoot ? { autoRoot } : {}),
         };
       } else if (autoAllow && !opts.humanApprovalId) {
         autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
@@ -370,6 +378,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         classification: writeClassification,
         reversibility,
         askScope: "outside_root",
+        ...(autoRoot ? { autoRoot } : {}),
       };
     } else if (writeClassification.outsideWrite && autoAllow && !opts.humanApprovalId) {
       autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
@@ -387,5 +396,6 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
     ...(planCarve ? { planCarve } : {}),
+    ...(autoRoot ? { autoRoot } : {}),
   };
 }

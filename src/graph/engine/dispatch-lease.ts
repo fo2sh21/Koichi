@@ -1,6 +1,7 @@
 import { acquireWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { discardStagingPayload } from "../../core/state-dir.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
+import { isFilesystemRootReal } from "../../tools/contracts.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { failRunWithReason, releaseActiveLeaseSafe, saveCursorAndPause } from "./outcomes.ts";
@@ -24,15 +25,17 @@ export function ensureWorkspaceLease(input: {
   const { rc, def, verdict, nodeId, toolName, isDeferred, deferredProposalId, proposalEventId, nextNodeAfterPending, frames, stageDeferredIfNeeded, buildPendingState } = input;
   const { db, opts, runId, desugared } = rc;
   if (def.tier !== "read" && opts.stateDir) {
+    const expandRoot = verdict.autoRoot ?? verdict.matchedRootReal;
     const needsAcquire = !rc.activeLease;
     const needsExpand =
-      Boolean(rc.activeLease && verdict.matchedRootReal) &&
-      !rc.activeLease!.locks.some((l) => l.rootReal === verdict.matchedRootReal);
+      Boolean(rc.activeLease && expandRoot) &&
+      !rc.activeLease!.locks.some((l) => l.rootReal === expandRoot);
     if (needsAcquire || needsExpand) {
       const existingRoots = rc.activeLease ? rc.activeLease.locks.map((l) => l.rootReal) : [];
+      const initialRoots = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])].filter((r) => !isFilesystemRootReal(r));
       const allRoots = needsExpand
-        ? [...existingRoots, verdict.matchedRootReal!]
-        : [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
+        ? [...existingRoots, expandRoot!]
+        : initialRoots.length > 0 ? initialRoots : [opts.projectRoot];
       if (needsExpand) {
         releaseActiveLeaseSafe(rc);
       }

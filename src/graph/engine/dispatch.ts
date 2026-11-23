@@ -260,6 +260,11 @@ export async function dispatchSingleTool(
 
   let output: unknown;
   let preExecManifestRef: string | null = null;
+  const effectiveAllowedRoots = verdict.planCarve
+    ? [verdict.planCarve]
+    : verdict.autoRoot
+      ? [verdict.autoRoot]
+      : opts.outsideRootPolicy?.allowedRoots;
   try {
     if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
       try {
@@ -267,7 +272,7 @@ export async function dispatchSingleTool(
           db,
           runId,
           projectRoot: opts.projectRoot,
-          allowedRoots: opts.outsideRootPolicy?.allowedRoots,
+          allowedRoots: effectiveAllowedRoots,
           stateDir: opts.stateDir,
           harnessRoot: opts.harnessRoot,
         });
@@ -283,7 +288,7 @@ export async function dispatchSingleTool(
             def.run(effectiveArgs, {
               projectRoot: opts.projectRoot,
               abs: verdict.abs,
-              allowedRoots: verdict.planCarve ? [verdict.planCarve] : opts.outsideRootPolicy?.allowedRoots,
+              allowedRoots: effectiveAllowedRoots,
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
               runId,

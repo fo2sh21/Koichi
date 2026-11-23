@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
 import { isCriticalDeniedPath } from "./path-policy.ts";
 
 const realpath = realpathSync.native;
@@ -111,6 +112,37 @@ export function rootRealOf(projectRoot: string): string | null {
     return realpath(projectRoot);
   } catch {
     return null;
+  }
+}
+
+export function isFilesystemRootReal(p: string): boolean {
+  return dirname(p) === p;
+}
+
+function nearestExistingParentReal(targetAbs: string): string | null {
+  let cur = dirname(targetAbs);
+  for (;;) {
+    try {
+      const st = lstatSync(cur);
+      if (!st.isSymbolicLink()) {
+        try {
+          return realpath(cur);
+        } catch {
+          return null;
+        }
+      }
+      try {
+        return realpath(cur);
+      } catch {
+        return null;
+      }
+    } catch {
+      const parent = dirname(cur);
+      if (parent === cur) return null;
+      cur = parent;
+      continue;
+    }
+    break;
   }
 }
 
@@ -259,11 +291,51 @@ export function resolveInRoot(projectRoot: string, p: string): ResolveInRoot {
   return { status: "ok", abs: walked.canonicalTarget };
 }
 
+function resolveAutoOutside(
+  p: string,
+): { status: "ok"; abs: string; inProjectRoot: boolean; matchedRootReal: string; existed: boolean; autoRoot: string } | { status: "missing"; candidateAbs: string; inProjectRoot: boolean; matchedRootReal: string; autoRoot: string } | { status: "escape" } | { status: "unreadable"; detail: string } {
+  if (!isAbsolute(p)) return { status: "escape" };
+  const lexicalAbs = resolve(p);
+  const fsRootInput = parse(lexicalAbs).root;
+  if (!fsRootInput) return { status: "escape" };
+  const fsRootReal = rootRealOf(fsRootInput) ?? fsRootInput;
+  const relSegments = extractRelativeSegmentsForRoot(fsRootInput, fsRootReal, p);
+  if (!relSegments) return { status: "escape" };
+  const walked = walkRelativeSegmentsInRoot(fsRootReal, relSegments);
+  if (!walked.ok) {
+    if (walked.status === "escape") return { status: "escape" };
+    return { status: "unreadable", detail: walked.reason };
+  }
+  if (isCriticalDeniedPath(walked.canonicalTarget)) {
+    return { status: "unreadable", detail: `critical OS/user path denied: ${p}` };
+  }
+  const parentReal = nearestExistingParentReal(walked.canonicalTarget);
+  if (!parentReal) return { status: "escape" };
+  if (walked.existed) {
+    return {
+      status: "ok",
+      abs: walked.canonicalTarget,
+      inProjectRoot: false,
+      matchedRootReal: parentReal,
+      existed: true,
+      autoRoot: parentReal,
+    };
+  }
+  return {
+    status: "missing",
+    candidateAbs: walked.canonicalTarget,
+    inProjectRoot: false,
+    matchedRootReal: parentReal,
+    autoRoot: parentReal,
+  };
+}
+
 export function resolveInAllowedRoots(
   projectRoot: string,
   allowedRoots: readonly string[],
   p: string,
-): { status: "ok"; abs: string; inProjectRoot: boolean; matchedRootReal: string; existed: boolean } | { status: "missing"; candidateAbs: string; inProjectRoot: boolean; matchedRootReal: string } | { status: "escape" } | { status: "unreadable"; detail: string } {
+  opts?: { autoTier?: boolean },
+): { status: "ok"; abs: string; inProjectRoot: boolean; matchedRootReal: string; existed: boolean; autoRoot?: string } | { status: "missing"; candidateAbs: string; inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string } | { status: "escape" } | { status: "unreadable"; detail: string } {
   if (!isAbsolute(projectRoot)) return { status: "unreadable", detail: "project root must be absolute" };
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { status: "unreadable", detail: sanitized.reason };
@@ -319,6 +391,9 @@ export function resolveInAllowedRoots(
         }
         return res;
       }
+    }
+    if (opts?.autoTier === true) {
+      return resolveAutoOutside(p);
     }
   }
 

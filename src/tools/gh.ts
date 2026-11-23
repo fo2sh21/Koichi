@@ -168,13 +168,14 @@ export function classifyGh(
   };
 }
 
-type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: string };
+type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string };
 
 function resolveCwd(
   projectRoot: string,
   cwdInput: unknown,
   allowedRoots?: readonly string[],
-): { ok: true; cwdAbs: string; inProjectRoot: boolean; matchedRootReal: string } | { ok: false; reason: string } {
+  autoTier?: boolean,
+): { ok: true; cwdAbs: string; inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string } | { ok: false; reason: string } {
   const rootReal = rootRealOf(projectRoot) ?? resolve(projectRoot);
   if (cwdInput === undefined) {
     return { ok: true, cwdAbs: rootReal, inProjectRoot: true, matchedRootReal: rootReal };
@@ -182,7 +183,7 @@ function resolveCwd(
   if (typeof cwdInput !== "string" || cwdInput.length === 0) {
     return { ok: false, reason: "cwd must be a non-empty string" };
   }
-  const r = resolveInAllowedRoots(projectRoot, allowedRoots ?? [], cwdInput);
+  const r = resolveInAllowedRoots(projectRoot, allowedRoots ?? [], cwdInput, autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { ok: false, reason: `cwd escapes allowed roots: ${cwdInput}` };
   if (r.status === "unreadable") return { ok: false, reason: `cwd unreachable: ${cwdInput} (${r.detail})` };
   if (r.status === "missing") return { ok: false, reason: `cwd does not exist: ${cwdInput}` };
@@ -191,7 +192,7 @@ function resolveCwd(
   } catch {
     return { ok: false, reason: `cwd does not exist: ${cwdInput}` };
   }
-  return { ok: true, cwdAbs: r.abs, inProjectRoot: r.inProjectRoot, matchedRootReal: r.matchedRootReal };
+  return { ok: true, cwdAbs: r.abs, inProjectRoot: r.inProjectRoot, matchedRootReal: r.matchedRootReal, ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}) };
 }
 
 function resolveGhCommand(
@@ -210,11 +211,11 @@ function resolveGhCommand(
 function checkGh(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
 ): CheckOk | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
-  const cwdRes = resolveCwd(projectRoot, rec.cwd, opts?.allowedRoots);
+  const cwdRes = resolveCwd(projectRoot, rec.cwd, opts?.allowedRoots, opts?.autoTier);
   if (!cwdRes.ok) return { reason: cwdRes.reason };
   const binRes = resolveGhCommand(projectRoot);
   if (!binRes.ok) return { reason: binRes.reason };
@@ -229,6 +230,7 @@ function checkGh(
     opts?.allowedRoots ?? [],
     opts?.stateDir,
     opts?.harnessRoot,
+    opts?.autoTier,
   );
   if (screened) return { reason: screened };
   if (selfConfigWrite) {
@@ -238,16 +240,17 @@ function checkGh(
       exists: true,
       inProjectRoot: cwdRes.inProjectRoot,
       matchedRootReal: cwdRes.matchedRootReal,
+      ...(cwdRes.autoRoot ? { autoRoot: cwdRes.autoRoot } : {}),
       effectiveEffectClass: "self_config" as const,
     };
   }
   return {
-    // Anchor resolvedAbs at cwd rather than the gh binary path so critical-OS-dir checks do not block /usr/bin/gh or Program Files.
     abs: cwdRes.cwdAbs,
     size: 0,
     exists: true,
     inProjectRoot: cwdRes.inProjectRoot,
     matchedRootReal: cwdRes.matchedRootReal,
+    ...(cwdRes.autoRoot ? { autoRoot: cwdRes.autoRoot } : {}),
   };
 }
 

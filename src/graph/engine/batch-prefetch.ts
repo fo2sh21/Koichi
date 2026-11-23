@@ -45,7 +45,7 @@ export function startGroupPrefetch(
       def.run(frozenArgs, {
         projectRoot: rc.opts.projectRoot,
         abs: verdict.abs,
-        allowedRoots: rc.opts.outsideRootPolicy?.allowedRoots,
+        allowedRoots: verdict.planCarve ? [verdict.planCarve] : (verdict.autoRoot ? [verdict.autoRoot] : rc.opts.outsideRootPolicy?.allowedRoots),
         stateDir: rc.opts.stateDir,
         harnessRoot: rc.opts.harnessRoot,
         allowedTools: rc.currentEnvelope.allowedTools,

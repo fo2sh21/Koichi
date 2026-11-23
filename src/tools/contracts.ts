@@ -135,7 +135,7 @@ export interface ToolDef {
   fold?: (result: unknown, maxChars: number) => unknown;
   taintsOutput?: boolean | ((args: unknown) => boolean);
   validate: (args: unknown, projectRoot: string) => string | null;
-  resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string }) => ResolvedTarget | { reason: string };
+  resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
 }
 
@@ -191,6 +191,7 @@ export function deriveValidate(
 export {
   containedIn,
   hashCanonicalPath,
+  isFilesystemRootReal,
   norm,
   resolveInAllowedRoots,
   resolveInRoot,
