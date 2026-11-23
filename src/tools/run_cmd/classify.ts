@@ -101,17 +101,45 @@ function positionalOperands(exeBase: string, argv: string[]): string[] {
   return out;
 }
 
+function findFprintTargets(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "-fprint" || a === "-fprint0" || a === "-fls") {
+      const v = argv[i + 1];
+      if (v !== undefined) out.push(v);
+      i++;
+    } else if (a === "-fprintf") {
+      const v = argv[i + 1];
+      if (v !== undefined) out.push(v);
+      i += 2;
+    }
+  }
+  return out;
+}
+
 export function positionalWriteTargets(exeBase: string, argv: string[]): string[] {
   if (exeBase === "rm" || exeBase === "unlink" || exeBase === "shred" || exeBase === "rmdir") {
     return positionalOperands(exeBase, argv);
   }
-  if (exeBase === "find" && argv.some((a) => a === "-delete")) {
+  if (exeBase === "touch") {
     return positionalOperands(exeBase, argv);
   }
+  if (exeBase === "find") {
+    const out = findFprintTargets(argv);
+    if (argv.some((a) => a === "-delete")) {
+      out.push(...positionalOperands(exeBase, argv));
+    }
+    return out;
+  }
   if (exeBase === "git") return gitDestTargets(argv);
-  if (exeBase === "cp" || exeBase === "mv" || exeBase === "install") {
+  if (exeBase === "cp" || exeBase === "mv" || exeBase === "install" || exeBase === "ln" || exeBase === "link") {
     const dir = targetDirFlag(argv);
     if (dir !== undefined) return [dir];
+    const ops = positionalOperands(exeBase, argv);
+    return ops.length > 0 ? [ops[ops.length - 1]!] : [];
+  }
+  if (exeBase === "rsync") {
     const ops = positionalOperands(exeBase, argv);
     return ops.length > 0 ? [ops[ops.length - 1]!] : [];
   }
