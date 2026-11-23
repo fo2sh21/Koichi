@@ -68,7 +68,7 @@ const c = (cmd: string) => classifyCommand(cmd, { projectRoot: root });
 
 const BROWSER_OBSERVE = ["snapshot", "get", "is", "read", "console", "errors", "a11y", "vitals", "wait", "screenshot", "diff", "skills", "status", "doctor"];
 const DESKTOP_OBSERVE = ["snapshot", "find", "get", "is", "screenshot", "list-surfaces", "list-apps", "list-windows", "list-displays", "list-notifications", "wait", "status", "version", "skills", "permissions", "help"];
-const ISOLATION_FLAGS = ["--session", "--namespace", "--profile", "--state", "--restore", "--cdp", "--auto-connect", "--config", "--proxy", "--proxy-bypass", "--allowed-domains", "--action-policy", "--ignore-https-errors", "--ca-cert", "--agent-id"];
+const ISOLATION_FLAGS = ["--namespace", "--profile", "--state", "--restore", "--cdp", "--auto-connect", "--config", "--proxy", "--proxy-bypass", "--allowed-domains", "--action-policy", "--ignore-https-errors", "--ca-cert", "--agent-id"];
 const BROWSER_EXTRA_ISOLATION_VALUED = ["--executable-path", "--extension", "--init-script", "--args", "-p", "--provider", "--cdp-headers", "--restore-check-fn", "--session-name", "--restore-save", "--capture"];
 
 describe("vercel run_cmd classification", () => {
@@ -127,7 +127,7 @@ describe("vercel run_cmd classification", () => {
       "agent-browser eval 1+1", "agent-browser upload @e1 a.txt", "agent-browser auth login", "agent-browser connect ws://x",
       "agent-browser mcp", "agent-browser webmcp", "agent-browser flow", "agent-browser chat", "agent-browser batch",
       "agent-browser plugin", "agent-browser install", "agent-browser upgrade", "agent-browser profiles", "agent-browser state save s.json",
-      "agent-browser session list", "agent-browser stream", "agent-browser dashboard", "agent-browser react", "agent-browser bogus-cmd",
+      "agent-browser stream", "agent-browser dashboard", "agent-browser react", "agent-browser bogus-cmd",
       "agent-browser network", "agent-browser network bogus",
       "agent-browser --user-agent snapshot eval \"x\"", "agent-browser --unknown-flag snapshot",
       "agent-browser --wait-timeout 5000 snapshot", "agent-browser --json=true snapshot", "agent-browser --headed=true snapshot",

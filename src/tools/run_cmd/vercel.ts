@@ -42,10 +42,9 @@ const COMMON_ISOLATION_FLAGS = new Set([
 ]);
 
 const BROWSER_ISOLATION_FLAGS = new Set([
-  ...COMMON_ISOLATION_FLAGS, "--executable-path", "--extension", "--init-script", "--args", "--allow-file-access",
+  ...[...COMMON_ISOLATION_FLAGS].filter((f) => f !== "--session"), "--executable-path", "--extension", "--init-script", "--args", "--allow-file-access",
   "-p", "--provider", "--cdp-headers", "--restore-check-fn", "--session-name", "--restore-save", "--capture",
 ]);
-BROWSER_ISOLATION_FLAGS.delete("--session");
 
 const BROWSER_OBSERVE = new Set([
   "snapshot", "get", "is", "read", "console", "errors", "a11y", "vitals", "wait", "screenshot", "diff",
