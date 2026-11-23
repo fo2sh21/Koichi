@@ -12,6 +12,7 @@ import {
 import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import type { HostVerifierFn } from "./verifier.ts";
+import { profileTools } from "../gateway/profile-tools.ts";
 import {
   DEFAULT_GRAPH_CAPS,
   hydrateGraphNode,
@@ -714,7 +715,10 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
         return EFFECT_CLASS_RANK[toolEff] <= EFFECT_CLASS_RANK[maxEffectClass];
       })
       .map(([name]) => name);
-    defaultAllowedTools = allowedByRank;
+    defaultAllowedTools = [...allowedByRank];
+    if (maxEffectClass !== "read") {
+      defaultAllowedTools = [...new Set([...defaultAllowedTools, ...profileTools(manifest.profile, registry)])].sort();
+    }
   } else {
     defaultAllowedTools = Array.from(referencedTools);
   }
