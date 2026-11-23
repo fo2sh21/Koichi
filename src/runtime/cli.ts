@@ -310,7 +310,7 @@ export function auditRun(
   const normalizedTier =
     runRow.tier === "direct" || runRow.tier === "plan" || runRow.tier === "auto" ? runRow.tier : undefined;
   const integrity = verifyCompletionIntegrity(db, runId, stateDir, { tier: normalizedTier });
-  const completionIntegrityOk = runRow.status === "succeeded" ? integrity.ok : true;
+  const completionIntegrityOk = runRow.status === "succeeded" || runRow.status === "done_unverified" ? integrity.ok : true;
   if (!completionIntegrityOk && !integrity.ok) {
     findings.push(integrity.reason);
   }

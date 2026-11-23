@@ -92,7 +92,7 @@ export function enterMaintenanceReadOnly(
   } catch {}
   try {
     const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-    if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted"].includes(row.status)) {
+    if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
       finishRun(
         db,
         runId,

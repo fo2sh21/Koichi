@@ -179,7 +179,7 @@ describe("request_toolset", () => {
     db.close();
   });
 
-  test("auto tier approves the swap like allow-all, then fails unverified_effect", async () => {
+  test("auto tier approves the swap like allow-all, then ends done_unverified", async () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
     const provider = createStubProvider([
@@ -189,7 +189,7 @@ describe("request_toolset", () => {
     const out = await runGraph(db, "ts-auto", loop("auto"), {
       mode: "build", projectRoot: root, stateDir, provider, profile, registry, approvePlan: true,
     });
-    expect(out.status).toBe("failed");
+    expect(out.status).toBe("done_unverified");
     expect(out.reason).toBe("unverified_effect");
     expect(deniedReasons(db, "ts-auto")).toEqual([]);
     const approved = readRun(db, "ts-auto")

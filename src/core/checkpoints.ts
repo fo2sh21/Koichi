@@ -401,7 +401,7 @@ export async function rollbackToCheckpoint(
     const runRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
     if (
       runRow &&
-      !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "paused"].includes(runRow.status)
+      !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "paused", "done_unverified"].includes(runRow.status)
     ) {
       if (opts.stateDir) {
         capturePauseSnapshot(

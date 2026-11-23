@@ -197,7 +197,7 @@ describe("the taint rule", () => {
         { from: "verify-1", to: "stop-1", when: "pass" },
       ]);
       const out = await runGraph(db, "untainted-auto", m, graphOpts());
-      expect(out.status).toBe("failed");
+      expect(out.status).toBe("done_unverified");
       expect(out.reason).toBe("unverified_effect");
       expect(existsSync(join(root, "ran-ok.txt"))).toBe(true);
       expect(kinds(db, "untainted-auto", "tool.denied")).toHaveLength(0);
@@ -218,7 +218,7 @@ describe("the taint rule", () => {
           grants: [{ tool: "run_cmd", grantKey: classification.grantKey, taint: true }],
         },
       });
-      expect(out.status).toBe("failed");
+      expect(out.status).toBe("done_unverified");
       expect(out.reason).toBe("unverified_effect");
       expect(existsSync(join(root, "ran-probe.txt"))).toBe(true);
       expect(payloadsOf(db, "tainted-grant", "tool.denied").filter((p) => p.autoReason === "tainted_blocked")).toHaveLength(0);

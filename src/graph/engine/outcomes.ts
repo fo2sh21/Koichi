@@ -109,7 +109,7 @@ export function failRunWithReason(
   const { db, runId, stateMap } = rc;
   releaseActiveLeaseSafe(rc);
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted"].includes(row.status)) {
+  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
     withLogWriteRetry("finishRun.failed", () =>
       finishRun(
         db,
@@ -153,6 +153,35 @@ export function failSingleToolDirect(
   return failRunWithReason(rc, reason, undefined, eventId);
 }
 
+export function finishDoneUnverified(
+  rc: RunContext,
+  reason: string | undefined,
+  unverifiedEventIds: number[],
+  detail?: string,
+): GraphRunOutcome {
+  const { db, runId, stateMap } = rc;
+  releaseActiveLeaseSafe(rc);
+  withLogWriteRetry("finishRun.done_unverified", () =>
+    finishRun(
+      db,
+      runId,
+      "run.done_unverified",
+      { reason, unverifiedEventIds, ...(detail ? { detail } : {}) },
+      "done_unverified",
+      { actor: "kernel" },
+    ),
+  );
+  return {
+    runId,
+    status: "done_unverified",
+    terminal: true,
+    reason,
+    unverifiedEventIds,
+    state: Object.fromEntries(stateMap.entries()),
+    events: safeReadRun(db, runId),
+  };
+}
+
 export function completeRunOrAwaitUnverified(
   rc: RunContext,
   nodeId: string | null,
@@ -163,7 +192,7 @@ export function completeRunOrAwaitUnverified(
   const integrity = verifyCompletionIntegrity(db, runId, opts.stateDir, { tier: desugared.tier });
   if (!integrity.ok) {
     if (desugared.tier === "auto") {
-      return failRunWithReason(rc, "unverified_effect", integrity.reason);
+      return finishDoneUnverified(rc, "unverified_effect", integrity.unverifiedEventIds ?? [], integrity.reason);
     }
     return saveCursorAndPause(
       rc,

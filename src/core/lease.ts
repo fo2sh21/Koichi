@@ -444,7 +444,7 @@ export function recordFenceLost(
   } catch {}
 
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted"].includes(row.status)) {
+  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
     try {
       finishRun(db, runId, "run.failed", { reason: "lease_superseded", detail }, "failed", { actor: "kernel" });
     } catch {}

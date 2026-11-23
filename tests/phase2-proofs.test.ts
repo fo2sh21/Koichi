@@ -257,7 +257,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
     });
-    expect(uAutoOut.status).toBe("failed");
+    expect(uAutoOut.status).toBe("done_unverified");
     expect(uAutoOut.reason).toBe("unverified_effect");
 
     const unverifiedManifest: GraphManifestSpec = {
@@ -332,7 +332,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       projectRoot: root,
       stateDir,
     });
-    expect(invAutoOut.status).toBe("failed");
+    expect(invAutoOut.status).toBe("done_unverified");
     expect(invAutoOut.reason).toBe("unverified_effect");
 
     const invManifest: GraphManifestSpec = {

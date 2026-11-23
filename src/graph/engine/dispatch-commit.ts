@@ -68,7 +68,7 @@ export function commitToolResult(input: {
               }
             }
             const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-            if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out"].includes(liveRunRow.status)) {
+            if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out", "done_unverified"].includes(liveRunRow.status)) {
               liveStatus = liveRunRow.status;
               return liveRunRow.status;
             }

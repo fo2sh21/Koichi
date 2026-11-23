@@ -107,7 +107,7 @@ describe("auto tier outside roots without allow-list", () => {
     expect(approved).toBeDefined();
     expect(existsSync(target)).toBe(true);
     expect(readFileSync(target, "utf8")).toBe("hello");
-    expect(out.status).toBe("failed");
+    expect(out.status).toBe("done_unverified");
     expect(out.reason).toBe("unverified_effect");
   });
   test("auto refuses to write directly in a drive root", () => {
