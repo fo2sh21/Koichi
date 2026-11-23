@@ -14,6 +14,7 @@ import {
   effectClassOf,
   isCriticalDeniedPath,
   isDotGitWritePath,
+  isFilesystemRootReal,
   isSecretPath,
   isSelfConfigWritePath,
   resolveInAllowedRoots,
@@ -160,6 +161,11 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       };
     }
     if (err) return { verdict: "deny", reason: err };
+  }
+  if (autoRoot && def.tier !== "read" && isFilesystemRootReal(autoRoot)) {
+    return { verdict: "deny", reason: `auto tier will not change entries directly in a drive root: ${resolvedAbs ?? autoRoot}` };
+  }
+  if (!def.resolve) {
     if (def.classify) {
       const out = runClassify(
         def,

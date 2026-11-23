@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
-import { existsSync } from "node:fs";
 import { isCriticalDeniedPath } from "./path-policy.ts";
 
 const realpath = realpathSync.native;
@@ -120,29 +119,18 @@ export function isFilesystemRootReal(p: string): boolean {
 }
 
 function nearestExistingParentReal(targetAbs: string): string | null {
-  let cur = dirname(targetAbs);
-  for (;;) {
+  for (let cur = dirname(targetAbs); ; cur = dirname(cur)) {
     try {
-      const st = lstatSync(cur);
-      if (!st.isSymbolicLink()) {
-        try {
-          return realpath(cur);
-        } catch {
-          return null;
-        }
-      }
-      try {
-        return realpath(cur);
-      } catch {
-        return null;
-      }
+      lstatSync(cur);
     } catch {
-      const parent = dirname(cur);
-      if (parent === cur) return null;
-      cur = parent;
+      if (dirname(cur) === cur) return null;
       continue;
     }
-    break;
+    try {
+      return realpath(cur);
+    } catch {
+      return null;
+    }
   }
 }
 

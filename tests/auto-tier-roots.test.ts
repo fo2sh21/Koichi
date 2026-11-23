@@ -1,7 +1,7 @@
 import { describe, expect, test, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import { check } from "../src/gateway/gateway.ts";
 import { runGraph } from "../src/graph/executor.ts";
@@ -109,5 +109,14 @@ describe("auto tier outside roots without allow-list", () => {
     expect(readFileSync(target, "utf8")).toBe("hello");
     expect(out.status).toBe("failed");
     expect(out.reason).toBe("unverified_effect");
+  });
+  test("auto refuses to write directly in a drive root", () => {
+    const { root } = scratch();
+    const driveRoot = parse(root).root;
+    const target = join(driveRoot, "koichi-autoroots-probe.txt");
+    const w = check("write_file", { path: target, content: "x" }, { mode: "build", projectRoot: root, registry, autoTier: true });
+    expect(w.verdict).toBe("deny");
+    expect(w.reason).toContain("drive root");
+    expect(existsSync(target)).toBe(false);
   });
 });
