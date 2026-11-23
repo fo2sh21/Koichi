@@ -22,6 +22,7 @@ import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
 import { isDotGitSegment, listStagedAsync, listStagedSync, stagedEntryRefusal } from "./commit-screen.ts";
 import { gitDriverOverrides } from "./drivers.ts";
 import { ensureEmptyHooksDir, hardenGitArgs } from "./hardened.ts";
+import { commitIdentityEnv } from "./identity.ts";
 import { gitProbeEnv, repoTopLevelAsync, repoTopLevelSync } from "./repo-top.ts";
 
 export const gitCommitInputSchema = z.strictObject({
@@ -249,7 +250,8 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
     checked.relPaths.length > 0
       ? ["commit", "-m", checked.message, "--", ...checked.relPaths]
       : ["commit", "-m", checked.message];
-  const commitRes = await runGitInvocation(gitBin, cwd, env, emptyHooksDir, commitArgs, overrides);
+  const commitEnv = { ...env, ...commitIdentityEnv(gitBin, cwd, emptyHooksDir, ctx.projectRoot) };
+  const commitRes = await runGitInvocation(gitBin, cwd, commitEnv, emptyHooksDir, commitArgs, overrides);
   const combined = [addOutput, commitRes.output].filter((s) => s.length > 0).join("\n");
   if (commitRes.exitCode !== 0) {
     return {
