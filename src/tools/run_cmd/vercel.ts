@@ -45,6 +45,7 @@ const BROWSER_ISOLATION_FLAGS = new Set([
   ...COMMON_ISOLATION_FLAGS, "--executable-path", "--extension", "--init-script", "--args", "--allow-file-access",
   "-p", "--provider", "--cdp-headers", "--restore-check-fn", "--session-name", "--restore-save", "--capture",
 ]);
+BROWSER_ISOLATION_FLAGS.delete("--session");
 
 const BROWSER_OBSERVE = new Set([
   "snapshot", "get", "is", "read", "console", "errors", "a11y", "vitals", "wait", "screenshot", "diff",
@@ -62,7 +63,7 @@ const BROWSER_FILE_WRITE = new Set(["download", "pdf", "record", "trace", "profi
 
 const BROWSER_OPAQUE = new Set([
   "eval", "upload", "auth", "connect", "mcp", "webmcp", "flow", "chat", "batch", "plugin", "install",
-  "upgrade", "profiles", "state", "session", "stream", "dashboard", "react",
+  "upgrade", "profiles", "state", "stream", "dashboard", "react",
 ]);
 
 const BROWSER_KNOWN_SUBS = new Set([
@@ -177,6 +178,10 @@ export function isVercelExe(exe: string): exe is VercelExe {
 
 function classifyBrowser(p: ParsedVercelArgs): StageClass {
   if (p.sub === undefined) return p.hasVersionOrHelp ? READONLY : OPAQUE;
+  if (p.sub === "session") {
+    const action = p.afterSub[0];
+    return action === "id" || action === "list" ? READONLY : OPAQUE;
+  }
   if (BROWSER_OPAQUE.has(p.sub)) return OPAQUE;
   if (p.sub === "open") return NETWORK;
   if (p.sub === "tab") return p.afterSub[0] === "new" && p.afterSub.length >= 2 ? NETWORK : GUI_ACTION;
