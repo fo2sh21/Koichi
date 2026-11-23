@@ -12,7 +12,7 @@ import {
   type ToolDef,
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
-import { collectGhFileOperands, ghOutsideWrite, screenGhOperands } from "./gh-files.ts";
+import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, screenGhOperands } from "./gh-files.ts";
 import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "./run_cmd/exec.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
@@ -130,7 +130,7 @@ function isReadOnlyApi(args: readonly string[]): boolean {
 
 export function classifyGh(
   args: readonly string[],
-  cwdOpts?: { cwdAbs: string; projectRoot: string; allowedRoots: readonly string[] },
+  cwdOpts?: { cwdAbs: string; projectRoot: string; allowedRoots: readonly string[]; harnessRoot?: string },
 ): Classification {
   const nonFlags = extractNonFlags(args);
   const grantKey =
@@ -154,8 +154,12 @@ export function classifyGh(
     }
   }
 
+  const selfConfigWrite = cwdOpts
+    ? collectGhFileOperands(args).writes.some((w) => isGhSelfConfigWriteTarget(w, cwdOpts.cwdAbs, cwdOpts.harnessRoot))
+    : false;
+
   return {
-    effectClass: isRead ? "network_call" : "external_service",
+    effectClass: selfConfigWrite ? "self_config" : isRead ? "network_call" : "external_service",
     // Keep readOnly: false so gateway/chain.ts always asks instead of applying the webGet exemption.
     readOnly: false,
     grantKey,
@@ -217,14 +221,26 @@ function checkGh(
   const rawList = (rec as { args?: unknown }).args;
   const argList = Array.isArray(rawList) ? rawList.filter((a): a is string => typeof a === "string") : [];
   const operands = collectGhFileOperands(argList);
+  const selfConfigWrite = operands.writes.some((w) => isGhSelfConfigWriteTarget(w, cwdRes.cwdAbs, opts?.harnessRoot));
   const screened = screenGhOperands(
-    [...operands.reads, ...operands.writes],
+    [...operands.reads, ...operands.writes.filter((w) => !isGhSelfConfigWriteTarget(w, cwdRes.cwdAbs, opts?.harnessRoot))],
     cwdRes.cwdAbs,
     projectRoot,
     opts?.allowedRoots ?? [],
     opts?.stateDir,
+    opts?.harnessRoot,
   );
   if (screened) return { reason: screened };
+  if (selfConfigWrite) {
+    return {
+      abs: cwdRes.cwdAbs,
+      size: 0,
+      exists: true,
+      inProjectRoot: cwdRes.inProjectRoot,
+      matchedRootReal: cwdRes.matchedRootReal,
+      effectiveEffectClass: "self_config" as const,
+    };
+  }
   return {
     // Anchor resolvedAbs at cwd rather than the gh binary path so critical-OS-dir checks do not block /usr/bin/gh or Program Files.
     abs: cwdRes.cwdAbs,
@@ -330,10 +346,17 @@ export const ghTool: ToolDef = {
     const list = Array.isArray((args as { args?: unknown } | null)?.args) ? ((args as { args: string[] }).args) : [];
     return classifyGh(
       list,
-      ctx ? { cwdAbs: ctx.abs ?? ctx.projectRoot, projectRoot: ctx.projectRoot, allowedRoots: ctx.allowedRoots ?? [] } : undefined,
+      ctx
+        ? {
+            cwdAbs: ctx.abs ?? ctx.projectRoot,
+            projectRoot: ctx.projectRoot,
+            allowedRoots: ctx.allowedRoots ?? [],
+            harnessRoot: ctx.harnessRoot,
+          }
+        : undefined,
     );
   },
-  classifyRange: ["network_call", "external_service"],
+  classifyRange: ["network_call", "external_service", "self_config"],
   taintsOutput: true,
   validate: deriveValidate(ghInputSchema, (args, projectRoot) => {
     const r = checkGh(args, projectRoot);

@@ -2,7 +2,9 @@ import { isAbsolute, resolve as resolvePath } from "node:path";
 import {
   containedIn,
   isCriticalDeniedPath,
+  isDotGitWritePath,
   isSecretPath,
+  isSelfConfigWritePath,
   resolveInAllowedRoots,
   rootRealOf,
 } from "./contracts.ts";
@@ -203,18 +205,26 @@ export function collectGhFileOperands(argList: readonly string[]): GhFileOperand
   return { reads, writes };
 }
 
+export function isGhSelfConfigWriteTarget(op: string, cwdAbs: string, harnessRoot?: string): boolean {
+  if (op === "-" || op.length === 0) return false;
+  const joined = isAbsolute(op) ? op : resolvePath(cwdAbs, op);
+  return isDotGitWritePath(joined) || isSelfConfigWritePath(joined, harnessRoot);
+}
+
 export function screenGhOperands(
   operands: readonly string[],
   cwdAbs: string,
   projectRoot: string,
   allowedRoots: readonly string[],
   stateDir?: string,
+  harnessRoot?: string,
 ): string | null {
   for (const op of operands) {
     if (op === "-" || op.length === 0) continue;
     const joined = isAbsolute(op) ? op : resolvePath(cwdAbs, op);
     if (isCriticalDeniedPath(joined)) return `critical OS/user path denied: ${op}`;
     if (isSecretPath(joined, stateDir)) return `secret file refused: ${op}`;
+    if (isGhSelfConfigWriteTarget(op, cwdAbs, harnessRoot)) return `gh operand targets a protected path: ${op}`;
     const r = resolveInAllowedRoots(projectRoot, allowedRoots, joined);
     if (r.status === "unreadable" && r.detail.includes("critical")) return `critical OS/user path denied: ${op}`;
   }
