@@ -245,11 +245,11 @@ async function runGitCommit(args: unknown, ctx: ToolContext): Promise<GitCommitR
     }
   }
 
-  const commitRes = await runGitInvocation(gitBin, cwd, env, emptyHooksDir, [
-    "commit",
-    "-m",
-    checked.message,
-  ], overrides);
+  const commitArgs: string[] =
+    checked.relPaths.length > 0
+      ? ["commit", "-m", checked.message, "--", ...checked.relPaths]
+      : ["commit", "-m", checked.message];
+  const commitRes = await runGitInvocation(gitBin, cwd, env, emptyHooksDir, commitArgs, overrides);
   const combined = [addOutput, commitRes.output].filter((s) => s.length > 0).join("\n");
   if (commitRes.exitCode !== 0) {
     return {
