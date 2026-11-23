@@ -597,7 +597,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "procs") {
-      return runProcsCommand(args.slice(1), { stateDir, db });
+      return await runProcsCommand(args.slice(1), { stateDir, db });
     }
 
     if (cmd === "quota") {
