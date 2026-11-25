@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -135,7 +136,7 @@ export async function handleSessionMethod(
       throw jsonRpcError(ERROR_CODES.invalid_params, "chunkSize must be between 1 and 52428800");
     }
     const payloadText = buildSessionExport(deps.db, p.sessionId, p.format);
-    const exportId = `export-${Date.now().toString(36)}`;
+    const exportId = `export-${randomBytes(8).toString("hex")}`;
     const db = deps.db;
     const send = (m: string, q: unknown): void => ctx.sendNotification(m, q);
     const isClosed = (): boolean => ctx.closed;
