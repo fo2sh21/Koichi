@@ -232,6 +232,345 @@
         "type": "object"
       }
     },
+    "clients.add": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "human",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "publicKey": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "read",
+                "operate",
+                "approve",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "scopes",
+          "publicKey"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "createdAt": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "human",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "type": "string"
+              },
+              "projects": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "publicKey": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "scopes": {
+                "items": {
+                  "enum": [
+                    "read",
+                    "operate",
+                    "approve",
+                    "admin"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "clientId",
+              "name",
+              "kind",
+              "scopes",
+              "projects",
+              "publicKey",
+              "createdAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "type": "object"
+      }
+    },
+    "clients.list": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "clientId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "createdAt": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "human",
+                    "agent"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9._-]+$",
+                  "type": "string"
+                },
+                "projects": {
+                  "items": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "publicKey": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scopes": {
+                  "items": {
+                    "enum": [
+                      "read",
+                      "operate",
+                      "approve",
+                      "admin"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "clientId",
+                "name",
+                "kind",
+                "scopes",
+                "projects",
+                "publicKey",
+                "createdAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "type": "object"
+      }
+    },
+    "clients.rename": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client",
+          "name"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "createdAt": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "human",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "type": "string"
+              },
+              "projects": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "publicKey": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "scopes": {
+                "items": {
+                  "enum": [
+                    "read",
+                    "operate",
+                    "approve",
+                    "admin"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "clientId",
+              "name",
+              "kind",
+              "scopes",
+              "projects",
+              "publicKey",
+              "createdAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "type": "object"
+      }
+    },
+    "clients.revoke": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "client"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId"
+        ],
+        "type": "object"
+      }
+    },
     "commands.list": {
       "direction": "request",
       "params": {
@@ -1624,6 +1963,12 @@
             ],
             "type": "object"
           },
+          "nonce": {
+            "maxLength": 128,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          },
           "protocolVersion": {
             "additionalProperties": false,
             "properties": {
@@ -1678,6 +2023,32 @@
             },
             "required": [
               "version"
+            ],
+            "type": "object"
+          },
+          "host": {
+            "additionalProperties": false,
+            "properties": {
+              "daemonId": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "publicKey": {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              "signature": {
+                "maxLength": 8192,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "daemonId",
+              "publicKey",
+              "signature"
             ],
             "type": "object"
           },

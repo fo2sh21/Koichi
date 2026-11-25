@@ -45,6 +45,10 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "permissions.list": "read",
   "permissions.revoke": "approve",
   "folders.add": "admin",
+  "clients.list": "admin",
+  "clients.add": "admin",
+  "clients.revoke": "admin",
+  "clients.rename": "admin",
 };
 
 export function requiredScope(method: string): Scope | null | undefined {

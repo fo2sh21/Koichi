@@ -52,6 +52,10 @@ const PARAM_SAMPLES: Record<string, unknown> = {
   "permissions.list": { sessionId: "s-1" },
   "permissions.revoke": { sessionId: "s-1", grantEventId: "g-1" },
   "folders.add": { sessionId: "s-1", path: "/work/proj/sub" },
+  "clients.list": {},
+  "clients.add": { name: "local", kind: "human", scopes: ["read"], publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+  "clients.revoke": { client: "c-1" },
+  "clients.rename": { client: "c-1", name: "renamed" },
   "event": {
     sessionId: "s-1",
     cursor: 0,
@@ -132,9 +136,33 @@ const RESULT_SAMPLES: Record<string, unknown> = {
   "permissions.list": { sessionId: "s-1", grants: [] },
   "permissions.revoke": { sessionId: "s-1", grantEventId: "g-1" },
   "folders.add": { sessionId: "s-1", folders: ["/work/proj/sub"] },
+  "clients.list": { clients: [] },
+  "clients.add": {
+    client: {
+      clientId: "c-1",
+      name: "local",
+      kind: "human",
+      scopes: ["read"],
+      projects: [],
+      publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  },
+  "clients.revoke": { clientId: "c-1" },
+  "clients.rename": {
+    client: {
+      clientId: "c-1",
+      name: "renamed",
+      kind: "human",
+      scopes: ["read"],
+      projects: [],
+      publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  },
 };
 
-const ALL_OPTIONAL_PARAMS = new Set(["sessions.list", "commands.list", "runs.list"]);
+const ALL_OPTIONAL_PARAMS = new Set(["sessions.list", "commands.list", "runs.list", "clients.list"]);
 
 describe("registry samples", () => {
   test("every registry method has a params sample", () => {

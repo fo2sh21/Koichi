@@ -14,12 +14,18 @@ export const InitializeParams = z.strictObject({
     kind: ClientKind,
   }),
   capabilities: z.array(z.string().min(1).max(128)).max(64),
+  nonce: z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/).optional(),
 });
 export const InitializeResult = z.strictObject({
   protocolVersion: z.number().int().min(0),
   daemon: z.strictObject({ version: z.string().min(1).max(64) }),
   capabilities: z.array(z.string().min(1)),
   challenge: z.string().min(1).max(4096),
+  host: z.strictObject({
+    daemonId: z.string().min(1).max(256),
+    publicKey: z.string().min(1).max(1024),
+    signature: z.string().min(1).max(8192),
+  }).optional(),
 });
 
 export const AuthenticateParams = z.strictObject({

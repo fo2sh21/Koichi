@@ -22,6 +22,16 @@ import {
   TurnUndoResult,
 } from "./turns.ts";
 import {
+  ClientsAddParams,
+  ClientsAddResult,
+  ClientsListParams,
+  ClientsListResult,
+  ClientsRenameParams,
+  ClientsRenameResult,
+  ClientsRevokeParams,
+  ClientsRevokeResult,
+} from "./clients.ts";
+import {
   AuthenticateParams,
   AuthenticateResult,
   InitializeParams,
@@ -144,6 +154,10 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "permissions.list": { params: PermissionsListParams, result: PermissionsListResult, direction: "request" },
   "permissions.revoke": { params: PermissionsRevokeParams, result: PermissionsRevokeResult, direction: "request" },
   "folders.add": { params: FoldersAddParams, result: FoldersAddResult, direction: "request" },
+  "clients.list": { params: ClientsListParams, result: ClientsListResult, direction: "request" },
+  "clients.add": { params: ClientsAddParams, result: ClientsAddResult, direction: "request" },
+  "clients.revoke": { params: ClientsRevokeParams, result: ClientsRevokeResult, direction: "request" },
+  "clients.rename": { params: ClientsRenameParams, result: ClientsRenameResult, direction: "request" },
   "event": { params: EventParams, direction: "notification" },
   "delta": { params: DeltaParams, direction: "notification" },
   "export.chunk": { params: ExportChunkParams, direction: "notification" },
