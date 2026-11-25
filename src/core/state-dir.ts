@@ -84,6 +84,8 @@ export interface StateDirPaths {
 }
 
 export function localKeyDir(): string {
+  const override = process.env.KOICHI_KEY_DIR;
+  if (override && override.length > 0) return override;
   return join(homedir(), APP_DIR, "keys");
 }
 

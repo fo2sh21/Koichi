@@ -14,6 +14,7 @@ import {
   type ToolDef,
 } from "../contracts.ts";
 import { readBackground, startBackground, stopBackground } from "./background.ts";
+import { channelDenyReason } from "./channel-deny.ts";
 import { classifyCommand, stageWriteTargets } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
@@ -177,6 +178,8 @@ function checkRunCmd(
     if (gitConfigDeny) return { reason: gitConfigDeny };
     const gitDeny = deniedGitWriteReason(stage.argv);
     if (gitDeny) return { reason: gitDeny };
+    const channelDeny = channelDenyReason(stage.argv, { stateDir: opts?.stateDir, cwdAbs });
+    if (channelDeny) return { reason: channelDeny };
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });
     if (res.kind === "refused") return { reason: res.reason };
     const exeBase = exeBaseOf(stage.argv[0]!);

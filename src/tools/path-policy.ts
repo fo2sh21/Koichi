@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 import { containedIn } from "./paths.ts";
@@ -65,6 +66,14 @@ function safeCanonicalDir(dir: string): string {
   }
 }
 
+function homeFallback(): string {
+  try {
+    return homedir();
+  } catch {
+    return "~";
+  }
+}
+
 function matchesSecretPathComponents(targetPath: string): boolean {
   const normalized = targetPath.replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
@@ -96,6 +105,14 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   if (stateDir) {
     const stateReal = safeCanonicalDir(stateDir);
     if (containedIn(stateReal, canonicalAbs) || containedIn(stateReal, absPath)) return true;
+  }
+  const keyOverride = process.env.KOICHI_KEY_DIR;
+  if (keyOverride && keyOverride.length > 0) {
+    const keyReal = safeCanonicalDir(keyOverride);
+    if (containedIn(keyReal, canonicalAbs) || containedIn(keyReal, absPath)) return true;
+  } else {
+    const homeKeys = safeCanonicalDir(join(homeFallback(), APP_DIR, "keys"));
+    if (containedIn(homeKeys, canonicalAbs) || containedIn(homeKeys, absPath)) return true;
   }
   if (matchesSecretPathComponents(canonicalAbs)) return true;
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
