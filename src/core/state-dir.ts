@@ -91,7 +91,7 @@ export function defaultStateDir(): string {
   return process.env[STATE_DIR_ENV] || join(homedir(), APP_DIR, "state");
 }
 
-function ensureSafeDir(dirPath: string): string {
+export function ensureSafeDir(dirPath: string): string {
   if (!existsSync(dirPath)) {
     mkdirSync(dirPath, { recursive: true, mode: 0o700 });
   }
