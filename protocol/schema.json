@@ -1216,6 +1216,11 @@
           "chunk": {
             "type": "string"
           },
+          "exportId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "index": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -1229,6 +1234,7 @@
         },
         "required": [
           "sessionId",
+          "exportId",
           "chunk"
         ],
         "type": "object"
@@ -1244,6 +1250,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "exportId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
@@ -1251,7 +1262,8 @@
           }
         },
         "required": [
-          "sessionId"
+          "sessionId",
+          "exportId"
         ],
         "type": "object"
       }
@@ -2379,6 +2391,11 @@
       "result": {
         "additionalProperties": false,
         "properties": {
+          "exportId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
@@ -2386,7 +2403,8 @@
           }
         },
         "required": [
-          "sessionId"
+          "sessionId",
+          "exportId"
         ],
         "type": "object"
       }

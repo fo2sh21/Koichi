@@ -85,7 +85,7 @@ export const SessionsExportParams = z.strictObject({
   sessionId: SessionId,
   format: z.enum(["markdown", "jsonl"]),
 });
-export const SessionsExportResult = z.strictObject({ sessionId: SessionId });
+export const SessionsExportResult = z.strictObject({ sessionId: SessionId, exportId: z.string().min(1).max(256) });
 
 export const SessionsSubscribeParams = z.strictObject({
   sessionId: SessionId,

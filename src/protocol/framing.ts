@@ -37,10 +37,10 @@ function isJsonRpcObject(value: unknown): boolean {
   return false;
 }
 
-function decodeLine(lineBytes: Uint8Array): DecodeResult {
+function decodeLine(lineBytes: Uint8Array): DecodeResult | null {
   let text = textDecoder.decode(lineBytes);
   if (text.endsWith("\r")) text = text.slice(0, -1);
-  if (text.length === 0) return { ok: false, error: { code: "invalid_jsonrpc", message: "empty line" } };
+  if (text.trim().length === 0) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -74,11 +74,11 @@ export function createLineDecoder(options?: { maxLineBytes?: number }): LineDeco
         continue;
       }
       const decoded = decodeLine(line);
-      if (decoded.ok || decoded.error.code !== "invalid_jsonrpc" || decoded.error.message !== "empty line") {
-        out.push(decoded);
-      }
+      if (decoded) out.push(decoded);
     }
-    if (pending.length > max && !dropping) {
+    if (dropping) {
+      pending = new Uint8Array(0);
+    } else if (pending.length > max) {
       pending = new Uint8Array(0);
       dropping = true;
       out.push({ ok: false, error: { code: "line_too_long", message: "line exceeds maxLineBytes" } });
@@ -90,7 +90,7 @@ export function createLineDecoder(options?: { maxLineBytes?: number }): LineDeco
         out.push({ ok: false, error: { code: "line_too_long", message: "line exceeds maxLineBytes" } });
       } else {
         const decoded = decodeLine(line);
-        if (decoded.ok || decoded.error.message !== "empty line") out.push(decoded);
+        if (decoded) out.push(decoded);
       }
     }
     if (allowPartial) dropping = false;

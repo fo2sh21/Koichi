@@ -77,6 +77,15 @@ describe("line decoder", () => {
     expect(out[0]!.ok).toBe(false);
     expect(decoder.push("\n" + encodeMessage(small))).toEqual([{ ok: true, message: small }]);
   });
+  test("keeps dropping an oversized line across many chunks with one error", () => {
+    const decoder = createLineDecoder({ maxLineBytes: 32 });
+    const small = { jsonrpc: "2.0", method: "m" };
+    const errors = [];
+    for (let i = 0; i < 50; i++) errors.push(...decoder.push("x".repeat(40)));
+    expect(errors).toHaveLength(1);
+    expect(decoder.push("tail\n" + encodeMessage(small))).toEqual([{ ok: true, message: small }]);
+    expect(decoder.flush()).toEqual([]);
+  });
   test("reassembles multibyte characters split across byte chunks", () => {
     const decoder = createLineDecoder();
     const msg = { jsonrpc: "2.0", id: "a-1", method: "prompt", params: { sessionId: "s-1", text: "héllo wörld" } };

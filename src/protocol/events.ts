@@ -165,12 +165,14 @@ export const DeltaParams = z.strictObject({
 
 export const ExportChunkParams = z.strictObject({
   sessionId: SessionId,
+  exportId: z.string().min(1).max(256),
   chunk: z.string(),
   index: z.number().int().min(0).optional(),
 });
 
 export const ExportDoneParams = z.strictObject({
   sessionId: SessionId,
+  exportId: z.string().min(1).max(256),
   chunks: z.number().int().min(0).optional(),
 });
 
