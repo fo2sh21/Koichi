@@ -1,5 +1,5 @@
 import { scrubSecrets } from "../../core/event-log.ts";
-import type { EventItem } from "../../protocol/events.ts";
+import { EventItem } from "../../protocol/events.ts";
 
 const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
@@ -42,28 +42,20 @@ export function clean(text: string): string {
   return stripEscapes(typeof scrubbed === "string" ? scrubbed : "");
 }
 
-export function itemText(item: EventItem): string | null {
-  switch (item.type) {
-    case "user_message":
-    case "assistant_message":
-    case "reasoning":
-    case "command.output":
-      return item.text;
-    case "error":
-      return item.message;
-    case "tool_call":
-      return item.title;
-    case "tool_result":
-      return item.summary;
-    case "turn.ended":
-      return item.status;
-    case "compaction":
-      return `compacted ${item.before} to ${item.after}`;
-    case "verifier":
-      return item.detail;
-    default:
-      return null;
+function cleanStrings(value: unknown): unknown {
+  if (typeof value === "string") return clean(value);
+  if (Array.isArray(value)) return value.map(cleanStrings);
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = cleanStrings(v);
+    return out;
   }
+  return value;
+}
+
+export function scrubExportItem(item: EventItem): EventItem | null {
+  const checked = EventItem.safeParse(scrubSecrets(cleanStrings(item)));
+  return checked.success ? checked.data : null;
 }
 
 export function renderMarkdown(item: EventItem): string | null {
@@ -73,10 +65,7 @@ export function renderMarkdown(item: EventItem): string | null {
     case "assistant_message":
       return item.text;
     case "reasoning":
-      return item.text
-        .split("\n")
-        .map((l) => `> ${l}`)
-        .join("\n");
+      return null;
     case "tool_call":
       return `- ${item.tool}: ${item.title}`;
     case "tool_result": {

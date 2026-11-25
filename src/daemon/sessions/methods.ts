@@ -5,7 +5,7 @@ import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS } from "./commands.ts";
-import { runSessionExport } from "./export.ts";
+import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
 import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
 import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import type { SessionRecord } from "./store.ts";
@@ -129,16 +129,23 @@ export async function handleSessionMethod(
     }
   }
   if (method === "sessions.export") {
-    const p = params as { sessionId: string; format: "markdown" | "jsonl" };
-    const { exportId } = await runSessionExport(
-      {
-        db: deps.db,
-        send: (m, q) => ctx.sendNotification(m, q),
-        isClosed: () => ctx.closed,
-      },
-      p.sessionId,
-      p.format,
-    );
+    const p = params as { sessionId: string; format: "markdown" | "jsonl"; chunkSize?: number };
+    const chunkSize = p.chunkSize ?? EXPORT_CHUNK_SIZE;
+    if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > EXPORT_MAX_BYTES) {
+      throw jsonRpcError(ERROR_CODES.invalid_params, "chunkSize must be between 1 and 52428800");
+    }
+    const payloadText = buildSessionExport(deps.db, p.sessionId, p.format);
+    const exportId = `export-${Date.now().toString(36)}`;
+    const db = deps.db;
+    const send = (m: string, q: unknown): void => ctx.sendNotification(m, q);
+    const isClosed = (): boolean => ctx.closed;
+    const streamFormat = p.format;
+    const streamSession = p.sessionId;
+    setTimeout(() => {
+      void streamSessionExport({ db, send, isClosed, chunkSize }, streamSession, streamFormat, exportId, payloadText).catch(
+        () => undefined,
+      );
+    }, 0);
     return { sessionId: p.sessionId, exportId };
   }
   if (method === "session.read") {

@@ -1,4 +1,4 @@
-import { appendEvent, readRun, type LogEvent } from "../../core/event-log.ts";
+import { appendEvent, type LogEvent } from "../../core/event-log.ts";
 import { readDbBlob } from "../../core/db-blobs.ts";
 import { decodeTranscriptItem } from "../../core/transcript.ts";
 import { projectedSession, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
@@ -7,10 +7,22 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { EventItem } from "../../protocol/events.ts";
 import { projectEvents } from "../project.ts";
 import { jsonRpcError } from "./errors.ts";
-import { clean, itemText, renderMarkdown } from "./export-render.ts";
+import { clean, renderMarkdown, scrubExportItem } from "./export-render.ts";
 
 export const EXPORT_MAX_BYTES = 50 * 1024 * 1024;
-const EXPORT_CHUNK_SIZE = 64 * 1024;
+export const EXPORT_CHUNK_SIZE = 64 * 1024;
+
+export interface ExportDeps {
+  db: SqlDb;
+  send: (method: string, params: unknown) => void;
+  isClosed: () => boolean;
+  chunkSize?: number;
+}
+
+interface ExportSegment {
+  runId: string;
+  item: EventItem;
+}
 
 function loadBlob(db: SqlDb): (ref: string) => unknown {
   return (ref: string) => {
@@ -22,120 +34,93 @@ function loadBlob(db: SqlDb): (ref: string) => unknown {
   };
 }
 
-function dedupedPayload(seen: Set<string>, payload: unknown): Record<string, unknown> | null {
-  if (typeof payload !== "object" || payload === null) return null;
-  const items = (payload as Record<string, unknown>)["items"];
-  if (!Array.isArray(items)) return null;
-  const kept: unknown[] = [];
-  for (const meta of items) {
-    if (typeof meta !== "object" || meta === null) continue;
-    const ref = (meta as Record<string, unknown>)["blobRef"];
-    if (typeof ref !== "string") continue;
-    if (seen.has(ref)) continue;
-    seen.add(ref);
-    kept.push(meta);
-  }
-  return { items: kept };
+function proposalArgs(db: SqlDb): (proposalEventId: number) => { tool: string; args: unknown } | null {
+  return (proposalEventId: number) => {
+    try {
+      const row = db
+        .query("SELECT kind, payload FROM events WHERE id = ?")
+        .get(proposalEventId) as { kind: string; payload: string } | null;
+      if (!row || row.kind !== "tool.proposed") return null;
+      const rec = JSON.parse(row.payload) as Record<string, unknown>;
+      if (typeof rec["tool"] !== "string") return null;
+      return { tool: rec["tool"], args: "args" in rec ? rec["args"] : {} };
+    } catch {
+      return null;
+    }
+  };
 }
 
-interface ExportSegment {
-  runId: string;
-  seq: number;
-  at: string;
-  item: EventItem;
+function pausedProposalBefore(db: SqlDb): (runId: string, rowId: number) => number | null {
+  return (runId: string, rowId: number) => {
+    const row = db
+      .query("SELECT parent_id FROM events WHERE run_id = ? AND id < ? AND kind = 'run.paused' ORDER BY id DESC LIMIT 1")
+      .get(runId, rowId) as { parent_id: number | null } | null;
+    return row?.parent_id ?? null;
+  };
 }
 
-export interface ExportDeps {
-  db: SqlDb;
-  send: (method: string, params: unknown) => void;
-  isClosed: () => boolean;
-}
-
-export async function runSessionExport(
-  deps: ExportDeps,
-  sessionId: string,
-  format: "markdown" | "jsonl",
-): Promise<{ exportId: string; chunks: number }> {
-  const session = projectedSession(deps.db, sessionId);
+export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdown" | "jsonl"): string {
+  const session = projectedSession(db, sessionId);
   if (!session) {
     throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
   }
-  const turnRuns = sessionTurnRuns(deps.db, sessionId);
+  const turnRuns = sessionTurnRuns(db, sessionId);
   const runIds = [sessionId, ...turnRuns.map((t) => t.runId)];
   const turnOf = new Map<string, number>();
   for (const t of turnRuns) turnOf.set(t.runId, t.turn);
-  const snapshot: { runId: string; events: LogEvent[] }[] = runIds.map((runId) => {
-    try {
-      return { runId, events: readRun(deps.db, runId) };
-    } catch {
-      return { runId, events: [] };
+  const rows = db
+    .query(`SELECT * FROM events WHERE run_id IN (${runIds.map(() => "?").join(",")}) ORDER BY id ASC`)
+    .all(...runIds) as LogEvent[];
+  const carried = new Set<number>();
+  let prev: LogEvent | null = null;
+  for (const row of rows) {
+    if (row.kind === "session.handover" && prev !== null && prev.run_id === row.run_id && prev.kind === "transcript.append") {
+      carried.add(prev.id);
     }
-  });
-
-  const seen = new Set<string>();
-  const load = loadBlob(deps.db);
-  const segments: ExportSegment[] = [];
+    prev = row;
+  }
+  const load = loadBlob(db);
+  const proposal = proposalArgs(db);
+  const pausedBefore = pausedProposalBefore(db);
   const statuses = new Map<string, string>();
-  for (const { runId, events } of snapshot) {
-    for (const row of events) {
-      if (
-        row.kind === "run.completed" ||
-        row.kind === "run.failed" ||
-        row.kind === "run.done_unverified" ||
-        row.kind === "run.interrupted"
-      ) {
-        statuses.set(runId, row.kind.slice("run.".length));
-        continue;
-      }
-      if (row.kind !== "transcript.append" && row.kind !== "command.output") continue;
-      let payload: unknown;
-      try {
-        payload = JSON.parse(row.payload);
-      } catch {
-        continue;
-      }
-      let projected: EventItem[];
-      if (row.kind === "transcript.append") {
-        const filtered = dedupedPayload(seen, payload);
-        if (!filtered || (filtered["items"] as unknown[]).length === 0) continue;
-        const shaped: LogEvent = { ...row, payload: JSON.stringify(filtered) };
-        try {
-          projected = projectEvents(shaped, { loadBlob: load });
-        } catch {
-          continue;
-        }
-      } else {
-        try {
-          projected = projectEvents(row, { loadBlob: load });
-        } catch {
-          continue;
-        }
-      }
-      for (const item of projected) segments.push({ runId, seq: row.seq, at: row.ts, item });
+  const segments: ExportSegment[] = [];
+  for (const row of rows) {
+    if (
+      row.kind === "run.completed" ||
+      row.kind === "run.failed" ||
+      row.kind === "run.done_unverified" ||
+      row.kind === "run.interrupted"
+    ) {
+      statuses.set(row.run_id, row.kind.slice("run.".length));
+    }
+    if (carried.has(row.id)) continue;
+    let projected: EventItem[];
+    try {
+      projected = projectEvents(row, { loadBlob: load, proposalArgs: proposal, pausedProposalBefore: pausedBefore });
+    } catch {
+      continue;
+    }
+    for (const item of projected) {
+      if (item.type === "reasoning") continue;
+      const scrubbed = scrubExportItem(item);
+      if (scrubbed) segments.push({ runId: row.run_id, item: scrubbed });
     }
   }
-
   let payloadText: string;
   if (format === "jsonl") {
-    const lines: string[] = [];
-    const maxRow = deps.db.query(`SELECT MAX(id) AS id FROM events WHERE run_id IN (${runIds.map(() => "?").join(",")})`).get(...runIds) as {
-      id: number | null;
-    };
-    lines.push(JSON.stringify({ v: 1, sessionId, session, exportedAt: maxRow.id ?? 0 }));
-    for (const seg of segments) {
-      const text = itemText(seg.item);
-      const record: Record<string, unknown> = { seq: seg.seq, kind: seg.item.type, at: seg.at, runId: seg.runId };
-      if (text !== null) record["text"] = clean(text);
-      lines.push(JSON.stringify(record));
-    }
-    payloadText = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+    const lines = [
+      JSON.stringify({ v: 1, sessionId, session, exportedAt: rows.length > 0 ? rows[rows.length - 1]!.id : 0 }),
+    ];
+    for (const seg of segments) lines.push(JSON.stringify(seg.item));
+    payloadText = `${lines.join("\n")}\n`;
   } else {
-    const parts: string[] = [`# Session ${sessionId}`, ""];
-    const usage = sessionUsage(deps.db, sessionId);
-    parts.push(
+    const usage = sessionUsage(db, sessionId);
+    const parts: string[] = [
+      `# Session ${sessionId}`,
+      "",
       `mode: ${session.mode}; model: ${session.model ?? "default"}; turns: ${turnRuns.length}; tokens: ${usage.input} in / ${usage.output} out; cost: $${usage.cost.toFixed(6)} USD`,
       "",
-    );
+    ];
     let currentRun: string | null = null;
     for (const seg of segments) {
       if (seg.runId !== currentRun) {
@@ -154,30 +139,38 @@ export async function runSessionExport(
     }
     payloadText = `${parts.join("\n").trimEnd()}\n`;
   }
-
   const bytes = Buffer.byteLength(payloadText, "utf8");
   if (bytes > EXPORT_MAX_BYTES) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `export is ${bytes} bytes, over the 50 MiB limit`);
   }
-  const exportId = `export-${Date.now().toString(36)}`;
+  return payloadText;
+}
+
+export async function streamSessionExport(
+  deps: ExportDeps,
+  sessionId: string,
+  format: "markdown" | "jsonl",
+  exportId: string,
+  payloadText: string,
+): Promise<number> {
+  const chunkSize = deps.chunkSize ?? EXPORT_CHUNK_SIZE;
   const chunks: string[] = [];
-  for (let i = 0; i < payloadText.length; i += EXPORT_CHUNK_SIZE) {
-    chunks.push(payloadText.slice(i, i + EXPORT_CHUNK_SIZE));
+  for (let i = 0; i < payloadText.length; i += chunkSize) {
+    chunks.push(payloadText.slice(i, i + chunkSize));
   }
   for (let i = 0; i < chunks.length; i++) {
-    if (deps.isClosed()) break;
+    if (deps.isClosed()) return 0;
     deps.send("export.chunk", { sessionId, exportId, chunk: chunks[i], index: i });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
-  if (deps.isClosed()) {
-    return { exportId, chunks: 0 };
-  }
+  if (deps.isClosed()) return 0;
   deps.send("export.done", { sessionId, exportId, chunks: chunks.length });
   appendEvent(
     deps.db,
     sessionId,
     "session.exported",
-    { exportId, format, chunks: chunks.length, bytes },
+    { exportId, format, chunks: chunks.length, bytes: Buffer.byteLength(payloadText, "utf8") },
     { actor: "kernel" },
   );
-  return { exportId, chunks: chunks.length };
+  return chunks.length;
 }
