@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { InterruptedError } from "../../graph/engine/log-retry.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
@@ -30,6 +31,7 @@ export interface ChainOpts {
   env: Record<string, string>;
   timeoutMs: number;
   stallMs: number;
+  signal?: AbortSignal;
 }
 
 export const RAW_OUTPUT_CAP = 1 << 20;
@@ -184,17 +186,28 @@ export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: Cha
     timedOut = true;
     void killLive();
   }, opts.timeoutMs);
+  const onSignalAbort = (): void => {
+    void killLive();
+  };
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      clearTimeout(timeout);
+      throw new InterruptedError("run_cmd interrupted before spawn");
+    }
+    opts.signal.addEventListener("abort", onSignalAbort, { once: true });
+  }
   const stall = setInterval(() => {
     if (performance.now() - sink.lastOutputAt >= opts.stallMs) {
       stalled = true;
       void killLive();
     }
   }, STALL_CHECK_MS);
+  const abortedNow = (): boolean => opts.signal?.aborted === true;
   const { groups, connectors } = splitGroups(specs, ops);
   let exitCode: number | null = 0;
   try {
     for (let gi = 0; gi < groups.length; gi++) {
-      if (timedOut || stalled) break;
+      if (timedOut || stalled || abortedNow()) break;
       if (gi > 0) {
         const connector = connectors[gi - 1]!;
         if (connector === "&&" && exitCode !== 0) continue;
@@ -202,11 +215,15 @@ export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: Cha
       }
       const code = await runPipeline(groups[gi]!, opts, sink, live);
       exitCode = code;
-      if (timedOut || stalled) break;
+      if (timedOut || stalled || abortedNow()) break;
     }
   } finally {
     clearTimeout(timeout);
     clearInterval(stall);
+    opts.signal?.removeEventListener("abort", onSignalAbort);
+  }
+  if (abortedNow() && !timedOut && !stalled) {
+    throw new InterruptedError("run_cmd interrupted");
   }
   if (timedOut || stalled) {
     await killLive();
@@ -271,6 +288,7 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
     env: baseEnv,
     timeoutMs: timeoutSeconds * 1000,
     stallMs: stallSeconds * 1000,
+    signal: ctx.signal,
   });
 }
 

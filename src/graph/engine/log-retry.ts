@@ -9,6 +9,13 @@ export class WatchdogTimeoutError extends Error {
   }
 }
 
+export class InterruptedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InterruptedError";
+  }
+}
+
 export class LogUnwritableFailure extends Error {
   constructor(operation: string, causeMessage: string) {
     super(`${operation}: ${causeMessage}`);

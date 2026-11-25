@@ -13,8 +13,8 @@ import { recordToolReadSet } from "../../tools/read-set.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
-import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
-import { failRunWithReason, failSingleToolDirect } from "./outcomes.ts";
+import { WatchdogTimeoutError, InterruptedError, withLogWriteRetry } from "./log-retry.ts";
+import { failRunWithReason, failSingleToolDirect, finishInterrupted } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
@@ -300,10 +300,18 @@ export async function dispatchSingleTool(
                 verdict.autoApprovedBy ??
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
+              signal: rc.opts.signal,
             }),
           ),
     );
   } catch (e) {
+    if (e instanceof InterruptedError) {
+      const early = finishInterrupted(rc, e.message, approvedEv.id);
+      return {
+        result: { ok: false, error: e.message, earlyOutcome: early },
+        earlyReturn: early,
+      };
+    }
     if (e instanceof WatchdogTimeoutError) {
       if (def.tier !== "read") {
         try {

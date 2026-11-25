@@ -73,6 +73,7 @@ export interface ToolContext {
   editPolicy?: "exact" | "cascade";
   allowedTools?: readonly string[];
   knownTools?: readonly string[];
+  signal?: AbortSignal;
 }
 
 export interface ResolvedTarget {

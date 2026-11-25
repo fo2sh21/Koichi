@@ -25,6 +25,7 @@ import { cleanupRunBackgroundAtEnd } from "./background-cleanup.ts";
 
 import type { CursorFrame, GraphExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
 import {
+  InterruptedError,
   LogUnwritableFailure,
   enterMaintenanceReadOnly,
   getSqliteErrorInfo,
@@ -555,6 +556,9 @@ export async function executeFromState(
           try {
             execRes = driveLoop ? await driveLoop() : stepResult(await node.instance.step(execInput, rt));
           } catch (err) {
+            if (err instanceof InterruptedError) {
+              return { outcome: outcomes.finishInterrupted(rc, err instanceof Error ? err.message : String(err)) };
+            }
             if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
               throw err;
             }

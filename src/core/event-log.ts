@@ -656,6 +656,7 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
   "run.failed",
   "run.completed",
   "run.done_unverified",
+  "run.interrupted",
 ]);
 
 const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);

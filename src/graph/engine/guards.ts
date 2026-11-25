@@ -1,6 +1,6 @@
 import { wallClock } from "../../core/clock.ts";
 import { appendEvent, budgetWindowStatus } from "../../core/event-log.ts";
-import { WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
+import { InterruptedError, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
 import type { RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome } from "./types.ts";
@@ -55,6 +55,20 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
   }
   let timer: ReturnType<typeof setTimeout> | null = null;
   const abort = new AbortController();
+  const external = rc.opts.signal;
+  if (external?.aborted) {
+    throw new InterruptedError(`interrupted before ${label}`);
+  }
+  let onExternalAbort: (() => void) | null = null;
+  const externalGate = new Promise<never>((_, reject) => {
+    if (!external) return;
+    onExternalAbort = () => {
+      abort.abort();
+      reject(new InterruptedError(`interrupted during ${label}`));
+    };
+    external.addEventListener("abort", onExternalAbort, { once: true });
+  });
+  externalGate.catch(() => {});
   const p = Promise.resolve().then(() => fn(abort.signal));
   p.catch(() => {});
   try {
@@ -66,10 +80,14 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
           reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
         }, remainingMs);
       }),
+      ...(external ? [externalGate] : []),
     ]);
   } finally {
     if (timer !== null) {
       clearTimeout(timer);
+    }
+    if (external && onExternalAbort !== null) {
+      external.removeEventListener("abort", onExternalAbort);
     }
   }
 }

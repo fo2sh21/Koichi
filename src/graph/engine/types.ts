@@ -145,6 +145,7 @@ export interface GraphExecutorOptions {
   inactivityWatchdogMs?: number;
   beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
   registry?: ToolRegistry;
+  signal?: AbortSignal;
 }
 
 export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approvePlan"> {

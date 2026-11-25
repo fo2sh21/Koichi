@@ -13,8 +13,8 @@ import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, s
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
 import { maybeSwapToolsets } from "./toolset-swap.ts";
-import { canonicalJson, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
-import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
+import { canonicalJson, InterruptedError, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
+import { failRunWithReason, finishInterrupted, saveCursorAndPause } from "./outcomes.ts";
 import { cloneFramesList, markInnermostLoopCompleted, rcRegistry, type RunContext } from "./run-context.ts";
 import { pushObservation } from "./observations.ts";
 import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
@@ -95,6 +95,9 @@ export async function executeModelTurn(
       sent = await runWithInactivityTimeout(rc, `model(${node.id})`, (signal) => sendModelTurn(rc, provider, node.id, req.prompt, signal));
       break;
     } catch (e) {
+      if (e instanceof InterruptedError) {
+        return { ok: false, earlyOutcome: finishInterrupted(rc, e.message) };
+      }
       if (e instanceof WatchdogTimeoutError) {
         return {
           ok: false,

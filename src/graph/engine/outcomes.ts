@@ -99,6 +99,36 @@ export function saveCursorAndPause(
   };
 }
 
+export function finishInterrupted(
+  rc: RunContext,
+  reason?: string,
+  parentEventId?: number | null,
+): GraphRunOutcome {
+  const { db, runId, stateMap } = rc;
+  releaseActiveLeaseSafe(rc);
+  const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
+    withLogWriteRetry("finishRun.interrupted", () =>
+      finishRun(
+        db,
+        runId,
+        "run.interrupted",
+        reason ? { reason } : {},
+        "interrupted",
+        { parentId: parentEventId ?? null, actor: "kernel" },
+      ),
+    );
+  }
+  return {
+    runId,
+    status: "interrupted",
+    terminal: true,
+    ...(reason ? { reason } : {}),
+    state: Object.fromEntries(stateMap.entries()),
+    events: safeReadRun(db, runId),
+  };
+}
+
 export function failRunWithReason(
   rc: RunContext,
   reason: string,
