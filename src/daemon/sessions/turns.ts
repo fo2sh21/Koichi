@@ -157,7 +157,9 @@ async function runTurn(
     id: runId,
     tier: session.mode === "auto" ? "auto" : "direct",
     prompt: text,
+    verify: { verifierKind: "effects_hash" },
   });
+  manifest.edges = [...manifest.edges, { from: "verify-1", to: "stop-1", when: "fail" }];
   try {
     const outcome = await runGraph(deps.db, runId, manifest, {
       ...turn.execBase,

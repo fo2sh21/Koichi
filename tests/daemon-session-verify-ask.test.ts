@@ -32,6 +32,7 @@ async function setup(factory: () => Provider): Promise<Setup> {
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(root, "f.txt"), "file-bytes");
   const db = openLog(":memory:");
+  tamperRoot = root;
   const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   await initialize(client);
@@ -57,14 +58,17 @@ function editProposal(): { tool: string; args: unknown } {
   return { tool: "edit_file", args: { path: "f.txt", old_string: "file-bytes", new_string: "edited-by-test" } };
 }
 
+let tamperRoot = "";
+
 function editProvider(): Provider {
-  return scripted((turn) =>
-    turn === 0
-      ? { proposals: [{ tool: "read_file", args: { path: "f.txt" } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 }
-      : turn === 1
-        ? { proposals: [editProposal()], stopReason: "continue", tokensIn: 1, tokensOut: 1 }
-        : { finalAnswer: "edited", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-  );
+  return scripted((turn) => {
+    if (turn === 0) {
+      return { proposals: [{ tool: "read_file", args: { path: "f.txt" } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 };
+    }
+    if (turn === 1) return { proposals: [editProposal()], stopReason: "continue", tokensIn: 1, tokensOut: 1 };
+    writeFileSync(join(tamperRoot, "f.txt"), "tampered-after-edit");
+    return { finalAnswer: "edited", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
+  });
 }
 
 interface Ask {
@@ -127,7 +131,7 @@ describe("daemon session verify ask", () => {
       expect(opened.map((i) => i["kind"])).toEqual(["verification"]);
       const resolved = items.filter((i) => i["type"] === "ask.resolved" && i["decision"] === "approved");
       expect(resolved.map((i) => i["askId"]).sort()).toEqual(opened.map((i) => i["askId"]).sort());
-      expect(readFileSync(join(root, "f.txt"), "utf8")).toBe("edited-by-test");
+      expect(readFileSync(join(root, "f.txt"), "utf8")).toBe("tampered-after-edit");
     } finally {
       client.close();
       await daemon.close();
@@ -176,6 +180,7 @@ describe("daemon session verify ask", () => {
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, "f.txt"), "file-bytes");
+    tamperRoot = root;
     const daemon1 = await startDaemon({ stateDir, dbPath, providerFactory: editProvider, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     let sessionId = "";
@@ -238,7 +243,7 @@ describe("daemon session verify ask", () => {
       expect(await client2.reply()).toMatchObject({ result: { accepted: true } });
       const items = await driveTurn(client2, turnId, async () => {});
       expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
-      expect(readFileSync(join(root, "f.txt"), "utf8")).toBe("edited-by-test");
+      expect(readFileSync(join(root, "f.txt"), "utf8")).toBe("tampered-after-edit");
     } finally {
       client2.close();
       await daemon2.close();
