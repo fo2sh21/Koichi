@@ -1,0 +1,81 @@
+import { resolve } from "node:path";
+
+export type ExecMode = "plan" | "build" | "auto";
+export type ExecApprove = "none" | "deny" | "tools";
+
+export interface ExecOptions {
+  readonly prompt: string;
+  readonly projectRoot: string;
+  readonly stateDir: string | undefined;
+  readonly mode: ExecMode;
+  readonly model: string | undefined;
+  readonly json: boolean;
+  readonly approve: ExecApprove;
+  readonly noDaemon: boolean;
+}
+
+const MODES: ReadonlySet<string> = new Set(["plan", "build", "auto"]);
+const APPROVES: ReadonlySet<string> = new Set(["none", "deny", "tools"]);
+const USAGE =
+  'usage: cli.ts exec "<prompt>" [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--json] [--approve none|deny|tools] [--no-daemon]';
+
+export function parseExecArgs(raw: string[]): ExecOptions {
+  let projectRoot = process.cwd();
+  let stateDir: string | undefined;
+  let mode: ExecMode = "build";
+  let model: string | undefined;
+  let json = false;
+  let approve: ExecApprove = "none";
+  let noDaemon = false;
+  const positionals: string[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const arg = raw[i]!;
+    if (arg === "--json") {
+      json = true;
+      i++;
+      continue;
+    }
+    if (arg === "--no-daemon") {
+      noDaemon = true;
+      i++;
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const name = eq >= 0 ? arg.slice(0, eq) : arg;
+    if (
+      name === "--project-root" ||
+      name === "--state-dir" ||
+      name === "--mode" ||
+      name === "--model" ||
+      name === "--approve"
+    ) {
+      let value: string;
+      if (eq >= 0) {
+        value = arg.slice(eq + 1);
+      } else {
+        const next = raw[i + 1];
+        if (next === undefined) throw new Error(`exec: missing value for ${name}`);
+        value = next;
+        i++;
+      }
+      if (name === "--project-root") projectRoot = value;
+      else if (name === "--state-dir") stateDir = value;
+      else if (name === "--mode") {
+        if (!MODES.has(value)) throw new Error(`exec: invalid --mode ${value}, expected plan|build|auto`);
+        mode = value as ExecMode;
+      } else if (name === "--model") model = value;
+      else {
+        if (!APPROVES.has(value)) throw new Error(`exec: invalid --approve ${value}, expected none|deny|tools`);
+        approve = value as ExecApprove;
+      }
+      i++;
+      continue;
+    }
+    if (arg.startsWith("--")) throw new Error(`exec: unknown flag ${name}`);
+    positionals.push(arg);
+    i++;
+  }
+  if (positionals.length !== 1) throw new Error(USAGE);
+  return { prompt: positionals[0]!, projectRoot: resolve(projectRoot), stateDir, mode, model, json, approve, noDaemon };
+}

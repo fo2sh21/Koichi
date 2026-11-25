@@ -21,6 +21,7 @@ import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
+import { runExec } from "./exec/exec.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
@@ -402,6 +403,14 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   };
   const cmd = args[0];
 
+  if (cmd === "exec") {
+    const exitCode = await runExec(args.slice(1), {
+      stdout: (s) => process.stdout.write(s),
+      stderr: (s) => process.stderr.write(s),
+    });
+    return { exitCode, output: undefined };
+  }
+
   let snapshotDir: string | null = null;
   let db: ReturnType<typeof openLog>;
   if (readOnlyCmd) {
@@ -693,7 +702,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
+      `unknown cli command '${String(cmd)}': expected exec | run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     db.close();
@@ -704,7 +713,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 if (import.meta.main) {
   runCli(process.argv.slice(2))
     .then(({ exitCode, output }) => {
-      console.log(typeof output === "string" ? output : JSON.stringify(output, null, 2));
+      if (output !== undefined) console.log(typeof output === "string" ? output : JSON.stringify(output, null, 2));
       process.exit(exitCode);
     })
     .catch((e) => {
