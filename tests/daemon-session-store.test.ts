@@ -222,7 +222,7 @@ describe("daemon session store", () => {
     }
   });
 
-  test("delete while running is invalid_state; search and export are M3.3b", async () => {
+  test("delete while running is invalid_state; search and export work while running", async () => {
     const { daemon, client, root } = await setup(hangingProvider);
     try {
       const s = await createSession(client, 2, root);
@@ -231,9 +231,9 @@ describe("daemon session store", () => {
       client.call("sessions.delete", { sessionId: s }, 4);
       expect(errorOf(await client.reply()).code).toBe(-32005);
       client.call("sessions.search", { query: "hang" }, 5);
-      expect(errorOf(await client.reply()).code).toBe(-32602);
+      expect(Array.isArray((resultOf(await client.reply()) as { hits: unknown }).hits)).toBe(true);
       client.call("sessions.export", { sessionId: s, format: "markdown" }, 6);
-      expect(errorOf(await client.reply()).code).toBe(-32602);
+      expect(Object.keys(resultOf(await client.reply())).sort()).toEqual(["exportId", "sessionId"]);
       client.call("sessions.list", { query: "hang" }, 7);
       expect(errorOf(await client.reply()).code).toBe(-32602);
       client.call("turn.interrupt", { sessionId: s }, 8);

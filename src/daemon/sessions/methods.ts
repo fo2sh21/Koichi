@@ -4,6 +4,10 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
+import { handleSlashCommand, runRewind, SLASH_COMMANDS } from "./commands.ts";
+import { runSessionExport } from "./export.ts";
+import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
+import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
@@ -19,6 +23,7 @@ export function toSession(rec: SessionRecord): Record<string, unknown> {
     ...(rec.archived ? { archived: true } : {}),
     turnCount: rec.turnSeq,
     costUsd: rec.costUsd,
+    unread: rec.lastTurnEnd > rec.lastRead,
   };
 }
 
@@ -40,6 +45,11 @@ const SESSION_METHODS = new Set([
   "sessions.delete",
   "sessions.search",
   "sessions.export",
+  "session.read",
+  "commands.list",
+  "usage.get",
+  "rewind.list",
+  "rewind.apply",
   "sessions.setMode",
   "sessions.setModel",
 ]);
@@ -105,10 +115,67 @@ export async function handleSessionMethod(
     return { sessionId: opts.sessions.delete(p.sessionId) };
   }
   if (method === "sessions.search") {
-    throw jsonRpcError(ERROR_CODES.invalid_params, "search is M3.3b");
+    const p = params as { query: string; limit?: number };
+    let q: string;
+    try {
+      q = validateSearchQuery(p.query);
+    } catch (e) {
+      throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
+    }
+    try {
+      return { hits: searchSessions(deps.db, q, p.limit ?? 50) };
+    } catch (e) {
+      throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
+    }
   }
   if (method === "sessions.export") {
-    throw jsonRpcError(ERROR_CODES.invalid_params, "export is M3.3b");
+    const p = params as { sessionId: string; format: "markdown" | "jsonl" };
+    const { exportId } = await runSessionExport(deps, p.sessionId, p.format);
+    return { sessionId: p.sessionId, exportId };
+  }
+  if (method === "session.read") {
+    const p = params as { sessionId: string };
+    const rec = opts.sessions.markRead(p.sessionId, "user");
+    return { sessionId: p.sessionId, unread: rec.lastTurnEnd > rec.lastRead };
+  }
+  if (method === "commands.list") {
+    return { commands: SLASH_COMMANDS };
+  }
+  if (method === "usage.get") {
+    const p = params as { sessionId: string };
+    requireSession(deps, p.sessionId);
+    const u = sessionUsage(deps.db, p.sessionId);
+    return {
+      sessionId: p.sessionId,
+      tokens: { input: u.input, output: u.output, total: u.input + u.output },
+      cost: { amount: u.cost, currency: "USD" },
+    };
+  }
+  if (method === "rewind.list") {
+    const p = params as { sessionId: string };
+    requireSession(deps, p.sessionId);
+    const runs = opts.sessions.runIds(p.sessionId);
+    if (runs.length === 0) return { sessionId: p.sessionId, checkpoints: [] };
+    const placeholders = runs.map(() => "?").join(",");
+    const rows = deps.db
+      .query(
+        `SELECT c.id, c.run_id, c.label, e.ts FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id ASC`,
+      )
+      .all(...runs) as { id: number; run_id: string; label: string | null; ts: string }[];
+    const checkpoints = rows
+      .filter((r) => !(r.label ?? "").startsWith("PRE_RESTORE_"))
+      .map((r) => ({
+        checkpointId: String(r.id),
+        turnId: r.run_id,
+        at: r.ts,
+        ...(r.label ? { label: r.label } : {}),
+      }));
+    return { sessionId: p.sessionId, checkpoints };
+  }
+  if (method === "rewind.apply") {
+    const p = params as { sessionId: string; checkpointId: string };
+    await runRewind(deps, p.sessionId, p.checkpointId);
+    return { sessionId: p.sessionId, checkpointId: p.checkpointId };
   }
   if (method === "sessions.setMode") {
     const p = params as { sessionId: string; mode: "plan" | "build" | "auto" };

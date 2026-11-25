@@ -8,6 +8,7 @@ import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./se
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { SessionStore } from "./sessions/store.ts";
 import { handleSessionMethod, isSessionMethod } from "./sessions/methods.ts";
+import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 
 export { jsonRpcError } from "./sessions/errors.ts";
@@ -87,6 +88,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (isSessionMethod(method)) return handleSessionMethod(method, params, ctx, opts, deps);
       if (method === "prompt") {
         const p = params as { sessionId: string; text: string };
+        if (isSlashCommand(p.text)) {
+          const out = await handleSlashCommand(deps, p.sessionId, p.text);
+          void out;
+          return { disposition: "handled" };
+        }
         const rec = requireSession(deps, p.sessionId);
         if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
         const runId = startTurn(deps, p.sessionId, p.text);
