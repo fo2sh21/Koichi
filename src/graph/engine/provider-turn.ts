@@ -262,12 +262,15 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
 }
 
 function hasDeliveredPrompt(rc: RunContext, transcript: readonly TranscriptItem[], item: TranscriptItem & { kind: "user_text" }): boolean {
-  if (transcript.some((i) => i.kind === "user_text" && i.text === item.text)) return true;
+  const handover = rc.db
+    .query("SELECT seq FROM events WHERE run_id = ? AND kind = 'session.handover' ORDER BY seq LIMIT 1")
+    .get(rc.runId) as { seq: number } | null;
+  if (!handover && transcript.some((i) => i.kind === "user_text" && i.text === item.text)) return true;
   const blobRef = sha256Hex(Buffer.from(encodeTranscriptItem(item), "utf8"));
   return (
     rc.db
-      .query("SELECT 1 AS one FROM proj_transcript WHERE run_id = ? AND item_kind = 'user_text' AND blob_ref = ? LIMIT 1")
-      .get(rc.runId, blobRef) !== null
+      .query("SELECT 1 AS one FROM proj_transcript WHERE run_id = ? AND item_kind = 'user_text' AND blob_ref = ? AND seq > ? LIMIT 1")
+      .get(rc.runId, blobRef, handover?.seq ?? -1) !== null
   );
 }
 

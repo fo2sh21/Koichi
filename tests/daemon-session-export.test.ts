@@ -250,7 +250,7 @@ describe("daemon session export", () => {
       client.call("sessions.export", { sessionId, format: "markdown" }, 6);
       await client.reply();
       const out = await collectExport(client);
-      expect(countLine(out.text, "repeat me please")).toBe(1);
+      expect(countLine(out.text, "repeat me please")).toBe(2);
       expect(countLine(out.text, "same answer")).toBe(2);
       expect(countLine(out.text, "different answer")).toBe(1);
     } finally {
