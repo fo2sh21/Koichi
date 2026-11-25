@@ -177,7 +177,7 @@ export function acquireWorkspaceLease(
   ).sort((a, b) => norm(a).localeCompare(norm(b)));
 
   return withLocksMutex(opts.stateDir, (locksDir, stateDir) => {
-    const existingFiles = readdirSync(locksDir).filter((f) => f.endsWith(".lock"));
+    const existingFiles = readdirSync(locksDir).filter((f) => f.endsWith(".lock") && f !== "daemon.lock");
     const activeLocks: { file: string; path: string; rec: LockRecord; rootReal: string }[] = [];
 
     for (const f of existingFiles) {

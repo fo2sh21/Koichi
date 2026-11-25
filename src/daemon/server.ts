@@ -5,9 +5,11 @@ import { defaultStateDir } from "../core/state-dir.ts";
 import { createConnection } from "./connection.ts";
 import { createDispatcher } from "./dispatch.ts";
 import { resolveDaemonEndpoint } from "./endpoint.ts";
-import { Fanout, MemorySessionResolver } from "./fanout.ts";
+import { Fanout } from "./fanout.ts";
+import type { Provider } from "../providers/types.ts";
 import { acquireDaemonLock, type DaemonLock } from "./lock.ts";
 import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } from "./transport.ts";
+import { SessionStore } from "./sessions/store.ts";
 
 export const DAEMON_VERSION = "0.1.0";
 export const DAEMON_CAPABILITIES = ["event.replay", "delta"];
@@ -21,11 +23,12 @@ export interface DaemonOptions {
   daemonVersion?: string;
   capabilities?: string[];
   pollMs?: number;
+  providerFactory?: () => Provider;
 }
 
 export interface Daemon {
   readonly endpoint: string;
-  readonly sessions: MemorySessionResolver;
+  readonly sessions: SessionStore;
   close(): Promise<void>;
   waitClosed(): Promise<void>;
 }
@@ -38,9 +41,17 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   const capabilities = opts.capabilities ?? DAEMON_CAPABILITIES;
   const stdio = opts.stdio ?? false;
 
-  const sessions = new MemorySessionResolver();
+  const sessions = new SessionStore();
   const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
-  const dispatcher = createDispatcher({ sessions, fanout, daemonVersion, capabilities });
+  const dispatcher = createDispatcher({
+    sessions,
+    fanout,
+    daemonVersion,
+    capabilities,
+    db,
+    stateDir,
+    ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
+  });
 
   let lock: DaemonLock | null = null;
   let listener: DaemonListener | null = null;
@@ -102,7 +113,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   if (opts.idleExitMs !== undefined && !stdio) {
     const idleExitMs = opts.idleExitMs;
     idleTimer = setInterval(() => {
-      if (openCount.n === 0 && Date.now() - lastActivity > idleExitMs) {
+      if (openCount.n === 0 && sessions.activeTurnCount() === 0 && Date.now() - lastActivity > idleExitMs) {
         void doShutdown();
       }
     }, Math.min(1000, Math.max(50, idleExitMs)));

@@ -1,8 +1,10 @@
+import { argHash } from "../gateway/grants.ts";
 import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 
 export interface ProjectOptions {
   loadBlob?: (ref: string) => unknown;
+  proposalArgs?: (proposalEventId: number) => { tool: string; args: unknown } | null;
 }
 
 function scrubText(value: unknown): string {
@@ -144,7 +146,7 @@ function projectToolApproved(row: LogEvent, payload: Record<string, unknown>): E
   });
 }
 
-function projectRunPaused(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
   const reason = strField(payload, "reason") ?? "";
   if (reason === "awaiting-ask" || reason === "awaiting-amendment") {
     const tool = strField(payload, "tool");
@@ -158,6 +160,12 @@ function projectRunPaused(row: LogEvent, payload: Record<string, unknown>): Even
       title,
     };
     if (tool) item["tool"] = clip(tool, 256);
+    if (row.parent_id !== null && typeof opts.proposalArgs === "function") {
+      try {
+        const proposal = opts.proposalArgs(row.parent_id);
+        if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
+      } catch {}
+    }
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);
@@ -175,13 +183,13 @@ function projectRunPaused(row: LogEvent, payload: Record<string, unknown>): Even
 
 function projectAskResolved(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
   if (payload["denied"] === true) {
-    return finish({ type: "ask.resolved", askId: `e${row.id}`, decision: "denied", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "denied", by: byFor(row.actor) });
   }
   if (strField(payload, "humanApprovalId") !== null) {
-    return finish({ type: "ask.resolved", askId: `e${row.id}`, decision: "approved", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "approved", by: byFor(row.actor) });
   }
   if ("answer" in payload) {
-    return finish({ type: "ask.resolved", askId: `e${row.id}`, decision: "answered", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "answered", by: byFor(row.actor) });
   }
   return null;
 }
@@ -189,7 +197,13 @@ function projectAskResolved(row: LogEvent, payload: Record<string, unknown>): Ev
 function projectRunTerminal(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
   const reason = strField(payload, "reason") ?? strField(payload, "detail") ?? strField(payload, "summary");
   const status =
-    row.kind === "run.completed" ? "succeeded" : row.kind === "run.failed" ? "failed" : "done_unverified";
+    row.kind === "run.completed"
+      ? "succeeded"
+      : row.kind === "run.failed"
+        ? "failed"
+        : row.kind === "run.interrupted"
+          ? "interrupted"
+          : "done_unverified";
   const item: Record<string, unknown> = { type: "turn.ended", turnId: row.run_id, status };
   if (reason) item["reason"] = clip(scrubText(reason), 4096);
   if (row.kind === "run.done_unverified") {
@@ -309,11 +323,11 @@ export function projectEvents(row: LogEvent, opts: ProjectOptions = {}): EventIt
   const payload = parsePayload(row);
   if (!payload) return [];
   if (row.kind === "transcript.append") return projectTranscriptAppend(row, payload, opts);
-  const one = projectSingle(row, payload);
+  const one = projectSingle(row, payload, opts);
   return one ? [one] : [];
 }
 
-function projectSingle(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
   switch (row.kind) {
     case "tool.proposed":
       return projectToolProposed(row, payload);
@@ -324,12 +338,13 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>): EventIt
     case "tool.approved":
       return projectToolApproved(row, payload);
     case "run.paused":
-      return projectRunPaused(row, payload);
+      return projectRunPaused(row, payload, opts);
     case "ask.resolved":
       return projectAskResolved(row, payload);
     case "run.completed":
     case "run.failed":
     case "run.done_unverified":
+    case "run.interrupted":
       return projectRunTerminal(row, payload);
     case "verifier.passed":
     case "verifier.failed":

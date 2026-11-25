@@ -1,0 +1,188 @@
+import { finishRun, readRun } from "../../core/event-log.ts";
+import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { loadProjectPolicy } from "../../gateway/policy.ts";
+import { argHash } from "../../gateway/grants.ts";
+import { runGraph, type GraphRunOutcome } from "../../graph/executor.ts";
+import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
+import { buildReActGraph } from "../../graph/nodes.ts";
+import type { Provider } from "../../providers/types.ts";
+import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
+import { defaultRegistry } from "../../tools/registry.ts";
+import { ERROR_CODES } from "../../protocol/errors.ts";
+import type { Fanout } from "../fanout.ts";
+import { jsonRpcError } from "../dispatch.ts";
+import { SessionStore, type PendingAsk, type SessionRecord } from "./store.ts";
+
+export interface SessionDeps {
+  db: Database;
+  sessions: SessionStore;
+  fanout: Fanout;
+  stateDir: string;
+  providerFactory?: () => Provider;
+}
+
+export function execMode(session: SessionRecord): "plan" | "build" {
+  return session.mode === "plan" ? "plan" : "build";
+}
+
+export function requireSession(deps: SessionDeps, sessionId: string): SessionRecord {
+  const session = deps.sessions.get(sessionId);
+  if (!session) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+  return session;
+}
+
+export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions {
+  if (deps.providerFactory) {
+    return { mode: execMode(session), projectRoot: session.projectRoot, stateDir: deps.stateDir, provider: deps.providerFactory() };
+  }
+  const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot);
+  if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
+  return {
+    mode: execMode(session),
+    projectRoot: session.projectRoot,
+    stateDir: deps.stateDir,
+    ...live.modelOpts,
+    ...(live.quota ? { quota: live.quota } : {}),
+    ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
+    ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
+    ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
+    ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
+  };
+}
+
+export function buildPromptText(session: SessionRecord, extra: string): string {
+  const parts: string[] = [];
+  for (const note of session.btwNotes) parts.push(`<btw>\n${note}\n</btw>`);
+  session.btwNotes = [];
+  if (session.steerQueue.length > 0) {
+    parts.push(session.steerQueue.join("\n"));
+    session.steerQueue = [];
+  }
+  if (extra.length > 0) parts.push(extra);
+  return parts.join("\n\n");
+}
+
+function readProposalArgs(db: Database, proposalEventId: number): { tool: string; args: unknown } | null {
+  try {
+    const row = db
+      .query("SELECT kind, payload FROM events WHERE id = ?")
+      .get(proposalEventId) as { kind: string; payload: string } | null;
+    if (!row || row.kind !== "tool.proposed") return null;
+    const rec = JSON.parse(row.payload) as Record<string, unknown>;
+    if (typeof rec["tool"] !== "string") return null;
+    return { tool: rec["tool"], args: "args" in rec ? rec["args"] : {} };
+  } catch {
+    return null;
+  }
+}
+
+export function extractPendingAsk(db: Database, runId: string): PendingAsk | null {
+  let paused: { parent_id: number | null; payload: string } | null = null;
+  try {
+    for (const e of readRun(db, runId)) {
+      if (e.kind === "run.paused") paused = { parent_id: e.parent_id, payload: e.payload };
+    }
+  } catch {
+    return null;
+  }
+  if (!paused || paused.parent_id === null) return null;
+  let reason = "";
+  let tool: string | null = null;
+  try {
+    const rec = JSON.parse(paused.payload) as Record<string, unknown>;
+    if (typeof rec["reason"] === "string") reason = rec["reason"];
+    if (typeof rec["tool"] === "string") tool = rec["tool"];
+  } catch {
+    return null;
+  }
+  if (reason !== "awaiting-ask" && reason !== "awaiting-amendment") return null;
+  const proposal = readProposalArgs(db, paused.parent_id);
+  if (!proposal) return null;
+  return {
+    askId: `p${paused.parent_id}`,
+    argHash: argHash(proposal.tool, proposal.args),
+    proposalEventId: paused.parent_id,
+    kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
+  };
+}
+
+export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: string, outcome: GraphRunOutcome): void {
+  const turn = session.turn;
+  if (!turn || turn.runId !== runId) return;
+  if (outcome.status === "paused") {
+    turn.phase = "waiting";
+    turn.pendingAsk = extractPendingAsk(deps.db, runId);
+    return;
+  }
+  session.turn = null;
+  if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
+}
+
+async function runTurn(deps: SessionDeps, session: SessionRecord, runId: string, text: string): Promise<void> {
+  const turn = session.turn;
+  if (!turn || turn.runId !== runId) return;
+  const manifest = buildReActGraph({
+    id: runId,
+    tier: session.mode === "auto" ? "auto" : "direct",
+    prompt: text,
+  });
+  try {
+    const outcome = await runGraph(deps.db, runId, manifest, {
+      ...turn.execBase,
+      signal: turn.controller.signal,
+      onDelta: (d) => {
+        try {
+          deps.fanout.publishDelta(session.sessionId, {
+            sessionId: session.sessionId,
+            turnId: runId,
+            itemId: runId,
+            stream: d.stream,
+            chunk: d.chunk,
+          });
+        } catch {}
+      },
+    });
+    settleTurn(deps, session, runId, outcome);
+  } catch {
+    if (session.turn?.runId === runId) session.turn = null;
+  }
+}
+
+export function startTurn(deps: SessionDeps, sessionId: string, extraText: string): string | null {
+  const session = requireSession(deps, sessionId);
+  if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
+  const text = buildPromptText(session, extraText);
+  if (text.trim().length === 0) return null;
+  const execBase = turnExecBase(deps, session);
+  session.turnSeq++;
+  const runId = `${sessionId}-t${session.turnSeq}`;
+  session.runIds.push(runId);
+  const controller = new AbortController();
+  session.turn = { runId, controller, phase: "running", pendingAsk: null, execBase };
+  void runTurn(deps, session, runId, text);
+  return runId;
+}
+
+function runStatus(db: Database, runId: string): string | null {
+  try {
+    const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+    return row?.status ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function interruptTurn(deps: SessionDeps, sessionId: string): void {
+  const session = requireSession(deps, sessionId);
+  const turn = session.turn;
+  if (!turn) throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
+  turn.controller.abort();
+  if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
+    try {
+      finishRun(deps.db, turn.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
+    } catch {}
+    session.turn = null;
+    if (session.steerQueue.length > 0) startTurn(deps, sessionId, "");
+  }
+}

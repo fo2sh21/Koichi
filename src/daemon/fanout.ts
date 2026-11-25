@@ -248,6 +248,22 @@ export class Fanout {
     }
   }
 
+  private proposalArgs(proposalEventId: number): { tool: string; args: unknown } | null {
+    try {
+      const row = this.db
+        .query("SELECT kind, payload FROM events WHERE id = ?")
+        .get(proposalEventId) as { kind: string; payload: string } | null;
+      if (!row || row.kind !== "tool.proposed") return null;
+      const parsed: unknown = JSON.parse(row.payload);
+      if (typeof parsed !== "object" || parsed === null) return null;
+      const rec = parsed as Record<string, unknown>;
+      if (typeof rec["tool"] !== "string") return null;
+      return { tool: rec["tool"] as string, args: "args" in rec ? rec["args"] : {} };
+    } catch {
+      return null;
+    }
+  }
+
   private firstEventId(runId: string): number {
     const cached = this.firstIds.get(runId);
     if (cached !== undefined) return cached;
@@ -296,7 +312,10 @@ export class Fanout {
         sub.lastSent = row.id;
         let items: ReturnType<typeof projectEvents> = [];
         try {
-          items = projectEvents(row, { loadBlob: (ref) => this.loadBlob(ref) });
+          items = projectEvents(row, {
+            loadBlob: (ref) => this.loadBlob(ref),
+            proposalArgs: (id) => this.proposalArgs(id),
+          });
         } catch {
           items = [];
         }
