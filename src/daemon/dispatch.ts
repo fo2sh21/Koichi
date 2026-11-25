@@ -20,6 +20,8 @@ function toSession(rec: SessionRecord): Record<string, unknown> {
     ...(rec.model !== undefined ? { model: rec.model } : {}),
     ...(rec.effort !== undefined ? { effort: rec.effort } : {}),
     ...(rec.archived ? { archived: true } : {}),
+    turnCount: rec.turnSeq,
+    costUsd: rec.costUsd,
   };
 }
 

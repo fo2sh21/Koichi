@@ -52,5 +52,7 @@ export const Session = z.strictObject({
   model: z.string().min(1).optional(),
   effort: Effort.optional(),
   archived: z.boolean().optional(),
+  turnCount: z.number().int().nonnegative().optional(),
+  costUsd: z.number().nonnegative().optional(),
 });
 export type Session = z.infer<typeof Session>;

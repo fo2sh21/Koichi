@@ -85,6 +85,8 @@ describe("daemon session persistence", () => {
         expect(got.sessionId).toBe(sessionId);
         expect(got.title).toBe("Persist me");
         expect(got.mode).toBe("build");
+        expect(got.turnCount).toBe(2);
+        expect(got.costUsd).toBe(0);
         const getKeys = { model: "model" in got, turnCount: "turnCount" in got };
         client2.call("sessions.list", {}, 3);
         const listed = (((await client2.reply())["result"] as { sessions: Record<string, unknown>[] }).sessions).find(

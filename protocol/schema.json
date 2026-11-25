@@ -2180,6 +2180,10 @@
               "archived": {
                 "type": "boolean"
               },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
               "effort": {
                 "enum": [
                   "low",
@@ -2214,6 +2218,11 @@
                 "maxLength": 256,
                 "minLength": 1,
                 "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -2283,6 +2292,10 @@
               "archived": {
                 "type": "boolean"
               },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
               "effort": {
                 "enum": [
                   "low",
@@ -2317,6 +2330,11 @@
                 "maxLength": 256,
                 "minLength": 1,
                 "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -2434,6 +2452,10 @@
               "archived": {
                 "type": "boolean"
               },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
               "effort": {
                 "enum": [
                   "low",
@@ -2468,6 +2490,11 @@
                 "maxLength": 256,
                 "minLength": 1,
                 "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -2522,6 +2549,10 @@
                 "archived": {
                   "type": "boolean"
                 },
+                "costUsd": {
+                  "minimum": 0,
+                  "type": "number"
+                },
                 "effort": {
                   "enum": [
                     "low",
@@ -2556,6 +2587,11 @@
                   "maxLength": 256,
                   "minLength": 1,
                   "type": "string"
+                },
+                "turnCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
                 }
               },
               "required": [
@@ -2605,6 +2641,10 @@
               "archived": {
                 "type": "boolean"
               },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
               "effort": {
                 "enum": [
                   "low",
@@ -2639,6 +2679,11 @@
                 "maxLength": 256,
                 "minLength": 1,
                 "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [
@@ -2887,6 +2932,10 @@
               "archived": {
                 "type": "boolean"
               },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
               "effort": {
                 "enum": [
                   "low",
@@ -2921,6 +2970,11 @@
                 "maxLength": 256,
                 "minLength": 1,
                 "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
               }
             },
             "required": [

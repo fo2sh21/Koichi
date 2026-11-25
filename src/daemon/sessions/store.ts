@@ -4,6 +4,7 @@ import { appendEvent, scrubSecrets, setRunStatus, startRun } from "../../core/ev
 import {
   listProjectedSessions,
   projectedSession,
+  sessionCost,
   sessionMaxTurn,
   sessionTurnRuns,
 } from "../../core/projections.ts";
@@ -39,6 +40,7 @@ export interface SessionRecord {
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh";
   archived: boolean;
+  costUsd: number;
   runIds: string[];
   turn: ActiveTurn | null;
   steerQueue: string[];
@@ -75,6 +77,7 @@ function blankRecord(sessionId: string): SessionRecord {
     projectRoot: "",
     mode: "build",
     archived: false,
+    costUsd: 0,
     runIds: [],
     turn: null,
     steerQueue: [],
@@ -109,6 +112,7 @@ export class SessionStore implements SessionResolver {
     rec.archived = row.archived === 1;
     rec.runIds = sessionTurnRuns(this.db, rec.sessionId).map((t) => t.runId);
     rec.turnSeq = sessionMaxTurn(this.db, rec.sessionId);
+    rec.costUsd = sessionCost(this.db, rec.sessionId);
     return rec;
   }
 

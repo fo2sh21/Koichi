@@ -326,34 +326,6 @@ const RUNS_COLS = "id, parent_run_id, fork_event_id, tier, profile, status, crea
 const IDX_RUNS_OPEN_V5 =
   "CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified')";
 
-/** Session projection tables for schema v6. Fresh DBs get them from schema.sql; old logs get them here. */
-const SESSION_TABLES_V6 = [
-  `CREATE TABLE IF NOT EXISTS proj_sessions (
-    run_id TEXT PRIMARY KEY REFERENCES runs(id),
-    project_root TEXT NOT NULL,
-    title TEXT,
-    mode TEXT NOT NULL DEFAULT 'build',
-    model TEXT,
-    effort TEXT,
-    archived INTEGER NOT NULL DEFAULT 0,
-    deleted INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL DEFAULT 0,
-    last_activity INTEGER NOT NULL DEFAULT 0,
-    turn_count INTEGER NOT NULL DEFAULT 0
-  )`,
-  `CREATE TABLE IF NOT EXISTS proj_session_runs (
-    run_id TEXT NOT NULL REFERENCES runs(id),
-    turn_run_id TEXT NOT NULL,
-    turn INTEGER NOT NULL,
-    PRIMARY KEY (run_id, turn_run_id)
-  )`,
-  "CREATE INDEX IF NOT EXISTS idx_proj_session_runs_turn ON proj_session_runs(turn_run_id)",
-];
-
-function ensureSessionTables(db: Database): void {
-  for (const ddl of SESSION_TABLES_V6) db.exec(ddl);
-}
-
 function runsStatusNeedsWidening(db: Database): boolean {
   const row = q(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() as {
     sql: string;
@@ -377,10 +349,6 @@ function migrate(db: Database): void {
     try {
       // Re-read inside the lock: a concurrent opener may have migrated already.
       const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
-      // Session projection tables are created idempotently on every open (no
-      // version bump): old logs have no session.* events, so there is nothing
-      // to backfill, and the version-pinned migration tests stay exact.
-      ensureSessionTables(db);
       if (cur.version < SCHEMA_VERSION) {
         if (runsStatusNeedsWidening(db)) widenRunsStatus(db);
         ensureV3Shapes(db);
