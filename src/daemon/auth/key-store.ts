@@ -72,6 +72,8 @@ export function secretsKeyBackend(service: string): KeyBackend {
 }
 
 export async function defaultKeyBackend(): Promise<KeyBackend> {
+  const override = process.env.KOICHI_KEY_DIR;
+  if (override && override.length > 0) return fileKeyBackend(override);
   try {
     await loadOsSecrets().get({ service: "koichi", name: "probe" });
     return secretsKeyBackend("koichi");

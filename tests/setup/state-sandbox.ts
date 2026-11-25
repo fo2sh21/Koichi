@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STATE_DIR_ENV } from "../../src/core/app-name.ts";
 
+process.env.KOICHI_KEY_DIR = mkdtempSync(join(tmpdir(), "lma-keys-"));
+
 const active: Array<{ prev: string | undefined; prevFetch: string | undefined; dir: string }> = [];
 
 beforeEach(() => {
