@@ -110,7 +110,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
 export function logTurnEnded(deps: SessionDeps, session: SessionRecord, runId: string, status: string): void {
   try {
     appendEvent(deps.db, session.sessionId, "session.turn_ended", { runId, status }, { actor: "kernel" });
-    if (deps.fanout.subscriberCount(session.sessionId) === 0) {
+    if (deps.fanout.subscriberCount(session.sessionId) > 0) {
       appendEvent(deps.db, session.sessionId, "session.read", {}, { actor: "kernel" });
     }
   } finally {

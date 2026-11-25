@@ -113,10 +113,53 @@ async function waitTurnEnd(client: Client, turnId: string): Promise<void> {
   }
 }
 
+async function waitTurnCount(client: Client, sessionId: string, n: number): Promise<Record<string, unknown>> {
+  for (;;) {
+    client.call("sessions.get", { sessionId }, 900);
+    const s = sessionOf(await client.reply());
+    if ((s["turnCount"] as number) >= n) return s;
+    await Bun.sleep(50);
+  }
+}
+
+async function startRestarted(opts: Parameters<typeof startDaemon>[0]): Promise<Awaited<ReturnType<typeof startDaemon>>> {
+  let last: unknown;
+  for (let i = 0; i < 50; i++) {
+    try {
+      return await startDaemon(opts);
+    } catch (e) {
+      last = e;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  throw last;
+}
+
 describe("daemon session unread", () => {
-  test("turn end with subscriber sets unread; session.read clears it", async () => {
+  test("unobserved turn end sets unread; subscribe and session.read clear it", async () => {
     const { daemon, client, sessionId } = await setup([
       { finalAnswer: "first", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ]);
+    try {
+      client.call("prompt", { sessionId, text: "hello" }, 3);
+      await client.reply();
+      const s1 = await waitTurnCount(client, sessionId, 1);
+      expect(s1["unread"]).toBe(true);
+      client.call("sessions.subscribe", { sessionId }, 4);
+      await client.reply();
+      client.call("sessions.get", { sessionId }, 5);
+      expect(sessionOf(await client.reply())["unread"]).toBe(false);
+      client.call("session.read", { sessionId }, 6);
+      expect(resultOf(await client.reply())["unread"]).toBe(false);
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("observed turn end auto-marks read while a subscriber watches", async () => {
+    const { daemon, client, sessionId } = await setup([
+      { finalAnswer: "watched", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     ]);
     try {
       client.call("sessions.subscribe", { sessionId }, 3);
@@ -125,10 +168,6 @@ describe("daemon session unread", () => {
       const turnId = (resultOf(await client.reply())["turnId"] as string) ?? "";
       await waitTurnEnd(client, turnId);
       client.call("sessions.get", { sessionId }, 5);
-      expect(sessionOf(await client.reply())["unread"]).toBe(true);
-      client.call("session.read", { sessionId }, 6);
-      expect(resultOf(await client.reply())["unread"]).toBe(false);
-      client.call("sessions.get", { sessionId }, 7);
       expect(sessionOf(await client.reply())["unread"]).toBe(false);
     } finally {
       client.close();
@@ -136,25 +175,42 @@ describe("daemon session unread", () => {
     }
   });
 
-  test("turn end with no subscribers auto-marks read", async () => {
-    const { daemon, client, sessionId } = await setup([
-      { finalAnswer: "solo", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-    ]);
+  test("unread survives a daemon restart", async () => {
+    const base = mkdtempSync(join(tmpdir(), "lma-unread-restart-"));
+    dirs.push(base);
+    const root = join(base, "proj");
+    const stateDir = join(base, "state");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    const dbPath = join(base, "runs.db");
+    const provider = scripted([{ finalAnswer: "unseen", stopReason: "completed", tokensIn: 1, tokensOut: 1 }]);
+    const daemon = await startDaemon({ stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
+    const client = attach(await dial(daemon.endpoint));
+    let sessionId = "";
     try {
+      client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
+      await client.reply();
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      sessionId = ((await client.reply())["result"] as { session: { sessionId: string } }).session.sessionId;
       client.call("prompt", { sessionId, text: "hello" }, 3);
       await client.reply();
-      for (;;) {
-        client.call("sessions.get", { sessionId }, 4);
-        const s = sessionOf(await client.reply());
-        if (s["turnCount"] === 1) {
-          expect(s["unread"]).toBe(false);
-          break;
-        }
-        await Bun.sleep(50);
-      }
+      const s1 = await waitTurnCount(client, sessionId, 1);
+      expect(s1["unread"]).toBe(true);
     } finally {
       client.close();
       await daemon.close();
+    }
+    const daemon2 = await startRestarted({ stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
+    const client2 = attach(await dial(daemon2.endpoint));
+    try {
+      client2.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
+      await client2.reply();
+      client2.call("sessions.list", {}, 2);
+      const sessions = (resultOf(await client2.reply())["sessions"] as Record<string, unknown>[]);
+      expect(sessions.map((s) => s["unread"])).toEqual([true]);
+    } finally {
+      client2.close();
+      await daemon2.close();
     }
   });
 
@@ -180,11 +236,10 @@ describe("daemon session unread", () => {
       client.call("prompt", { sessionId, text: "write the big file" }, 4);
       const turn1 = (resultOf(await client.reply())["turnId"] as string) ?? "";
       await waitTurnEnd(client, turn1);
-      client.call("session.read", { sessionId }, 5);
-      await client.reply();
       const before = db.query("SELECT last_read AS lastRead FROM proj_sessions WHERE run_id = ?").get(sessionId) as {
         lastRead: number | null;
       };
+      expect(before.lastRead).toBeGreaterThan(0);
       client.call("prompt", { sessionId, text: "/compact" }, 6);
       expect(resultOf(await client.reply())["disposition"]).toBe("handled");
       client.call("prompt", { sessionId, text: "again" }, 7);
@@ -195,9 +250,9 @@ describe("daemon session unread", () => {
       const after = db.query("SELECT last_read AS lastRead FROM proj_sessions WHERE run_id = ?").get(sessionId) as {
         lastRead: number | null;
       };
-      expect(after.lastRead).toBe(before.lastRead);
+      expect(after.lastRead).toBeGreaterThanOrEqual(before.lastRead ?? 0);
       client.call("sessions.get", { sessionId }, 8);
-      expect(sessionOf(await client.reply())["unread"]).toBe(true);
+      expect(sessionOf(await client.reply())["unread"]).toBe(false);
     } finally {
       client.close();
       await daemon.close();

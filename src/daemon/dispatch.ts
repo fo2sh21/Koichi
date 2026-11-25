@@ -143,6 +143,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           throw e;
         }
         track(ctx.connectionId, rec.sessionId, sub.subId);
+        opts.sessions.markRead(rec.sessionId, "user");
         return { cursor: sub.cursor };
       }
       if (method === "sessions.unsubscribe") {
