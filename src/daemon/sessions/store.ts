@@ -1,5 +1,16 @@
 import { randomBytes } from "node:crypto";
+import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
+import { appendEvent, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
+import {
+  listProjectedSessions,
+  projectedSession,
+  sessionMaxTurn,
+  sessionTurnRuns,
+} from "../../core/projections.ts";
+import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
+import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
 
 export type SessionMode = "plan" | "build" | "auto";
@@ -27,6 +38,7 @@ export interface SessionRecord {
   mode: SessionMode;
   model?: string;
   effort?: "low" | "medium" | "high" | "xhigh";
+  archived: boolean;
   runIds: string[];
   turn: ActiveTurn | null;
   steerQueue: string[];
@@ -43,75 +55,219 @@ export interface SessionCreate {
   effort?: SessionRecord["effort"];
 }
 
-export class SessionStore implements SessionResolver {
-  private readonly records = new Map<string, SessionRecord>();
+export interface SessionListQuery {
+  archived?: boolean;
+  limit?: number;
+  before?: string;
+}
 
-  create(init: SessionCreate): SessionRecord {
-    const sessionId = randomBytes(8).toString("hex");
-    const rec: SessionRecord = {
-      sessionId,
-      projectRoot: init.projectRoot,
-      ...(init.title !== undefined ? { title: init.title } : {}),
-      mode: init.mode,
-      ...(init.model !== undefined ? { model: init.model } : {}),
-      ...(init.effort !== undefined ? { effort: init.effort } : {}),
-      runIds: [],
-      turn: null,
-      steerQueue: [],
-      btwNotes: [],
-      turnSeq: 0,
-      answeredAsks: new Set(),
-    };
-    this.records.set(sessionId, rec);
+function deriveTitle(text: string): string | null {
+  const first = text.split("\n", 1)[0]?.trim() ?? "";
+  if (first.length === 0) return null;
+  const scrubbed = String(scrubSecrets(first) ?? "").trim();
+  if (scrubbed.length === 0) return null;
+  return scrubbed.slice(0, 80).trim() || null;
+}
+
+function blankRecord(sessionId: string): SessionRecord {
+  return {
+    sessionId,
+    projectRoot: "",
+    mode: "build",
+    archived: false,
+    runIds: [],
+    turn: null,
+    steerQueue: [],
+    btwNotes: [],
+    turnSeq: 0,
+    answeredAsks: new Set(),
+  };
+}
+
+export class SessionStore implements SessionResolver {
+  private readonly db: Database;
+  private readonly live = new Map<string, SessionRecord>();
+
+  constructor(db: Database) {
+    this.db = db;
+  }
+
+  private refresh(rec: SessionRecord): SessionRecord | null {
+    const row = projectedSession(this.db, rec.sessionId);
+    if (!row) {
+      this.live.delete(rec.sessionId);
+      return null;
+    }
+    rec.projectRoot = unscrubHomeDir(row.project_root);
+    if (row.title !== null) rec.title = row.title;
+    else delete rec.title;
+    rec.mode = row.mode as SessionMode;
+    if (row.model !== null) rec.model = row.model;
+    else delete rec.model;
+    if (row.effort !== null) rec.effort = row.effort as SessionRecord["effort"];
+    else delete rec.effort;
+    rec.archived = row.archived === 1;
+    rec.runIds = sessionTurnRuns(this.db, rec.sessionId).map((t) => t.runId);
+    rec.turnSeq = sessionMaxTurn(this.db, rec.sessionId);
     return rec;
   }
 
+  create(init: SessionCreate): SessionRecord {
+    const sessionId = randomBytes(8).toString("hex");
+    startRun(this.db, sessionId, { tier: "direct", profile: "coding" });
+    setRunStatus(this.db, sessionId, "paused", "kernel");
+    appendEvent(
+      this.db,
+      sessionId,
+      "session.created",
+      {
+        projectRoot: init.projectRoot,
+        mode: init.mode,
+        ...(init.title !== undefined ? { title: init.title } : {}),
+        ...(init.model !== undefined ? { model: init.model } : {}),
+        ...(init.effort !== undefined ? { effort: init.effort } : {}),
+      },
+      { actor: "user" },
+    );
+    const rec = blankRecord(sessionId);
+    this.live.set(sessionId, rec);
+    const hydrated = this.refresh(rec);
+    if (!hydrated) throw jsonRpcError(ERROR_CODES.internal, `session ${sessionId} vanished after create`);
+    return hydrated;
+  }
+
   get(sessionId: string): SessionRecord | null {
-    return this.records.get(sessionId) ?? null;
+    let rec = this.live.get(sessionId);
+    if (!rec) {
+      if (!projectedSession(this.db, sessionId)) return null;
+      rec = blankRecord(sessionId);
+      this.live.set(sessionId, rec);
+    }
+    return this.refresh(rec);
   }
 
   exists(sessionId: string): boolean {
-    return this.records.has(sessionId);
+    return projectedSession(this.db, sessionId) !== null;
   }
 
   runIds(sessionId: string): readonly string[] {
-    return this.records.get(sessionId)?.runIds ?? [];
-  }
-
-  add(sessionId: string, runId: string): void {
-    let rec = this.records.get(sessionId);
-    if (!rec) {
-      rec = {
-        sessionId,
-        projectRoot: "",
-        mode: "build",
-        runIds: [],
-        turn: null,
-        steerQueue: [],
-        btwNotes: [],
-        turnSeq: 0,
-        answeredAsks: new Set(),
-      };
-      this.records.set(sessionId, rec);
-    }
-    if (!rec.runIds.includes(runId)) rec.runIds.push(runId);
-  }
-
-  remove(sessionId: string, runId: string): void {
-    const rec = this.records.get(sessionId);
-    if (!rec) return;
-    rec.runIds = rec.runIds.filter((id) => id !== runId);
+    if (!projectedSession(this.db, sessionId)) return [];
+    return [sessionId, ...sessionTurnRuns(this.db, sessionId).map((t) => t.runId)];
   }
 
   all(): SessionRecord[] {
-    return [...this.records.values()];
+    const out: SessionRecord[] = [];
+    let before: string | undefined;
+    for (;;) {
+      const page = listProjectedSessions(this.db, { limit: 1000, ...(before !== undefined ? { before } : {}) });
+      for (const row of page.rows) {
+        const rec = this.get(row.session_id);
+        if (rec) out.push(rec);
+      }
+      if (page.next === null) return out;
+      before = page.next;
+    }
+  }
+
+  list(query: SessionListQuery): { rows: SessionRecord[]; next: string | null } {
+    let page;
+    try {
+      page = listProjectedSessions(this.db, {
+        ...(query.archived !== undefined ? { archived: query.archived } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        ...(query.before !== undefined ? { before: query.before } : {}),
+      });
+    } catch {
+      throw jsonRpcError(ERROR_CODES.invalid_params, `invalid before cursor: ${query.before}`);
+    }
+    const rows: SessionRecord[] = [];
+    for (const row of page.rows) {
+      const rec = this.get(row.session_id);
+      if (rec) rows.push(rec);
+    }
+    return { rows, next: page.next };
   }
 
   activeTurnCount(): number {
     let n = 0;
-    for (const rec of this.records.values()) {
+    for (const rec of this.live.values()) {
       if (rec.turn !== null) n++;
     }
     return n;
+  }
+
+  private mutate(sessionId: string, kind: string, payload: Record<string, unknown>): SessionRecord {
+    const rec = this.get(sessionId);
+    if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    appendEvent(this.db, sessionId, kind, payload, { actor: "user" });
+    const updated = this.refresh(rec);
+    if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    return updated;
+  }
+
+  rename(sessionId: string, title: string): SessionRecord {
+    return this.mutate(sessionId, "session.renamed", { title });
+  }
+
+  ensureTitle(sessionId: string, text: string): void {
+    const rec = this.get(sessionId);
+    if (!rec || rec.title !== undefined) return;
+    const title = deriveTitle(text);
+    if (title === null) return;
+    appendEvent(this.db, sessionId, "session.renamed", { title }, { actor: "kernel" });
+    this.refresh(rec);
+  }
+
+  archive(sessionId: string): SessionRecord {
+    return this.mutate(sessionId, "session.archived", {});
+  }
+
+  unarchive(sessionId: string): SessionRecord {
+    return this.mutate(sessionId, "session.unarchived", {});
+  }
+
+  delete(sessionId: string): string {
+    const rec = this.get(sessionId);
+    if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
+    appendEvent(this.db, sessionId, "session.deleted", {}, { actor: "user" });
+    this.live.delete(sessionId);
+    return sessionId;
+  }
+
+  setMode(sessionId: string, mode: SessionMode): SessionRecord {
+    return this.mutate(sessionId, "session.mode_changed", { mode });
+  }
+
+  setModel(sessionId: string, model: string, effort?: SessionRecord["effort"]): SessionRecord {
+    return this.mutate(sessionId, "session.model_changed", {
+      model,
+      ...(effort !== undefined ? { effort } : {}),
+    });
+  }
+
+  beginTurn(sessionId: string): string {
+    const rec = this.get(sessionId);
+    if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    const turn = sessionMaxTurn(this.db, sessionId) + 1;
+    const runId = `${sessionId}-t${turn}`;
+    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn }, { actor: "kernel" });
+    const updated = this.refresh(rec);
+    if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    return runId;
+  }
+
+  add(sessionId: string, runId: string): void {
+    let rec = this.get(sessionId);
+    if (!rec) {
+      startRun(this.db, sessionId, { tier: "direct", profile: "coding" });
+      setRunStatus(this.db, sessionId, "paused", "kernel");
+      appendEvent(this.db, sessionId, "session.created", { projectRoot: "/", mode: "build" }, { actor: "kernel" });
+      rec = this.get(sessionId);
+      if (!rec) throw jsonRpcError(ERROR_CODES.internal, `session ${sessionId} vanished after create`);
+    }
+    const turn = sessionMaxTurn(this.db, sessionId) + 1;
+    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn }, { actor: "kernel" });
+    this.refresh(rec);
   }
 }

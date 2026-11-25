@@ -19,6 +19,7 @@ function toSession(rec: SessionRecord): Record<string, unknown> {
     mode: rec.mode,
     ...(rec.model !== undefined ? { model: rec.model } : {}),
     ...(rec.effort !== undefined ? { effort: rec.effort } : {}),
+    ...(rec.archived ? { archived: true } : {}),
   };
 }
 
@@ -124,20 +125,55 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         const p = params as { sessionId: string };
         return { session: toSession(requireSession(deps, p.sessionId)) };
       }
+      if (method === "sessions.list") {
+        const p = params as { archived?: boolean; query?: string; limit?: number; before?: string };
+        if (p.query !== undefined) {
+          throw jsonRpcError(ERROR_CODES.invalid_params, "search is M3.3b");
+        }
+        const listed = opts.sessions.list({
+          ...(p.archived !== undefined ? { archived: p.archived } : {}),
+          ...(p.limit !== undefined ? { limit: p.limit } : {}),
+          ...(p.before !== undefined ? { before: p.before } : {}),
+        });
+        return {
+          sessions: listed.rows.map(toSession),
+          ...(listed.next !== null ? { next: listed.next } : {}),
+        };
+      }
+      if (method === "sessions.rename") {
+        const p = params as { sessionId: string; title: string };
+        return { session: toSession(opts.sessions.rename(p.sessionId, p.title)) };
+      }
+      if (method === "sessions.archive") {
+        const p = params as { sessionId: string };
+        return { session: toSession(opts.sessions.archive(p.sessionId)) };
+      }
+      if (method === "sessions.unarchive") {
+        const p = params as { sessionId: string };
+        return { session: toSession(opts.sessions.unarchive(p.sessionId)) };
+      }
+      if (method === "sessions.delete") {
+        const p = params as { sessionId: string };
+        return { sessionId: opts.sessions.delete(p.sessionId) };
+      }
+      if (method === "sessions.search") {
+        throw jsonRpcError(ERROR_CODES.invalid_params, "search is M3.3b");
+      }
+      if (method === "sessions.export") {
+        throw jsonRpcError(ERROR_CODES.invalid_params, "export is M3.3b");
+      }
       if (method === "sessions.setMode") {
         const p = params as { sessionId: string; mode: "plan" | "build" | "auto" };
-        const rec = requireSession(deps, p.sessionId);
-        rec.mode = p.mode;
+        const rec = opts.sessions.setMode(p.sessionId, p.mode);
         return { sessionId: rec.sessionId, mode: rec.mode };
       }
       if (method === "sessions.setModel") {
         const p = params as { sessionId: string; model: string; effort?: "low" | "medium" | "high" | "xhigh" };
-        const rec = requireSession(deps, p.sessionId);
-        if (!modelResolves(deps, p.model, rec.projectRoot)) {
+        const before = requireSession(deps, p.sessionId);
+        if (!modelResolves(deps, p.model, before.projectRoot)) {
           throw jsonRpcError(ERROR_CODES.invalid_params, `model does not resolve: ${p.model}`);
         }
-        rec.model = p.model;
-        if (p.effort !== undefined) rec.effort = p.effort;
+        const rec = opts.sessions.setModel(p.sessionId, p.model, p.effort);
         return {
           sessionId: rec.sessionId,
           model: rec.model,

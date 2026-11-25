@@ -154,10 +154,9 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
   const text = buildPromptText(session, extraText);
   if (text.trim().length === 0) return null;
+  deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
+  const runId = deps.sessions.beginTurn(sessionId);
   const execBase = turnExecBase(deps, session);
-  session.turnSeq++;
-  const runId = `${sessionId}-t${session.turnSeq}`;
-  session.runIds.push(runId);
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;

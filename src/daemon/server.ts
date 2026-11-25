@@ -42,7 +42,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   const capabilities = opts.capabilities ?? DAEMON_CAPABILITIES;
   const stdio = opts.stdio ?? false;
 
-  const sessions = new SessionStore();
+  const sessions = new SessionStore(db);
   const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
   const dispatcher = createDispatcher({
     sessions,
