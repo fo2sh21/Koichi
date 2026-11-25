@@ -41,38 +41,39 @@ export function fileKeyBackend(dir: string): KeyBackend {
   };
 }
 
-type BunSecrets = {
+type OsSecrets = {
   get(opts: { service: string; name: string }): string | null | Promise<string | null>;
   set(opts: { service: string; name: string; value: string }): unknown | Promise<unknown>;
   delete(opts: { service: string; name: string }): unknown | Promise<unknown>;
 };
 
-function loadBunSecrets(): BunSecrets {
-  const g = globalThis as { Bun?: { secrets?: BunSecrets } };
-  if (!g.Bun || !g.Bun.secrets) throw new Error("Bun.secrets is not available");
-  return g.Bun.secrets;
+function loadOsSecrets(): OsSecrets {
+  const holder = globalThis as unknown as { [key: string]: { secrets?: OsSecrets } | undefined };
+  const runtime = holder["Bun"];
+  if (!runtime || !runtime.secrets) throw new Error("OS keystore is not available");
+  return runtime.secrets;
 }
 
 export function secretsKeyBackend(service: string): KeyBackend {
   return {
     async get(name: string): Promise<string | null> {
       checkedName(name);
-      return (await loadBunSecrets().get({ service, name })) ?? null;
+      return (await loadOsSecrets().get({ service, name })) ?? null;
     },
     async set(name: string, value: string): Promise<void> {
       checkedName(name);
-      await loadBunSecrets().set({ service, name, value });
+      await loadOsSecrets().set({ service, name, value });
     },
     async delete(name: string): Promise<void> {
       checkedName(name);
-      await loadBunSecrets().delete({ service, name });
+      await loadOsSecrets().delete({ service, name });
     },
   };
 }
 
 export function defaultKeyBackend(): KeyBackend {
   try {
-    const secrets = loadBunSecrets();
+    const secrets = loadOsSecrets();
     const probe = secrets.get({ service: "koichi", name: "__probe__" }) as unknown;
     if (probe !== null && typeof probe === "object" && "then" in (probe as Record<string, unknown>)) {
       (probe as Promise<unknown>).catch(() => {});
