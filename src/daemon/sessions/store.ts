@@ -7,7 +7,7 @@ import {
   sessionCost,
   sessionMaxTurn,
   sessionTurnRuns,
-} from "../../core/projections.ts";
+} from "../../core/session-projections.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";

@@ -3,14 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendEvent, openLog, setRunStatus, startRun } from "../src/core/event-log.ts";
-import {
-  listProjectedSessions,
-  projectedSession,
-  sessionCost,
-  sessionMaxTurn,
-  sessionTurnRuns,
-  verifyProjections,
-} from "../src/core/projections.ts";
+import { verifyProjections } from "../src/core/projections.ts";
+import { listProjectedSessions, projectedSession, sessionCost, sessionMaxTurn, sessionTurnRuns } from "../src/core/session-projections.ts";
 import { openDatabase } from "../src/core/sqlite.ts";
 
 const dirs: string[] = [];
