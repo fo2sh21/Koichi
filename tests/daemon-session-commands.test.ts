@@ -164,7 +164,9 @@ describe("daemon session commands", () => {
       expect(await runSlash(client, sessionId, 13, "/tasks")).toContain("No background tasks");
       const recap = await runSlash(client, sessionId, 14, "/recap");
       expect(recap).toContain("Turn 1");
-      expect(recap).toContain("first answer");
+      expect(recap).toContain("completed");
+      expect(recap).toContain("Tools: none");
+      expect(recap).toContain("Cost:");
       expect(await runSlash(client, sessionId, 15, "/btw remember the zebra")).toContain("Noted");
     } finally {
       client.close();
@@ -295,6 +297,10 @@ describe("daemon session commands", () => {
       client.call("rewind.list", { sessionId }, 16);
       const listed = (resultOf(await client.reply())["checkpoints"] as { checkpointId: string }[]).map((c) => c.checkpointId);
       expect(listed).toContain(String(ckpt.checkpointId));
+      const recap = await runSlash(client, sessionId, 17, "/recap");
+      expect(recap).toContain("Turn 1");
+      expect(recap).toContain("Turn 2");
+      expect(recap).toContain("w.txt");
     } finally {
       client.close();
       await daemon.close();

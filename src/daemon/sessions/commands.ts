@@ -1,7 +1,8 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
 import { projectedTranscript } from "../../core/projections.ts";
+import { projectEvents } from "../project.ts";
 import { rollbackToCheckpoint } from "../../core/checkpoints.ts";
-import { loadTranscriptItem, rewriteTranscript, type TranscriptRef } from "../../core/transcript.ts";
+import { rewriteTranscript, type TranscriptRef } from "../../core/transcript.ts";
 import { sessionMaxTurn, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -109,35 +110,50 @@ function runCost(deps: SessionDeps, sessionId: string): string {
   return `Tokens ${u.input} in / ${u.output} out (${u.input + u.output} total); cost $${u.cost.toFixed(6)} USD.`;
 }
 
-function lastAssistantText(db: Database, runId: string): string | null {
-  const rows = projectedTranscript(db, runId);
-  for (let i = rows.length - 1; i >= 0; i--) {
-    let decoded;
-    try {
-      decoded = loadTranscriptItem(db, rows[i]!.blob_ref);
-    } catch {
-      continue;
-    }
-    if (decoded?.kind === "assistant" && decoded.text.trim().length > 0) return decoded.text.trim().slice(0, 500);
-  }
-  return null;
-}
+const TERMINAL_RUN = new Set(["run.completed", "run.failed", "run.done_unverified", "run.interrupted"]);
 
 function runRecap(deps: SessionDeps, sessionId: string): string {
   requireSession(deps, sessionId);
   const turns = sessionTurnRuns(deps.db, sessionId);
   if (turns.length === 0) return "No turns yet.";
-  const last = turns[turns.length - 1]!;
-  let status = "unknown";
-  let tools = 0;
-  for (const e of readRun(deps.db, last.runId)) {
-    if (e.kind === "tool.proposed") tools++;
-    if (e.kind === "run.completed" || e.kind === "run.failed" || e.kind === "run.done_unverified" || e.kind === "run.interrupted") {
-      status = e.kind.slice("run.".length);
+  const turnLines: string[] = [];
+  const toolCounts = new Map<string, number>();
+  const editTotals = new Map<string, { added: number; removed: number }>();
+  const opened = new Map<string, string>();
+  const resolved = new Set<string>();
+  for (const t of turns) {
+    let status = "unknown";
+    for (const e of readRun(deps.db, t.runId)) {
+      if (TERMINAL_RUN.has(e.kind)) status = e.kind.slice("run.".length);
+      for (const item of projectEvents(e)) {
+        if (item.type === "tool_call") {
+          toolCounts.set(item.tool, (toolCounts.get(item.tool) ?? 0) + 1);
+        } else if (item.type === "tool_result" && item.edit) {
+          const cur = editTotals.get(item.edit.path) ?? { added: 0, removed: 0 };
+          cur.added += item.edit.added;
+          cur.removed += item.edit.removed;
+          editTotals.set(item.edit.path, cur);
+        } else if (item.type === "ask.opened") {
+          opened.set(item.askId, item.kind);
+        } else if (item.type === "ask.resolved") {
+          resolved.add(item.askId);
+        }
+      }
     }
+    turnLines.push(`Turn ${t.turn} (${t.runId}): ${status}`);
   }
-  const said = lastAssistantText(deps.db, last.runId);
-  return clean(`Turn ${last.turn} (${last.runId}): ${status}, ${tools} tool call(s).${said ? ` Last assistant: ${said}` : ""}`);
+  const lines = [...turnLines];
+  lines.push(toolCounts.size === 0 ? "Tools: none" : `Tools: ${[...toolCounts.entries()].map(([t, n]) => `${t} x${n}`).join(", ")}`);
+  lines.push(
+    editTotals.size === 0
+      ? "Edits: none"
+      : `Edits: ${[...editTotals.entries()].map(([p, c]) => `${p} +${c.added} -${c.removed}`).join(", ")}`,
+  );
+  const open = [...opened.entries()].filter(([id]) => !resolved.has(id));
+  lines.push(open.length === 0 ? "Open asks: none" : `Open asks: ${open.map(([id, k]) => `${id} (${k})`).join(", ")}`);
+  const u = sessionUsage(deps.db, sessionId);
+  lines.push(`Cost: ${u.input} in / ${u.output} out, $${u.cost.toFixed(6)} USD.`);
+  return clean(lines.join("\n"));
 }
 
 export async function handleSlashCommand(deps: SessionDeps, sessionId: string, text: string): Promise<{ name: string; text: string }> {
