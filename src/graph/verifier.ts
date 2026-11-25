@@ -354,6 +354,108 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
     return { passed: true, reason: "file_hash matched", eventId: ev.id };
   }
 
+  if (spec.verifierKind === "effects_hash") {
+    const writeEffects = activeEffects.filter((e) => e.effectClass === "file_write" || e.tool === "write_file");
+    if (writeEffects.length === 0) {
+      const ev = appendEvent(
+        db,
+        runId,
+        "verifier.passed",
+        {
+          nodeId,
+          targetNodeId: spec.targetNodeId ?? null,
+          effectEventId: null,
+          coversEffectEventIds: [],
+          verifiedEffectClass: "file_write",
+          verifiedPaths: [],
+          verifiedPathHashes: [],
+          verifierKind: "effects_hash",
+        },
+        { actor: "kernel" },
+      );
+      return { passed: true, reason: "effects_hash matched no write effects", eventId: ev.id };
+    }
+    const latestByTarget = new Map<string, EffectRecord>();
+    for (const e of writeEffects) {
+      if (!e.targetHash) return fail(`effects_hash cannot verify effect without target (event ${e.eventId})`);
+      const prev = latestByTarget.get(e.targetHash);
+      if (!prev || e.seq > prev.seq) latestByTarget.set(e.targetHash, e);
+    }
+    for (const eff of latestByTarget.values()) {
+      if (!eff.abs) return fail(`effects_hash cannot verify effect without path (event ${eff.eventId})`);
+      if (eff.postSha256) {
+        let lst;
+        let st;
+        try {
+          lst = lstatSync(eff.abs);
+          st = statSync(eff.abs);
+        } catch {
+          return fail(`effects_hash mismatch: target missing: ${eff.abs}`);
+        }
+        if (lst.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
+          return fail(`effects_hash mismatch: target is not a regular single-linked file: ${eff.abs}`);
+        }
+        if (st.size > MAX_BLOB_BYTES) {
+          return fail(`effects_hash mismatch: target exceeds max size (${st.size}B > ${MAX_BLOB_BYTES}B): ${eff.abs}`);
+        }
+        const fd = openSync(eff.abs, constants.O_RDONLY);
+        let buf: Buffer;
+        try {
+          const fst = fstatSync(fd);
+          if (!fst.isFile() || fst.nlink > 1 || fst.size > MAX_BLOB_BYTES || fst.size !== st.size || fst.mtimeMs !== st.mtimeMs) {
+            return fail(`effects_hash mismatch: TOCTOU or invalid file descriptor state on: ${eff.abs}`);
+          }
+          buf = Buffer.alloc(fst.size);
+          let offset = 0;
+          while (offset < fst.size) {
+            const n = readSync(fd, buf, offset, fst.size - offset, offset);
+            if (n <= 0) break;
+            offset += n;
+          }
+        } finally {
+          closeSync(fd);
+        }
+        const actualSha = sha256Hex(buf);
+        if (actualSha !== eff.postSha256) {
+          return fail(`effects_hash mismatch: expected ${eff.postSha256}, got ${actualSha}: ${eff.abs}`);
+        }
+      } else if (existsSync(eff.abs)) {
+        return fail(`effects_hash mismatch: deleted target still present: ${eff.abs}`);
+      }
+    }
+    const seenEvents = new Set<number>();
+    const covers: number[] = [];
+    for (const e of writeEffects) {
+      if (!seenEvents.has(e.eventId)) {
+        seenEvents.add(e.eventId);
+        covers.push(e.eventId);
+      }
+    }
+    const pathSet = new Set<string>();
+    const hashSet = new Set<string>();
+    for (const e of writeEffects) {
+      if (e.abs) pathSet.add(e.abs);
+      if (e.targetHash) hashSet.add(e.targetHash);
+    }
+    const ev = appendEvent(
+      db,
+      runId,
+      "verifier.passed",
+      {
+        nodeId,
+        targetNodeId: spec.targetNodeId ?? null,
+        effectEventId: writeEffects[writeEffects.length - 1]!.eventId,
+        coversEffectEventIds: covers,
+        verifiedEffectClass: "file_write",
+        verifiedPaths: [...pathSet],
+        verifiedPathHashes: [...hashSet],
+        verifierKind: "effects_hash",
+      },
+      { actor: "kernel" },
+    );
+    return { passed: true, reason: `effects_hash matched ${covers.length} effect(s)`, eventId: ev.id };
+  }
+
   if (spec.verifierKind === "json_valid" || spec.verifierKind === "schema_check") {
     if (!pathToCheck) return fail(`${spec.verifierKind} verifier requires path or target file_write effect`);
     const readRes = safeReadVerifierFile(pathToCheck, opts, approvedOutsideTargetHash);

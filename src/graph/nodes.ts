@@ -574,7 +574,7 @@ export interface ModelToolProposal {
   toolCallId?: string;
 }
 
-export type BuiltinVerifierKind = "file_hash" | "json_valid" | "schema_check" | "noop_read_only" | "host_hook";
+export type BuiltinVerifierKind = "file_hash" | "json_valid" | "schema_check" | "noop_read_only" | "host_hook" | "effects_hash";
 
 export interface VerifierCheckSpec {
   verifierKind: BuiltinVerifierKind;
