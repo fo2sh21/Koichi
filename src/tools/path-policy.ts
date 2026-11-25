@@ -106,13 +106,12 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
     const stateReal = safeCanonicalDir(stateDir);
     if (containedIn(stateReal, canonicalAbs) || containedIn(stateReal, absPath)) return true;
   }
+  const keyDirs = [join(homeFallback(), APP_DIR, "keys")];
   const keyOverride = process.env.KOICHI_KEY_DIR;
-  if (keyOverride && keyOverride.length > 0) {
-    const keyReal = safeCanonicalDir(keyOverride);
+  if (keyOverride && keyOverride.length > 0) keyDirs.push(keyOverride);
+  for (const dir of keyDirs) {
+    const keyReal = safeCanonicalDir(dir);
     if (containedIn(keyReal, canonicalAbs) || containedIn(keyReal, absPath)) return true;
-  } else {
-    const homeKeys = safeCanonicalDir(join(homeFallback(), APP_DIR, "keys"));
-    if (containedIn(homeKeys, canonicalAbs) || containedIn(homeKeys, absPath)) return true;
   }
   if (matchesSecretPathComponents(canonicalAbs)) return true;
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
