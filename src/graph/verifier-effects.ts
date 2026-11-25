@@ -1,0 +1,153 @@
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { existsSync, lstatSync, statSync } from "node:fs";
+import { getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
+import { readManifest } from "../core/state-dir.ts";
+import {
+  hashCanonicalPath,
+  isCriticalDeniedPath,
+  isSecretPath,
+  resolveInAllowedRoots,
+  sanitizePathInput,
+  type EffectClass,
+} from "../tools/contracts.ts";
+import { readMovedFiles, unscrubHomeDir } from "../core/checkpoint-multipath.ts";
+import { readFileTool } from "../tools/read_file.ts";
+import type { RunVerifierOptions } from "./verifier.ts";
+
+export interface EffectRecord {
+  eventId: number;
+  seq: number;
+  nodeId: string | null;
+  tool: string;
+  effectClass: EffectClass;
+  abs: string | null;
+  targetHash: string | null;
+  postSha256: string | null;
+  humanApprovalId: string | null;
+}
+
+export function collectActiveEffectRecords(db: Database, runId: string, stateDir?: string): EffectRecord[] {
+  const events = readRun(db, runId);
+  const intervals = getRollbackIntervals(events);
+
+  const out: EffectRecord[] = [];
+  for (const e of events) {
+    if (e.kind === "tool.result" && !isSeqRolledBack(e.seq, intervals)) {
+      try {
+        const p = JSON.parse(e.payload) as {
+          ok?: boolean;
+          nodeId?: string;
+          tool?: string;
+          effectClass?: EffectClass;
+          targetHash?: string | null;
+          targetManifestRef?: string | null;
+          humanApprovalId?: string | null;
+          output?: {
+            path?: string;
+            abs?: string;
+            postSha256?: string;
+          };
+        };
+        if (p.ok !== true) continue;
+        const toolName = typeof p.tool === "string" ? p.tool : "unknown";
+        const effectClass: EffectClass =
+          p.effectClass ?? (toolName === "read_file" ? "read" : "file_write");
+        if (effectClass === "read") continue;
+        let unScrubbedAbs: string | null = null;
+        if (stateDir && typeof p.targetManifestRef === "string") {
+          try {
+            unScrubbedAbs = readManifest<{ abs: string }>(stateDir, p.targetManifestRef).abs;
+          } catch {}
+        }
+        const rawPath =
+          unScrubbedAbs ??
+          (typeof p.output?.path === "string" && !p.output.path.startsWith("~")
+            ? p.output.path
+            : typeof p.output?.abs === "string"
+              ? p.output.abs
+              : null);
+        out.push({
+          eventId: e.id,
+          seq: e.seq,
+          nodeId: typeof p.nodeId === "string" ? p.nodeId : null,
+          tool: toolName,
+          effectClass,
+          abs: rawPath,
+          targetHash: typeof p.targetHash === "string" ? p.targetHash : rawPath ? hashCanonicalPath(rawPath) : null,
+          postSha256: typeof p.output?.postSha256 === "string" ? p.output.postSha256 : null,
+          humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
+        });
+        const moved = p.output && typeof p.output === "object" ? readMovedFiles(p.output) : null;
+        if (moved) {
+          for (const m of moved) {
+            const toAbs = unscrubHomeDir(m.toAbs);
+            out.push({
+              eventId: e.id,
+              seq: e.seq,
+              nodeId: typeof p.nodeId === "string" ? p.nodeId : null,
+              tool: toolName,
+              effectClass,
+              abs: toAbs,
+              targetHash: hashCanonicalPath(toAbs),
+              postSha256: m.sha256,
+              humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
+            });
+          }
+        }
+      } catch {}
+    }
+  }
+  return out;
+}
+
+export function safeReadVerifierFile(
+  pathInput: string,
+  opts: RunVerifierOptions,
+  approvedEffectTargetHash: string | null,
+): { ok: true; abs: string; content: string } | { ok: false; reason: string } {
+  const sanitized = sanitizePathInput(pathInput);
+  if (!sanitized.ok) return { ok: false, reason: sanitized.reason };
+  const resolved = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], pathInput);
+  if (resolved.status === "escape") return { ok: false, reason: `verifier path escapes allowed roots: ${pathInput}` };
+  if (resolved.status === "missing") return { ok: false, reason: `verifier target not found: ${pathInput}` };
+  if (resolved.status === "unreadable") return { ok: false, reason: `verifier path unreadable: ${resolved.detail}` };
+
+  const abs = resolved.abs;
+  if (isCriticalDeniedPath(abs) || isSecretPath(abs, opts.stateDir)) {
+    return { ok: false, reason: `verifier refused restricted path: ${pathInput}` };
+  }
+
+  if (!resolved.inProjectRoot) {
+    const matchesApprovedEffect =
+      approvedEffectTargetHash !== null && approvedEffectTargetHash === hashCanonicalPath(abs);
+    if (!opts.allowOutsideReads && !opts.alwaysAllow && !matchesApprovedEffect) {
+      return { ok: false, reason: `verifier outside-root read not permitted for ${pathInput}` };
+    }
+  }
+
+  if (!existsSync(abs)) return { ok: false, reason: `verifier target missing: ${pathInput}` };
+  const lst = lstatSync(abs);
+  const st = statSync(abs);
+  if (lst.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
+    return { ok: false, reason: `verifier target is not a regular single-linked file: ${pathInput}` };
+  }
+
+  try {
+    const res = readFileTool.run(
+      { path: abs },
+      {
+        projectRoot: opts.projectRoot,
+        abs,
+        allowedRoots: opts.allowedRoots,
+        stateDir: opts.stateDir,
+        harnessRoot: opts.harnessRoot,
+      },
+    ) as { content: string; truncated: boolean };
+    if (res.truncated) {
+      return { ok: false, reason: `verifier target exceeds 64KiB bounded read: ${pathInput}` };
+    }
+    return { ok: true, abs, content: res.content };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}
