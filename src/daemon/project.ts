@@ -106,6 +106,19 @@ function outputText(payload: Record<string, unknown>): string {
   }
 }
 
+function editCounts(payload: Record<string, unknown>): { path: string; added: number; removed: number } | null {
+  const output = payload["output"];
+  if (typeof output !== "object" || output === null) return null;
+  const edit = (output as Record<string, unknown>)["edit"];
+  if (typeof edit !== "object" || edit === null) return null;
+  const rec = edit as Record<string, unknown>;
+  const path = typeof rec["path"] === "string" ? clip(scrubText(rec["path"]), 4096) : "";
+  const added = rec["added"];
+  const removed = rec["removed"];
+  if (!path || !Number.isInteger(added) || !Number.isInteger(removed) || (added as number) < 0 || (removed as number) < 0) return null;
+  return { path, added: added as number, removed: removed as number };
+}
+
 function projectToolResult(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
   const tool = strField(payload, "tool");
   if (!tool) return null;
@@ -123,6 +136,8 @@ function projectToolResult(row: LogEvent, payload: Record<string, unknown>): Eve
   };
   if (clipped.length > 0) item["output"] = clipped;
   if (clipped.length < text.length) item["truncated"] = true;
+  const edit = editCounts(payload);
+  if (edit) item["edit"] = edit;
   const exitCode = numField(payload, "exitCode");
   if (exitCode !== null && Number.isInteger(exitCode)) item["exitCode"] = exitCode;
   return finish(item);

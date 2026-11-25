@@ -32,6 +32,7 @@ import {
   type ResolvedTarget,
   type ToolDef,
 } from "./contracts.ts";
+import { lineCounts } from "./line-counts.ts";
 import { containsSecretValue, sha256Hex, storeBlob } from "../core/state-dir.ts";
 
 const realpath = realpathSync.native;
@@ -69,6 +70,7 @@ export interface WriteFileOutput {
   backupExcludedReason?: string;
   postBlobRef: string | null;
   createdDirs: string[];
+  edit: { path: string; added: number; removed: number };
 }
 
 export function checkWritePath(
@@ -271,6 +273,7 @@ export const writeFileTool: ToolDef = {
     let preSha256: string | null = null;
     let preSize: number | null = null;
     let preMtimeMs: number | null = null;
+    let preText = "";
     let backupBlobRef: string | null = null;
     let backupExcludedReason: string | undefined;
     const eligibleForBlobStore =
@@ -287,6 +290,7 @@ export const writeFileTool: ToolDef = {
       }
       const preBytes = readFileSync(targetAbs);
       existedBefore = true;
+      preText = preBytes.toString("utf8");
       preSha256 = sha256Hex(preBytes);
       preSize = lst.size;
       preMtimeMs = lst.mtimeMs;
@@ -409,6 +413,7 @@ export const writeFileTool: ToolDef = {
         ...(backupExcludedReason ? { backupExcludedReason } : {}),
         postBlobRef,
         createdDirs: relCreatedDirs,
+        edit: { path: rec.path, ...lineCounts(preText, rec.content) },
       };
     } catch (e) {
       cleanupEmptyCreatedDirs(createdDirs, rootReal);

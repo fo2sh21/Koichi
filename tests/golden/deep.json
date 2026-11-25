@@ -1,5 +1,5 @@
 {
- "capturedFrom": "1174e5d",
+ "capturedFrom": "7867c6b",
  "note": "see tests/golden/deep.ts",
  "scenarios": {
   "direct-read": {
@@ -88,7 +88,12 @@
        "postSize": 1,
        "backupBlobRef": null,
        "postBlobRef": "50e721e49c013f00c62cf59f2163542a9d8df02464efeb615d31051b0fddc326",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "w.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "file_hash matched"
@@ -234,7 +239,12 @@
        "postSize": 9,
        "backupBlobRef": null,
        "postBlobRef": "58190ffabf981aa3956f64e7fb6c336b181e7145950a37f4ce6d761a81f5d083",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "out.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "finalAnswer": "All done",
       "done": true,
@@ -373,7 +383,12 @@
        "postSize": 11,
        "backupBlobRef": "2a1872c922f8b61f9016f345dda22ea7b2d2707658b7ad5061f724440b1d6559",
        "postBlobRef": "4062edaf750fb8074e7e83e0c9028c94e32468a8b6f1614774328ef045150f93",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "config.json",
+        "added": 1,
+        "removed": 1
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "schema_check passed"
@@ -598,7 +613,12 @@
        "postSize": 3,
        "backupBlobRef": null,
        "postBlobRef": "8a798890fe93817163b10b5f7bd2ca4d25d84c52739a645a889c173eee7d9d3d",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "answered.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "file_hash matched"
@@ -1398,7 +1418,12 @@
        "postSize": 8,
        "backupBlobRef": null,
        "postBlobRef": "6d388d29cd7aee3b77fb86462745dc8c57a5a417f4620a4d753defba64e33442",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "after-sub.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "file_hash matched"
@@ -1563,7 +1588,12 @@
        "postSize": 4,
        "backupBlobRef": null,
        "postBlobRef": "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "body.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "done": true,
       "lastVerifierPassed": true,
@@ -1686,7 +1716,12 @@
        "postSize": 3,
        "backupBlobRef": null,
        "postBlobRef": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "m1.txt",
+        "added": 1,
+        "removed": 0
+       }
       }
      }
     },
@@ -1704,7 +1739,12 @@
        "postSize": 5,
        "backupBlobRef": null,
        "postBlobRef": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "m3.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "done": true,
       "lastVerifierPassed": true,
@@ -1725,7 +1765,12 @@
        "postSize": 5,
        "backupBlobRef": null,
        "postBlobRef": "8b5b9db0c13db24256c829aa364aa90c6d2eba318b9232a4ab9313b954d3555f",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "m3.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "done": true,
       "lastVerifierPassed": true,
@@ -1896,7 +1941,12 @@
        "postBlobRef": "406effb1e9c59672c66a598c2b21e331b23b16c54024e96d6df3e7c173549791",
        "createdDirs": [
         "newSub"
-       ]
+       ],
+       "edit": {
+        "path": "newSub/created.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "file_hash matched"
@@ -2018,7 +2068,12 @@
        "postSize": 70000,
        "backupBlobRef": null,
        "postBlobRef": "b80935d45c7fcb544ad1b841005e50e452239aef65d3e0b6c07976a50f356c69",
-       "createdDirs": []
+       "createdDirs": [],
+       "edit": {
+        "path": "<DIR>/ext/big.txt",
+        "added": 1,
+        "removed": 0
+       }
       },
       "lastVerifierPassed": true,
       "lastVerifierReason": "file_hash matched"
