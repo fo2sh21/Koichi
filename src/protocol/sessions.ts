@@ -84,6 +84,7 @@ export const SessionsSearchResult = z.strictObject({ hits: z.array(SessionSearch
 export const SessionsExportParams = z.strictObject({
   sessionId: SessionId,
   format: z.enum(["markdown", "jsonl"]),
+  chunkSize: z.number().int().min(1).max(50 * 1024 * 1024).optional(),
 });
 export const SessionsExportResult = z.strictObject({ sessionId: SessionId, exportId: z.string().min(1).max(256) });
 
