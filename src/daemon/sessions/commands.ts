@@ -57,8 +57,8 @@ export async function runRewind(deps: SessionDeps, sessionId: string, args: stri
   const later = turns.filter((t) => t.turn > ckptTurn).sort((a, b) => b.turn - a.turn);
   for (const t of later) {
     const rows = deps.db
-      .query("SELECT id, label FROM checkpoints WHERE run_id = ? ORDER BY id ASC")
-      .all(t.runId) as { id: number; label: string | null }[];
+      .query("SELECT c.id, c.label, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id = ? ORDER BY c.id ASC")
+      .all(t.runId) as { id: number; label: string | null; seq: number }[];
     const first = rows.find((r) => !(r.label ?? "").startsWith("PRE_RESTORE_")) ?? null;
     if (first) {
       const step = await rollbackToCheckpoint(deps.db, t.runId, first.id, {
@@ -72,10 +72,17 @@ export async function runRewind(deps: SessionDeps, sessionId: string, args: stri
         );
       }
       restored.push(...(step.restoredPaths ?? []));
-      continue;
     }
     try {
-      restored.push(...restoreLaterRunWrites({ db: deps.db, runId: t.runId, manifestRef, stateDir: deps.stateDir }));
+      restored.push(
+        ...restoreLaterRunWrites({
+          db: deps.db,
+          runId: t.runId,
+          manifestRef,
+          stateDir: deps.stateDir,
+          ...(first ? { untilSeq: first.seq } : {}),
+        }),
+      );
     } catch (err) {
       throw jsonRpcError(
         ERROR_CODES.invalid_state,

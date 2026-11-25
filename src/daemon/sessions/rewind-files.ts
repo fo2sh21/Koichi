@@ -18,6 +18,7 @@ export function restoreLaterRunWrites(opts: {
   runId: string;
   manifestRef: string;
   stateDir: string | undefined;
+  untilSeq?: number;
 }): string[] {
   const registry = defaultRegistry();
   const first = new Map<string, { existedBefore: boolean; backupBlobRef: string | null }>();
@@ -25,6 +26,7 @@ export function restoreLaterRunWrites(opts: {
   const fromPaths = new Set<string>();
   for (const e of readRun(opts.db, opts.runId)) {
     if (e.kind !== "tool.result") continue;
+    if (opts.untilSeq !== undefined && e.seq >= opts.untilSeq) continue;
     let p: Record<string, unknown>;
     try {
       p = JSON.parse(e.payload) as Record<string, unknown>;

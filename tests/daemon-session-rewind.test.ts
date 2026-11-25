@@ -205,6 +205,41 @@ describe("daemon session rewind", () => {
     }
   });
 
+  test("a later turn's edit made before its own first checkpoint is restored too", async () => {
+    const { daemon, client, root, stateDir, db, sessionId } = await setup(
+      [
+        {
+          proposals: [{ tool: "write_file", args: { path: "a.txt", content: "v1" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "one", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        {
+          proposals: [{ tool: "write_file", args: { path: "b.txt", content: "v2" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "two", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ] as Parameters<typeof scripted>[0],
+      "auto",
+    );
+    try {
+      const turn1 = await runTurn(client, sessionId, 11, "write a");
+      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const turn2 = await runTurn(client, sessionId, 12, "write b");
+      createCheckpoint(db, turn2, { projectRoot: root, stateDir, label: "t2-late" });
+      const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
+      expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
+      expect(existsSync(join(root, "b.txt"))).toBe(false);
+      expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("v1");
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
   test("blocked rollback makes rewind.apply answer invalid_state", async () => {
     const { daemon, client, root, stateDir, db, sessionId } = await setup(
       [
