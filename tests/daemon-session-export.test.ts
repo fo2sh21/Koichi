@@ -307,7 +307,7 @@ describe("daemon session export", () => {
       expect(out.text).toContain("run_cmd");
       expect(out.text).toContain("writeFileSync");
       expect(out.text).toMatch(/target\.txt \+\d+ -\d+/);
-      expect(out.text).toContain("- ask [tool]:");
+      expect(out.text).toContain("- ask [verification]:");
       expect(out.text).toContain("resolved:");
     } finally {
       client.close();
