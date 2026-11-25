@@ -4,6 +4,9 @@ import { ERROR_CODES } from "../protocol/errors.ts";
 import { createLineDecoder, encodeMessage } from "../protocol/framing.ts";
 import { validateRequest } from "../protocol/registry.ts";
 import { PROTOCOL_VERSION, negotiate } from "../protocol/version.ts";
+import type { Scope } from "../protocol/common.ts";
+import { clientProofPayload, hostProofPayload, sign, verify } from "./auth/handshake.ts";
+import { requiredScope } from "./auth/scopes.ts";
 import type { Channel } from "./transport.ts";
 
 export type { Channel } from "./transport.ts";
@@ -13,14 +16,36 @@ export const METHOD_NOT_FOUND = "method_not_found";
 export interface ConnectionContext {
   readonly connectionId: string;
   readonly closed: boolean;
+  readonly client: AuthedClient | null;
   bufferedBytes(): number;
   sendNotification(method: string, params: unknown): void;
   close(): void;
 }
 
+export interface AuthedClient {
+  clientId: string;
+  name: string;
+  kind: "human" | "agent";
+  scopes: Scope[];
+  projects: string[];
+}
+
+export interface ConnectionAuth {
+  host: {
+    daemonId: string;
+    publicKey: string;
+    privateKey: string;
+    fingerprint: string;
+  };
+  lookup(clientId: string): (AuthedClient & { publicKey: string }) | null;
+  unauthTimeoutMs?: number;
+  onAuthenticated?(client: AuthedClient, ctx: ConnectionContext): void;
+}
+
 export interface ConnectionHandlers {
   daemonVersion: string;
   capabilities: string[];
+  auth?: ConnectionAuth;
   onRequest(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown> | unknown;
   onClose?(): void;
 }
@@ -28,6 +53,7 @@ export interface ConnectionHandlers {
 export interface Connection {
   readonly connectionId: string;
   readonly initialized: boolean;
+  readonly client: AuthedClient | null;
   close(): void;
 }
 
@@ -42,11 +68,20 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
   const decoder = createLineDecoder();
   let initialized = false;
   let closed = false;
+  const auth = handlers.auth ?? null;
+  let authed: AuthedClient | null = null;
+  let challenge: string | null = null;
+  let clientNonce: string | null = null;
+  let authenticateCalled = false;
+  let unauthTimer: ReturnType<typeof setTimeout> | null = null;
 
   const ctx: ConnectionContext = {
     connectionId,
     get closed(): boolean {
       return closed;
+    },
+    get client(): AuthedClient | null {
+      return authed;
     },
     bufferedBytes(): number {
       try {
@@ -57,6 +92,7 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
     },
     sendNotification(method: string, params: unknown): void {
       if (closed) return;
+      if (auth && authed === null) return;
       channel.send(encodeMessage({ jsonrpc: "2.0", method, params }));
     },
     close(): void {
@@ -72,6 +108,23 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
   function failFast(id: unknown, code: number, message: string): void {
     send(id, { error: { code, message } });
     void conn.close();
+  }
+
+  function clearUnauthTimer(): void {
+    if (unauthTimer !== null) {
+      clearTimeout(unauthTimer);
+      unauthTimer = null;
+    }
+  }
+
+  if (auth) {
+    unauthTimer = setTimeout(() => {
+      unauthTimer = null;
+      conn.close();
+    }, auth.unauthTimeoutMs ?? 5000);
+    if (typeof (unauthTimer as unknown as { unref?: unknown }).unref === "function") {
+      (unauthTimer as unknown as { unref(): void }).unref();
+    }
   }
 
   function handleMessage(msg: unknown): void {
@@ -108,6 +161,36 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
         send(id, { error: { code: checked.code, message: checked.message } });
         return;
       }
+      if (auth) {
+        const nonce = (checked.params as { nonce?: unknown }).nonce;
+        if (typeof nonce !== "string") {
+          failFast(id, ERROR_CODES.unauthorized, "initialize requires a client nonce");
+          return;
+        }
+        const range = (checked.params as { protocolVersion: { min: number; max: number } }).protocolVersion;
+        const negotiated = negotiate(range);
+        if (!negotiated.ok) {
+          failFast(id, ERROR_CODES.version_mismatch, `protocol version mismatch: client range [${range.min}, ${range.max}] does not include ${PROTOCOL_VERSION}`);
+          return;
+        }
+        challenge = randomBytes(32).toString("base64url");
+        clientNonce = nonce;
+        initialized = true;
+        send(id, {
+          result: {
+            protocolVersion: negotiated.version,
+            daemon: { version: handlers.daemonVersion },
+            capabilities: handlers.capabilities,
+            challenge,
+            host: {
+              daemonId: auth.host.daemonId,
+              publicKey: auth.host.publicKey,
+              signature: sign(auth.host.privateKey, hostProofPayload({ challenge, clientNonce: nonce })),
+            },
+          },
+        });
+        return;
+      }
       const range = (checked.params as { protocolVersion: { min: number; max: number } }).protocolVersion;
       const negotiated = negotiate(range);
       if (!negotiated.ok) {
@@ -124,6 +207,65 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
         },
       });
       return;
+    }
+    if (auth && method === "authenticate") {
+      if (!initialized || challenge === null || clientNonce === null) {
+        send(id, { error: { code: ERROR_CODES.invalid_state, message: "connection must call initialize first" } });
+        return;
+      }
+      if (authenticateCalled) {
+        send(id, { error: { code: ERROR_CODES.invalid_state, message: "connection has already authenticated" } });
+        return;
+      }
+      authenticateCalled = true;
+      const checked = validateRequest("authenticate", params);
+      if (!checked.ok) {
+        send(id, { error: { code: checked.code, message: checked.message } });
+        return;
+      }
+      const { clientId, signature } = checked.params as { clientId: string; signature: string };
+      const record = auth.lookup(clientId);
+      const ok =
+        record !== null &&
+        verify(
+          record.publicKey,
+          clientProofPayload({ challenge, clientNonce, hostFingerprint: auth.host.fingerprint, clientId }),
+          signature,
+        );
+      if (!ok) {
+        failFast(id, ERROR_CODES.unauthorized, "authentication failed");
+        return;
+      }
+      authed = {
+        clientId: record.clientId,
+        name: record.name,
+        kind: record.kind,
+        scopes: [...record.scopes],
+        projects: [...record.projects],
+      };
+      clearUnauthTimer();
+      send(id, { result: { clientId: authed.clientId, scopes: authed.scopes, projects: authed.projects } });
+      auth.onAuthenticated?.(authed, ctx);
+      return;
+    }
+    if (auth && authed === null) {
+      send(id, { error: { code: ERROR_CODES.unauthorized, message: "connection is not authenticated" } });
+      return;
+    }
+    if (auth && authed !== null) {
+      const need = requiredScope(method);
+      if (need !== null && (need === undefined || !authed.scopes.includes(need))) {
+        send(id, {
+          error: {
+            code: ERROR_CODES.forbidden_scope,
+            message:
+              need === undefined
+                ? `method ${method} is not mapped to a scope`
+                : `method ${method} requires scope "${need}"`,
+          },
+        });
+        return;
+      }
     }
     if (!initialized) {
       send(id, { error: { code: ERROR_CODES.invalid_state, message: "connection must call initialize first" } });
@@ -178,9 +320,13 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
     get initialized(): boolean {
       return initialized;
     },
+    get client(): AuthedClient | null {
+      return authed;
+    },
     close(): void {
       if (closed) return;
       closed = true;
+      clearUnauthTimer();
       channel.close();
     },
   };

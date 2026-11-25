@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { openLog } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
+import type { Connection } from "./connection.ts";
 import { createConnection } from "./connection.ts";
 import { createDispatcher } from "./dispatch.ts";
 import { resolveDaemonEndpoint } from "./endpoint.ts";
@@ -12,6 +13,9 @@ import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } f
 import { SessionStore } from "./sessions/store.ts";
 import { recoverSessions } from "./sessions/recovery.ts";
 import { stopAllTurns } from "./sessions/turns.ts";
+import { setupDaemonAuth, type DaemonAuthSetup } from "./auth/daemon-auth.ts";
+import type { ClientStore } from "./auth/client-store.ts";
+import type { KeyBackend } from "./auth/key-store.ts";
 
 export const DAEMON_VERSION = "0.1.0";
 export const DAEMON_CAPABILITIES = ["event.replay", "delta"];
@@ -26,11 +30,16 @@ export interface DaemonOptions {
   capabilities?: string[];
   pollMs?: number;
   providerFactory?: () => Provider;
+  requireAuth?: boolean;
+  keyBackend?: KeyBackend;
+  unauthTimeoutMs?: number;
 }
 
 export interface Daemon {
   readonly endpoint: string;
   readonly sessions: SessionStore;
+  readonly clients: ClientStore | null;
+  closeClient(clientId: string): void;
   close(): Promise<void>;
   waitClosed(): Promise<void>;
 }
@@ -69,6 +78,27 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   let lastActivity = Date.now();
   let shutdown: (() => Promise<void>) | null = null;
   const waiters: Array<() => void> = [];
+  const connsById = new Map<string, Connection>();
+  const connsByClient = new Map<string, Set<Connection>>();
+  let daemonAuth: DaemonAuthSetup | null = null;
+  if (opts.requireAuth) {
+    daemonAuth = await setupDaemonAuth({
+      stateDir,
+      db,
+      ...(opts.keyBackend ? { keyBackend: opts.keyBackend } : {}),
+      ...(opts.unauthTimeoutMs !== undefined ? { unauthTimeoutMs: opts.unauthTimeoutMs } : {}),
+      onAuthenticated: (client, ctx) => {
+        const conn = connsById.get(ctx.connectionId);
+        if (!conn) return;
+        let set = connsByClient.get(client.clientId);
+        if (!set) {
+          set = new Set();
+          connsByClient.set(client.clientId, set);
+        }
+        set.add(conn);
+      },
+    });
+  }
   if (stdio) {
     endpoint = "stdio";
   } else {
@@ -83,13 +113,20 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     const conn = createConnection(ch, {
       daemonVersion,
       capabilities,
+      ...(daemonAuth ? { auth: daemonAuth.auth } : {}),
       onRequest: (method, params, ctx) => dispatcher.handle(method, params, ctx),
       onClose: () => {
         dispatcher.releaseConnection(conn.connectionId);
+        connsById.delete(conn.connectionId);
+        for (const [clientId, set] of connsByClient) {
+          set.delete(conn);
+          if (set.size === 0) connsByClient.delete(clientId);
+        }
         openCount.n--;
         lastActivity = Date.now();
       },
     });
+    connsById.set(conn.connectionId, conn);
   }
 
   async function doShutdown(): Promise<void> {
@@ -153,6 +190,17 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   return {
     endpoint,
     sessions,
+    clients: daemonAuth ? daemonAuth.clients : null,
+    closeClient: (clientId: string) => {
+      const set = connsByClient.get(clientId);
+      if (!set) return;
+      for (const conn of [...set]) {
+        try {
+          conn.close();
+        } catch {}
+      }
+      connsByClient.delete(clientId);
+    },
     close: () => doShutdown(),
     waitClosed: () =>
       new Promise<void>((resolve) => {
