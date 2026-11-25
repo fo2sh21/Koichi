@@ -83,6 +83,10 @@ export interface StateDirPaths {
   stagingDir: string;
 }
 
+export function localKeyDir(): string {
+  return join(homedir(), APP_DIR, "keys");
+}
+
 export function defaultStateDir(): string {
   return process.env[STATE_DIR_ENV] || join(homedir(), APP_DIR, "state");
 }
