@@ -32,9 +32,16 @@ export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCo
     }
     throw e;
   }
+  const stop = (): void => {
+    void daemon.close();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   try {
     await daemon.waitClosed();
   } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
     if (ownedDb) {
       try {
         db.close();

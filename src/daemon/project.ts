@@ -74,7 +74,7 @@ function byFor(actor: Actor): { clientId: string; kind: "human" | "agent" } {
 }
 
 function finish(item: unknown): EventItem | null {
-  const checked = EventItem.safeParse(item);
+  const checked = EventItem.safeParse(scrubSecrets(item));
   return checked.success ? checked.data : null;
 }
 
@@ -245,15 +245,14 @@ function projectTranscriptRewrite(row: LogEvent, payload: Record<string, unknown
   });
 }
 
-function transcriptText(item: unknown): { kind: "user" | "assistant" | "reasoning"; text: string } | null {
-  if (typeof item !== "object" || item === null) return null;
+type TranscriptPiece = { kind: "user" | "assistant" | "reasoning"; text: string };
+
+function transcriptPieces(item: unknown): TranscriptPiece[] {
+  if (typeof item !== "object" || item === null) return [];
   const rec = item as Record<string, unknown>;
-  if (rec["kind"] === "user_text" && typeof rec["text"] === "string") return { kind: "user", text: rec["text"] };
-  if (rec["kind"] === "attachment") return null;
-  if (rec["kind"] !== "assistant" || typeof rec !== "object") return null;
-  if (typeof rec["text"] === "string" && rec["text"].length > 0) {
-    return { kind: "assistant", text: rec["text"] };
-  }
+  if (rec["kind"] === "user_text" && typeof rec["text"] === "string") return [{ kind: "user", text: rec["text"] }];
+  if (rec["kind"] !== "assistant") return [];
+  const out: TranscriptPiece[] = [];
   const reasoning = rec["reasoning"];
   if (Array.isArray(reasoning)) {
     const parts: string[] = [];
@@ -262,19 +261,21 @@ function transcriptText(item: unknown): { kind: "user" | "assistant" | "reasonin
         parts.push((block as Record<string, unknown>)["text"] as string);
       }
     }
-    if (parts.length > 0) return { kind: "reasoning", text: parts.join("\n") };
+    if (parts.length > 0) out.push({ kind: "reasoning", text: parts.join("\n") });
   }
-  return null;
+  if (typeof rec["text"] === "string" && rec["text"].length > 0) out.push({ kind: "assistant", text: rec["text"] });
+  return out;
 }
 
 function projectTranscriptAppend(
   row: LogEvent,
   payload: Record<string, unknown>,
   opts: ProjectOptions,
-): EventItem | null {
-  if (typeof opts.loadBlob !== "function") return null;
+): EventItem[] {
+  const out: EventItem[] = [];
+  if (typeof opts.loadBlob !== "function") return out;
   const metas = payload["items"];
-  if (!Array.isArray(metas)) return null;
+  if (!Array.isArray(metas)) return out;
   for (const meta of metas) {
     if (typeof meta !== "object" || meta === null) continue;
     const ref = (meta as Record<string, unknown>)["blobRef"];
@@ -285,26 +286,34 @@ function projectTranscriptAppend(
     } catch {
       continue;
     }
-    const found = transcriptText(decoded);
-    if (!found) continue;
-    const text = clip(scrubText(found.text), 65536);
-    if (!text) continue;
-    if (found.kind === "user") {
-      return finish({ type: "user_message", turnId: row.run_id, text });
-    }
     const idx = (meta as Record<string, unknown>)["idx"];
     const itemId = `${row.id}:${typeof idx === "number" ? idx : 0}`;
-    if (found.kind === "assistant") {
-      return finish({ type: "assistant_message", turnId: row.run_id, itemId, text });
+    for (const piece of transcriptPieces(decoded)) {
+      const text = clip(scrubText(piece.text), 65536);
+      if (!text) continue;
+      const item =
+        piece.kind === "user"
+          ? finish({ type: "user_message", turnId: row.run_id, text })
+          : finish({ type: piece.kind === "assistant" ? "assistant_message" : "reasoning", turnId: row.run_id, itemId: piece.kind === "assistant" ? itemId : `${itemId}:r`, text });
+      if (item) out.push(item);
     }
-    return finish({ type: "reasoning", turnId: row.run_id, itemId, text });
   }
-  return null;
+  return out;
 }
 
 export function projectEvent(row: LogEvent, opts: ProjectOptions = {}): EventItem | null {
+  return projectEvents(row, opts)[0] ?? null;
+}
+
+export function projectEvents(row: LogEvent, opts: ProjectOptions = {}): EventItem[] {
   const payload = parsePayload(row);
-  if (!payload) return null;
+  if (!payload) return [];
+  if (row.kind === "transcript.append") return projectTranscriptAppend(row, payload, opts);
+  const one = projectSingle(row, payload);
+  return one ? [one] : [];
+}
+
+function projectSingle(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
   switch (row.kind) {
     case "tool.proposed":
       return projectToolProposed(row, payload);
@@ -329,8 +338,6 @@ export function projectEvent(row: LogEvent, opts: ProjectOptions = {}): EventIte
       return projectCompaction(row, payload);
     case "transcript.rewrite":
       return projectTranscriptRewrite(row, payload);
-    case "transcript.append":
-      return projectTranscriptAppend(row, payload, opts);
     default:
       return null;
   }

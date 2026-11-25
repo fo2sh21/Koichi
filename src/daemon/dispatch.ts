@@ -72,6 +72,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     async handle(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown> {
       if (method === "sessions.subscribe") {
         const rec = params as { sessionId: string; fromCursor?: number };
+        for (const subId of drop(ctx.connectionId, rec.sessionId)) opts.fanout.unsubscribe(subId);
         let sub;
         try {
           sub = opts.fanout.subscribe(rec.sessionId, rec.fromCursor, sinkFor(ctx), ctx.connectionId);

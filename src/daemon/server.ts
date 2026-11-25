@@ -55,7 +55,10 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     endpoint = resolveDaemonEndpoint(stateDir);
   }
 
+  const channels = new Set<Channel>();
   function handleChannel(ch: Channel): void {
+    channels.add(ch);
+    ch.onClose(() => channels.delete(ch));
     openCount.n++;
     const conn = createConnection(ch, {
       daemonVersion,
@@ -111,6 +114,11 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     done = true;
     if (idleTimer) clearInterval(idleTimer);
     fanout.close();
+    for (const ch of [...channels]) {
+      try {
+        ch.close();
+      } catch {}
+    }
     if (listener) await listener.close();
     lock?.release();
     if (ownedDb) {

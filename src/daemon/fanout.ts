@@ -3,7 +3,7 @@ import { onEventsAppended, type LogEvent } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { decodeTranscriptItem } from "../core/transcript.ts";
 import { DeltaParams, EventParams } from "../protocol/events.ts";
-import { projectEvent } from "./project.ts";
+import { projectEvents } from "./project.ts";
 
 export interface SessionResolver {
   exists(sessionId: string): boolean;
@@ -66,7 +66,7 @@ interface Sub {
   sink: FanoutSink;
   lastSent: number;
   highSince: number | null;
-  emittedTurns: Set<string>;
+  blocked: boolean;
 }
 
 function placeholders(n: number): string {
@@ -85,6 +85,7 @@ export class Fanout {
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly detach: () => void;
   private closedFlag = false;
+  private readonly firstIds = new Map<string, number>();
 
   constructor(opts: FanoutOptions) {
     this.db = opts.db;
@@ -113,19 +114,20 @@ export class Fanout {
     if (!this.sessions.exists(sessionId)) {
       throw Object.assign(new Error(`unknown session: ${sessionId}`), { code: "session_not_found" });
     }
-    const start = fromCursor ?? 0;
     const sub: Sub = {
       id: this.nextSubId++,
       sessionId,
       owner,
       sink,
-      lastSent: start,
+      lastSent: fromCursor ?? 0,
       highSince: null,
-      emittedTurns: new Set(),
+      blocked: true,
     };
+    const cursor = this.maxEventId(sessionId);
     this.subs.set(sub.id, sub);
-    this.pump(sub);
-    const cursor = sub.lastSent;
+    setTimeout(() => {
+      if (this.subs.get(sub.id) === sub) this.pump(sub);
+    }, 0);
     return {
       subId: sub.id,
       cursor,
@@ -171,6 +173,9 @@ export class Fanout {
 
   private poll(): void {
     if (this.closedFlag || this.subs.size === 0) return;
+    for (const sub of [...this.subs.values()]) {
+      if (sub.blocked) this.pump(sub);
+    }
     let max = 0;
     try {
       max = (this.db.query("SELECT MAX(id) AS m FROM events").get() as { m: number | null }).m ?? 0;
@@ -226,13 +231,9 @@ export class Fanout {
 
   private runMode(runId: string): { mode: "plan" | "build" | "auto"; model: string } {
     try {
-      const row = this.db.query("SELECT tier, profile FROM runs WHERE run_id = ?").get(runId) as {
-        tier: string;
-        profile: string | null;
-      };
-      const mode = row.tier === "plan" ? "plan" : row.tier === "auto" ? "auto" : "build";
-      const model = row.profile && row.profile.length > 0 ? row.profile : "unknown";
-      return { mode, model };
+      const row = this.db.query("SELECT tier FROM runs WHERE id = ?").get(runId) as { tier: string } | null;
+      const mode = row?.tier === "plan" ? "plan" : row?.tier === "auto" ? "auto" : "build";
+      return { mode, model: "unknown" };
     } catch {
       return { mode: "build", model: "unknown" };
     }
@@ -247,7 +248,17 @@ export class Fanout {
     }
   }
 
+  private firstEventId(runId: string): number {
+    const cached = this.firstIds.get(runId);
+    if (cached !== undefined) return cached;
+    const row = this.db.query("SELECT MIN(id) AS m FROM events WHERE run_id = ?").get(runId) as { m: number | null };
+    const first = row.m ?? 0;
+    if (first > 0) this.firstIds.set(runId, first);
+    return first;
+  }
+
   private pump(sub: Sub): void {
+    sub.blocked = true;
     for (;;) {
       if (this.closedFlag || sub.sink.closed) return;
       if (this.pressured(sub)) return;
@@ -263,14 +274,16 @@ export class Fanout {
       } catch {
         return;
       }
-      if (rows.length === 0) return;
+      if (rows.length === 0) {
+        sub.blocked = false;
+        return;
+      }
       for (const row of rows) {
-        if (!sub.emittedTurns.has(row.run_id)) {
-          sub.emittedTurns.add(row.run_id);
+        if (this.firstEventId(row.run_id) === row.id) {
           const start = this.runMode(row.run_id);
           const params = EventParams.parse({
             sessionId: sub.sessionId,
-            cursor: sub.lastSent,
+            cursor: row.id - 1,
             at: typeof row.ts === "string" && row.ts.length > 0 ? row.ts : new Date().toISOString(),
             item: { type: "turn.started", turnId: row.run_id, mode: start.mode, model: start.model },
           });
@@ -281,26 +294,31 @@ export class Fanout {
           }
         }
         sub.lastSent = row.id;
-        let item = null;
+        let items: ReturnType<typeof projectEvents> = [];
         try {
-          item = projectEvent(row, { loadBlob: (ref) => this.loadBlob(ref) });
+          items = projectEvents(row, { loadBlob: (ref) => this.loadBlob(ref) });
         } catch {
-          item = null;
+          items = [];
         }
-        if (!item) continue;
-        const params = EventParams.parse({
-          sessionId: sub.sessionId,
-          cursor: row.id,
-          at: typeof row.ts === "string" && row.ts.length > 0 ? row.ts : new Date().toISOString(),
-          item,
-        });
-        try {
-          sub.sink.send("event", params);
-        } catch {
-          return;
+        for (const item of items) {
+          const params = EventParams.safeParse({
+            sessionId: sub.sessionId,
+            cursor: row.id,
+            at: typeof row.ts === "string" && row.ts.length > 0 ? row.ts : new Date().toISOString(),
+            item,
+          });
+          if (!params.success) continue;
+          try {
+            sub.sink.send("event", params.data);
+          } catch {
+            return;
+          }
         }
       }
-      if (rows.length < 500) return;
+      if (rows.length < 500) {
+        sub.blocked = false;
+        return;
+      }
     }
   }
 }

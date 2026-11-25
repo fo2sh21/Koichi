@@ -128,13 +128,13 @@ describe("daemon server", () => {
       initialize(client);
       await client.next();
       client.call("sessions.subscribe", { sessionId: "s1" }, 2);
+      const subscribed = await client.next();
+      expect((subscribed["result"] as { cursor: number }).cursor).toBe(prop.id);
       const ev0 = await client.next();
-      expect((ev0["params"] as { cursor: number }).cursor).toBe(0);
+      expect((ev0["params"] as { cursor: number }).cursor).toBe(prop.id - 1);
       expect(((ev0["params"] as { item: { type: string } }).item).type).toBe("turn.started");
       const ev1 = await client.next();
       expect(((ev1["params"] as { item: { type: string } }).item).type).toBe("tool_call");
-      const subscribed = await client.next();
-      expect((subscribed["result"] as { cursor: number }).cursor).toBe(prop.id);
       client.call("sessions.unsubscribe", { sessionId: "s1" }, 3);
       const unsub = await client.next();
       expect(unsub["result"]).toEqual({ sessionId: "s1" });

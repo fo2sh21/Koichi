@@ -2,7 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { appendEvent, openLog, startRun, type LogEvent } from "../src/core/event-log.ts";
 import { readDbBlob } from "../src/core/db-blobs.ts";
 import { decodeTranscriptItem, ingestTranscriptItems } from "../src/core/transcript.ts";
-import { projectEvent } from "../src/daemon/project.ts";
+import { projectEvent, projectEvents } from "../src/daemon/project.ts";
 
 function setup(): ReturnType<typeof openLog> {
   const db = openLog(":memory:");
@@ -183,6 +183,18 @@ describe("daemon projectEvent", () => {
     const thinkEv = log(db, "transcript.append", { items: think.meta });
     expect(projectEvent(thinkEv, { loadBlob: load })).toMatchObject({ type: "reasoning", text: "hmm" });
     expect(projectEvent(userEv)).toBeNull();
+  });
+
+  test("an assistant item with reasoning and text yields both, reasoning first", () => {
+    const db = setup();
+    const both = ingestTranscriptItems(db, [
+      { source: "model", item: { kind: "assistant", text: "done", reasoning: [{ field: "thinking", text: "plan" }], toolCalls: [] } },
+    ]);
+    const ev = log(db, "transcript.append", { items: both.meta });
+    const items = projectEvents(ev, { loadBlob: loader(db) });
+    expect(items.map((i) => i.type)).toEqual(["reasoning", "assistant_message"]);
+    const ids = items.map((i) => (i as { itemId: string }).itemId);
+    expect(new Set(ids).size).toBe(2);
   });
 
   test("unmapped kinds and bad payloads return null", () => {

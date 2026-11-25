@@ -20,15 +20,16 @@ class SocketChannel implements Channel {
   readonly kind = "socket" as const;
   private readonly socket: Socket;
   private dataCb: ((chunk: Buffer) => void) | null = null;
-  private closeCb: (() => void) | null = null;
+  private readonly closeCbs: Array<() => void> = [];
 
   constructor(socket: Socket) {
     this.socket = socket;
     this.socket.on("data", (chunk: Buffer) => {
       this.dataCb?.(chunk);
     });
+    this.socket.on("error", () => {});
     this.socket.on("close", () => {
-      this.closeCb?.();
+      for (const cb of this.closeCbs) cb();
     });
   }
 
@@ -45,7 +46,7 @@ class SocketChannel implements Channel {
   }
 
   onClose(cb: () => void): void {
-    this.closeCb = cb;
+    this.closeCbs.push(cb);
   }
 
   close(): void {
@@ -56,10 +57,11 @@ class SocketChannel implements Channel {
 class StdioChannel implements Channel {
   readonly kind = "stdio" as const;
   private dataCb: ((chunk: Buffer) => void) | null = null;
-  private closeCb: (() => void) | null = null;
+  private readonly closeCbs: Array<() => void> = [];
   private readonly stdin: NodeJS.ReadStream;
   private readonly stdout: NodeJS.WriteStream;
   private closed = false;
+  private ended = false;
 
   constructor(stdin: NodeJS.ReadStream, stdout: NodeJS.WriteStream) {
     this.stdin = stdin;
@@ -67,12 +69,14 @@ class StdioChannel implements Channel {
     this.stdin.on("data", (chunk: Buffer) => {
       this.dataCb?.(chunk);
     });
-    this.stdin.on("close", () => {
-      this.closeCb?.();
-    });
-    this.stdin.on("end", () => {
-      this.closeCb?.();
-    });
+    const fire = (): void => {
+      if (this.ended) return;
+      this.ended = true;
+      for (const cb of this.closeCbs) cb();
+    };
+    this.stdin.on("close", fire);
+    this.stdin.on("end", fire);
+    this.stdout.on("error", fire);
   }
 
   send(line: string): void {
@@ -88,7 +92,7 @@ class StdioChannel implements Channel {
   }
 
   onClose(cb: () => void): void {
-    this.closeCb = cb;
+    this.closeCbs.push(cb);
   }
 
   close(): void {
@@ -120,7 +124,8 @@ export function listenDaemon(endpoint: string): Promise<DaemonListener> {
     const server: Server = createServer();
     let handler: ((ch: Channel) => void) | null = null;
     server.on("connection", (socket: Socket) => {
-      handler?.(new SocketChannel(socket));
+      if (handler) handler(new SocketChannel(socket));
+      else socket.destroy();
     });
     server.once("error", (e) => {
       reject(e);

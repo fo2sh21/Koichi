@@ -42,7 +42,7 @@ function recordingSink(overrides: Partial<FanoutSink> = {}): FanoutSink & { even
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
 
 describe("daemon fanout", () => {
-  test("subscribe replays history with a synthetic turn.started and cursor", () => {
+  test("subscribe replays history with a synthetic turn.started and cursor", async () => {
     const db = setupDb();
     const ids = seedRun(db);
     const sessions = new MemorySessionResolver();
@@ -51,6 +51,8 @@ describe("daemon fanout", () => {
     try {
       const sink = recordingSink();
       const sub = fanout.subscribe("s1", undefined, sink, "c1");
+      expect(sink.events).toEqual([]);
+      await tick();
       const items = sink.events.map((e) => (e as { params: { item: { type: string }; cursor: number } }).params.item.type);
       expect(items[0]).toBe("turn.started");
       expect(items).toEqual(["turn.started", "tool_call", "tool_result", "turn.ended"]);
@@ -61,7 +63,7 @@ describe("daemon fanout", () => {
     }
   });
 
-  test("fromCursor skips earlier rows but still advances past unmapped rows", () => {
+  test("fromCursor skips earlier rows and does not repeat turn.started", async () => {
     const db = setupDb();
     const ids = seedRun(db);
     appendEvent(db, "r1", "plan.state", { planRef: "p" }, { actor: "kernel" });
@@ -72,8 +74,9 @@ describe("daemon fanout", () => {
     try {
       const sink = recordingSink();
       const sub = fanout.subscribe("s1", ids.proposed, sink, "c1");
+      await tick();
       const types = sink.events.map((e) => (e as { params: { item: { type: string } } }).params.item.type);
-      expect(types).toEqual(["turn.started", "tool_result", "turn.ended"]);
+      expect(types).toEqual(["tool_result", "turn.ended"]);
       expect(sub.cursor).toBe(maxId);
       sub.unsubscribe();
     } finally {
@@ -119,7 +122,7 @@ describe("daemon fanout", () => {
     }
   });
 
-  test("overwhelmed slow clients are disconnected", () => {
+  test("overwhelmed slow clients are disconnected", async () => {
     const db = setupDb();
     seedRun(db);
     const sessions = new MemorySessionResolver();
@@ -128,7 +131,48 @@ describe("daemon fanout", () => {
     try {
       const sink = recordingSink({ bufferedBytes: () => 10 ** 9 });
       fanout.subscribe("s1", undefined, sink, "c1");
+      await tick();
       expect(sink.closedByDaemon).toBe(true);
+    } finally {
+      fanout.close();
+    }
+  });
+
+  test("a replay paused by backpressure resumes once the client drains", async () => {
+    const db = setupDb();
+    seedRun(db);
+    const sessions = new MemorySessionResolver();
+    sessions.add("s1", "r1");
+    const fanout = new Fanout({ db, sessions, pollMs: 20, highWaterBytes: 100, slowClientMs: 60000 });
+    try {
+      let buffered = 150;
+      const sink = recordingSink({ bufferedBytes: () => buffered });
+      fanout.subscribe("s1", undefined, sink, "c1");
+      await tick();
+      expect(sink.events).toEqual([]);
+      expect(sink.closedByDaemon).toBe(false);
+      buffered = 0;
+      await tick();
+      await tick();
+      const types = sink.events.map((e) => (e as { params: { item: { type: string } } }).params.item.type);
+      expect(types).toEqual(["turn.started", "tool_call", "tool_result", "turn.ended"]);
+    } finally {
+      fanout.close();
+    }
+  });
+
+  test("tool_call args are scrubbed before they leave the daemon", async () => {
+    const db = setupDb();
+    appendEvent(db, "r1", "tool.proposed", { nodeId: "n1", tool: "run_cmd", args: { command: "x", password: "hunter22" } }, { actor: "user" });
+    const sessions = new MemorySessionResolver();
+    sessions.add("s1", "r1");
+    const fanout = new Fanout({ db, sessions, pollMs: 50 });
+    try {
+      const sink = recordingSink();
+      fanout.subscribe("s1", undefined, sink, "c1");
+      await tick();
+      const text = JSON.stringify(sink.events);
+      expect(text).not.toContain("hunter22");
     } finally {
       fanout.close();
     }
