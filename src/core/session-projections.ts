@@ -79,7 +79,7 @@ export function applySessionProjection(db: Database, e: ProjectionEvent): void {
       if (typeof turn !== "number" || !Number.isInteger(turn) || turn < 1) return;
       db.query("INSERT INTO proj_session_runs (run_id, turn_run_id, turn) VALUES (?, ?, ?)").run(e.run_id, turnRunId, turn);
       db.query(
-        "UPDATE proj_sessions SET turn_count = max(turn_count, ?), last_activity = ? WHERE run_id = ?",
+        "UPDATE proj_sessions SET turn_count = max(turn_count, ?), compact_pending = 0, last_activity = ? WHERE run_id = ?",
       ).run(turn, e.id, e.run_id);
       return;
     }
@@ -97,6 +97,11 @@ export function applySessionProjection(db: Database, e: ProjectionEvent): void {
     case "session.rewound": {
       if (e.actor !== "kernel" && e.actor !== "user") return;
       db.query("UPDATE proj_sessions SET last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
+      return;
+    }
+    case "session.compact_requested": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET compact_pending = 1, last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
       return;
     }
     case "session.handover": {
@@ -134,11 +139,12 @@ export interface SessionRow {
   last_activity: number;
   last_read: number;
   last_turn_end: number;
+  compact_pending: number;
   turn_count: number;
 }
 
 const SESSION_COLS =
-  "run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, last_read, last_turn_end, turn_count";
+  "run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, last_read, last_turn_end, compact_pending, turn_count";
 
 function sessionRow(db: Database, sessionId: string): SessionRow | null {
   return db.query(`SELECT ${SESSION_COLS} FROM proj_sessions WHERE run_id = ?`).get(sessionId) as SessionRow | null;
@@ -223,7 +229,7 @@ export function sessionUsage(db: Database, sessionId: string): { input: number; 
 
 export function ensureSessionColumns(db: Database): void {
   const cols = db.query("PRAGMA table_info(proj_sessions)").all() as { name: string }[];
-  for (const col of ["last_read", "last_turn_end"]) {
+  for (const col of ["last_read", "last_turn_end", "compact_pending"]) {
     if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE proj_sessions ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
   ensureSearchShapes(db);

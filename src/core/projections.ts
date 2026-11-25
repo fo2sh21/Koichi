@@ -244,7 +244,8 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       ).run(e.run_id, e.seq);
       return;
     }
-    case "session.handover": {
+    case "session.handover":
+    case "session.rewound": {
       applySessionProjection(db, e);
       applySearchProjection(db, e);
       return;

@@ -678,6 +678,7 @@ const SESSION_EVENT_KINDS: ReadonlySet<string> = new Set([
   "session.turn_ended",
   "session.read",
   "session.exported",
+  "session.compact_requested",
   "session.rewound",
   "session.handover",
   "command.output",

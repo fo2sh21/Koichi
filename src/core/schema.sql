@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS proj_sessions (
   last_activity INTEGER NOT NULL DEFAULT 0,
   last_read INTEGER NOT NULL DEFAULT 0,
   last_turn_end INTEGER NOT NULL DEFAULT 0,
+  compact_pending INTEGER NOT NULL DEFAULT 0,
   turn_count INTEGER NOT NULL DEFAULT 0
 );
 

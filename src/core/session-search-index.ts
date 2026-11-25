@@ -6,7 +6,7 @@ import type { SqlDb as Database } from "./sqlite.ts";
 export const SEARCH_SNIPPET_MAX = 4096;
 
 const SEARCH_EVENT_FILTER =
-  "kind = 'transcript.append' OR kind = 'transcript.seeded' OR kind = 'transcript.rewrite' OR kind = 'session.handover'";
+  "kind = 'transcript.append' OR kind = 'transcript.seeded' OR kind = 'transcript.rewrite' OR kind = 'session.handover' OR kind = 'session.rewound'";
 
 const SEARCH_FTS_SQL =
   "CREATE VIRTUAL TABLE IF NOT EXISTS fts_session_text USING fts5(text, session_id UNINDEXED, event_id UNINDEXED, content='proj_search', content_rowid='rowid')";
@@ -107,9 +107,93 @@ function indexItems(
   }
 }
 
+function parseRewindCut(payload: string): { runId: string; cutSeq: number } | null {
+  let p: unknown;
+  try {
+    p = JSON.parse(payload);
+  } catch {
+    return null;
+  }
+  const m = p as Record<string, unknown>;
+  if (typeof m.runId !== "string" || m.runId.length === 0) return null;
+  if (typeof m.cutSeq !== "number" || !Number.isInteger(m.cutSeq)) return null;
+  return { runId: m.runId, cutSeq: m.cutSeq };
+}
+
+function turnOfEventRun(
+  db: Database,
+  runId: string,
+): { sessionId: string; turn: number } {
+  const starts = db
+    .query("SELECT run_id AS sessionId, payload FROM events WHERE kind = 'session.turn_started'")
+    .all() as { sessionId: string; payload: string }[];
+  for (const s of starts) {
+    let p: unknown;
+    try {
+      p = JSON.parse(s.payload);
+    } catch {
+      continue;
+    }
+    const m = p as Record<string, unknown>;
+    if (m.runId === runId && typeof m.turn === "number") return { sessionId: s.sessionId, turn: m.turn };
+  }
+  return { sessionId: runId, turn: 0 };
+}
+
+function isCutByRewind(db: Database, runId: string, seq: number, eventId: number): boolean {
+  const self = turnOfEventRun(db, runId);
+  const rewinds = db
+    .query("SELECT id, run_id AS sessionId, payload FROM events WHERE kind = 'session.rewound' AND actor = 'kernel' AND id > ?")
+    .all(eventId) as { id: number; sessionId: string; payload: string }[];
+  for (const r of rewinds) {
+    if (r.sessionId !== self.sessionId) continue;
+    const cut = parseRewindCut(r.payload);
+    if (!cut) continue;
+    let ckptTurn = 0;
+    if (cut.runId !== r.sessionId) {
+      const found = turnOfEventRun(db, cut.runId);
+      if (found.sessionId === r.sessionId) ckptTurn = found.turn;
+    }
+    if (runId === cut.runId && seq >= cut.cutSeq) return true;
+    if (self.turn > ckptTurn && runId !== r.sessionId) return true;
+  }
+  return false;
+}
+
+function applyRewindCut(db: Database, e: ProjectionEvent): void {
+  const cut = parseRewindCut(e.payload);
+  if (!cut) return;
+  const sessionId = e.run_id;
+  const link = db
+    .query("SELECT turn FROM proj_session_runs WHERE run_id = ? AND turn_run_id = ?")
+    .get(sessionId, cut.runId) as { turn: number } | null | undefined;
+  const ckptTurn = link?.turn ?? 0;
+  db.query("DELETE FROM proj_search WHERE run_id = ? AND seq >= ? AND event_id < ?").run(cut.runId, cut.cutSeq, e.id);
+  const runs = db
+    .query("SELECT turn_run_id AS runId FROM proj_session_runs WHERE run_id = ? AND turn > ?")
+    .all(sessionId, ckptTurn) as { runId: string }[];
+  for (const r of runs) {
+    db.query("DELETE FROM proj_search WHERE run_id = ? AND event_id < ?").run(r.runId, e.id);
+  }
+}
+
 export function applySearchProjection(db: Database, e: ProjectionEvent): void {
+  if (e.kind === "session.rewound") {
+    if (e.actor !== "kernel") return;
+    applyRewindCut(db, e);
+    return;
+  }
   if (e.kind === "transcript.append" || e.kind === "transcript.seeded") {
     if (e.actor !== "kernel") return;
+    if (isCutByRewind(db, e.run_id, e.seq, e.id)) return;
+    const refs = parseItemRefs(e.payload);
+    if (refs.length === 0) return;
+    indexItems(db, e.run_id, sessionIdForRun(db, e.run_id), e.id, e.seq, refs);
+    return;
+  }
+  if (e.kind === "transcript.rewrite") {
+    if (e.actor !== "kernel") return;
+    if (isCutByRewind(db, e.run_id, e.seq, e.id)) return;
     const refs = parseItemRefs(e.payload);
     if (refs.length === 0) return;
     indexItems(db, e.run_id, sessionIdForRun(db, e.run_id), e.id, e.seq, refs);
