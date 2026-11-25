@@ -123,6 +123,7 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   if (outcome.status === "paused") {
     turn.phase = "waiting";
     turn.pendingAsk = extractPendingAsk(deps.db, runId);
+    logTurnEnded(deps, session, runId, "paused");
     return;
   }
   logTurnEnded(deps, session, runId, outcome.status);
