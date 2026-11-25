@@ -23,6 +23,31 @@ import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderEr
 import type { TaskContract } from "../../context/prefix-sections.ts";
 import { renderTail } from "./tail.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
+import type { ModelDelta } from "./types.ts";
+import { StreamScrubber } from "../../core/scrub.ts";
+
+function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void): (event: StreamEvent) => void {
+  const textScrub = new StreamScrubber();
+  const reasoningScrub = new StreamScrubber();
+  const emit = (stream: "text" | "reasoning", chunk: string): void => {
+    if (chunk.length === 0) return;
+    try {
+      onDelta({ nodeId, stream, chunk });
+    } catch {
+      return;
+    }
+  };
+  return (event: StreamEvent): void => {
+    if (event.type === "text") {
+      emit("text", textScrub.push(event.delta));
+    } else if (event.type === "reasoning") {
+      emit("reasoning", reasoningScrub.push(event.delta));
+    } else if (event.type === "finish") {
+      emit("text", textScrub.flush());
+      emit("reasoning", reasoningScrub.flush());
+    }
+  };
+}
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
@@ -284,7 +309,11 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let callTurn = items.filter((i) => i.kind === "assistant").length;
   while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
   const idPrefix = `call${callTurn}`;
-  const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix, onDelta: rc.opts.onDelta });
+  const resp = await assembleResponse(provider.send(req, signal), {
+    toolNames: req.toolNames,
+    idPrefix,
+    ...(rc.opts.onDelta ? { onDelta: scrubbedDeltaSink(nodeId, rc.opts.onDelta) } : {}),
+  });
   if (resp.error) {
     if (resp.error.kind === "rate_limited") noteRateLimitedTurn(rc);
     throw new ProviderTurnError(resp.error);

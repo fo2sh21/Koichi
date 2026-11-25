@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
 import { verifyProjections } from "../src/core/projections.ts";
 import { runGraph } from "../src/graph/executor.ts";
+import type { ModelDelta } from "../src/graph/engine/types.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import type { Provider, StreamEvent } from "../src/providers/types.ts";
@@ -43,52 +44,124 @@ function loop(): GraphManifestSpec {
   };
 }
 
-const profile = { ...OPENCODE_GO, passBack: "none" as const };
+function runOpts(root: string, stateDir: string, provider: Provider, onDelta?: (d: ModelDelta) => void) {
+  return {
+    mode: "build" as const,
+    projectRoot: root,
+    stateDir,
+    provider,
+    profile: { ...OPENCODE_GO, passBack: "none" as const },
+    ...(onDelta ? { onDelta } : {}),
+  };
+}
+
+function scripted(events: StreamEvent[]): Provider {
+  return {
+    id: "delta",
+    capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
+    async *send(): AsyncIterable<StreamEvent> {
+      yield* events;
+    },
+  };
+}
 
 describe("onDelta seam", () => {
-  test("model stream events reach opts.onDelta in order", async () => {
+  test("model stream events reach onDelta as nodeId/stream/chunk in order", async () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
-    const provider: Provider = {
-      id: "delta",
-      capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
-      async *send(): AsyncIterable<StreamEvent> {
-        yield { type: "text", delta: "hel" };
-        yield { type: "text", delta: "lo" };
-        yield { type: "reasoning", field: "reasoning_content", delta: "thinking" };
-        yield { type: "finish", reason: "stop" };
-      },
-    };
-    const seen: StreamEvent[] = [];
-    const out = await runGraph(db, "delta", loop(), {
-      mode: "build",
-      projectRoot: root,
-      stateDir,
-      provider,
-      profile,
-      onDelta: (e) => {
-        seen.push(e);
-      },
-    });
+    const big = `prefix-${"x".repeat(400)}-suffix`;
+    const seen: ModelDelta[] = [];
+    const out = await runGraph(
+      db,
+      "delta",
+      loop(),
+      runOpts(root, stateDir, scripted([{ type: "text", delta: big }, { type: "finish", reason: "stop" }]), (d) => {
+        seen.push(d);
+      }),
+    );
     expect(out.status).toBe("succeeded");
-    expect(seen.map((e) => e.type)).toEqual(["text", "text", "reasoning", "finish"]);
-    expect(seen.filter((e) => e.type === "text").map((e) => (e as { delta: string }).delta).join("")).toBe("hello");
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen.map((d) => d.stream))).toEqual(new Set(["text"]));
+    for (const d of seen) expect(d.nodeId).toBe("loop-1");
+    expect(seen.map((d) => d.chunk).join("")).toBe(big);
     expect(verifyProjections(db, "delta").ok).toBe(true);
+    db.close();
+  });
+
+  test("reasoning chunks arrive on their own stream", async () => {
+    const { root, stateDir } = scratch();
+    const db = openLog(":memory:");
+    const seen: ModelDelta[] = [];
+    const out = await runGraph(
+      db,
+      "delta-reason",
+      loop(),
+      runOpts(
+        root,
+        stateDir,
+        scripted([
+          { type: "reasoning", field: "reasoning_content", delta: `musing-${"y".repeat(300)}-end` },
+          { type: "finish", reason: "stop" },
+        ]),
+        (d) => {
+          seen.push(d);
+        },
+      ),
+    );
+    expect(out.status).toBe("succeeded");
+    expect(seen.map((d) => d.stream)).toEqual(seen.map(() => "reasoning"));
+    expect(seen.map((d) => d.chunk).join("")).toBe(`musing-${"y".repeat(300)}-end`);
+    db.close();
+  });
+
+  test("chunks pass the streaming scrubber before delivery", async () => {
+    const { root, stateDir } = scratch();
+    const db = openLog(":memory:");
+    const home = homedir();
+    const seen: ModelDelta[] = [];
+    const out = await runGraph(
+      db,
+      "delta-scrub",
+      loop(),
+      runOpts(root, stateDir, scripted([{ type: "text", delta: `path is ${home}/proj/file.txt end` }, { type: "finish", reason: "stop" }]), (d) => {
+        seen.push(d);
+      }),
+    );
+    expect(out.status).toBe("succeeded");
+    const joined = seen.map((d) => d.chunk).join("");
+    expect(joined).not.toContain(home);
+    expect(joined).toContain("~/proj/file.txt");
+    db.close();
+  });
+
+  test("a throwing onDelta does not break the run", async () => {
+    const { root, stateDir } = scratch();
+    const db = openLog(":memory:");
+    let calls = 0;
+    const out = await runGraph(
+      db,
+      "delta-throw",
+      loop(),
+      runOpts(root, stateDir, scripted([{ type: "text", delta: "boom-town", }, { type: "finish", reason: "stop" }]), () => {
+        calls++;
+        throw new Error("subscriber blew up");
+      }),
+    );
+    expect(out.status).toBe("succeeded");
+    expect(calls).toBeGreaterThan(0);
+    expect(verifyProjections(db, "delta-throw").ok).toBe(true);
     db.close();
   });
 
   test("a run without onDelta assembles the same response", async () => {
     const { root, stateDir } = scratch();
     const db = openLog(":memory:");
-    const provider: Provider = {
-      id: "delta-quiet",
-      capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
-      async *send(): AsyncIterable<StreamEvent> {
-        yield { type: "text", delta: "quiet" };
-        yield { type: "finish", reason: "stop" };
-      },
-    };
-    const out = await runGraph(db, "delta-quiet", loop(), { mode: "build", projectRoot: root, stateDir, provider, profile });
+    const out = await runGraph(
+      db,
+      "delta-quiet",
+      loop(),
+      runOpts(root, stateDir, scripted([{ type: "text", delta: "quiet" }, { type: "finish", reason: "stop" }])),
+    );
     expect(out.status).toBe("succeeded");
     expect(verifyProjections(db, "delta-quiet").ok).toBe(true);
     db.close();
