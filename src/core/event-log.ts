@@ -6,7 +6,7 @@ import { applyProjections, backfillAllProjections, projectedBudgetWindow } from 
 import { scrubStringWithFlag } from "./scrub.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -309,6 +309,12 @@ function ensureV3Shapes(db: Database): void {
   }
   if (!cols("proj_budget_window").some((c) => c.name === "win_steps_set")) {
     db.exec("ALTER TABLE proj_budget_window ADD COLUMN win_steps_set INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!cols("proj_sessions").some((c) => c.name === "last_read")) {
+    db.exec("ALTER TABLE proj_sessions ADD COLUMN last_read INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!cols("proj_sessions").some((c) => c.name === "last_turn_end")) {
+    db.exec("ALTER TABLE proj_sessions ADD COLUMN last_turn_end INTEGER NOT NULL DEFAULT 0");
   }
 }
 
@@ -673,7 +679,12 @@ const SESSION_EVENT_KINDS: ReadonlySet<string> = new Set([
   "session.mode_changed",
   "session.model_changed",
   "session.turn_started",
+  "session.turn_ended",
+  "session.read",
+  "session.exported",
+  "session.rewound",
   "session.handover",
+  "command.output",
 ]);
 
 function checkEventActorRules(kind: string, actor: Actor): void {
@@ -717,6 +728,7 @@ function isPostTerminalAllowedKind(kind: string): boolean {
     kind.startsWith("lease.") ||
     kind === "ask.resolved" ||
     kind === "context.compact" ||
+    kind === "transcript.rewrite" ||
     kind === "secret.suspect" ||
     kind === "secret.exposure" ||
     kind === "secret.quarantined" ||

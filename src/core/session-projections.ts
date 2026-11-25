@@ -82,6 +82,22 @@ export function applySessionProjection(db: Database, e: ProjectionEvent): void {
       ).run(turn, e.id, e.run_id);
       return;
     }
+    case "session.turn_ended": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET last_turn_end = ?, last_activity = ? WHERE run_id = ?").run(e.id, e.id, e.run_id);
+      return;
+    }
+    case "session.read": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET last_read = ?, last_activity = ? WHERE run_id = ?").run(e.id, e.id, e.run_id);
+      return;
+    }
+    case "session.exported":
+    case "session.rewound": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
+      return;
+    }
     case "session.handover": {
       if (e.actor !== "kernel" && e.actor !== "user") return;
       const target = (() => {
@@ -115,13 +131,16 @@ export interface SessionRow {
   deleted: number;
   created: number;
   last_activity: number;
+  last_read: number;
+  last_turn_end: number;
   turn_count: number;
 }
 
+const SESSION_COLS =
+  "run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, last_read, last_turn_end, turn_count";
+
 function sessionRow(db: Database, sessionId: string): SessionRow | null {
-  return db.query(
-    "SELECT run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, turn_count FROM proj_sessions WHERE run_id = ?",
-  ).get(sessionId) as SessionRow | null;
+  return db.query(`SELECT ${SESSION_COLS} FROM proj_sessions WHERE run_id = ?`).get(sessionId) as SessionRow | null;
 }
 
 /** A live (non-deleted) session row, or null. */
@@ -165,7 +184,7 @@ export function listProjectedSessions(db: Database, filter: SessionListFilter): 
   const archived = filter.archived;
   const rows = db
     .query(
-      `SELECT run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, turn_count
+      `SELECT ${SESSION_COLS}
        FROM proj_sessions WHERE deleted = 0${archived === undefined ? "" : " AND archived = ?"} AND last_activity < ?
        ORDER BY last_activity DESC LIMIT ?`,
     )
@@ -182,4 +201,21 @@ export function sessionCost(db: Database, sessionId: string): number {
     )
     .get(sessionId) as { c: number | null };
   return row.c ?? 0;
+}
+
+/** A session is unread when a turn ended after its last read mark. */
+export function sessionUnread(row: SessionRow | null): boolean {
+  return row !== null && row.last_turn_end > row.last_read;
+}
+
+/** Token and cost totals over a session's control and turn runs. */
+export function sessionUsage(db: Database, sessionId: string): { input: number; output: number; cost: number } {
+  const runIds = [sessionId, ...sessionTurnRuns(db, sessionId).map((t) => t.runId)];
+  const marks = runIds.map(() => "?").join(",");
+  const row = db
+    .query(
+      `SELECT COALESCE(SUM(tokens_in), 0) AS i, COALESCE(SUM(tokens_out), 0) AS o, COALESCE(SUM(cost_usd), 0) AS c FROM events WHERE run_id IN (${marks})`,
+    )
+    .get(...runIds) as { i: number | null; o: number | null; c: number | null };
+  return { input: row.i ?? 0, output: row.o ?? 0, cost: row.c ?? 0 };
 }
