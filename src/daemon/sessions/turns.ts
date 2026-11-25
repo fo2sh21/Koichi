@@ -11,7 +11,7 @@ import { defaultRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
-import { SessionStore, type PendingAsk, type SessionRecord } from "./store.ts";
+import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
 
 export interface SessionDeps {
   db: Database;
@@ -159,18 +159,32 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const runId = `${sessionId}-t${session.turnSeq}`;
   session.runIds.push(runId);
   const controller = new AbortController();
-  session.turn = { runId, controller, phase: "running", pendingAsk: null, execBase };
-  void runTurn(deps, session, runId, text);
+  const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
+  session.turn = turn;
+  turn.settled = runTurn(deps, session, runId, text);
   return runId;
 }
 
-function runStatus(db: Database, runId: string): string | null {
+export function runStatus(db: Database, runId: string): string | null {
   try {
     const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
     return row?.status ?? null;
   } catch {
     return null;
   }
+}
+
+export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): Promise<void> {
+  const pending: Promise<void>[] = [];
+  for (const session of sessions.all()) {
+    session.steerQueue = [];
+    const turn = session.turn;
+    if (!turn || turn.phase === "waiting") continue;
+    turn.controller.abort();
+    pending.push(turn.settled);
+  }
+  if (pending.length === 0) return;
+  await Promise.race([Promise.allSettled(pending), new Promise((r) => setTimeout(r, timeoutMs))]);
 }
 
 export function interruptTurn(deps: SessionDeps, sessionId: string): void {

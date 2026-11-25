@@ -1,7 +1,9 @@
+import { finishRun } from "../../core/event-log.ts";
 import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { jsonRpcError } from "../dispatch.ts";
-import { requireSession, settleTurn, type SessionDeps } from "./turns.ts";
+import { extractPendingAsk, requireSession, runStatus, settleTurn, startTurn, type SessionDeps } from "./turns.ts";
+import type { SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
   sessionId: string;
@@ -17,34 +19,51 @@ export interface AskUserAnswer {
   answer: string;
 }
 
-async function resumeWaitingTurn(
-  deps: SessionDeps,
-  sessionId: string,
-  resumeOpts: {
-    humanApprovalId?: string;
-    approveAmendment?: true;
-    grantScope?: "run";
-    denyAsk?: true;
-    answer?: unknown;
-  },
-): Promise<{ runId: string }> {
-  const session = requireSession(deps, sessionId);
+type ResumeOpts = {
+  humanApprovalId?: string;
+  approveAmendment?: true;
+  grantScope?: "run";
+  denyAsk?: true;
+  answer?: unknown;
+};
+
+function resumeWaitingTurn(deps: SessionDeps, session: SessionRecord, askId: string, resumeOpts: ResumeOpts): void {
   const turn = session.turn;
-  if (!turn || turn.phase !== "waiting") {
-    throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is waiting for session ${sessionId}`);
-  }
+  if (!turn) return;
   turn.phase = "resuming";
-  try {
-    const outcome = await resumeGraph(deps.db, turn.runId, {
-      ...turn.execBase,
-      signal: turn.controller.signal,
-      ...resumeOpts,
-    });
-    settleTurn(deps, session, turn.runId, outcome);
-    return { runId: turn.runId };
-  } catch (err) {
-    if (session.turn?.runId === turn.runId) session.turn.phase = "waiting";
-    throw err;
+  turn.pendingAsk = null;
+  turn.settled = (async () => {
+    try {
+      const outcome = await resumeGraph(deps.db, turn.runId, {
+        ...turn.execBase,
+        signal: turn.controller.signal,
+        ...resumeOpts,
+      });
+      settleTurn(deps, session, turn.runId, outcome);
+    } catch {
+      if (session.turn !== turn) return;
+      if (runStatus(deps.db, turn.runId) === "paused" && !turn.controller.signal.aborted) {
+        session.answeredAsks.delete(askId);
+        turn.phase = "waiting";
+        turn.pendingAsk = extractPendingAsk(deps.db, turn.runId);
+      } else {
+        session.turn = null;
+      }
+    }
+  })();
+}
+
+function rejectAmendment(deps: SessionDeps, session: SessionRecord, reason: string | undefined): void {
+  const turn = session.turn;
+  if (!turn) return;
+  finishRun(deps.db, turn.runId, "run.failed", { reason: "amendment_rejected", ...(reason ? { note: reason } : {}) }, "failed", {
+    actor: "user",
+  });
+  session.turn = null;
+  if (session.steerQueue.length > 0) {
+    try {
+      startTurn(deps, session.sessionId, "");
+    } catch {}
   }
 }
 
@@ -64,7 +83,11 @@ export async function respondApproval(
     throw jsonRpcError(ERROR_CODES.invalid_state, "project grants need the policy file");
   }
   session.answeredAsks.add(params.askId);
-  await resumeWaitingTurn(deps, params.sessionId, {
+  if (params.decision === "deny" && pend.kind === "amendment") {
+    rejectAmendment(deps, session, params.reason);
+    return { accepted: true };
+  }
+  resumeWaitingTurn(deps, session, params.askId, {
     ...(params.decision === "deny"
       ? { denyAsk: true as const }
       : {
@@ -87,6 +110,6 @@ export async function respondAskUser(
     return { accepted: false, outcome: "stale" };
   }
   session.answeredAsks.add(params.askId);
-  await resumeWaitingTurn(deps, params.sessionId, { answer: params.answer });
+  resumeWaitingTurn(deps, session, params.askId, { answer: params.answer });
   return { accepted: true };
 }

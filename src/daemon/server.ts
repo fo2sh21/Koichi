@@ -10,6 +10,7 @@ import type { Provider } from "../providers/types.ts";
 import { acquireDaemonLock, type DaemonLock } from "./lock.ts";
 import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } from "./transport.ts";
 import { SessionStore } from "./sessions/store.ts";
+import { stopAllTurns } from "./sessions/turns.ts";
 
 export const DAEMON_VERSION = "0.1.0";
 export const DAEMON_CAPABILITIES = ["event.replay", "delta"];
@@ -124,6 +125,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     if (done) return;
     done = true;
     if (idleTimer) clearInterval(idleTimer);
+    await stopAllTurns(sessions, 5000);
     fanout.close();
     for (const ch of [...channels]) {
       try {

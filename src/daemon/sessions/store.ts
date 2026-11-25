@@ -17,6 +17,7 @@ export interface ActiveTurn {
   phase: "running" | "waiting" | "resuming";
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
+  settled: Promise<void>;
 }
 
 export interface SessionRecord {
@@ -100,6 +101,10 @@ export class SessionStore implements SessionResolver {
     const rec = this.records.get(sessionId);
     if (!rec) return;
     rec.runIds = rec.runIds.filter((id) => id !== runId);
+  }
+
+  all(): SessionRecord[] {
+    return [...this.records.values()];
   }
 
   activeTurnCount(): number {

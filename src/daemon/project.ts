@@ -5,6 +5,7 @@ import { EventItem } from "../protocol/events.ts";
 export interface ProjectOptions {
   loadBlob?: (ref: string) => unknown;
   proposalArgs?: (proposalEventId: number) => { tool: string; args: unknown } | null;
+  pausedProposalBefore?: (runId: string, rowId: number) => number | null;
 }
 
 function scrubText(value: unknown): string {
@@ -181,15 +182,27 @@ function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts:
   });
 }
 
-function projectAskResolved(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+function resolvedAskId(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): string {
+  const direct = askIdFor(row, payload);
+  if (!direct.startsWith("e") || typeof opts.pausedProposalBefore !== "function") return direct;
+  try {
+    const proposalId = opts.pausedProposalBefore(row.run_id, row.id);
+    return proposalId !== null ? `p${proposalId}` : direct;
+  } catch {
+    return direct;
+  }
+}
+
+function projectAskResolved(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
+  const askId = resolvedAskId(row, payload, opts);
   if (payload["denied"] === true) {
-    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "denied", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId, decision: "denied", by: byFor(row.actor) });
   }
   if (strField(payload, "humanApprovalId") !== null) {
-    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "approved", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId, decision: "approved", by: byFor(row.actor) });
   }
   if ("answer" in payload) {
-    return finish({ type: "ask.resolved", askId: askIdFor(row, payload), decision: "answered", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId, decision: "answered", by: byFor(row.actor) });
   }
   return null;
 }
@@ -340,7 +353,7 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
     case "run.paused":
       return projectRunPaused(row, payload, opts);
     case "ask.resolved":
-      return projectAskResolved(row, payload);
+      return projectAskResolved(row, payload, opts);
     case "run.completed":
     case "run.failed":
     case "run.done_unverified":

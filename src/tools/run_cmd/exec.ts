@@ -223,6 +223,7 @@ export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: Cha
     opts.signal?.removeEventListener("abort", onSignalAbort);
   }
   if (abortedNow() && !timedOut && !stalled) {
+    await killLive();
     throw new InterruptedError("run_cmd interrupted");
   }
   if (timedOut || stalled) {
