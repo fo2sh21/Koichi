@@ -26,7 +26,6 @@ function itemText(item: TranscriptItem): string {
       return item.text;
     case "assistant": {
       const parts = [item.text];
-      for (const r of item.reasoning) parts.push(r.text);
       for (const c of item.toolCalls) parts.push(c.name);
       return parts.join("\n");
     }
