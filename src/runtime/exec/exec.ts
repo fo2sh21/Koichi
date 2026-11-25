@@ -1,8 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { loadLocalCredential } from "../../client/credentials.ts";
 import { connectLocal, connectStreams } from "../../client/transports.ts";
 import type { ClientInfo, DaemonClient } from "../../client/types.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
+import { readCredentialFile, type Credential } from "../../daemon/auth/credential.ts";
+import { defaultKeyBackend } from "../../daemon/auth/key-store.ts";
 import { readDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { parseExecArgs, type ExecOptions } from "./args.ts";
 import { checkFinalAnswer, loadOutputSchema, outputSchemaInstruction, type OutputSchema } from "./output-schema.ts";
@@ -20,6 +23,7 @@ const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: "0.0.0", kind: "
 async function connectDaemon(
   stateDir: string | undefined,
   noDaemon: boolean,
+  credential: Credential | undefined,
   onChild: (child: ChildProcess) => void,
 ): Promise<DaemonClient> {
   if (noDaemon) {
@@ -34,7 +38,16 @@ async function connectDaemon(
       } catch {}
       throw new Error("exec: failed to start private daemon");
     }
-    return connectStreams(child.stdout, child.stdin, CLIENT_INFO);
+    if (credential !== undefined) {
+      return connectStreams(child.stdout, child.stdin, CLIENT_INFO, { credential });
+    }
+    const resolved = stateDir ?? defaultStateDir();
+    return connectStreams(child.stdout, child.stdin, CLIENT_INFO, {
+      credential: async () => loadLocalCredential(resolved, await defaultKeyBackend()),
+    });
+  }
+  if (credential !== undefined) {
+    return connectLocal({ stateDir, credential }, CLIENT_INFO);
   }
   try {
     return await connectLocal({ stateDir }, CLIENT_INFO);
@@ -162,9 +175,18 @@ async function finishHandled(
 export async function runExec(args: string[], io: ExecIO): Promise<number> {
   let opts: ExecOptions;
   let schema: OutputSchema | null;
+  let credential: Credential | undefined;
   try {
     opts = parseExecArgs(args);
     schema = opts.outputSchema !== undefined ? loadOutputSchema(opts.outputSchema) : null;
+    if (opts.credential !== undefined) {
+      try {
+        credential = readCredentialFile(opts.credential);
+      } catch (e) {
+        io.stderr(`error: cannot load credential file ${opts.credential}: ${e instanceof Error ? e.message : String(e)}\n`);
+        return EXIT_CODES.ERROR;
+      }
+    }
   } catch (e) {
     io.stderr(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     return EXIT_CODES.ERROR;
@@ -174,7 +196,7 @@ export async function runExec(args: string[], io: ExecIO): Promise<number> {
   let sessionId: string | null = null;
   let onSigint: (() => void) | null = null;
   try {
-    client = await connectDaemon(opts.stateDir, opts.noDaemon, (c) => {
+    client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
       childRef.child = c;
     });
     const created = await client.request<{ session: { sessionId: string } }>("sessions.create", {

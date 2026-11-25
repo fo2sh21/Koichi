@@ -1,3 +1,4 @@
-export { ClientRpcError, type ClientInfo, type DaemonClient, type Notification } from "./types.ts";
-export { connectLocal, connectSocket, connectStreams } from "./transports.ts";
+export { ClientRpcError, type ClientAuth, type ClientInfo, type ConnectCredential, type ConnectOptions, type DaemonClient, type Notification } from "./types.ts";
+export { loadLocalCredential } from "./credentials.ts";
+export { connectLocal, connectSocket, connectStreams, type ConnectLocalOptions } from "./transports.ts";
 export { createSession, prompt, respond } from "./helpers.ts";

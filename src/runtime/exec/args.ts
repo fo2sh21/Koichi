@@ -13,12 +13,13 @@ export interface ExecOptions {
   readonly approve: ExecApprove;
   readonly noDaemon: boolean;
   readonly outputSchema: string | undefined;
+  readonly credential: string | undefined;
 }
 
 const MODES: ReadonlySet<string> = new Set(["plan", "build", "auto"]);
 const APPROVES: ReadonlySet<string> = new Set(["none", "deny", "tools"]);
 const USAGE =
-  'usage: cli.ts exec "<prompt>" [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--json] [--approve none|deny|tools] [--output-schema file] [--no-daemon]';
+  'usage: cli.ts exec "<prompt>" [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--json] [--approve none|deny|tools] [--output-schema file] [--credential file] [--no-daemon]';
 
 export function parseExecArgs(raw: string[]): ExecOptions {
   let projectRoot = process.cwd();
@@ -29,6 +30,7 @@ export function parseExecArgs(raw: string[]): ExecOptions {
   let approve: ExecApprove = "none";
   let noDaemon = false;
   let outputSchema: string | undefined;
+  let credential: string | undefined;
   const positionals: string[] = [];
   let i = 0;
   while (i < raw.length) {
@@ -51,7 +53,8 @@ export function parseExecArgs(raw: string[]): ExecOptions {
       name === "--mode" ||
       name === "--model" ||
       name === "--approve" ||
-      name === "--output-schema"
+      name === "--output-schema" ||
+      name === "--credential"
     ) {
       let value: string;
       if (eq >= 0) {
@@ -69,6 +72,7 @@ export function parseExecArgs(raw: string[]): ExecOptions {
         mode = value as ExecMode;
       } else if (name === "--model") model = value;
       else if (name === "--output-schema") outputSchema = value;
+      else if (name === "--credential") credential = value;
       else {
         if (!APPROVES.has(value)) throw new Error(`exec: invalid --approve ${value}, expected none|deny|tools`);
         approve = value as ExecApprove;
@@ -81,5 +85,5 @@ export function parseExecArgs(raw: string[]): ExecOptions {
     i++;
   }
   if (positionals.length !== 1) throw new Error(USAGE);
-  return { prompt: positionals[0]!, projectRoot: resolve(projectRoot), stateDir, mode, model, json, approve, noDaemon, outputSchema };
+  return { prompt: positionals[0]!, projectRoot: resolve(projectRoot), stateDir, mode, model, json, approve, noDaemon, outputSchema, credential };
 }

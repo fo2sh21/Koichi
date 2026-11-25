@@ -1,8 +1,11 @@
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { connect, type Socket } from "node:net";
+import { defaultKeyBackend, type KeyBackend } from "../daemon/auth/key-store.ts";
+import { defaultStateDir } from "../core/state-dir.ts";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
 import { handshake, type Transport } from "./connection.ts";
-import { type ClientInfo, type DaemonClient } from "./types.ts";
+import { loadLocalCredential } from "./credentials.ts";
+import { type ClientInfo, type ConnectOptions, type DaemonClient } from "./types.ts";
 import { ClientRpcError } from "./types.ts";
 
 function socketTransport(socket: Socket): Transport {
@@ -22,13 +25,17 @@ function socketTransport(socket: Socket): Transport {
   };
 }
 
-export function connectSocket(endpoint: string, info: ClientInfo): Promise<DaemonClient> {
+export function connectSocket(
+  endpoint: string,
+  info: ClientInfo,
+  opts?: ConnectOptions,
+): Promise<DaemonClient> {
   return new Promise<DaemonClient>((resolve, reject) => {
     const socket = connect(endpoint);
     socket.once("connect", () => {
       socket.removeListener("error", onErr);
       socket.on("error", () => {});
-      void handshake(socketTransport(socket), info).then(resolve, (e: unknown) => {
+      void handshake(socketTransport(socket), info, opts).then(resolve, (e: unknown) => {
         try {
           socket.destroy();
         } catch {}
@@ -46,6 +53,7 @@ export function connectStreams(
   input: NodeJS.ReadableStream,
   output: NodeJS.WritableStream,
   info: ClientInfo,
+  opts?: ConnectOptions,
 ): Promise<DaemonClient> {
   const transport: Transport = {
     send: (line: string): void => {
@@ -68,13 +76,24 @@ export function connectStreams(
       } catch {}
     },
   };
-  return handshake(transport, info);
+  return handshake(transport, info, opts);
 }
 
-export async function connectLocal(opts: { stateDir?: string }, info: ClientInfo): Promise<DaemonClient> {
+export interface ConnectLocalOptions extends ConnectOptions {
+  readonly stateDir?: string;
+  readonly keyBackend?: KeyBackend;
+}
+
+export async function connectLocal(opts: ConnectLocalOptions, info: ClientInfo): Promise<DaemonClient> {
   const endpoint = readDaemonEndpoint(opts.stateDir);
   if (endpoint === null) {
     throw new ClientRpcError(ERROR_CODES.not_found, "no daemon running for this state dir");
   }
-  return connectSocket(endpoint, info);
+  if (opts.credential !== undefined) {
+    return connectSocket(endpoint, info, { credential: opts.credential });
+  }
+  const stateDir = opts.stateDir ?? defaultStateDir();
+  return connectSocket(endpoint, info, {
+    credential: async () => loadLocalCredential(stateDir, opts.keyBackend ?? (await defaultKeyBackend())),
+  });
 }

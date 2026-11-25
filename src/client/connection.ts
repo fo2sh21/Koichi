@@ -1,7 +1,16 @@
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { createLineDecoder, encodeMessage } from "../protocol/framing.ts";
 import { PROTOCOL_VERSION } from "../protocol/version.ts";
-import { ClientRpcError, type ClientInfo, type DaemonClient, type Notification } from "./types.ts";
+import type { Credential } from "../daemon/auth/credential.ts";
+import {
+  clientProofPayload,
+  fingerprint,
+  hostProofPayload,
+  newNonce,
+  sign,
+  verify,
+} from "../daemon/auth/handshake.ts";
+import { ClientRpcError, type ClientAuth, type ClientInfo, type ConnectOptions, type DaemonClient, type Notification } from "./types.ts";
 
 export interface Transport {
   send(line: string): void;
@@ -15,7 +24,11 @@ interface Pending {
   reject: (err: unknown) => void;
 }
 
-export async function handshake(transport: Transport, info: ClientInfo): Promise<DaemonClient> {
+export async function handshake(
+  transport: Transport,
+  info: ClientInfo,
+  opts?: ConnectOptions,
+): Promise<DaemonClient> {
   const decoder = createLineDecoder();
   const pending = new Map<number, Pending>();
   const queue: Notification[] = [];
@@ -118,11 +131,13 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
   }
 
   let hello: Record<string, unknown>;
+  const nonce = newNonce();
   try {
     hello = await sendRequest<Record<string, unknown>>("initialize", {
       protocolVersion: { min: PROTOCOL_VERSION, max: PROTOCOL_VERSION },
       client: { name: info.name, version: info.version, kind: info.kind },
       capabilities: [],
+      nonce,
     });
   } catch (e) {
     await close();
@@ -134,8 +149,69 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
     throw err;
   }
 
+  let auth: ClientAuth | null = null;
+  try {
+    auth = await authenticate(hello, nonce, opts?.credential);
+  } catch (e) {
+    await close();
+    throw e;
+  }
+
+  async function authenticate(
+    helloMsg: Record<string, unknown>,
+    clientNonce: string,
+    source: ConnectOptions["credential"],
+  ): Promise<ClientAuth | null> {
+    const credential: Credential | null =
+      typeof source === "function" ? await source() : (source ?? null);
+    if (credential === null) return null;
+    const challenge = helloMsg["challenge"];
+    const host = helloMsg["host"] as { daemonId?: unknown; publicKey?: unknown; signature?: unknown } | undefined;
+    if (
+      typeof challenge !== "string" ||
+      !host ||
+      typeof host.daemonId !== "string" ||
+      typeof host.publicKey !== "string" ||
+      typeof host.signature !== "string"
+    ) {
+      throw new ClientRpcError(ERROR_CODES.unauthorized, "daemon host identity is missing or invalid");
+    }
+    if (host.daemonId !== credential.daemonId || fingerprint(host.publicKey) !== credential.hostFingerprint) {
+      throw new ClientRpcError(ERROR_CODES.unauthorized, "daemon host identity does not match the pinned credential");
+    }
+    if (!verify(host.publicKey, hostProofPayload({ challenge, clientNonce }), host.signature)) {
+      throw new ClientRpcError(ERROR_CODES.unauthorized, "daemon host signature check failed");
+    }
+    const signature = sign(
+      credential.privateKey,
+      clientProofPayload({
+        challenge,
+        clientNonce,
+        hostFingerprint: credential.hostFingerprint,
+        clientId: credential.clientId,
+      }),
+    );
+    const result = await sendRequest<{ clientId?: unknown; scopes?: unknown; projects?: unknown }>("authenticate", {
+      clientId: credential.clientId,
+      signature,
+    });
+    if (
+      typeof result.clientId !== "string" ||
+      !Array.isArray(result.scopes) ||
+      !Array.isArray(result.projects)
+    ) {
+      throw new ClientRpcError(ERROR_CODES.unauthorized, "daemon returned an invalid authentication result");
+    }
+    return {
+      clientId: result.clientId,
+      scopes: result.scopes as ClientAuth["scopes"],
+      projects: result.projects as ClientAuth["projects"],
+    };
+  }
+
   return {
     hello,
+    auth,
     request: sendRequest,
     notifications,
     closed,

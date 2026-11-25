@@ -1,4 +1,5 @@
-import type { ClientKind } from "../protocol/common.ts";
+import type { ClientKind, Scope } from "../protocol/common.ts";
+import type { Credential } from "../daemon/auth/credential.ts";
 
 export interface ClientInfo {
   name: string;
@@ -22,8 +23,21 @@ export interface Notification {
   params: Record<string, unknown>;
 }
 
+export interface ClientAuth {
+  readonly clientId: string;
+  readonly scopes: Scope[];
+  readonly projects: string[];
+}
+
+export type ConnectCredential = Credential | (() => Promise<Credential | null>);
+
+export interface ConnectOptions {
+  readonly credential?: ConnectCredential;
+}
+
 export interface DaemonClient {
   readonly hello: Record<string, unknown>;
+  readonly auth: ClientAuth | null;
   request<T = unknown>(method: string, params: unknown): Promise<T>;
   notifications(): AsyncIterable<Notification>;
   closed: Promise<void>;
