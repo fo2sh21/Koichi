@@ -10,6 +10,7 @@ import type { Provider } from "../providers/types.ts";
 import { acquireDaemonLock, type DaemonLock } from "./lock.ts";
 import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } from "./transport.ts";
 import { SessionStore } from "./sessions/store.ts";
+import { recoverSessions } from "./sessions/recovery.ts";
 import { stopAllTurns } from "./sessions/turns.ts";
 
 export const DAEMON_VERSION = "0.1.0";
@@ -44,6 +45,13 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
 
   const sessions = new SessionStore(db);
   const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
+  recoverSessions({
+    db,
+    sessions,
+    fanout,
+    stateDir,
+    ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
+  });
   const dispatcher = createDispatcher({
     sessions,
     fanout,
