@@ -130,6 +130,6 @@ export function searchSessions(db: Database, query: string, limit = 50): Session
   try {
     return ftsSnippet(db, q, n);
   } catch {
-    throw new Error(`query is not valid full-text syntax: ${q}`);
+    return likeSnippet(db, q, n);
   }
 }
