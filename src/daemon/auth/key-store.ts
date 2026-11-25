@@ -71,14 +71,9 @@ export function secretsKeyBackend(service: string): KeyBackend {
   };
 }
 
-export function defaultKeyBackend(): KeyBackend {
+export async function defaultKeyBackend(): Promise<KeyBackend> {
   try {
-    const secrets = loadOsSecrets();
-    const probe = secrets.get({ service: "koichi", name: "__probe__" }) as unknown;
-    if (probe !== null && typeof probe === "object" && "then" in (probe as Record<string, unknown>)) {
-      (probe as Promise<unknown>).catch(() => {});
-      return fileKeyBackend(localKeyDir());
-    }
+    await loadOsSecrets().get({ service: "koichi", name: "probe" });
     return secretsKeyBackend("koichi");
   } catch {
     return fileKeyBackend(localKeyDir());

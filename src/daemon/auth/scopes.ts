@@ -41,7 +41,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "runs.start": "operate",
   "runs.list": "read",
   "runs.cancel": "operate",
-  "project.init": "admin",
+  "project.init": "operate",
   "permissions.list": "read",
   "permissions.revoke": "approve",
   "folders.add": "admin",

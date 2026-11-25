@@ -158,20 +158,20 @@ export class ClientStore {
       publicKey: input.publicKey,
       createdAt: new Date().toISOString(),
     };
-    this.records.set(record.clientId, record);
-    writeStored(this.stateDir, this.list());
     ensureClientsRun(db);
     appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record }, { actor: "user" });
+    this.records.set(record.clientId, record);
+    writeStored(this.stateDir, this.list());
     return record;
   }
 
   revoke(db: SqlDb, clientIdOrName: string): string {
     const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
     if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
-    this.records.delete(found.clientId);
-    writeStored(this.stateDir, this.list());
     ensureClientsRun(db);
     appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name }, { actor: "user" });
+    this.records.delete(found.clientId);
+    writeStored(this.stateDir, this.list());
     return found.clientId;
   }
 
