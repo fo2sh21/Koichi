@@ -119,7 +119,13 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
 }
 
-async function runTurn(deps: SessionDeps, session: SessionRecord, runId: string, text: string): Promise<void> {
+async function runTurn(
+  deps: SessionDeps,
+  session: SessionRecord,
+  runId: string,
+  text: string,
+  previousRunId: string | null,
+): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
   const manifest = buildReActGraph({
@@ -130,6 +136,7 @@ async function runTurn(deps: SessionDeps, session: SessionRecord, runId: string,
   try {
     const outcome = await runGraph(deps.db, runId, manifest, {
       ...turn.execBase,
+      ...(previousRunId ? { handover: { fromRunId: previousRunId } } : {}),
       signal: turn.controller.signal,
       onDelta: (d) => {
         try {
@@ -155,12 +162,13 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const text = buildPromptText(session, extraText);
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
-  const runId = deps.sessions.beginTurn(sessionId);
+  const begun = deps.sessions.beginTurn(sessionId);
+  const runId = begun.runId;
   const execBase = turnExecBase(deps, session);
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
-  turn.settled = runTurn(deps, session, runId, text);
+  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId);
   return runId;
 }
 

@@ -246,15 +246,16 @@ export class SessionStore implements SessionResolver {
     });
   }
 
-  beginTurn(sessionId: string): string {
+  beginTurn(sessionId: string): { runId: string; turn: number; previousRunId: string | null } {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    const prev = sessionTurnRuns(this.db, sessionId).at(-1)?.runId ?? null;
     const turn = sessionMaxTurn(this.db, sessionId) + 1;
     const runId = `${sessionId}-t${turn}`;
     appendEvent(this.db, sessionId, "session.turn_started", { runId, turn }, { actor: "kernel" });
     const updated = this.refresh(rec);
     if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
-    return runId;
+    return { runId, turn, previousRunId: prev };
   }
 
   add(sessionId: string, runId: string): void {
