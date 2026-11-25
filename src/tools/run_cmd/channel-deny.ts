@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
+import { APP_DIR } from "../../core/app-name.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { exeBaseOf } from "./table.ts";
@@ -84,6 +85,12 @@ function keystoreDenyReason(argv: readonly string[]): string | null {
   return null;
 }
 
+function namesLivePipe(token: string): boolean {
+  const app = (APP_DIR.startsWith(".") ? APP_DIR.slice(1) : APP_DIR).toLowerCase();
+  const lower = token.replace(/\\/g, "/").toLowerCase();
+  return lower.includes(`//./pipe/${app}-`);
+}
+
 export function channelDenyReason(
   argv: readonly string[],
   ctx: { stateDir?: string; cwdAbs: string },
@@ -92,6 +99,9 @@ export function channelDenyReason(
   const endpoint = endpointFor(ctx.stateDir);
   for (const token of argv) {
     if (endpoint && namesLiveEndpoint(token, endpoint)) {
+      return "run_cmd may not name the live daemon endpoint";
+    }
+    if (namesLivePipe(token)) {
       return "run_cmd may not name the live daemon endpoint";
     }
   }

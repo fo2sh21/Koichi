@@ -188,6 +188,9 @@ describe("channel denies: the OS keystore", () => {
         expect(check("run_cmd", { command: "node scripts/app.js" }, opts).verdict).toBe("allow");
         expect(check("run_cmd", { command: "security list-keychains" }, opts).verdict).toBe("allow");
         expect(check("run_cmd", { command: "secret-tool --help" }, opts).verdict).toBe("allow");
+        const echo = check("run_cmd", { command: "echo cli.ts" }, opts);
+        expect(echo.verdict).toBe("deny");
+        if (echo.verdict === "deny") expect(echo.reason).toContain("shell builtin");
       });
     } finally {
       db.close();
