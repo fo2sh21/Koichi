@@ -10,7 +10,8 @@
     "baseline": "bun evals/baseline.ts",
     "slice": "bun src/runtime/run-slice.ts",
     "cli": "bun src/runtime/cli.ts",
-    "test:node": "node --test \"tests-node/*.nodetest.ts\""
+    "test:node": "node --test \"tests-node/*.nodetest.ts\"",
+    "protocol:schema": "bun scripts/gen-protocol-schema.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
