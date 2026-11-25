@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { openLog, readRun } from "../src/core/event-log.ts";
 import { verifyProjections } from "../src/core/projections.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { InterruptedError } from "../src/graph/engine/log-retry.ts";
+import { executeChain } from "../src/tools/run_cmd/exec.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
@@ -128,6 +129,44 @@ describe("interrupt seam", () => {
     expect(runStatus(db, "interrupt-tool")).toBe("interrupted");
     expect(verifyProjections(db, "interrupt-tool").ok).toBe(true);
     db.close();
+  });
+
+  test("aborting during a long run_cmd tree-kills the child", async () => {
+    const { root, stateDir } = scratch();
+    void stateDir;
+    const pidFile = join(root, "child.pid");
+    const script = join(root, "sleep.mjs");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1 << 30);\n`,
+    );
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (v !== undefined) env[k] = v;
+    }
+    const ac = new AbortController();
+    const pending = executeChain([{ file: process.execPath, args: [script] }], [], {
+      cwd: root,
+      env,
+      timeoutMs: 60000,
+      stallMs: 60000,
+      signal: ac.signal,
+    });
+    for (let i = 0; i < 100 && !existsSync(pidFile); i++) {
+      await Bun.sleep(50);
+    }
+    expect(existsSync(pidFile)).toBe(true);
+    ac.abort();
+    await expect(pending).rejects.toBeInstanceOf(InterruptedError);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    expect(Number.isInteger(pid) && pid > 0).toBe(true);
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch {
+      alive = false;
+    }
+    expect(alive).toBe(false);
   });
 
   test("an already-aborted signal interrupts without running the model", async () => {
