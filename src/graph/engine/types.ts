@@ -3,7 +3,7 @@ import type { Caller } from "../../core/caller.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
 import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
-import type { Provider } from "../../providers/types.ts";
+import type { Provider, StreamEvent } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
@@ -146,6 +146,7 @@ export interface GraphExecutorOptions {
   beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
   registry?: ToolRegistry;
   signal?: AbortSignal;
+  onDelta?: (event: StreamEvent) => void;
 }
 
 export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approvePlan"> {

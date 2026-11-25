@@ -284,7 +284,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let callTurn = items.filter((i) => i.kind === "assistant").length;
   while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
   const idPrefix = `call${callTurn}`;
-  const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix });
+  const resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix, onDelta: rc.opts.onDelta });
   if (resp.error) {
     if (resp.error.kind === "rate_limited") noteRateLimitedTurn(rc);
     throw new ProviderTurnError(resp.error);
