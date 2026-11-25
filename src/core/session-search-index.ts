@@ -120,42 +120,26 @@ function parseRewindCut(payload: string): { runId: string; cutSeq: number } | nu
   return { runId: m.runId, cutSeq: m.cutSeq };
 }
 
-function turnOfEventRun(
-  db: Database,
-  runId: string,
-): { sessionId: string; turn: number } {
-  const starts = db
-    .query("SELECT run_id AS sessionId, payload FROM events WHERE kind = 'session.turn_started'")
-    .all() as { sessionId: string; payload: string }[];
-  for (const s of starts) {
-    let p: unknown;
-    try {
-      p = JSON.parse(s.payload);
-    } catch {
-      continue;
-    }
-    const m = p as Record<string, unknown>;
-    if (m.runId === runId && typeof m.turn === "number") return { sessionId: s.sessionId, turn: m.turn };
-  }
-  return { sessionId: runId, turn: 0 };
+function turnOfRun(db: Database, runId: string): { sessionId: string; turn: number } | null {
+  return db.query("SELECT run_id AS sessionId, turn FROM proj_session_runs WHERE turn_run_id = ?").get(runId) as {
+    sessionId: string;
+    turn: number;
+  } | null;
 }
 
 function isCutByRewind(db: Database, runId: string, seq: number, eventId: number): boolean {
-  const self = turnOfEventRun(db, runId);
+  const self = turnOfRun(db, runId);
+  if (!self) return false;
   const rewinds = db
-    .query("SELECT id, run_id AS sessionId, payload FROM events WHERE kind = 'session.rewound' AND actor = 'kernel' AND id > ?")
-    .all(eventId) as { id: number; sessionId: string; payload: string }[];
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.rewound' AND actor = 'kernel' AND id > ?")
+    .all(self.sessionId, eventId) as { payload: string }[];
   for (const r of rewinds) {
-    if (r.sessionId !== self.sessionId) continue;
     const cut = parseRewindCut(r.payload);
     if (!cut) continue;
-    let ckptTurn = 0;
-    if (cut.runId !== r.sessionId) {
-      const found = turnOfEventRun(db, cut.runId);
-      if (found.sessionId === r.sessionId) ckptTurn = found.turn;
-    }
     if (runId === cut.runId && seq >= cut.cutSeq) return true;
-    if (self.turn > ckptTurn && runId !== r.sessionId) return true;
+    const ckpt = turnOfRun(db, cut.runId);
+    const ckptTurn = ckpt && ckpt.sessionId === self.sessionId ? ckpt.turn : 0;
+    if (self.turn > ckptTurn) return true;
   }
   return false;
 }
