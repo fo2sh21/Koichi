@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "../protocol/errors.ts";
 import { createLineDecoder, encodeMessage } from "../protocol/framing.ts";
 import { PROTOCOL_VERSION } from "../protocol/version.ts";
 import { ClientRpcError, type ClientInfo, type DaemonClient, type Notification } from "./types.ts";
@@ -43,7 +44,7 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
   function markClosed(): void {
     if (isClosed) return;
     isClosed = true;
-    failPending(new ClientRpcError(-32008, "connection closed"));
+    failPending(new ClientRpcError(ERROR_CODES.internal, "connection closed"));
     signal();
     resolveClosed();
   }
@@ -59,7 +60,7 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
         pending.delete(id);
         const err = msg["error"] as Record<string, unknown> | undefined;
         if (err !== undefined) {
-          const code = typeof err["code"] === "number" ? err["code"] : -32603;
+          const code = typeof err["code"] === "number" ? err["code"] : ERROR_CODES.internal;
           const message = typeof err["message"] === "string" ? err["message"] : "request failed";
           p.reject(new ClientRpcError(code, message, err["data"]));
         } else {
@@ -77,7 +78,7 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
   transport.onClose(() => markClosed());
 
   function sendRequest<T>(method: string, params: unknown): Promise<T> {
-    if (isClosed) return Promise.reject(new ClientRpcError(-32008, "connection is closed"));
+    if (isClosed) return Promise.reject(new ClientRpcError(ERROR_CODES.internal, "connection is closed"));
     const id = ++nextId;
     return new Promise<T>((resolve, reject) => {
       pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
@@ -128,7 +129,7 @@ export async function handshake(transport: Transport, info: ClientInfo): Promise
     throw e;
   }
   if (typeof hello["protocolVersion"] !== "number" || hello["protocolVersion"] !== PROTOCOL_VERSION) {
-    const err = new ClientRpcError(-32006, "daemon negotiated an unsupported protocol version");
+    const err = new ClientRpcError(ERROR_CODES.version_mismatch, "daemon negotiated an unsupported protocol version");
     await close();
     throw err;
   }

@@ -1,3 +1,4 @@
+import { ERROR_CODES } from "../protocol/errors.ts";
 import { connect, type Socket } from "node:net";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
 import { handshake, type Transport } from "./connection.ts";
@@ -73,7 +74,7 @@ export function connectStreams(
 export async function connectLocal(opts: { stateDir?: string }, info: ClientInfo): Promise<DaemonClient> {
   const endpoint = readDaemonEndpoint(opts.stateDir);
   if (endpoint === null) {
-    throw new ClientRpcError(-32003, "no daemon running for this state dir");
+    throw new ClientRpcError(ERROR_CODES.not_found, "no daemon running for this state dir");
   }
   return connectSocket(endpoint, info);
 }
