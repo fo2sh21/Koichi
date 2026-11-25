@@ -71,6 +71,38 @@ export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdo
   const rows = db
     .query(`SELECT * FROM events WHERE run_id IN (${runIds.map(() => "?").join(",")}) ORDER BY id ASC`)
     .all(...runIds) as LogEvent[];
+  const rewinds: { id: number; checkpointId: number; runId: string; cutSeq: number }[] = [];
+  for (const row of rows) {
+    if (row.kind !== "session.rewound") continue;
+    try {
+      const p = JSON.parse(row.payload) as Record<string, unknown>;
+      if (typeof p.runId !== "string" || typeof p.cutSeq !== "number" || !Number.isInteger(p.cutSeq)) continue;
+      const checkpointId = typeof p.checkpointId === "number" ? p.checkpointId : 0;
+      rewinds.push({ id: row.id, checkpointId, runId: p.runId, cutSeq: p.cutSeq });
+    } catch {
+      continue;
+    }
+  }
+  const cutTurnOf = (runId: string): number => {
+    if (runId === sessionId) return 0;
+    return turnOf.get(runId) ?? -1;
+  };
+  const isCut = (row: LogEvent): boolean => {
+    if (row.kind === "session.rewound" || row.kind === "command.output") return false;
+    for (const r of rewinds) {
+      if (r.id <= row.id) continue;
+      if (row.run_id === r.runId && row.seq >= r.cutSeq) return true;
+      const rowTurn = cutTurnOf(row.run_id);
+      if (rowTurn < 0) continue;
+      let ckptTurn = 0;
+      if (r.runId !== sessionId) {
+        const t = turnOf.get(r.runId);
+        ckptTurn = t ?? 0;
+      }
+      if (rowTurn > ckptTurn) return true;
+    }
+    return false;
+  };
   const carried = new Set<number>();
   let prev: LogEvent | null = null;
   for (const row of rows) {
@@ -84,7 +116,19 @@ export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdo
   const pausedBefore = pausedProposalBefore(db);
   const statuses = new Map<string, string>();
   const segments: ExportSegment[] = [];
+  const markers: { pos: number; checkpointId: number; runId: string }[] = [];
   for (const row of rows) {
+    if (row.kind === "session.rewound") {
+      try {
+        const p = JSON.parse(row.payload) as Record<string, unknown>;
+        const checkpointId = typeof p.checkpointId === "number" ? p.checkpointId : 0;
+        markers.push({ pos: segments.length, checkpointId, runId: row.run_id });
+      } catch {
+        continue;
+      }
+      continue;
+    }
+    if (isCut(row)) continue;
     if (
       row.kind === "run.completed" ||
       row.kind === "run.failed" ||
@@ -122,17 +166,30 @@ export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdo
       "",
     ];
     let currentRun: string | null = null;
-    for (const seg of segments) {
-      if (seg.runId !== currentRun) {
-        currentRun = seg.runId;
-        const turn = turnOf.get(seg.runId);
+    const pushHeader = (runId: string): void => {
+      if (runId !== currentRun) {
+        currentRun = runId;
+        const turn = turnOf.get(runId);
         if (turn === undefined) {
           parts.push("## Session notes", "");
         } else {
-          const status = statuses.get(seg.runId);
+          const status = statuses.get(runId);
           parts.push(`## Turn ${turn}${status ? ` (${status})` : ""}`, "");
         }
       }
+    };
+    let mi = 0;
+    const orderedMarkers = [...markers].sort((a, b) => a.pos - b.pos);
+    for (let i = 0; i <= segments.length; i++) {
+      while (mi < orderedMarkers.length && orderedMarkers[mi]!.pos === i) {
+        const m = orderedMarkers[mi]!;
+        pushHeader(m.runId);
+        parts.push(`Rewound to checkpoint ${m.checkpointId}`, "");
+        mi++;
+      }
+      if (i >= segments.length) break;
+      const seg = segments[i]!;
+      pushHeader(seg.runId);
       const rendered = renderMarkdown(seg.item);
       if (rendered === null) continue;
       parts.push(clean(rendered), "");
