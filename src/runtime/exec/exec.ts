@@ -5,6 +5,7 @@ import type { ClientInfo, DaemonClient } from "../../client/types.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { readDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { parseExecArgs, type ExecOptions } from "./args.ts";
+import { checkFinalAnswer, loadOutputSchema, outputSchemaInstruction, type OutputSchema } from "./output-schema.ts";
 
 export const EXIT_CODES = { SUCCESS: 0, FAILED: 1, NEEDS_APPROVAL: 2, ERROR: 3 } as const;
 
@@ -75,7 +76,7 @@ async function handleAsk(
     return "stop";
   };
   if (opts.approve === "none") return stop();
-  if (opts.approve === "tools" && kind !== "tool" && kind !== "verification") return stop();
+  if (opts.approve === "tools" && kind !== "tool" && kind !== "amendment" && kind !== "verification") return stop();
   const argHash = typeof item["argHash"] === "string" ? item["argHash"] : "";
   try {
     const res = await client.request<{ accepted: boolean }>("approvals.respond", {
@@ -97,6 +98,7 @@ async function finishTurn(
   turnId: string,
   opts: ExecOptions,
   io: ExecIO,
+  schema: OutputSchema | null,
 ): Promise<number> {
   let lastAnswer = "";
   for await (const n of client.notifications()) {
@@ -117,6 +119,15 @@ async function finishTurn(
       const status = item["status"];
       if (status === "succeeded" || status === "done_unverified") {
         io.stderr(`turn ${String(status)}\n`);
+        if (schema) {
+          const checked = checkFinalAnswer(schema, lastAnswer);
+          if (!checked.ok) {
+            io.stderr(`output schema mismatch:\n${checked.errors.map((e) => `  ${e}`).join("\n")}\n`);
+            return EXIT_CODES.FAILED;
+          }
+          if (!opts.json) io.stdout(`${JSON.stringify(checked.value)}\n`);
+          return EXIT_CODES.SUCCESS;
+        }
         if (!opts.json && lastAnswer.length > 0) io.stdout(`${lastAnswer}\n`);
         return EXIT_CODES.SUCCESS;
       }
@@ -150,8 +161,10 @@ async function finishHandled(
 
 export async function runExec(args: string[], io: ExecIO): Promise<number> {
   let opts: ExecOptions;
+  let schema: OutputSchema | null;
   try {
     opts = parseExecArgs(args);
+    schema = opts.outputSchema !== undefined ? loadOutputSchema(opts.outputSchema) : null;
   } catch (e) {
     io.stderr(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     return EXIT_CODES.ERROR;
@@ -179,13 +192,13 @@ export async function runExec(args: string[], io: ExecIO): Promise<number> {
     process.once("SIGINT", onSigint);
     const prompted = await client.request<{ disposition: string; turnId?: unknown }>("prompt", {
       sessionId,
-      text: opts.prompt,
+      text: schema ? `${opts.prompt}\n\n${outputSchemaInstruction(schema)}` : opts.prompt,
     });
     if (prompted.disposition === "handled") return await finishHandled(client, sessionId, opts, io);
     if (prompted.disposition !== "started" || typeof prompted.turnId !== "string") {
       throw new Error("exec: daemon returned an unexpected prompt result");
     }
-    return await finishTurn(client, sessionId, prompted.turnId, opts, io);
+    return await finishTurn(client, sessionId, prompted.turnId, opts, io, schema);
   } catch (e) {
     io.stderr(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     return EXIT_CODES.ERROR;
