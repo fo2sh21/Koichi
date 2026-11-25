@@ -61,7 +61,7 @@ export function isSessionMethod(method: string): boolean {
 export async function handleSessionMethod(
   method: string,
   params: unknown,
-  _ctx: ConnectionContext,
+  ctx: ConnectionContext,
   opts: DispatcherOptions,
   deps: SessionDeps,
 ): Promise<unknown> {
@@ -130,7 +130,15 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.export") {
     const p = params as { sessionId: string; format: "markdown" | "jsonl" };
-    const { exportId } = await runSessionExport(deps, p.sessionId, p.format);
+    const { exportId } = await runSessionExport(
+      {
+        db: deps.db,
+        send: (m, q) => ctx.sendNotification(m, q),
+        isClosed: () => ctx.closed,
+      },
+      p.sessionId,
+      p.format,
+    );
     return { sessionId: p.sessionId, exportId };
   }
   if (method === "session.read") {

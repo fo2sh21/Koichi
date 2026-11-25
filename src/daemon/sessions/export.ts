@@ -1,11 +1,10 @@
 import { appendEvent, readRun, scrubSecrets, type LogEvent } from "../../core/event-log.ts";
 import { readDbBlob } from "../../core/db-blobs.ts";
 import { decodeTranscriptItem } from "../../core/transcript.ts";
-import { projectedSession, sessionTurnRuns } from "../../core/session-projections.ts";
+import { projectedSession, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { EventItem } from "../../protocol/events.ts";
-import type { Fanout } from "../fanout.ts";
 import { projectEvents } from "../project.ts";
 import { jsonRpcError } from "./errors.ts";
 
@@ -117,10 +116,15 @@ function renderMarkdown(item: EventItem): string | null {
       return `- ${item.tool}: ${item.title}`;
     case "tool_result": {
       const head = `- result [${item.status}] ${item.summary}`;
+      const edit = item.edit ? ` ${item.edit.path} +${item.edit.added} -${item.edit.removed}` : "";
       const exit = item.exitCode !== undefined ? ` (exit ${item.exitCode})` : "";
       const body = item.output ? `\n\n    ${item.output.split("\n").join("\n    ")}` : "";
-      return `${head}${exit}${body}`;
+      return `${head}${edit}${exit}${body}`;
     }
+    case "ask.opened":
+      return `- ask [${item.kind}]: ${item.title}`;
+    case "ask.resolved":
+      return `- ask ${item.askId} resolved: ${item.decision}`;
     case "turn.ended":
       return `*turn ${item.status}${item.reason ? `: ${item.reason}` : ""}*`;
     case "compaction":
@@ -145,7 +149,8 @@ interface ExportSegment {
 
 export interface ExportDeps {
   db: SqlDb;
-  fanout: Fanout;
+  send: (method: string, params: unknown) => void;
+  isClosed: () => boolean;
 }
 
 export async function runSessionExport(
@@ -153,7 +158,8 @@ export async function runSessionExport(
   sessionId: string,
   format: "markdown" | "jsonl",
 ): Promise<{ exportId: string; chunks: number }> {
-  if (!projectedSession(deps.db, sessionId)) {
+  const session = projectedSession(deps.db, sessionId);
+  if (!session) {
     throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
   }
   const turnRuns = sessionTurnRuns(deps.db, sessionId);
@@ -214,15 +220,24 @@ export async function runSessionExport(
   let payloadText: string;
   if (format === "jsonl") {
     const lines: string[] = [];
+    const maxRow = deps.db.query(`SELECT MAX(id) AS id FROM events WHERE run_id IN (${runIds.map(() => "?").join(",")})`).get(...runIds) as {
+      id: number | null;
+    };
+    lines.push(JSON.stringify({ v: 1, sessionId, session, exportedAt: maxRow.id ?? 0 }));
     for (const seg of segments) {
       const text = itemText(seg.item);
-      const record: Record<string, unknown> = { seq: seg.seq, kind: seg.item.type, at: seg.at };
+      const record: Record<string, unknown> = { seq: seg.seq, kind: seg.item.type, at: seg.at, runId: seg.runId };
       if (text !== null) record["text"] = clean(text);
       lines.push(JSON.stringify(record));
     }
     payloadText = lines.length > 0 ? `${lines.join("\n")}\n` : "";
   } else {
     const parts: string[] = [`# Session ${sessionId}`, ""];
+    const usage = sessionUsage(deps.db, sessionId);
+    parts.push(
+      `mode: ${session.mode}; model: ${session.model ?? "default"}; turns: ${turnRuns.length}; tokens: ${usage.input} in / ${usage.output} out; cost: $${usage.cost.toFixed(6)} USD`,
+      "",
+    );
     let currentRun: string | null = null;
     for (const seg of segments) {
       if (seg.runId !== currentRun) {
@@ -252,9 +267,13 @@ export async function runSessionExport(
     chunks.push(payloadText.slice(i, i + EXPORT_CHUNK_SIZE));
   }
   for (let i = 0; i < chunks.length; i++) {
-    deps.fanout.publishExport(sessionId, { sessionId, exportId, chunk: chunks[i], index: i });
+    if (deps.isClosed()) break;
+    deps.send("export.chunk", { sessionId, exportId, chunk: chunks[i], index: i });
   }
-  deps.fanout.publishExportDone(sessionId, { sessionId, exportId, chunks: chunks.length });
+  if (deps.isClosed()) {
+    return { exportId, chunks: 0 };
+  }
+  deps.send("export.done", { sessionId, exportId, chunks: chunks.length });
   appendEvent(
     deps.db,
     sessionId,

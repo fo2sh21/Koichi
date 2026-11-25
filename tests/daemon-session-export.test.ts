@@ -155,6 +155,8 @@ describe("daemon session export", () => {
       expect(out.chunks).toBeGreaterThan(0);
       expect(out.text).toContain("please export this");
       expect(out.text).toContain("exported answer");
+      expect(out.text).toContain("mode: build");
+      expect(out.text).toContain("turns: 1");
       expect(out.text).not.toContain(ESC);
       expect(out.text).not.toContain(fakeKey);
       const kinds = readRun(db as unknown as Database, sessionId).map((e) => e.kind);
@@ -175,15 +177,22 @@ describe("daemon session export", () => {
       await client.reply();
       const out = await collectExport(client);
       const lines = out.text.trim().split("\n");
-      expect(lines.length).toBeGreaterThan(0);
-      for (const line of lines) {
+      expect(lines.length).toBeGreaterThan(1);
+      const header = JSON.parse(lines[0]!) as Record<string, unknown>;
+      expect(header["v"]).toBe(1);
+      expect(header["sessionId"]).toBe(sessionId);
+      expect(typeof header["exportedAt"]).toBe("number");
+      expect(typeof header["session"]).toBe("object");
+      const body = lines.slice(1);
+      for (const line of body) {
         const rec = JSON.parse(line) as Record<string, unknown>;
         expect(typeof rec["seq"]).toBe("number");
         expect(typeof rec["kind"]).toBe("string");
         expect(typeof rec["at"]).toBe("string");
+        expect(typeof rec["runId"]).toBe("string");
         if ("text" in rec) expect(typeof rec["text"]).toBe("string");
       }
-      const kinds = new Set(lines.map((l) => (JSON.parse(l) as { kind: string }).kind));
+      const kinds = new Set(body.map((l) => (JSON.parse(l) as { kind: string }).kind));
       expect(kinds.has("user_message")).toBe(true);
       expect(kinds.has("assistant_message")).toBe(true);
     } finally {
