@@ -101,7 +101,7 @@ describe("session handover", () => {
       const items = projectedTranscript(db, "turn-2").map((r) => loadTranscriptItem(db, r.blob_ref));
       expect(items.some((i) => i.kind === "user_text" && i.text === "Task: note-1")).toBe(true);
       expect(items.filter((i) => i.kind === "user_text").length).toBe(1);
-      expect(items.some((i) => i.kind === "summary" && i.text.includes("turn-1"))).toBe(true);
+      expect(items.some((i) => i.kind === "summary")).toBe(false);
     } finally {
       db.close();
     }

@@ -87,6 +87,7 @@ export async function runGraph(
       ...(handoverSeed && Object.keys(handoverSeed.readSet).length > 0 ? { readSet: { ...handoverSeed.readSet } } : {}),
       ...(handoverSeed && handoverSeed.modelWritten.length > 0 ? { modelWritten: [...handoverSeed.modelWritten] } : {}),
       ...(handoverSeed?.providerSessionId !== undefined ? { sessionId: handoverSeed.providerSessionId } : {}),
+      ...(handoverSeed && handoverSeed.activeToolsets.length > 0 ? { activeToolsets: [...handoverSeed.activeToolsets] } : {}),
       cursor: {
         currentNodeId: desugared.entryNodeId,
         frames: [],

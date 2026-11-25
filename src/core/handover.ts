@@ -7,6 +7,7 @@ import {
   pairToolResults,
   type TranscriptEntry,
   type TranscriptItem,
+  type TranscriptSource,
 } from "./transcript.ts";
 import { projectedTranscript } from "./projections.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
@@ -21,13 +22,13 @@ export interface HandoverSeed {
   items: TranscriptEntry[];
   readSet: ReadSet;
   modelWritten: string[];
+  activeToolsets: string[];
   providerSessionId?: string;
   compactionSessionId: string | null;
   fromPin: HandoverPin | null;
 }
 
-const WINDOW_ITEMS = 30;
-const WRITING_TOOLS = new Set(["write_file", "edit_file", "hashline_edit", "move_path", "delete_path"]);
+const SOURCES: ReadonlySet<string> = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
 
 function parsePayload(payload: string): Record<string, unknown> | null {
   try {
@@ -40,6 +41,10 @@ function parsePayload(payload: string): Record<string, unknown> | null {
 
 function asAbs(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? unscrubHomeDir(value) : null;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
 }
 
 function providerSessionFromEvents(events: { kind: string; payload: string }[]): {
@@ -61,19 +66,6 @@ function providerSessionFromEvents(events: { kind: string; payload: string }[]):
   return fallback === undefined ? { compactionSessionId: null } : { providerSessionId: fallback, compactionSessionId: null };
 }
 
-function sourceFor(item: TranscriptItem): TranscriptEntry["source"] {
-  switch (item.kind) {
-    case "user_text":
-      return "user";
-    case "assistant":
-      return "model";
-    case "tool_result":
-      return "tool";
-    default:
-      return "harness";
-  }
-}
-
 function replayResult(seed: HandoverSeed, tool: string, output: unknown): void {
   const out = (typeof output === "object" && output !== null ? output : {}) as Record<string, unknown>;
   if (tool === "read_file") {
@@ -92,14 +84,38 @@ function replayResult(seed: HandoverSeed, tool: string, output: unknown): void {
   if (tool === "move_path") {
     const from = asAbs(out.fromAbs);
     const to = asAbs(out.abs);
-    if (from !== null) seed.modelWritten.push(from);
+    if (from !== null) {
+      delete seed.readSet[from];
+      seed.modelWritten.push(from);
+    }
     if (to !== null) seed.modelWritten.push(to);
     return;
   }
   if (tool === "delete_path") {
     const abs = asAbs(out.abs);
-    if (abs !== null) seed.modelWritten.push(abs);
+    if (abs === null) return;
+    delete seed.readSet[abs];
+    seed.modelWritten.push(abs);
   }
+}
+
+function seedFromPriorHandover(seed: HandoverSeed, payload: Record<string, unknown> | null): void {
+  const prior = payload?.readSet;
+  if (typeof prior === "object" && prior !== null) {
+    for (const [abs, hash] of Object.entries(prior as Record<string, unknown>)) {
+      if (typeof hash === "string") seed.readSet[abs] = hash;
+    }
+  }
+  seed.modelWritten.push(...strings(payload?.modelWritten));
+  seed.activeToolsets.push(...strings(payload?.activeToolsets));
+}
+
+function carriedTranscript(db: Database, fromRunId: string): TranscriptEntry[] {
+  const rows = projectedTranscript(db, fromRunId).filter((r) => r.superseded_by === null);
+  const loaded = rows.map((r) => ({ item: loadTranscriptItem(db, r.blob_ref), source: r.source }));
+  const sourceOf = new Map<TranscriptItem, TranscriptSource>();
+  for (const l of loaded) sourceOf.set(l.item, SOURCES.has(l.source) ? (l.source as TranscriptSource) : "harness");
+  return pairToolResults(loaded.map((l) => l.item)).items.map((item) => ({ source: sourceOf.get(item) ?? "tool", item }));
 }
 
 export function buildHandoverSeed(db: Database, fromRunId: string): HandoverSeed {
@@ -109,37 +125,33 @@ export function buildHandoverSeed(db: Database, fromRunId: string): HandoverSeed
     items: [],
     readSet: {},
     modelWritten: [],
+    activeToolsets: [],
     ...(providerSessionId === undefined ? {} : { providerSessionId }),
     compactionSessionId,
     fromPin: null,
   };
-  for (let i = events.length - 1; i >= 0; i--) {
+  for (let i = events.length - 1; i >= 0 && seed.fromPin === null; i--) {
     const e = events[i]!;
-    if (e.kind !== "plan.state" || (e.actor !== "kernel" && e.actor !== "user")) continue;
+    if (e.kind !== "plan.state" || e.actor !== "kernel") continue;
     const hash = parsePayload(e.payload)?.registrySnapshotHash;
     if (typeof hash === "string" && hash !== "") seed.fromPin = { snapshotHash: hash, registryVersion: null };
-    break;
   }
   for (const e of events) {
+    if (e.kind === "session.handover" && e.actor === "kernel") {
+      seedFromPriorHandover(seed, parsePayload(e.payload));
+      continue;
+    }
+    if (e.kind === "toolset.swapped" && e.actor === "kernel") {
+      seed.activeToolsets.push(...strings(parsePayload(e.payload)?.toolsets));
+      continue;
+    }
     if (e.kind !== "tool.result") continue;
     const p = parsePayload(e.payload);
-    if (typeof p?.tool !== "string") continue;
-    if (p.tool === "read_file" || WRITING_TOOLS.has(p.tool)) replayResult(seed, p.tool, p?.output);
+    if (typeof p?.tool === "string") replayResult(seed, p.tool, p.output);
   }
   seed.modelWritten = Array.from(new Set(seed.modelWritten));
-  const rows = projectedTranscript(db, fromRunId).filter((r) => r.superseded_by === null);
-  const tail = rows.slice(-WINDOW_ITEMS).map((r) => loadTranscriptItem(db, r.blob_ref));
-  const paired = pairToolResults(tail.filter((it) => it.kind !== "attachment")).items;
-  const pairs = paired.filter((it) => it.kind === "assistant" && it.toolCalls.length > 0).length;
-  const synthesized = paired.filter((it) => it.kind === "tool_result" && it.synthetic === true).length;
-  seed.items = paired.map((item) => ({ source: sourceFor(item), item }));
-  seed.items.push({
-    source: "harness",
-    item: {
-      kind: "summary",
-      text: `Handover from run ${fromRunId}: carried ${paired.length} transcript items (${pairs} tool pairs, ${synthesized} synthesized), ${Object.keys(seed.readSet).length} read-set files, ${seed.modelWritten.length} model-written paths.${seed.providerSessionId ? ` Provider session ${seed.providerSessionId}.` : ""}${seed.fromPin ? ` Tool pin ${seed.fromPin.snapshotHash.slice(0, 12)}.` : ""}`,
-    },
-  });
+  seed.activeToolsets = Array.from(new Set(seed.activeToolsets));
+  seed.items = carriedTranscript(db, fromRunId);
   return seed;
 }
 
@@ -150,8 +162,7 @@ export function appendHandover(
   seed: HandoverSeed,
   toPin: HandoverPin,
 ): { transcriptRefs: string[] } {
-  const stored = appendTranscript(db, runId, seed.items);
-  const transcriptRefs = stored.stored.meta.map((m) => m.blobRef);
+  const transcriptRefs = seed.items.length > 0 ? appendTranscript(db, runId, seed.items).stored.meta.map((m) => m.blobRef) : [];
   appendEvent(
     db,
     runId,
@@ -162,11 +173,12 @@ export function appendHandover(
       transcriptRefs,
       readSet: seed.readSet,
       modelWritten: seed.modelWritten,
+      activeToolsets: seed.activeToolsets,
       compaction: seed.compactionSessionId ? { sessionId: seed.compactionSessionId } : null,
       pin: { from: seed.fromPin, to: toPin },
       carried: {
         items: seed.items.length,
-        synthesized: pairToolResults(seed.items.map((e) => e.item)).synthesized,
+        synthesized: seed.items.filter((e) => e.item.kind === "tool_result" && e.item.synthetic === true).length,
       },
     },
     { actor: "kernel" },

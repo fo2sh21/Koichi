@@ -156,7 +156,7 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
     rc.prefix = { ref, bytes: readDbBlob(rc.db, ref).toString("utf8"), stored: true };
   } else {
     const bytes = compilePrefix(rcRegistry(rc), {
-      contract: prefixContract(rc),
+      contract: { ...prefixContract(rc), ...(rc.activeToolsets.length > 0 ? { activeToolsets: [...rc.activeToolsets] } : {}) },
       ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
       nodeProfile: rc.desugared.profile,
     });
