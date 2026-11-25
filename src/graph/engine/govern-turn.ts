@@ -15,6 +15,8 @@ function stop(rc: RunContext, reason: string, summary: string, detail: Record<st
   return saveCursorAndPause(rc, reason, { summary, ...detail }, cursor, frames, null);
 }
 
+const forcedCompaction = new WeakSet<RunContext>();
+
 export async function governBeforeTurn(
   rc: RunContext,
   provider: Provider,
@@ -23,8 +25,12 @@ export async function governBeforeTurn(
   frames: CursorFrame[],
 ): Promise<GraphRunOutcome | null> {
   const check = checkGovernor(rc);
-  if (check.compactLevel === 0) return null;
-  const level = check.compactLevel;
+  const forced = rc.opts.forceCompaction === true && !forcedCompaction.has(rc);
+  if (forced) forcedCompaction.add(rc);
+  // A forced compaction runs the existing compactor one level deep even when the
+  // governor is quiet; afterwards the normal level math applies to real token counts.
+  const level = forced ? 2 : check.compactLevel;
+  if (level === 0) return null;
   const cfg = governorConfig(rc);
   let run: CompactionRun;
   try {
