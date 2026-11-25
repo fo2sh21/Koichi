@@ -121,6 +121,7 @@ export class SessionStore implements SessionResolver {
     rec.costUsd = sessionCost(this.db, rec.sessionId);
     rec.lastRead = row.last_read;
     rec.lastTurnEnd = row.last_turn_end;
+    rec.pendingCompact = row.compact_pending === 1;
     return rec;
   }
 

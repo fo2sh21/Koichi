@@ -193,7 +193,8 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
       if (sessionMaxTurn(deps.db, sessionId) === 0) {
         throw jsonRpcError(ERROR_CODES.invalid_state, "no turns to compact yet");
       }
-      session.pendingCompact = true;
+      appendEvent(deps.db, sessionId, "session.compact_requested", {}, { actor: "kernel" });
+      deps.sessions.get(sessionId);
       out = "Compaction scheduled for the start of the next turn.";
       break;
     }

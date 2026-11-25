@@ -180,10 +180,10 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const text = buildPromptText(session, extraText);
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
-  const begun = deps.sessions.beginTurn(sessionId);
-  const runId = begun.runId;
   const forceCompaction = session.pendingCompact;
   session.pendingCompact = false;
+  const begun = deps.sessions.beginTurn(sessionId);
+  const runId = begun.runId;
   const execBase = { ...turnExecBase(deps, session), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
