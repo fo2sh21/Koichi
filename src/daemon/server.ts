@@ -1,0 +1,137 @@
+import { join } from "node:path";
+import { openLog } from "../core/event-log.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { defaultStateDir } from "../core/state-dir.ts";
+import { createConnection } from "./connection.ts";
+import { createDispatcher } from "./dispatch.ts";
+import { resolveDaemonEndpoint } from "./endpoint.ts";
+import { Fanout, MemorySessionResolver } from "./fanout.ts";
+import { acquireDaemonLock, type DaemonLock } from "./lock.ts";
+import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } from "./transport.ts";
+
+export const DAEMON_VERSION = "0.1.0";
+export const DAEMON_CAPABILITIES = ["event.replay", "delta"];
+
+export interface DaemonOptions {
+  stateDir?: string;
+  db?: Database;
+  dbPath?: string;
+  stdio?: boolean;
+  idleExitMs?: number;
+  daemonVersion?: string;
+  capabilities?: string[];
+  pollMs?: number;
+}
+
+export interface Daemon {
+  readonly endpoint: string;
+  readonly sessions: MemorySessionResolver;
+  close(): Promise<void>;
+  waitClosed(): Promise<void>;
+}
+
+export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
+  const stateDir = opts.stateDir ?? defaultStateDir();
+  const ownedDb = opts.db === undefined;
+  const db = opts.db ?? openLog(opts.dbPath ?? join(stateDir, "harness.db"));
+  const daemonVersion = opts.daemonVersion ?? DAEMON_VERSION;
+  const capabilities = opts.capabilities ?? DAEMON_CAPABILITIES;
+  const stdio = opts.stdio ?? false;
+
+  const sessions = new MemorySessionResolver();
+  const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
+  const dispatcher = createDispatcher({ sessions, fanout, daemonVersion, capabilities });
+
+  let lock: DaemonLock | null = null;
+  let listener: DaemonListener | null = null;
+  let endpoint: string;
+  const openCount = { n: 0 };
+  let lastActivity = Date.now();
+  let shutdown: (() => Promise<void>) | null = null;
+  const waiters: Array<() => void> = [];
+  if (stdio) {
+    endpoint = "stdio";
+  } else {
+    endpoint = resolveDaemonEndpoint(stateDir);
+  }
+
+  function handleChannel(ch: Channel): void {
+    openCount.n++;
+    const conn = createConnection(ch, {
+      daemonVersion,
+      capabilities,
+      onRequest: (method, params, ctx) => dispatcher.handle(method, params, ctx),
+      onClose: () => {
+        dispatcher.releaseConnection(conn.connectionId);
+        openCount.n--;
+        lastActivity = Date.now();
+      },
+    });
+  }
+
+  async function doShutdown(): Promise<void> {
+    if (!shutdown) return;
+    const run = shutdown;
+    shutdown = null;
+    await run();
+  }
+
+  if (stdio) {
+    lock = acquireDaemonLock(stateDir, endpoint);
+    const channel = createStdioChannel();
+    channel.onClose(() => {
+      void doShutdown();
+    });
+    handleChannel(channel);
+  } else {
+    lock = acquireDaemonLock(stateDir, endpoint);
+    try {
+      listener = await listenDaemon(endpoint);
+    } catch (e) {
+      lock.release();
+      if (ownedDb) db.close();
+      throw e;
+    }
+    listener.onConnection(handleChannel);
+  }
+
+  let idleTimer: ReturnType<typeof setInterval> | null = null;
+  if (opts.idleExitMs !== undefined && !stdio) {
+    const idleExitMs = opts.idleExitMs;
+    idleTimer = setInterval(() => {
+      if (openCount.n === 0 && Date.now() - lastActivity > idleExitMs) {
+        void doShutdown();
+      }
+    }, Math.min(1000, Math.max(50, idleExitMs)));
+  }
+
+  let done = false;
+  shutdown = async (): Promise<void> => {
+    if (done) return;
+    done = true;
+    if (idleTimer) clearInterval(idleTimer);
+    fanout.close();
+    if (listener) await listener.close();
+    lock?.release();
+    if (ownedDb) {
+      try {
+        db.close();
+      } catch {}
+    }
+    for (const w of waiters.splice(0)) w();
+  };
+
+  return {
+    endpoint,
+    sessions,
+    close: () => doShutdown(),
+    waitClosed: () =>
+      new Promise<void>((resolve) => {
+        if (done) {
+          resolve();
+          return;
+        }
+        waiters.push(resolve);
+      }),
+  };
+}

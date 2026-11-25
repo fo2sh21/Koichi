@@ -21,6 +21,7 @@ import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
+import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
@@ -668,6 +669,15 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
     }
 
+    if (cmd === "serve") {
+      return await runServeCommand({
+        db,
+        stateDir,
+        stdio: hasFlag("--stdio"),
+        idleExitMs: parseOptNum("--idle-exit-ms"),
+      });
+    }
+
     if (cmd === "grants") {
       const sub = args[1];
       const runId = args[2];
@@ -683,7 +693,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | grants`,
+      `unknown cli command '${String(cmd)}': expected run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     db.close();

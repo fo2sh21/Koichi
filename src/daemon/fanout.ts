@@ -1,0 +1,306 @@
+import { readDbBlob } from "../core/db-blobs.ts";
+import { onEventsAppended, type LogEvent } from "../core/event-log.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { decodeTranscriptItem } from "../core/transcript.ts";
+import { DeltaParams, EventParams } from "../protocol/events.ts";
+import { projectEvent } from "./project.ts";
+
+export interface SessionResolver {
+  exists(sessionId: string): boolean;
+  runIds(sessionId: string): readonly string[];
+}
+
+export class MemorySessionResolver implements SessionResolver {
+  private readonly runs = new Map<string, Set<string>>();
+
+  add(sessionId: string, runId: string): void {
+    let set = this.runs.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.runs.set(sessionId, set);
+    }
+    set.add(runId);
+  }
+
+  remove(sessionId: string, runId: string): void {
+    const set = this.runs.get(sessionId);
+    if (!set) return;
+    set.delete(runId);
+    if (set.size === 0) this.runs.delete(sessionId);
+  }
+
+  exists(sessionId: string): boolean {
+    return this.runs.has(sessionId);
+  }
+
+  runIds(sessionId: string): readonly string[] {
+    return [...(this.runs.get(sessionId) ?? [])];
+  }
+}
+
+export interface FanoutSink {
+  send(method: string, params: unknown): void;
+  bufferedBytes(): number;
+  close(): void;
+  readonly closed: boolean;
+}
+
+export interface SubscribeResult {
+  subId: number;
+  cursor: number;
+  unsubscribe(): void;
+}
+
+export interface FanoutOptions {
+  db: Database;
+  sessions: SessionResolver;
+  pollMs?: number;
+  highWaterBytes?: number;
+  slowClientMs?: number;
+}
+
+interface Sub {
+  id: number;
+  sessionId: string;
+  owner: string;
+  sink: FanoutSink;
+  lastSent: number;
+  highSince: number | null;
+  emittedTurns: Set<string>;
+}
+
+function placeholders(n: number): string {
+  return new Array<string>(n).fill("?").join(",");
+}
+
+export class Fanout {
+  private readonly db: Database;
+  private readonly sessions: SessionResolver;
+  private readonly pollMs: number;
+  private readonly highWaterBytes: number;
+  private readonly slowClientMs: number;
+  private readonly subs = new Map<number, Sub>();
+  private nextSubId = 1;
+  private lastGlobalMax = 0;
+  private readonly timer: ReturnType<typeof setInterval>;
+  private readonly detach: () => void;
+  private closedFlag = false;
+
+  constructor(opts: FanoutOptions) {
+    this.db = opts.db;
+    this.sessions = opts.sessions;
+    this.pollMs = opts.pollMs ?? 250;
+    this.highWaterBytes = opts.highWaterBytes ?? 262144;
+    this.slowClientMs = opts.slowClientMs ?? 10000;
+    this.detach = onEventsAppended(this.db, () => {
+      this.pumpAll();
+    });
+    this.timer = setInterval(() => {
+      this.poll();
+    }, this.pollMs);
+  }
+
+  maxEventId(sessionId: string): number {
+    const runIds = this.sessions.runIds(sessionId);
+    if (runIds.length === 0) return 0;
+    const row = this.db
+      .query(`SELECT MAX(id) AS m FROM events WHERE run_id IN (${placeholders(runIds.length)})`)
+      .get(...runIds) as { m: number | null };
+    return row.m ?? 0;
+  }
+
+  subscribe(sessionId: string, fromCursor: number | undefined, sink: FanoutSink, owner: string): SubscribeResult {
+    if (!this.sessions.exists(sessionId)) {
+      throw Object.assign(new Error(`unknown session: ${sessionId}`), { code: "session_not_found" });
+    }
+    const start = fromCursor ?? 0;
+    const sub: Sub = {
+      id: this.nextSubId++,
+      sessionId,
+      owner,
+      sink,
+      lastSent: start,
+      highSince: null,
+      emittedTurns: new Set(),
+    };
+    this.subs.set(sub.id, sub);
+    this.pump(sub);
+    const cursor = sub.lastSent;
+    return {
+      subId: sub.id,
+      cursor,
+      unsubscribe: () => {
+        this.subs.delete(sub.id);
+      },
+    };
+  }
+
+  unsubscribe(subId: number): boolean {
+    return this.subs.delete(subId);
+  }
+
+  unsubscribeBySession(sessionId: string, owner: string): number {
+    let removed = 0;
+    for (const sub of [...this.subs.values()]) {
+      if (sub.sessionId === sessionId && sub.owner === owner) {
+        this.subs.delete(sub.id);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  publishDelta(sessionId: string, params: unknown): void {
+    const checked = DeltaParams.parse(params);
+    for (const sub of this.subs.values()) {
+      if (sub.sessionId !== sessionId) continue;
+      if (sub.sink.closed) continue;
+      try {
+        sub.sink.send("delta", checked);
+      } catch {}
+    }
+  }
+
+  close(): void {
+    if (this.closedFlag) return;
+    this.closedFlag = true;
+    clearInterval(this.timer);
+    this.detach();
+    this.subs.clear();
+  }
+
+  private poll(): void {
+    if (this.closedFlag || this.subs.size === 0) return;
+    let max = 0;
+    try {
+      max = (this.db.query("SELECT MAX(id) AS m FROM events").get() as { m: number | null }).m ?? 0;
+    } catch {
+      return;
+    }
+    if (max === this.lastGlobalMax) return;
+    this.lastGlobalMax = max;
+    this.pumpAll();
+  }
+
+  private pumpAll(): void {
+    for (const sub of [...this.subs.values()]) {
+      if (sub.sink.closed) {
+        this.subs.delete(sub.id);
+        continue;
+      }
+      this.pump(sub);
+    }
+  }
+
+  private pressured(sub: Sub): boolean {
+    let buffered = 0;
+    try {
+      buffered = sub.sink.bufferedBytes();
+    } catch {
+      return false;
+    }
+    if (buffered <= this.highWaterBytes) {
+      sub.highSince = null;
+      return false;
+    }
+    const now = Date.now();
+    if (buffered > this.highWaterBytes * 2) {
+      try {
+        sub.sink.close();
+      } catch {}
+      this.subs.delete(sub.id);
+      return true;
+    }
+    if (sub.highSince === null) {
+      sub.highSince = now;
+      return true;
+    }
+    if (now - sub.highSince > this.slowClientMs) {
+      try {
+        sub.sink.close();
+      } catch {}
+      this.subs.delete(sub.id);
+    }
+    return true;
+  }
+
+  private runMode(runId: string): { mode: "plan" | "build" | "auto"; model: string } {
+    try {
+      const row = this.db.query("SELECT tier, profile FROM runs WHERE run_id = ?").get(runId) as {
+        tier: string;
+        profile: string | null;
+      };
+      const mode = row.tier === "plan" ? "plan" : row.tier === "auto" ? "auto" : "build";
+      const model = row.profile && row.profile.length > 0 ? row.profile : "unknown";
+      return { mode, model };
+    } catch {
+      return { mode: "build", model: "unknown" };
+    }
+  }
+
+  private loadBlob(ref: string): unknown {
+    try {
+      const buf = readDbBlob(this.db, ref);
+      return decodeTranscriptItem(buf.toString("utf8"));
+    } catch {
+      return null;
+    }
+  }
+
+  private pump(sub: Sub): void {
+    for (;;) {
+      if (this.closedFlag || sub.sink.closed) return;
+      if (this.pressured(sub)) return;
+      const runIds = this.sessions.runIds(sub.sessionId);
+      if (runIds.length === 0) return;
+      let rows: LogEvent[];
+      try {
+        rows = this.db
+          .query(
+            `SELECT id, run_id, parent_id, seq, ts, actor, kind, payload_v, payload, tokens_in, tokens_out, cost_usd FROM events WHERE id > ? AND run_id IN (${placeholders(runIds.length)}) ORDER BY id LIMIT 500`,
+          )
+          .all(sub.lastSent, ...runIds) as LogEvent[];
+      } catch {
+        return;
+      }
+      if (rows.length === 0) return;
+      for (const row of rows) {
+        if (!sub.emittedTurns.has(row.run_id)) {
+          sub.emittedTurns.add(row.run_id);
+          const start = this.runMode(row.run_id);
+          const params = EventParams.parse({
+            sessionId: sub.sessionId,
+            cursor: sub.lastSent,
+            at: typeof row.ts === "string" && row.ts.length > 0 ? row.ts : new Date().toISOString(),
+            item: { type: "turn.started", turnId: row.run_id, mode: start.mode, model: start.model },
+          });
+          try {
+            sub.sink.send("event", params);
+          } catch {
+            return;
+          }
+        }
+        sub.lastSent = row.id;
+        let item = null;
+        try {
+          item = projectEvent(row, { loadBlob: (ref) => this.loadBlob(ref) });
+        } catch {
+          item = null;
+        }
+        if (!item) continue;
+        const params = EventParams.parse({
+          sessionId: sub.sessionId,
+          cursor: row.id,
+          at: typeof row.ts === "string" && row.ts.length > 0 ? row.ts : new Date().toISOString(),
+          item,
+        });
+        try {
+          sub.sink.send("event", params);
+        } catch {
+          return;
+        }
+      }
+      if (rows.length < 500) return;
+    }
+  }
+}

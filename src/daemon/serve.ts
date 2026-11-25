@@ -1,0 +1,45 @@
+import { join } from "node:path";
+import { openLog } from "../core/event-log.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { defaultStateDir } from "../core/state-dir.ts";
+import { startDaemon } from "./server.ts";
+
+export interface ServeOptions {
+  stateDir?: string;
+  db?: Database;
+  dbPath?: string;
+  stdio?: boolean;
+  idleExitMs?: number;
+}
+
+export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCode: number; output: unknown }> {
+  const stateDir = opts.stateDir ?? defaultStateDir();
+  const ownedDb = opts.db === undefined;
+  const db = opts.db ?? openLog(opts.dbPath ?? join(stateDir, "harness.db"));
+  let daemon;
+  try {
+    daemon = await startDaemon({
+      stateDir,
+      db,
+      stdio: opts.stdio,
+      idleExitMs: opts.idleExitMs,
+    });
+  } catch (e) {
+    if (ownedDb) {
+      try {
+        db.close();
+      } catch {}
+    }
+    throw e;
+  }
+  try {
+    await daemon.waitClosed();
+  } finally {
+    if (ownedDb) {
+      try {
+        db.close();
+      } catch {}
+    }
+  }
+  return { exitCode: 0, output: daemon.endpoint };
+}

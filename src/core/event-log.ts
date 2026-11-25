@@ -12,6 +12,35 @@ const SEQ_RETRIES = 8;
 
 type Statement = ReturnType<Database["query"]>;
 const stmtCache = new WeakMap<Database, Map<string, Statement>>();
+const eventAppendListeners = new WeakMap<Database, Set<() => void>>();
+const eventNotifyQueued = new WeakSet<Database>();
+
+export function onEventsAppended(db: Database, listener: () => void): () => void {
+  let set = eventAppendListeners.get(db);
+  if (!set) {
+    set = new Set();
+    eventAppendListeners.set(db, set);
+  }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+  };
+}
+
+function scheduleEventsAppended(db: Database): void {
+  if (eventNotifyQueued.has(db)) return;
+  eventNotifyQueued.add(db);
+  queueMicrotask(() => {
+    eventNotifyQueued.delete(db);
+    const set = eventAppendListeners.get(db);
+    if (!set) return;
+    for (const fn of [...set]) {
+      try {
+        fn();
+      } catch {}
+    }
+  });
+}
 
 function q(db: Database, sql: string): Statement {
   let perDb = stmtCache.get(db);
@@ -390,6 +419,7 @@ function insertRow(
     db,
     "UPDATE budgets SET steps_used = steps_used + ?, tokens_used = tokens_used + COALESCE(?, 0), cost_used = cost_used + COALESCE(?, 0) WHERE run_id = ?",
   ).run(stepBump, (tokensIn ?? 0) + (tokensOut ?? 0), costUsd ?? 0, runId);
+  scheduleEventsAppended(db);
 }
 
 function readBack(db: Database, runId: string, seq: number): LogEvent {
