@@ -4,9 +4,10 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
 import { scrubStringWithFlag } from "./scrub.ts";
+import { ensureSessionColumns } from "./session-projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 5;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -264,6 +265,7 @@ export function openLog(path: string): Database {
   db.exec("BEGIN IMMEDIATE");
   try {
     db.exec(schema);
+    ensureSessionColumns(db);
     row = q(db, "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").get() as { version: number } | null;
     if (row && typeof row.version !== "number") throw new Error("schema_version row is corrupt: refusing to open");
     if (!row) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(1);
@@ -309,12 +311,6 @@ function ensureV3Shapes(db: Database): void {
   }
   if (!cols("proj_budget_window").some((c) => c.name === "win_steps_set")) {
     db.exec("ALTER TABLE proj_budget_window ADD COLUMN win_steps_set INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!cols("proj_sessions").some((c) => c.name === "last_read")) {
-    db.exec("ALTER TABLE proj_sessions ADD COLUMN last_read INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!cols("proj_sessions").some((c) => c.name === "last_turn_end")) {
-    db.exec("ALTER TABLE proj_sessions ADD COLUMN last_turn_end INTEGER NOT NULL DEFAULT 0");
   }
 }
 

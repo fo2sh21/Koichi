@@ -32,7 +32,7 @@ test("a v3 database migrates to v4 with proj_grants and keeps its rows (Node)", 
       const versions = (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map(
         (r) => r.version,
       );
-      assert.deepEqual(versions, [1, 2, 3, 4, 5, 6]);
+      assert.deepEqual(versions, [1, 2, 3, 4, 5]);
       assert.notEqual(
         db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'proj_grants'").get(),
         null,

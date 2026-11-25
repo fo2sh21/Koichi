@@ -219,3 +219,10 @@ export function sessionUsage(db: Database, sessionId: string): { input: number; 
     .get(...runIds) as { i: number | null; o: number | null; c: number | null };
   return { input: row.i ?? 0, output: row.o ?? 0, cost: row.c ?? 0 };
 }
+
+export function ensureSessionColumns(db: Database): void {
+  const cols = db.query("PRAGMA table_info(proj_sessions)").all() as { name: string }[];
+  for (const col of ["last_read", "last_turn_end"]) {
+    if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE proj_sessions ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+  }
+}
