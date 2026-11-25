@@ -246,7 +246,7 @@ describe("daemon session turns", () => {
     }
   });
 
-  test("auto session completes a write as done_unverified", async () => {
+  test("auto session completes a hash-verified write", async () => {
     const provider = scripted([
       {
         proposals: [{ tool: "write_file", args: { path: "a.txt", content: "hi" } }],
@@ -264,7 +264,7 @@ describe("daemon session turns", () => {
       client.call("prompt", { sessionId, text: "write it" }, 4);
       const turnId = ((await client.reply())["result"] as { turnId: string }).turnId;
       const items = await collectTurn(client, turnId);
-      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "done_unverified" });
+      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
     } finally {
       client.close();
       await daemon.close();

@@ -124,12 +124,12 @@ describe("daemon session handover", () => {
       client.call("prompt", { sessionId, text: "first-write the file" }, 3);
       const turn1 = ((await client.reply())["result"] as { turnId: string }).turnId;
       const end1 = await collectTurn(client, turn1);
-      expect(end1["status"]).toBe("done_unverified");
+      expect(end1["status"]).toBe("succeeded");
 
       client.call("prompt", { sessionId, text: "second-write the file" }, 4);
       const turn2 = ((await client.reply())["result"] as { turnId: string }).turnId;
       const end2 = await collectTurn(client, turn2);
-      expect(end2["status"]).toBe("done_unverified");
+      expect(end2["status"]).toBe("succeeded");
       expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("v2");
 
       const handover = readRun(db, turn2).find((e) => e.kind === "session.handover");
