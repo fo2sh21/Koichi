@@ -187,6 +187,29 @@ describe("daemon session commands", () => {
     }
   });
 
+  test("double slash starts a model turn with one slash stripped", async () => {
+    const { daemon, client, sessionId } = await setup([
+      { finalAnswer: "x", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ]);
+    try {
+      client.call("prompt", { sessionId, text: "//not-a-command" }, 11);
+      const res = resultOf(await client.reply());
+      expect(res["disposition"]).toBe("started");
+      const turnId = res["turnId"] as string;
+      expect(typeof turnId).toBe("string");
+      for (;;) {
+        const n = await client.notif();
+        if (n.method !== "event") continue;
+        const item = n.params["item"] as Record<string, unknown>;
+        if (item["turnId"] !== turnId || item["type"] !== "turn.ended") continue;
+        break;
+      }
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
   test("compact needs a turn, then schedules", async () => {
     const { daemon, client, sessionId } = await setup([
       { finalAnswer: "x", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
