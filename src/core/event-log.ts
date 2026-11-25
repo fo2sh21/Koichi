@@ -724,7 +724,6 @@ function isPostTerminalAllowedKind(kind: string): boolean {
     kind.startsWith("lease.") ||
     kind === "ask.resolved" ||
     kind === "context.compact" ||
-    kind === "transcript.rewrite" ||
     kind === "secret.suspect" ||
     kind === "secret.exposure" ||
     kind === "secret.quarantined" ||

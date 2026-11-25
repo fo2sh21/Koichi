@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
-import { appendEvent, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
+import { appendEvent, readRun, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
 import {
   listProjectedSessions,
   projectedSession,
@@ -268,7 +268,7 @@ export class SessionStore implements SessionResolver {
     });
   }
 
-  beginTurn(sessionId: string): { runId: string; turn: number; previousRunId: string | null } {
+  beginTurn(sessionId: string): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     const prev =
@@ -276,12 +276,36 @@ export class SessionStore implements SessionResolver {
         .map((t) => t.runId)
         .reverse()
         .find((id) => this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(id) !== null) ?? null;
+    let handoverFrom = prev;
+    let handoverUntilSeq: number | undefined;
+    try {
+      const control = readRun(this.db, sessionId);
+      let lastStart = -1;
+      let lastRewound: { seq: number; runId: string; cutSeq: number } | null = null;
+      for (const e of control) {
+        if (e.kind === "session.turn_started") lastStart = e.seq;
+        else if (e.kind === "session.rewound" && e.actor === "kernel") {
+          try {
+            const p = JSON.parse(e.payload) as { runId?: unknown; cutSeq?: unknown };
+            if (typeof p.runId === "string" && typeof p.cutSeq === "number") {
+              lastRewound = { seq: e.seq, runId: p.runId, cutSeq: p.cutSeq };
+            }
+          } catch {}
+        }
+      }
+      if (lastRewound && lastRewound.seq > lastStart) {
+        if (this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(lastRewound.runId) !== null) {
+          handoverFrom = lastRewound.runId;
+          handoverUntilSeq = lastRewound.cutSeq;
+        }
+      }
+    } catch {}
     const turn = sessionMaxTurn(this.db, sessionId) + 1;
     const runId = `${sessionId}-t${turn}`;
     appendEvent(this.db, sessionId, "session.turn_started", { runId, turn }, { actor: "kernel" });
     const updated = this.refresh(rec);
     if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
-    return { runId, turn, previousRunId: prev };
+    return { runId, turn, previousRunId: handoverFrom, ...(handoverUntilSeq === undefined ? {} : { handoverUntilSeq }) };
   }
 
   add(sessionId: string, runId: string): void {

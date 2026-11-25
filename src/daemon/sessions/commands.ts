@@ -1,10 +1,8 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
-import { projectedTranscript } from "../../core/projections.ts";
 import { projectEvents } from "../project.ts";
 import { rollbackToCheckpoint } from "../../core/checkpoints.ts";
-import { rewriteTranscript, type TranscriptRef } from "../../core/transcript.ts";
+import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { sessionMaxTurn, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
-import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { jsonRpcError } from "./errors.ts";
@@ -34,14 +32,6 @@ function clean(text: string): string {
   return String(scrubSecrets(text) ?? "");
 }
 
-function liveRefs(db: Database, runId: string, afterSeq: number): TranscriptRef[] {
-  const out: TranscriptRef[] = [];
-  for (const r of projectedTranscript(db, runId)) {
-    if (r.superseded_by === null && r.seq > afterSeq) out.push({ seq: r.seq, idx: r.idx });
-  }
-  return out;
-}
-
 export async function runRewind(deps: SessionDeps, sessionId: string, args: string): Promise<string> {
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
   const checkpointId = Number(args);
@@ -53,46 +43,66 @@ export async function runRewind(deps: SessionDeps, sessionId: string, args: stri
   if (!deps.sessions.runIds(sessionId).includes(ckpt.run_id)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${args} is not in session ${sessionId}`);
   }
+  const turns = sessionTurnRuns(deps.db, sessionId);
+  const ckptTurn = turns.find((t) => t.runId === ckpt.run_id)?.turn ?? 0;
+  const ckptEvent = deps.db.query("SELECT payload FROM events WHERE id = ?").get(ckpt.event_id) as { payload: string } | null;
+  let manifestRef = "";
+  try {
+    manifestRef = (JSON.parse(ckptEvent?.payload ?? "{}") as { manifestRef?: unknown }).manifestRef as string;
+  } catch {
+    manifestRef = "";
+  }
+  const restored: string[] = [];
+  const later = turns.filter((t) => t.turn > ckptTurn).sort((a, b) => b.turn - a.turn);
+  for (const t of later) {
+    const rows = deps.db
+      .query("SELECT id, label FROM checkpoints WHERE run_id = ? ORDER BY id ASC")
+      .all(t.runId) as { id: number; label: string | null }[];
+    const first = rows.find((r) => !(r.label ?? "").startsWith("PRE_RESTORE_")) ?? null;
+    if (first) {
+      const step = await rollbackToCheckpoint(deps.db, t.runId, first.id, {
+        projectRoot: session.projectRoot,
+        stateDir: deps.stateDir,
+      });
+      if (!step.ok) {
+        throw jsonRpcError(
+          ERROR_CODES.invalid_state,
+          `Rewind blocked: ${step.reason ?? "unknown reason"}. Files restored before the block stay restored.`,
+        );
+      }
+      restored.push(...(step.restoredPaths ?? []));
+      continue;
+    }
+    try {
+      restored.push(...restoreLaterRunWrites({ db: deps.db, runId: t.runId, manifestRef, stateDir: deps.stateDir }));
+    } catch (err) {
+      throw jsonRpcError(
+        ERROR_CODES.invalid_state,
+        `Rewind blocked: ${(err as Error).message}. Files restored before the block stay restored.`,
+      );
+    }
+  }
   const rolled = await rollbackToCheckpoint(deps.db, ckpt.run_id, checkpointId, {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
   });
-  if (!rolled.ok) return clean(`Rewind blocked: ${rolled.reason ?? "unknown reason"}. Files and transcript left untouched.`);
+  if (!rolled.ok) {
+    throw jsonRpcError(
+      ERROR_CODES.invalid_state,
+      `Rewind blocked: ${rolled.reason ?? "unknown reason"}. Files restored before the block stay restored.`,
+    );
+  }
+  restored.push(...(rolled.restoredPaths ?? []));
   const ckptSeq = deps.db.query("SELECT seq FROM events WHERE id = ?").get(ckpt.event_id) as { seq: number } | null;
-  const afterSeq = ckptSeq?.seq ?? -1;
-  const turns = sessionTurnRuns(deps.db, sessionId);
-  const ckptTurn = turns.find((t) => t.runId === ckpt.run_id)?.turn ?? 0;
-  const cutInCheckpoint = liveRefs(deps.db, ckpt.run_id, afterSeq);
-  if (cutInCheckpoint.length > 0) {
-    rewriteTranscript(deps.db, ckpt.run_id, {
-      kind: "supersede",
-      reason: `rewound to checkpoint ${checkpointId}`,
-      supersedes: cutInCheckpoint,
-      entries: [],
-    });
-  }
-  let cutRuns = 0;
-  for (const t of turns) {
-    if (t.turn <= ckptTurn) continue;
-    const refs = liveRefs(deps.db, t.runId, -1);
-    if (refs.length === 0) continue;
-    rewriteTranscript(deps.db, t.runId, {
-      kind: "supersede",
-      reason: `rewound to checkpoint ${checkpointId}`,
-      supersedes: refs,
-      entries: [],
-    });
-    cutRuns++;
-  }
-  const restored = rolled.restoredPaths?.length ?? 0;
+  const cutSeq = ckptSeq?.seq ?? -1;
   appendEvent(
     deps.db,
     sessionId,
     "session.rewound",
-    { checkpointId, runId: ckpt.run_id, restoredPaths: rolled.restoredPaths ?? [] },
+    { checkpointId, runId: ckpt.run_id, cutSeq, restoredPaths: restored },
     { actor: "kernel" },
   );
-  return clean(`Rewound to checkpoint ${checkpointId}: restored ${restored} file(s), cut transcript in ${cutRuns + 1} run(s).`);
+  return clean(`Rewound to checkpoint ${checkpointId}: restored ${restored.length} file(s).`);
 }
 
 function runTasks(deps: SessionDeps): string {

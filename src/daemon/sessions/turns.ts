@@ -136,6 +136,7 @@ async function runTurn(
   runId: string,
   text: string,
   previousRunId: string | null,
+  handoverUntilSeq?: number,
 ): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
@@ -147,7 +148,9 @@ async function runTurn(
   try {
     const outcome = await runGraph(deps.db, runId, manifest, {
       ...turn.execBase,
-      ...(previousRunId ? { handover: { fromRunId: previousRunId } } : {}),
+      ...(previousRunId
+        ? { handover: { fromRunId: previousRunId, ...(handoverUntilSeq === undefined ? {} : { untilSeq: handoverUntilSeq }) } }
+        : {}),
       signal: turn.controller.signal,
       onDelta: (d) => {
         try {
@@ -184,7 +187,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
-  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId);
+  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq);
   return runId;
 }
 

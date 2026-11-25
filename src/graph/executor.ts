@@ -66,14 +66,15 @@ export async function runGraph(
     }
     withLogWriteRetry("sweepOrphans", () => sweepOrphans(db, runId, { stateDir: opts.stateDir }));
     const handoverSeed = opts.handover
-      ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId))
+      ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId, opts.handover!.untilSeq))
       : null;
     if (handoverSeed && opts.handover) {
+      const cut = opts.handover.untilSeq === undefined ? undefined : { seq: opts.handover.untilSeq };
       withLogWriteRetry("session.handover", () =>
         appendHandover(db, runId, opts.handover!.fromRunId, handoverSeed, {
           snapshotHash: desugared.registrySnapshot.snapshotHash,
           registryVersion: desugared.registrySnapshot.registryVersion ?? null,
-        }),
+        }, cut),
       );
     }
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));

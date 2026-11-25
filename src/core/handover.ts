@@ -110,16 +110,19 @@ function seedFromPriorHandover(seed: HandoverSeed, payload: Record<string, unkno
   seed.activeToolsets.push(...strings(payload?.activeToolsets));
 }
 
-function carriedTranscript(db: Database, fromRunId: string): TranscriptEntry[] {
-  const rows = projectedTranscript(db, fromRunId).filter((r) => r.superseded_by === null);
+function carriedTranscript(db: Database, fromRunId: string, untilSeq?: number): TranscriptEntry[] {
+  const rows = projectedTranscript(db, fromRunId).filter(
+    (r) => r.superseded_by === null && (untilSeq === undefined || r.seq < untilSeq),
+  );
   const loaded = rows.map((r) => ({ item: loadTranscriptItem(db, r.blob_ref), source: r.source }));
   const sourceOf = new Map<TranscriptItem, TranscriptSource>();
   for (const l of loaded) sourceOf.set(l.item, SOURCES.has(l.source) ? (l.source as TranscriptSource) : "harness");
   return pairToolResults(loaded.map((l) => l.item)).items.map((item) => ({ source: sourceOf.get(item) ?? "tool", item }));
 }
 
-export function buildHandoverSeed(db: Database, fromRunId: string): HandoverSeed {
-  const events = readRun(db, fromRunId);
+export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: number): HandoverSeed {
+  const allEvents = readRun(db, fromRunId);
+  const events = untilSeq === undefined ? allEvents : allEvents.filter((e) => e.seq < untilSeq);
   const { providerSessionId, compactionSessionId } = providerSessionFromEvents(events);
   const seed: HandoverSeed = {
     items: [],
@@ -151,7 +154,7 @@ export function buildHandoverSeed(db: Database, fromRunId: string): HandoverSeed
   }
   seed.modelWritten = Array.from(new Set(seed.modelWritten));
   seed.activeToolsets = Array.from(new Set(seed.activeToolsets));
-  seed.items = carriedTranscript(db, fromRunId);
+  seed.items = carriedTranscript(db, fromRunId, untilSeq);
   return seed;
 }
 
@@ -161,6 +164,7 @@ export function appendHandover(
   fromRunId: string,
   seed: HandoverSeed,
   toPin: HandoverPin,
+  cut?: { seq: number },
 ): { transcriptRefs: string[] } {
   const transcriptRefs = seed.items.length > 0 ? appendTranscript(db, runId, seed.items).stored.meta.map((m) => m.blobRef) : [];
   appendEvent(
@@ -176,6 +180,7 @@ export function appendHandover(
       activeToolsets: seed.activeToolsets,
       compaction: seed.compactionSessionId ? { sessionId: seed.compactionSessionId } : null,
       pin: { from: seed.fromPin, to: toPin },
+      ...(cut === undefined ? {} : { cut }),
       carried: {
         items: seed.items.length,
         synthesized: seed.items.filter((e) => e.item.kind === "tool_result" && e.item.synthetic === true).length,
