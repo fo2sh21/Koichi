@@ -6,7 +6,7 @@ import { applyProjections, backfillAllProjections, projectedBudgetWindow } from 
 import { scrubStringWithFlag } from "./scrub.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -326,6 +326,34 @@ const RUNS_COLS = "id, parent_run_id, fork_event_id, tier, profile, status, crea
 const IDX_RUNS_OPEN_V5 =
   "CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified')";
 
+/** Session projection tables for schema v6. Fresh DBs get them from schema.sql; old logs get them here. */
+const SESSION_TABLES_V6 = [
+  `CREATE TABLE IF NOT EXISTS proj_sessions (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id),
+    project_root TEXT NOT NULL,
+    title TEXT,
+    mode TEXT NOT NULL DEFAULT 'build',
+    model TEXT,
+    effort TEXT,
+    archived INTEGER NOT NULL DEFAULT 0,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL DEFAULT 0,
+    last_activity INTEGER NOT NULL DEFAULT 0,
+    turn_count INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS proj_session_runs (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    turn_run_id TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    PRIMARY KEY (run_id, turn_run_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_proj_session_runs_turn ON proj_session_runs(turn_run_id)",
+];
+
+function ensureSessionTables(db: Database): void {
+  for (const ddl of SESSION_TABLES_V6) db.exec(ddl);
+}
+
 function runsStatusNeedsWidening(db: Database): boolean {
   const row = q(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'runs'").get() as {
     sql: string;
@@ -352,6 +380,7 @@ function migrate(db: Database): void {
       if (cur.version < SCHEMA_VERSION) {
         if (runsStatusNeedsWidening(db)) widenRunsStatus(db);
         ensureV3Shapes(db);
+        ensureSessionTables(db);
         backfillAllProjections(db);
         for (let v = cur.version + 1; v <= SCHEMA_VERSION; v++) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(v);
       }
@@ -661,9 +690,30 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
 
 const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);
 
+// Daemon session lifecycle events, logged on the session's control run. The
+// daemon writes them as kernel; a client-driven rename/archive path may log as
+// user. Model and tool actors must never forge them.
+const SESSION_EVENT_KINDS: ReadonlySet<string> = new Set([
+  "session.created",
+  "session.renamed",
+  "session.archived",
+  "session.unarchived",
+  "session.deleted",
+  "session.mode_changed",
+  "session.model_changed",
+  "session.turn_started",
+  "session.handover",
+]);
+
 function checkEventActorRules(kind: string, actor: Actor): void {
   if (kind === "run.status") {
     throw new Error("run.status cannot be appended via raw appendEvent: use setRunStatus or finishRun");
+  }
+  if (SESSION_EVENT_KINDS.has(kind)) {
+    if (actor !== "kernel" && actor !== "user") {
+      throw new Error(`event kind ${kind} requires actor 'kernel' or 'user', got '${actor}'`);
+    }
+    return;
   }
   if (USER_ONLY_KINDS.has(kind)) {
     if (actor !== "user") {

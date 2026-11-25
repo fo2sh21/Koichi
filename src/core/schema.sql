@@ -131,6 +131,28 @@ CREATE TABLE IF NOT EXISTS proj_grants (
   used INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS proj_sessions (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  project_root TEXT NOT NULL,
+  title TEXT,
+  mode TEXT NOT NULL DEFAULT 'build',
+  model TEXT,
+  effort TEXT,
+  archived INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  created INTEGER NOT NULL DEFAULT 0,
+  last_activity INTEGER NOT NULL DEFAULT 0,
+  turn_count INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS proj_session_runs (
+  run_id TEXT NOT NULL REFERENCES runs(id),
+  turn_run_id TEXT NOT NULL,
+  turn INTEGER NOT NULL,
+  PRIMARY KEY (run_id, turn_run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_proj_session_runs_turn ON proj_session_runs(turn_run_id);
+
 CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
 BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a new event instead');

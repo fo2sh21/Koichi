@@ -381,6 +381,20 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return projectCompaction(row, payload);
     case "transcript.rewrite":
       return projectTranscriptRewrite(row, payload);
+    case "session.renamed":
+      return typeof payload.title === "string" ? { type: "session.updated", fields: { title: payload.title } } : null;
+    case "session.mode_changed":
+      return typeof payload.mode === "string" ? { type: "session.updated", fields: { mode: payload.mode } } : null;
+    case "session.model_changed": {
+      const fields: Record<string, unknown> = {};
+      if (typeof payload.model === "string") fields.model = payload.model;
+      if (typeof payload.effort === "string") fields.effort = payload.effort;
+      return { type: "session.updated", fields };
+    }
+    case "session.archived":
+      return { type: "session.updated", fields: { archived: true } };
+    case "session.unarchived":
+      return { type: "session.updated", fields: { archived: false } };
     default:
       return null;
   }

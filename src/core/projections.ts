@@ -41,7 +41,7 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
   win_steps_set: 0,
 };
 
-const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript", "proj_grants"];
+const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript", "proj_grants", "proj_sessions", "proj_session_runs"];
 
 const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
 
@@ -240,6 +240,81 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       ).run(e.run_id, e.seq);
       return;
     }
+    case "session.created": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      const p = parse(e.payload);
+      const projectRoot = p?.projectRoot;
+      const mode = p?.mode;
+      if (typeof projectRoot !== "string" || projectRoot.length === 0) return;
+      if (typeof mode !== "string" || mode.length === 0) return;
+      const title = typeof p?.title === "string" && p.title.length > 0 ? (p.title as string) : null;
+      const model = typeof p?.model === "string" && p.model.length > 0 ? (p.model as string) : null;
+      const effort = typeof p?.effort === "string" && p.effort.length > 0 ? (p.effort as string) : null;
+      db.query(
+        "INSERT INTO proj_sessions (run_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, turn_count) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 0)",
+      ).run(e.run_id, projectRoot, title, mode, model, effort, e.id, e.id);
+      return;
+    }
+    case "session.renamed": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      const title = parse(e.payload)?.title;
+      if (typeof title !== "string" || title.length === 0) return;
+      db.query("UPDATE proj_sessions SET title = ?, last_activity = ? WHERE run_id = ?").run(title, e.id, e.run_id);
+      return;
+    }
+    case "session.archived":
+    case "session.unarchived": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET archived = ?, last_activity = ? WHERE run_id = ?").run(
+        e.kind === "session.archived" ? 1 : 0,
+        e.id,
+        e.run_id,
+      );
+      return;
+    }
+    case "session.deleted": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET deleted = 1, last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
+      return;
+    }
+    case "session.mode_changed": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      const mode = parse(e.payload)?.mode;
+      if (typeof mode !== "string" || mode.length === 0) return;
+      db.query("UPDATE proj_sessions SET mode = ?, last_activity = ? WHERE run_id = ?").run(mode, e.id, e.run_id);
+      return;
+    }
+    case "session.model_changed": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      const p = parse(e.payload);
+      const model = typeof p?.model === "string" && p.model.length > 0 ? (p.model as string) : null;
+      const effort = typeof p?.effort === "string" && p.effort.length > 0 ? (p.effort as string) : null;
+      db.query("UPDATE proj_sessions SET model = ?, effort = ?, last_activity = ? WHERE run_id = ?").run(
+        model,
+        effort,
+        e.id,
+        e.run_id,
+      );
+      return;
+    }
+    case "session.turn_started": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      const p = parse(e.payload);
+      const turnRunId = p?.runId;
+      const turn = p?.turn;
+      if (typeof turnRunId !== "string" || turnRunId.length === 0) return;
+      if (typeof turn !== "number" || !Number.isInteger(turn) || turn < 1) return;
+      db.query("INSERT INTO proj_session_runs (run_id, turn_run_id, turn) VALUES (?, ?, ?)").run(e.run_id, turnRunId, turn);
+      db.query(
+        "UPDATE proj_sessions SET turn_count = max(turn_count, ?), last_activity = ? WHERE run_id = ?",
+      ).run(turn, e.id, e.run_id);
+      return;
+    }
+    case "session.handover": {
+      if (e.actor !== "kernel" && e.actor !== "user") return;
+      db.query("UPDATE proj_sessions SET last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
+      return;
+    }
   }
 }
 
@@ -332,4 +407,84 @@ export function projectedTranscript(db: Database, runId: string): TranscriptRow[
       "SELECT seq, idx, role, item_kind, source, tool_call_id, blob_ref, superseded_by FROM proj_transcript WHERE run_id = ? ORDER BY seq, idx",
     )
     .all(runId) as TranscriptRow[];
+}
+
+export interface SessionRow {
+  session_id: string;
+  project_root: string;
+  title: string | null;
+  mode: string;
+  model: string | null;
+  effort: string | null;
+  archived: number;
+  deleted: number;
+  created: number;
+  last_activity: number;
+  turn_count: number;
+}
+
+function sessionRow(db: Database, sessionId: string): SessionRow | null {
+  return db.query(
+    "SELECT run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, turn_count FROM proj_sessions WHERE run_id = ?",
+  ).get(sessionId) as SessionRow | null;
+}
+
+/** A live (non-deleted) session row, or null. */
+export function projectedSession(db: Database, sessionId: string): SessionRow | null {
+  const row = sessionRow(db, sessionId);
+  return row && row.deleted === 0 ? row : null;
+}
+
+/** Turn run ids for a session in turn order. */
+export function sessionTurnRuns(db: Database, sessionId: string): { runId: string; turn: number }[] {
+  return (
+    db
+      .query("SELECT turn_run_id AS runId, turn FROM proj_session_runs WHERE run_id = ? ORDER BY turn ASC")
+      .all(sessionId) as { runId: string; turn: number }[]
+  );
+}
+
+/** Highest turn number logged for a session, 0 when the session has no turns. */
+export function sessionMaxTurn(db: Database, sessionId: string): number {
+  const row = db
+    .query("SELECT COALESCE(MAX(turn), 0) AS m FROM proj_session_runs WHERE run_id = ?")
+    .get(sessionId) as { m: number };
+  return row.m;
+}
+
+export interface SessionListFilter {
+  archived?: boolean;
+  limit?: number;
+  /** Opaque cursor: the last_activity of the last row on the previous page. */
+  before?: string;
+}
+
+/** Live sessions, newest activity first. Cost is computed on read, not stored. */
+export function listProjectedSessions(db: Database, filter: SessionListFilter): { rows: SessionRow[]; next: string | null } {
+  const limit = Math.min(Math.max(filter.limit ?? 100, 1), 1000);
+  let before = Number.MAX_SAFE_INTEGER;
+  if (filter.before !== undefined) {
+    if (!/^[0-9]+$/.test(filter.before)) throw new Error(`invalid before cursor: ${filter.before}`);
+    before = Number(filter.before);
+  }
+  const archived = filter.archived;
+  const rows = db
+    .query(
+      `SELECT run_id AS session_id, project_root, title, mode, model, effort, archived, deleted, created, last_activity, turn_count
+       FROM proj_sessions WHERE deleted = 0${archived === undefined ? "" : " AND archived = ?"} AND last_activity < ?
+       ORDER BY last_activity DESC LIMIT ?`,
+    )
+    .all(...(archived === undefined ? [] : [archived ? 1 : 0]), before, limit + 1) as SessionRow[];
+  const next = rows.length > limit ? String(rows[limit - 1].last_activity) : null;
+  return { rows: rows.slice(0, limit), next };
+}
+
+/** Sum of cost_usd over the session's turn runs. Computed on read; nothing is stored. */
+export function sessionCost(db: Database, sessionId: string): number {
+  const row = db
+    .query(
+      "SELECT COALESCE(SUM(e.cost_usd), 0) AS c FROM events e JOIN proj_session_runs r ON r.turn_run_id = e.run_id WHERE r.run_id = ?",
+    )
+    .get(sessionId) as { c: number | null };
+  return row.c ?? 0;
 }

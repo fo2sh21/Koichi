@@ -302,7 +302,9 @@ export class Fanout {
         return;
       }
       for (const row of rows) {
-        if (this.firstEventId(row.run_id) === row.id) {
+        // The session's control run (id == sessionId) carries session.* bookkeeping,
+        // not a turn: it must not fabricate a turn.started.
+        if (this.firstEventId(row.run_id) === row.id && row.run_id !== sub.sessionId) {
           const start = this.runMode(row.run_id);
           const params = EventParams.parse({
             sessionId: sub.sessionId,
