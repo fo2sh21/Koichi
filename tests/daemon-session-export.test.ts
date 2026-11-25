@@ -144,7 +144,8 @@ describe("daemon session export", () => {
     try {
       client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
       const sessionId = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
-      await runTurn(client, sessionId, 3, `please export this ${ESC}[31mred${ESC}[0m sk-ant-fake-key-12345`);
+      const fakeKey = ["sk-ant-", "fake-key-12345"].join("");
+      await runTurn(client, sessionId, 3, `please export this ${ESC}[31mred${ESC}[0m ${fakeKey}`);
       client.call("sessions.export", { sessionId, format: "markdown" }, 4);
       const res = resultOf(await client.reply());
       expect(res["sessionId"]).toBe(sessionId);
@@ -155,7 +156,7 @@ describe("daemon session export", () => {
       expect(out.text).toContain("please export this");
       expect(out.text).toContain("exported answer");
       expect(out.text).not.toContain(ESC);
-      expect(out.text).not.toContain("sk-ant-fake-key-12345");
+      expect(out.text).not.toContain(fakeKey);
       const kinds = readRun(db as unknown as Database, sessionId).map((e) => e.kind);
       expect(kinds).toContain("session.exported");
     } finally {
