@@ -78,24 +78,36 @@ function readProposalArgs(db: Database, proposalEventId: number): { tool: string
 }
 
 export function extractPendingAsk(db: Database, runId: string): PendingAsk | null {
-  let paused: { parent_id: number | null; payload: string } | null = null;
+  let paused: { parent_id: number | null; payload: string; eventId: number } | null = null;
   try {
     for (const e of readRun(db, runId)) {
-      if (e.kind === "run.paused") paused = { parent_id: e.parent_id, payload: e.payload };
+      if (e.kind === "run.paused") paused = { parent_id: e.parent_id, payload: e.payload, eventId: e.id };
     }
   } catch {
     return null;
   }
-  if (!paused || paused.parent_id === null) return null;
+  if (!paused) return null;
   let reason = "";
   let tool: string | null = null;
+  let unverified: number[] = [];
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
     if (typeof rec["tool"] === "string") tool = rec["tool"];
+    const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
+    if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
     return null;
   }
+  if (reason === "awaiting-ask" && paused.parent_id === null && unverified.length > 0) {
+    return {
+      askId: `e${paused.eventId}`,
+      argHash: argHash("verify", { unverifiedEventIds: unverified }),
+      proposalEventId: -1,
+      kind: "verification",
+    };
+  }
+  if (paused.parent_id === null) return null;
   if (reason !== "awaiting-ask" && reason !== "awaiting-amendment") return null;
   const proposal = readProposalArgs(db, paused.parent_id);
   if (!proposal) return null;

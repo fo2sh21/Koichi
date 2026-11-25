@@ -24,6 +24,7 @@ type ResumeOpts = {
   approveAmendment?: true;
   grantScope?: "run";
   denyAsk?: true;
+  rejectUnverified?: true;
   answer?: unknown;
 };
 
@@ -78,11 +79,17 @@ export async function respondApproval(
   if (!pend || params.askId !== pend.askId || params.argHash !== pend.argHash) {
     return { accepted: false, outcome: "stale" };
   }
-  if (pend.kind !== "tool" && pend.kind !== "amendment") return { accepted: false, outcome: "stale" };
+  if (pend.kind !== "tool" && pend.kind !== "amendment" && pend.kind !== "verification") {
+    return { accepted: false, outcome: "stale" };
+  }
   if (params.decision === "project") {
     throw jsonRpcError(ERROR_CODES.invalid_state, "project grants need the policy file");
   }
   session.answeredAsks.add(params.askId);
+  if (params.decision === "deny" && pend.kind === "verification") {
+    resumeWaitingTurn(deps, session, params.askId, { rejectUnverified: true as const });
+    return { accepted: true };
+  }
   if (params.decision === "deny" && pend.kind === "amendment") {
     rejectAmendment(deps, session, params.reason);
     return { accepted: true };
