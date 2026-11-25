@@ -155,6 +155,16 @@ CREATE TABLE IF NOT EXISTS proj_session_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_proj_session_runs_turn ON proj_session_runs(turn_run_id);
 
+CREATE TABLE IF NOT EXISTS proj_search (
+  session_id TEXT NOT NULL,
+  event_id INTEGER NOT NULL,
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  idx INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY (run_id, seq, idx)
+);
+
 CREATE TRIGGER IF NOT EXISTS trg_events_no_update BEFORE UPDATE ON events
 BEGIN
   SELECT RAISE(ABORT, 'events are append-only: write a new event instead');

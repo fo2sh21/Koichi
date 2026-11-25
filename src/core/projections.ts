@@ -1,4 +1,5 @@
 import type { SqlDb as Database } from "./sqlite.ts";
+import { applySearchProjection } from "./session-search-index.ts";
 import { applySessionProjection } from "./session-projections.ts";
 
 export interface ProjectionEvent {
@@ -42,7 +43,7 @@ const BUDGET_DEFAULTS: BudgetWindowRow = {
   win_steps_set: 0,
 };
 
-const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript", "proj_grants", "proj_sessions", "proj_session_runs"];
+const PROJECTION_TABLES = ["proj_policy", "proj_constraints", "proj_touched", "proj_rollbacks", "proj_budget_window", "proj_transcript", "proj_grants", "proj_sessions", "proj_session_runs", "proj_search"];
 
 const TRANSCRIPT_SOURCES = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
 
@@ -210,6 +211,7 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       const items = parse(e.payload)?.items;
       if (!Array.isArray(items)) return;
       insertTranscriptItems(db, e.run_id, e.seq, items);
+      applySearchProjection(db, e);
       return;
     }
     case "transcript.rewrite": {
@@ -225,6 +227,7 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       }
       const items = parse(e.payload)?.items;
       if (Array.isArray(items)) insertTranscriptItems(db, e.run_id, e.seq, items);
+      applySearchProjection(db, e);
       return;
     }
     case "budget.watch": {
@@ -239,6 +242,11 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
       db.query(
         "UPDATE proj_budget_window SET turns_since_watch = turns_since_watch + 1 WHERE run_id = ? AND watch_seq >= 0 AND ? > watch_seq",
       ).run(e.run_id, e.seq);
+      return;
+    }
+    case "session.handover": {
+      applySessionProjection(db, e);
+      applySearchProjection(db, e);
       return;
     }
     default:

@@ -317,3 +317,15 @@ export class StreamScrubber {
     return out;
   }
 }
+
+const OSC_RE = /\x1b\][^\x07\x1b\\]*(?:\x07|\x1b\\)/g;
+const CSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const ESC_RE = /\x1b[()][0-2]|\x1b[()#%*+][0-9A-Za-z]|\x1b[0-9A-Za-z]/g;
+
+export function stripTerminalEscapes(text: string): string {
+  let out = text.replace(OSC_RE, "");
+  out = out.replace(CSI_RE, "");
+  out = out.replace(ESC_RE, "");
+  out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+  return out;
+}

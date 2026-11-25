@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "./sqlite.ts";
 import type { ProjectionEvent } from "./projections.ts";
+import { ensureSearchShapes } from "./session-search-index.ts";
 
 function parse(payload: string): Record<string, unknown> | null {
   try {
@@ -225,4 +226,5 @@ export function ensureSessionColumns(db: Database): void {
   for (const col of ["last_read", "last_turn_end"]) {
     if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE proj_sessions ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
+  ensureSearchShapes(db);
 }

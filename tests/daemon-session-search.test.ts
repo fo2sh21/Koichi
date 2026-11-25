@@ -6,7 +6,7 @@ import { connect, type Socket } from "node:net";
 import { openLog } from "../src/core/event-log.ts";
 import { createLineDecoder, encodeMessage } from "../src/protocol/framing.ts";
 import { startDaemon } from "../src/daemon/server.ts";
-import { scripted } from "./scripted-provider.ts";
+import { scripted, type ScriptedTurn } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -77,17 +77,18 @@ function attach(socket: Socket): Client {
   };
 }
 
-async function setup() {
+async function setup(script: ScriptedTurn[] = [
+  { finalAnswer: "zebra stripes answer", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+  { finalAnswer: "sharedword second turn", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+  { finalAnswer: "third turn answer", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+]) {
   const base = mkdtempSync(join(tmpdir(), "lma-search-"));
   dirs.push(base);
   const root = join(base, "proj");
   const stateDir = join(base, "state");
   mkdirSync(root, { recursive: true });
   mkdirSync(stateDir, { recursive: true });
-  const provider = scripted([
-    { finalAnswer: "zebra stripes answer", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-    { finalAnswer: "sharedword second turn", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-  ]);
+  const provider = scripted(script);
   const db = openLog(":memory:");
   const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
@@ -140,15 +141,16 @@ describe("daemon session search", () => {
     }
   });
 
-  test("empty and unbalanced queries are invalid_params", async () => {
+  test("empty queries are invalid_params but fts-hostile input searches fine", async () => {
     const { daemon, client, root } = await setup();
     try {
       client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
       await client.reply();
       client.call("sessions.search", { query: "   " }, 3);
       expect(errorOf(await client.reply()).code).toBe(-32602);
-      client.call("sessions.search", { query: '"unbalanced' }, 4);
-      expect(errorOf(await client.reply()).code).toBe(-32602);
+      client.call("sessions.search", { query: 'foo-bar "x' }, 4);
+      const res = resultOf(await client.reply());
+      expect(Array.isArray(res["hits"])).toBe(true);
     } finally {
       client.close();
       await daemon.close();
@@ -167,6 +169,89 @@ describe("daemon session search", () => {
       const unique = new Set(hits);
       expect(unique.size).toBe(hits.length);
       expect(hits.length).toBe(1);
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("a message repeated in turns 1 and 3 gives two hits after two handovers", async () => {
+    const { daemon, client, root } = await setup();
+    try {
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      const sessionId = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, sessionId, 3, "repeatme alpha markers");
+      await runTurn(client, sessionId, 4, "second question");
+      await runTurn(client, sessionId, 5, "repeatme alpha markers again");
+      client.call("sessions.search", { query: "repeatme" }, 6);
+      const hits = resultOf(await client.reply())["hits"] as { sessionId: string; cursor: number }[];
+      expect(hits.length).toBe(2);
+      for (const h of hits) expect(h.sessionId).toBe(sessionId);
+      client.call("sessions.search", { query: "zebra" }, 7);
+      expect((resultOf(await client.reply())["hits"] as unknown[]).length).toBe(1);
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("the same text in two sessions gives one hit per session and honours limit", async () => {
+    const { daemon, client, root } = await setup();
+    try {
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      const first = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, first, 3, "pineapple shared query");
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 4);
+      const second = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, second, 5, "pineapple shared query");
+      client.call("sessions.search", { query: "pineapple" }, 6);
+      const hits = resultOf(await client.reply())["hits"] as { sessionId: string }[];
+      expect(new Set(hits.map((h) => h.sessionId))).toEqual(new Set([first, second]));
+      client.call("sessions.search", { query: "pineapple", limit: 1 }, 7);
+      expect((resultOf(await client.reply())["hits"] as unknown[]).length).toBe(1);
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("deleted sessions are excluded and archived sessions are included", async () => {
+    const { daemon, client, root } = await setup();
+    try {
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      const gone = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, gone, 3, "deleteme marker words");
+      client.call("sessions.delete", { sessionId: gone }, 4);
+      await client.reply();
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 5);
+      const kept = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, kept, 6, "archiveme marker words");
+      client.call("sessions.archive", { sessionId: kept }, 7);
+      await client.reply();
+      client.call("sessions.search", { query: "deleteme" }, 8);
+      expect(resultOf(await client.reply())["hits"]).toEqual([]);
+      client.call("sessions.search", { query: "archiveme" }, 9);
+      const hits = resultOf(await client.reply())["hits"] as { sessionId: string }[];
+      expect(hits.length).toBe(1);
+      expect(hits[0].sessionId).toBe(kept);
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("snippets strip terminal escapes", async () => {
+    const { daemon, client, root } = await setup();
+    try {
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      const sessionId = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+      await runTurn(client, sessionId, 3, "paint redword \u001b[31mbright\u001b[0m end");
+      client.call("sessions.search", { query: "redword bright" }, 4);
+      const hits = resultOf(await client.reply())["hits"] as { snippet: string }[];
+      expect(hits.length).toBe(1);
+      expect(hits[0].snippet).toContain("redword");
+      expect(hits[0].snippet).toContain("bright");
+      expect(hits[0].snippet.includes("\u001b")).toBe(false);
     } finally {
       client.close();
       await daemon.close();
