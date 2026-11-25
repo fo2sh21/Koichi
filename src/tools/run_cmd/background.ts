@@ -304,6 +304,10 @@ function toBgRecord(entry: BgLive): BgRecord {
   };
 }
 
+export function listLiveBackgroundRecords(): BgRecord[] {
+  return [...liveByHandle.values()].map(toBgRecord);
+}
+
 function lookupBgHandle(handle: string, ctx: ToolContext): BgLive {
   const entry = liveByHandle.get(handle);
   if (!entry || (entry.background === "run" && entry.runId !== ctx.runId)) {

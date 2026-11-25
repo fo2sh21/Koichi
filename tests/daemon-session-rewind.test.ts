@@ -234,6 +234,33 @@ describe("daemon session rewind", () => {
     }
   });
 
+  test("/tasks shows this session's process and not another session's", async () => {
+    const { daemon, client, stateDir, sessionId } = await setup([
+      { finalAnswer: "x", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ]);
+    try {
+      client.call("sessions.create", { projectRoot: "/", mode: "build" }, 10);
+      const otherId = ((await client.reply())["result"] as { session: { sessionId: string } }).session.sessionId;
+      const rec = (handle: string, runId: string): BgRecord => ({
+        handle,
+        pid: 424242,
+        runId,
+        background: "detached",
+        command: `sleep-${handle}`,
+        cwd: "/",
+        startedAtMs: Date.now(),
+        image: "img",
+      });
+      saveDetachedRecords(stateDir, [rec("bg-aaa", sessionId), rec("bg-bbb", otherId)]);
+      const out = await runSlash(client, sessionId, 11, "/tasks");
+      expect(out).toContain("bg-aaa");
+      expect(out).not.toContain("bg-bbb");
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
   test("a turn paused on an ask marks the session unread", async () => {
     const base = mkdtempSync(join(tmpdir(), "lma-rewind-pause-"));
     dirs.push(base);

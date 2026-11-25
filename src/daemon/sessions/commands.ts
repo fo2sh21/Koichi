@@ -5,6 +5,7 @@ import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { sessionMaxTurn, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
+import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
 
@@ -105,8 +106,17 @@ export async function runRewind(deps: SessionDeps, sessionId: string, args: stri
   return clean(`Rewound to checkpoint ${checkpointId}: restored ${restored.length} file(s).`);
 }
 
-function runTasks(deps: SessionDeps): string {
-  const procs = listDetachedProcesses(deps.stateDir);
+function runTasks(deps: SessionDeps, sessionId: string): string {
+  const ids = new Set(deps.sessions.runIds(sessionId));
+  const seen = new Set<string>();
+  const procs = [
+    ...listDetachedProcesses(deps.stateDir),
+    ...listLiveBackgroundRecords().filter((r) => r.background === "run"),
+  ].filter((p) => {
+    if (!ids.has(p.runId) || seen.has(p.handle)) return false;
+    seen.add(p.handle);
+    return true;
+  });
   if (procs.length === 0) return "No background tasks.";
   const lines = procs.map(
     (p) => `- ${p.handle} (pid ${p.pid ?? "?"}) ${p.command} in ${p.cwd} started ${new Date(p.startedAtMs).toISOString()}`,
@@ -186,7 +196,7 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
       break;
     }
     case "tasks": {
-      out = runTasks(deps);
+      out = runTasks(deps, sessionId);
       break;
     }
     case "cost": {
