@@ -1170,6 +1170,37 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "data": {},
+                  "name": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "text": {
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "command.output",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "name",
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "code": {
                     "maximum": 9007199254740991,
                     "minimum": -9007199254740991,
@@ -2155,6 +2186,41 @@
         "type": "object"
       }
     },
+    "session.read": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "unread"
+        ],
+        "type": "object"
+      }
+    },
     "sessions.archive": {
       "direction": "request",
       "params": {
@@ -2223,6 +2289,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -2335,6 +2404,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -2495,6 +2567,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -2592,6 +2667,9 @@
                   "maximum": 9007199254740991,
                   "minimum": 0,
                   "type": "integer"
+                },
+                "unread": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -2684,6 +2762,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -2975,6 +3056,9 @@
                 "maximum": 9007199254740991,
                 "minimum": 0,
                 "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
               }
             },
             "required": [

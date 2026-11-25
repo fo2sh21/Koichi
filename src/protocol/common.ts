@@ -54,5 +54,6 @@ export const Session = z.strictObject({
   archived: z.boolean().optional(),
   turnCount: z.number().int().nonnegative().optional(),
   costUsd: z.number().nonnegative().optional(),
+  unread: z.boolean().optional(),
 });
 export type Session = z.infer<typeof Session>;

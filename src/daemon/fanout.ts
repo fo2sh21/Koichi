@@ -2,7 +2,7 @@ import { readDbBlob } from "../core/db-blobs.ts";
 import { onEventsAppended, type LogEvent } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { decodeTranscriptItem } from "../core/transcript.ts";
-import { DeltaParams, EventParams } from "../protocol/events.ts";
+import { DeltaParams, EventParams, ExportChunkParams, ExportDoneParams } from "../protocol/events.ts";
 import { projectEvents } from "./project.ts";
 
 export interface SessionResolver {
@@ -159,6 +159,36 @@ export class Fanout {
       if (sub.sink.closed) continue;
       try {
         sub.sink.send("delta", checked);
+      } catch {}
+    }
+  }
+
+  subscriberCount(sessionId: string): number {
+    let n = 0;
+    for (const sub of this.subs.values()) {
+      if (sub.sessionId === sessionId && !sub.sink.closed) n++;
+    }
+    return n;
+  }
+
+  publishExport(sessionId: string, params: unknown): void {
+    const checked = ExportChunkParams.parse(params);
+    for (const sub of this.subs.values()) {
+      if (sub.sessionId !== sessionId) continue;
+      if (sub.sink.closed) continue;
+      try {
+        sub.sink.send("export.chunk", checked);
+      } catch {}
+    }
+  }
+
+  publishExportDone(sessionId: string, params: unknown): void {
+    const checked = ExportDoneParams.parse(params);
+    for (const sub of this.subs.values()) {
+      if (sub.sessionId !== sessionId) continue;
+      if (sub.sink.closed) continue;
+      try {
+        sub.sink.send("export.done", checked);
       } catch {}
     }
   }

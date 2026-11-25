@@ -113,3 +113,6 @@ export const SessionsSetModelResult = z.strictObject({
   model: z.string().min(1),
   effort: Effort.optional(),
 });
+
+export const SessionReadParams = z.strictObject({ sessionId: SessionId });
+export const SessionReadResult = z.strictObject({ sessionId: SessionId, unread: z.boolean() });

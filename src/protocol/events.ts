@@ -128,6 +128,14 @@ export const ErrorItem = z.strictObject({
   code: z.number().int().optional(),
 });
 
+export const CommandOutput = z.strictObject({
+  type: z.literal("command.output"),
+  turnId: TurnId.optional(),
+  name: z.string().min(1).max(128),
+  text: z.string().min(1).max(65536),
+  data: z.unknown().optional(),
+});
+
 export const EventItem = z.discriminatedUnion("type", [
   TurnStarted,
   TurnEnded,
@@ -144,6 +152,7 @@ export const EventItem = z.discriminatedUnion("type", [
   ModeChanged,
   ModelChanged,
   SteerQueued,
+  CommandOutput,
   ErrorItem,
 ]);
 export type EventItem = z.infer<typeof EventItem>;

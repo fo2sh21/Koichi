@@ -1,4 +1,4 @@
-import { finishRun, readRun } from "../../core/event-log.ts";
+import { appendEvent, finishRun, readRun } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
 import { argHash } from "../../gateway/grants.ts";
@@ -107,6 +107,16 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   };
 }
 
+export function logTurnEnded(deps: SessionDeps, session: SessionRecord, runId: string, status: string): void {
+  try {
+    appendEvent(deps.db, session.sessionId, "session.turn_ended", { runId, status }, { actor: "kernel" });
+    if (deps.fanout.subscriberCount(session.sessionId) === 0) {
+      appendEvent(deps.db, session.sessionId, "session.read", {}, { actor: "kernel" });
+    }
+  } finally {
+    deps.sessions.get(session.sessionId);
+  }
+}
 export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: string, outcome: GraphRunOutcome): void {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
@@ -115,6 +125,7 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     turn.pendingAsk = extractPendingAsk(deps.db, runId);
     return;
   }
+  logTurnEnded(deps, session, runId, outcome.status);
   session.turn = null;
   if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
 }
@@ -152,7 +163,10 @@ async function runTurn(
     });
     settleTurn(deps, session, runId, outcome);
   } catch {
-    if (session.turn?.runId === runId) session.turn = null;
+    if (session.turn?.runId === runId) {
+      logTurnEnded(deps, session, runId, "error");
+      session.turn = null;
+    }
   }
 }
 
@@ -164,7 +178,9 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const begun = deps.sessions.beginTurn(sessionId);
   const runId = begun.runId;
-  const execBase = turnExecBase(deps, session);
+  const forceCompaction = session.pendingCompact;
+  session.pendingCompact = false;
+  const execBase = { ...turnExecBase(deps, session), ...(forceCompaction ? { forceCompaction: true } : {}) };
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
@@ -203,6 +219,7 @@ export function interruptTurn(deps: SessionDeps, sessionId: string): void {
     try {
       finishRun(deps.db, turn.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
     } catch {}
+    logTurnEnded(deps, session, turn.runId, "interrupted");
     session.turn = null;
     if (session.steerQueue.length > 0) startTurn(deps, sessionId, "");
   }

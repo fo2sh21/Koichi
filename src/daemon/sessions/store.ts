@@ -47,6 +47,9 @@ export interface SessionRecord {
   btwNotes: string[];
   turnSeq: number;
   answeredAsks: Set<string>;
+  pendingCompact: boolean;
+  lastRead: number;
+  lastTurnEnd: number;
 }
 
 export interface SessionCreate {
@@ -84,6 +87,9 @@ function blankRecord(sessionId: string): SessionRecord {
     btwNotes: [],
     turnSeq: 0,
     answeredAsks: new Set(),
+    pendingCompact: false,
+    lastRead: 0,
+    lastTurnEnd: 0,
   };
 }
 
@@ -113,6 +119,8 @@ export class SessionStore implements SessionResolver {
     rec.runIds = sessionTurnRuns(this.db, rec.sessionId).map((t) => t.runId);
     rec.turnSeq = sessionMaxTurn(this.db, rec.sessionId);
     rec.costUsd = sessionCost(this.db, rec.sessionId);
+    rec.lastRead = row.last_read;
+    rec.lastTurnEnd = row.last_turn_end;
     return rec;
   }
 
@@ -211,6 +219,15 @@ export class SessionStore implements SessionResolver {
 
   rename(sessionId: string, title: string): SessionRecord {
     return this.mutate(sessionId, "session.renamed", { title });
+  }
+
+  markRead(sessionId: string, actor: "kernel" | "user"): SessionRecord {
+    const rec = this.get(sessionId);
+    if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    appendEvent(this.db, sessionId, "session.read", {}, { actor });
+    const updated = this.refresh(rec);
+    if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    return updated;
   }
 
   ensureTitle(sessionId: string, text: string): void {

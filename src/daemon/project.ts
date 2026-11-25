@@ -395,6 +395,15 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return { type: "session.updated", fields: { archived: true } };
     case "session.unarchived":
       return { type: "session.updated", fields: { archived: false } };
+    case "command.output": {
+      if (typeof payload.name !== "string" || typeof payload.text !== "string") return null;
+      return {
+        type: "command.output",
+        ...(typeof payload.turnId === "string" ? { turnId: payload.turnId } : {}),
+        name: payload.name,
+        text: payload.text,
+      };
+    }
     default:
       return null;
   }
