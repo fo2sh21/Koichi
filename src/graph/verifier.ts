@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { appendEvent } from "../core/event-log.ts";
 import { runAlwaysAllow } from "../gateway/grants.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
@@ -12,7 +12,7 @@ import {
   sanitizePathInput,
 } from "../tools/contracts.ts";
 import type { VerifierCheckSpec } from "./nodes.ts";
-import { collectActiveEffectRecords, safeReadVerifierFile, type EffectRecord } from "./verifier-effects.ts";
+import { collectActiveEffectRecords, hashRegularFile, safeReadVerifierFile, type EffectRecord } from "./verifier-effects.ts";
 export { verifyCompletionIntegrity } from "./verifier-integrity.ts";
 
 export interface HostVerifierContext {
@@ -164,32 +164,13 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
         return fail(`verifier outside-root read not permitted for ${pathToCheck}`);
       }
     }
-    const lst = lstatSync(abs);
-    const st = statSync(abs);
-    if (lst.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
-      return fail(`verifier target is not a regular single-linked file: ${pathToCheck}`);
+    const hashed = hashRegularFile(abs);
+    if (!hashed.ok) {
+      if (hashed.code === "not-regular") return fail(`verifier target is not a regular single-linked file: ${pathToCheck}`);
+      if (hashed.code === "too-large") return fail(`verifier target exceeds max size (${hashed.size}B > ${MAX_BLOB_BYTES}B): ${pathToCheck}`);
+      return fail(`verifier TOCTOU or invalid file descriptor state on: ${pathToCheck}`);
     }
-    if (st.size > MAX_BLOB_BYTES) {
-      return fail(`verifier target exceeds max size (${st.size}B > ${MAX_BLOB_BYTES}B): ${pathToCheck}`);
-    }
-    const fd = openSync(abs, constants.O_RDONLY);
-    let buf: Buffer;
-    try {
-      const fst = fstatSync(fd);
-      if (!fst.isFile() || fst.nlink > 1 || fst.size > MAX_BLOB_BYTES || fst.size !== st.size || fst.mtimeMs !== st.mtimeMs) {
-        return fail(`verifier TOCTOU or invalid file descriptor state on: ${pathToCheck}`);
-      }
-      buf = Buffer.alloc(fst.size);
-      let offset = 0;
-      while (offset < fst.size) {
-        const n = readSync(fd, buf, offset, fst.size - offset, offset);
-        if (n <= 0) break;
-        offset += n;
-      }
-    } finally {
-      closeSync(fd);
-    }
-    const actualSha = sha256Hex(buf);
+    const actualSha = hashed.sha;
     const expectedSha = spec.expectedSha256 ?? targetEffect?.postSha256 ?? null;
     if (!expectedSha) return fail("file_hash verifier missing expectedSha256 and target postSha256");
     if (actualSha !== expectedSha) {
@@ -245,38 +226,18 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
     for (const eff of latestByTarget.values()) {
       if (!eff.abs) return fail(`effects_hash cannot verify effect without path (event ${eff.eventId})`);
       if (eff.postSha256) {
-        let lst;
-        let st;
+        let hashed: ReturnType<typeof hashRegularFile>;
         try {
-          lst = lstatSync(eff.abs);
-          st = statSync(eff.abs);
+          hashed = hashRegularFile(eff.abs);
         } catch {
           return fail(`effects_hash mismatch: target missing: ${eff.abs}`);
         }
-        if (lst.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
-          return fail(`effects_hash mismatch: target is not a regular single-linked file: ${eff.abs}`);
+        if (!hashed.ok) {
+          if (hashed.code === "not-regular") return fail(`effects_hash mismatch: target is not a regular single-linked file: ${eff.abs}`);
+          if (hashed.code === "too-large") return fail(`effects_hash mismatch: target exceeds max size (${hashed.size}B > ${MAX_BLOB_BYTES}B): ${eff.abs}`);
+          return fail(`effects_hash mismatch: TOCTOU or invalid file descriptor state on: ${eff.abs}`);
         }
-        if (st.size > MAX_BLOB_BYTES) {
-          return fail(`effects_hash mismatch: target exceeds max size (${st.size}B > ${MAX_BLOB_BYTES}B): ${eff.abs}`);
-        }
-        const fd = openSync(eff.abs, constants.O_RDONLY);
-        let buf: Buffer;
-        try {
-          const fst = fstatSync(fd);
-          if (!fst.isFile() || fst.nlink > 1 || fst.size > MAX_BLOB_BYTES || fst.size !== st.size || fst.mtimeMs !== st.mtimeMs) {
-            return fail(`effects_hash mismatch: TOCTOU or invalid file descriptor state on: ${eff.abs}`);
-          }
-          buf = Buffer.alloc(fst.size);
-          let offset = 0;
-          while (offset < fst.size) {
-            const n = readSync(fd, buf, offset, fst.size - offset, offset);
-            if (n <= 0) break;
-            offset += n;
-          }
-        } finally {
-          closeSync(fd);
-        }
-        const actualSha = sha256Hex(buf);
+        const actualSha = hashed.sha;
         if (actualSha !== eff.postSha256) {
           return fail(`effects_hash mismatch: expected ${eff.postSha256}, got ${actualSha}: ${eff.abs}`);
         }

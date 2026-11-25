@@ -1,7 +1,7 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { existsSync, lstatSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
-import { readManifest } from "../core/state-dir.ts";
+import { MAX_BLOB_BYTES, readManifest, sha256Hex } from "../core/state-dir.ts";
 import {
   hashCanonicalPath,
   isCriticalDeniedPath,
@@ -98,6 +98,36 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
     }
   }
   return out;
+}
+
+export type HashFailureCode = "not-regular" | "too-large" | "toctou";
+
+export function hashRegularFile(abs: string): { ok: true; sha: string } | { ok: false; code: HashFailureCode; size: number } {
+  const lst = lstatSync(abs);
+  const st = statSync(abs);
+  if (lst.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
+    return { ok: false, code: "not-regular", size: st.size };
+  }
+  if (st.size > MAX_BLOB_BYTES) {
+    return { ok: false, code: "too-large", size: st.size };
+  }
+  const fd = openSync(abs, constants.O_RDONLY);
+  try {
+    const fst = fstatSync(fd);
+    if (!fst.isFile() || fst.nlink > 1 || fst.size > MAX_BLOB_BYTES || fst.size !== st.size || fst.mtimeMs !== st.mtimeMs) {
+      return { ok: false, code: "toctou", size: fst.size };
+    }
+    const buf = Buffer.alloc(fst.size);
+    let offset = 0;
+    while (offset < fst.size) {
+      const n = readSync(fd, buf, offset, fst.size - offset, offset);
+      if (n <= 0) break;
+      offset += n;
+    }
+    return { ok: true, sha: sha256Hex(buf) };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export function safeReadVerifierFile(
