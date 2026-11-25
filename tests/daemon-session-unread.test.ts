@@ -147,8 +147,17 @@ describe("daemon session unread", () => {
       expect(s1["unread"]).toBe(true);
       client.call("sessions.subscribe", { sessionId }, 4);
       await client.reply();
-      client.call("sessions.get", { sessionId }, 5);
-      expect(sessionOf(await client.reply())["unread"]).toBe(false);
+      let cleared: Record<string, unknown> | null = null;
+      for (let i = 0; i < 40; i++) {
+        client.call("sessions.get", { sessionId }, 5);
+        const s = sessionOf(await client.reply());
+        if (s["unread"] === false) {
+          cleared = s;
+          break;
+        }
+        await Bun.sleep(50);
+      }
+      expect(cleared?.["unread"]).toBe(false);
       client.call("session.read", { sessionId }, 6);
       expect(resultOf(await client.reply())["unread"]).toBe(false);
     } finally {

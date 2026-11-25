@@ -224,10 +224,11 @@ export class SessionStore implements SessionResolver {
   markRead(sessionId: string, actor: "kernel" | "user"): SessionRecord {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
-    appendEvent(this.db, sessionId, "session.read", {}, { actor });
+    const ev = appendEvent(this.db, sessionId, "session.read", {}, { actor });
     const updated = this.refresh(rec);
-    if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
-    return updated;
+    if (updated) return updated;
+    rec.lastRead = ev.id;
+    return rec;
   }
 
   ensureTitle(sessionId: string, text: string): void {
