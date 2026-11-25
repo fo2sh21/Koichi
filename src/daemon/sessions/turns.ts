@@ -184,7 +184,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const runId = begun.runId;
   const forceCompaction = session.pendingCompact;
   session.pendingCompact = false;
-  const execBase = { ...turnExecBase(deps, session), ...(forceCompaction ? { forceCompaction: true } : {}) };
+  const execBase = { ...turnExecBase(deps, session), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;

@@ -172,20 +172,54 @@ export async function handleSessionMethod(
     requireSession(deps, p.sessionId);
     const runs = opts.sessions.runIds(p.sessionId);
     if (runs.length === 0) return { sessionId: p.sessionId, checkpoints: [] };
+    const turnByRun = new Map(sessionTurnRuns(deps.db, p.sessionId).map((t) => [t.runId, t.turn] as const));
     const placeholders = runs.map(() => "?").join(",");
     const rows = deps.db
       .query(
-        `SELECT c.id, c.run_id, c.label, e.ts FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id ASC`,
+        `SELECT c.id, c.run_id, c.label, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
       )
-      .all(...runs) as { id: number; run_id: string; label: string | null; ts: string }[];
+      .all(...runs) as { id: number; run_id: string; label: string | null; ts: string; seq: number }[];
     const checkpoints = rows
       .filter((r) => !(r.label ?? "").startsWith("PRE_RESTORE_"))
-      .map((r) => ({
-        checkpointId: String(r.id),
-        turnId: r.run_id,
-        at: r.ts,
-        ...(r.label ? { label: r.label } : {}),
-      }));
+      .map((r) => {
+        if (r.label === "PRE_TURN") {
+          const turn = turnByRun.get(r.run_id);
+          return {
+            checkpointId: String(r.id),
+            turnId: r.run_id,
+            at: r.ts,
+            label: turn !== undefined ? `turn ${turn} start` : "turn start",
+          };
+        }
+        if (r.label === "PRE_EXEC") {
+          try {
+            const toolRow = deps.db
+              .query(
+                "SELECT payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('tool.approved', 'tool.proposed') ORDER BY seq DESC LIMIT 1",
+              )
+              .get(r.run_id, r.seq) as { payload: string } | null;
+            if (toolRow) {
+              const rec = JSON.parse(toolRow.payload) as { tool?: unknown; args?: unknown };
+              if (typeof rec.tool === "string") {
+                const args = (rec.args ?? {}) as Record<string, unknown>;
+                const path = typeof args["path"] === "string" ? (args["path"] as string) : null;
+                return {
+                  checkpointId: String(r.id),
+                  turnId: r.run_id,
+                  at: r.ts,
+                  label: path ? `${rec.tool} ${path}` : rec.tool,
+                };
+              }
+            }
+          } catch {}
+        }
+        return {
+          checkpointId: String(r.id),
+          turnId: r.run_id,
+          at: r.ts,
+          ...(r.label ? { label: r.label } : {}),
+        };
+      });
     return { sessionId: p.sessionId, checkpoints };
   }
   if (method === "rewind.apply") {

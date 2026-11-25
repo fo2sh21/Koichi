@@ -8,6 +8,7 @@ import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
 import { appendHandover, buildHandoverSeed } from "../core/handover.ts";
+import { createCheckpoint } from "../core/checkpoints.ts";
 import { type GraphManifestSpec } from "./nodes.ts";
 
 export type {
@@ -164,6 +165,17 @@ export async function runGraph(
     }
 
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "kernel"));
+    if (opts.turnCheckpoint === true) {
+      withLogWriteRetry("createCheckpoint.PRE_TURN", () =>
+        createCheckpoint(db, runId, {
+          label: "PRE_TURN",
+          projectRoot: opts.projectRoot,
+          allowedRoots: opts.outsideRootPolicy?.allowedRoots,
+          stateDir: opts.stateDir,
+          harnessRoot: opts.harnessRoot,
+        }),
+      );
+    }
     return await executeFromState(db, desugared, initialPersisted, opts, { runLockHeld: Boolean(opts.stateDir) });
   } catch (err) {
     if (err instanceof LogUnwritableFailure || getSqliteErrorInfo(err).isStorage) {
