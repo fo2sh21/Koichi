@@ -145,6 +145,8 @@ export interface GraphExecutorOptions {
   inactivityWatchdogMs?: number;
   beforeToolResultCommit?: (info: { tool: string; approvedEventId: number; proposalId: number }) => void | Promise<void>;
   registry?: ToolRegistry;
+  /** Continue a session turn from a previous run: seed transcript, read set, compaction marker and tool pin. */
+  handover?: { fromRunId: string };
   signal?: AbortSignal;
   onDelta?: (delta: ModelDelta) => void;
 }

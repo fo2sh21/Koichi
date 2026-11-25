@@ -312,7 +312,21 @@ export function applyProjections(db: Database, e: ProjectionEvent): void {
     }
     case "session.handover": {
       if (e.actor !== "kernel" && e.actor !== "user") return;
-      db.query("UPDATE proj_sessions SET last_activity = ? WHERE run_id = ?").run(e.id, e.run_id);
+      const target = (() => {
+        const mine = db
+          .query("SELECT run_id FROM proj_sessions WHERE run_id = ?")
+          .get(e.run_id) as { run_id: string } | null;
+        if (mine) return e.run_id;
+        const from = parse(e.payload)?.fromRunId;
+        const mapped =
+          typeof from === "string" && from !== ""
+            ? (db.query("SELECT run_id FROM proj_session_runs WHERE turn_run_id = ?").get(from) as {
+                run_id: string;
+              } | null)
+            : null;
+        return mapped?.run_id ?? e.run_id;
+      })();
+      db.query("UPDATE proj_sessions SET last_activity = ? WHERE run_id = ?").run(e.id, target);
       return;
     }
   }

@@ -230,12 +230,20 @@ export function compileRunRequest(
 function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]): TranscriptEntry[] {
   const list = rc.opts.attachments;
   if (!list || list.length === 0) return [];
-  if (transcript.some((i) => i.kind === "user_text" || i.kind === "attachment" || i.kind === "summary")) return [];
-  return list.map(({ part, content }) => {
+  const delivered = new Set(
+    (
+      rc.db
+        .query("SELECT blob_ref AS blobRef FROM proj_transcript WHERE run_id = ? AND item_kind = 'attachment'")
+        .all(rc.runId) as { blobRef: string }[]
+    ).map((r) => r.blobRef),
+  );
+  const entries: TranscriptEntry[] = [];
+  for (const { part, content } of list) {
     const blobRef =
       part.media === "image"
         ? storeDbBlob(rc.db, content, { allowBinary: true, maxBytes: MAX_IMAGE_BYTES })
         : storeDbBlob(rc.db, content);
+    if (delivered.has(blobRef)) continue;
     const item: TranscriptItem = {
       kind: "attachment",
       name: part.name,
@@ -244,8 +252,10 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
       bytes: part.bytes,
       blobRef,
     };
-    return { source: "user", item: scrubTranscriptItem(item).item };
-  });
+    entries.push({ source: "user", item: scrubTranscriptItem(item).item });
+    delivered.add(blobRef);
+  }
+  return entries;
 }
 
 function hasDeliveredPrompt(rc: RunContext, transcript: readonly TranscriptItem[], item: TranscriptItem & { kind: "user_text" }): boolean {

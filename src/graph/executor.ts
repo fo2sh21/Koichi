@@ -7,6 +7,7 @@ import { ensurePlanDir } from "../gateway/plan-carve.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
+import { appendHandover, buildHandoverSeed } from "./engine/handover.ts";
 import { type GraphManifestSpec } from "./nodes.ts";
 
 export type {
@@ -64,6 +65,17 @@ export async function runGraph(
       withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, (opts.registry ?? defaultRegistry()).version));
     }
     withLogWriteRetry("sweepOrphans", () => sweepOrphans(db, runId, { stateDir: opts.stateDir }));
+    const handoverSeed = opts.handover
+      ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId))
+      : null;
+    if (handoverSeed && opts.handover) {
+      withLogWriteRetry("session.handover", () =>
+        appendHandover(db, runId, opts.handover!.fromRunId, handoverSeed, {
+          snapshotHash: desugared.registrySnapshot.snapshotHash,
+          registryVersion: desugared.registrySnapshot.registryVersion ?? null,
+        }),
+      );
+    }
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));
 
     const initialPersisted: PersistedGraphState = {
@@ -72,6 +84,9 @@ export async function runGraph(
       manifest,
       registrySnapshot: desugared.registrySnapshot,
       planEnvelope: desugared.planEnvelope,
+      ...(handoverSeed && Object.keys(handoverSeed.readSet).length > 0 ? { readSet: { ...handoverSeed.readSet } } : {}),
+      ...(handoverSeed && handoverSeed.modelWritten.length > 0 ? { modelWritten: [...handoverSeed.modelWritten] } : {}),
+      ...(handoverSeed?.providerSessionId !== undefined ? { sessionId: handoverSeed.providerSessionId } : {}),
       cursor: {
         currentNodeId: desugared.entryNodeId,
         frames: [],
