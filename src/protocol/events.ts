@@ -69,7 +69,7 @@ export const AskOpened = z.strictObject({
   type: z.literal("ask.opened"),
   askId: AskId,
   turnId: TurnId,
-  kind: z.enum(["tool", "plan", "amendment", "ask_user"]),
+  kind: z.enum(["tool", "plan", "amendment", "ask_user", "verification"]),
   tool: z.string().min(1).max(256).optional(),
   title: z.string().min(1).max(4096),
   argHash: z.string().min(1).max(512).optional(),

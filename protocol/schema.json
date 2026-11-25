@@ -919,7 +919,8 @@
                       "tool",
                       "plan",
                       "amendment",
-                      "ask_user"
+                      "ask_user",
+                      "verification"
                     ],
                     "type": "string"
                   },
