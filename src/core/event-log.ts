@@ -663,6 +663,12 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
 
 const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);
 
+const CLIENT_EVENT_KINDS: ReadonlySet<string> = new Set([
+  "client.paired",
+  "client.revoked",
+  "client.renamed",
+]);
+
 // Daemon session lifecycle events, logged on the session's control run. The
 // daemon writes them as kernel; a client-driven rename/archive path may log as
 // user. Model and tool actors must never forge them.
@@ -688,7 +694,7 @@ function checkEventActorRules(kind: string, actor: Actor): void {
   if (kind === "run.status") {
     throw new Error("run.status cannot be appended via raw appendEvent: use setRunStatus or finishRun");
   }
-  if (SESSION_EVENT_KINDS.has(kind)) {
+  if (SESSION_EVENT_KINDS.has(kind) || CLIENT_EVENT_KINDS.has(kind)) {
     if (actor !== "kernel" && actor !== "user") {
       throw new Error(`event kind ${kind} requires actor 'kernel' or 'user', got '${actor}'`);
     }

@@ -1,0 +1,235 @@
+import { createPublicKey, randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { appendEvent, readRun, startRun } from "../../core/event-log.ts";
+import { ensureSafeDir, writeTmpThenRename } from "../../core/state-dir.ts";
+import type { SqlDb } from "../../core/sqlite.ts";
+import { ClientKind, Scope } from "../../protocol/common.ts";
+import { generateKeyPair } from "./handshake.ts";
+import { parseCredential, serializeCredential } from "./credential.ts";
+import type { Credential } from "./credential.ts";
+import type { KeyBackend } from "./key-store.ts";
+import type { HostIdentity } from "./identity.ts";
+
+export const CLIENTS_RUN_ID = "daemon-clients";
+
+export interface ClientRecord {
+  clientId: string;
+  name: string;
+  kind: ClientKind;
+  scopes: Scope[];
+  projects: string[];
+  publicKey: string;
+  createdAt: string;
+}
+
+export interface PairInput {
+  name: string;
+  kind: ClientKind;
+  scopes: Scope[];
+  projects?: string[];
+  publicKey: string;
+}
+
+const NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const ALL_SCOPES: Scope[] = ["read", "operate", "approve", "admin"];
+
+function checkedPublicKey(publicKey: string): void {
+  let raw: Buffer;
+  try {
+    raw = Buffer.from(publicKey, "base64url");
+  } catch {
+    throw new Error("invalid client public key");
+  }
+  if (raw.byteLength !== 32) throw new Error("invalid client public key");
+  try {
+    createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: publicKey }, format: "jwk" });
+  } catch {
+    throw new Error("invalid client public key");
+  }
+}
+
+function storePath(stateDir: string): string {
+  return join(stateDir, "clients.json");
+}
+
+function ensureClientsRun(db: SqlDb): void {
+  const row = db.query("SELECT status FROM runs WHERE id = ?").get(CLIENTS_RUN_ID) as unknown;
+  if (row === null) startRun(db, CLIENTS_RUN_ID, { tier: "direct", profile: "coding" });
+}
+
+function readStored(stateDir: string): ClientRecord[] {
+  const target = storePath(stateDir);
+  if (!existsSync(target)) return [];
+  const raw = JSON.parse(readFileSync(target, "utf8")) as unknown;
+  if (!Array.isArray(raw)) throw new Error(`invalid client store: ${target}`);
+  return raw as ClientRecord[];
+}
+
+function writeStored(stateDir: string, records: ClientRecord[]): void {
+  ensureSafeDir(stateDir);
+  const target = storePath(stateDir);
+  const tmp = join(stateDir, `.tmp-clients-${process.pid}-${Date.now()}`);
+  writeTmpThenRename(tmp, target, Buffer.from(JSON.stringify(records, null, 2), "utf8"), 0o600);
+}
+
+function eventBody(payload: string): { clientId?: unknown; publicKey?: unknown } | null {
+  try {
+    return JSON.parse(payload) as { clientId?: unknown; publicKey?: unknown };
+  } catch {
+    return null;
+  }
+}
+
+function pairedAndLive(db: SqlDb, clientId: string, publicKey: string): boolean {
+  let events: { kind: string; payload: string; seq: number }[];
+  try {
+    events = readRun(db, CLIENTS_RUN_ID) as unknown as typeof events;
+  } catch {
+    return false;
+  }
+  let pairedSeq: number | null = null;
+  for (const e of events) {
+    if (e.kind !== "client.paired" && e.kind !== "client.revoked") continue;
+    const body = eventBody(e.payload);
+    if (!body || body.clientId !== clientId) continue;
+    if (e.kind === "client.paired" && body.publicKey === publicKey) {
+      pairedSeq = e.seq;
+    } else if (e.kind === "client.revoked" && pairedSeq !== null && e.seq > pairedSeq) {
+      return false;
+    }
+  }
+  return pairedSeq !== null;
+}
+
+export class ClientStore {
+  private readonly records = new Map<string, ClientRecord>();
+  private readonly stateDir: string;
+
+  private constructor(stateDir: string, records: ClientRecord[]) {
+    this.stateDir = stateDir;
+    for (const r of records) this.records.set(r.clientId, r);
+  }
+
+  static load(stateDir: string, db: SqlDb): { store: ClientStore; rejected: ClientRecord[] } {
+    const kept: ClientRecord[] = [];
+    const rejected: ClientRecord[] = [];
+    for (const r of readStored(stateDir)) {
+      if (pairedAndLive(db, r.clientId, r.publicKey)) kept.push(r);
+      else rejected.push(r);
+    }
+    return { store: new ClientStore(stateDir, kept), rejected };
+  }
+
+  static fresh(stateDir: string): ClientStore {
+    return new ClientStore(stateDir, []);
+  }
+
+  get(clientId: string): ClientRecord | null {
+    return this.records.get(clientId) ?? null;
+  }
+
+  list(): ClientRecord[] {
+    return [...this.records.values()];
+  }
+
+  private byName(name: string): ClientRecord | null {
+    for (const r of this.records.values()) {
+      if (r.name === name) return r;
+    }
+    return null;
+  }
+
+  pair(db: SqlDb, input: PairInput): ClientRecord {
+    if (!NAME_RE.test(input.name)) throw new Error(`invalid client name: ${input.name}`);
+    const kind = ClientKind.parse(input.kind);
+    const scopes = zScopes(input.scopes);
+    checkedPublicKey(input.publicKey);
+    if (this.byName(input.name)) throw new Error(`duplicate client name: ${input.name}`);
+    for (const r of this.records.values()) {
+      if (r.publicKey === input.publicKey) throw new Error("duplicate client public key");
+    }
+    const record: ClientRecord = {
+      clientId: randomBytes(8).toString("hex"),
+      name: input.name,
+      kind,
+      scopes,
+      projects: input.projects ?? [],
+      publicKey: input.publicKey,
+      createdAt: new Date().toISOString(),
+    };
+    this.records.set(record.clientId, record);
+    writeStored(this.stateDir, this.list());
+    ensureClientsRun(db);
+    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record }, { actor: "user" });
+    return record;
+  }
+
+  revoke(db: SqlDb, clientIdOrName: string): string {
+    const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
+    if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
+    this.records.delete(found.clientId);
+    writeStored(this.stateDir, this.list());
+    ensureClientsRun(db);
+    appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name }, { actor: "user" });
+    return found.clientId;
+  }
+
+  rename(db: SqlDb, clientIdOrName: string, newName: string): ClientRecord {
+    if (!NAME_RE.test(newName)) throw new Error(`invalid client name: ${newName}`);
+    const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
+    if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
+    const clash = this.byName(newName);
+    if (clash && clash.clientId !== found.clientId) throw new Error(`duplicate client name: ${newName}`);
+    const oldName = found.name;
+    const updated: ClientRecord = { ...found, name: newName };
+    this.records.set(found.clientId, updated);
+    writeStored(this.stateDir, this.list());
+    ensureClientsRun(db);
+    appendEvent(
+      db,
+      CLIENTS_RUN_ID,
+      "client.renamed",
+      { clientId: found.clientId, oldName, newName },
+      { actor: "user" },
+    );
+    return updated;
+  }
+}
+
+function zScopes(scopes: Scope[]): Scope[] {
+  const parsed = Scope.array().min(1).max(4).safeParse(scopes);
+  if (!parsed.success) throw new Error("invalid client scopes");
+  return parsed.data;
+}
+
+export async function ensureLocalClient(
+  stateDir: string,
+  db: SqlDb,
+  backend: KeyBackend,
+  identity: HostIdentity,
+): Promise<Credential> {
+  const keyName = `client-${identity.daemonId}`;
+  const existing = await backend.get(keyName);
+  if (existing !== null) {
+    try {
+      const cred = parseCredential(existing);
+      if (cred.daemonId === identity.daemonId && cred.hostFingerprint === identity.fingerprint) {
+        const { store } = ClientStore.load(stateDir, db);
+        if (store.get(cred.clientId)) return cred;
+      }
+    } catch {}
+  }
+  const { store } = ClientStore.load(stateDir, db);
+  let name = "local";
+  let suffix = 2;
+  while (store.list().some((r) => r.name === name)) {
+    name = `local-${suffix}`;
+    suffix += 1;
+  }
+  const kp = generateKeyPair();
+  const record = store.pair(db, { name, kind: "human", scopes: [...ALL_SCOPES], publicKey: kp.publicKey });
+  const cred = { daemonId: identity.daemonId, clientId: record.clientId, privateKey: kp.privateKey, hostFingerprint: identity.fingerprint };
+  await backend.set(keyName, serializeCredential(cred));
+  return cred;
+}
