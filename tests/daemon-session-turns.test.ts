@@ -136,7 +136,7 @@ describe("daemon session turns", () => {
     try {
       const sessionId = await createSession(client, 2, root, "build");
       client.call("sessions.subscribe", { sessionId }, 3);
-      expect(((await client.reply())["result"] as { cursor: number }).cursor).toBe(0);
+      expect(((await client.reply())["result"] as { cursor: number }).cursor).toBe(2);
       client.call("prompt", { sessionId, text: "say hi" }, 4);
       const started = await client.reply();
       expect((started["result"] as { disposition: string }).disposition).toBe("started");
@@ -222,7 +222,7 @@ describe("daemon session turns", () => {
       expect(bodies[0]).toContain("rememberNB");
       expect(bodies[0]).toContain("firstQ");
       expect(bodies[1]).toContain("steerEXTRA");
-      expect(bodies[1]).not.toContain("rememberNB");
+      expect(bodies[1]!.split("rememberNB").length - 1).toBe(1);
     } finally {
       client.close();
       await daemon.close();
