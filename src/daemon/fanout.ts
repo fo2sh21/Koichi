@@ -263,6 +263,13 @@ export class Fanout {
     return row?.parent_id ?? null;
   }
 
+  private pausedEventBefore(runId: string, rowId: number): number | null {
+    const row = this.db
+      .query("SELECT id FROM events WHERE run_id = ? AND id < ? AND kind = 'run.paused' ORDER BY id DESC LIMIT 1")
+      .get(runId, rowId) as { id: number } | null;
+    return row?.id ?? null;
+  }
+
   private proposalArgs(proposalEventId: number): { tool: string; args: unknown } | null {
     try {
       const row = this.db
@@ -333,6 +340,7 @@ export class Fanout {
             loadBlob: (ref) => this.loadBlob(ref),
             proposalArgs: (id) => this.proposalArgs(id),
             pausedProposalBefore: (runId, rowId) => this.pausedProposalBefore(runId, rowId),
+            pausedEventBefore: (runId, rowId) => this.pausedEventBefore(runId, rowId),
           });
         } catch {
           items = [];

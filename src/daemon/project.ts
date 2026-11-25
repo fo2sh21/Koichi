@@ -6,6 +6,7 @@ export interface ProjectOptions {
   loadBlob?: (ref: string) => unknown;
   proposalArgs?: (proposalEventId: number) => { tool: string; args: unknown } | null;
   pausedProposalBefore?: (runId: string, rowId: number) => number | null;
+  pausedEventBefore?: (runId: string, rowId: number) => number | null;
 }
 
 function scrubText(value: unknown): string {
@@ -165,6 +166,23 @@ function projectToolApproved(row: LogEvent, payload: Record<string, unknown>): E
 function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
   const reason = strField(payload, "reason") ?? "";
   if (reason === "awaiting-ask" || reason === "awaiting-amendment") {
+    const unverified = payload["unverifiedEventIds"] ?? payload["pendingUnverifiedEventIds"];
+    if (
+      reason === "awaiting-ask" &&
+      row.parent_id === null &&
+      Array.isArray(unverified) &&
+      unverified.some((id) => typeof id === "number")
+    ) {
+      const ids = (unverified as unknown[]).filter((id): id is number => typeof id === "number");
+      return finish({
+        type: "ask.opened",
+        askId: askIdFor(row, payload),
+        turnId: row.run_id,
+        kind: "verification",
+        title: clip(strField(payload, "question") ?? strField(payload, "why") ?? reason, 4096) || reason,
+        argHash: argHash("verify", { unverifiedEventIds: ids }),
+      });
+    }
     const tool = strField(payload, "tool");
     const question = strField(payload, "question");
     const title = clip(question ?? strField(payload, "why") ?? reason, 4096) || reason;
@@ -199,13 +217,20 @@ function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts:
 
 function resolvedAskId(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): string {
   const direct = askIdFor(row, payload);
-  if (!direct.startsWith("e") || typeof opts.pausedProposalBefore !== "function") return direct;
-  try {
-    const proposalId = opts.pausedProposalBefore(row.run_id, row.id);
-    return proposalId !== null ? `p${proposalId}` : direct;
-  } catch {
-    return direct;
+  if (!direct.startsWith("e")) return direct;
+  if (typeof opts.pausedProposalBefore === "function") {
+    try {
+      const proposalId = opts.pausedProposalBefore(row.run_id, row.id);
+      if (proposalId !== null) return `p${proposalId}`;
+    } catch {}
   }
+  if (typeof opts.pausedEventBefore === "function") {
+    try {
+      const pausedId = opts.pausedEventBefore(row.run_id, row.id);
+      if (pausedId !== null) return `e${pausedId}`;
+    } catch {}
+  }
+  return direct;
 }
 
 function projectAskResolved(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
