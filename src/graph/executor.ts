@@ -7,7 +7,7 @@ import { ensurePlanDir } from "../gateway/plan-carve.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
-import { appendHandover, buildHandoverSeed } from "./engine/handover.ts";
+import { appendHandover, buildHandoverSeed } from "../core/handover.ts";
 import { type GraphManifestSpec } from "./nodes.ts";
 
 export type {

@@ -243,7 +243,6 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
       part.media === "image"
         ? storeDbBlob(rc.db, content, { allowBinary: true, maxBytes: MAX_IMAGE_BYTES })
         : storeDbBlob(rc.db, content);
-    if (delivered.has(blobRef)) continue;
     const item: TranscriptItem = {
       kind: "attachment",
       name: part.name,
@@ -252,8 +251,12 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
       bytes: part.bytes,
       blobRef,
     };
-    entries.push({ source: "user", item: scrubTranscriptItem(item).item });
-    delivered.add(blobRef);
+    const scrubbed = scrubTranscriptItem(item).item;
+    if (scrubbed.kind !== "attachment") continue;
+    const rowRef = sha256Hex(Buffer.from(encodeTranscriptItem(scrubbed), "utf8"));
+    if (delivered.has(rowRef)) continue;
+    entries.push({ source: "user", item: scrubbed });
+    delivered.add(rowRef);
   }
   return entries;
 }

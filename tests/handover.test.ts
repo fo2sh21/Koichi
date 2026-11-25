@@ -6,7 +6,7 @@ import { appendEvent, finishRun, openLog, readRun, setRunStatus, startRun } from
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
 import { appendTranscript } from "../src/core/transcript.ts";
-import { buildHandoverSeed } from "../src/graph/engine/handover.ts";
+import { buildHandoverSeed } from "../src/core/handover.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { scripted } from "./scripted-provider.ts";

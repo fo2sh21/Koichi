@@ -1,16 +1,16 @@
-import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
-import { appendEvent, readRun } from "../../core/event-log.ts";
-import { sha256Hex } from "../../core/state-dir.ts";
+import { unscrubHomeDir } from "./checkpoint-multipath.ts";
+import { appendEvent, readRun } from "./event-log.ts";
+import { sha256Hex } from "./state-dir.ts";
 import {
   appendTranscript,
   loadTranscriptItem,
   pairToolResults,
   type TranscriptEntry,
   type TranscriptItem,
-} from "../../core/transcript.ts";
-import { projectedTranscript } from "../../core/projections.ts";
-import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { recordToolReadSet, type ReadSet } from "../../tools/read-set.ts";
+} from "./transcript.ts";
+import { projectedTranscript } from "./projections.ts";
+import type { SqlDb as Database } from "./sqlite.ts";
+import { recordToolReadSet, type ReadSet } from "../tools/read-set.ts";
 
 export interface HandoverPin {
   snapshotHash: string;

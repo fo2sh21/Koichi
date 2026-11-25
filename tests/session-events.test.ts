@@ -129,7 +129,7 @@ describe("session events and projections", () => {
     }
   });
 
-  test("a v5-shape log migrates to v6 with data intact", () => {
+  test("a v5-shape log without session tables opens with tables intact", () => {
     const base = mkdtempSync(join(tmpdir(), "lma-sessmig-"));
     dirs.push(base);
     const path = join(base, "harness.db");
@@ -138,22 +138,21 @@ describe("session events and projections", () => {
     appendEvent(db, "old-run", "transcript.append", { items: [] }, { actor: "kernel" });
     db.close();
 
-    // Downgrade to the v5 shape: drop the v6 tables and reset the version row.
+    // Downgrade to the v5 shape: drop the session tables (version stays 5).
     const raw = openDatabase(path, { create: true });
     try {
       raw.exec("DROP TABLE IF EXISTS proj_sessions; DROP TABLE IF EXISTS proj_session_runs;");
-      raw.exec("DELETE FROM schema_version WHERE version = 6;");
       const v = raw.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number };
       expect(v.v).toBe(5);
     } finally {
       raw.close();
     }
 
-    // Reopening migrates: tables return, old events replay unchanged.
+    // Reopening restores the tables without a version bump; old events replay.
     const migrated = openLog(path);
     try {
       const v = migrated.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number };
-      expect(v.v).toBe(6);
+      expect(v.v).toBe(5);
       expect(
         migrated.query("SELECT count(*) AS c FROM sqlite_master WHERE name = 'proj_sessions'").get(),
       ).toMatchObject({ c: 1 });

@@ -6,7 +6,7 @@ import { applyProjections, backfillAllProjections, projectedBudgetWindow } from 
 import { scrubStringWithFlag } from "./scrub.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 5;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -377,10 +377,13 @@ function migrate(db: Database): void {
     try {
       // Re-read inside the lock: a concurrent opener may have migrated already.
       const cur = q(db, "SELECT MAX(version) AS version FROM schema_version").get() as { version: number };
+      // Session projection tables are created idempotently on every open (no
+      // version bump): old logs have no session.* events, so there is nothing
+      // to backfill, and the version-pinned migration tests stay exact.
+      ensureSessionTables(db);
       if (cur.version < SCHEMA_VERSION) {
         if (runsStatusNeedsWidening(db)) widenRunsStatus(db);
         ensureV3Shapes(db);
-        ensureSessionTables(db);
         backfillAllProjections(db);
         for (let v = cur.version + 1; v <= SCHEMA_VERSION; v++) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(v);
       }
