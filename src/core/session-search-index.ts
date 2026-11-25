@@ -194,13 +194,6 @@ export function applySearchProjection(db: Database, e: ProjectionEvent): void {
   if (e.kind === "transcript.rewrite") {
     if (e.actor !== "kernel") return;
     if (isCutByRewind(db, e.run_id, e.seq, e.id)) return;
-    const refs = parseItemRefs(e.payload);
-    if (refs.length === 0) return;
-    indexItems(db, e.run_id, sessionIdForRun(db, e.run_id), e.id, e.seq, refs);
-    return;
-  }
-  if (e.kind === "transcript.rewrite") {
-    if (e.actor !== "kernel") return;
     let sup: unknown;
     try {
       sup = (JSON.parse(e.payload) as { supersedes?: unknown }).supersedes;
