@@ -13,6 +13,7 @@ import { jsonRpcError } from "./sessions/errors.ts";
 import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
+import { handleDiffGet } from "./diff.ts";
 import { handleFilesRead } from "./files-read.ts";
 import { handleFilesWrite } from "./files-write.ts";
 import { handleRunsMethod } from "./runs-methods.ts";
@@ -108,6 +109,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       assertProjectAccess(method, params, ctx, deps);
       if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);
+      if (method === "diff.get") return handleDiffGet(params, deps);
       if (method.startsWith("runs.")) return handleRunsMethod(method, params, ctx, opts);
       if (isSessionMethod(method)) return handleSessionMethod(method, params, ctx, opts, deps);
       if (method === "prompt") {
