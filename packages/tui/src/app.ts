@@ -2,7 +2,7 @@ import { BoxRenderable, createCliRenderer } from "@opentui/core";
 import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
-import { TuiStore } from "./store.ts";
+import { TuiStore, type OpenAsk } from "./store.ts";
 import { createTranscript } from "./views/transcript.ts";
 import { createApprovals } from "./views/approvals.ts";
 import { createStatus } from "./views/status.ts";
@@ -32,12 +32,6 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
       model: opts.model,
     });
     sessionId = created.session.sessionId;
-  } else {
-    const got = await client.request<{ session: { sessionId: string; mode: string; model?: string } }>(
-      "sessions.get",
-      { sessionId },
-    );
-    void got;
   }
   const sid: string = sessionId;
   const store = new TuiStore(sid);
@@ -55,11 +49,18 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
   const renderer = await createCliRenderer({ exitOnCtrlC: false });
   const attached = attachTui(client, sid, store, renderer);
   renderer.root.add(attached.root);
-  const close = async (): Promise<void> => {
-    await attached.close();
+  let destroyed = false;
+  const destroy = (): void => {
+    if (destroyed) return;
+    destroyed = true;
     renderer.destroy();
   };
-  return { store, close, closed: attached.closed };
+  const closed = attached.closed.then(destroy);
+  const close = async (): Promise<void> => {
+    await attached.close();
+    destroy();
+  };
+  return { store, close, closed };
 }
 
 export interface AttachedTui {
@@ -79,43 +80,87 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   const approvals = createApprovals(ctx);
   const paint = (extra?: string): void => {
     const snap = store.getSnapshot();
-    transcript.render(snap.rows);
+    transcript.render(snap.rows, view);
     approvals.render(snap.asks, denyReason !== null);
     status.render(snap, extra ?? (denyReason !== null ? "deny reason mode" : undefined));
   };
 
-  let denyReason: { askId: string; argHash: string } | null = null;
+  let denyReason: { askId: string } | null = null;
   let lastCtrlC = 0;
+  const view = { showReasoning: false, fullOutput: false };
   let finished = false;
   let resolveClosed: () => void = () => {};
   const closed = new Promise<void>((resolve) => { resolveClosed = resolve; });
 
-  const answer = async (askId: string, argHash: string, decision: "once" | "run" | "project" | "deny", reason?: string): Promise<void> => {
+  const report = (what: string, e: unknown): void => {
+    store.pushError(`${what} failed: ${e instanceof Error ? e.message : String(e)}`);
+    paint();
+  };
+
+  const answer = async (ask: OpenAsk, decision: "once" | "run" | "project" | "deny", reason?: string): Promise<void> => {
+    if (ask.argHash === undefined) return;
     try {
-      await respond(client, { sessionId: sid, askId, argHash, decision, reason });
+      const res = await respond(client, {
+        sessionId: sid,
+        askId: ask.askId,
+        argHash: ask.argHash,
+        decision,
+        ...(reason !== undefined && reason.length > 0 ? { reason } : {}),
+      });
+      if (res.accepted !== true) {
+        store.pushError(`approval not accepted${res.outcome ? ` (${res.outcome})` : ""}`);
+        paint();
+      }
     } catch (e) {
-      store.pushError(`approval failed: ${e instanceof Error ? e.message : String(e)}`);
-      paint();
+      report("approval", e);
     }
   };
 
+  const answerUser = async (ask: OpenAsk, text: string): Promise<void> => {
+    try {
+      const res = await client.request<{ accepted: boolean; outcome?: string }>("askUser.respond", {
+        sessionId: sid,
+        askId: ask.askId,
+        answer: text,
+      });
+      if (res.accepted !== true) {
+        store.pushError(`answer not accepted${res.outcome ? ` (${res.outcome})` : ""}`);
+        paint();
+      }
+    } catch (e) {
+      report("answer", e);
+    }
+  };
+
+  const currentAsk = (): OpenAsk | undefined => store.getSnapshot().asks[0];
+  const isUserAsk = (ask: OpenAsk): boolean => ask.kind === "ask_user" || ask.argHash === undefined;
+
   const input = createInput(renderer, (text: string) => {
     const trimmed = text.trim();
+    const ask = currentAsk();
     if (denyReason !== null) {
-      if (trimmed.length > 0) void answer(denyReason.askId, denyReason.argHash, "deny", trimmed);
+      const target = denyReason;
       denyReason = null;
       input.clear();
+      if (ask && ask.askId === target.askId) void answer(ask, "deny", trimmed);
       paint();
+      return;
+    }
+    if (ask && isUserAsk(ask)) {
+      if (trimmed.length === 0) return;
+      input.clear();
+      void answerUser(ask, trimmed);
       return;
     }
     if (trimmed.length === 0) return;
     input.clear();
+    const running = store.getSnapshot().turnState !== "idle";
     void (async () => {
       try {
-        await prompt(client, { sessionId: sid, text: trimmed });
+        if (running) await client.request("turn.steer", { sessionId: sid, text: trimmed });
+        else await prompt(client, { sessionId: sid, text: trimmed });
       } catch (e) {
-        store.pushError(`prompt failed: ${e instanceof Error ? e.message : String(e)}`);
-        paint();
+        report(running ? "steer" : "prompt", e);
       }
     })();
   });
@@ -125,19 +170,38 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   root.add(input.node);
   input.focus();
 
-  store.subscribe(() => paint());
+  let askFocus: string | null = null;
+  const syncFocus = (): void => {
+    const ask = currentAsk();
+    if (ask && !isUserAsk(ask) && denyReason === null) {
+      if (askFocus !== ask.askId) {
+        askFocus = ask.askId;
+        input.node.blur();
+      }
+      return;
+    }
+    if (askFocus !== null) {
+      askFocus = null;
+      input.focus();
+    }
+  };
+
+  store.subscribe(() => {
+    syncFocus();
+    paint();
+  });
   paint();
 
   renderer.keyInput.on("keypress", (key) => {
+    const snap = store.getSnapshot();
     if (key.ctrl && key.name === "c") {
       key.preventDefault();
-      const snap = store.getSnapshot();
-      if (snap.turnState === "running" || snap.turnState === "waiting") {
-        void client.request("turn.interrupt", { sessionId: sid }).catch(() => {});
+      if (input.node.plainText.length > 0) {
+        input.clear();
         return;
       }
       const now = Date.now();
-      if (now - lastCtrlC < 1500) {
+      if (now - lastCtrlC < 2000) {
         void finish();
         return;
       }
@@ -145,37 +209,57 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       paint("press ctrl+c again to exit");
       return;
     }
-    if (denyReason !== null && key.name === "escape") {
+    if (key.ctrl && (key.name === "o" || key.name === "t")) {
       key.preventDefault();
-      denyReason = null;
+      if (key.name === "o") view.fullOutput = !view.fullOutput;
+      else view.showReasoning = !view.showReasoning;
       paint();
       return;
     }
-    const snap = store.getSnapshot();
-    const ask = snap.asks[0];
-    if (!ask || input.node.focused) {
-      if (key.name === "escape" && input.node.focused) input.node.blur();
-      return;
-    }
-    if (ask.argHash === undefined) return;
     if (key.name === "escape") {
       key.preventDefault();
-      void answer(ask.askId, ask.argHash, "deny");
-    } else if (key.name === "1") {
+      if (denyReason !== null) {
+        const target = denyReason;
+        denyReason = null;
+        input.clear();
+        const ask = currentAsk();
+        if (ask && ask.askId === target.askId) void answer(ask, "deny");
+        paint();
+        return;
+      }
+      if (snap.turnState !== "idle") void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
+      return;
+    }
+    const ask = snap.asks[0];
+    if (key.name === "tab" && ask && !isUserAsk(ask) && denyReason === null) {
       key.preventDefault();
-      void answer(ask.askId, ask.argHash, "once");
+      if (input.node.focused) input.node.blur();
+      else input.focus();
+      return;
+    }
+    if (!ask || denyReason !== null || input.node.focused) return;
+    if (isUserAsk(ask)) {
+      const n = Number(key.name);
+      const choice = Number.isInteger(n) && n >= 1 ? ask.choices?.[n - 1] : undefined;
+      if (choice !== undefined) {
+        key.preventDefault();
+        void answerUser(ask, choice);
+      }
+      return;
+    }
+    if (key.name === "1" || key.name === "y") {
+      key.preventDefault();
+      void answer(ask, "once");
     } else if (key.name === "2") {
       key.preventDefault();
-      void answer(ask.askId, ask.argHash, "run");
+      void answer(ask, "run");
     } else if (key.name === "3") {
       key.preventDefault();
-      void answer(ask.askId, ask.argHash, "project");
-    } else if (key.name === "d") {
+      void answer(ask, "project");
+    } else if (key.name === "n" || key.name === "d") {
       key.preventDefault();
-      void answer(ask.askId, ask.argHash, "deny");
-    } else if (key.name === "r") {
-      key.preventDefault();
-      denyReason = { askId: ask.askId, argHash: ask.argHash };
+      denyReason = { askId: ask.askId };
+      input.clear();
       input.focus();
       paint();
     }

@@ -5,7 +5,7 @@ import { sanitizeText } from "../sanitize.ts";
 
 export interface TranscriptView {
   node: ScrollBoxRenderable;
-  render(rows: Row[]): void;
+  render(rows: Row[], opts: TranscriptOptions): void;
 }
 
 function prefix(kind: Row["kind"]): { label: string; fg: string } {
@@ -22,19 +22,48 @@ function prefix(kind: Row["kind"]): { label: string; fg: string } {
   }
 }
 
-function toolText(row: Extract<Row, { kind: "tool" }>): string {
-  const head = `${row.tool} ${row.status ?? "running"}: ${row.summary ?? row.title}`;
-  const out = row.output ? `\n${row.output}` : "";
-  const edit = row.edit ? `\nedit ${row.edit.path} (+${row.edit.added} -${row.edit.removed})` : "";
-  return head + out + edit;
+export interface TranscriptOptions {
+  showReasoning: boolean;
+  fullOutput: boolean;
 }
 
-function rowText(row: Row): string {
+function tail(text: string, full: boolean): string {
+  const lines = text.replace(/\n+$/, "").split("\n");
+  if (full || lines.length <= 3) return lines.join("\n");
+  return [`… ${lines.length - 3} more lines (ctrl+o)`, ...lines.slice(-3)].join("\n");
+}
+
+function commandResult(text: string | undefined): { output: string; exitCode?: number } | null {
+  if (text === undefined || !text.startsWith("{")) return null;
+  try {
+    const v = JSON.parse(text) as Record<string, unknown>;
+    if (typeof v["output"] !== "string") return null;
+    return { output: v["output"] as string, ...(typeof v["exitCode"] === "number" ? { exitCode: v["exitCode"] as number } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+function toolText(row: Extract<Row, { kind: "tool" }>, opts: TranscriptOptions): string {
+  const cmd = commandResult(row.output ?? row.summary);
+  if (cmd) row = { ...row, output: cmd.output, summary: cmd.output, ...(row.exitCode === undefined && cmd.exitCode !== undefined ? { exitCode: cmd.exitCode } : {}) };
+  const state = row.status ?? (row.liveOutput !== undefined && row.tool === "output" ? "live" : "running");
+  const exit = row.exitCode !== undefined ? ` · exit ${row.exitCode}` : "";
+  const parts = [`${row.tool} ${row.title} · ${state}${exit}`.replace(/\s+·/, " ·")];
+  if (row.edit) parts.push(`${row.edit.path} +${row.edit.added} -${row.edit.removed}`);
+  else if (row.summary && row.summary !== row.output) parts.push(row.summary);
+  const out = row.output ?? row.liveOutput;
+  if (out) parts.push(tail(out, opts.fullOutput));
+  return parts.join("\n");
+}
+
+function rowText(row: Row, opts: TranscriptOptions): string {
   switch (row.kind) {
     case "assistant": return row.text;
-    case "tool": return toolText(row);
+    case "reasoning": return opts.showReasoning ? row.text : row.live ? "…" : "(ctrl+t to show)";
+    case "tool": return toolText(row, opts);
     case "error": return row.message;
-    case "verifier": return row.detail;
+    case "verifier": return row.passed ? `passed ${row.detail}` : `FAILED ${row.detail}`;
     case "compaction": return `compacted ${row.before} -> ${row.after}`;
     default: return row.text;
   }
@@ -43,10 +72,10 @@ function rowText(row: Row): string {
 export function createTranscript(ctx: RenderContext): TranscriptView {
   const style = SyntaxStyle.fromStyles({ default: { fg: "#e0e0e0" } }, ctx.nativeScene);
   const node = new ScrollBoxRenderable(ctx, { flexGrow: 1, stickyScroll: true, stickyStart: "bottom" });
-  const render = (rows: Row[]): void => {
+  const render = (rows: Row[], opts: TranscriptOptions): void => {
     for (const child of node.getChildren()) node.remove(child);
     for (const row of rows) {
-      const text = sanitizeText(rowText(row));
+      const text = sanitizeText(rowText(row, opts));
       if (row.kind === "assistant") {
         const md = new MarkdownRenderable(ctx, { content: text || " ", streaming: row.live === true, syntaxStyle: style });
         node.add(md);
