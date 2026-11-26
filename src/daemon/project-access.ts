@@ -1,15 +1,22 @@
 import { resolve } from "node:path";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
-import { containedIn } from "../tools/paths.ts";
+import { containedIn, rootRealOf } from "../tools/paths.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { ConnectionContext } from "./connection.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { SessionDeps } from "./sessions/turns.ts";
 
+export function canonicalProjectRoot(path: string): string | null {
+  return rootRealOf(path);
+}
+
 export function isInsideProjects(path: string, projects: readonly string[]): boolean {
-  const target = resolve(path);
-  return projects.some((root) => containedIn(resolve(root), target));
+  const target = canonicalProjectRoot(path) ?? resolve(path);
+  return projects.some((root) => {
+    const base = canonicalProjectRoot(root) ?? resolve(root);
+    return containedIn(base, target);
+  });
 }
 
 export function ensureRunProjectsTable(db: Database): void {
