@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { escapeMarkers } from "../context/markers.ts";
 import { scrubSecrets } from "../core/event-log.ts";
+import { containsLoadedSecretOrEncoded } from "../core/scrub.ts";
 import { safeFetch, validateFetchUrl, type SafeFetchOptions, type SafeFetchResult } from "../net/ssrf.ts";
 import { deriveValidate, type ToolDef } from "./contracts.ts";
 
@@ -233,6 +234,9 @@ export function createWebFetchTool(deps?: WebFetchDeps): ToolDef {
       const { url, maxChars = DEFAULT_MAX_CHARS, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS } = parsed.data;
       const validated = validateFetchUrl(url);
       if (!validated.ok) throw new Error(validated.reason);
+      if (containsLoadedSecretOrEncoded(url)) {
+        throw new Error("web_fetch refused: URL contains a secret value");
+      }
 
       const res = await fetchImpl(url, {
         timeoutMs: timeoutSeconds * 1000,
@@ -255,10 +259,11 @@ export function createWebFetchTool(deps?: WebFetchDeps): ToolDef {
       const bodyTruncated = scrubbed.length > maxChars;
       const sliced = bodyTruncated ? trimSurrogate(scrubbed.slice(0, maxChars)) : scrubbed;
       const safeBody = escapeMarkers(sliced).replace(/<(\/?untrusted-web-content)/gi, "&lt;$1");
-      const safeUrl = escapeAttrUrl(res.url);
+      const scrubbedUrl = scrubSecrets(res.url) as string;
+      const safeUrl = escapeAttrUrl(scrubbedUrl);
 
       return {
-        url: res.url,
+        url: scrubbedUrl,
         status: res.status,
         contentType: res.contentType,
         content: `<untrusted-web-content url="${safeUrl}">\n${safeBody}\n</untrusted-web-content>`,
