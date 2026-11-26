@@ -16,7 +16,7 @@ export const readFileInputSchema = z.strictObject({
   path: z.string().min(1),
 });
 
-function checkReadPath(
+export function checkReadPath(
   args: unknown,
   projectRoot: string,
   opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
