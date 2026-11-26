@@ -38,10 +38,15 @@ async function handleAsk(
       askId,
       argHash,
       decision: opts.approve === "deny" ? "deny" : "once",
+      autoApprovedBy: "exec-policy",
     });
     if (res.accepted !== true) return stop();
     return "continue";
-  } catch {
+  } catch (e) {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === ERROR_CODES.forbidden_scope) {
+      io.stderr(`human approval required: ask ${askId} (${title || kind}) needs a human answer; leaving the turn paused\n`);
+    }
     return stop();
   }
 }
