@@ -5,6 +5,7 @@ import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
 import { TuiStore, type OpenAsk } from "./store.ts";
 import { createSessionCleanup } from "./session-cleanup.ts";
 import { OverlayHost } from "./overlays.ts";
+import { resolveTheme, type Theme } from "./theme.ts";
 import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
 import { createApprovals } from "./views/approvals.ts";
@@ -17,6 +18,7 @@ export interface RunTuiOptions {
   title?: string;
   mode?: "plan" | "build" | "auto";
   model?: string;
+  theme?: string;
   createRenderer?: () => Promise<CliRenderer>;
 }
 
@@ -52,6 +54,7 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
     throw err;
   }
   const attached = attachTui(client, sid, store, renderer, {
+    theme: resolveTheme(opts.theme),
     onActivity: (activeId) => cleanup.markUsed(activeId),
     onClose: () => cleanup.cleanup(),
   });
@@ -71,6 +74,7 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
 }
 
 export interface AttachTuiOptions {
+  theme?: Theme;
   onActivity?: (sessionId: string) => void;
   onClose?: () => Promise<void>;
 }
@@ -85,11 +89,12 @@ export interface AttachedTui {
 export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer, opts?: AttachTuiOptions): AttachedTui {
   let sid = sessionId;
   const ctx = renderer;
+  const theme = opts?.theme ?? resolveTheme();
   const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
 
-  const transcript = createTranscript(ctx);
-  const status = createStatus(ctx);
-  const approvals = createApprovals(ctx);
+  const transcript = createTranscript(ctx, theme);
+  const status = createStatus(ctx, theme);
+  const approvals = createApprovals(ctx, theme);
   let host!: OverlayHost;
   const paint = (extra?: string): void => {
     const snap = store.getSnapshot();
@@ -168,7 +173,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     }
     if (trimmed.length === 0) return;
     submitPrompt(text);
-  });
+  }, theme);
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);
     input.clear();
@@ -212,7 +217,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     },
     size: () => ({ width: renderer.width, height: renderer.height }),
     notify: () => paint(),
-  });
+  }, theme);
   const switchSession = (session: PickerSession): void => {
     const next = session.sessionId;
     if (next === sid) {

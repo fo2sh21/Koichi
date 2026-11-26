@@ -3,23 +3,24 @@ import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { DARK_THEME, type Theme } from "../theme.ts";
 
 export interface TranscriptView {
   node: ScrollBoxRenderable;
   render(rows: Row[], opts: TranscriptOptions): void;
 }
 
-function prefix(kind: Row["kind"]): { label: string; fg: string } {
+function prefix(kind: Row["kind"], theme: Theme): { label: string; fg: string } {
   switch (kind) {
-    case "user": return { label: "you", fg: "cyan" };
-    case "assistant": return { label: "koichi", fg: "green" };
-    case "reasoning": return { label: "thinking", fg: "gray" };
-    case "tool": return { label: "tool", fg: "yellow" };
-    case "verifier": return { label: "verify", fg: "magenta" };
-    case "compaction": return { label: "compact", fg: "gray" };
-    case "command-output": return { label: "cmd", fg: "blue" };
-    case "steer": return { label: "steer", fg: "cyan" };
-    case "error": return { label: "error", fg: "red" };
+    case "user": return { label: "you", fg: theme.user };
+    case "assistant": return { label: "koichi", fg: theme.assistant };
+    case "reasoning": return { label: "thinking", fg: theme.muted };
+    case "tool": return { label: "tool", fg: theme.tool };
+    case "verifier": return { label: "verify", fg: theme.warning };
+    case "compaction": return { label: "compact", fg: theme.muted };
+    case "command-output": return { label: "cmd", fg: theme.accent };
+    case "steer": return { label: "steer", fg: theme.user };
+    case "error": return { label: "error", fg: theme.error };
   }
 }
 
@@ -70,8 +71,8 @@ function rowText(row: Row, opts: TranscriptOptions): string {
   }
 }
 
-export function createTranscript(ctx: RenderContext): TranscriptView {
-  const style = SyntaxStyle.fromStyles({ default: { fg: "#e0e0e0" } }, ctx.nativeScene);
+export function createTranscript(ctx: RenderContext, theme: Theme = DARK_THEME): TranscriptView {
+  const style = SyntaxStyle.fromStyles({ default: { fg: theme.markdownFg } }, ctx.nativeScene);
   const node = new ScrollBoxRenderable(ctx, { flexGrow: 1, stickyScroll: true, stickyStart: "bottom" });
   const render = (rows: Row[], opts: TranscriptOptions): void => {
     clearChildren(node);
@@ -82,10 +83,10 @@ export function createTranscript(ctx: RenderContext): TranscriptView {
         node.add(md);
         continue;
       }
-      const { label, fg } = prefix(row.kind);
+      const { label, fg } = prefix(row.kind, theme);
       const wrap = new BoxRenderable(ctx, { flexDirection: "row" });
       wrap.add(new TextRenderable(ctx, { content: `${label}: `, fg }));
-      wrap.add(new TextRenderable(ctx, { content: text }));
+      wrap.add(new TextRenderable(ctx, { content: text, fg: theme.text }));
       node.add(wrap);
     }
   };

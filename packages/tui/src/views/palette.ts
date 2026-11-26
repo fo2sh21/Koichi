@@ -2,6 +2,7 @@ import { BoxRenderable } from "@opentui/core";
 import type { RenderContext } from "@opentui/core";
 import type { PaletteCommand } from "../palette.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { DARK_THEME, type Theme } from "../theme.ts";
 import { lineRenderer, type Line } from "./clear.ts";
 
 const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
@@ -16,20 +17,20 @@ export interface PaletteView {
   render(open: boolean, commands: PaletteCommand[], highlighted: number, loading: boolean, failed: boolean): void;
 }
 
-export function createPalette(ctx: RenderContext): PaletteView {
-  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "commands" });
+export function createPalette(ctx: RenderContext, theme: Theme = DARK_THEME): PaletteView {
+  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, borderColor: theme.border, title: "commands" });
   const draw = lineRenderer(ctx, node);
   const render = (open: boolean, commands: PaletteCommand[], highlighted: number, loading: boolean, failed: boolean): void => {
     node.visible = open;
     const lines: Line[] = [];
     if (open) {
-      if (loading) lines.push({ content: "loading commands…" });
-      else if (failed) lines.push({ content: "daemon commands unavailable (reopen to retry)", fg: "gray" });
-      if (!loading && commands.length === 0) lines.push({ content: "no matching commands" });
+      if (loading) lines.push({ content: "loading commands…", fg: theme.muted });
+      else if (failed) lines.push({ content: "daemon commands unavailable (reopen to retry)", fg: theme.muted });
+      if (!loading && commands.length === 0) lines.push({ content: "no matching commands", fg: theme.muted });
       const view = windowed(commands, highlighted, 10);
       view.items.forEach((cmd, i) => {
         const on = view.start + i === highlighted;
-        lines.push({ content: `${on ? "> " : "  "}${flat(cmd.name)}  ${flat(cmd.description)}`, ...(on ? { fg: "cyan" } : {}) });
+        lines.push({ content: `${on ? "> " : "  "}${flat(cmd.name)}  ${flat(cmd.description)}`, fg: on ? theme.selectionFg : theme.text });
       });
     }
     draw(lines);
@@ -42,14 +43,14 @@ export interface AtListView {
   render(open: boolean, completions: string[], highlighted: number): void;
 }
 
-export function createAtList(ctx: RenderContext): AtListView {
-  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "files" });
+export function createAtList(ctx: RenderContext, theme: Theme = DARK_THEME): AtListView {
+  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, borderColor: theme.border, title: "files" });
   const draw = lineRenderer(ctx, node);
   const render = (open: boolean, completions: string[], highlighted: number): void => {
     node.visible = open;
     draw(open ? completions.slice(0, 10).map((path, i) => ({
       content: `${i === highlighted ? "> " : "  "}@${flat(path)}`,
-      ...(i === highlighted ? { fg: "cyan" } : {}),
+      fg: i === highlighted ? theme.selectionFg : theme.text,
     })) : []);
   };
   return { node, render };
@@ -72,12 +73,12 @@ export interface HelpView {
   render(open: boolean): void;
 }
 
-export function createHelp(ctx: RenderContext): HelpView {
-  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "help" });
+export function createHelp(ctx: RenderContext, theme: Theme = DARK_THEME): HelpView {
+  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, borderColor: theme.border, title: "help" });
   const draw = lineRenderer(ctx, node);
   const render = (open: boolean): void => {
     node.visible = open;
-    draw(open ? HELP_LINES.map((content) => ({ content })) : []);
+    draw(open ? HELP_LINES.map((content) => ({ content, fg: theme.text })) : []);
   };
   return { node, render };
 }

@@ -9,6 +9,7 @@ import { HistorySearch } from "./historysearch.ts";
 import { CompletionHost } from "./completion.ts";
 import { DiffViewer, type DiffSource } from "./diffviewer.ts";
 import type { DiffFileInput } from "./diff.ts";
+import { DARK_THEME, type Theme } from "./theme.ts";
 import { SessionPicker, type PickerSession } from "./views/picker.ts";
 import { createHelp, type HelpView } from "./views/palette.ts";
 import { createPicker, type PickerView } from "./views/picker.ts";
@@ -48,7 +49,7 @@ export class OverlayHost {
   private diffView: DiffOverlayView;
   private hsearchView: HistorySearchView;
 
-  constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, focusInput: () => void, cb: OverlayHostCallbacks) {
+  constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, focusInput: () => void, cb: OverlayHostCallbacks, theme: Theme = DARK_THEME) {
     this.input = input;
     this.focusInput = focusInput;
     this.cb = cb;
@@ -58,7 +59,7 @@ export class OverlayHost {
       submit: (text) => cb.submit(text),
       setPrompt: (text, cursor) => this.setPromptText(text, cursor),
       notify: () => cb.notify(),
-    });
+    }, theme);
     this.picker = new SessionPicker(client);
     this.diff = new DiffViewer(async (source: DiffSource, turnId?: string) => {
       const res = await client.request<{ files?: DiffFileInput[] }>("diff.get", {
@@ -68,10 +69,10 @@ export class OverlayHost {
       });
       return res.files ?? [];
     });
-    this.helpView = createHelp(ctx);
-    this.pickerView = createPicker(ctx);
-    this.diffView = createDiffOverlay(ctx);
-    this.hsearchView = createHistorySearch(ctx);
+    this.helpView = createHelp(ctx, theme);
+    this.pickerView = createPicker(ctx, theme);
+    this.diffView = createDiffOverlay(ctx, theme);
+    this.hsearchView = createHistorySearch(ctx, theme);
     for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.diffView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
     this.renderAll();
   }

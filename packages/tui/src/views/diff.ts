@@ -3,6 +3,7 @@ import type { RenderContext } from "@opentui/core";
 import { buildUnifiedDiff } from "../diff.ts";
 import { fileLabel, type DiffViewer } from "../diffviewer.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { DARK_THEME, type Theme } from "../theme.ts";
 import { clearChildren } from "./clear.ts";
 
 const HINTS = "1 all 2 staged 3 unstaged 4 untracked 5 turn · j/k file · n/p hunk · pgup/pgdn · esc";
@@ -13,8 +14,8 @@ export interface DiffOverlayView {
   scroll(action: "hunk-next" | "hunk-prev" | "page-up" | "page-down"): void;
 }
 
-export function createDiffOverlay(ctx: RenderContext): DiffOverlayView {
-  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "diff" });
+export function createDiffOverlay(ctx: RenderContext, theme: Theme = DARK_THEME): DiffOverlayView {
+  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, borderColor: theme.border, title: "diff" });
   let lastKey = "";
   let body: ScrollBoxRenderable | null = null;
   let diffNode: DiffRenderable | null = null;
@@ -38,17 +39,17 @@ export function createDiffOverlay(ctx: RenderContext): DiffOverlayView {
     pageRows = Math.max(1, boxHeight - 5);
     node.height = boxHeight;
     node.title = `diff · ${viewer.source}`;
-    node.add(new TextRenderable(ctx, { content: HINTS, fg: "gray" }));
+    node.add(new TextRenderable(ctx, { content: HINTS, fg: theme.muted }));
     if (viewer.loading) {
-      node.add(new TextRenderable(ctx, { content: "loading diff…" }));
+      node.add(new TextRenderable(ctx, { content: "loading diff…", fg: theme.muted }));
       return;
     }
     if (viewer.error !== null) {
-      node.add(new TextRenderable(ctx, { content: `diff failed: ${sanitizeText(viewer.error)}`, fg: "red" }));
+      node.add(new TextRenderable(ctx, { content: `diff failed: ${sanitizeText(viewer.error)}`, fg: theme.error }));
       return;
     }
     if (viewer.files.length === 0) {
-      node.add(new TextRenderable(ctx, { content: "no changes" }));
+      node.add(new TextRenderable(ctx, { content: "no changes", fg: theme.muted }));
       return;
     }
     const narrow = width < 100;
@@ -64,7 +65,7 @@ export function createDiffOverlay(ctx: RenderContext): DiffOverlayView {
       const selected = index === viewer.selected;
       list.add(new TextRenderable(ctx, {
         content: `${selected ? "> " : "  "}${sanitizeText(fileLabel(file)).replace(/\n/g, " ")}`,
-        fg: selected ? "cyan" : undefined,
+        fg: selected ? theme.selectionFg : theme.text,
         wrapMode: "none",
       }));
     });

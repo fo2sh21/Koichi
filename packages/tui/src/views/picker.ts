@@ -4,6 +4,7 @@ import { windowed } from "./palette.ts";
 import type { RenderContext } from "@opentui/core";
 import type { DaemonClient } from "../../../../src/client/types.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { DARK_THEME, type Theme } from "../theme.ts";
 
 export interface PickerSession {
   sessionId: string;
@@ -202,33 +203,33 @@ export interface PickerView {
 
 const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
 
-export function pickerLines(picker: SessionPicker): Line[] {
+export function pickerLines(picker: SessionPicker, theme: Theme = DARK_THEME): Line[] {
   if (!picker.open) return [];
   const scope = picker.showAll ? "all projects (tab: this project)" : "this project (tab: all)";
-  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r rename · a archive · esc` }];
-  if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: "red" }];
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r rename · a archive · esc`, fg: theme.muted }];
+  if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: theme.error }];
   if (picker.confirmingArchive) {
     const target = picker.selected();
-    return [...lines, { content: `archive ${flat(target?.title ?? target?.sessionId ?? "")}? (y/n)`, fg: "red" }];
+    return [...lines, { content: `archive ${flat(target?.title ?? target?.sessionId ?? "")}? (y/n)`, fg: theme.error }];
   }
-  if (picker.renaming) return [...lines, { content: `rename to: ${flat(picker.renameText)} (enter ok, esc cancel)` }];
+  if (picker.renaming) return [...lines, { content: `rename to: ${flat(picker.renameText)} (enter ok, esc cancel)`, fg: theme.text }];
   const list = picker.visible();
-  if (list.length === 0) return [...lines, { content: "no sessions" }];
+  if (list.length === 0) return [...lines, { content: "no sessions", fg: theme.muted }];
   const view = windowed(list, picker.highlighted, 10);
   view.items.forEach((s, i) => {
     const on = view.start + i === picker.highlighted;
     const meta = `${shortId(s.sessionId)}${s.mode ? ` ${flat(s.mode)}` : ""}${typeof s.turnCount === "number" ? ` ${s.turnCount} turns` : ""}${s.unread ? " •unread" : ""}`;
-    lines.push({ content: `${on ? "> " : "  "}${flat(s.title ?? "(untitled)")}  ${meta}`, ...(on ? { fg: "cyan" } : {}) });
+    lines.push({ content: `${on ? "> " : "  "}${flat(s.title ?? "(untitled)")}  ${meta}`, fg: on ? theme.selectionFg : theme.text });
   });
   return lines;
 }
 
-export function createPicker(ctx: RenderContext): PickerView {
-  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "sessions" });
+export function createPicker(ctx: RenderContext, theme: Theme = DARK_THEME): PickerView {
+  const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, borderColor: theme.border, title: "sessions" });
   const draw = lineRenderer(ctx, node);
   const render = (picker: SessionPicker): void => {
     node.visible = picker.open;
-    draw(pickerLines(picker));
+    draw(pickerLines(picker, theme));
   };
   return { node, render };
 }

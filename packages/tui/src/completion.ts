@@ -2,6 +2,7 @@ import type { KeyEvent, RenderContext, TextareaRenderable } from "@opentui/core"
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { AtCompleter, parseAtPrefix } from "./editor/atcomplete.ts";
 import { SlashPalette, toPaletteCommands } from "./palette.ts";
+import { DARK_THEME, type Theme } from "./theme.ts";
 import { createAtList, createPalette, type AtListView, type PaletteView } from "./views/palette.ts";
 
 export interface CompletionCallbacks {
@@ -22,7 +23,7 @@ export class CompletionHost {
   private input: TextareaRenderable;
   private cb: CompletionCallbacks;
 
-  constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, cb: CompletionCallbacks) {
+  constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, cb: CompletionCallbacks, theme: Theme = DARK_THEME) {
     this.client = client;
     this.input = input;
     this.cb = cb;
@@ -30,8 +31,8 @@ export class CompletionHost {
       this.render();
       this.cb.notify();
     });
-    this.paletteView = createPalette(ctx);
-    this.atView = createAtList(ctx);
+    this.paletteView = createPalette(ctx, theme);
+    this.atView = createAtList(ctx, theme);
   }
 
   get open(): boolean {
