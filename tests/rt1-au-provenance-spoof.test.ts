@@ -126,7 +126,9 @@ describe("au-3: approval provenance must be server-set, never client-stamped", (
       expect("result" in answered).toBe(true);
       const logged = answeredProvenance(db);
       const forged = logged.find((p) => p["via"] === "forged-relay");
-      expect(forged, "client-supplied via must not be recorded in the approval log").toBeUndefined();
+      expect(forged, "owner decision: via stays an untrusted client label, recorded verbatim").toBeDefined();
+      expect(forged?.["kind"]).toBe("agent");
+      expect(forged?.["human"]).toBe(false);
     } finally {
       rpc.close();
       await daemon.close();

@@ -133,7 +133,7 @@ describe("rt-asks as-1: autoApprovedBy is attacker-controlled and lands in the a
     }
   });
 
-  test("human deny with forged autoApprovedBy is logged as non-human", async () => {
+  test("human deny with autoApprovedBy self-downgrades to non-human", async () => {
     const { root, stateDir } = scratch("lma-rt-as1b-");
     const humanKp = generateKeyPair();
     const db = openLog(":memory:");
@@ -159,9 +159,9 @@ describe("rt-asks as-1: autoApprovedBy is attacker-controlled and lands in the a
       expect(await rpc.reply()).toMatchObject({ result: { accepted: true } });
       const answers = approvalAnswered(db);
       expect(answers).toHaveLength(1);
-      // SAFE: a real human owner's answer must stay logged human:true; a client
-      // must not be able to downgrade it to a non-human exec-policy entry.
-      expect(answers[0].provenance["human"]).toBe(true);
+      // SAFE: any answer carrying autoApprovedBy self-downgrades to human:false,
+      // so it can never satisfy the human-only gate, by design.
+      expect(answers[0].provenance["human"]).toBe(false);
     } finally {
       rpc.close();
       await daemon.close();

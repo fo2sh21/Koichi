@@ -15,14 +15,15 @@ export function buildProvenance(
   opts: { via?: string; autoApprovedBy?: "exec-policy" },
 ): AnswerProvenance {
   const kind = ctx.client?.kind ?? null;
-  const human = kind !== "agent" && opts.autoApprovedBy === undefined;
+  const autoApprovedBy = ctx.client?.kind === "agent" ? undefined : opts.autoApprovedBy;
+  const human = kind !== "agent" && autoApprovedBy === undefined;
   return {
     clientId: ctx.client?.clientId ?? null,
     kind,
     channel: ctx.channel,
     human,
     ...(opts.via !== undefined ? { via: opts.via } : {}),
-    ...(opts.autoApprovedBy !== undefined ? { autoApprovedBy: opts.autoApprovedBy } : {}),
+    ...(autoApprovedBy !== undefined ? { autoApprovedBy } : {}),
   };
 }
 
