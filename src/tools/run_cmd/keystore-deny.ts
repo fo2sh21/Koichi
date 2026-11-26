@@ -70,12 +70,24 @@ function powershellScriptPath(rest: readonly string[]): string | null {
 
 const SCRIPT_SCAN_MAX_BYTES = 1024 * 1024;
 
+function decodeScriptBytes(buf: Buffer): string {
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString("utf16le");
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const body = buf.subarray(2, buf.length - (buf.length % 2 === 0 ? 0 : 1));
+    const swapped = Buffer.from(body);
+    swapped.swap16();
+    return swapped.toString("utf16le");
+  }
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return buf.subarray(3).toString("utf8");
+  return buf.toString("utf8");
+}
+
 function scriptHasNeedle(path: string, cwdAbs: string | undefined): boolean {
   const abs = isAbsolute(path) || cwdAbs === undefined ? path : resolve(cwdAbs, path);
   for (const candidate of /\.ps1$/i.test(abs) ? [abs] : [abs, abs + ".ps1"]) {
     try {
       if (statSync(candidate).size > SCRIPT_SCAN_MAX_BYTES) return true;
-      const text = normalizePowerShellText(readFileSync(candidate, "utf8"));
+      const text = normalizePowerShellText(decodeScriptBytes(readFileSync(candidate)));
       return POWERSHELL_NEEDLES.some((n) => text.includes(n));
     } catch {}
   }
