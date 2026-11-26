@@ -41,7 +41,7 @@ export async function handleFilesWrite(
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
   const checked = checkReadPath({ path: parsed.data.path }, session.projectRoot, { stateDir: deps.stateDir });
   const seenHash = "abs" in checked ? clientReadHash(deps.db, session.sessionId, ctx, checked.abs) : undefined;
-  const begun = deps.sessions.beginTurn(session.sessionId);
+  const begun = deps.sessions.beginTurn(session.sessionId, { fileOp: true });
   const runId = begun.runId;
   const manifest = buildDirectGraph({
     id: runId,
@@ -63,9 +63,6 @@ export async function handleFilesWrite(
     try {
       outcome = await runGraph(deps.db, runId, manifest, {
         ...turn.execBase,
-        ...(begun.previousRunId
-          ? { handover: { fromRunId: begun.previousRunId, ...(begun.handoverUntilSeq === undefined ? {} : { untilSeq: begun.handoverUntilSeq }) } }
-          : {}),
         ...(seenHash !== undefined && "abs" in checked ? { seedReadSet: { [checked.abs]: seenHash } } : {}),
         signal: controller.signal,
       });

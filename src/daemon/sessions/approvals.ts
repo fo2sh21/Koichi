@@ -90,13 +90,36 @@ function refuseNonHuman(params: { askId: string }, provenance: AnswerProvenance)
   );
 }
 
+const REJECT_WINDOW_MS = 60_000;
+const REJECT_BUDGET = 30;
+const rejectCounts = new WeakMap<ConnectionContext, { start: number; count: number }>();
+
+function throttleRejection(deps: SessionDeps, session: SessionRecord, askId: string, provenance: AnswerProvenance, ctx: ConnectionContext): void {
+  const now = Date.now();
+  let entry = rejectCounts.get(ctx);
+  if (!entry || now - entry.start > REJECT_WINDOW_MS) {
+    entry = { start: now, count: 0 };
+    rejectCounts.set(ctx, entry);
+  }
+  entry.count++;
+  if (entry.count <= REJECT_BUDGET) return;
+  if (entry.count === REJECT_BUDGET + 1) {
+    try {
+      appendEvent(deps.db, session.turn?.runId ?? session.sessionId, "approval.rejected", { askId, outcome: "rate_limited", provenance }, { actor: "user" });
+    } catch {}
+  }
+  throw jsonRpcError(ERROR_CODES.rate_limited, "too many rejected answers; try again later");
+}
+
 function refuseAnswer(
   deps: SessionDeps,
   session: SessionRecord,
   askId: string,
   outcome: "already_answered" | "stale",
   provenance: AnswerProvenance,
+  ctx: ConnectionContext,
 ): { accepted: false; outcome: "already_answered" | "stale" } {
+  throttleRejection(deps, session, askId, provenance, ctx);
   try {
     appendEvent(deps.db, session.turn?.runId ?? session.sessionId, "approval.rejected", { askId, outcome, provenance }, { actor: "user" });
   } catch {}
@@ -110,19 +133,23 @@ export async function respondApproval(
 ): Promise<{ accepted: boolean; outcome?: "already_answered" | "stale" }> {
   const session = requireSession(deps, params.sessionId);
   const provenance = buildProvenance(ctx, { via: params.via, autoApprovedBy: params.autoApprovedBy });
-  if (session.answeredAsks.has(params.askId)) return refuseAnswer(deps, session, params.askId, "already_answered", provenance);
+  if (session.answeredAsks.has(params.askId)) return refuseAnswer(deps, session, params.askId, "already_answered", provenance, ctx);
   const pend = session.turn?.phase === "waiting" ? session.turn.pendingAsk : null;
   if (!pend || params.askId !== pend.askId || params.argHash !== pend.argHash) {
-    return refuseAnswer(deps, session, params.askId, "stale", provenance);
+    return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   }
   if (pend.kind !== "tool" && pend.kind !== "amendment" && pend.kind !== "verification") {
-    return refuseAnswer(deps, session, params.askId, "stale", provenance);
+    return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   }
   if (params.decision === "project") {
+    throttleRejection(deps, session, params.askId, provenance, ctx);
+    try {
+      appendEvent(deps.db, session.turn?.runId ?? session.sessionId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
+    } catch {}
     throw jsonRpcError(ERROR_CODES.invalid_state, "project grants need the policy file");
   }
   const turn = session.turn;
-  if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance);
+  if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   if (params.decision !== "deny" && isHumanOnlyAsk(pend) && !provenance.human) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
@@ -158,13 +185,13 @@ export async function respondAskUser(
 ): Promise<{ accepted: boolean; outcome?: "already_answered" | "stale" }> {
   const session = requireSession(deps, params.sessionId);
   const provenance = buildProvenance(ctx, { via: params.via });
-  if (session.answeredAsks.has(params.askId)) return refuseAnswer(deps, session, params.askId, "already_answered", provenance);
+  if (session.answeredAsks.has(params.askId)) return refuseAnswer(deps, session, params.askId, "already_answered", provenance, ctx);
   const pend = session.turn?.phase === "waiting" ? session.turn.pendingAsk : null;
   if (!pend || params.askId !== pend.askId || pend.kind !== "ask_user") {
-    return refuseAnswer(deps, session, params.askId, "stale", provenance);
+    return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   }
   const turn = session.turn;
-  if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance);
+  if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   logAnswer(deps, turn.runId, params.askId, "answered", provenance);
   session.answeredAsks.add(params.askId);
   resumeWaitingTurn(deps, session, params.askId, { answer: params.answer });

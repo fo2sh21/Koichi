@@ -270,18 +270,29 @@ export class SessionStore implements SessionResolver {
     });
   }
 
-  beginTurn(sessionId: string): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {
+  beginTurn(sessionId: string, opts?: { fileOp?: boolean }): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
+    let control: ReturnType<typeof readRun> = [];
+    try {
+      control = readRun(this.db, sessionId);
+    } catch {}
+    const fileOpRuns = new Set<string>();
+    for (const e of control) {
+      if (e.kind !== "session.turn_started") continue;
+      try {
+        const p = JSON.parse(e.payload) as { runId?: unknown; fileOp?: unknown };
+        if (p.fileOp === true && typeof p.runId === "string") fileOpRuns.add(p.runId);
+      } catch {}
+    }
     const prev =
       sessionTurnRuns(this.db, sessionId)
         .map((t) => t.runId)
         .reverse()
-        .find((id) => this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(id) !== null) ?? null;
+        .find((id) => !fileOpRuns.has(id) && this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(id) !== null) ?? null;
     let handoverFrom = prev;
     let handoverUntilSeq: number | undefined;
     try {
-      const control = readRun(this.db, sessionId);
       let lastStart = -1;
       let lastRewound: { seq: number; runId: string; cutSeq: number } | null = null;
       for (const e of control) {
@@ -304,7 +315,7 @@ export class SessionStore implements SessionResolver {
     } catch {}
     const turn = sessionMaxTurn(this.db, sessionId) + 1;
     const runId = `${sessionId}-t${turn}`;
-    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn }, { actor: "kernel" });
+    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn, ...(opts?.fileOp === true ? { fileOp: true } : {}) }, { actor: "kernel" });
     const updated = this.refresh(rec);
     if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     return { runId, turn, previousRunId: handoverFrom, ...(handoverUntilSeq === undefined ? {} : { handoverUntilSeq }) };
