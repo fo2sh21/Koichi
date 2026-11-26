@@ -29,7 +29,7 @@ function makeDirs(prefix: string): { base: string; root: string; stateDir: strin
 type Item = Record<string, unknown>;
 
 describe("m3a proof: approvals surface", () => {
-  test("a deny reason does not reach the model (GAP)", async () => {
+  test.todo("a deny reason reaches the model (bug: approvals.ts drops params.reason on plain deny)", async () => {
     const { root, stateDir } = makeDirs("lma-m3a-deny-");
     const provider = scripted([
       {
@@ -83,8 +83,7 @@ describe("m3a proof: approvals surface", () => {
       expect(resolved.some((p) => p.denied === true)).toBe(true);
       const bodies = provider.requests.map((r) => JSON.stringify(r.body));
       expect(bodies.length).toBeGreaterThan(2);
-      expect(bodies.at(-1)).toContain("no result was recorded");
-      expect(bodies.some((b) => b.includes("human-says-not-now"))).toBe(false);
+      expect(bodies.at(-1)).toContain("human-says-not-now");
       expect(existsSync(join(root, "marker-yes.txt"))).toBe(true);
       expect(existsSync(join(root, "marker-no.txt"))).toBe(false);
     } finally {

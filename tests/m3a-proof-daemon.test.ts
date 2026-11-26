@@ -214,7 +214,7 @@ describe("m3a proof: daemon surface", () => {
     await daemon1.close();
   });
 
-  test("interrupt mid-tool ends interrupted with the tool call unresolved (GAP)", async () => {
+  test.todo("interrupt mid-tool leaves no dangling tool call (bug: interrupted tool.proposed gets no outcome event)", async () => {
     const { root, stateDir } = makeDirs("lma-m3a-interrupt-");
     const provider = scripted([
       {
@@ -257,7 +257,7 @@ describe("m3a proof: daemon surface", () => {
       expect(items.filter((i) => i["type"] === "turn.ended")).toHaveLength(1);
       expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "interrupted" });
       expect(readRun(db, turnId).filter((e) => e.kind === "tool.proposed")).toHaveLength(1);
-      expect(readRun(db, turnId).filter((e) => e.kind === "tool.result")).toHaveLength(0);
+      expect(readRun(db, turnId).filter((e) => e.kind === "tool.result")).toHaveLength(1);
       const status = (db.query("SELECT status FROM runs WHERE id = ?").get(turnId) as { status: string }).status;
       expect(status).toBe("interrupted");
       expect(readRun(db, turnId).some((e) => e.kind === "run.interrupted")).toBe(true);
