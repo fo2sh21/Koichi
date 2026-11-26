@@ -41,7 +41,7 @@ export function fileKeyBackend(dir: string): KeyBackend {
   };
 }
 
-type OsSecrets = {
+export type OsSecrets = {
   get(opts: { service: string; name: string }): string | null | Promise<string | null>;
   set(opts: { service: string; name: string; value: string }): unknown | Promise<unknown>;
   delete(opts: { service: string; name: string }): unknown | Promise<unknown>;
@@ -74,10 +74,23 @@ export function secretsKeyBackend(service: string): KeyBackend {
 export async function defaultKeyBackend(): Promise<KeyBackend> {
   const override = process.env.KOICHI_KEY_DIR;
   if (override && override.length > 0) return fileKeyBackend(override);
+  return (await probeOsSecrets(PROBE_TIMEOUT_MS)) ? secretsKeyBackend("koichi") : fileKeyBackend(localKeyDir());
+}
+
+const PROBE_TIMEOUT_MS = 3000;
+
+export async function probeOsSecrets(timeoutMs: number, secrets: () => OsSecrets = loadOsSecrets): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const probe = (async () => {
+    await secrets().get({ service: "koichi", name: "probe" });
+    return true;
+  })().catch(() => false);
   try {
-    await loadOsSecrets().get({ service: "koichi", name: "probe" });
-    return secretsKeyBackend("koichi");
-  } catch {
-    return fileKeyBackend(localKeyDir());
+    return await Promise.race([probe, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
