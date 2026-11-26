@@ -1,3 +1,5 @@
+import { INLINE_CODE_NEEDLES } from "./keystore-tables.ts";
+
 function isNodeLike(exe: string): boolean {
   return exe === "node" || exe === "bun" || exe === "deno";
 }
@@ -14,6 +16,11 @@ function attachedAfter(arg: string, short: string): string | null {
 function restJoined(head: string, rest: readonly string[], i: number): string {
   const tail = rest.slice(i + 1).join(" ");
   return tail.length > 0 ? `${head} ${tail}` : head;
+}
+
+export function inlineCodeNeedleHit(code: string): boolean {
+  const text = code.toLowerCase();
+  return INLINE_CODE_NEEDLES.some((n) => text.includes(n));
 }
 
 export function inlineCodeOf(exe: string, rest: readonly string[]): string | null {

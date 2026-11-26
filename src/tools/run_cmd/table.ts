@@ -74,7 +74,7 @@ const ONLY_MATCHING_O = new Set(["rg", "grep", "git", "findstr"]);
 const FIND_FILE_ACTIONS = new Set(["-fprint", "-fprint0", "-fprintf", "-fls"]);
 const INSTALL_SUBS = new Set(["install", "i", "add", "ci"]);
 const BUN_NON_CODE = new Set(["install", "i", "add", "remove", "rm", "update", "outdated", "pm", "link", "unlink", "init", "create", "upgrade", "x", "test", "run", "publish", "build"]);
-const SCRIPT_EXT = /\.(js|mjs|cjs|ts|mts|cts|tsx|jsx|py)$/i;
+export const SCRIPT_EXT = /\.(js|mjs|cjs|ts|mts|cts|tsx|jsx|py)$/i;
 
 const READONLY: StageClass = { effectClass: "process_spawn", readOnly: true, runsProjectCode: false };
 const OPAQUE: StageClass = { effectClass: "opaque", readOnly: false, runsProjectCode: false };

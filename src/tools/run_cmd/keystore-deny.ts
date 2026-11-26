@@ -1,9 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { exeBaseOf } from "./table.ts";
+import { exeBaseOf, SCRIPT_EXT } from "./table.ts";
 import {
   CERTUTIL_STORE_FLAGS,
-  INLINE_CODE_NEEDLES,
   KEYMGR_NEEDLE,
   KEYSTORE_ALWAYS_EXES,
   KEYSTORE_ARG_EXES,
@@ -20,7 +19,7 @@ import {
   SECURITY_READ_SUBCOMMANDS,
 } from "./keystore-tables.ts";
 import { unwrapOnce } from "./keystore-unwrap.ts";
-import { inlineCodeOf as sharedInlineCodeOf } from "./inline-code.ts";
+import { inlineCodeNeedleHit, inlineCodeOf as sharedInlineCodeOf } from "./inline-code.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
 
@@ -82,16 +81,55 @@ function decodeScriptBytes(buf: Buffer): string {
   return buf.toString("utf8");
 }
 
+function scanScriptBytes(abs: string, match: (text: string) => boolean): boolean {
+  try {
+    if (statSync(abs).size > SCRIPT_SCAN_MAX_BYTES) return true;
+  } catch {
+    return false;
+  }
+  try {
+    return match(decodeScriptBytes(readFileSync(abs)));
+  } catch {
+    return false;
+  }
+}
+
+function powershellScriptMatch(text: string): boolean {
+  return POWERSHELL_NEEDLES.some((n) => normalizePowerShellText(text).includes(n));
+}
+
 function scriptHasNeedle(path: string, cwdAbs: string | undefined): boolean {
   const abs = isAbsolute(path) || cwdAbs === undefined ? path : resolve(cwdAbs, path);
   for (const candidate of /\.ps1$/i.test(abs) ? [abs] : [abs, abs + ".ps1"]) {
+    if (scanScriptBytes(candidate, powershellScriptMatch)) return true;
     try {
-      if (statSync(candidate).size > SCRIPT_SCAN_MAX_BYTES) return true;
-      const text = normalizePowerShellText(decodeScriptBytes(readFileSync(candidate)));
-      return POWERSHELL_NEEDLES.some((n) => text.includes(n));
+      statSync(candidate);
+      return false;
     } catch {}
   }
   return false;
+}
+
+function isScriptRunner(exe: string): boolean {
+  return exe === "python" || exe === "py" || exe === "node" || exe === "bun" || exe === "deno" || /^python3(\.\d+)?$/.test(exe);
+}
+
+function interpreterScriptOf(exe: string, rest: readonly string[], cwdAbs: string | undefined): string | null {
+  if (!isScriptRunner(exe)) return null;
+  let endOfFlags = false;
+  for (const a of rest) {
+    if (!endOfFlags && a === "--") {
+      endOfFlags = true;
+      continue;
+    }
+    if (!endOfFlags && a.startsWith("-") && a.length > 1) continue;
+    if (SCRIPT_EXT.test(a)) return a;
+    try {
+      statSync(isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a));
+      return a;
+    } catch {}
+  }
+  return null;
 }
 
 function normalizePowerShellText(s: string): string {
@@ -166,8 +204,13 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
     return KEYSTORE_REASON;
   }
   const code = inlineCodeOf(exe, rest);
-  if (code !== null && INLINE_CODE_NEEDLES.some((n) => code.toLowerCase().includes(n))) {
+  if (code !== null && inlineCodeNeedleHit(code)) {
     return KEYSTORE_REASON;
+  }
+  const scriptArg = interpreterScriptOf(exe, rest, cwdAbs);
+  if (scriptArg !== null) {
+    const abs = isAbsolute(scriptArg) || cwdAbs === undefined ? scriptArg : resolve(cwdAbs, scriptArg);
+    if (scanScriptBytes(abs, inlineCodeNeedleHit)) return KEYSTORE_REASON;
   }
   return null;
 }
