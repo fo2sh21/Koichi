@@ -28,6 +28,7 @@ const findDesugaredKind = (graph: DesugaredGraph, id: string): string | undefine
 
 export function readSetForDispatch(rc: RunContext, nodeId: string): ReadSet | undefined {
   if (rc.currentCaller?.kind === "script") return rc.readSet;
+  if (rc.opts.enforceReadSet === true) return rc.readSet;
   let kind = findDesugaredKind(rc.desugared, nodeId);
   if (kind === undefined) {
     for (let i = rc.activeSubgraphs.length - 1; i >= 0; i--) {

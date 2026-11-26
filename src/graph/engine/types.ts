@@ -148,6 +148,8 @@ export interface GraphExecutorOptions {
   /** Continue a session turn from a previous run: seed transcript, read set, compaction marker and tool pin. */
   handover?: { fromRunId: string; untilSeq?: number };
   turnCheckpoint?: boolean;
+  /** Enforce the read-before-write rule for manifest-declared act/retrieve tool calls too; by default only model-proposed calls see the read set. */
+  enforceReadSet?: boolean;
   /** Compact once at the start of this run, even when the governor would stay quiet. Consumed by the first govern check. */
   forceCompaction?: boolean;
   signal?: AbortSignal;
