@@ -1,5 +1,4 @@
 import { BoxRenderable, MarkdownRenderable, ScrollBoxRenderable, SyntaxStyle, TextRenderable } from "@opentui/core";
-import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
@@ -10,23 +9,31 @@ export interface TranscriptView {
   render(rows: Row[], opts: TranscriptOptions): void;
 }
 
-function prefix(kind: Row["kind"], theme: Theme): { label: string; fg: string } {
-  switch (kind) {
-    case "user": return { label: "you", fg: theme.user };
-    case "assistant": return { label: "koichi", fg: theme.assistant };
-    case "reasoning": return { label: "thinking", fg: theme.muted };
-    case "tool": return { label: "tool", fg: theme.tool };
-    case "verifier": return { label: "verify", fg: theme.warning };
-    case "compaction": return { label: "compact", fg: theme.muted };
-    case "command-output": return { label: "cmd", fg: theme.accent };
-    case "steer": return { label: "steer", fg: theme.user };
-    case "error": return { label: "error", fg: theme.error };
-  }
-}
-
 export interface TranscriptOptions {
   showReasoning: boolean;
   fullOutput: boolean;
+}
+
+interface CachedEntry {
+  key: string;
+  sig: string;
+  node: BoxRenderable | MarkdownRenderable;
+}
+
+function prefix(row: Row, theme: Theme): { label: string; fg: string; textFg?: string } {
+  switch (row.kind) {
+    case "user": return { label: "┃ you", fg: theme.user };
+    case "assistant": return { label: "koichi", fg: theme.assistant };
+    case "reasoning": return { label: "thinking", fg: theme.muted, textFg: theme.muted };
+    case "tool": return { label: "tool", fg: theme.tool };
+    case "verifier": return row.passed
+      ? { label: "verify", fg: theme.success, textFg: theme.success }
+      : { label: "verify", fg: theme.error, textFg: theme.error };
+    case "compaction": return { label: "compact", fg: theme.muted, textFg: theme.muted };
+    case "command-output": return { label: row.name ? `cmd (${sanitizeText(row.name)})` : "cmd", fg: theme.accent };
+    case "steer": return { label: "steer", fg: theme.user };
+    case "error": return { label: "error", fg: theme.error, textFg: theme.error };
+  }
 }
 
 function tail(text: string, full: boolean): string {
@@ -71,24 +78,78 @@ function rowText(row: Row, opts: TranscriptOptions): string {
   }
 }
 
+function rowSignature(row: Row, opts: TranscriptOptions): string {
+  if (row.kind === "reasoning") return JSON.stringify([row, opts.showReasoning]);
+  if (row.kind === "tool") return JSON.stringify([row, opts.fullOutput]);
+  return JSON.stringify(row);
+}
+
 export function createTranscript(ctx: RenderContext, theme: Theme = DARK_THEME): TranscriptView {
   const style = SyntaxStyle.fromStyles({ default: { fg: theme.markdownFg } }, ctx.nativeScene);
   const node = new ScrollBoxRenderable(ctx, { flexGrow: 1, stickyScroll: true, stickyStart: "bottom" });
+  const cache: CachedEntry[] = [];
+
+  const buildRowNode = (row: Row, opts: TranscriptOptions): BoxRenderable | MarkdownRenderable => {
+    const text = sanitizeText(rowText(row, opts));
+    if (row.kind === "assistant") {
+      return new MarkdownRenderable(ctx, {
+        content: text || " ",
+        streaming: row.live === true,
+        syntaxStyle: style,
+        marginBottom: 1,
+      });
+    }
+    const { label, fg, textFg } = prefix(row, theme);
+    const wrap = new BoxRenderable(ctx, { flexDirection: "row", marginBottom: 1 });
+    wrap.add(new TextRenderable(ctx, { content: `${label}: `, fg }));
+    wrap.add(new TextRenderable(ctx, { content: text, fg: textFg ?? theme.text }));
+    return wrap;
+  };
+
   const render = (rows: Row[], opts: TranscriptOptions): void => {
-    clearChildren(node);
-    for (const row of rows) {
-      const text = sanitizeText(rowText(row, opts));
-      if (row.kind === "assistant") {
-        const md = new MarkdownRenderable(ctx, { content: text || " ", streaming: row.live === true, syntaxStyle: style });
-        node.add(md);
-        continue;
+    const visible = rows.filter((row) => !(row.kind === "verifier" && row.passed && !opts.fullOutput));
+    const sigs = visible.map((row) => rowSignature(row, opts));
+
+    let prefixLen = 0;
+    while (prefixLen < cache.length && prefixLen < visible.length && cache[prefixLen]!.sig === sigs[prefixLen]) {
+      prefixLen++;
+    }
+    if (prefixLen === cache.length && prefixLen === visible.length) return;
+
+    while (
+      prefixLen < cache.length &&
+      prefixLen < visible.length &&
+      cache[prefixLen]!.key === visible[prefixLen]!.key &&
+      visible[prefixLen]!.kind === "assistant" &&
+      cache[prefixLen]!.node instanceof MarkdownRenderable
+    ) {
+      const row = visible[prefixLen] as Extract<Row, { kind: "assistant" }>;
+      const md = cache[prefixLen]!.node as MarkdownRenderable;
+      md.streaming = row.live === true;
+      md.content = sanitizeText(row.text) || " ";
+      cache[prefixLen]!.sig = sigs[prefixLen]!;
+      prefixLen++;
+      while (prefixLen < cache.length && prefixLen < visible.length && cache[prefixLen]!.sig === sigs[prefixLen]) {
+        prefixLen++;
       }
-      const { label, fg } = prefix(row.kind, theme);
-      const wrap = new BoxRenderable(ctx, { flexDirection: "row" });
-      wrap.add(new TextRenderable(ctx, { content: `${label}: `, fg }));
-      wrap.add(new TextRenderable(ctx, { content: text, fg: theme.text }));
-      node.add(wrap);
+    }
+
+    if (prefixLen === cache.length && prefixLen === visible.length) return;
+
+    for (let i = cache.length - 1; i >= prefixLen; i--) {
+      const removed = cache[i]!;
+      node.remove(removed.node);
+      removed.node.destroyRecursively();
+    }
+    cache.length = prefixLen;
+
+    for (let i = prefixLen; i < visible.length; i++) {
+      const row = visible[i]!;
+      const rowNode = buildRowNode(row, opts);
+      node.add(rowNode);
+      cache.push({ key: row.key, sig: sigs[i]!, node: rowNode });
     }
   };
+
   return { node, render };
 }
