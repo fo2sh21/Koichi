@@ -163,10 +163,11 @@ export async function handleSessionMethod(
     const db = deps.db;
     const send = (m: string, q: unknown): void => ctx.sendNotification(m, q);
     const isClosed = (): boolean => ctx.closed;
+    const bufferedBytes = (): number => ctx.bufferedBytes();
     const streamFormat = p.format;
     const streamSession = p.sessionId;
     setTimeout(() => {
-      void streamSessionExport({ db, send, isClosed, chunkSize }, streamSession, streamFormat, exportId, payloadText).catch(
+      void streamSessionExport({ db, send, isClosed, bufferedBytes, chunkSize }, streamSession, streamFormat, exportId, payloadText).catch(
         () => undefined,
       );
     }, 0);
