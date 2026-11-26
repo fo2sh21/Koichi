@@ -140,11 +140,30 @@ export const RewindApplyParams = z.strictObject({
 });
 export const RewindApplyResult = z.strictObject({ sessionId: SessionId, checkpointId: z.string().min(1) });
 
+export const PlanEnvelope = z.strictObject({
+  allowedTools: z.array(z.string().min(1).max(256)).max(256),
+  maxEffectClass: z.enum([
+    "read",
+    "file_write",
+    "git_commit",
+    "process_spawn",
+    "gui_action",
+    "network_call",
+    "external_service",
+    "spawn",
+    "opaque",
+    "self_config",
+    "persistent_effect",
+  ]),
+  allowOutsideRoot: z.boolean().optional(),
+});
+export type PlanEnvelope = z.infer<typeof PlanEnvelope>;
+
 export const RunsStartParams = z.strictObject({
   manifest: z.unknown(),
   mode: Mode,
   projectRoot: z.string().min(1).max(4096),
-  envelope: z.unknown().optional(),
+  envelope: PlanEnvelope.optional(),
   limits: z.unknown().optional(),
 });
 export const RunsStartResult = z.strictObject({ runId: z.string().min(1).max(256) });

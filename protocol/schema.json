@@ -2537,7 +2537,44 @@
       "params": {
         "additionalProperties": false,
         "properties": {
-          "envelope": {},
+          "envelope": {
+            "additionalProperties": false,
+            "properties": {
+              "allowOutsideRoot": {
+                "type": "boolean"
+              },
+              "allowedTools": {
+                "items": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "maxEffectClass": {
+                "enum": [
+                  "read",
+                  "file_write",
+                  "git_commit",
+                  "process_spawn",
+                  "gui_action",
+                  "network_call",
+                  "external_service",
+                  "spawn",
+                  "opaque",
+                  "self_config",
+                  "persistent_effect"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "allowedTools",
+              "maxEffectClass"
+            ],
+            "type": "object"
+          },
           "limits": {},
           "manifest": {},
           "mode": {

@@ -7,10 +7,11 @@ import { desugarManifest } from "../graph/desugar.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { Mode } from "../protocol/common.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
-import { resolveGraphRunSetup } from "../runtime/graph-run.ts";
+import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.ts";
+import { PlanEnvelope } from "../protocol/files.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
-import { collectSessionTurnRuns, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
+import { collectSessionTurnRuns, canonicalProjectRoot, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
 import { requireApproveScope } from "./sessions/methods.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 
@@ -69,9 +70,13 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   if (typeof p.projectRoot !== "string" || !isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${String(p.projectRoot)}`);
   }
+  const canonicalRoot = canonicalProjectRoot(p.projectRoot);
+  if (!canonicalRoot) {
+    throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${String(p.projectRoot)}`);
+  }
   const setup = resolveGraphRunSetup({
     mode: p.mode,
-    projectRoot: p.projectRoot,
+    projectRoot: canonicalRoot,
     stateDir: opts.stateDir,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
     ...readLimits(p.limits),
@@ -80,16 +85,29 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   let manifest: GraphManifestSpec;
   try {
     manifest = p.manifest as GraphManifestSpec;
-    desugarManifest(manifest, {
-      projectRoot: p.projectRoot,
+    const baseline = desugarManifest(manifest, {
+      projectRoot: canonicalRoot,
       ...(setup.execOpts.outsideRootPolicy ? { outsideRootPolicy: setup.execOpts.outsideRootPolicy } : {}),
       ...(setup.execOpts.harnessRoot !== undefined ? { harnessRoot: setup.execOpts.harnessRoot } : {}),
     });
+    if (p.envelope !== undefined) {
+      const parsed = PlanEnvelope.safeParse(p.envelope);
+      if (!parsed.success) {
+        throw jsonRpcError(ERROR_CODES.invalid_params, `invalid envelope: ${parsed.error.issues.map((i) => `${i.path.join(".") || "envelope"}: ${i.message}`).join("; ")}`);
+      }
+      manifest = applyClientEnvelope(manifest, parsed.data, baseline.planEnvelope);
+      desugarManifest(manifest, {
+        projectRoot: canonicalRoot,
+        ...(setup.execOpts.outsideRootPolicy ? { outsideRootPolicy: setup.execOpts.outsideRootPolicy } : {}),
+        ...(setup.execOpts.harnessRoot !== undefined ? { harnessRoot: setup.execOpts.harnessRoot } : {}),
+      });
+    }
   } catch (e) {
+    if (e instanceof Error && "code" in e) throw e;
     throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
   }
   const runId = newRunId(opts.db);
-  recordRunProject(opts.db, runId, p.projectRoot, p.mode);
+  recordRunProject(opts.db, runId, canonicalRoot, p.mode);
   const controller = new AbortController();
   const pending = runGraph(opts.db, runId, manifest, { ...setup.execOpts, signal: controller.signal });
   const graphRuns = registryFor(opts.db);

@@ -1,9 +1,11 @@
 import { loadAttachment } from "../context/attachments.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
-import type { OutsideRootPolicy } from "../gateway/gateway.ts";
+import type { OutsideRootPolicy, PlanEnvelope } from "../gateway/gateway.ts";
 import type { Mode } from "../protocol/common.ts";
 import type { Provider } from "../providers/types.ts";
 import { defaultRegistry } from "../tools/registry.ts";
+import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
+import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.ts";
 import { resolveCliLiveOptions } from "./cli-live.ts";
 
@@ -27,6 +29,23 @@ export interface GraphRunSetupInput {
 export type GraphRunSetupResult =
   | { ok: true; execOpts: GraphExecutorOptions; policyIgnored?: string }
   | { ok: false; exitCode: number; output: string };
+
+export function applyClientEnvelope(
+  manifest: GraphManifestSpec,
+  clientEnvelope: PlanEnvelope,
+  baseline: PlanEnvelope,
+): GraphManifestSpec {
+  const baseTools = new Set(baseline.allowedTools);
+  const allowedTools = clientEnvelope.allowedTools.filter((t) => baseTools.has(t));
+  const clientRank = EFFECT_CLASS_RANK[clientEnvelope.maxEffectClass];
+  const baseRank = EFFECT_CLASS_RANK[baseline.maxEffectClass];
+  const maxEffectClass = clientRank <= baseRank ? clientEnvelope.maxEffectClass : baseline.maxEffectClass;
+  const allowOutsideRoot = clientEnvelope.allowOutsideRoot === true && baseline.allowOutsideRoot === true;
+  return {
+    ...manifest,
+    planEnvelope: { allowedTools, maxEffectClass, allowOutsideRoot },
+  };
+}
 
 export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupResult {
   const loaded: RunAttachment[] = [];
