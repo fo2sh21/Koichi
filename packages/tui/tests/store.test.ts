@@ -1,0 +1,109 @@
+import { expect, test } from "bun:test";
+import { TuiStore } from "../src/store.ts";
+
+function ev(cursor: number, sessionId: string, item: Record<string, unknown>) {
+  return { sessionId, cursor, item };
+}
+
+test("delta then durable: durable text wins", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "m1", stream: "text", chunk: "hel" });
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "m1", stream: "text", chunk: "lo" });
+  expect(s.getSnapshot().rows).toHaveLength(1);
+  expect(s.getSnapshot().rows[0]).toMatchObject({ kind: "assistant", text: "hello", live: true });
+  s.applyNotification("event", ev(1, "s1", { type: "assistant_message", turnId: "t1", itemId: "m1", text: "durable" }));
+  const rows = s.getSnapshot().rows;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ kind: "assistant", text: "durable", live: false });
+});
+
+test("replay overlap dropped by cursor", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(5, "s1", { type: "user_message", turnId: "t1", text: "first" }));
+  s.applyNotification("event", ev(3, "s1", { type: "user_message", turnId: "t1", text: "replay" }));
+  s.applyNotification("event", ev(5, "s1", { type: "user_message", turnId: "t1", text: "same" }));
+  const rows = s.getSnapshot().rows;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ text: "first" });
+});
+
+test("tool_call then tool_result merge with edit", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s1", { type: "tool_call", turnId: "t1", itemId: "i9", tool: "edit_file", title: "edit src/a.ts", args: {} }));
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "i9", stream: "tool_output", chunk: "partial" });
+  s.applyNotification("event", ev(2, "s1", {
+    type: "tool_result",
+    turnId: "t1",
+    itemId: "i9",
+    tool: "edit_file",
+    status: "ok",
+    summary: "done",
+    output: "full output",
+    edit: { path: "src/a.ts", added: 3, removed: 1 },
+  }));
+  const rows = s.getSnapshot().rows;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    kind: "tool",
+    tool: "edit_file",
+    status: "ok",
+    output: "full output",
+    edit: { path: "src/a.ts", added: 3, removed: 1 },
+  });
+});
+
+test("ask opened then resolved by another client", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s1", {
+    type: "ask.opened",
+    askId: "a1",
+    turnId: "t1",
+    kind: "tool",
+    tool: "run_cmd",
+    title: "run tests",
+    argHash: "h1",
+  }));
+  expect(s.getSnapshot().asks).toHaveLength(1);
+  expect(s.getSnapshot().turnState).toBe("waiting");
+  s.applyNotification("event", ev(2, "s1", {
+    type: "ask.resolved",
+    askId: "a1",
+    decision: "once",
+    by: { clientId: "other", kind: "human" },
+  }));
+  expect(s.getSnapshot().asks).toHaveLength(0);
+});
+
+test("turn ended closes open asks of that turn", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s1", { type: "turn.started", turnId: "t1", mode: "build", model: "m" }));
+  expect(s.getSnapshot().turnState).toBe("running");
+  s.applyNotification("event", ev(2, "s1", {
+    type: "ask.opened",
+    askId: "a1",
+    turnId: "t1",
+    kind: "tool",
+    title: "x",
+    argHash: "h",
+  }));
+  s.applyNotification("event", ev(3, "s1", { type: "turn.ended", turnId: "t1", status: "succeeded" }));
+  expect(s.getSnapshot().asks).toHaveLength(0);
+  expect(s.getSnapshot().turnState).toBe("idle");
+});
+
+test("events of another session are ignored", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s2", { type: "user_message", turnId: "t1", text: "nope" }));
+  s.applyNotification("delta", { sessionId: "s2", turnId: "t1", itemId: "m1", stream: "text", chunk: "nope" });
+  expect(s.getSnapshot().rows).toHaveLength(0);
+});
+
+test("mode and model track changes and session record", () => {
+  const s = new TuiStore("s1");
+  s.setSession({ mode: "plan", model: "a" });
+  expect(s.getSnapshot().mode).toBe("plan");
+  s.applyNotification("event", ev(1, "s1", { type: "mode.changed", mode: "build", by: "x" }));
+  s.applyNotification("event", ev(2, "s1", { type: "model.changed", model: "b", by: "x" }));
+  expect(s.getSnapshot().mode).toBe("build");
+  expect(s.getSnapshot().model).toBe("b");
+});
