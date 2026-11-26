@@ -1,6 +1,8 @@
-import { BoxRenderable, TextRenderable } from "@opentui/core";
+import { BoxRenderable } from "@opentui/core";
 import type { RenderContext } from "@opentui/core";
 import { sanitizeText } from "../sanitize.ts";
+import { lineRenderer, type Line } from "./clear.ts";
+import { windowed } from "./palette.ts";
 
 export interface HistorySearchState {
   open: boolean;
@@ -16,19 +18,20 @@ export interface HistorySearchView {
 
 export function createHistorySearch(ctx: RenderContext): HistorySearchView {
   const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "history" });
+  const draw = lineRenderer(ctx, node);
   const render = (state: HistorySearchState): void => {
-    for (const child of node.getChildren()) node.remove(child);
-    if (!state.open) return;
-    node.add(new TextRenderable(ctx, { content: `search: ${sanitizeText(state.query)}` }));
-    if (state.matches.length === 0) {
-      node.add(new TextRenderable(ctx, { content: "no matches (enter recall, esc close)" }));
-      return;
+    node.visible = state.open;
+    const lines: Line[] = [];
+    if (state.open) {
+      lines.push({ content: `search: ${sanitizeText(state.query).replace(/\n/g, " ")}  (ctrl+r older · enter use · esc cancel)` });
+      if (state.matches.length === 0) lines.push({ content: "no matches" });
+      const view = windowed(state.matches, state.highlighted, 10);
+      view.items.forEach((m, i) => {
+        const on = view.start + i === state.highlighted;
+        lines.push({ content: `${on ? "> " : "  "}${sanitizeText(m.split("\n")[0] ?? "")}`, ...(on ? { fg: "cyan" } : {}) });
+      });
     }
-    state.matches.slice(0, 10).forEach((m, i) => {
-      const marker = i === state.highlighted ? "> " : "  ";
-      const line = sanitizeText(m.split("\n")[0] ?? "");
-      node.add(new TextRenderable(ctx, { content: `${marker}${line}`, fg: i === state.highlighted ? "cyan" : undefined }));
-    });
+    draw(lines);
   };
   return { node, render };
 }

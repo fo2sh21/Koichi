@@ -157,37 +157,26 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       return;
     }
     if (trimmed.length === 0) return;
-    const expanded = host.prepareSubmit(text);
-    if (expanded === null) {
-      input.clear();
-      paint();
-      return;
-    }
-    const promptText = expanded.trim();
-    if (promptText.length === 0) return;
+    submitPrompt(text);
+  });
+  const submitPrompt = (raw: string): void => {
+    const expanded = host.prepareSubmit(raw);
     input.clear();
+    paint();
+    const text = expanded?.trim() ?? "";
+    if (text.length === 0) return;
     const running = store.getSnapshot().turnState !== "idle";
     void (async () => {
       try {
-        if (running) await client.request("turn.steer", { sessionId: sid, text: promptText });
-        else await prompt(client, { sessionId: sid, text: promptText });
+        if (running) await client.request("turn.steer", { sessionId: sid, text });
+        else await prompt(client, { sessionId: sid, text });
       } catch (e) {
         report(running ? "steer" : "prompt", e);
       }
     })();
-  });
+  };
   host = new OverlayHost(renderer, client, input.node, () => input.focus(), {
-    submit: (text: string) => {
-      const running = store.getSnapshot().turnState !== "idle";
-      void (async () => {
-        try {
-          if (running) await client.request("turn.steer", { sessionId: sid, text });
-          else await prompt(client, { sessionId: sid, text });
-        } catch (e) {
-          report(running ? "steer" : "prompt", e);
-        }
-      })();
-    },
+    submit: submitPrompt,
     quit: () => {
       void finish();
     },
@@ -197,7 +186,20 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       const info = await client.request<{ session: { projectRoot: string } }>("sessions.get", { sessionId: sid });
       return info.session.projectRoot;
     },
-    hasBlockingAsk: () => currentAsk() !== undefined,
+    lastTurnId: () => {
+      const rows = store.getSnapshot().rows;
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const row = rows[i]!;
+        if ("turnId" in row && typeof row.turnId === "string") return row.turnId;
+      }
+      return undefined;
+    },
+    mode: () => {
+      const ask = currentAsk();
+      if (denyReason !== null || (ask !== undefined && isUserAsk(ask))) return "reply";
+      return ask === undefined ? "prompt" : "blocked";
+    },
+    size: () => ({ width: renderer.width, height: renderer.height }),
     notify: () => paint(),
   });
   const switchSession = (session: PickerSession): void => {
@@ -211,6 +213,8 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
         await client.request("sessions.unsubscribe", { sessionId: sid });
       } catch { /* best effort */ }
       sid = next;
+      denyReason = null;
+      askFocus = null;
       store.resetSession(next);
       host.resetForSession();
       input.clear();

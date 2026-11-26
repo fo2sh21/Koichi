@@ -150,24 +150,35 @@ test("picker loads, filters, renames, and archives", async () => {
   });
   const picker = new SessionPicker(client);
   await picker.show("/repo");
-  expect(picker.visible().map((s) => s.sessionId)).toEqual(["s1", "s2"]);
-  expect(await picker.handleKey({ name: "x", sequence: "zzz" })).toEqual({ type: "none" });
-  await picker.handleKey({ name: "backspace" });
+  expect(picker.visible().map((s) => s.sessionId)).toEqual(["s2", "s1"]);
   await picker.handleKey({ name: "s", sequence: "s" });
   await picker.handleKey({ name: "e", sequence: "e" });
   expect(picker.visible().map((s) => s.sessionId)).toEqual(["s2"]);
   await picker.handleKey({ name: "r", sequence: "r" });
-  await picker.handleKey({ name: "X", sequence: "X" });
+  expect(picker.renaming).toBe(false);
+  expect(picker.filter).toBe("ser");
+  await picker.handleKey({ name: "backspace" });
+  await picker.handleKey({ name: "backspace" });
+  await picker.handleKey({ name: "backspace" });
+  await picker.handleKey({ name: "r", sequence: "r" });
+  expect(picker.renaming).toBe(true);
+  await picker.handleKey({ name: "x", sequence: "X" });
   expect(await picker.handleKey({ name: "return" })).toEqual({ type: "changed" });
   expect(renamed).toEqual([{ sessionId: "s2", title: "secondX" }]);
-  await picker.handleKey({ name: "backspace" });
-  await picker.handleKey({ name: "backspace" });
+  await picker.handleKey({ name: "down" });
   await picker.handleKey({ name: "a", sequence: "a" });
   expect(await picker.handleKey({ name: "y", sequence: "y" })).toEqual({ type: "changed" });
   expect(archived).toEqual([{ sessionId: "s1" }]);
   await picker.handleKey({ name: "tab" });
-  expect(picker.visible().map((s) => s.sessionId)).toEqual(["s9", "s2"]);
+  expect(picker.visible().map((s) => s.sessionId)).toEqual(["s2", "s9"]);
   expect(await picker.handleKey({ name: "escape" })).toEqual({ type: "close" });
+});
+
+test("picker matches project roots case-insensitively on windows", async () => {
+  const client = stubClient({ "sessions.list": () => ({ sessions: [{ sessionId: "s1", projectRoot: "D:/Repo/", title: "a" }] }) });
+  const picker = new SessionPicker(client);
+  await picker.show("d:\\repo");
+  expect(picker.visible().length).toBe(process.platform === "win32" ? 1 : 0);
 });
 
 test("picker surfaces load failure", async () => {
@@ -180,4 +191,9 @@ test("picker surfaces load failure", async () => {
   await picker.show("/repo");
   expect(picker.loadError).toBe("down");
   expect(picker.visible()).toEqual([]);
+});
+
+test("fuzzy ranks tighter subsequences first", () => {
+  expect(fuzzyRank("rw", [{ name: "review" }, { name: "rewind" }]).map((c) => c.name)).toEqual(["rewind", "review"]);
+  expect(fuzzyRank("co", [{ name: "compact" }, { name: "cost" }, { name: "recap" }]).map((c) => c.name)).toEqual(["compact", "cost"]);
 });

@@ -1,4 +1,5 @@
 import { BoxRenderable, MarkdownRenderable, ScrollBoxRenderable, SyntaxStyle, TextRenderable } from "@opentui/core";
+import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
@@ -73,7 +74,7 @@ export function createTranscript(ctx: RenderContext): TranscriptView {
   const style = SyntaxStyle.fromStyles({ default: { fg: "#e0e0e0" } }, ctx.nativeScene);
   const node = new ScrollBoxRenderable(ctx, { flexGrow: 1, stickyScroll: true, stickyStart: "bottom" });
   const render = (rows: Row[], opts: TranscriptOptions): void => {
-    for (const child of node.getChildren()) node.remove(child);
+    clearChildren(node);
     for (const row of rows) {
       const text = sanitizeText(rowText(row, opts));
       if (row.kind === "assistant") {

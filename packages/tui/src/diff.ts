@@ -1,3 +1,5 @@
+import { sanitizeText } from "./sanitize.ts";
+
 export interface DiffHunkLine {
   op: string;
   text: string;
@@ -12,19 +14,24 @@ export interface DiffFileInput {
   path: string;
   status: string;
   oldPath?: string;
+  added?: number;
+  removed?: number;
   hunks: DiffHunk[];
 }
+
+const oneLine = (text: string): string => sanitizeText(text).replace(/[\r\n]/g, " ");
 
 export function buildUnifiedDiff(files: DiffFileInput[]): string {
   const out: string[] = [];
   for (const file of files) {
-    const from = file.status === "added" ? "/dev/null" : `a/${file.oldPath ?? file.path}`;
-    const to = file.status === "deleted" ? "/dev/null" : `b/${file.path}`;
+    const from = file.status === "added" ? "/dev/null" : `a/${oneLine(file.oldPath ?? file.path)}`;
+    const to = file.status === "deleted" ? "/dev/null" : `b/${oneLine(file.path)}`;
     out.push(`--- ${from}`, `+++ ${to}`);
     for (const hunk of file.hunks) {
-      out.push(hunk.header);
+      out.push(oneLine(hunk.header));
       for (const line of hunk.lines) {
-        out.push(line.op === "+" || line.op === "-" ? `${line.op}${line.text}` : ` ${line.text}`);
+        const op = line.op === "+" || line.op === "-" ? line.op : " ";
+        out.push(`${op}${oneLine(line.text)}`);
       }
     }
   }

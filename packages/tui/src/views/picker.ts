@@ -1,4 +1,6 @@
-import { BoxRenderable, TextRenderable } from "@opentui/core";
+import { BoxRenderable } from "@opentui/core";
+import { lineRenderer, type Line } from "./clear.ts";
+import { windowed } from "./palette.ts";
 import type { RenderContext } from "@opentui/core";
 import type { DaemonClient } from "../../../../src/client/types.ts";
 import { sanitizeText } from "../sanitize.ts";
@@ -10,6 +12,14 @@ export interface PickerSession {
   mode?: string;
   turnCount?: number;
   unread?: boolean;
+}
+
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => {
+    const t = p.replace(/[\\/]+$/, "");
+    return process.platform === "win32" ? t.replace(/\//g, "\\").toLowerCase() : t;
+  };
+  return norm(a) === norm(b);
 }
 
 export function shortId(id: string): string {
@@ -71,14 +81,13 @@ export class SessionPicker {
       sessions = [];
       this.loadError = e instanceof Error ? e.message : String(e);
     }
-    sessions = [...sessions].reverse();
     this.items = sessions;
     this.highlighted = 0;
     this.version++;
   }
 
   visible(): PickerSession[] {
-    const scoped = this.showAll ? this.items : this.items.filter((s) => s.projectRoot === this.projectRoot);
+    const scoped = this.showAll ? this.items : this.items.filter((s) => samePath(s.projectRoot, this.projectRoot));
     return filterSessions(scoped, this.filter);
   }
 
@@ -155,7 +164,7 @@ export class SessionPicker {
       case "backspace": this.filter = this.filter.slice(0, -1); this.highlighted = 0; return { type: "changed" };
       default: break;
     }
-    if (key.sequence === "r" || key.name === "r") {
+    if (this.filter.length === 0 && key.name === "r") {
       const target = this.selected();
       if (target) {
         this.renaming = true;
@@ -164,7 +173,7 @@ export class SessionPicker {
       }
       return { type: "none" };
     }
-    if (key.sequence === "a" || key.name === "a") {
+    if (this.filter.length === 0 && key.name === "a") {
       if (this.selected()) {
         this.confirmingArchive = true;
         return { type: "changed" };
@@ -191,37 +200,35 @@ export interface PickerView {
   render(picker: SessionPicker): void;
 }
 
+const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
+
+export function pickerLines(picker: SessionPicker): Line[] {
+  if (!picker.open) return [];
+  const scope = picker.showAll ? "all projects (tab: this project)" : "this project (tab: all)";
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r rename · a archive · esc` }];
+  if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: "red" }];
+  if (picker.confirmingArchive) {
+    const target = picker.selected();
+    return [...lines, { content: `archive ${flat(target?.title ?? target?.sessionId ?? "")}? (y/n)`, fg: "red" }];
+  }
+  if (picker.renaming) return [...lines, { content: `rename to: ${flat(picker.renameText)} (enter ok, esc cancel)` }];
+  const list = picker.visible();
+  if (list.length === 0) return [...lines, { content: "no sessions" }];
+  const view = windowed(list, picker.highlighted, 10);
+  view.items.forEach((s, i) => {
+    const on = view.start + i === picker.highlighted;
+    const meta = `${shortId(s.sessionId)}${s.mode ? ` ${flat(s.mode)}` : ""}${typeof s.turnCount === "number" ? ` ${s.turnCount} turns` : ""}${s.unread ? " •unread" : ""}`;
+    lines.push({ content: `${on ? "> " : "  "}${flat(s.title ?? "(untitled)")}  ${meta}`, ...(on ? { fg: "cyan" } : {}) });
+  });
+  return lines;
+}
+
 export function createPicker(ctx: RenderContext): PickerView {
   const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0, border: true, title: "sessions" });
+  const draw = lineRenderer(ctx, node);
   const render = (picker: SessionPicker): void => {
-    for (const child of node.getChildren()) node.remove(child);
-    if (!picker.open) return;
-    const scope = picker.showAll ? "all projects (tab: current)" : "this project (tab: all)";
-    node.add(new TextRenderable(ctx, { content: `filter: ${sanitizeText(picker.filter)} · ${scope}` }));
-    if (picker.confirmingArchive) {
-      const target = picker.selected();
-      node.add(new TextRenderable(ctx, { content: `archive ${sanitizeText(target?.title ?? target?.sessionId ?? "")}? (y/n)`, fg: "red" }));
-      return;
-    }
-    if (picker.loadError !== null) {
-      node.add(new TextRenderable(ctx, { content: `sessions failed: ${sanitizeText(picker.loadError)} (esc close)` }));
-      return;
-    }
-    if (picker.renaming) {
-      node.add(new TextRenderable(ctx, { content: `rename to: ${sanitizeText(picker.renameText)} (enter ok, esc cancel)` }));
-      return;
-    }
-    const list = picker.visible();
-    if (list.length === 0) {
-      node.add(new TextRenderable(ctx, { content: "no sessions" }));
-      return;
-    }
-    list.slice(0, 10).forEach((s, i) => {
-      const marker = i === picker.highlighted ? "> " : "  ";
-      const title = sanitizeText(s.title ?? s.sessionId);
-      const meta = `${shortId(s.sessionId)}${s.mode ? ` ${sanitizeText(s.mode)}` : ""}${typeof s.turnCount === "number" ? ` ${s.turnCount}t` : ""}${s.unread ? " unread" : ""}`;
-      node.add(new TextRenderable(ctx, { content: `${marker}${title} ${meta}`, fg: i === picker.highlighted ? "cyan" : undefined }));
-    });
+    node.visible = picker.open;
+    draw(pickerLines(picker));
   };
   return { node, render };
 }

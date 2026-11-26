@@ -4,15 +4,18 @@ import type { DaemonClient } from "../../../src/client/types.ts";
 import type { Row } from "./rows.ts";
 import { PromptHistory } from "./editor/history.ts";
 import { PasteStore, cleanPastedBytes } from "./editor/pastes.ts";
-import { AtCompleter, parseAtPrefix } from "./editor/atcomplete.ts";
-import { LOCAL_COMMANDS, SlashPalette, toPaletteCommands } from "./palette.ts";
+import { LOCAL_COMMANDS } from "./palette.ts";
 import { HistorySearch } from "./historysearch.ts";
+import { CompletionHost } from "./completion.ts";
+import { DiffViewer, type DiffSource } from "./diffviewer.ts";
+import type { DiffFileInput } from "./diff.ts";
 import { SessionPicker, type PickerSession } from "./views/picker.ts";
-import { buildUnifiedDiff, type DiffFileInput } from "./diff.ts";
-import { createPalette, createAtList, createHelp, type AtListView, type HelpView, type PaletteView } from "./views/palette.ts";
+import { createHelp, type HelpView } from "./views/palette.ts";
 import { createPicker, type PickerView } from "./views/picker.ts";
 import { createDiffOverlay, type DiffOverlayView } from "./views/diff.ts";
 import { createHistorySearch, type HistorySearchView } from "./views/history.ts";
+
+export type PromptMode = "prompt" | "reply" | "blocked";
 
 export interface OverlayHostCallbacks {
   submit(text: string): void;
@@ -20,7 +23,9 @@ export interface OverlayHostCallbacks {
   switchSession(session: PickerSession): void;
   currentSessionId(): string;
   projectRoot(): Promise<string>;
-  hasBlockingAsk(): boolean;
+  lastTurnId(): string | undefined;
+  mode(): PromptMode;
+  size(): { width: number; height: number };
   notify(): void;
 }
 
@@ -29,61 +34,60 @@ export class OverlayHost {
   private history = new PromptHistory();
   private seededUsers = 0;
   private pastes = new PasteStore();
-  private palette = new SlashPalette();
-  private at: AtCompleter;
+  private completion: CompletionHost;
   private picker: SessionPicker;
-  private client: DaemonClient;
+  private diff: DiffViewer;
+  private hsearch = new HistorySearch();
+  private help = false;
+  private recalled: string | null = null;
   private input: TextareaRenderable;
   private focusInput: () => void;
   private cb: OverlayHostCallbacks;
-  private hsearch = new HistorySearch();
-  private diff = { open: false, loading: false, error: null as string | null, text: "" };
-  private help = false;
-  private paletteView: PaletteView;
-  private atView: AtListView;
   private helpView: HelpView;
   private pickerView: PickerView;
   private diffView: DiffOverlayView;
   private hsearchView: HistorySearchView;
 
-  constructor(
-    ctx: RenderContext,
-    client: DaemonClient,
-    input: TextareaRenderable,
-    focusInput: () => void,
-    cb: OverlayHostCallbacks,
-  ) {
-    this.client = client;
+  constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, focusInput: () => void, cb: OverlayHostCallbacks) {
     this.input = input;
     this.focusInput = focusInput;
     this.cb = cb;
     this.node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0 });
-    this.at = new AtCompleter((p) => this.completeFiles(p), () => { this.renderAll(); this.cb.notify(); });
+    this.completion = new CompletionHost(ctx, client, input, {
+      sessionId: () => cb.currentSessionId(),
+      submit: (text) => cb.submit(text),
+      setPrompt: (text, cursor) => this.setPromptText(text, cursor),
+      notify: () => cb.notify(),
+    });
     this.picker = new SessionPicker(client);
-    this.paletteView = createPalette(ctx);
-    this.atView = createAtList(ctx);
+    this.diff = new DiffViewer(async (source: DiffSource, turnId?: string) => {
+      const res = await client.request<{ files?: DiffFileInput[] }>("diff.get", {
+        sessionId: cb.currentSessionId(),
+        source,
+        ...(turnId !== undefined ? { turnId } : {}),
+      });
+      return res.files ?? [];
+    });
     this.helpView = createHelp(ctx);
     this.pickerView = createPicker(ctx);
     this.diffView = createDiffOverlay(ctx);
     this.hsearchView = createHistorySearch(ctx);
-    this.node.add(this.paletteView.node);
-    this.node.add(this.atView.node);
-    this.node.add(this.pickerView.node);
-    this.node.add(this.diffView.node);
-    this.node.add(this.helpView.node);
-    this.node.add(this.hsearchView.node);
+    for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.diffView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
     this.renderAll();
   }
 
   hasOverlay(): boolean {
-    return this.palette.open || this.at.open || this.picker.open || this.diff.open || this.help || this.hsearch.open;
+    return this.completion.open || this.picker.open || this.diff.open || this.help || this.hsearch.open;
+  }
+
+  private ownsKeys(): boolean {
+    return this.picker.open || this.diff.open || this.help || this.hsearch.open;
   }
 
   closeOverlays(): void {
-    this.palette.open = false;
-    this.at.close();
+    this.completion.close();
     this.picker.close();
-    this.diff.open = false;
+    this.diff.close();
     this.help = false;
     this.hsearch.open = false;
     this.renderAll();
@@ -92,13 +96,13 @@ export class OverlayHost {
   resetForSession(): void {
     this.history = new PromptHistory();
     this.seededUsers = 0;
+    this.pastes = new PasteStore();
     this.closeOverlays();
   }
 
   syncHistory(rows: Row[]): void {
     if (this.history.isBrowsing()) return;
-    const users: string[] = [];
-    for (const row of rows) if (row.kind === "user") users.push(row.text);
+    const users = rows.filter((r) => r.kind === "user").map((r) => r.text);
     if (users.length < this.seededUsers) this.seededUsers = 0;
     if (users.length > this.seededUsers) {
       this.history.seed(users.slice(this.seededUsers));
@@ -107,23 +111,15 @@ export class OverlayHost {
   }
 
   onInputChanged(): void {
-    const node = this.input;
-    const text = node.plainText;
+    const text = this.input.plainText;
     this.pastes.prune(text);
-    if (text.startsWith("/") && !text.startsWith("//")) {
-      this.palette.open = true;
-      this.palette.setQuery(text.slice(1));
-      void this.palette.ensureLoaded(() => this.loadCommands()).then(() => this.cb.notify());
-    } else {
-      this.palette.open = false;
-    }
-    const idx = node.editBuffer.cellOffsetToStringIndex(node.cursorOffset);
-    const parsed = parseAtPrefix(text.slice(0, idx));
-    this.at.type(parsed === null ? null : parsed.prefix);
+    if (this.recalled !== null && text !== this.recalled) this.recalled = null;
+    this.completion.onInputChanged(this.cb.mode() === "prompt" && this.recalled === null);
     this.renderAll();
   }
 
   handlePaste(event: PasteEvent): void {
+    if (!this.input.focused || this.cb.mode() !== "prompt") return;
     const collapsed = this.pastes.collapse(cleanPastedBytes(event.bytes));
     if (collapsed.marker === null) return;
     event.preventDefault();
@@ -133,24 +129,33 @@ export class OverlayHost {
   prepareSubmit(raw: string): string | null {
     const expanded = this.pastes.expand(raw);
     this.history.push(expanded);
-    this.palette.open = false;
-    this.at.close();
+    this.completion.close();
+    this.recalled = null;
     const trimmed = expanded.trim();
-    if (trimmed.startsWith("/")) {
-      const name = trimmed.slice(1).split(/\s+/)[0] ?? "";
-      const local = LOCAL_COMMANDS.find((c) => c.name === `/${name}`);
-      if (local !== undefined) {
-        this.runLocal(local.name);
-        this.renderAll();
-        return null;
-      }
-    }
+    const local = LOCAL_COMMANDS.find((c) => c.name === trimmed);
     this.renderAll();
-    return expanded;
+    if (local === undefined) return expanded;
+    this.runLocal(local.name);
+    return null;
   }
 
   handleKey(key: KeyEvent): boolean {
-    if (key.ctrl && key.name === "r") {
+    if (this.help) {
+      key.preventDefault();
+      this.closeAndRefocus(() => { this.help = false; });
+      return true;
+    }
+    if (this.hsearch.open) return this.searchKey(key);
+    if (this.picker.open) return this.pickerKey(key);
+    if (this.diff.open) return this.diffKey(key);
+    const mode = this.cb.mode();
+    if (mode === "blocked") return false;
+    if (key.ctrl && key.name === "s" && mode === "prompt") {
+      key.preventDefault();
+      void this.openPicker();
+      return true;
+    }
+    if (key.ctrl && key.name === "r" && mode === "prompt") {
       key.preventDefault();
       this.closeOverlays();
       this.hsearch.begin();
@@ -158,130 +163,27 @@ export class OverlayHost {
       this.renderAll();
       return true;
     }
-    if (key.ctrl && key.name === "s") {
-      key.preventDefault();
-      void this.openPicker();
-      return true;
-    }
-    if (this.picker.open) {
-      key.preventDefault();
-      void this.picker.handleKey(key).then((outcome) => {
-        if (outcome.type === "switch") {
-          this.picker.close();
-          this.focusInput();
-          this.cb.switchSession(outcome.session);
-        } else if (outcome.type === "close") {
-          this.picker.close();
-          if (!this.cb.hasBlockingAsk()) this.focusInput();
-        }
-        this.renderAll();
-        this.cb.notify();
-      });
-      return true;
-    }
-    if (this.hsearch.open) {
-      key.preventDefault();
-      const action = this.hsearch.key(key, this.history.search(this.hsearch.query));
-      if (action.type === "close") {
-        this.hsearch.open = false;
-        if (!this.cb.hasBlockingAsk()) this.focusInput();
-      } else if (action.type === "recall") {
-        this.hsearch.open = false;
-        this.setPromptText(action.text);
-        if (!this.cb.hasBlockingAsk()) this.focusInput();
-      }
+    if (this.completion.handleKey(key)) {
       this.renderAll();
       return true;
     }
-    if (this.diff.open) {
-      if (key.name === "escape" || key.name === "r") {
-        key.preventDefault();
-        if (key.name === "escape") {
-          this.diff.open = false;
-          if (!this.cb.hasBlockingAsk()) this.focusInput();
-        } else void this.openDiff();
-        this.renderAll();
-      }
-      return true;
-    }
-    if (this.help) {
-      if (key.name === "escape") {
-        key.preventDefault();
-        this.help = false;
-        if (!this.cb.hasBlockingAsk()) this.focusInput();
-        this.renderAll();
-      }
-      return true;
-    }
-    if (this.palette.open) {
-      if (key.name === "escape") {
-        key.preventDefault();
-        this.palette.open = false;
-        this.renderAll();
-        return true;
-      }
-      if (key.name === "up" || key.name === "down") {
-        key.preventDefault();
-        this.palette.move(key.name === "up" ? -1 : 1);
-        this.renderAll();
-        return true;
-      }
-      if (key.name === "tab" || key.name === "return") {
-        const cmd = this.palette.current();
-        if (cmd !== null) {
-          key.preventDefault();
-          this.acceptCommand(cmd.name, cmd.takesArgs);
-          return true;
-        }
-        return false;
-      }
-      return false;
-    }
-    if (this.at.open) {
-      if (key.name === "escape") {
-        key.preventDefault();
-        this.at.close();
-        this.renderAll();
-        return true;
-      }
-      if (key.name === "up" || key.name === "down") {
-        key.preventDefault();
-        this.at.move(key.name === "up" ? -1 : 1);
-        this.renderAll();
-        return true;
-      }
-      if (key.name === "tab" || key.name === "return") {
-        const choice = this.at.current();
-        if (choice !== null) {
-          key.preventDefault();
-          this.acceptFile(choice);
-          return true;
-        }
-        return false;
-      }
-      return false;
-    }
-    if (!key.ctrl && !key.meta && (key.name === "up" || key.name === "down")) {
-      const row = this.input.logicalCursor.row;
-      const last = this.input.lineCount - 1;
-      if ((key.name === "up" && row === 0) || (key.name === "down" && row === last)) {
-        const recalled = key.name === "up" ? this.history.recallUp(this.input.plainText) : this.history.recallDown();
-        if (recalled === null) return false;
-        key.preventDefault();
-        this.setPromptText(recalled);
-        return true;
-      }
-    }
-    return false;
+    if (mode !== "prompt" || key.ctrl || key.meta || (key.name !== "up" && key.name !== "down")) return false;
+    const row = this.input.logicalCursor.row;
+    if (key.name === "up" ? row !== 0 : row !== this.input.lineCount - 1) return false;
+    const recalled = key.name === "up" ? this.history.recallUp(this.input.plainText) : this.history.recallDown();
+    if (recalled === null) return false;
+    key.preventDefault();
+    this.recalled = recalled;
+    this.setPromptText(recalled);
+    return true;
   }
 
   renderAll(): void {
     this.node.visible = this.hasOverlay();
-    const loading = this.palette.open && !this.palette.loaded && !this.palette.loadFailed;
-    this.paletteView.render(this.palette.open, this.palette.filtered(), this.palette.highlighted, loading);
-    this.atView.render(this.at.open, this.at.completions, this.at.highlighted);
+    this.completion.render();
     this.pickerView.render(this.picker);
-    this.diffView.render(this.diff);
+    const size = this.cb.size();
+    this.diffView.render(this.diff, size.width, size.height);
     this.helpView.render(this.help);
     this.hsearchView.render({
       open: this.hsearch.open,
@@ -291,47 +193,51 @@ export class OverlayHost {
     });
   }
 
-  private async loadCommands() {
-    const res = await this.client.request<{ commands?: Array<{ name: string; description: string; args?: unknown }> }>(
-      "commands.list",
-      {},
-    );
-    return toPaletteCommands(res.commands ?? []);
+  private closeAndRefocus(close: () => void): void {
+    close();
+    if (this.cb.mode() !== "blocked") this.focusInput();
+    this.renderAll();
   }
 
-  private async completeFiles(prefix: string): Promise<string[]> {
-    try {
-      const res = await this.client.request<{ completions?: unknown }>("files.complete", {
-        sessionId: this.cb.currentSessionId(),
-        prefix,
-        limit: 10,
-      });
-      const out = Array.isArray(res.completions) ? res.completions.filter((c): c is string => typeof c === "string") : [];
+  private searchKey(key: KeyEvent): boolean {
+    key.preventDefault();
+    const matches = this.history.search(this.hsearch.query);
+    if (key.ctrl && key.name === "r") {
+      if (matches.length > 0) this.hsearch.highlighted = Math.min(this.hsearch.highlighted + 1, matches.length - 1);
+      this.renderAll();
+      return true;
+    }
+    const action = this.hsearch.key(key, matches);
+    if (action.type === "close") this.closeAndRefocus(() => { this.hsearch.open = false; });
+    else if (action.type === "recall") {
+      this.closeAndRefocus(() => { this.hsearch.open = false; });
+      this.recalled = action.text;
+      this.setPromptText(action.text);
+    } else this.renderAll();
+    return true;
+  }
+
+  private pickerKey(key: KeyEvent): boolean {
+    key.preventDefault();
+    void this.picker.handleKey(key).then((outcome) => {
+      if (outcome.type === "switch") {
+        this.closeAndRefocus(() => this.picker.close());
+        this.cb.switchSession(outcome.session);
+      } else if (outcome.type === "close") this.closeAndRefocus(() => this.picker.close());
       this.renderAll();
       this.cb.notify();
-      return out;
-    } catch {
-      return [];
-    }
+    });
+    return true;
   }
 
-  private acceptCommand(name: string, takesArgs: boolean): void {
-    if (LOCAL_COMMANDS.some((c) => c.name === name)) {
-      this.palette.open = false;
-      this.runLocal(name);
-      this.renderAll();
-      return;
-    }
-    if (takesArgs) {
-      this.palette.open = false;
-      this.setPromptText(`${name} `);
-      this.renderAll();
-      return;
-    }
-    this.palette.open = false;
-    this.setPromptText(name);
+  private diffKey(key: KeyEvent): boolean {
+    key.preventDefault();
+    const { result, reload } = this.diff.key(key);
+    if (result === "close") this.closeAndRefocus(() => this.diff.close());
+    else if (reload !== undefined) void this.diff.load(reload).then(() => this.cb.notify());
+    else if (result !== "changed" && result !== "none") this.diffView.scroll(result);
     this.renderAll();
-    this.cb.submit(name);
+    return true;
   }
 
   private runLocal(name: string): void {
@@ -339,18 +245,14 @@ export class OverlayHost {
       this.closeOverlays();
       this.help = true;
       this.input.blur();
-    } else if (name === "/sessions") {
-      void this.openPicker();
-    } else if (name === "/diff") {
-      void this.openDiff();
-    } else if (name === "/quit") {
-      this.cb.quit();
-    }
+      this.renderAll();
+    } else if (name === "/sessions") void this.openPicker();
+    else if (name === "/diff") void this.openDiff();
+    else if (name === "/quit") this.cb.quit();
   }
 
   private async openPicker(): Promise<void> {
     this.closeOverlays();
-    this.input.clear();
     this.input.blur();
     const root = await this.cb.projectRoot().catch(() => "");
     await this.picker.show(root);
@@ -361,39 +263,17 @@ export class OverlayHost {
   private async openDiff(): Promise<void> {
     this.closeOverlays();
     this.input.blur();
-    this.diff = { open: true, loading: true, error: null, text: "" };
+    const shown = this.diff.show(this.cb.lastTurnId());
     this.renderAll();
     this.cb.notify();
-    try {
-      const res = await this.client.request<{ files?: DiffFileInput[] }>("diff.get", { source: "all" });
-      this.diff = { open: true, loading: false, error: null, text: buildUnifiedDiff(res.files ?? []) };
-    } catch (e) {
-      this.diff = { open: true, loading: false, error: e instanceof Error ? e.message : String(e), text: "" };
-    }
+    await shown;
     this.renderAll();
     this.cb.notify();
   }
 
-  private setPromptText(text: string): void {
+  private setPromptText(text: string, cursor = text.length): void {
     this.input.setText(text);
-    this.input.cursorOffset = this.input.editBuffer.stringIndexToCellOffset(text.length);
-    this.onInputChanged();
-    this.cb.notify();
-  }
-
-  private acceptFile(choice: string): void {
-    const text = this.input.plainText;
-    const idx = this.input.editBuffer.cellOffsetToStringIndex(this.input.cursorOffset);
-    const parsed = parseAtPrefix(text.slice(0, idx));
-    if (parsed === null) {
-      this.at.close();
-      return;
-    }
-    const next = `${text.slice(0, parsed.start)}@${choice} ${text.slice(idx)}`;
-    this.at.close();
-    this.input.setText(next);
-    const pos = parsed.start + choice.length + 2;
-    this.input.cursorOffset = this.input.editBuffer.stringIndexToCellOffset(pos);
+    this.input.cursorOffset = this.input.editBuffer.stringIndexToCellOffset(cursor);
     this.onInputChanged();
     this.cb.notify();
   }

@@ -1,4 +1,5 @@
 import { BoxRenderable, DiffRenderable, TextRenderable } from "@opentui/core";
+import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { OpenAsk } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
@@ -13,7 +14,7 @@ const HINTS = "1/y once · 2 run · 3 project · n deny (with reason) · tab typ
 export function createApprovals(ctx: RenderContext): ApprovalsView {
   const node = new BoxRenderable(ctx, { flexDirection: "column", flexShrink: 0 });
   const render = (asks: OpenAsk[], denyReasonMode: boolean): void => {
-    for (const child of node.getChildren()) node.remove(child);
+    clearChildren(node);
     if (denyReasonMode) {
       node.add(new TextRenderable(ctx, { content: "deny reason: type it and press enter, or esc to deny without one", fg: "red" }));
       return;
