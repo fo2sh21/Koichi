@@ -29,6 +29,7 @@ export interface DispatcherOptions {
   providerFactory?: () => Provider;
   clients?: ClientStore | null;
   closeClient?: (clientId: string) => void;
+  markClientRevoked?: (clientId: string) => void;
 }
 
 export interface Dispatcher {
@@ -41,7 +42,10 @@ export interface Dispatcher {
 
 export function createDispatcher(opts: DispatcherOptions): Dispatcher {
   const owned = new Map<string, Map<string, Set<number>>>();
-  const deps: SessionDeps = {
+  const revokedClients = new Set<string>();
+  function markClientRevoked(clientId: string): void {
+    revokedClients.add(clientId);
+  }  const deps: SessionDeps = {
     db: opts.db,
     sessions: opts.sessions,
     fanout: opts.fanout,
@@ -93,7 +97,13 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     daemonVersion: opts.daemonVersion,
     capabilities: opts.capabilities,
     async handle(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown> {
-      if (method.startsWith("clients.")) return handleClientsMethod(method, params, ctx, opts);
+      const caller = ctx.client?.clientId;
+      if (caller !== undefined && revokedClients.has(caller)) {
+        throw jsonRpcError(ERROR_CODES.unauthorized, "client revoked");
+      }
+      if (method.startsWith("clients.")) {
+        return handleClientsMethod(method, params, ctx, { ...opts, markClientRevoked });
+      }
       assertProjectAccess(method, params, ctx, deps);
       if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);

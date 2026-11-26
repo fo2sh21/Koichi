@@ -56,6 +56,7 @@ export async function handleClientsMethod(
       throw mapStoreError(e);
     }
     const close = opts.closeClient;
+    opts.markClientRevoked?.(clientId);
     if (close !== undefined) {
       setTimeout(() => {
         try {
