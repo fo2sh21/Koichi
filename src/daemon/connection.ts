@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { scrubSecrets } from "../core/event-log.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
-import { createLineDecoder, encodeMessage } from "../protocol/framing.ts";
+import { createLineDecoder, encodeMessage, extractOversizeId } from "../protocol/framing.ts";
 import { REGISTRY, validateRequest } from "../protocol/registry.ts";
 import { PROTOCOL_VERSION, negotiate } from "../protocol/version.ts";
 import type { Scope } from "../protocol/common.ts";
@@ -69,7 +69,12 @@ function errorMessage(e: unknown): string {
 
 export function createConnection(channel: Channel, handlers: ConnectionHandlers): Connection {
   const connectionId = randomBytes(16).toString("hex");
-  const decoder = createLineDecoder();
+  const oversizeIds: Array<string | number | null | undefined> = [];
+  const decoder = createLineDecoder({
+    onOversizeLine: (head) => {
+      oversizeIds.push(extractOversizeId(head));
+    },
+  });
   let initialized = false;
   let closed = false;
   const auth = handlers.auth ?? null;
@@ -305,7 +310,8 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
     for (const decoded of decoder.push(chunk)) {
       if (!decoded.ok) {
         if (decoded.error.code === "line_too_long") {
-          failFast(null, ERROR_CODES.invalid_request, "line exceeds maxLineBytes");
+          const id = oversizeIds.length > 0 ? oversizeIds.shift() : undefined;
+          failFast(id ?? null, ERROR_CODES.invalid_request, "line exceeds maxLineBytes");
         } else if (decoded.error.code === "invalid_json") {
           send(null, { error: { code: ERROR_CODES.parse_error, message: "line is not valid JSON" } });
         } else {

@@ -1,4 +1,13 @@
-export const DEFAULT_MAX_LINE_BYTES = 4 * 1024 * 1024;
+const LARGEST_SCHEMA_STRING_BYTES = 4 * 1024 * 1024;
+const LINE_OVERHEAD_MARGIN_BYTES = 1024 * 1024;
+export const DEFAULT_MAX_LINE_BYTES = LARGEST_SCHEMA_STRING_BYTES + LINE_OVERHEAD_MARGIN_BYTES;
+
+const OVERSIZE_HEAD_BYTES = 512;
+
+export interface LineDecoderOptions {
+  maxLineBytes?: number;
+  onOversizeLine?: (head: Uint8Array, byteLength: number) => void;
+}
 
 export type FramingErrorCode = "line_too_long" | "invalid_json" | "invalid_jsonrpc";
 
@@ -9,13 +18,36 @@ export interface FramingError {
 
 export type DecodeResult = { ok: true; message: unknown } | { ok: false; error: FramingError };
 
+export interface LineDecoder {
+  push(chunk: string | Uint8Array): DecodeResult[];
+  flush(): DecodeResult[];
+}
+
 export function encodeMessage(msg: unknown): string {
   return JSON.stringify(msg) + "\n";
 }
 
-export interface LineDecoder {
-  push(chunk: string | Uint8Array): DecodeResult[];
-  flush(): DecodeResult[];
+const OVERSIZE_ID_PATTERN = /"id"\s*:\s*("(?:[^"\\]|\\.){0,256}"|-?\d+)/;
+
+export function extractOversizeId(head: Uint8Array): string | number | null | undefined {
+  let text: string;
+  try {
+    text = textDecoder.decode(head);
+  } catch {
+    return undefined;
+  }
+  const m = OVERSIZE_ID_PATTERN.exec(text);
+  if (m === null) return undefined;
+  const raw = m[1]!;
+  if (raw.startsWith('"')) {
+    try {
+      return JSON.parse(raw) as string;
+    } catch {
+      return undefined;
+    }
+  }
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : undefined;
 }
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
@@ -53,9 +85,13 @@ function decodeLine(lineBytes: Uint8Array): DecodeResult | null {
   return { ok: true, message: parsed };
 }
 
-export function createLineDecoder(options?: { maxLineBytes?: number }): LineDecoder {
+export function createLineDecoder(options?: LineDecoderOptions): LineDecoder {
   const max = options?.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
   if (!Number.isInteger(max) || max < 1) throw new RangeError("maxLineBytes must be a positive integer");
+  const notify = options?.onOversizeLine;
+  function headOf(line: Uint8Array): Uint8Array {
+    return line.slice(0, Math.min(line.length, OVERSIZE_HEAD_BYTES));
+  }
   let pending: Uint8Array = new Uint8Array(0);
   let dropping = false;
   function drainLines(allowPartial: boolean): DecodeResult[] {
@@ -70,6 +106,7 @@ export function createLineDecoder(options?: { maxLineBytes?: number }): LineDeco
         continue;
       }
       if (line.length > max) {
+        notify?.(headOf(line), line.length);
         out.push({ ok: false, error: { code: "line_too_long", message: "line exceeds maxLineBytes" } });
         continue;
       }
@@ -79,6 +116,8 @@ export function createLineDecoder(options?: { maxLineBytes?: number }): LineDeco
     if (dropping) {
       pending = new Uint8Array(0);
     } else if (pending.length > max) {
+      const length = pending.length;
+      notify?.(headOf(pending), length);
       pending = new Uint8Array(0);
       dropping = true;
       out.push({ ok: false, error: { code: "line_too_long", message: "line exceeds maxLineBytes" } });
@@ -87,6 +126,7 @@ export function createLineDecoder(options?: { maxLineBytes?: number }): LineDeco
       const line = pending;
       pending = new Uint8Array(0);
       if (line.length > max) {
+        notify?.(headOf(line), line.length);
         out.push({ ok: false, error: { code: "line_too_long", message: "line exceeds maxLineBytes" } });
       } else {
         const decoded = decodeLine(line);
