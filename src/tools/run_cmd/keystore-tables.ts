@@ -18,6 +18,17 @@ export const POWERSHELL_NEEDLES = [
   "dpapi",
 ];
 export const POWERSHELL_SCRIPT_FLAGS = new Set(["command", "c", "file", "f"]);
+export const POWERSHELL_FILE_FLAGS = new Set(["file", "f"]);
+export const POWERSHELL_VALUE_FLAGS = new Set([
+  "executionpolicy",
+  "windowstyle",
+  "workingdirectory",
+  "configurationname",
+  "configurationfile",
+  "inputformat",
+  "outputformat",
+  "psconsolefile",
+]);
 export const POWERSHELL_ENCODED_PARAMS = ["encodedcommand", "encodedarguments"];
 export const POWERSHELL_ENCODED_ALIASES = new Set(["ec", "ea"]);
 export const SECURITY_READ_SUBCOMMANDS = new Set([

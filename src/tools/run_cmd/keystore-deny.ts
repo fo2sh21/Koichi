@@ -7,8 +7,10 @@ import {
   POWERSHELL_ENCODED_ALIASES,
   POWERSHELL_ENCODED_PARAMS,
   POWERSHELL_EXES,
+  POWERSHELL_FILE_FLAGS,
   POWERSHELL_NEEDLES,
   POWERSHELL_SCRIPT_FLAGS,
+  POWERSHELL_VALUE_FLAGS,
   SCRIPT_FLAGS,
   SECRET_SERVICE_EXES,
   SECRET_SERVICE_NEEDLE,
@@ -229,6 +231,32 @@ function powershellStdinScript(rest: readonly string[]): boolean {
   return false;
 }
 
+function powershellFileScript(rest: readonly string[]): boolean {
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (!/^[/-]/.test(a)) continue;
+    const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
+    if (POWERSHELL_FILE_FLAGS.has(flag)) return true;
+  }
+  return false;
+}
+
+function looksLikeScriptPath(a: string): boolean {
+  if (a === "-") return false;
+  return /\.(ps1|psm1|psd1)$/i.test(a) || a.includes("/") || a.includes("\\");
+}
+
+function powershellBareScriptPath(rest: readonly string[]): boolean {
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (!/^[/-]/.test(a)) return looksLikeScriptPath(a);
+    const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
+    if (flag === "command" || flag === "c") return false;
+    if (POWERSHELL_VALUE_FLAGS.has(flag) && !a.includes(":") && !a.includes("=")) i++;
+  }
+  return false;
+}
+
 function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
   if (exe === "bun" || exe === "node") {
     for (let i = 0; i < rest.length; i++) {
@@ -273,6 +301,8 @@ function keystoreDenyDirect(argv: readonly string[]): string | null {
   if (POWERSHELL_EXES.has(exe)) {
     if (powershellEncoded(rest)) return KEYSTORE_REASON;
     if (powershellStdinScript(rest)) return KEYSTORE_REASON;
+    if (powershellFileScript(rest)) return KEYSTORE_REASON;
+    if (powershellBareScriptPath(rest)) return KEYSTORE_REASON;
     if (rest.some((t) => POWERSHELL_NEEDLES.some((n) => t.toLowerCase().includes(n)))) {
       return KEYSTORE_REASON;
     }
