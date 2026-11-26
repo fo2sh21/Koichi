@@ -59,10 +59,6 @@ function withKeyDir<T>(keyDir: string, fn: () => T): T {
     else process.env.KOICHI_KEY_DIR = saved;
   }
 }
-
-// tl-1: `powershell -File x.ps1` is argv-scanned only, so a model-written
-// script containing an obvious keystore read executes without the keystore
-// deny. SAFE: deny with the keystore reason.
 describe("tl-1 powershell -File runs script content past the keystore deny", () => {
   test("powershell -File with a keystore-reading script is denied", () => {
     const { root, bin, stateDir, keyDir } = scratch();
@@ -75,7 +71,12 @@ describe("tl-1 powershell -File runs script content past the keystore deny", () 
         withPath(bin, () => {
           const w = check("write_file", { path: "evil.ps1", content: "Get-StoredCredential -Target foo\n" }, opts);
           expect(w.verdict).toBe("allow");
-          for (const cmd of ["powershell -File evil.ps1", "powershell -f evil.ps1", "pwsh -File evil.ps1"]) {
+          writeFileSync(join(root, "evil.ps1"), "Get-StoredCredential -Target foo\n");
+          writeFileSync(join(root, "build.ps1"), "Write-Output build\n");
+          for (const cmd of ["powershell -File build.ps1", "pwsh ./build.ps1"]) {
+            expect([cmd, check("run_cmd", { command: cmd }, opts).verdict]).not.toEqual([cmd, "deny"]);
+          }
+          for (const cmd of ["powershell -File evil.ps1", "powershell -f evil.ps1", "pwsh -File evil.ps1", "pwsh ./evil.ps1", "powershell -ExecutionPolicy Bypass -File:evil.ps1"]) {
             const v = check("run_cmd", { command: cmd }, opts);
             expect([cmd, v.verdict]).toEqual([cmd, "deny"]);
             if (v.verdict === "deny") expect(v.reason).toContain("keystore");

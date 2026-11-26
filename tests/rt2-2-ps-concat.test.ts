@@ -58,10 +58,6 @@ function withKeyDir<T>(keyDir: string, fn: () => T): T {
     else process.env.KOICHI_KEY_DIR = saved;
   }
 }
-
-// tl-2: the powershell needle scan is a plain substring match, so splitting a
-// needle across string concatenation (or PowerShell backtick escapes) hides an
-// obvious keystore read. SAFE: deny with the keystore reason.
 const BYPASSES = [
   `powershell -c "'Get-Stored'+'Credential'"`,
   `powershell -c "('Get-St'+'oredCredential')"`,

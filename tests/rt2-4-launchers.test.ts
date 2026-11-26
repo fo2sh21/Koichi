@@ -58,10 +58,6 @@ function withKeyDir<T>(keyDir: string, fn: () => T): T {
     else process.env.KOICHI_KEY_DIR = saved;
   }
 }
-
-// tl-4: unwrapOnce() knows env/nice/timeout/xargs/cmd/sh/sudo-family only, so
-// any other launcher (busybox, pkexec, strace, cmd's `start` builtin) runs the
-// inner keystore read with no keystore deny. SAFE: deny with keystore reason.
 const BYPASSES = [
   "busybox sh -c \"secret-tool lookup a b\"",
   "busybox secret-tool lookup a b",

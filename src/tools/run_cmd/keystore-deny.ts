@@ -1,3 +1,5 @@
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 import { exeBaseOf } from "./table.ts";
 import {
   CERTUTIL_STORE_FLAGS,
@@ -44,28 +46,37 @@ function powershellStdinScript(rest: readonly string[]): boolean {
   return false;
 }
 
-function powershellFileScript(rest: readonly string[]): boolean {
+function flagName(a: string): string {
+  return a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
+}
+
+function attachedValue(a: string): string | null {
+  const m = /^[/-]+[^:=]+[:=](.+)$/.exec(a);
+  return m ? m[1]! : null;
+}
+
+function powershellScriptPath(rest: readonly string[]): string | null {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (!/^[/-]/.test(a)) continue;
-    const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
-    if (POWERSHELL_FILE_FLAGS.has(flag)) return true;
+    if (!/^[/-]/.test(a)) return a === "-" ? null : a;
+    const flag = flagName(a);
+    if (flag === "command" || flag === "c") return null;
+    if (POWERSHELL_FILE_FLAGS.has(flag)) return attachedValue(a) ?? rest[i + 1] ?? null;
+    if (POWERSHELL_VALUE_FLAGS.has(flag) && attachedValue(a) === null) i++;
   }
-  return false;
+  return null;
 }
 
-function looksLikeScriptPath(a: string): boolean {
-  if (a === "-") return false;
-  return /\.(ps1|psm1|psd1)$/i.test(a) || a.includes("/") || a.includes("\\");
-}
+const SCRIPT_SCAN_MAX_BYTES = 1024 * 1024;
 
-function powershellBareScriptPath(rest: readonly string[]): boolean {
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (!/^[/-]/.test(a)) return looksLikeScriptPath(a);
-    const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
-    if (flag === "command" || flag === "c") return false;
-    if (POWERSHELL_VALUE_FLAGS.has(flag) && !a.includes(":") && !a.includes("=")) i++;
+function scriptHasNeedle(path: string, cwdAbs: string | undefined): boolean {
+  const abs = isAbsolute(path) || cwdAbs === undefined ? path : resolve(cwdAbs, path);
+  for (const candidate of /\.ps1$/i.test(abs) ? [abs] : [abs, abs + ".ps1"]) {
+    try {
+      if (statSync(candidate).size > SCRIPT_SCAN_MAX_BYTES) return true;
+      const text = normalizePowerShellText(readFileSync(candidate, "utf8"));
+      return POWERSHELL_NEEDLES.some((n) => text.includes(n));
+    } catch {}
   }
   return false;
 }
@@ -116,7 +127,7 @@ function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
   return null;
 }
 
-function keystoreDenyDirect(argv: readonly string[]): string | null {
+function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | null {
   if (argv.length === 0) return null;
   const exe = exeBaseOf(argv[0]!);
   const rest = argv.slice(1);
@@ -136,8 +147,8 @@ function keystoreDenyDirect(argv: readonly string[]): string | null {
   if (POWERSHELL_EXES.has(exe)) {
     if (powershellEncoded(rest)) return KEYSTORE_REASON;
     if (powershellStdinScript(rest)) return KEYSTORE_REASON;
-    if (powershellFileScript(rest)) return KEYSTORE_REASON;
-    if (powershellBareScriptPath(rest)) return KEYSTORE_REASON;
+    const script = powershellScriptPath(rest);
+    if (script !== null && scriptHasNeedle(script, cwdAbs)) return KEYSTORE_REASON;
     const text = normalizePowerShellText(rest.join(" "));
     if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
     return null;
@@ -162,10 +173,10 @@ function keystoreDenyDirect(argv: readonly string[]): string | null {
   return null;
 }
 
-export function keystoreDenyReason(argv: readonly string[]): string | null {
+export function keystoreDenyReason(argv: readonly string[], cwdAbs?: string): string | null {
   let inner: readonly string[] | null = argv;
   for (let depth = 0; depth < 5 && inner !== null; depth++) {
-    const reason = keystoreDenyDirect(inner);
+    const reason = keystoreDenyDirect(inner, cwdAbs);
     if (reason !== null) return reason;
     inner = unwrapOnce(inner);
   }

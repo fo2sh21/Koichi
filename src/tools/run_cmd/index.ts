@@ -159,8 +159,6 @@ function checkRunCmd(
     return { abs: rootReal, size: 0, exists: true, inProjectRoot: true, matchedRootReal: rootReal };
   }
   if (rec.tail !== undefined) return { reason: "tail requires readHandle" };
-  const rawKeystoreDeny = typeof rec.command === "string" ? keystoreRawDenyReason(rec.command) : null;
-  if (rawKeystoreDeny) return { reason: rawKeystoreDeny };
   let cwdAbs = rootReal;
   let cwdAutoRoot: string | undefined;
   if (rec.cwd !== undefined) {
@@ -174,7 +172,11 @@ function checkRunCmd(
   }
   const parsed = parseCommand(rec.command as string);
   const base = { inProjectRoot: containedIn(rootReal, cwdAbs), matchedRootReal: cwdAutoRoot ?? rootReal, ...(cwdAutoRoot ? { autoRoot: cwdAutoRoot } : {}) };
-  if (!parsed.ok) return { abs: cwdAbs, size: 0, exists: false, ...base };
+  if (!parsed.ok) {
+    const rawKeystoreDeny = keystoreRawDenyReason(rec.command as string);
+    if (rawKeystoreDeny) return { reason: rawKeystoreDeny };
+    return { abs: cwdAbs, size: 0, exists: false, ...base };
+  }
   let selfConfig = false;
   for (const stage of parsed.chain.stages) {
     const gitConfigDeny = gitConfigOverrideReason(stage.argv);

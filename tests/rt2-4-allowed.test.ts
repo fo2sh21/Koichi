@@ -58,10 +58,6 @@ function withKeyDir<T>(keyDir: string, fn: () => T): T {
     else process.env.KOICHI_KEY_DIR = saved;
   }
 }
-
-// Benign look-alikes of the tl-4 bypass shapes must keep their old verdicts:
-// the launcher unwrapping only feeds the keystore deny, it must not deny (or
-// otherwise disturb) commands that never touch the OS keystore.
 const UNCHANGED: Array<[string, "allow" | "ask"]> = [
   ["busybox ls", "allow"],
   ["pkexec true", "ask"],

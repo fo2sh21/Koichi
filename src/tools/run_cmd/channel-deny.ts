@@ -89,5 +89,5 @@ export function channelDenyReason(
     }
     return null;
   }
-  return keystoreDenyReason(argv);
+  return keystoreDenyReason(argv, ctx.cwdAbs);
 }

@@ -58,10 +58,6 @@ function withKeyDir<T>(keyDir: string, fn: () => T): T {
     else process.env.KOICHI_KEY_DIR = saved;
   }
 }
-
-// tl-3: rundll32 is denied only when an argument literally contains
-// "keymgr.dll", and certutil is not scanned at all, so the same credential
-// reads pass without the keystore deny. SAFE: deny with keystore reason.
 const BYPASSES = [
   "rundll32 keymgr,KRShowKeyMgr",
   "rundll32 KEYMGR~1.DLL,KRShowKeyMgr",
