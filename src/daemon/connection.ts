@@ -17,10 +17,13 @@ export interface ConnectionContext {
   readonly connectionId: string;
   readonly closed: boolean;
   readonly client: AuthedClient | null;
+  readonly channel: ConnectionChannel;
   bufferedBytes(): number;
   sendNotification(method: string, params: unknown): void;
   close(): void;
 }
+
+export type ConnectionChannel = "pipe" | "stdio";
 
 export interface AuthedClient {
   clientId: string;
@@ -46,6 +49,7 @@ export interface ConnectionHandlers {
   daemonVersion: string;
   capabilities: string[];
   auth?: ConnectionAuth;
+  channel?: ConnectionChannel;
   onRequest(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown> | unknown;
   onClose?(): void;
 }
@@ -83,6 +87,7 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
     get client(): AuthedClient | null {
       return authed;
     },
+    channel: handlers.channel ?? "pipe",
     bufferedBytes(): number {
       try {
         return channel.bufferedBytes();

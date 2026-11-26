@@ -10,6 +10,9 @@ import { SessionStore } from "./sessions/store.ts";
 import { handleSessionMethod, isSessionMethod } from "./sessions/methods.ts";
 import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
+import type { ClientStore } from "./auth/client-store.ts";
+import { handleClientsMethod } from "./clients-methods.ts";
+import { assertProjectAccess } from "./project-access.ts";
 
 export { jsonRpcError } from "./sessions/errors.ts";
 
@@ -21,6 +24,8 @@ export interface DispatcherOptions {
   db: Database;
   stateDir: string;
   providerFactory?: () => Provider;
+  clients?: ClientStore | null;
+  closeClient?: (clientId: string) => void;
 }
 
 export interface Dispatcher {
@@ -85,6 +90,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     daemonVersion: opts.daemonVersion,
     capabilities: opts.capabilities,
     async handle(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown> {
+      if (method.startsWith("clients.")) return handleClientsMethod(method, params, ctx, opts);
+      assertProjectAccess(method, params, ctx, deps);
       if (isSessionMethod(method)) return handleSessionMethod(method, params, ctx, opts, deps);
       if (method === "prompt") {
         const p = params as { sessionId: string; text: string };

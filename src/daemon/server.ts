@@ -69,6 +69,10 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     db,
     stateDir,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
+    get clients() {
+      return daemonAuth ? daemonAuth.clients : null;
+    },
+    closeClient: (clientId: string) => closeClient(clientId),
   });
 
   let lock: DaemonLock | null = null;
@@ -114,6 +118,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
       daemonVersion,
       capabilities,
       ...(daemonAuth ? { auth: daemonAuth.auth } : {}),
+      channel: stdio ? "stdio" : "pipe",
       onRequest: (method, params, ctx) => dispatcher.handle(method, params, ctx),
       onClose: () => {
         dispatcher.releaseConnection(conn.connectionId);
@@ -127,6 +132,17 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
       },
     });
     connsById.set(conn.connectionId, conn);
+  }
+
+  function closeClient(clientId: string): void {
+    const set = connsByClient.get(clientId);
+    if (!set) return;
+    for (const conn of [...set]) {
+      try {
+        conn.close();
+      } catch {}
+    }
+    connsByClient.delete(clientId);
   }
 
   async function doShutdown(): Promise<void> {
@@ -191,16 +207,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     endpoint,
     sessions,
     clients: daemonAuth ? daemonAuth.clients : null,
-    closeClient: (clientId: string) => {
-      const set = connsByClient.get(clientId);
-      if (!set) return;
-      for (const conn of [...set]) {
-        try {
-          conn.close();
-        } catch {}
-      }
-      connsByClient.delete(clientId);
-    },
+    closeClient,
     close: () => doShutdown(),
     waitClosed: () =>
       new Promise<void>((resolve) => {
