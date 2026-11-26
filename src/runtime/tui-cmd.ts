@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { ChildProcess } from "node:child_process";
+import type { ClientInfo, DaemonClient } from "../client/types.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { readCredentialFile, type Credential } from "../daemon/auth/credential.ts";
 
@@ -11,12 +12,14 @@ export interface TuiCmdOptions {
   readonly sessionId: string | undefined;
   readonly title: string | undefined;
   readonly noDaemon: boolean;
+  readonly continueLast: boolean;
   readonly credential: string | undefined;
 }
 
+const TUI_CLIENT: ClientInfo = { name: "koichi-tui", version: "0.0.0", kind: "human" };
 const MODES: ReadonlySet<string> = new Set(["plan", "build", "auto"]);
 const USAGE =
-  'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--session id] [--title text] [--no-daemon] [--credential file]';
+  'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--session id | --continue] [--title text] [--no-daemon] [--credential file]';
 
 export function parseTuiArgs(raw: string[]): TuiCmdOptions {
   let projectRoot = process.cwd();
@@ -26,12 +29,18 @@ export function parseTuiArgs(raw: string[]): TuiCmdOptions {
   let sessionId: string | undefined;
   let title: string | undefined;
   let noDaemon = false;
+  let continueLast = false;
   let credential: string | undefined;
   let i = 0;
   while (i < raw.length) {
     const arg = raw[i]!;
     if (arg === "--no-daemon") {
       noDaemon = true;
+      i++;
+      continue;
+    }
+    if (arg === "--continue") {
+      continueLast = true;
       i++;
       continue;
     }
@@ -70,7 +79,17 @@ export function parseTuiArgs(raw: string[]): TuiCmdOptions {
     if (arg.startsWith("--")) throw new Error(`tui: unknown flag ${name}`);
     throw new Error(USAGE);
   }
-  return { projectRoot: resolve(projectRoot), stateDir, mode, model, sessionId, title, noDaemon, credential };
+  if (continueLast && sessionId !== undefined) throw new Error("tui: use --session or --continue, not both");
+  return { projectRoot: resolve(projectRoot), stateDir, mode, model, sessionId, title, noDaemon, continueLast, credential };
+}
+
+function samePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
+}
+
+async function latestSession(client: DaemonClient, projectRoot: string): Promise<string | undefined> {
+  const res = await client.request<{ sessions: { sessionId: string; projectRoot: string }[] }>("sessions.list", { limit: 1000 });
+  return res.sessions.find((s) => samePath(s.projectRoot, projectRoot))?.sessionId;
 }
 
 export async function runTuiCommand(args: string[]): Promise<number> {
@@ -94,11 +113,12 @@ export async function runTuiCommand(args: string[]): Promise<number> {
   try {
     const client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
       childRef.child = c;
-    });
+    }, TUI_CLIENT);
     try {
+      const sessionId = opts.continueLast ? await latestSession(client, opts.projectRoot) : opts.sessionId;
       const { runTui } = await import("../../packages/tui/src/app.ts");
       const handle = await runTui(client, {
-        sessionId: opts.sessionId,
+        sessionId,
         projectRoot: opts.projectRoot,
         title: opts.title,
         mode: opts.mode,

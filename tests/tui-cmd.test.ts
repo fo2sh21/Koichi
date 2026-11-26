@@ -23,3 +23,9 @@ test("tui args reject bad mode and unknown flags", () => {
   expect(() => parseTuiArgs(["--bogus"])).toThrow();
   expect(() => parseTuiArgs(["--session"])).toThrow();
 });
+
+test("tui --continue resumes the latest session and excludes --session", () => {
+  expect(parseTuiArgs(["--continue"]).continueLast).toBe(true);
+  expect(parseTuiArgs([]).continueLast).toBe(false);
+  expect(() => parseTuiArgs(["--continue", "--session", "s1"])).toThrow();
+});
