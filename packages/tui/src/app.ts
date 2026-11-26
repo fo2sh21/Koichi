@@ -381,18 +381,16 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   })();
   void pump;
 
-  const finish = async (): Promise<void> => {
-    if (finished) return;
+  let finishPromise: Promise<void> | null = null;
+  const finish = (): Promise<void> => {
+    if (finishPromise) return finishPromise;
     finished = true;
-    try {
-      await client.request("sessions.unsubscribe", { sessionId: sid });
-    } catch { /* best effort */ }
-    if (opts?.onClose) {
-      try {
-        await opts.onClose();
-      } catch { /* best effort */ }
-    }
-    resolveClosed();
+    finishPromise = (async () => {
+      try { await client.request("sessions.unsubscribe", { sessionId: sid }); } catch {}
+      if (opts?.onClose) { try { await opts.onClose(); } catch {} }
+      resolveClosed();
+    })();
+    return finishPromise;
   };
 
   return { root, focusInput: () => input.focus(), close: finish, closed };

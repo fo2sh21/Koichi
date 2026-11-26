@@ -1,5 +1,5 @@
 import { readDbBlob } from "../core/db-blobs.ts";
-import { onEventsAppended, type LogEvent } from "../core/event-log.ts";
+import { onEventsAppended, scrubSecrets, type LogEvent } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { decodeTranscriptItem } from "../core/transcript.ts";
 import { DeltaParams, EventParams } from "../protocol/events.ts";
@@ -246,7 +246,10 @@ export class Fanout {
         .get(sessionId) as { mode: string | null; model: string | null } | null;
       if (srow) {
         if (srow.mode === "plan" || srow.mode === "build" || srow.mode === "auto") mode = srow.mode;
-        if (typeof srow.model === "string" && srow.model.trim().length > 0) model = srow.model.trim().slice(0, 256);
+        if (typeof srow.model === "string" && srow.model.trim().length > 0) {
+          const scrubbed = scrubSecrets(srow.model.trim());
+          if (typeof scrubbed === "string" && scrubbed.length > 0) model = scrubbed.slice(0, 256);
+        }
       }
     } catch {}
     if (mode === null) {

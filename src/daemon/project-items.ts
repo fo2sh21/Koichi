@@ -252,7 +252,7 @@ function terminalReason(payload: Record<string, unknown>): string | null {
   if (!reason) return detail ?? nonEmptyStr(payload, "summary");
   const sub = nonEmptyStr(payload, "subReason");
   const head = sub && sub !== reason ? `${reason} (${sub})` : reason;
-  return detail && detail !== reason ? `${head}: ${detail}` : head;
+  return detail && detail !== reason && detail !== sub ? `${head}: ${detail}` : head;
 }
 
 export function projectRunTerminal(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
