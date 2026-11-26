@@ -23,7 +23,7 @@ function prefix(kind: Row["kind"]): { label: string; fg: string } {
 }
 
 function toolText(row: Extract<Row, { kind: "tool" }>): string {
-  const head = `${row.tool} ${row.status}: ${row.summary}`;
+  const head = `${row.tool} ${row.status ?? "running"}: ${row.summary ?? row.title}`;
   const out = row.output ? `\n${row.output}` : "";
   const edit = row.edit ? `\nedit ${row.edit.path} (+${row.edit.added} -${row.edit.removed})` : "";
   return head + out + edit;
@@ -34,6 +34,8 @@ function rowText(row: Row): string {
     case "assistant": return row.text;
     case "tool": return toolText(row);
     case "error": return row.message;
+    case "verifier": return row.detail;
+    case "compaction": return `compacted ${row.before} -> ${row.after}`;
     default: return row.text;
   }
 }
