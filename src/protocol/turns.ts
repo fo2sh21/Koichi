@@ -38,12 +38,24 @@ export const TurnEditLastParams = z.strictObject({
 });
 export const TurnEditLastResult = z.strictObject({ sessionId: SessionId });
 
+export const Via = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9:._@-]+$/, "via must match [A-Za-z0-9:._@-]{1,128}");
+export type Via = z.infer<typeof Via>;
+
+export const AutoApprovedBy = z.enum(["exec-policy"]);
+export type AutoApprovedBy = z.infer<typeof AutoApprovedBy>;
+
 export const ApprovalsRespondParams = z.strictObject({
   sessionId: SessionId,
   askId: AskId,
   argHash: z.string().min(1).max(512),
   decision: z.enum(["once", "run", "project", "deny"]),
   reason: z.string().max(4096).optional(),
+  via: Via.optional(),
+  autoApprovedBy: AutoApprovedBy.optional(),
 });
 export const ApprovalsRespondResult = z.strictObject({
   accepted: z.boolean(),
@@ -54,6 +66,7 @@ export const AskUserRespondParams = z.strictObject({
   sessionId: SessionId,
   askId: AskId,
   answer: z.string().max(1000000),
+  via: Via.optional(),
 });
 export const AskUserRespondResult = z.strictObject({
   accepted: z.boolean(),

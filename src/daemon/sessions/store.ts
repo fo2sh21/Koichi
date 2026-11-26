@@ -21,6 +21,7 @@ export interface PendingAsk {
   argHash: string;
   proposalEventId: number;
   kind: string;
+  askScope?: string;
 }
 
 export interface ActiveTurn {

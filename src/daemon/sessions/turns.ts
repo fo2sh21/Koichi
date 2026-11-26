@@ -89,11 +89,13 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   if (!paused) return null;
   let reason = "";
   let tool: string | null = null;
+  let askScope: string | null = null;
   let unverified: number[] = [];
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
     if (typeof rec["tool"] === "string") tool = rec["tool"];
+    if (typeof rec["askScope"] === "string") askScope = rec["askScope"];
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
@@ -116,6 +118,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     argHash: argHash(proposal.tool, proposal.args),
     proposalEventId: paused.parent_id,
     kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
+    ...(askScope !== null ? { askScope } : {}),
   };
 }
 

@@ -30,6 +30,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "autoApprovedBy": {
+            "enum": [
+              "exec-policy"
+            ],
+            "type": "string"
+          },
           "decision": {
             "enum": [
               "once",
@@ -46,6 +52,12 @@
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9:._@-]+$",
             "type": "string"
           }
         },
@@ -94,6 +106,12 @@
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
+            "type": "string"
+          },
+          "via": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9:._@-]+$",
             "type": "string"
           }
         },
