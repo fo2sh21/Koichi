@@ -214,7 +214,7 @@ describe("m3a proof: daemon surface", () => {
     await daemon1.close();
   });
 
-  test.todo("interrupt mid-tool leaves no dangling tool call (bug: interrupted tool.proposed gets no outcome event)", async () => {
+  test("interrupt mid-tool leaves no dangling tool call", async () => {
     const { root, stateDir } = makeDirs("lma-m3a-interrupt-");
     const provider = scripted([
       {

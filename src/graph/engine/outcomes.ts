@@ -1,4 +1,5 @@
 import { appendEvent, finishRun } from "../../core/event-log.ts";
+import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts";
 import { defaultStateDir, writeManifest } from "../../core/state-dir.ts";
 import { verifyCompletionIntegrity } from "../verifier.ts";
@@ -108,6 +109,7 @@ export function finishInterrupted(
   releaseActiveLeaseSafe(rc);
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
   if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
+    withLogWriteRetry("interrupt.close_tool_calls", () => closeOpenToolCalls(db, runId));
     withLogWriteRetry("finishRun.interrupted", () =>
       finishRun(
         db,
@@ -259,4 +261,59 @@ export function completeRunOrAwaitUnverified(
     state: Object.fromEntries(stateMap.entries()),
     events: safeReadRun(db, runId),
   };
+}
+
+type Row = { id: number; parent_id: number | null; kind: string; payload: string };
+
+function parse(payload: string): Record<string, unknown> {
+  try {
+    return JSON.parse(payload) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+export function closeOpenToolCalls(db: Database, runId: string): void {
+  const rows = db
+    .query(
+      "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.approved', 'tool.result', 'tool.denied') ORDER BY seq ASC",
+    )
+    .all(runId) as Row[];
+  const proposals = new Map<number, Record<string, unknown>>();
+  const approvedFor = new Map<number, number>();
+  const proposalOfApproved = new Map<number, number>();
+  const closed = new Set<number>();
+  for (const r of rows) {
+    const p = parse(r.payload);
+    if (r.kind === "tool.proposed") {
+      proposals.set(r.id, p);
+    } else if (r.kind === "tool.approved") {
+      const propId = typeof p.proposalId === "number" ? p.proposalId : r.parent_id;
+      if (typeof propId === "number") {
+        approvedFor.set(propId, r.id);
+        proposalOfApproved.set(r.id, propId);
+      }
+    } else {
+      if (typeof p.proposalId === "number") closed.add(p.proposalId);
+      if (typeof r.parent_id === "number") {
+        closed.add(proposalOfApproved.get(r.parent_id) ?? r.parent_id);
+      }
+    }
+  }
+  for (const [id, p] of proposals) {
+    if (closed.has(id)) continue;
+    appendEvent(
+      db,
+      runId,
+      "tool.result",
+      {
+        ...(typeof p.nodeId === "string" ? { nodeId: p.nodeId } : {}),
+        proposalId: id,
+        tool: typeof p.tool === "string" ? p.tool : "unknown",
+        ok: false,
+        reason: "interrupted",
+      },
+      { parentId: approvedFor.get(id) ?? id, actor: "kernel" },
+    );
+  }
 }

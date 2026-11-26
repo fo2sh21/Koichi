@@ -1,4 +1,5 @@
 import { appendEvent, finishRun, readRun } from "../../core/event-log.ts";
+import { closeOpenToolCalls } from "../../graph/engine/outcomes.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
 import { argHash } from "../../gateway/grants.ts";
@@ -238,6 +239,7 @@ export function interruptTurn(deps: SessionDeps, sessionId: string): void {
   turn.controller.abort();
   if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
     try {
+      closeOpenToolCalls(deps.db, turn.runId);
       finishRun(deps.db, turn.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
     } catch {}
     logTurnEnded(deps, session, turn.runId, "interrupted");
