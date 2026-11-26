@@ -1,5 +1,6 @@
 import type { EffectClass } from "../contracts.ts";
 import { classifyVercelStage } from "./vercel.ts";
+import { inlineCodeOf } from "./inline-code.ts";
 
 export interface StageClass {
   effectClass: EffectClass;
@@ -130,7 +131,7 @@ export function writesOutput(exe: string, a: string): boolean {
 }
 
 function isPython(exe: string): boolean {
-  return exe === "python" || /^python3(\.\d+)?$/.test(exe);
+  return exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe);
 }
 
 function hasScriptFile(args: string[]): boolean {
@@ -241,11 +242,10 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "php" && rest.some((a) => a.startsWith("-r"))) return OPAQUE;
   if ((exe === "pypy" || exe === "pypy3") && rest.some((a) => a.startsWith("-c"))) return OPAQUE;
   if (exe === "git" && gitRunsUploadPack(rest)) return OPAQUE;
-  if (exe === "node" && rest.some((a) => a === "-e" || a === "--eval" || a.startsWith("--eval=") || a === "-p")) {
+  if ((exe === "node" || exe === "bun" || exe === "deno") && inlineCodeOf(exe, rest) !== null) {
     return OPAQUE;
   }
-  if (exe === "bun" && rest.some((a) => a === "-e" || a === "--eval" || a.startsWith("--eval="))) return OPAQUE;
-  if (isPython(exe) && rest.includes("-c")) return OPAQUE;
+  if (isPython(exe) && inlineCodeOf(exe, rest) !== null) return OPAQUE;
   if (rest.length === 1 && VERSION_FLAGS.has(rest[0]!)) return READONLY;
   if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-")) return OPAQUE;
   if (exe === "git" && gitHasConfigOverride(rest)) return OPAQUE;

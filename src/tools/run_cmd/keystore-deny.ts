@@ -20,6 +20,7 @@ import {
   SECURITY_READ_SUBCOMMANDS,
 } from "./keystore-tables.ts";
 import { unwrapOnce } from "./keystore-unwrap.ts";
+import { inlineCodeOf as sharedInlineCodeOf } from "./inline-code.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
 
@@ -97,22 +98,8 @@ export function keystoreRawDenyReason(command: string): string | null {
 }
 
 function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
-  if (exe === "bun" || exe === "node") {
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i]!;
-      if (a === "-e" || a === "--eval" || a === "-p") return rest.slice(i + 1).join(" ");
-      if (a.startsWith("--eval=")) return a.slice("--eval=".length);
-    }
-    return null;
-  }
-  if (exe === "deno") {
-    if (rest[0] === "eval") return rest.slice(1).join(" ");
-    return null;
-  }
-  if (exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe)) {
-    const at = rest.indexOf("-c");
-    if (at < 0) return null;
-    return rest.slice(at + 1).join(" ");
+  if (exe === "bun" || exe === "node" || exe === "deno" || exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe)) {
+    return sharedInlineCodeOf(exe, rest);
   }
   if (exe === "ruby" || exe === "perl") {
     for (let i = 0; i < rest.length; i++) {
