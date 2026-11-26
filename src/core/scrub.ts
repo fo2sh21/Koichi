@@ -269,7 +269,7 @@ function renderPrefix(text: string, spans: readonly ReplacementSpan[], limit: nu
   return out;
 }
 
-function scrubSecretValuesOnlyWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
+export function scrubSecretValuesOnlyWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
   const secretSpans = findSecretSpans(value, false);
   if (secretSpans.length === 0) return { out: value, matchedSecretValue: false };
   const spans = secretSpans.map((s) => ({ ...s, replacement: "[REDACTED:VALUE]" }));

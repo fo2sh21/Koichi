@@ -4,7 +4,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
 import { findOpenEffectApprovals } from "./open-approvals.ts";
-import { scrubStringWithFlag } from "./scrub.ts";
+import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag } from "./scrub.ts";
 import { ensureSessionColumns } from "./session-projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 
@@ -1285,7 +1285,7 @@ export function scrubSecrets(
     seen.add(value);
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      const keyScrub = scrubSecretValuesWithFlag(k);
+      const keyScrub = scrubSecretValuesOnlyWithFlag(k);
       let nk = keyScrub.out;
       if (keyScrub.matchedSecretValue && tracker) tracker.secretSuspect = true;
       if (Object.prototype.hasOwnProperty.call(out, nk)) {
