@@ -257,6 +257,21 @@ function powershellBareScriptPath(rest: readonly string[]): boolean {
   return false;
 }
 
+function normalizePowerShellText(s: string): string {
+  return s.replace(/`/g, "").replace(/['"]/g, "").replace(/\+/g, "").toLowerCase();
+}
+
+function powershellExeMentioned(raw: string): boolean {
+  return /(^|[^a-z0-9_])(powershell|pwsh)(\.exe)?($|[^a-z0-9_])/.test(raw);
+}
+
+export function keystoreRawDenyReason(command: string): string | null {
+  const text = normalizePowerShellText(command);
+  if (!powershellExeMentioned(text)) return null;
+  if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
+  return null;
+}
+
 function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
   if (exe === "bun" || exe === "node") {
     for (let i = 0; i < rest.length; i++) {
@@ -303,9 +318,8 @@ function keystoreDenyDirect(argv: readonly string[]): string | null {
     if (powershellStdinScript(rest)) return KEYSTORE_REASON;
     if (powershellFileScript(rest)) return KEYSTORE_REASON;
     if (powershellBareScriptPath(rest)) return KEYSTORE_REASON;
-    if (rest.some((t) => POWERSHELL_NEEDLES.some((n) => t.toLowerCase().includes(n)))) {
-      return KEYSTORE_REASON;
-    }
+    const text = normalizePowerShellText(rest.join(" "));
+    if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
     return null;
   }
   if (exe === "security") {

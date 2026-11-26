@@ -15,6 +15,7 @@ import {
 } from "../contracts.ts";
 import { readBackground, startBackground, stopBackground } from "./background.ts";
 import { channelDenyReason } from "./channel-deny.ts";
+import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand, stageWriteTargets } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { parseCommand } from "./parse.ts";
@@ -158,6 +159,8 @@ function checkRunCmd(
     return { abs: rootReal, size: 0, exists: true, inProjectRoot: true, matchedRootReal: rootReal };
   }
   if (rec.tail !== undefined) return { reason: "tail requires readHandle" };
+  const rawKeystoreDeny = typeof rec.command === "string" ? keystoreRawDenyReason(rec.command) : null;
+  if (rawKeystoreDeny) return { reason: rawKeystoreDeny };
   let cwdAbs = rootReal;
   let cwdAutoRoot: string | undefined;
   if (rec.cwd !== undefined) {
