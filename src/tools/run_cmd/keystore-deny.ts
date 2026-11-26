@@ -95,9 +95,9 @@ function decodeScriptBytes(buf: Buffer): string {
   return buf.toString("utf8");
 }
 
-function scanScriptBytes(abs: string, match: (text: string) => boolean): boolean {
+function scanScriptBytes(abs: string, match: (text: string) => boolean, overCap = true): boolean {
   try {
-    if (statSync(abs).size > SCRIPT_SCAN_MAX_BYTES) return true;
+    if (statSync(abs).size > SCRIPT_SCAN_MAX_BYTES) return overCap;
   } catch {
     return false;
   }
@@ -226,7 +226,7 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
   const scriptArg = interpreterScriptOf(exe, rest, cwdAbs);
   if (scriptArg !== null) {
     const abs = isAbsolute(scriptArg) || cwdAbs === undefined ? scriptArg : resolve(cwdAbs, scriptArg);
-    if (scanScriptBytes(abs, inlineCodeNeedleHit)) return KEYSTORE_REASON;
+    if (scanScriptBytes(abs, inlineCodeNeedleHit, false)) return KEYSTORE_REASON;
   }
   return null;
 }
