@@ -104,6 +104,30 @@ describe("rt3 state pinning", () => {
     }
   });
 
+  test("closeOpenToolCalls marks an executing approved tool unconfirmed instead of a result", () => {
+    const db = openLog(":memory:");
+    try {
+      runningWriteRun(db, "executing");
+      const prop = appendEvent(db, "executing", "tool.proposed", { tool: "write_file" }, { actor: "model" });
+      const app = appendEvent(
+        db,
+        "executing",
+        "tool.approved",
+        { proposalId: prop.id, tool: "write_file", tier: "write", effectClass: "file_write" },
+        { parentId: prop.id, actor: "kernel" },
+      );
+      closeOpenToolCalls(db, "executing");
+      const events = readRun(db, "executing");
+      const unconfirmed = events.filter((e) => e.kind === "unconfirmed_effect");
+      expect(unconfirmed.length).toBe(1);
+      expect(JSON.parse(unconfirmed[0].payload)).toMatchObject({ approvedEventId: app.id, proposalId: prop.id });
+      expect(unconfirmed[0].parent_id).toBe(app.id);
+      expect(events.some((e) => e.kind === "tool.result")).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
   test("closeOpenToolCalls keeps tool.result for read-effect approvals", () => {
     const db = openLog(":memory:");
     try {

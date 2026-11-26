@@ -1,4 +1,5 @@
 import { appendEvent, finishRun } from "../../core/event-log.ts";
+import { findOpenEffectApprovals } from "../../core/open-approvals.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts";
 import { defaultStateDir, writeManifest } from "../../core/state-dir.ts";
@@ -276,7 +277,7 @@ function parse(payload: string): Record<string, unknown> {
 export function closeOpenToolCalls(db: Database, runId: string): void {
   const rows = db
     .query(
-      "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.approved', 'tool.result', 'tool.denied') ORDER BY seq ASC",
+      "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.approved', 'tool.result', 'tool.denied', 'unconfirmed_effect') ORDER BY seq ASC",
     )
     .all(runId) as Row[];
   const proposals = new Map<number, Record<string, unknown>>();
@@ -300,8 +301,29 @@ export function closeOpenToolCalls(db: Database, runId: string): void {
       }
     }
   }
+  const openByApprovedId = new Map(
+    findOpenEffectApprovals(rows.filter((r) => r.kind !== "tool.proposed")).map((o) => [o.id, o]),
+  );
   for (const [id, p] of proposals) {
     if (closed.has(id)) continue;
+    const approvedId = approvedFor.get(id);
+    const open = typeof approvedId === "number" ? openByApprovedId.get(approvedId) : undefined;
+    if (open) {
+      appendEvent(
+        db,
+        runId,
+        "unconfirmed_effect",
+        {
+          approvedEventId: open.id,
+          proposalId: open.proposalId ?? id,
+          tool: open.tool,
+          effectClass: open.effectClass,
+          reason: "interrupted_in_flight_mutation",
+        },
+        { parentId: open.id, actor: "kernel" },
+      );
+      continue;
+    }
     appendEvent(
       db,
       runId,

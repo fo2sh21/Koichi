@@ -257,7 +257,8 @@ describe("m3a proof: daemon surface", () => {
       expect(items.filter((i) => i["type"] === "turn.ended")).toHaveLength(1);
       expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "interrupted" });
       expect(readRun(db, turnId).filter((e) => e.kind === "tool.proposed")).toHaveLength(1);
-      expect(readRun(db, turnId).filter((e) => e.kind === "tool.result")).toHaveLength(1);
+      expect(readRun(db, turnId).filter((e) => e.kind === "tool.result")).toHaveLength(0);
+      expect(readRun(db, turnId).filter((e) => e.kind === "unconfirmed_effect")).toHaveLength(1);
       const status = (db.query("SELECT status FROM runs WHERE id = ?").get(turnId) as { status: string }).status;
       expect(status).toBe("interrupted");
       expect(readRun(db, turnId).some((e) => e.kind === "run.interrupted")).toBe(true);
