@@ -64,7 +64,7 @@ function storePath(stateDir: string): string {
   return join(stateDir, "clients.json");
 }
 
-function ensureClientsRun(db: SqlDb): void {
+export function ensureClientsRun(db: SqlDb): void {
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(CLIENTS_RUN_ID) as unknown as { status: string } | null;
   if (row === null) {
     startRun(db, CLIENTS_RUN_ID, { tier: "direct", profile: "coding" });

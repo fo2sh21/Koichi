@@ -1,7 +1,7 @@
-import { appendEvent, startRun } from "../../core/event-log.ts";
+import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import type { AuthedClient, ConnectionAuth, ConnectionContext } from "../connection.ts";
-import { CLIENTS_RUN_ID, ClientStore, ensureLocalClient } from "./client-store.ts";
+import { CLIENTS_RUN_ID, ClientStore, ensureClientsRun, ensureLocalClient } from "./client-store.ts";
 import { loadOrCreateHostIdentity, type HostIdentity } from "./identity.ts";
 import { defaultKeyBackend, type KeyBackend } from "./key-store.ts";
 
@@ -9,11 +9,6 @@ export interface DaemonAuthSetup {
   auth: ConnectionAuth;
   clients: ClientStore;
   host: HostIdentity;
-}
-
-function ensureClientsRun(db: SqlDb): void {
-  const row = db.query("SELECT status FROM runs WHERE id = ?").get(CLIENTS_RUN_ID) as unknown;
-  if (row === null) startRun(db, CLIENTS_RUN_ID, { tier: "direct", profile: "coding" });
 }
 
 export async function setupDaemonAuth(opts: {

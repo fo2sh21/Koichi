@@ -45,7 +45,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
   const revokedClients = new Set<string>();
   function markClientRevoked(clientId: string): void {
     revokedClients.add(clientId);
-  }  const deps: SessionDeps = {
+  }
+  const deps: SessionDeps = {
     db: opts.db,
     sessions: opts.sessions,
     fanout: opts.fanout,
