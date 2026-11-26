@@ -2,6 +2,7 @@ import { readDbBlob, storeDbBlob } from "./db-blobs.ts";
 import { appendEvent, scrubSecrets, withEventTransaction, type LogEvent } from "./event-log.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue } from "./state-dir.ts";
+import { tryPercentDecodeOnce } from "./scrub.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 
 export type ReasoningField = "reasoning_content" | "reasoning" | "thinking" | "redacted_thinking";
@@ -102,7 +103,8 @@ export function scrubTranscriptItem(item: TranscriptItem): ScrubResult {
       const reasoning = item.reasoning.map((r): ReasoningBlock => {
         if (r.dropped) return { field: r.field, text: "", dropped: r.dropped };
         // Thinking can't be redacted in place without breaking its signature, so a secret drops the whole block.
-        if (containsSecretValue(r.text)) {
+        const decoded = tryPercentDecodeOnce(r.text);
+        if (containsSecretValue(r.text) || (decoded !== null && containsSecretValue(decoded))) {
           reasoningDropped = true;
           flag.hit = true;
           return { field: r.field, text: "", dropped: "secret" };
