@@ -292,7 +292,8 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
       }
       if (typeof code === "number" && Number.isInteger(code)) {
         const message = e instanceof Error ? e.message : String(e);
-        send(id, { error: { code, message: message.slice(0, 4096) || "request failed" } });
+        const data = (e as { data?: unknown } | null)?.data;
+        send(id, { error: { code, message: message.slice(0, 4096) || "request failed", ...(data !== undefined ? { data } : {}) } });
         return;
       }
       send(id, { error: { code: ERROR_CODES.internal_error, message: errorMessage(e) } });
