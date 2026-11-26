@@ -11,11 +11,11 @@ import { requireSession, type SessionDeps } from "./turns.ts";
 
 export const SLASH_COMMANDS = [
   { name: "/compact", description: "Compact context at the start of the next turn", source: "builtin" as const },
-  { name: "/rewind", description: "Restore files and cut transcript to a checkpoint: /rewind <checkpointId>", source: "builtin" as const },
+  { name: "/rewind", description: "Restore files and cut transcript to a checkpoint: /rewind <checkpointId>", args: "<checkpointId>", source: "builtin" as const },
   { name: "/tasks", description: "List background tasks", source: "builtin" as const },
   { name: "/cost", description: "Show token and cost usage for this session", source: "builtin" as const },
   { name: "/recap", description: "Recap the last turn", source: "builtin" as const },
-  { name: "/btw", description: "Note text for the next turn: /btw <text>", source: "builtin" as const },
+  { name: "/btw", description: "Note text for the next turn: /btw <text>", args: "<text>", source: "builtin" as const },
 ];
 
 export function isSlashCommand(text: string): boolean {
