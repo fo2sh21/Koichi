@@ -3,9 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "test": "bun test",
-    "typecheck": "bun x tsc --noEmit",
+    "typecheck": "bun x tsc --noEmit && bun x tsc --noEmit -p packages/tui",
     "bench": "bun src/runtime/bench-overhead.ts",
     "baseline": "bun evals/baseline.ts",
     "slice": "bun src/runtime/run-slice.ts",

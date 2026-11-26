@@ -1,0 +1,10 @@
+{
+  "name": "@koichi/tui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@opentui/core": "0.9.7",
+    "web-tree-sitter": "0.25.10"
+  }
+}
