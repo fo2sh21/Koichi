@@ -237,14 +237,27 @@ export class Fanout {
     return true;
   }
 
-  private runMode(runId: string): { mode: "plan" | "build" | "auto"; model: string } {
+  private runMode(runId: string, sessionId: string): { mode: "plan" | "build" | "auto"; model: string } {
+    let mode: "plan" | "build" | "auto" | null = null;
+    let model = "unknown";
     try {
-      const row = this.db.query("SELECT tier FROM runs WHERE id = ?").get(runId) as { tier: string } | null;
-      const mode = row?.tier === "plan" ? "plan" : row?.tier === "auto" ? "auto" : "build";
-      return { mode, model: "unknown" };
-    } catch {
-      return { mode: "build", model: "unknown" };
+      const srow = this.db
+        .query("SELECT mode, model FROM proj_sessions WHERE run_id = ?")
+        .get(sessionId) as { mode: string | null; model: string | null } | null;
+      if (srow) {
+        if (srow.mode === "plan" || srow.mode === "build" || srow.mode === "auto") mode = srow.mode;
+        if (typeof srow.model === "string" && srow.model.trim().length > 0) model = srow.model.trim().slice(0, 256);
+      }
+    } catch {}
+    if (mode === null) {
+      try {
+        const row = this.db.query("SELECT tier FROM runs WHERE id = ?").get(runId) as { tier: string } | null;
+        mode = row?.tier === "plan" ? "plan" : row?.tier === "auto" ? "auto" : "build";
+      } catch {
+        mode = "build";
+      }
     }
+    return { mode, model };
   }
 
   private loadBlob(ref: string): unknown {
@@ -320,7 +333,7 @@ export class Fanout {
         // The session's control run (id == sessionId) carries session.* bookkeeping,
         // not a turn: it must not fabricate a turn.started.
         if (this.firstEventId(row.run_id) === row.id && row.run_id !== sub.sessionId) {
-          const start = this.runMode(row.run_id);
+          const start = this.runMode(row.run_id, sub.sessionId);
           const params = EventParams.parse({
             sessionId: sub.sessionId,
             cursor: row.id - 1,
