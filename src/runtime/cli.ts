@@ -21,6 +21,7 @@ import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
+import { runClientsCommand } from "./clients-cmd.ts";
 import { runExec } from "./exec/exec.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
@@ -612,6 +613,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "quota") {
       return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
+    }
+
+    if (cmd === "clients") {
+      return runClientsCommand(args.slice(1), { stateDir });
     }
 
     if (cmd === "pricing") {
