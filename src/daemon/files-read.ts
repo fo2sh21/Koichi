@@ -189,7 +189,9 @@ function handleComplete(params: unknown, deps: SessionDeps): unknown {
     if (isSecretPath(full, deps.stateDir)) continue;
     if (!isDir && !lst.isFile()) continue;
     const rel = relativeForward(full, baseReal);
-    completions.push(isDir ? `${rel}/` : rel);
+    const scrubbed = scrubSecrets(isDir ? `${rel}/` : rel);
+    if (typeof scrubbed !== "string") throw jsonRpcError(ERROR_CODES.internal_error, "scrub failed");
+    completions.push(scrubbed);
     if (completions.length >= limit) break;
   }
   return { sessionId: p.sessionId, prefix: p.prefix, completions };
