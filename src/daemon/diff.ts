@@ -70,12 +70,14 @@ function runHardenedGit(
       const room = MAX_GIT_STDOUT_BYTES - bytes;
       if (room <= 0) {
         truncated = true;
+        child.kill();
         return;
       }
       if (chunk.length > room) {
         chunks.push(chunk.subarray(0, room));
         bytes = MAX_GIT_STDOUT_BYTES;
         truncated = true;
+        child.kill();
       } else {
         chunks.push(chunk);
         bytes += chunk.length;
@@ -97,10 +99,16 @@ function readBoundedTextBuffer(abs: string): Buffer | null {
     return null;
   }
   if (lst.isSymbolicLink() || !lst.isFile() || lst.nlink > 1 || lst.size > MAX_BLOB_BYTES) return null;
-  const fd = openSync(abs, "r");
+  let fd: number;
   try {
-    const size = fstatSync(fd).size;
-    if (size > MAX_BLOB_BYTES) return null;
+    fd = openSync(abs, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const fst = fstatSync(fd);
+    if (!fst.isFile() || fst.nlink > 1 || fst.size > MAX_BLOB_BYTES) return null;
+    const size = fst.size;
     const want = Math.min(Math.max(size, 0), MAX_BLOB_BYTES + 1);
     const buf = Buffer.alloc(want);
     let off = 0;
@@ -138,7 +146,7 @@ function filterGitDiffFiles(files: DiffFileValue[], rootReal: string, stateDir: 
     if (file.oldPath !== undefined && !isSafeRepoRelPath(file.oldPath, rootReal, stateDir)) return false;
     try {
       const lst = lstatSync(resolve(rootReal, file.path));
-      if (lst.isSymbolicLink()) return false;
+      if (lst.isSymbolicLink() || !lst.isFile() || lst.nlink > 1) return false;
     } catch {}
     return true;
   });
@@ -165,11 +173,11 @@ async function runGitDiff(
     "-U3",
     "--find-renames",
   ]);
-  if (res.exitCode !== 0) return null;
+  if (res.exitCode !== 0 && !res.truncated) return null;
   let text = res.stdout.toString("utf8");
   if (res.truncated) {
-    const lastNl = text.lastIndexOf("\n");
-    if (lastNl >= 0) text = text.slice(0, lastNl + 1);
+    const lastBlock = text.lastIndexOf("\ndiff --git ");
+    text = lastBlock >= 0 ? text.slice(0, lastBlock + 1) : "";
   }
   return filterGitDiffFiles(parseGitDiff(text), rootReal, stateDir);
 }
@@ -188,11 +196,13 @@ async function collectUntrackedFiles(
     "--exclude-standard",
     "-z",
   ]);
-  if (res.exitCode !== 0) return [];
-  const entries = res.stdout
-    .toString("utf8")
-    .split("\0")
-    .filter((s) => s.length > 0);
+  if (res.exitCode !== 0 && !res.truncated) return [];
+  let raw = res.stdout.toString("utf8");
+  if (res.truncated) {
+    const lastNul = raw.lastIndexOf("\0");
+    raw = lastNul >= 0 ? raw.slice(0, lastNul) : "";
+  }
+  const entries = raw.split("\0").filter((s) => s.length > 0);
   const out: DiffFileValue[] = [];
   for (const rawRel of entries) {
     const rel = toForwardSlash(rawRel);
@@ -243,9 +253,9 @@ async function diffGitSource(
     const headDiff = await runGitDiff(gitBin, rootReal, env, emptyHooksDir, overrides, stateDir, ["HEAD"]);
     if (headDiff) tracked.push(...headDiff);
   } else {
-    const staged = (await runGitDiff(gitBin, rootReal, env, emptyHooksDir, overrides, stateDir, ["--cached"])) ?? [];
-    const unstaged = (await runGitDiff(gitBin, rootReal, env, emptyHooksDir, overrides, stateDir, [])) ?? [];
-    tracked.push(...staged, ...unstaged);
+    const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    const initial = await runGitDiff(gitBin, rootReal, env, emptyHooksDir, overrides, stateDir, [emptyTree]);
+    if (initial) tracked.push(...initial);
   }
   const untracked = await collectUntrackedFiles(gitBin, rootReal, env, emptyHooksDir, overrides, stateDir);
   const seen = new Set<string>();

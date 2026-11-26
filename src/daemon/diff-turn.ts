@@ -84,13 +84,11 @@ function resolveTurnManifestRef(deps: SessionDeps, sessionId: string, turnId: st
     return extractManifestRef(row);
   }
   if (turnRuns.length === 0) return null;
-  const runIds = turnRuns.map((t) => t.runId);
-  const marks = runIds.map(() => "?").join(",");
   const row = deps.db
     .query(
-      `SELECT e.payload FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${marks}) AND c.label = 'PRE_TURN' ORDER BY c.id DESC LIMIT 1`,
+      "SELECT e.payload FROM checkpoints c JOIN proj_session_runs r ON r.turn_run_id = c.run_id JOIN events e ON e.id = c.event_id WHERE r.run_id = ? AND c.label = 'PRE_TURN' ORDER BY c.id DESC LIMIT 1",
     )
-    .get(...runIds) as { payload: string } | null;
+    .get(sessionId) as { payload: string } | null;
   return extractManifestRef(row);
 }
 
