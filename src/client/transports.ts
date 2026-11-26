@@ -4,6 +4,7 @@ import { defaultKeyBackend, type KeyBackend } from "../daemon/auth/key-store.ts"
 import { defaultStateDir } from "../core/state-dir.ts";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
 import { handshake, type Transport } from "./connection.ts";
+import type { Credential } from "../daemon/auth/credential.ts";
 import { loadLocalCredential } from "./credentials.ts";
 import { type ClientInfo, type ConnectOptions, type DaemonClient } from "./types.ts";
 import { ClientRpcError } from "./types.ts";
@@ -84,6 +85,12 @@ export interface ConnectLocalOptions extends ConnectOptions {
   readonly keyBackend?: KeyBackend;
 }
 
+export async function requireLocalCredential(stateDir: string, backend?: KeyBackend): Promise<Credential> {
+  const cred = await loadLocalCredential(stateDir, backend ?? (await defaultKeyBackend()));
+  if (cred === null) throw new ClientRpcError(ERROR_CODES.unauthorized, "no local credential for this daemon");
+  return cred;
+}
+
 export async function connectLocal(opts: ConnectLocalOptions, info: ClientInfo): Promise<DaemonClient> {
   const endpoint = readDaemonEndpoint(opts.stateDir);
   if (endpoint === null) {
@@ -94,6 +101,6 @@ export async function connectLocal(opts: ConnectLocalOptions, info: ClientInfo):
   }
   const stateDir = opts.stateDir ?? defaultStateDir();
   return connectSocket(endpoint, info, {
-    credential: async () => loadLocalCredential(stateDir, opts.keyBackend ?? (await defaultKeyBackend())),
+    credential: () => requireLocalCredential(stateDir, opts.keyBackend),
   });
 }

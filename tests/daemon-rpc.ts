@@ -1,4 +1,7 @@
 import { connect, type Socket } from "node:net";
+import { parseCredential } from "../src/daemon/auth/credential.ts";
+import { clientProofPayload, newNonce, sign } from "../src/daemon/auth/handshake.ts";
+import { defaultKeyBackend } from "../src/daemon/auth/key-store.ts";
 import { createLineDecoder, encodeMessage } from "../src/protocol/framing.ts";
 
 export interface RpcClient {
@@ -61,18 +64,31 @@ export function attach(socket: Socket): RpcClient {
 }
 
 export async function initialize(client: RpcClient): Promise<void> {
+  const nonce = newNonce();
   client.call(
     "initialize",
     {
       protocolVersion: { min: 1, max: 1 },
       client: { name: "test", version: "0", kind: "human" },
       capabilities: [],
+      nonce,
     },
     1,
   );
   const hello = await client.reply();
-  const version = (hello["result"] as { protocolVersion: number }).protocolVersion;
-  if (version !== 1) throw new Error(`unexpected protocol version ${version}`);
+  const result = hello["result"] as { protocolVersion: number; challenge?: string; host?: { daemonId: string } };
+  if (result.protocolVersion !== 1) throw new Error(`unexpected protocol version ${result.protocolVersion}`);
+  if (!result.host || result.challenge === undefined) return;
+  const raw = await (await defaultKeyBackend()).get(`client-${result.host.daemonId}`);
+  if (raw === null) throw new Error("no local credential for test daemon");
+  const cred = parseCredential(raw);
+  const signature = sign(
+    cred.privateKey,
+    clientProofPayload({ challenge: result.challenge, clientNonce: nonce, hostFingerprint: cred.hostFingerprint, clientId: cred.clientId }),
+  );
+  client.call("authenticate", { clientId: cred.clientId, signature }, 1);
+  const authed = await client.reply();
+  if (!("result" in authed)) throw new Error(`authenticate failed: ${JSON.stringify(authed["error"])}`);
 }
 
 export async function createSession(client: RpcClient, id: number, projectRoot: string, mode: string): Promise<string> {

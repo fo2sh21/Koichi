@@ -81,7 +81,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   const connsById = new Map<string, Connection>();
   const connsByClient = new Map<string, Set<Connection>>();
   let daemonAuth: DaemonAuthSetup | null = null;
-  if (opts.requireAuth) {
+  if (opts.requireAuth ?? true) {
     daemonAuth = await setupDaemonAuth({
       stateDir,
       db,

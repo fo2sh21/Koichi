@@ -12,6 +12,7 @@ import {
   connectLocal,
   connectSocket,
   connectStreams,
+  requireLocalCredential,
   createSession,
   prompt,
   type DaemonClient,
@@ -91,9 +92,9 @@ function waitExit(child: ChildProcess): Promise<void> {
 describe("client", () => {
   test("socket create and prompt streams the turn through turn.ended", async () => {
     const provider = scripted([{ finalAnswer: "hello there", stopReason: "completed", tokensIn: 1, tokensOut: 1 }]);
-    const { daemon, root } = await setup(() => provider);
+    const { daemon, root, stateDir } = await setup(() => provider);
     try {
-      const client = await connectSocket(daemon.endpoint, { ...INFO });
+      const client = await connectSocket(daemon.endpoint, { ...INFO }, { credential: () => requireLocalCredential(stateDir) });
       try {
         expect(client.hello["protocolVersion"]).toBe(1);
         const created = await createSession(client, { projectRoot: root, mode: "build" });
@@ -112,9 +113,9 @@ describe("client", () => {
 
   test("unknown method rejects with the protocol error code", async () => {
     const provider = scripted([]);
-    const { daemon } = await setup(() => provider);
+    const { daemon, stateDir } = await setup(() => provider);
     try {
-      const client = await connectSocket(daemon.endpoint, { ...INFO });
+      const client = await connectSocket(daemon.endpoint, { ...INFO }, { credential: () => requireLocalCredential(stateDir) });
       try {
         const err = await client.request("nope.unknown", {}).then(
           () => null,
@@ -156,7 +157,7 @@ describe("client", () => {
     try {
       if (child.stderr) child.stderr.on("data", () => {});
       if (!child.stdout || !child.stdin) throw new Error("stdio pipes missing");
-      const client = await connectStreams(child.stdout, child.stdin, { ...INFO });
+      const client = await connectStreams(child.stdout, child.stdin, { ...INFO }, { credential: () => requireLocalCredential(stateDir) });
       try {
         expect(client.hello["protocolVersion"]).toBe(1);
         const list = await client.request<{ sessions: unknown[] }>("sessions.list", {});

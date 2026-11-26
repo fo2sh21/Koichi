@@ -87,7 +87,7 @@ describe("daemon server", () => {
     const dir = freshStateDir();
     const db = openLog(":memory:");
     startRun(db, "r1", { tier: "direct" });
-    const daemon = await startDaemon({ stateDir: dir, db });
+    const daemon = await startDaemon({ requireAuth: false, stateDir: dir, db });
     try {
       expect(typeof daemon.endpoint).toBe("string");
       expect(readDaemonEndpoint(dir)).toBe(daemon.endpoint);
@@ -100,7 +100,7 @@ describe("daemon server", () => {
       expect((missing["error"] as { code: number }).code).toBe(-32003);
       client.close();
       const db2 = openLog(":memory:");
-      await expect(startDaemon({ stateDir: dir, db: db2 })).rejects.toThrow("daemon already running");
+      await expect(startDaemon({ requireAuth: false, stateDir: dir, db: db2 })).rejects.toThrow("daemon already running");
       db2.close();
     } finally {
       await daemon.close();
@@ -114,7 +114,7 @@ describe("daemon server", () => {
     const dir = freshStateDir();
     const db = openLog(":memory:");
     startRun(db, "r1", { tier: "direct" });
-    const daemon = await startDaemon({ stateDir: dir, db });
+    const daemon = await startDaemon({ requireAuth: false, stateDir: dir, db });
     try {
       daemon.sessions.add("s1", "r1");
       const prop = appendEvent(
@@ -149,7 +149,7 @@ describe("daemon server", () => {
   test("idle daemon exits on its own", async () => {
     const dir = freshStateDir();
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir: dir, db, idleExitMs: 100, pollMs: 20 });
+    const daemon = await startDaemon({ requireAuth: false, stateDir: dir, db, idleExitMs: 100, pollMs: 20 });
     try {
       await daemon.waitClosed();
       expect(readDaemonEndpoint(dir)).toBeNull();

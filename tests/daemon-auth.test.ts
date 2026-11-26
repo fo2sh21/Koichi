@@ -286,7 +286,7 @@ describe("daemon auth handshake", () => {
   test("auth off keeps the old behavior", async () => {
     const dir = mkdtempSync(join(tmpdir(), "daemon-auth-off-"));
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir: dir, db });
+    const daemon = await startDaemon({ stateDir: dir, db, requireAuth: false });
     try {
       const rpc = attach(await dial(daemon.endpoint));
       const hello = await initializeWith(rpc, null);

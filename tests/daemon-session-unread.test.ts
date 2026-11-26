@@ -86,7 +86,7 @@ async function setup(scripts: Parameters<typeof scripted>[0], mode: "build" | "a
   mkdirSync(stateDir, { recursive: true });
   const provider = scripted(scripts);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+  const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
   await client.reply();
@@ -193,7 +193,7 @@ describe("daemon session unread", () => {
     mkdirSync(stateDir, { recursive: true });
     const dbPath = join(base, "runs.db");
     const provider = scripted([{ finalAnswer: "unseen", stopReason: "completed", tokensIn: 1, tokensOut: 1 }]);
-    const daemon = await startDaemon({ stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ requireAuth: false, stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     let sessionId = "";
     try {
@@ -209,7 +209,7 @@ describe("daemon session unread", () => {
       client.close();
       await daemon.close();
     }
-    const daemon2 = await startRestarted({ stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
+    const daemon2 = await startRestarted({ requireAuth: false, stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
     const client2 = attach(await dial(daemon2.endpoint));
     try {
       client2.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { ClientRpcError, connectLocal, loadLocalCredential } from "../src/client/index.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { generateKeyPair } from "../src/daemon/auth/handshake.ts";
@@ -51,4 +51,29 @@ test("real client with a wrong key is refused", async () => {
   );
   expect(err).toBeInstanceOf(ClientRpcError);
   expect((err as ClientRpcError).code).toBe(ERROR_CODES.unauthorized);
+});
+
+test("a restart with a fresh log re-pairs the local client", async () => {
+  const { stateDir, backend } = await boot();
+  await daemon!.close();
+  daemon = await startDaemon({ stateDir, db: openLog(":memory:"), keyBackend: backend });
+  const client = await connectLocal({ stateDir, keyBackend: backend }, INFO);
+  try {
+    expect(client.auth?.scopes).toContain("admin");
+  } finally {
+    await client.close();
+  }
+});
+
+function srcFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n);
+    return statSync(p).isDirectory() ? srcFiles(p) : p.endsWith(".ts") ? [p] : [];
+  });
+}
+
+test("only the daemon server mentions requireAuth in src", () => {
+  const root = join(import.meta.dir, "..", "src");
+  const hits = srcFiles(root).filter((f) => readFileSync(f, "utf8").includes("requireAuth"));
+  expect(hits.map((f) => f.slice(root.length + 1).split(sep).join("/"))).toEqual(["daemon/server.ts"]);
 });

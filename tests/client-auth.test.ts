@@ -353,7 +353,7 @@ describe("loadLocalCredential", () => {
     const { credential } = makeCredential("daemon-9", generateKeyPair().publicKey);
     await seedCredential(stateDir, backend, credential);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 10 });
+    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => scripted([]), pollMs: 10 });
     try {
       const err = await connectLocal({ stateDir, keyBackend: backend }, { ...INFO }).then(
         () => null,

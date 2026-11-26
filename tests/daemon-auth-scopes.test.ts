@@ -228,14 +228,14 @@ describe("daemon auth scopes", () => {
     }
   });
 
-  test("unmapped methods are forbidden, not missing", async () => {
+  test("unregistered methods are missing, not forbidden", async () => {
     const h = await startWithAgent(["read", "operate", "approve", "admin"]);
     try {
       const rpc = attach(await dial(h.daemon.endpoint));
       await agentHandshake(rpc, h.cred, h.hostPub);
       rpc.call("nope.unknown", {}, 3);
       const reply = await rpc.reply();
-      expect((reply["error"] as { code: number }).code).toBe(-32002);
+      expect((reply["error"] as { code: number }).code).toBe(-32601);
       rpc.close();
     } finally {
       await h.daemon.close();

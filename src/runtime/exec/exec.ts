@@ -1,11 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { loadLocalCredential } from "../../client/credentials.ts";
-import { connectLocal, connectStreams } from "../../client/transports.ts";
-import type { ClientInfo, DaemonClient } from "../../client/types.ts";
+import { connectLocal, connectStreams, requireLocalCredential } from "../../client/transports.ts";
+import { ClientRpcError, type ClientInfo, type DaemonClient } from "../../client/types.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
+import { ERROR_CODES } from "../../protocol/errors.ts";
 import { readCredentialFile, type Credential } from "../../daemon/auth/credential.ts";
-import { defaultKeyBackend } from "../../daemon/auth/key-store.ts";
 import { readDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { parseExecArgs, type ExecOptions } from "./args.ts";
 import { checkFinalAnswer, loadOutputSchema, outputSchemaInstruction, type OutputSchema } from "./output-schema.ts";
@@ -19,6 +18,10 @@ export interface ExecIO {
 
 const CLI_PATH = fileURLToPath(new URL("../cli.ts", import.meta.url));
 const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: "0.0.0", kind: "agent" };
+
+function rethrowAuthError(e: unknown): void {
+  if (e instanceof ClientRpcError && e.code !== ERROR_CODES.not_found) throw e;
+}
 
 async function connectDaemon(
   stateDir: string | undefined,
@@ -43,7 +46,7 @@ async function connectDaemon(
     }
     const resolved = stateDir ?? defaultStateDir();
     return connectStreams(child.stdout, child.stdin, CLIENT_INFO, {
-      credential: async () => loadLocalCredential(resolved, await defaultKeyBackend()),
+      credential: () => requireLocalCredential(resolved),
     });
   }
   if (credential !== undefined) {
@@ -51,7 +54,9 @@ async function connectDaemon(
   }
   try {
     return await connectLocal({ stateDir }, CLIENT_INFO);
-  } catch {}
+  } catch (e) {
+    rethrowAuthError(e);
+  }
   const child = spawn(
     process.execPath,
     [CLI_PATH, "serve", "--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"],
@@ -64,7 +69,9 @@ async function connectDaemon(
     if (readDaemonEndpoint(stateDir) !== null) {
       try {
         return await connectLocal({ stateDir }, CLIENT_INFO);
-      } catch {}
+      } catch (e) {
+        rethrowAuthError(e);
+      }
     }
     if (Date.now() >= deadline) throw new Error("exec: could not connect to daemon");
     await new Promise((resolve) => setTimeout(resolve, 100));

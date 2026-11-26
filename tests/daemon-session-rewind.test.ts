@@ -89,7 +89,7 @@ async function setup(scripts: Parameters<typeof scripted>[0], mode: "build" | "a
   mkdirSync(stateDir, { recursive: true });
   const provider = scripted(scripts);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+  const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
   await client.reply();
@@ -313,7 +313,7 @@ describe("daemon session rewind", () => {
       { finalAnswer: "picked", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     ] as Parameters<typeof scripted>[0]);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     try {
       client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);

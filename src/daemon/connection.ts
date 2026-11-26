@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { scrubSecrets } from "../core/event-log.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { createLineDecoder, encodeMessage } from "../protocol/framing.ts";
-import { validateRequest } from "../protocol/registry.ts";
+import { REGISTRY, validateRequest } from "../protocol/registry.ts";
 import { PROTOCOL_VERSION, negotiate } from "../protocol/version.ts";
 import type { Scope } from "../protocol/common.ts";
 import { clientProofPayload, hostProofPayload, sign, verify } from "./auth/handshake.ts";
@@ -254,7 +254,7 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
     }
     if (auth && authed !== null) {
       const need = requiredScope(method);
-      if (need !== null && (need === undefined || !authed.scopes.includes(need))) {
+      if (need !== null && Object.hasOwn(REGISTRY, method) && (need === undefined || !authed.scopes.includes(need))) {
         send(id, {
           error: {
             code: ERROR_CODES.forbidden_scope,

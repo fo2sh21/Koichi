@@ -128,7 +128,7 @@ describe("compact survives daemon restart", () => {
     }));
     const dbPath = join(base, "log.db");
     const db = openLog(dbPath);
-    const daemon1 = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon1 = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     let sessionId = "";
     try {
@@ -146,7 +146,7 @@ describe("compact survives daemon restart", () => {
       await daemon1.close();
       await sleepMs(500);
     }
-    const daemon2 = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon2 = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client2 = attach(await dial(daemon2.endpoint));
     try {
       client2.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
