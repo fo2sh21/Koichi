@@ -3,6 +3,8 @@ import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
 import { TuiStore, type OpenAsk } from "./store.ts";
+import { OverlayHost } from "./overlays.ts";
+import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
 import { createApprovals } from "./views/approvals.ts";
 import { createStatus } from "./views/status.ts";
@@ -71,18 +73,20 @@ export interface AttachedTui {
 }
 
 export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer): AttachedTui {
-  const sid = sessionId;
+  let sid = sessionId;
   const ctx = renderer;
   const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
 
   const transcript = createTranscript(ctx);
   const status = createStatus(ctx);
   const approvals = createApprovals(ctx);
+  let host!: OverlayHost;
   const paint = (extra?: string): void => {
     const snap = store.getSnapshot();
     transcript.render(snap.rows, view);
     approvals.render(snap.asks, denyReason !== null);
     status.render(snap, extra ?? (denyReason !== null ? "deny reason mode" : undefined));
+    host.renderAll();
   };
 
   let denyReason: { askId: string } | null = null;
@@ -153,22 +157,90 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       return;
     }
     if (trimmed.length === 0) return;
+    const expanded = host.prepareSubmit(text);
+    if (expanded === null) {
+      input.clear();
+      paint();
+      return;
+    }
+    const promptText = expanded.trim();
+    if (promptText.length === 0) return;
     input.clear();
     const running = store.getSnapshot().turnState !== "idle";
     void (async () => {
       try {
-        if (running) await client.request("turn.steer", { sessionId: sid, text: trimmed });
-        else await prompt(client, { sessionId: sid, text: trimmed });
+        if (running) await client.request("turn.steer", { sessionId: sid, text: promptText });
+        else await prompt(client, { sessionId: sid, text: promptText });
       } catch (e) {
         report(running ? "steer" : "prompt", e);
       }
     })();
   });
+  host = new OverlayHost(renderer, client, input.node, () => input.focus(), {
+    submit: (text: string) => {
+      const running = store.getSnapshot().turnState !== "idle";
+      void (async () => {
+        try {
+          if (running) await client.request("turn.steer", { sessionId: sid, text });
+          else await prompt(client, { sessionId: sid, text });
+        } catch (e) {
+          report(running ? "steer" : "prompt", e);
+        }
+      })();
+    },
+    quit: () => {
+      void finish();
+    },
+    switchSession: (session: PickerSession) => switchSession(session),
+    currentSessionId: () => sid,
+    projectRoot: async () => {
+      const info = await client.request<{ session: { projectRoot: string } }>("sessions.get", { sessionId: sid });
+      return info.session.projectRoot;
+    },
+    hasBlockingAsk: () => currentAsk() !== undefined,
+    notify: () => paint(),
+  });
+  const switchSession = (session: PickerSession): void => {
+    const next = session.sessionId;
+    if (next === sid) {
+      input.focus();
+      return;
+    }
+    void (async () => {
+      try {
+        await client.request("sessions.unsubscribe", { sessionId: sid });
+      } catch { /* best effort */ }
+      sid = next;
+      store.resetSession(next);
+      host.resetForSession();
+      input.clear();
+      try {
+        const info = await client.request<{ session: { mode: string; model?: string; title?: string } }>(
+          "sessions.get",
+          { sessionId: next },
+        );
+        store.setSession({ mode: info.session.mode, model: info.session.model, title: info.session.title });
+      } catch (e) {
+        report("switch", e);
+      }
+      try {
+        await client.request("sessions.subscribe", { sessionId: next });
+      } catch (e) {
+        report("switch", e);
+      }
+      input.focus();
+      paint();
+    })();
+  };
   root.add(transcript.node);
   root.add(status.node);
   root.add(approvals.node);
+  root.add(host.node);
   root.add(input.node);
   input.focus();
+  input.node.onContentChange = () => host.onInputChanged();
+  input.node.onCursorChange = () => host.onInputChanged();
+  renderer.keyInput.on("paste", (event) => host.handlePaste(event));
 
   let askFocus: string | null = null;
   const syncFocus = (): void => {
@@ -187,6 +259,9 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   };
 
   store.subscribe(() => {
+    const snap = store.getSnapshot();
+    host.syncHistory(snap.rows);
+    if (snap.asks.length > 0) host.closeOverlays();
     syncFocus();
     paint();
   });
@@ -216,6 +291,10 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       paint();
       return;
     }
+    if (key.name !== "escape" && host.handleKey(key)) {
+      paint();
+      return;
+    }
     if (key.name === "escape") {
       key.preventDefault();
       if (denyReason !== null) {
@@ -227,6 +306,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
         paint();
         return;
       }
+      if (host.handleKey(key)) return;
       if (snap.turnState !== "idle") void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
       return;
     }

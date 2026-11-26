@@ -20,7 +20,7 @@ interface DeltaParamsLike {
 }
 
 export class TuiStore {
-  readonly sessionId: string;
+  sessionId: string;
   private lastCursor = -1;
   private rows: Row[] = [];
   private byItem = new Map<string, Row>();
@@ -41,6 +41,17 @@ export class TuiStore {
     return () => {
       this.listeners.delete(fn);
     };
+  }
+
+  resetSession(sessionId: string): void {
+    this.sessionId = sessionId;
+    this.lastCursor = -1;
+    this.rows = [];
+    this.byItem = new Map();
+    this.live = new Map();
+    this.asks = new Map();
+    this.runningTurnId = undefined;
+    this.emit();
   }
 
   getSnapshot(): TuiSnapshot {
