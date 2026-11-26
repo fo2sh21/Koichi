@@ -1,0 +1,84 @@
+import { loadAttachment } from "../context/attachments.ts";
+import { loadProjectPolicy } from "../gateway/policy.ts";
+import type { OutsideRootPolicy } from "../gateway/gateway.ts";
+import type { Mode } from "../protocol/common.ts";
+import type { Provider } from "../providers/types.ts";
+import { defaultRegistry } from "../tools/registry.ts";
+import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.ts";
+import { resolveCliLiveOptions } from "./cli-live.ts";
+
+export interface GraphRunSetupInput {
+  mode: Mode;
+  projectRoot: string;
+  stateDir: string;
+  harnessRoot?: string;
+  outsideRootPolicy?: OutsideRootPolicy;
+  providerFactory?: () => Provider;
+  flagProviders?: string[];
+  alwaysAllow?: boolean;
+  approvePlan?: boolean;
+  maxSteps?: number;
+  maxTokens?: number;
+  maxCostUsd?: number;
+  notifyOnly?: boolean;
+  attachPaths?: string[];
+}
+
+export type GraphRunSetupResult =
+  | { ok: true; execOpts: GraphExecutorOptions; policyIgnored?: string }
+  | { ok: false; exitCode: number; output: string };
+
+export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupResult {
+  const loaded: RunAttachment[] = [];
+  for (const attachPath of input.attachPaths ?? []) {
+    const res = loadAttachment(attachPath, {
+      projectRoot: input.projectRoot,
+      allowedRoots: input.outsideRootPolicy?.allowedRoots,
+      stateDir: input.stateDir,
+      ...(input.harnessRoot !== undefined ? { harnessRoot: input.harnessRoot } : {}),
+    });
+    if (!res.ok) return { ok: false, exitCode: 2, output: res.reason };
+    loaded.push({ part: res.part, content: res.content });
+  }
+
+  const execMode = input.mode === "plan" ? "plan" : "build";
+  let execOpts: GraphExecutorOptions;
+  let policyIgnored: string | undefined;
+  if (input.providerFactory) {
+    execOpts = { mode: execMode, projectRoot: input.projectRoot, stateDir: input.stateDir, provider: input.providerFactory() };
+  } else {
+    const live = resolveCliLiveOptions(input.flagProviders ?? [], input.stateDir, input.projectRoot);
+    if (!live.ok) return { ok: false, exitCode: live.exitCode, output: live.output };
+    execOpts = {
+      mode: execMode,
+      projectRoot: input.projectRoot,
+      stateDir: input.stateDir,
+      ...live.modelOpts,
+      ...(live.quota ? { quota: live.quota } : {}),
+      ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
+      ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
+      ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
+    };
+  }
+
+  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, defaultRegistry().version);
+  if (policy.status === "approved") {
+    execOpts = { ...execOpts, projectGrants: { sha256: policy.sha256, grants: policy.grants } };
+  } else if (policy.status === "ignored") {
+    policyIgnored = policy.reason;
+  }
+
+  execOpts = {
+    ...execOpts,
+    ...(input.outsideRootPolicy ? { outsideRootPolicy: input.outsideRootPolicy } : {}),
+    ...(input.harnessRoot !== undefined ? { harnessRoot: input.harnessRoot } : {}),
+    ...(input.alwaysAllow !== undefined ? { alwaysAllow: input.alwaysAllow } : {}),
+    ...(input.approvePlan !== undefined ? { approvePlan: input.approvePlan } : {}),
+    ...(input.maxSteps !== undefined ? { maxSteps: input.maxSteps } : {}),
+    ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+    ...(input.maxCostUsd !== undefined ? { maxCostUsd: input.maxCostUsd } : {}),
+    ...(input.notifyOnly !== undefined ? { notifyOnly: input.notifyOnly } : {}),
+    ...(loaded.length > 0 ? { attachments: loaded } : {}),
+  };
+  return policyIgnored !== undefined ? { ok: true, execOpts, policyIgnored } : { ok: true, execOpts };
+}

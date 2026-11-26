@@ -1,4 +1,3 @@
-import { loadAttachment, type AttachmentPart } from "../context/attachments.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +19,7 @@ import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.t
 import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
+import { resolveGraphRunSetup } from "./graph-run.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runExec } from "./exec/exec.ts";
@@ -499,44 +499,26 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
           "usage: cli.ts run <manifest.json> [--run-id id] [--mode build|plan] [--provider <spec>] [--approve-plan] [--attach <path>]",
         );
       }
-      const attachments: { part: AttachmentPart; content: Buffer }[] = [];
-      for (const attachPath of getFlags("--attach")) {
-        const res = loadAttachment(attachPath, {
-          projectRoot,
-          allowedRoots: outsideRootPolicy?.allowedRoots,
-          stateDir,
-          harnessRoot,
-        });
-        if (!res.ok) return { exitCode: 2, output: res.reason };
-        attachments.push({ part: res.part, content: res.content });
-      }
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
-      const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
-      if (!live.ok) return { exitCode: live.exitCode, output: live.output };
-      const { op, modelOpts, quota } = live;
-      const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
-      if (policy.status === "ignored") console.error(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`);
-      const out = await runGraph(db, runId, manifest, {
+      const setup = resolveGraphRunSetup({
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
-        outsideRootPolicy,
+        stateDir,
+        ...(harnessRoot !== undefined ? { harnessRoot } : {}),
+        ...(outsideRootPolicy ? { outsideRootPolicy } : {}),
+        flagProviders: getFlags("--provider"),
         alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
         approvePlan: hasFlag("--approve-plan"),
         maxSteps: parseOptNum("--max-steps"),
         maxTokens: parseOptNum("--max-tokens"),
         maxCostUsd: parseOptNum("--max-cost-usd"),
         notifyOnly: hasFlag("--notify-only"),
-        stateDir,
-        harnessRoot,
-        ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
-        ...(attachments.length > 0 ? { attachments } : {}),
-        ...modelOpts,
-        ...(quota ? { quota } : {}),
-        ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
-        ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
-        ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+        attachPaths: getFlags("--attach"),
       });
+      if (!setup.ok) return { exitCode: setup.exitCode, output: setup.output };
+      if (setup.policyIgnored) console.error(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`);
+      const out = await runGraph(db, runId, manifest, setup.execOpts);
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
 
