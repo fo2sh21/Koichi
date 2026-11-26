@@ -8,10 +8,9 @@ import { startDaemon } from "../src/daemon/server.ts";
 import { scripted } from "../tests/scripted-provider.ts";
 import { attach, createSession, dial, initialize } from "../tests/daemon-rpc.ts";
 
-// Rule: every payload written to the log store must be scrubbed (doc 37 proof
-// §§16-25). files.list scrubs entry names before write (files-read.ts:142),
-// but files.complete returns raw readdir names (:177-194) — a filename
-// containing a loaded secret is persisted to the log verbatim.
+// Every payload written to the log store must be scrubbed, but files.complete
+// returned raw readdir names — a filename containing a loaded secret was
+// persisted to the log verbatim.
 describe("sc-5: files.complete leaks secrets hidden in filenames", () => {
   const dirs: string[] = [];
   afterAll(() => {

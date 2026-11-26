@@ -3,11 +3,10 @@ import { registerLoadedSecret } from "../src/core/scrub.ts";
 import { scrubSecrets } from "../src/core/event-log.ts";
 import { scrubTranscriptItem } from "../src/core/transcript.ts";
 
-// Rule: logged payload text must contain no secret value (doc 37 proof §§16-25:
-// scrubSecrets redaction runs before every write). Object KEYS are never
-// scrubbed (scrub.ts walkJsonValue only redacts secret-suffixed key VALUES;
-// event-log.ts only replaces secret-named VALUES), so a secret embedded in a
-// JSON key survives into the log, FTS index, and exports.
+// Logged payload text must carry no secret value: scrubSecrets redaction runs
+// before every write. Object KEYS were never scrubbed (walkJsonValue only
+// redacts secret-suffixed key VALUES; event-log only replaces secret-named
+// VALUES), so a secret embedded in a JSON key survived into the log.
 describe("sc-1: secret text inside JSON object keys is never redacted", () => {
   test("object payload key containing the loaded secret is redacted", () => {
     const secret = "sc1-jsonkey-secret-abc123xyz";
