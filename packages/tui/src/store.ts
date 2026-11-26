@@ -3,6 +3,8 @@ import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, Verifi
 
 export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
+type LiveStream = "text" | "reasoning" | "tool_output";
+
 interface EventParamsLike {
   sessionId: string;
   cursor: number;
@@ -22,6 +24,7 @@ export class TuiStore {
   private lastCursor = -1;
   private rows: Row[] = [];
   private byItem = new Map<string, Row>();
+  private live = new Map<string, { turnId: string; stream: LiveStream; text: string }>();
   private asks = new Map<string, OpenAsk>();
   private runningTurnId?: string;
   private mode?: string;
@@ -42,7 +45,7 @@ export class TuiStore {
 
   getSnapshot(): TuiSnapshot {
     return {
-      rows: [...this.rows],
+      rows: [...this.rows, ...this.liveRows()],
       asks: [...this.asks.values()],
       turnState: this.asks.size > 0 ? "waiting" : this.runningTurnId !== undefined ? "running" : "idle",
       ...(this.runningTurnId !== undefined ? { runningTurnId: this.runningTurnId } : {}),
@@ -89,27 +92,37 @@ export class TuiStore {
       case "turn.started":
         this.runningTurnId = item.turnId;
         this.mode = item.mode;
-        this.model = item.model;
+        if (item.model !== "unknown") this.model = item.model;
         break;
       case "turn.ended":
         if (this.runningTurnId === item.turnId) this.runningTurnId = undefined;
+        this.dropLive(item.turnId);
         for (const [id, ask] of this.asks) {
           if (ask.turnId === item.turnId) this.asks.delete(id);
+        }
+        if (item.status !== "succeeded") {
+          const why = item.reason !== undefined ? `: ${item.reason}` : "";
+          const text = `turn ${item.status.replace("_", " ")}${why}`;
+          if (item.status === "done_unverified") this.rows.push({ kind: "command-output", key, name: "turn", text, turnId: item.turnId });
+          else this.rows.push({ kind: "error", key, message: text });
         }
         break;
       case "user_message":
         this.rows.push({ kind: "user", key, turnId: item.turnId, text: item.text });
         break;
       case "assistant_message":
+        this.dropLive(item.turnId, "text");
         this.upsertTextRow(key, item.turnId, item.itemId, "assistant", item.text);
         break;
       case "reasoning":
+        this.dropLive(item.turnId, "reasoning");
         this.upsertTextRow(key, item.turnId, item.itemId, "reasoning", item.text);
         break;
       case "tool_call":
         this.upsertToolCall(key, item.turnId, item.itemId, item.tool, item.title);
         break;
       case "tool_result":
+        this.dropLive(item.turnId, "tool_output");
         this.upsertToolResult(key, item.turnId, item.itemId, item.tool, item.status, item.summary, item.output, item.exitCode, item.edit);
         break;
       case "ask.opened":
@@ -167,83 +180,28 @@ export class TuiStore {
   applyDelta(params: DeltaParamsLike): void {
     if (params.sessionId !== this.sessionId) return;
     if (params.chunk.length === 0) return;
-    const existing = this.byItem.get(params.itemId);
-    if (params.stream === "text") {
-      if (existing !== undefined && existing.kind === "assistant") {
-        existing.text += params.chunk;
-      } else if (existing === undefined) {
-        const row: AssistantRow = {
-          kind: "assistant",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          text: params.chunk,
-          live: true,
-        };
-        this.rows.push(row);
-        this.byItem.set(params.itemId, row);
-      } else {
-        this.replaceRowKind(params.itemId, {
-          kind: "assistant",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          text: params.chunk,
-          live: true,
-        });
-      }
-    } else if (params.stream === "reasoning") {
-      if (existing !== undefined && existing.kind === "reasoning") {
-        existing.text += params.chunk;
-      } else if (existing === undefined) {
-        const row: ReasoningRow = {
-          kind: "reasoning",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          text: params.chunk,
-          live: true,
-        };
-        this.rows.push(row);
-        this.byItem.set(params.itemId, row);
-      } else {
-        this.replaceRowKind(params.itemId, {
-          kind: "reasoning",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          text: params.chunk,
-          live: true,
-        });
-      }
-    } else if (params.stream === "tool_output") {
-      if (existing !== undefined && existing.kind === "tool") {
-        existing.liveOutput = (existing.liveOutput ?? "") + params.chunk;
-      } else if (existing === undefined) {
-        const row: ToolRow = {
-          kind: "tool",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          tool: "",
-          title: "",
-          liveOutput: params.chunk,
-        };
-        this.rows.push(row);
-        this.byItem.set(params.itemId, row);
-      } else {
-        this.replaceRowKind(params.itemId, {
-          kind: "tool",
-          key: `live-${params.itemId}`,
-          itemId: params.itemId,
-          turnId: params.turnId,
-          tool: "",
-          title: "",
-          liveOutput: params.chunk,
-        });
-      }
-    }
+    if (params.stream !== "text" && params.stream !== "reasoning" && params.stream !== "tool_output") return;
+    const k = `${params.turnId}:${params.stream}`;
+    const cur = this.live.get(k);
+    this.live.set(k, { turnId: params.turnId, stream: params.stream, text: (cur?.text ?? "") + params.chunk });
     this.emit();
+  }
+
+  private dropLive(turnId: string, stream?: LiveStream): void {
+    for (const [k, v] of this.live) {
+      if (v.turnId === turnId && (stream === undefined || v.stream === stream)) this.live.delete(k);
+    }
+  }
+
+  private liveRows(): Row[] {
+    const out: Row[] = [];
+    for (const [k, v] of this.live) {
+      const key = `live-${k}`;
+      if (v.stream === "text") out.push({ kind: "assistant", key, itemId: key, turnId: v.turnId, text: v.text, live: true });
+      else if (v.stream === "reasoning") out.push({ kind: "reasoning", key, itemId: key, turnId: v.turnId, text: v.text, live: true });
+      else out.push({ kind: "tool", key, itemId: key, turnId: v.turnId, tool: "output", title: "", liveOutput: v.text });
+    }
+    return out;
   }
 
   private upsertTextRow(key: string, turnId: string, itemId: string, kind: "assistant" | "reasoning", text: string): void {

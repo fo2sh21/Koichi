@@ -107,3 +107,26 @@ test("mode and model track changes and session record", () => {
   expect(s.getSnapshot().mode).toBe("build");
   expect(s.getSnapshot().model).toBe("b");
 });
+
+test("live text keyed by turn stays below durable rows and clears when the message lands", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "t1", stream: "text", chunk: "Listing" });
+  s.applyNotification("event", ev(1, "s1", { type: "user_message", turnId: "t1", text: "list files" }));
+  expect(s.getSnapshot().rows.map((r) => r.kind)).toEqual(["user", "assistant"]);
+  s.applyNotification("event", ev(2, "s1", { type: "assistant_message", turnId: "t1", itemId: "m7", text: "Listing files." }));
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "t1", stream: "text", chunk: "pong" });
+  s.applyNotification("event", ev(3, "s1", { type: "assistant_message", turnId: "t1", itemId: "m8", text: "pong" }));
+  const rows = s.getSnapshot().rows;
+  expect(rows.map((r) => (r.kind === "assistant" ? r.text : r.kind))).toEqual(["user", "Listing files.", "pong"]);
+});
+
+test("turn end clears live rows and reports a non-success status", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s1", { type: "turn.started", turnId: "t1", mode: "build", model: "unknown" }));
+  s.applyNotification("delta", { sessionId: "s1", turnId: "t1", itemId: "t1", stream: "reasoning", chunk: "hmm" });
+  s.applyNotification("event", ev(2, "s1", { type: "turn.ended", turnId: "t1", status: "paused", reason: "provider_error" }));
+  const snap = s.getSnapshot();
+  expect(snap.model).toBeUndefined();
+  expect(snap.turnState).toBe("idle");
+  expect(snap.rows).toEqual([{ kind: "error", key: "ev-2", message: "turn paused: provider_error" }]);
+});
