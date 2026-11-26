@@ -87,7 +87,7 @@ export function assertProjectAccess(method: string, params: unknown, ctx: Connec
       throw jsonRpcError(ERROR_CODES.not_found, `unknown run: ${rec["runId"]}`);
     }
     const meta = runStartedMeta(deps.db, rec["runId"]);
-    if (meta && !isInsideProjects(meta.projectRoot, projects)) {
+    if (!meta || !isInsideProjects(meta.projectRoot, projects)) {
       throw jsonRpcError(ERROR_CODES.not_found, `unknown run: ${rec["runId"]}`);
     }
     return;

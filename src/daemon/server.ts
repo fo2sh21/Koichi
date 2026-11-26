@@ -188,7 +188,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     done = true;
     if (idleTimer) clearInterval(idleTimer);
     await stopAllTurns(sessions, 5000);
-    await stopAllGraphRuns(5000);
+    await stopAllGraphRuns(db, 5000);
     fanout.close();
     for (const ch of [...channels]) {
       try {

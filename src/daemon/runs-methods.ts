@@ -19,13 +19,22 @@ interface GraphRunEntry {
   settled: Promise<unknown>;
 }
 
-const graphRuns = new Map<string, GraphRunEntry>();
+const registries = new WeakMap<object, Map<string, GraphRunEntry>>();
+
+function registryFor(db: object): Map<string, GraphRunEntry> {
+  let reg = registries.get(db);
+  if (!reg) {
+    reg = new Map();
+    registries.set(db, reg);
+  }
+  return reg;
+}
 
 const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"]);
 
-export async function stopAllGraphRuns(timeoutMs: number): Promise<void> {
+export async function stopAllGraphRuns(db: object, timeoutMs: number): Promise<void> {
   const pending: Promise<unknown>[] = [];
-  for (const entry of graphRuns.values()) {
+  for (const entry of registryFor(db).values()) {
     try {
       entry.controller.abort();
     } catch {}
@@ -83,6 +92,7 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   recordRunProject(opts.db, runId, p.projectRoot, p.mode);
   const controller = new AbortController();
   const pending = runGraph(opts.db, runId, manifest, { ...setup.execOpts, signal: controller.signal });
+  const graphRuns = registryFor(opts.db);
   graphRuns.set(runId, { controller, settled: pending.then(
     () => undefined,
     () => undefined,
@@ -127,7 +137,7 @@ async function handleRunsCancel(params: unknown, _ctx: ConnectionContext, opts: 
   if (TERMINAL_RUN_STATUSES.has(row.status)) {
     throw jsonRpcError(ERROR_CODES.invalid_state, `run ${p.runId} is already ${row.status}`);
   }
-  const entry = graphRuns.get(p.runId);
+  const entry = registryFor(opts.db).get(p.runId);
   if (entry) {
     entry.controller.abort();
     if (row.status === "paused") {
