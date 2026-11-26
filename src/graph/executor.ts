@@ -86,7 +86,9 @@ export async function runGraph(
       manifest,
       registrySnapshot: desugared.registrySnapshot,
       planEnvelope: desugared.planEnvelope,
-      ...(handoverSeed && Object.keys(handoverSeed.readSet).length > 0 ? { readSet: { ...handoverSeed.readSet } } : {}),
+      ...((handoverSeed && Object.keys(handoverSeed.readSet).length > 0) || opts.seedReadSet
+        ? { readSet: { ...(handoverSeed?.readSet ?? {}), ...(opts.seedReadSet ?? {}) } }
+        : {}),
       ...(handoverSeed && handoverSeed.modelWritten.length > 0 ? { modelWritten: [...handoverSeed.modelWritten] } : {}),
       ...(handoverSeed?.providerSessionId !== undefined ? { sessionId: handoverSeed.providerSessionId } : {}),
       ...(handoverSeed && handoverSeed.activeToolsets.length > 0 ? { activeToolsets: [...handoverSeed.activeToolsets] } : {}),

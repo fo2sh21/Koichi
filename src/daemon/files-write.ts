@@ -4,6 +4,8 @@ import { buildDirectGraph } from "../graph/nodes.ts";
 import { runGraph, type GraphRunOutcome } from "../graph/executor.ts";
 import type { ConnectionContext } from "./connection.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
+import { checkReadPath } from "../tools/read_file.ts";
+import { clientReadHash } from "./client-reads.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ActiveTurn } from "./sessions/store.ts";
 import { logTurnEnded, requireSession, settleTurn, turnExecBase, type SessionDeps } from "./sessions/turns.ts";
@@ -29,7 +31,7 @@ function resultPath(outcome: GraphRunOutcome, requestedPath: string): string {
 
 export async function handleFilesWrite(
   params: unknown,
-  _ctx: ConnectionContext,
+  ctx: ConnectionContext,
   deps: SessionDeps,
   _opts: DispatcherOptions,
 ): Promise<unknown> {
@@ -37,6 +39,8 @@ export async function handleFilesWrite(
   if (!parsed.success) throw jsonRpcError(ERROR_CODES.invalid_params, `invalid files.write params: ${parsed.error.message}`);
   const session = requireSession(deps, parsed.data.sessionId);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
+  const checked = checkReadPath({ path: parsed.data.path }, session.projectRoot, { stateDir: deps.stateDir });
+  const seenHash = "abs" in checked ? clientReadHash(deps.db, session.sessionId, ctx, checked.abs) : undefined;
   const begun = deps.sessions.beginTurn(session.sessionId);
   const runId = begun.runId;
   const manifest = buildDirectGraph({
@@ -62,6 +66,7 @@ export async function handleFilesWrite(
         ...(begun.previousRunId
           ? { handover: { fromRunId: begun.previousRunId, ...(begun.handoverUntilSeq === undefined ? {} : { untilSeq: begun.handoverUntilSeq }) } }
           : {}),
+        ...(seenHash !== undefined && "abs" in checked ? { seedReadSet: { [checked.abs]: seenHash } } : {}),
         signal: controller.signal,
       });
     } catch (e) {

@@ -9,6 +9,8 @@ import { checkReadPath } from "../tools/read_file.ts";
 import { isLinkLike, isSkippedDirName, matchesGlob, relativeForward } from "../tools/search_common.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
+import { hashFileSync } from "../tools/read-set.ts";
+import { recordClientRead } from "./client-reads.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import { requireSession, type SessionDeps } from "./sessions/turns.ts";
 
@@ -127,12 +129,16 @@ function handleList(params: unknown, deps: SessionDeps): unknown {
   return { sessionId: p.sessionId, files };
 }
 
-function handleRead(params: unknown, deps: SessionDeps): unknown {
+function handleRead(params: unknown, ctx: ConnectionContext, deps: SessionDeps): unknown {
   const p = parseOrInvalid(params, (raw) => FilesReadParams.parse(raw), "files.read");
   const session = requireSession(deps, p.sessionId);
   const checked = checkReadPath({ path: p.path }, session.projectRoot, { stateDir: deps.stateDir });
   if ("reason" in checked) mapCheckReason(checked.reason);
   const read = readBoundedText(checked.abs, p.path);
+  if (!read.truncated && p.range === undefined) {
+    const hash = hashFileSync(checked.abs);
+    if (hash !== null) recordClientRead(deps.db, session.sessionId, ctx, checked.abs, hash);
+  }
   const scrubbed = scrubSecrets(read.content);
   if (typeof scrubbed !== "string") throw jsonRpcError(ERROR_CODES.internal_error, "scrub failed");
   let content = scrubbed;
@@ -189,9 +195,9 @@ function handleComplete(params: unknown, deps: SessionDeps): unknown {
   return { sessionId: p.sessionId, prefix: p.prefix, completions };
 }
 
-export async function handleFilesRead(method: string, params: unknown, _ctx: ConnectionContext, deps: SessionDeps, _opts: DispatcherOptions): Promise<unknown> {
+export async function handleFilesRead(method: string, params: unknown, ctx: ConnectionContext, deps: SessionDeps, _opts: DispatcherOptions): Promise<unknown> {
   if (method === "files.list") return handleList(params, deps);
-  if (method === "files.read") return handleRead(params, deps);
+  if (method === "files.read") return handleRead(params, ctx, deps);
   if (method === "files.complete") return handleComplete(params, deps);
   throw Object.assign(new Error(`method not implemented: ${method}`), { code: METHOD_NOT_FOUND });
 }

@@ -150,6 +150,8 @@ export interface GraphExecutorOptions {
   turnCheckpoint?: boolean;
   /** Enforce the read-before-write rule for manifest-declared act/retrieve tool calls too; by default only model-proposed calls see the read set. */
   enforceReadSet?: boolean;
+  /** Extra read-set entries for this run only; never handed over to later turns. */
+  seedReadSet?: Record<string, string>;
   /** Compact once at the start of this run, even when the governor would stay quiet. Consumed by the first govern check. */
   forceCompaction?: boolean;
   signal?: AbortSignal;
