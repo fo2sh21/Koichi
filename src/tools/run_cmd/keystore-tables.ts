@@ -53,7 +53,13 @@ export const INLINE_CODE_NEEDLES = [
   "org.freedesktop.secrets",
   "secretstorage",
   "libsecret",
+  "vaultcmd",
+  "keymgr",
+  "storedcredential",
+  "protecteddata",
+  "credentialmanager",
 ];
+export const INLINE_SECURITY_SUBCOMMANDS = ["find-generic-password", "find-internet-password", "dump-keychain"];
 export const XARGS_VALUE_FLAGS = new Set([
   "-n",
   "--max-args",

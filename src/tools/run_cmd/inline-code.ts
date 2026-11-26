@@ -1,4 +1,4 @@
-import { INLINE_CODE_NEEDLES } from "./keystore-tables.ts";
+import { CERTUTIL_STORE_FLAGS, INLINE_CODE_NEEDLES, INLINE_SECURITY_SUBCOMMANDS } from "./keystore-tables.ts";
 
 function isNodeLike(exe: string): boolean {
   return exe === "node" || exe === "bun" || exe === "deno";
@@ -20,7 +20,11 @@ function restJoined(head: string, rest: readonly string[], i: number): string {
 
 export function inlineCodeNeedleHit(code: string): boolean {
   const text = code.toLowerCase();
-  return INLINE_CODE_NEEDLES.some((n) => text.includes(n));
+  if (INLINE_CODE_NEEDLES.some((n) => text.includes(n))) return true;
+  if (text.includes("security") && INLINE_SECURITY_SUBCOMMANDS.some((n) => text.includes(n))) return true;
+  if (text.includes("certutil") && [...CERTUTIL_STORE_FLAGS].some((n) => text.includes(n))) return true;
+  if (text.includes("cmdkey") && text.includes("list")) return true;
+  return false;
 }
 
 export function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
