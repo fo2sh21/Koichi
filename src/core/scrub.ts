@@ -38,8 +38,11 @@ interface ReplacementSpan extends Span {
 export function registerLoadedSecret(value: string): void {
   if (typeof value !== "string" || value.length < MIN_LOADED_SECRET_LENGTH || value.trim().length === 0) return;
   addLoadedSecret(value);
+  for (const variant of base64Variants(value)) {
+    addLoadedSecret(variant);
+  }
   if (value.length >= ENCODED_VARIANT_MIN_LENGTH) {
-    for (const variant of encodedSecretVariants(value)) {
+    for (const variant of hexVariants(value)) {
       addLoadedSecret(variant);
     }
   }
@@ -54,7 +57,7 @@ function addLoadedSecret(value: string): void {
   }
 }
 
-function encodedSecretVariants(value: string): string[] {
+function base64Variants(value: string): string[] {
   const buf = Buffer.from(value, "utf8");
   const standard = buf.toString("base64");
   const urlSafe = buf.toString("base64url");
@@ -63,8 +66,13 @@ function encodedSecretVariants(value: string): string[] {
     const unpadded = v.replace(/=+$/, "");
     if (unpadded !== v && !variants.includes(unpadded)) variants.push(unpadded);
   }
-  variants.push(buf.toString("hex"));
   return variants;
+}
+
+function hexVariants(value: string): string[] {
+  const lower = Buffer.from(value, "utf8").toString("hex");
+  const upper = lower.toUpperCase();
+  return upper === lower ? [lower] : [lower, upper];
 }
 
 export function isSecretEnvName(name: string): boolean {
@@ -93,6 +101,66 @@ export function containsLoadedSecret(text: string): boolean {
     if (text.includes(secret)) return true;
   }
   return false;
+}
+
+const MAX_DECODE_BYTES = 1_048_576;
+
+function isHexDigit(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)
+  );
+}
+
+interface DecodedView {
+  decoded: string;
+  startOf: number[];
+  endOf: number[];
+}
+
+function percentDecodeMapped(text: string): DecodedView | null {
+  if (!text.includes("%")) return null;
+  if (text.length > MAX_DECODE_BYTES || Buffer.byteLength(text, "utf8") > MAX_DECODE_BYTES) return null;
+  const bytes: number[] = [];
+  let decoded = "";
+  const startOf: number[] = [];
+  const endOf: number[] = [];
+  let i = 0;
+  const n = text.length;
+  let changed = false;
+  const pushChunk = (chunk: string, start: number, end: number) => {
+    for (let k = 0; k < chunk.length; k++) {
+      startOf.push(start);
+      endOf.push(end);
+    }
+    decoded += chunk;
+  };
+  while (i < n) {
+    const c = text.charCodeAt(i)!;
+    if (c === 37 && i + 2 < n && isHexDigit(text.charCodeAt(i + 1)!) && isHexDigit(text.charCodeAt(i + 2)!)) {
+      const start = i;
+      bytes.length = 0;
+      while (i + 2 < n && text.charCodeAt(i)! === 37 && isHexDigit(text.charCodeAt(i + 1)!) && isHexDigit(text.charCodeAt(i + 2)!)) {
+        bytes.push(parseInt(text.slice(i + 1, i + 3), 16));
+        i += 3;
+      }
+      pushChunk(Buffer.from(bytes).toString("utf8"), start, i);
+      changed = true;
+    } else {
+      pushChunk(text[i]!, i, i + 1);
+      i++;
+    }
+  }
+  return changed ? { decoded, startOf, endOf } : null;
+}
+
+export function tryPercentDecodeOnce(text: string): string | null {
+  return percentDecodeMapped(text)?.decoded ?? null;
+}
+
+export function containsLoadedSecretOrEncoded(text: string): boolean {
+  if (containsLoadedSecret(text)) return true;
+  const decoded = tryPercentDecodeOnce(text);
+  return decoded !== null && containsLoadedSecret(decoded);
 }
 
 function mergeSpans(spans: Span[]): Span[] {
@@ -133,6 +201,17 @@ function findSecretSpans(text: string, prevIsWord: boolean): Span[] {
     while ((pos = text.indexOf(secret, pos)) !== -1) {
       spans.push({ start: pos, end: pos + secret.length });
       pos += secret.length;
+    }
+  }
+  const view = percentDecodeMapped(text);
+  if (view !== null) {
+    for (const secret of loadedSecrets) {
+      let pos = 0;
+      while ((pos = view.decoded.indexOf(secret, pos)) !== -1) {
+        const end = pos + secret.length;
+        spans.push({ start: view.startOf[pos]!, end: view.endOf[end - 1]! });
+        pos = end;
+      }
     }
   }
   return mergeSpans(spans);
@@ -237,7 +316,17 @@ function walkJsonValue(
     // Null prototype keeps own "__proto__" properties serializable instead of mutating Object.prototype.
     const out: Record<string, unknown> = Object.create(null);
     for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-      out[k] = walkJsonValue(v, underSecretField || isJsonSecretFieldName(k), state);
+      const keyScrub = scrubSecretValuesOnlyWithFlag(k);
+      let nk = keyScrub.out;
+      if (keyScrub.out !== k) state.changed = true;
+      if (keyScrub.matchedSecretValue) state.secretSuspect = true;
+      if (nk in out) {
+        let n = 2;
+        while (`${nk}__${n}` in out) n++;
+        nk = `${nk}__${n}`;
+        state.changed = true;
+      }
+      out[nk] = walkJsonValue(v, underSecretField || isJsonSecretFieldName(k) || isJsonSecretFieldName(nk), state);
     }
     return out;
   }

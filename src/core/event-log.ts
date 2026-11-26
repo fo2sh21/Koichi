@@ -1319,12 +1319,20 @@ export function scrubSecrets(
     seen.add(value);
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const keyScrub = scrubSecretValuesWithFlag(k);
+      let nk = keyScrub.out;
+      if (keyScrub.matchedSecretValue && tracker) tracker.secretSuspect = true;
+      if (Object.prototype.hasOwnProperty.call(out, nk)) {
+        let n = 2;
+        while (Object.prototype.hasOwnProperty.call(out, `${nk}__${n}`)) n++;
+        nk = `${nk}__${n}`;
+      }
       if (v === null || typeof v === "number" || typeof v === "boolean") {
-        out[k] = v;
-      } else if (isSecretKeyName(k)) {
-        out[k] = "[REDACTED]";
+        out[nk] = v;
+      } else if (isSecretKeyName(nk) || isSecretKeyName(k)) {
+        out[nk] = "[REDACTED]";
       } else {
-        out[k] = scrubSecrets(v, seen, tracker);
+        out[nk] = scrubSecrets(v, seen, tracker);
       }
     }
     seen.delete(value);
