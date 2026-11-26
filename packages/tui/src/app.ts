@@ -3,6 +3,7 @@ import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
 import { TuiStore, type OpenAsk } from "./store.ts";
+import { createSessionCleanup } from "./session-cleanup.ts";
 import { OverlayHost } from "./overlays.ts";
 import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
@@ -16,6 +17,7 @@ export interface RunTuiOptions {
   title?: string;
   mode?: "plan" | "build" | "auto";
   model?: string;
+  createRenderer?: () => Promise<CliRenderer>;
 }
 
 export interface TuiHandle {
@@ -25,6 +27,7 @@ export interface TuiHandle {
 }
 
 export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise<TuiHandle> {
+  const cleanup = createSessionCleanup(client, opts);
   let sessionId = opts.sessionId;
   if (sessionId === undefined) {
     const created = await createSession(client, {
@@ -34,22 +37,24 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
       model: opts.model,
     });
     sessionId = created.session.sessionId;
+    cleanup.trackCreated(sessionId);
   }
   const sid: string = sessionId;
   const store = new TuiStore(sid);
-  const info = await client.request<{ session: { mode: string; model?: string; title?: string } }>(
-    "sessions.get",
-    { sessionId: sid },
-  );
-  store.setSession({
-    mode: info.session.mode,
-    model: info.session.model,
-    title: info.session.title,
+  let renderer: CliRenderer;
+  try {
+    const info = await client.request<{ session: { mode: string; model?: string; title?: string } }>("sessions.get", { sessionId: sid });
+    store.setSession({ mode: info.session.mode, model: info.session.model, title: info.session.title });
+    await client.request("sessions.subscribe", { sessionId: sid });
+    renderer = opts.createRenderer ? await opts.createRenderer() : await createCliRenderer({ exitOnCtrlC: false });
+  } catch (err) {
+    await cleanup.cleanup();
+    throw err;
+  }
+  const attached = attachTui(client, sid, store, renderer, {
+    onActivity: (activeId) => cleanup.markUsed(activeId),
+    onClose: () => cleanup.cleanup(),
   });
-  await client.request("sessions.subscribe", { sessionId: sid });
-
-  const renderer = await createCliRenderer({ exitOnCtrlC: false });
-  const attached = attachTui(client, sid, store, renderer);
   renderer.root.add(attached.root);
   let destroyed = false;
   const destroy = (): void => {
@@ -65,6 +70,11 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
   return { store, close, closed };
 }
 
+export interface AttachTuiOptions {
+  onActivity?: (sessionId: string) => void;
+  onClose?: () => Promise<void>;
+}
+
 export interface AttachedTui {
   root: BoxRenderable;
   focusInput(): void;
@@ -72,7 +82,7 @@ export interface AttachedTui {
   closed: Promise<void>;
 }
 
-export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer): AttachedTui {
+export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer, opts?: AttachTuiOptions): AttachedTui {
   let sid = sessionId;
   const ctx = renderer;
   const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
@@ -165,6 +175,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     paint();
     const text = expanded?.trim() ?? "";
     if (text.length === 0) return;
+    opts?.onActivity?.(sid);
     const running = store.getSnapshot().turnState !== "idle";
     void (async () => {
       try {
@@ -264,6 +275,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
 
   store.subscribe(() => {
     const snap = store.getSnapshot();
+    if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid);
     host.syncHistory(snap.rows);
     if (snap.asks.length > 0) host.closeOverlays();
     syncFocus();
@@ -375,6 +387,11 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     try {
       await client.request("sessions.unsubscribe", { sessionId: sid });
     } catch { /* best effort */ }
+    if (opts?.onClose) {
+      try {
+        await opts.onClose();
+      } catch { /* best effort */ }
+    }
     resolveClosed();
   };
 
