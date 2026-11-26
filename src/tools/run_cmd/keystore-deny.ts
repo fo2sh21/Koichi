@@ -36,6 +36,22 @@ function powershellEncoded(rest: readonly string[]): boolean {
   });
 }
 
+function powershellCallScriptPath(rest: readonly string[]): string | null {
+  let at = -1;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (!a.startsWith("-") && !a.startsWith("/")) continue;
+    const flag = flagName(a);
+    if (flag === "command" || flag === "c") {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) return null;
+  const m = /(?:^|[\s;{}|&])(?:&\s*|\.\s+)(['"]?)([^\s'";|&]+?\.ps1)\1(?:\s|$|;)/i.exec(` ${rest.slice(at + 1).join(" ")} `);
+  return m ? m[2]! : null;
+}
+
 function powershellStdinScript(rest: readonly string[]): boolean {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
@@ -186,6 +202,8 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
     if (powershellStdinScript(rest)) return KEYSTORE_REASON;
     const script = powershellScriptPath(rest);
     if (script !== null && scriptHasNeedle(script, cwdAbs)) return KEYSTORE_REASON;
+    const invoked = powershellCallScriptPath(rest);
+    if (invoked !== null && scriptHasNeedle(invoked, cwdAbs)) return KEYSTORE_REASON;
     const text = normalizePowerShellText(rest.join(" "));
     if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
     return null;
