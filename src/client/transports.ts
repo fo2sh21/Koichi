@@ -77,7 +77,7 @@ export function connectStreams(
       } catch {}
     },
   };
-  return handshake(transport, info, opts);
+  return handshake(transport, info, { allowUnidentifiedDaemon: true, ...opts });
 }
 
 export interface ConnectLocalOptions extends ConnectOptions {
@@ -97,7 +97,10 @@ export async function connectLocal(opts: ConnectLocalOptions, info: ClientInfo):
     throw new ClientRpcError(ERROR_CODES.not_found, "no daemon running for this state dir");
   }
   if (opts.credential !== undefined) {
-    return connectSocket(endpoint, info, { credential: opts.credential });
+    return connectSocket(endpoint, info, {
+      credential: opts.credential,
+      ...(opts.allowUnidentifiedDaemon !== undefined ? { allowUnidentifiedDaemon: opts.allowUnidentifiedDaemon } : {}),
+    });
   }
   const stateDir = opts.stateDir ?? defaultStateDir();
   return connectSocket(endpoint, info, {

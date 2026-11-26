@@ -33,6 +33,7 @@ export type ConnectCredential = Credential | (() => Promise<Credential | null>);
 
 export interface ConnectOptions {
   readonly credential?: ConnectCredential;
+  readonly allowUnidentifiedDaemon?: boolean;
 }
 
 export interface DaemonClient {

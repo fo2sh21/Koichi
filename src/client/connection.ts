@@ -164,9 +164,14 @@ export async function handshake(
   ): Promise<ClientAuth | null> {
     const credential: Credential | null =
       typeof source === "function" ? await source() : (source ?? null);
-    if (credential === null) return null;
     const challenge = helloMsg["challenge"];
     const host = helloMsg["host"] as { daemonId?: unknown; publicKey?: unknown; signature?: unknown } | undefined;
+    if (credential === null) {
+      if (host === undefined && opts?.allowUnidentifiedDaemon !== true) {
+        throw new ClientRpcError(ERROR_CODES.unauthorized, "daemon offered no host identity");
+      }
+      return null;
+    }
     if (
       typeof challenge !== "string" ||
       !host ||

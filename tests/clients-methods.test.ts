@@ -233,7 +233,7 @@ describe("clients methods", () => {
     const db = openLog(":memory:");
     const daemon = await startDaemon({ stateDir: dir, db, requireAuth: false });
     try {
-      const client = await connectLocal({ stateDir: dir, credential: () => Promise.resolve(null) }, INFO);
+      const client = await connectLocal({ stateDir: dir, credential: () => Promise.resolve(null), allowUnidentifiedDaemon: true }, INFO);
       try {
         expect(client.auth).toBeNull();
         const err = await client.request("clients.list", {}).then(
