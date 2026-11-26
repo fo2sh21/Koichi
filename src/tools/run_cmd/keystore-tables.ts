@@ -40,7 +40,8 @@ export const SECURITY_READ_SUBCOMMANDS = new Set([
 export const SECRET_TOOL_READ_SUBCOMMANDS = new Set(["lookup", "search", "clear"]);
 export const SECRET_SERVICE_EXES = new Set(["gdbus", "dbus-send", "busctl", "qdbus"]);
 export const SECRET_SERVICE_NEEDLE = "org.freedesktop.secrets";
-export const KEYMGR_NEEDLE = "keymgr.dll";
+export const KEYMGR_NEEDLE = "keymgr";
+export const CERTUTIL_STORE_FLAGS = new Set(["store", "exportpfx", "viewstore", "repairstore"]);
 export const INLINE_CODE_NEEDLES = [
   "bun.secrets",
   "secrets.get",

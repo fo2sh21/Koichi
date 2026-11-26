@@ -1,5 +1,6 @@
 import { exeBaseOf } from "./table.ts";
 import {
+  CERTUTIL_STORE_FLAGS,
   INLINE_CODE_NEEDLES,
   KEYMGR_NEEDLE,
   KEYSTORE_ALWAYS_EXES,
@@ -312,6 +313,13 @@ function keystoreDenyDirect(argv: readonly string[]): string | null {
   if (KEYSTORE_ARG_EXES.has(exe) && rest.length > 0) return KEYSTORE_REASON;
   if (exe === "rundll32" && rest.some((t) => t.toLowerCase().includes(KEYMGR_NEEDLE))) {
     return KEYSTORE_REASON;
+  }
+  if (exe === "certutil") {
+    for (const t of rest) {
+      const flag = t.toLowerCase().replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!;
+      if (CERTUTIL_STORE_FLAGS.has(flag)) return KEYSTORE_REASON;
+    }
+    return null;
   }
   if (POWERSHELL_EXES.has(exe)) {
     if (powershellEncoded(rest)) return KEYSTORE_REASON;
