@@ -33,7 +33,8 @@ function rowText(row: Row): string {
   switch (row.kind) {
     case "assistant": return row.text;
     case "tool": return toolText(row);
-    default: return (row as { text: string }).text;
+    case "error": return row.message;
+    default: return row.text;
   }
 }
 

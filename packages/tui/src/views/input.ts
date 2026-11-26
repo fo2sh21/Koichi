@@ -11,6 +11,7 @@ export function createInput(ctx: RenderContext, onSubmit: (text: string) => void
   let node!: TextareaRenderable;
   node = new TextareaRenderable(ctx, {
     placeholder: "message (enter send, shift+enter newline)",
+    flexShrink: 0,
     keyBindings: [
       { name: "return", action: "submit" },
       { name: "return", shift: true, action: "newline" },

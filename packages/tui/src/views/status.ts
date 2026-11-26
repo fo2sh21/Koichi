@@ -8,7 +8,7 @@ export interface StatusView {
 }
 
 export function createStatus(ctx: RenderContext): StatusView {
-  const node = new TextRenderable(ctx, { content: "" });
+  const node = new TextRenderable(ctx, { content: "", flexShrink: 0 });
   const render = (snap: Snapshot, extra?: string): void => {
     const parts = [snap.title, snap.mode, snap.model, snap.turnState].filter((p) => p !== undefined);
     if (extra) parts.push(extra);

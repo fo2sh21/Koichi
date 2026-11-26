@@ -1,4 +1,5 @@
 import { BoxRenderable, createCliRenderer } from "@opentui/core";
+import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
 import { TuiStore } from "./store.ts";
@@ -49,15 +50,33 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
     model: info.session.model,
     title: info.session.title,
   });
-  await client.request("sessions.subscribe", { sessionId });
+  await client.request("sessions.subscribe", { sessionId: sid });
 
   const renderer = await createCliRenderer({ exitOnCtrlC: false });
-  const root = new BoxRenderable(renderer, { flexDirection: "column", width: "100%", height: "100%" });
-  renderer.root.add(root);
+  const attached = attachTui(client, sid, store, renderer);
+  renderer.root.add(attached.root);
+  const close = async (): Promise<void> => {
+    await attached.close();
+    renderer.destroy();
+  };
+  return { store, close, closed: attached.closed };
+}
 
-  const transcript = createTranscript(renderer);
-  const status = createStatus(renderer);
-  const approvals = createApprovals(renderer);
+export interface AttachedTui {
+  root: BoxRenderable;
+  focusInput(): void;
+  close(): Promise<void>;
+  closed: Promise<void>;
+}
+
+export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer): AttachedTui {
+  const sid = sessionId;
+  const ctx = renderer;
+  const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
+
+  const transcript = createTranscript(ctx);
+  const status = createStatus(ctx);
+  const approvals = createApprovals(ctx);
   const paint = (extra?: string): void => {
     const snap = store.getSnapshot();
     transcript.render(snap.rows);
@@ -188,9 +207,8 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
     try {
       await client.request("sessions.unsubscribe", { sessionId: sid });
     } catch { /* best effort */ }
-    renderer.destroy();
     resolveClosed();
   };
 
-  return { store, close: finish, closed };
+  return { root, focusInput: () => input.focus(), close: finish, closed };
 }

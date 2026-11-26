@@ -23,6 +23,7 @@ import { resolveGraphRunSetup } from "./graph-run.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runExec } from "./exec/exec.ts";
+import { runTuiCommand } from "./tui-cmd.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
@@ -412,6 +413,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     return { exitCode, output: undefined };
   }
 
+  if (cmd === "tui") {
+    const exitCode = await runTuiCommand(args.slice(1));
+    return { exitCode, output: undefined };
+  }
+
   let snapshotDir: string | null = null;
   let db: ReturnType<typeof openLog>;
   if (readOnlyCmd) {
@@ -689,7 +695,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected exec | run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
+      `unknown cli command '${String(cmd)}': expected exec | tui | run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     db.close();
