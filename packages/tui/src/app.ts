@@ -9,6 +9,7 @@ import { resolveTheme, type Theme } from "./theme.ts";
 import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
 import { createApprovals } from "./views/approvals.ts";
+import { createBanner } from "./views/banner.ts";
 import { createStatus } from "./views/status.ts";
 import { createInput } from "./views/input.ts";
 
@@ -92,12 +93,14 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   const theme = opts?.theme ?? resolveTheme();
   const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
 
+  const banner = createBanner(ctx, theme);
   const transcript = createTranscript(ctx, theme);
   const status = createStatus(ctx, theme);
   const approvals = createApprovals(ctx, theme);
   let host!: OverlayHost;
   const paint = (extra?: string): void => {
     const snap = store.getSnapshot();
+    banner.render(snap.mode);
     transcript.render(snap.rows, view);
     approvals.render(snap.asks, denyReason !== null);
     status.render(snap, extra ?? (denyReason !== null ? "deny reason mode" : undefined));
@@ -252,11 +255,12 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       paint();
     })();
   };
+  root.add(banner.node);
   root.add(transcript.node);
-  root.add(status.node);
   root.add(approvals.node);
   root.add(host.node);
-  root.add(input.node);
+  root.add(input.container);
+  root.add(status.node);
   input.focus();
   input.node.onContentChange = () => host.onInputChanged();
   input.node.onCursorChange = () => host.onInputChanged();
