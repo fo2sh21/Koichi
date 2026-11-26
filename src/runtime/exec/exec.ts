@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { DaemonClient } from "../../client/types.ts";
 import { readCredentialFile, type Credential } from "../../daemon/auth/credential.ts";
+import { ERROR_CODES } from "../../protocol/errors.ts";
 import { connectDaemon } from "../daemon-connect.ts";
 import { parseExecArgs, type ExecOptions } from "./args.ts";
 import { checkFinalAnswer, loadOutputSchema, outputSchemaInstruction, type OutputSchema } from "./output-schema.ts";
