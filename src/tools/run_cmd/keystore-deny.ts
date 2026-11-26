@@ -9,15 +9,13 @@ import {
   POWERSHELL_ENCODED_ALIASES,
   POWERSHELL_ENCODED_PARAMS,
   POWERSHELL_EXES,
-  POWERSHELL_FILE_FLAGS,
   POWERSHELL_NEEDLES,
-  POWERSHELL_SCRIPT_FLAGS,
-  POWERSHELL_VALUE_FLAGS,
   SECRET_SERVICE_EXES,
   SECRET_SERVICE_NEEDLE,
   SECRET_TOOL_READ_SUBCOMMANDS,
   SECURITY_READ_SUBCOMMANDS,
 } from "./keystore-tables.ts";
+import { matchPowerShellParam } from "./powershell-flags.ts";
 import { unwrapOnce } from "./keystore-unwrap.ts";
 import { inlineCodeNeedleHit, inlineCodeOf as sharedInlineCodeOf } from "./inline-code.ts";
 
@@ -41,8 +39,7 @@ function powershellCallScriptPath(rest: readonly string[]): string | null {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (!a.startsWith("-") && !a.startsWith("/")) continue;
-    const flag = flagName(a);
-    if (flag === "command" || flag === "c") {
+    if (matchPowerShellParam(flagName(a))?.name === "command") {
       at = i;
       break;
     }
@@ -55,9 +52,9 @@ function powershellCallScriptPath(rest: readonly string[]): string | null {
 function powershellStdinScript(rest: readonly string[]): boolean {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (!/^[/-]/.test(a)) continue;
-    const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
-    if (POWERSHELL_SCRIPT_FLAGS.has(flag) && rest[i + 1] === "-") return true;
+    if (!a.startsWith("-") && !a.startsWith("/")) continue;
+    const param = matchPowerShellParam(flagName(a));
+    if ((param?.name === "command" || param?.name === "file") && rest[i + 1] === "-") return true;
   }
   return false;
 }
@@ -74,11 +71,12 @@ function attachedValue(a: string): string | null {
 function powershellScriptPath(rest: readonly string[]): string | null {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (!/^[/-]/.test(a)) return a === "-" ? null : a;
-    const flag = flagName(a);
-    if (flag === "command" || flag === "c") return null;
-    if (POWERSHELL_FILE_FLAGS.has(flag)) return attachedValue(a) ?? rest[i + 1] ?? null;
-    if (POWERSHELL_VALUE_FLAGS.has(flag) && attachedValue(a) === null) i++;
+    if (!a.startsWith("-") && !a.startsWith("/")) return a === "-" ? null : a;
+    const param = matchPowerShellParam(flagName(a));
+    if (param === null) continue;
+    if (param.name === "command" || param.name === "encodedcommand" || param.name === "encodedarguments") return null;
+    if (param.name === "file") return attachedValue(a) ?? rest[i + 1] ?? null;
+    if (param.takesValue && attachedValue(a) === null) i++;
   }
   return null;
 }
