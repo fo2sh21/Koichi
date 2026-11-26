@@ -17,6 +17,8 @@ import {
   SECRET_SERVICE_NEEDLE,
   SECRET_TOOL_READ_SUBCOMMANDS,
   SECURITY_READ_SUBCOMMANDS,
+  START_SKIP_FLAGS,
+  STRACE_VALUE_FLAGS,
   WRAPPER_EXES,
   WRAPPER_VALUE_FLAGS,
   XARGS_VALUE_FLAGS,
@@ -71,6 +73,41 @@ function skipWrapperFlags(rest: readonly string[], from: number): number {
   return i;
 }
 
+function skipStraceFlags(rest: readonly string[], from: number): number {
+  let i = from;
+  while (i < rest.length) {
+    const a = rest[i]!;
+    if (a === "--") return i + 1;
+    if (a === "-") {
+      i++;
+      continue;
+    }
+    if (a.startsWith("--")) {
+      if (a.includes("=")) {
+        i++;
+        continue;
+      }
+      if (STRACE_VALUE_FLAGS.has(a)) i += 2;
+      else i++;
+      continue;
+    }
+    if (isFlagToken(a)) {
+      if (STRACE_VALUE_FLAGS.has(a)) {
+        i += 2;
+        continue;
+      }
+      if (STRACE_VALUE_FLAGS.has(a.slice(0, 2))) {
+        i++;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
 function unwrapWrapper(exe: string, rest: readonly string[]): string[] | null {
   if (exe === "su") {
     for (let i = 0; i < rest.length; i++) {
@@ -118,6 +155,23 @@ function unwrapOnce(argv: readonly string[]): string[] | null {
     const at = rest.findIndex((a) => /^[/-](command|c)$/i.test(a));
     if (at < 0 || at + 1 >= rest.length) return null;
     return splitInlineScript(rest.slice(at + 1));
+  }
+  if (exe === "busybox") {
+    return rest.length > 0 ? [...rest] : null;
+  }
+  if (exe === "pkexec") {
+    const i = skipWrapperFlags(rest, 0);
+    return i < rest.length ? [...rest.slice(i)] : null;
+  }
+  if (exe === "strace" || exe === "ltrace") {
+    const i = skipStraceFlags(rest, 0);
+    return i < rest.length ? [...rest.slice(i)] : null;
+  }
+  if (exe === "start") {
+    let i = 0;
+    while (i < rest.length && START_SKIP_FLAGS.has(rest[i]!.toLowerCase())) i++;
+    if (i < rest.length && (rest[i]!.length === 0 || /\s/.test(rest[i]!))) i++;
+    return i < rest.length ? [...rest.slice(i)] : null;
   }
   if (exe === "env") {
     let i = 0;

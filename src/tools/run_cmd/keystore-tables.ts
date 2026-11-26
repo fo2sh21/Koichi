@@ -106,3 +106,33 @@ export const WRAPPER_VALUE_FLAGS = new Set([
   "--skip-chdir",
 ]);
 export const SCRIPT_FLAGS = new Set(["-c", "--command"]);
+export const STRACE_VALUE_FLAGS = new Set([
+  "-o",
+  "--output",
+  "-e",
+  "-E",
+  "-p",
+  "-u",
+  "--username",
+  "-a",
+  "--abbrev",
+  "-s",
+  "--string-limit",
+  "-P",
+  "--trace-path",
+  "-k",
+  "--stack-traces",
+  "-U",
+  "--summary",
+  "-w",
+  "--summary-width",
+  "-x",
+  "--strings-in-hex",
+  "-y",
+  "--decode-fds",
+  "-D",
+  "--daemonize",
+  "-I",
+  "--interruptible",
+]);
+export const START_SKIP_FLAGS = new Set(["/b", "/wait", "/min"]);
