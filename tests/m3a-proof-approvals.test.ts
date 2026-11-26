@@ -29,7 +29,7 @@ function makeDirs(prefix: string): { base: string; root: string; stateDir: strin
 type Item = Record<string, unknown>;
 
 describe("m3a proof: approvals surface", () => {
-  test.todo("a deny reason reaches the model (bug: approvals.ts drops params.reason on plain deny)", async () => {
+  test("a deny reason reaches the model", async () => {
     const { root, stateDir } = makeDirs("lma-m3a-deny-");
     const provider = scripted([
       {

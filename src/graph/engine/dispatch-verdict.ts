@@ -5,6 +5,7 @@ import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger } from "./guards.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
+import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { failRunWithReason, failSingleToolDirect, saveCursorAndPause } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
@@ -25,8 +26,9 @@ export function handleGateVerdict(input: {
   remainingProposals: ModelToolProposal[] | undefined;
   stageDeferredIfNeeded: () => void;
   buildPendingState: () => PendingProposalState;
+  toolCallId?: string;
 }): { result: ToolDispatchResult; earlyReturn?: GraphRunOutcome } | null {
-  const { rc, verdict, nodeId, toolName, proposalEventId, isDeferred, deferredProposalId, nextNodeAfterPending, retryCursorNodeId, frames, breakerFrames, remainingProposals, stageDeferredIfNeeded, buildPendingState } = input;
+  const { rc, verdict, nodeId, toolName, proposalEventId, isDeferred, deferredProposalId, nextNodeAfterPending, retryCursorNodeId, frames, breakerFrames, remainingProposals, stageDeferredIfNeeded, buildPendingState, toolCallId } = input;
   const { db, opts, runId, desugared, observations, maxFailuresCap } = rc;
   if (verdict.verdict === "ask") {
     if (desugared.tier === "auto") {
@@ -93,6 +95,10 @@ export function handleGateVerdict(input: {
         { parentId: proposalEventId, actor: "kernel" },
       ),
     );
+    if (toolCallId) {
+      const items = withLogWriteRetry("tool.denied.result", () => appendToolResult(rc, toolCallId, false, `denied: ${verdict.reason}`, "harness"));
+      noteAppended(rc, items);
+    }
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });
     const directFail = failSingleToolDirect(rc, nodeId, verdict.reason, deniedEv.id);

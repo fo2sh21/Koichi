@@ -179,6 +179,7 @@ export async function dispatchSingleTool(
 
   const gated = handleGateVerdict({
     rc,
+    toolCallId,
     verdict,
     nodeId,
     toolName,

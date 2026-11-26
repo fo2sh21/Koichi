@@ -20,6 +20,7 @@ export interface DenialRecord {
   grantKey: string;
   argHash: string;
   registryVersion: string;
+  note?: string;
 }
 
 export interface GrantRow {
@@ -105,7 +106,7 @@ export function recordDenial(db: Database, runId: string, denial: DenialRecord, 
     db,
     runId,
     "grant.denied",
-    { tool, grantKey, argHash: argHashValue, registryVersion },
+    { tool, grantKey, argHash: argHashValue, registryVersion, ...(denial.note ? { note: denial.note } : {}) },
     { actor },
   );
 }
@@ -198,6 +199,19 @@ export function deniedHash(db: Database, runId: string, grantKey: string, hash: 
     )
     .get(runId, grantKey, hash) as { one: number } | null;
   return row !== null;
+}
+
+export function denialNote(db: Database, runId: string, grantKey: string, hash: string): string | undefined {
+  const rows = db
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'grant.denied' ORDER BY seq DESC")
+    .all(runId) as { payload: string }[];
+  for (const r of rows) {
+    try {
+      const p = JSON.parse(r.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown };
+      if (p.grantKey === grantKey && p.argHash === hash) return typeof p.note === "string" && p.note.length > 0 ? p.note : undefined;
+    } catch {}
+  }
+  return undefined;
 }
 
 export const ALWAYS_ALLOW_GRANT_KEY = "always_allow";

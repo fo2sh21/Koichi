@@ -228,8 +228,9 @@ describe("batch parallel: adjacent reads overlap, bookkeeping stays sequential",
     expect(payloads(db, "discard", "tool.result").map((p) => p.tool)).toEqual(["plain_read"]);
     const items = projectedTranscript(db, "discard").map((r) => loadTranscriptItem(db, r.blob_ref));
     const results = items.filter((i) => i.kind === "tool_result");
-    expect(results).toHaveLength(1);
-    expect(results[0]).toMatchObject({ toolCallId: "p1", ok: true });
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({ toolCallId: "f1", ok: false });
+    expect(results[1]).toMatchObject({ toolCallId: "p1", ok: true });
     expect(verifyProjections(db, "discard").ok).toBe(true);
     db.close();
   });
