@@ -134,7 +134,7 @@ async function runAdd(
     io.stderr(`error: --out ${out} already exists\n`);
     return { exitCode: EXIT_CODES.ERROR, output: undefined };
   }
-  const projects = projectsRaw === undefined ? undefined : projectsRaw.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+  const projects = projectsRaw === undefined ? undefined : projectsRaw.split(",").map((s) => s.trim()).filter((s) => s.length > 0).map((s) => resolve(s));
   const keys = generateKeyPair();
   return (
     (await withClient(stateDir, io, async (client) => {
@@ -157,6 +157,7 @@ async function runAdd(
           hostFingerprint: fingerprint(host.publicKey),
         });
       } catch (e) {
+        await client.request("clients.revoke", { client: added.client.clientId }).catch(() => {});
         throw new Error(`cannot write credential file ${out}: ${errorMessage(e)}`);
       }
       io.stdout(`added client ${added.client.name} (${added.client.clientId}) kind=${added.client.kind} scopes=${added.client.scopes.join(",")} credential: ${out}\n`);
