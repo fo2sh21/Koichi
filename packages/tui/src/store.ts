@@ -106,6 +106,8 @@ export interface OpenAsk {
 
 export type TurnState = "idle" | "running" | "waiting";
 
+export type Snapshot = TuiSnapshot;
+
 export interface TuiSnapshot {
   rows: Row[];
   asks: OpenAsk[];
@@ -113,6 +115,7 @@ export interface TuiSnapshot {
   runningTurnId?: string;
   mode?: string;
   model?: string;
+  title?: string;
 }
 
 interface EventParamsLike {
@@ -138,6 +141,7 @@ export class TuiStore {
   private runningTurnId?: string;
   private mode?: string;
   private model?: string;
+  private title?: string;
   private listeners = new Set<() => void>();
 
   constructor(sessionId: string) {
@@ -159,12 +163,14 @@ export class TuiStore {
       ...(this.runningTurnId !== undefined ? { runningTurnId: this.runningTurnId } : {}),
       ...(this.mode !== undefined ? { mode: this.mode } : {}),
       ...(this.model !== undefined ? { model: this.model } : {}),
+      ...(this.title !== undefined ? { title: this.title } : {}),
     };
   }
 
-  setSession(session: { mode?: string; model?: string }): void {
+  setSession(session: { mode?: string; model?: string; title?: string }): void {
     if (session.mode !== undefined) this.mode = session.mode;
     if (session.model !== undefined) this.model = session.model;
+    if (session.title !== undefined) this.title = session.title;
     this.emit();
   }
 
