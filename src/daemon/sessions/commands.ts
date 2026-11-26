@@ -34,13 +34,14 @@ function clean(text: string): string {
 }
 
 export async function runRewind(deps: SessionDeps, sessionId: string, args: string): Promise<string> {
+  const session = requireSession(deps, sessionId);
+  if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "/rewind refused while a turn is running");
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
   const checkpointId = Number(args);
   const ckpt = deps.db
     .query("SELECT run_id, event_id FROM checkpoints WHERE id = ?")
     .get(checkpointId) as { run_id: string; event_id: number } | null;
   if (!ckpt) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown checkpoint: ${args}`);
-  const session = requireSession(deps, sessionId);
   if (!deps.sessions.runIds(sessionId).includes(ckpt.run_id)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${args} is not in session ${sessionId}`);
   }
@@ -186,7 +187,7 @@ function runRecap(deps: SessionDeps, sessionId: string): string {
 export async function handleSlashCommand(deps: SessionDeps, sessionId: string, text: string): Promise<{ name: string; text: string }> {
   const session = requireSession(deps, sessionId);
   const { name, args } = parseSlash(text);
-  if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `/${name} refused while a turn is running`);
+  if (session.turn && name !== "rewind") throw jsonRpcError(ERROR_CODES.invalid_state, `/${name} refused while a turn is running`);
   let out: string;
   switch (name) {
     case "compact": {
