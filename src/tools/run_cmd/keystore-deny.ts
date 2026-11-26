@@ -1,109 +1,30 @@
 import { exeBaseOf } from "./table.ts";
+import {
+  INLINE_CODE_NEEDLES,
+  KEYMGR_NEEDLE,
+  KEYSTORE_ALWAYS_EXES,
+  KEYSTORE_ARG_EXES,
+  POWERSHELL_ENCODED_ALIASES,
+  POWERSHELL_ENCODED_PARAMS,
+  POWERSHELL_EXES,
+  POWERSHELL_NEEDLES,
+  POWERSHELL_SCRIPT_FLAGS,
+  SCRIPT_FLAGS,
+  SECRET_SERVICE_EXES,
+  SECRET_SERVICE_NEEDLE,
+  SECRET_TOOL_READ_SUBCOMMANDS,
+  SECURITY_READ_SUBCOMMANDS,
+  WRAPPER_EXES,
+  WRAPPER_VALUE_FLAGS,
+  XARGS_VALUE_FLAGS,
+} from "./keystore-tables.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
-
-const KEYSTORE_ALWAYS_EXES = new Set(["kwallet-query", "kwalletcli"]);
-const KEYSTORE_ARG_EXES = new Set(["vaultcmd"]);
-const POWERSHELL_EXES = new Set(["powershell", "pwsh"]);
-const POWERSHELL_NEEDLES = [
-  "storedcredential",
-  "credentialmanager",
-  "get-credential",
-  "get-storedcredential",
-  "import-clixml",
-  "securestring",
-  "convertfrom-securestring",
-  "passwordvault",
-  "windows.security.credentials",
-  "credread",
-  "credenum",
-  "protecteddata",
-  "unprotect",
-  "dpapi",
-];
-const POWERSHELL_SCRIPT_FLAGS = new Set(["command", "c", "file", "f"]);
-const POWERSHELL_ENCODED_PARAMS = ["encodedcommand", "encodedarguments"];
-const POWERSHELL_ENCODED_ALIASES = new Set(["ec", "ea"]);
 
 function isEncodedFlag(flag: string): boolean {
   if (POWERSHELL_ENCODED_ALIASES.has(flag)) return true;
   return flag.startsWith("e") && POWERSHELL_ENCODED_PARAMS.some((p) => p.startsWith(flag));
 }
-const SECURITY_READ_SUBCOMMANDS = new Set([
-  "find-generic-password",
-  "find-internet-password",
-  "dump-keychain",
-  "export",
-]);
-const SECRET_TOOL_READ_SUBCOMMANDS = new Set(["lookup", "search", "clear"]);
-const SECRET_SERVICE_EXES = new Set(["gdbus", "dbus-send", "busctl", "qdbus"]);
-const SECRET_SERVICE_NEEDLE = "org.freedesktop.secrets";
-const KEYMGR_NEEDLE = "keymgr.dll";
-const INLINE_CODE_NEEDLES = [
-  "bun.secrets",
-  "secrets.get",
-  "keyring",
-  "keytar",
-  "credread",
-  "passwordvault",
-  "secret-tool",
-  "org.freedesktop.secrets",
-  "secretstorage",
-  "libsecret",
-];
-const XARGS_VALUE_FLAGS = new Set([
-  "-n",
-  "--max-args",
-  "-I",
-  "--replace",
-  "-d",
-  "--delimiter",
-  "-a",
-  "--arg-file",
-  "-P",
-  "--max-procs",
-  "-s",
-  "--max-chars",
-  "-E",
-  "-l",
-  "--max-lines",
-]);
-const WRAPPER_EXES = new Set(["sudo", "doas", "su", "runuser", "sg", "setsid", "stdbuf", "chroot"]);
-const WRAPPER_VALUE_FLAGS = new Set([
-  "-u",
-  "--user",
-  "--userspec",
-  "-g",
-  "--group",
-  "--groups",
-  "-U",
-  "--other-user",
-  "-p",
-  "--prompt",
-  "-D",
-  "--chdir",
-  "-r",
-  "--role",
-  "-t",
-  "--type",
-  "-C",
-  "--close-from",
-  "-h",
-  "--host",
-  "-T",
-  "--command-timeout",
-  "-s",
-  "--shell",
-  "-i",
-  "--input",
-  "-o",
-  "--output",
-  "-e",
-  "--error",
-  "--skip-chdir",
-]);
-const SCRIPT_FLAGS = new Set(["-c", "--command"]);
-
 function isEnvAssignment(a: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(a);
 }
