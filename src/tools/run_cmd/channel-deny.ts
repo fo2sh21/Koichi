@@ -22,7 +22,13 @@ const POWERSHELL_NEEDLES = [
   "credread",
   "credenum",
 ];
-const POWERSHELL_ENCODED_FLAGS = new Set(["encodedcommand", "enc", "e"]);
+const POWERSHELL_ENCODED_PARAMS = ["encodedcommand", "encodedarguments"];
+const POWERSHELL_ENCODED_ALIASES = new Set(["ec", "ea"]);
+
+function isEncodedFlag(flag: string): boolean {
+  if (POWERSHELL_ENCODED_ALIASES.has(flag)) return true;
+  return flag.startsWith("e") && POWERSHELL_ENCODED_PARAMS.some((p) => p.startsWith(flag));
+}
 const SECURITY_READ_SUBCOMMANDS = new Set([
   "find-generic-password",
   "find-internet-password",
@@ -241,7 +247,7 @@ function powershellEncoded(rest: readonly string[]): boolean {
   return rest.some((a) => {
     if (!/^[/-]/.test(a)) return false;
     const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
-    return POWERSHELL_ENCODED_FLAGS.has(flag);
+    return isEncodedFlag(flag);
   });
 }
 
