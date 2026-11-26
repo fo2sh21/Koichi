@@ -511,6 +511,8 @@ const TERMINAL_STATUS_SET: ReadonlySet<string> = new Set([
 // Exact predicate match required for SQLite to use partial index idx_runs_open.
 const SWEEP_SQL = `SELECT id, status FROM runs WHERE status NOT IN (${TERMINAL_STATUSES_SQL}) AND id != ?`;
 
+export const BOOKKEEPING_RUN_IDS: Set<string> = new Set<string>(["daemon-clients"]);
+
 const TRANSITIONS: Record<string, ReadonlySet<string>> = {
   proposed: new Set(["approved", "paused", "cancelled", "failed", "interrupted"]),
   approved: new Set(["running", "paused", "cancelled", "failed", "interrupted"]),
@@ -781,6 +783,7 @@ export function sweepOrphans(db: Database, exceptRunId?: string, opts: SweepOpti
   const out: string[] = [];
   for (const r of rows) {
     if (r.status === "paused") continue;
+    if (BOOKKEEPING_RUN_IDS.has(r.id)) continue;
     if (isRunProcessLockAlive(opts.stateDir, r.id)) continue;
     if (hasLiveWorkspaceLeaseForRun(opts.stateDir, r.id)) continue;
     opts._beforeSweepRun?.(r.id);

@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, readRun, startRun } from "../../core/event-log.ts";
+import { appendEvent, BOOKKEEPING_RUN_IDS, readRun, startRun } from "../../core/event-log.ts";
 import { ensureSafeDir, writeTmpThenRename } from "../../core/state-dir.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { ClientKind, Scope } from "../../protocol/common.ts";
@@ -12,6 +12,17 @@ import type { KeyBackend } from "./key-store.ts";
 import type { HostIdentity } from "./identity.ts";
 
 export const CLIENTS_RUN_ID = "daemon-clients";
+
+BOOKKEEPING_RUN_IDS.add(CLIENTS_RUN_ID);
+
+const TERMINAL_CLIENT_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "timed_out",
+  "interrupted",
+  "done_unverified",
+]);
 
 export interface ClientRecord {
   clientId: string;
@@ -54,8 +65,15 @@ function storePath(stateDir: string): string {
 }
 
 function ensureClientsRun(db: SqlDb): void {
-  const row = db.query("SELECT status FROM runs WHERE id = ?").get(CLIENTS_RUN_ID) as unknown;
-  if (row === null) startRun(db, CLIENTS_RUN_ID, { tier: "direct", profile: "coding" });
+  const row = db.query("SELECT status FROM runs WHERE id = ?").get(CLIENTS_RUN_ID) as unknown as { status: string } | null;
+  if (row === null) {
+    startRun(db, CLIENTS_RUN_ID, { tier: "direct", profile: "coding" });
+    return;
+  }
+  // Terminal states have no legal outgoing transition, so reopen the run directly.
+  if (TERMINAL_CLIENT_RUN_STATUSES.has(row.status)) {
+    db.query("UPDATE runs SET status = 'proposed', ended_at = NULL WHERE id = ?").run(CLIENTS_RUN_ID);
+  }
 }
 
 function readStored(stateDir: string): ClientRecord[] {
