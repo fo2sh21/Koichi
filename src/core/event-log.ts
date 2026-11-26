@@ -650,6 +650,7 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
   "plan.amendment_approved",
   "ask.resolved",
   "approval.answered",
+  "approval.rejected",
   "pause.drift_detected",
   "unconfirmed_effect",
   "secret.suspect",
