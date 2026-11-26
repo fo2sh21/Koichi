@@ -3,7 +3,7 @@ import { createTestRenderer } from "@opentui/core/testing";
 import type { Row } from "../src/store.ts";
 import { DARK_THEME, LIGHT_THEME, resolveTheme } from "../src/theme.ts";
 import { createTranscript } from "../src/views/transcript.ts";
-import { ev, mount, waitForFrame } from "./tui-harness.ts";
+import { ev, mount, waitFor, waitForFrame } from "./tui-harness.ts";
 
 test("resolveTheme selects dark, light, and falls back to dark", () => {
   expect(resolveTheme()).toBe(DARK_THEME);
@@ -92,6 +92,93 @@ test("incremental transcript render preserves existing children across identical
     expect(frame).toContain("cmd (note): saved");
     expect(frame).toContain("hello world");
   } finally {
+    await setup.dispose();
+  }
+});
+
+test("ask_user number shortcut selects choice on empty input while free text still submits", async () => {
+  const answers: unknown[] = [];
+  const { setup, fake, attached } = await mount({
+    "askUser.respond": (params) => {
+      answers.push(params);
+      return { accepted: true };
+    },
+  }, 80);
+  try {
+    fake.push(ev(1, { type: "ask.opened", askId: "q1", turnId: "t1", kind: "ask_user", title: "which db?", choices: ["sqlite", "postgres"] }));
+    await waitForFrame(setup, (f) => f.includes("2. postgres"));
+    setup.mockInput.pressKey("2");
+    await waitFor(() => answers.length === 1);
+    expect(answers[0]).toEqual({ sessionId: "s1", askId: "q1", answer: "postgres" });
+
+    fake.push(ev(2, { type: "ask.resolved", askId: "q1", decision: "once", by: { clientId: "c1", kind: "human" } }));
+    fake.push(ev(3, { type: "ask.opened", askId: "q2", turnId: "t1", kind: "ask_user", title: "which db?", choices: ["sqlite", "postgres"] }));
+    await waitForFrame(setup, (f) => f.includes("which db?"));
+    await setup.mockInput.typeText("postgres please");
+    setup.mockInput.pressEnter();
+    await waitFor(() => answers.length === 2);
+    expect(answers[1]).toEqual({ sessionId: "s1", askId: "q2", answer: "postgres please" });
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});
+
+test("approval queue badge shows 1 of 2 when multiple asks are open", async () => {
+  const { setup, fake, attached } = await mount({}, 80);
+  try {
+    fake.push(ev(1, { type: "ask.opened", askId: "a1", turnId: "t1", kind: "tool", tool: "run_cmd", title: "first ask", argHash: "h1" }));
+    fake.push(ev(2, { type: "ask.opened", askId: "a2", turnId: "t1", kind: "tool", tool: "edit_file", title: "second ask", argHash: "h2" }));
+    await waitForFrame(setup, (f) => f.includes("1 of 2"));
+    expect(setup.captureCharFrame()).toContain("first ask");
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});
+
+test("picker ctrl+r renames and ctrl+d archives while a filter is active", async () => {
+  const renamed: unknown[] = [];
+  const archived: unknown[] = [];
+  const { setup, attached } = await mount({
+    "sessions.get": () => ({ session: { sessionId: "s1", projectRoot: "/repo", mode: "build" } }),
+    "sessions.list": () => ({
+      sessions: [
+        { sessionId: "s2", projectRoot: "/repo", title: "alpha-task", mode: "build" },
+        { sessionId: "s3", projectRoot: "/repo", title: "beta-task", mode: "build" },
+      ],
+    }),
+    "sessions.rename": (params) => {
+      renamed.push(params);
+      return {};
+    },
+    "sessions.archive": (params) => {
+      archived.push(params);
+      return {};
+    },
+  }, 90);
+  try {
+    await setup.waitForVisualIdle();
+    setup.mockInput.pressKey("s", { ctrl: true });
+    await waitForFrame(setup, (f) => f.includes("alpha-task") && f.includes("beta-task"));
+
+    await setup.mockInput.typeText("beta");
+    await waitForFrame(setup, (f) => f.includes("filter: beta") && !f.includes("alpha-task"));
+
+    setup.mockInput.pressKey("r", { ctrl: true });
+    await waitForFrame(setup, (f) => f.includes("rename to: beta-task"));
+    await setup.mockInput.typeText("-v2");
+    setup.mockInput.pressEnter();
+    await waitFor(() => renamed.length === 1);
+    expect(renamed[0]).toEqual({ sessionId: "s3", title: "beta-task-v2" });
+
+    setup.mockInput.pressKey("d", { ctrl: true });
+    await waitForFrame(setup, (f) => f.includes("archive beta-task-v2? (y/n)"));
+    setup.mockInput.pressKey("y");
+    await waitFor(() => archived.length === 1);
+    expect(archived[0]).toEqual({ sessionId: "s3" });
+  } finally {
+    await attached.close();
     await setup.dispose();
   }
 });

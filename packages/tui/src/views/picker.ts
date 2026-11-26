@@ -105,6 +105,24 @@ export class SessionPicker {
   }
 
   async handleKey(key: { name: string; sequence?: string; ctrl?: boolean }): Promise<PickerOutcome> {
+    if (!this.renaming && !this.confirmingArchive) {
+      if ((key.ctrl && key.name === "r") || (!key.ctrl && this.filter.length === 0 && key.name === "r")) {
+        const target = this.selected();
+        if (target) {
+          this.renaming = true;
+          this.renameText = target.title ?? "";
+          return { type: "changed" };
+        }
+        return { type: "none" };
+      }
+      if ((key.ctrl && key.name === "d") || (!key.ctrl && this.filter.length === 0 && key.name === "a")) {
+        if (this.selected()) {
+          this.confirmingArchive = true;
+          return { type: "changed" };
+        }
+        return { type: "none" };
+      }
+    }
     if (key.ctrl) return { type: "none" };
     if (this.renaming) {
       if (key.name === "escape") {
@@ -165,22 +183,6 @@ export class SessionPicker {
       case "backspace": this.filter = this.filter.slice(0, -1); this.highlighted = 0; return { type: "changed" };
       default: break;
     }
-    if (this.filter.length === 0 && key.name === "r") {
-      const target = this.selected();
-      if (target) {
-        this.renaming = true;
-        this.renameText = target.title ?? "";
-        return { type: "changed" };
-      }
-      return { type: "none" };
-    }
-    if (this.filter.length === 0 && key.name === "a") {
-      if (this.selected()) {
-        this.confirmingArchive = true;
-        return { type: "changed" };
-      }
-      return { type: "none" };
-    }
     if (key.sequence && key.sequence.length === 1 && !key.ctrl) {
       this.filter += key.sequence;
       this.highlighted = 0;
@@ -206,7 +208,7 @@ const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
 export function pickerLines(picker: SessionPicker, theme: Theme = DARK_THEME): Line[] {
   if (!picker.open) return [];
   const scope = picker.showAll ? "all projects (tab: this project)" : "this project (tab: all)";
-  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r rename · a archive · esc`, fg: theme.muted }];
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r/ctrl+r rename · a/ctrl+d archive · esc`, fg: theme.muted }];
   if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: theme.error }];
   if (picker.confirmingArchive) {
     const target = picker.selected();

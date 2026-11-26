@@ -17,13 +17,16 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
   const render = (asks: OpenAsk[], denyReasonMode: boolean): void => {
     clearChildren(node);
     if (denyReasonMode) {
-      node.add(new TextRenderable(ctx, { content: "deny reason: type it and press enter, or esc to deny without one", fg: theme.error }));
+      const box = new BoxRenderable(ctx, { flexDirection: "column", border: true, borderColor: theme.error, title: "deny reason", flexShrink: 0 });
+      box.add(new TextRenderable(ctx, { content: "deny reason: type it and press enter, or esc to deny without one", fg: theme.error }));
+      node.add(box);
       return;
     }
     const ask = asks[0];
     if (!ask) return;
     const title = sanitizeText(ask.title || ask.tool || ask.kind);
-    const head = new BoxRenderable(ctx, { flexDirection: "column", border: true, borderColor: theme.warning, title: `approval · ${sanitizeText(ask.kind)}${ask.tool ? ` · ${sanitizeText(ask.tool)}` : ""}`, flexShrink: 0 });
+    const badge = asks.length > 1 ? ` (1 of ${asks.length})` : "";
+    const head = new BoxRenderable(ctx, { flexDirection: "column", border: true, borderColor: theme.warning, title: `approval · ${sanitizeText(ask.kind)}${ask.tool ? ` · ${sanitizeText(ask.tool)}` : ""}${badge}`, flexShrink: 0 });
     head.add(new TextRenderable(ctx, { content: title, fg: theme.text }));
     if (ask.kind !== "ask_user" && ask.argHash !== undefined) head.add(new TextRenderable(ctx, { content: HINTS, fg: theme.muted }));
     node.add(head);

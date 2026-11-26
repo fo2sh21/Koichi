@@ -342,16 +342,19 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       else input.focus();
       return;
     }
-    if (!ask || denyReason !== null || input.node.focused) return;
+    if (!ask || denyReason !== null) return;
     if (isUserAsk(ask)) {
-      const n = Number(key.name);
-      const choice = Number.isInteger(n) && n >= 1 ? ask.choices?.[n - 1] : undefined;
-      if (choice !== undefined) {
-        key.preventDefault();
-        void answerUser(ask, choice);
+      if (!key.ctrl && !key.meta && (!input.node.focused || input.node.plainText.length === 0)) {
+        const n = Number(key.name);
+        const choice = Number.isInteger(n) && n >= 1 && n <= 9 ? ask.choices?.[n - 1] : undefined;
+        if (choice !== undefined) {
+          key.preventDefault();
+          void answerUser(ask, choice);
+        }
       }
       return;
     }
+    if (input.node.focused) return;
     if (key.name === "1" || key.name === "y") {
       key.preventDefault();
       void answer(ask, "once");
