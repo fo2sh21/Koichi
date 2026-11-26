@@ -137,12 +137,12 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "approvals.respond") {
         return respondApproval(
           deps,
-          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "project" | "deny"; reason?: string },
-          ctx.connectionId,
+          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "project" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
+          ctx,
         );
       }
       if (method === "askUser.respond") {
-        return respondAskUser(deps, params as { sessionId: string; askId: string; answer: string });
+        return respondAskUser(deps, params as { sessionId: string; askId: string; answer: string; via?: string }, ctx);
       }
       if (method === "sessions.subscribe") {
         const rec = params as { sessionId: string; fromCursor?: number };

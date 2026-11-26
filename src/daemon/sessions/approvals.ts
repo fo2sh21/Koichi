@@ -1,7 +1,9 @@
-import { finishRun } from "../../core/event-log.ts";
+import { appendEvent, finishRun } from "../../core/event-log.ts";
 import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
+import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
+import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { extractPendingAsk, requireSession, runStatus, settleTurn, startTurn, type SessionDeps } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
@@ -11,12 +13,15 @@ export interface ApprovalAnswer {
   argHash: string;
   decision: "once" | "run" | "project" | "deny";
   reason?: string;
+  via?: string;
+  autoApprovedBy?: "exec-policy";
 }
 
 export interface AskUserAnswer {
   sessionId: string;
   askId: string;
   answer: string;
+  via?: string;
 }
 
 type ResumeOpts = {
@@ -68,10 +73,27 @@ function rejectAmendment(deps: SessionDeps, session: SessionRecord, reason: stri
   }
 }
 
+function logAnswer(
+  deps: SessionDeps,
+  runId: string,
+  askId: string,
+  decision: string,
+  provenance: AnswerProvenance,
+): void {
+  appendEvent(deps.db, runId, "approval.answered", { askId, decision, provenance }, { actor: "user" });
+}
+
+function refuseNonHuman(params: { askId: string }, provenance: AnswerProvenance): never {
+  throw jsonRpcError(
+    ERROR_CODES.forbidden_scope,
+    `ask ${params.askId} needs a human answer (provenance: ${provenance.kind}${provenance.autoApprovedBy ? ` via ${provenance.autoApprovedBy}` : ""})`,
+  );
+}
+
 export async function respondApproval(
   deps: SessionDeps,
   params: ApprovalAnswer,
-  connectionId: string,
+  ctx: ConnectionContext,
 ): Promise<{ accepted: boolean; outcome?: "already_answered" | "stale" }> {
   const session = requireSession(deps, params.sessionId);
   if (session.answeredAsks.has(params.askId)) return { accepted: false, outcome: "already_answered" };
@@ -85,6 +107,11 @@ export async function respondApproval(
   if (params.decision === "project") {
     throw jsonRpcError(ERROR_CODES.invalid_state, "project grants need the policy file");
   }
+  const turn = session.turn;
+  if (!turn) return { accepted: false, outcome: "stale" };
+  const provenance = buildProvenance(ctx, { via: params.via, autoApprovedBy: params.autoApprovedBy });
+  if (isHumanOnlyAsk(pend) && !provenance.human) refuseNonHuman(params, provenance);
+  logAnswer(deps, turn.runId, params.askId, params.decision, provenance);
   session.answeredAsks.add(params.askId);
   if (params.decision === "deny" && pend.kind === "verification") {
     resumeWaitingTurn(deps, session, params.askId, { rejectUnverified: true as const });
@@ -98,7 +125,7 @@ export async function respondApproval(
     ...(params.decision === "deny"
       ? { denyAsk: true as const }
       : {
-          humanApprovalId: `daemon:${connectionId}:${params.askId}`,
+          humanApprovalId: answererId(ctx, params.askId),
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
         }),
     ...(params.decision === "run" ? { grantScope: "run" as const } : {}),
@@ -109,6 +136,7 @@ export async function respondApproval(
 export async function respondAskUser(
   deps: SessionDeps,
   params: AskUserAnswer,
+  ctx: ConnectionContext,
 ): Promise<{ accepted: boolean; outcome?: "already_answered" | "stale" }> {
   const session = requireSession(deps, params.sessionId);
   if (session.answeredAsks.has(params.askId)) return { accepted: false, outcome: "already_answered" };
@@ -116,6 +144,10 @@ export async function respondAskUser(
   if (!pend || params.askId !== pend.askId || pend.kind !== "ask_user") {
     return { accepted: false, outcome: "stale" };
   }
+  const turn = session.turn;
+  if (!turn) return { accepted: false, outcome: "stale" };
+  const provenance = buildProvenance(ctx, { via: params.via });
+  logAnswer(deps, turn.runId, params.askId, "answered", provenance);
   session.answeredAsks.add(params.askId);
   resumeWaitingTurn(deps, session, params.askId, { answer: params.answer });
   return { accepted: true };

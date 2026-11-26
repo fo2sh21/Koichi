@@ -14,6 +14,12 @@ import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
 
+function requireApproveScope(ctx: ConnectionContext): void {
+  if (ctx.client && !ctx.client.scopes.includes("approve")) {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, `auto sessions require scope "approve"`);
+  }
+}
+
 export function toSession(rec: SessionRecord): Record<string, unknown> {
   return {
     sessionId: rec.sessionId,
@@ -69,6 +75,7 @@ export async function handleSessionMethod(
 ): Promise<unknown> {
   if (method === "sessions.create") {
     const p = params as { projectRoot: string; title?: string; mode: "plan" | "build" | "auto"; model?: string; effort?: "low" | "medium" | "high" | "xhigh" };
+    if (p.mode === "auto") requireApproveScope(ctx);
     if (!isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${p.projectRoot}`);
     }
@@ -241,6 +248,7 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.setMode") {
     const p = params as { sessionId: string; mode: "plan" | "build" | "auto" };
+    if (p.mode === "auto") requireApproveScope(ctx);
     const rec = opts.sessions.setMode(p.sessionId, p.mode);
     return { sessionId: rec.sessionId, mode: rec.mode };
   }
