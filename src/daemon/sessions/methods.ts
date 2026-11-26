@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
+import { isInsideProjects } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS } from "./commands.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
@@ -94,8 +95,11 @@ export async function handleSessionMethod(
       ...(p.limit !== undefined ? { limit: p.limit } : {}),
       ...(p.before !== undefined ? { before: p.before } : {}),
     });
+    const projects = ctx.client?.projects;
+    const rows =
+      !projects || projects.length === 0 ? listed.rows : listed.rows.filter((r) => isInsideProjects(r.projectRoot, projects));
     return {
-      sessions: listed.rows.map(toSession),
+      sessions: rows.map(toSession),
       ...(listed.next !== null ? { next: listed.next } : {}),
     };
   }
@@ -124,7 +128,15 @@ export async function handleSessionMethod(
       throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
     }
     try {
-      return { hits: searchSessions(deps.db, q, p.limit ?? 50) };
+      const hits = searchSessions(deps.db, q, p.limit ?? 50);
+      const projects = ctx.client?.projects;
+      if (!projects || projects.length === 0) return { hits };
+      return {
+        hits: hits.filter((h) => {
+          const session = deps.sessions.get(h.sessionId);
+          return session !== null && isInsideProjects(session.projectRoot, projects);
+        }),
+      };
     } catch (e) {
       throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
     }
