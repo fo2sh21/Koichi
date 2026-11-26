@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
-import { isInsideProjects, canonicalProjectRoot } from "../project-access.ts";
+import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS } from "./commands.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
@@ -79,7 +79,7 @@ export async function handleSessionMethod(
     if (!isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${p.projectRoot}`);
     }
-    const canonical = canonicalProjectRoot(p.projectRoot);
+    const canonical = canonicalProjectDir(p.projectRoot);
     if (!canonical) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${p.projectRoot}`);
     }

@@ -27,7 +27,29 @@ export function encodeMessage(msg: unknown): string {
   return JSON.stringify(msg) + "\n";
 }
 
-const OVERSIZE_ID_PATTERN = /"id"\s*:\s*("(?:[^"\\]|\\.){0,256}"|-?\d+)/;
+const OVERSIZE_ID_VALUE = /^\s*:\s*("(?:[^"\\]|\\.){0,256}"|-?\d+)\s*[,}]/;
+
+function topLevelIdValue(text: string): string | undefined {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      if (j >= text.length) return undefined;
+      if (depth === 1 && text.slice(i, j + 1) === '"id"') {
+        const m = OVERSIZE_ID_VALUE.exec(text.slice(j + 1));
+        if (m !== null) return m[1];
+      }
+      i = j;
+    } else if (ch === "{" || ch === "[") {
+      depth++;
+    } else if (ch === "}" || ch === "]") {
+      depth--;
+    }
+  }
+  return undefined;
+}
 
 export function extractOversizeId(head: Uint8Array): string | number | null | undefined {
   let text: string;
@@ -36,9 +58,8 @@ export function extractOversizeId(head: Uint8Array): string | number | null | un
   } catch {
     return undefined;
   }
-  const m = OVERSIZE_ID_PATTERN.exec(text);
-  if (m === null) return undefined;
-  const raw = m[1]!;
+  const raw = topLevelIdValue(text);
+  if (raw === undefined) return undefined;
   if (raw.startsWith('"')) {
     try {
       return JSON.parse(raw) as string;

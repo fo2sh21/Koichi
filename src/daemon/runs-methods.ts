@@ -11,7 +11,7 @@ import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.
 import { PlanEnvelope } from "../protocol/files.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
-import { collectSessionTurnRuns, canonicalProjectRoot, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
+import { collectSessionTurnRuns, canonicalProjectDir, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
 import { requireApproveScope } from "./sessions/methods.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 
@@ -70,7 +70,7 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   if (typeof p.projectRoot !== "string" || !isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${String(p.projectRoot)}`);
   }
-  const canonicalRoot = canonicalProjectRoot(p.projectRoot);
+  const canonicalRoot = canonicalProjectDir(p.projectRoot);
   if (!canonicalRoot) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${String(p.projectRoot)}`);
   }

@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
@@ -9,6 +10,16 @@ import type { SessionDeps } from "./sessions/turns.ts";
 
 export function canonicalProjectRoot(path: string): string | null {
   return rootRealOf(path);
+}
+
+export function canonicalProjectDir(path: string): string | null {
+  const real = rootRealOf(path);
+  if (real === null) return null;
+  try {
+    return statSync(real).isDirectory() ? real : null;
+  } catch {
+    return null;
+  }
 }
 
 export function isInsideProjects(path: string, projects: readonly string[]): boolean {

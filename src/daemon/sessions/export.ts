@@ -19,7 +19,10 @@ export interface ExportDeps {
   isClosed: () => boolean;
   bufferedBytes?: () => number;
   chunkSize?: number;
+  stallTimeoutMs?: number;
 }
+
+const EXPORT_STALL_TIMEOUT_MS = 60_000;
 
 interface ExportSegment {
   runId: string;
@@ -221,7 +224,9 @@ export async function streamSessionExport(
     if (deps.isClosed()) return 0;
     deps.send("export.chunk", { sessionId, exportId, chunk: chunks[i], index: i });
     if (deps.bufferedBytes !== undefined) {
+      const deadline = Date.now() + (deps.stallTimeoutMs ?? EXPORT_STALL_TIMEOUT_MS);
       while (!deps.isClosed() && deps.bufferedBytes() > EXPORT_HIGH_WATER_BYTES) {
+        if (Date.now() > deadline) return 0;
         await new Promise<void>((resolve) => setTimeout(resolve, 5));
       }
     } else {
