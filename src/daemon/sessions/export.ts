@@ -11,11 +11,13 @@ import { clean, renderMarkdown, scrubExportItem } from "./export-render.ts";
 
 export const EXPORT_MAX_BYTES = 50 * 1024 * 1024;
 export const EXPORT_CHUNK_SIZE = 64 * 1024;
+export const EXPORT_HIGH_WATER_BYTES = 256 * 1024;
 
 export interface ExportDeps {
   db: SqlDb;
   send: (method: string, params: unknown) => void;
   isClosed: () => boolean;
+  bufferedBytes?: () => number;
   chunkSize?: number;
 }
 
@@ -218,7 +220,13 @@ export async function streamSessionExport(
   for (let i = 0; i < chunks.length; i++) {
     if (deps.isClosed()) return 0;
     deps.send("export.chunk", { sessionId, exportId, chunk: chunks[i], index: i });
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    if (deps.bufferedBytes !== undefined) {
+      while (!deps.isClosed() && deps.bufferedBytes() > EXPORT_HIGH_WATER_BYTES) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      }
+    } else {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
   }
   if (deps.isClosed()) return 0;
   deps.send("export.done", { sessionId, exportId, chunks: chunks.length });
