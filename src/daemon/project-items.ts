@@ -241,8 +241,22 @@ export function projectAskResolved(row: LogEvent, payload: Record<string, unknow
   return null;
 }
 
+function nonEmptyStr(payload: Record<string, unknown>, key: string): string | null {
+  const value = strField(payload, key);
+  return value !== null && value.trim().length > 0 ? value : null;
+}
+
+function terminalReason(payload: Record<string, unknown>): string | null {
+  const reason = nonEmptyStr(payload, "reason");
+  const detail = nonEmptyStr(payload, "detail");
+  if (!reason) return detail ?? nonEmptyStr(payload, "summary");
+  const sub = nonEmptyStr(payload, "subReason");
+  const head = sub && sub !== reason ? `${reason} (${sub})` : reason;
+  return detail && detail !== reason ? `${head}: ${detail}` : head;
+}
+
 export function projectRunTerminal(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
-  const reason = strField(payload, "reason") ?? strField(payload, "detail") ?? strField(payload, "summary");
+  const reason = terminalReason(payload);
   const status =
     row.kind === "run.completed"
       ? "succeeded"
@@ -252,7 +266,10 @@ export function projectRunTerminal(row: LogEvent, payload: Record<string, unknow
           ? "interrupted"
           : "done_unverified";
   const item: Record<string, unknown> = { type: "turn.ended", turnId: row.run_id, status };
-  if (reason) item["reason"] = clip(scrubText(reason), 4096);
+  if (reason) {
+    const scrubbed = clip(scrubText(reason), 4096);
+    if (scrubbed.length > 0) item["reason"] = scrubbed;
+  }
   if (row.kind === "run.done_unverified") {
     const ids = payload["unverifiedEventIds"];
     if (Array.isArray(ids)) {
