@@ -2,8 +2,8 @@ import type { ConnectionContext } from "../connection.ts";
 import type { PendingAsk } from "./store.ts";
 
 export interface AnswerProvenance {
-  clientId: string;
-  kind: "human" | "agent";
+  clientId: string | null;
+  kind: "human" | "agent" | null;
   channel: "pipe" | "stdio";
   human: boolean;
   via?: string;
@@ -14,10 +14,10 @@ export function buildProvenance(
   ctx: ConnectionContext,
   opts: { via?: string; autoApprovedBy?: "exec-policy" },
 ): AnswerProvenance {
-  const kind = ctx.client?.kind ?? "agent";
-  const human = kind === "human" && opts.autoApprovedBy === undefined;
+  const kind = ctx.client?.kind ?? null;
+  const human = kind !== "agent" && opts.autoApprovedBy === undefined;
   return {
-    clientId: ctx.client?.clientId ?? `daemon:${ctx.connectionId}`,
+    clientId: ctx.client?.clientId ?? null,
     kind,
     channel: ctx.channel,
     human,

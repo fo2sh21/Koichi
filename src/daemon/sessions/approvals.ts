@@ -86,7 +86,7 @@ function logAnswer(
 function refuseNonHuman(params: { askId: string }, provenance: AnswerProvenance): never {
   throw jsonRpcError(
     ERROR_CODES.forbidden_scope,
-    `ask ${params.askId} needs a human answer (provenance: ${provenance.kind}${provenance.autoApprovedBy ? ` via ${provenance.autoApprovedBy}` : ""})`,
+    `ask ${params.askId} needs a human answer (provenance: ${provenance.kind ?? "unauthenticated"}${provenance.autoApprovedBy ? ` via ${provenance.autoApprovedBy}` : ""})`,
   );
 }
 
@@ -110,7 +110,7 @@ export async function respondApproval(
   const turn = session.turn;
   if (!turn) return { accepted: false, outcome: "stale" };
   const provenance = buildProvenance(ctx, { via: params.via, autoApprovedBy: params.autoApprovedBy });
-  if (isHumanOnlyAsk(pend) && !provenance.human) refuseNonHuman(params, provenance);
+  if (params.decision !== "deny" && isHumanOnlyAsk(pend) && !provenance.human) refuseNonHuman(params, provenance);
   logAnswer(deps, turn.runId, params.askId, params.decision, provenance);
   session.answeredAsks.add(params.askId);
   if (params.decision === "deny" && pend.kind === "verification") {
