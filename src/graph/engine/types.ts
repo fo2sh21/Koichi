@@ -176,6 +176,7 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   /** Deny the pending tool-approval ask instead of approving it; records grant.denied for the pending call. */
   denyAsk?: boolean;
   denyReason?: string;
+  denyHuman?: boolean;
   /** Persist a run-scoped grant for the pending call before resuming with the approval. */
   grantScope?: "run";
 }

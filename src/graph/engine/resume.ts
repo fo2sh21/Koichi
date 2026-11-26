@@ -475,7 +475,7 @@ export async function resumeGraph(
           const pending = persisted.cursor.pendingProposal;
           if (opts.denyAsk) {
             withLogWriteRetry("grant.denied", () =>
-              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason),
+              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
             );
           } else {
             if (!opts.humanApprovalId) {

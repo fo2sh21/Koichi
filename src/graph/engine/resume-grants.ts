@@ -79,10 +79,10 @@ export function pendingGrantKey(
   return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args) };
 }
 
-export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext, note?: string): void {
+export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext, note?: string, human?: boolean): void {
   const registry = ctx.registry;
   const { grantKey, hash } = pendingGrantKey(db, runId, pending, ctx);
-  recordDenial(db, runId, { tool: pending.tool, grantKey, argHash: hash, registryVersion: registry.version, ...(note ? { note } : {}) }, "user");
+  recordDenial(db, runId, { tool: pending.tool, grantKey, argHash: hash, registryVersion: registry.version, ...(note ? { note } : {}), ...(human !== undefined ? { human } : {}) }, "user");
   appendEvent(db, runId, "ask.resolved", { denied: true }, { actor: "user" });
 }
 

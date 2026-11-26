@@ -21,6 +21,12 @@ export interface DenialRecord {
   argHash: string;
   registryVersion: string;
   note?: string;
+  human?: boolean;
+}
+
+export interface DenialNote {
+  note: string;
+  human: boolean;
 }
 
 export interface GrantRow {
@@ -106,7 +112,7 @@ export function recordDenial(db: Database, runId: string, denial: DenialRecord, 
     db,
     runId,
     "grant.denied",
-    { tool, grantKey, argHash: argHashValue, registryVersion, ...(denial.note ? { note: denial.note } : {}) },
+    { tool, grantKey, argHash: argHashValue, registryVersion, ...(denial.note ? { note: denial.note } : {}), ...(denial.human !== undefined ? { human: denial.human } : {}) },
     { actor },
   );
 }
@@ -201,14 +207,17 @@ export function deniedHash(db: Database, runId: string, grantKey: string, hash: 
   return row !== null;
 }
 
-export function denialNote(db: Database, runId: string, grantKey: string, hash: string): string | undefined {
+export function denialNote(db: Database, runId: string, grantKey: string, hash: string): DenialNote | undefined {
   const rows = db
     .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'grant.denied' ORDER BY seq DESC")
     .all(runId) as { payload: string }[];
   for (const r of rows) {
     try {
-      const p = JSON.parse(r.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown };
-      if (p.grantKey === grantKey && p.argHash === hash) return typeof p.note === "string" && p.note.length > 0 ? p.note : undefined;
+      const p = JSON.parse(r.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+      if (p.grantKey === grantKey && p.argHash === hash) {
+        if (typeof p.note === "string" && p.note.length > 0) return { note: p.note, human: p.human === true };
+        return undefined;
+      }
     } catch {}
   }
   return undefined;

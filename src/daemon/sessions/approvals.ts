@@ -30,6 +30,7 @@ type ResumeOpts = {
   grantScope?: "run";
   denyAsk?: true;
   denyReason?: string;
+  denyHuman?: boolean;
   rejectUnverified?: true;
   answer?: unknown;
 };
@@ -169,7 +170,7 @@ export async function respondApproval(
   }
   resumeWaitingTurn(deps, session, params.askId, {
     ...(params.decision === "deny"
-      ? { denyAsk: true as const, ...(params.reason ? { denyReason: params.reason } : {}) }
+      ? { denyAsk: true as const, ...(params.reason ? { denyReason: params.reason } : {}), denyHuman: provenance.human }
       : {
           humanApprovalId: answererId(ctx, params.askId),
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),

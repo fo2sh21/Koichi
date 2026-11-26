@@ -238,8 +238,12 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     const seenClassification = finalClassification(def, baseClassification, effectiveEffectClass);
     const seenHash = argHash(tool, args);
     if (deniedHash(opts.db, opts.runId, seenClassification.grantKey, seenHash)) {
-      const note = denialNote(opts.db, opts.runId, seenClassification.grantKey, seenHash);
-      const reason = note ? `denied by the user: ${note}` : "denied earlier in this run with the same arguments";
+      const denial = denialNote(opts.db, opts.runId, seenClassification.grantKey, seenHash);
+      const reason = denial
+        ? denial.human
+          ? `denied by the user: ${denial.note}`
+          : `denied by an agent client: ${denial.note}`
+        : "denied earlier in this run with the same arguments";
       return { verdict: "deny", reason, classification: seenClassification };
     }
   }
