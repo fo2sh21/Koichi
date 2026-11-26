@@ -14,7 +14,7 @@ import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
 
-function requireApproveScope(ctx: ConnectionContext): void {
+export function requireApproveScope(ctx: ConnectionContext): void {
   if (ctx.client && !ctx.client.scopes.includes("approve")) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, `auto sessions require scope "approve"`);
   }

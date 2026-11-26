@@ -13,6 +13,7 @@ import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } f
 import { SessionStore } from "./sessions/store.ts";
 import { recoverSessions } from "./sessions/recovery.ts";
 import { stopAllTurns } from "./sessions/turns.ts";
+import { stopAllGraphRuns } from "./runs-methods.ts";
 import { setupDaemonAuth, type DaemonAuthSetup } from "./auth/daemon-auth.ts";
 import type { ClientStore } from "./auth/client-store.ts";
 import type { KeyBackend } from "./auth/key-store.ts";
@@ -187,6 +188,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     done = true;
     if (idleTimer) clearInterval(idleTimer);
     await stopAllTurns(sessions, 5000);
+    await stopAllGraphRuns(5000);
     fanout.close();
     for (const ch of [...channels]) {
       try {
