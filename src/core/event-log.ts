@@ -3,6 +3,7 @@ import { readFileSync, existsSync, readdirSync, lstatSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyProjections, backfillAllProjections, projectedBudgetWindow } from "./projections.ts";
+import { findOpenEffectApprovals } from "./open-approvals.ts";
 import { scrubStringWithFlag } from "./scrub.ts";
 import { ensureSessionColumns } from "./session-projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
@@ -809,53 +810,18 @@ function sweepSingleOrphanRun(db: Database, runId: string, stateDir: string | un
       "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.approved', 'tool.result', 'tool.denied', 'unconfirmed_effect') ORDER BY seq ASC",
     ).all(runId) as { id: number; parent_id: number | null; kind: string; payload: string }[];
 
-    const closedApprovedIds = new Set<number>();
-    const closedProposalIds = new Set<number>();
-    const approvedCandidates: { id: number; proposalId: number | null; tool: string; effectClass: string }[] = [];
-
-    for (const ev of events) {
-      let parsed: Record<string, unknown> = {};
-      try {
-        parsed = JSON.parse(ev.payload) as Record<string, unknown>;
-      } catch {}
-      if (ev.kind === "tool.approved") {
-        const toolName = typeof parsed.tool === "string" ? parsed.tool : "unknown";
-        const tier = typeof parsed.tier === "string" ? parsed.tier : toolName === "read_file" ? "read" : "write";
-        const effectClass =
-          typeof parsed.effectClass === "string" ? parsed.effectClass : tier === "read" ? "read" : "file_write";
-        if (effectClass !== "read") {
-          const propId =
-            typeof parsed.proposalId === "number"
-              ? parsed.proposalId
-              : typeof ev.parent_id === "number"
-                ? ev.parent_id
-                : null;
-          approvedCandidates.push({ id: ev.id, proposalId: propId, tool: toolName, effectClass });
-        }
-      } else {
-        if (typeof ev.parent_id === "number") {
-          closedApprovedIds.add(ev.parent_id);
-          closedProposalIds.add(ev.parent_id);
-        }
-        if (typeof parsed.approvedEventId === "number") closedApprovedIds.add(parsed.approvedEventId);
-        if (typeof parsed.proposalId === "number") closedProposalIds.add(parsed.proposalId);
-      }
-    }
+    const open = findOpenEffectApprovals(events);
 
     let nextSeq = s;
-    for (const cand of approvedCandidates) {
-      const isClosed =
-        closedApprovedIds.has(cand.id) || (cand.proposalId !== null && closedProposalIds.has(cand.proposalId));
-      if (!isClosed) {
-        const utext = preparePayloadText({
-          approvedEventId: cand.id,
-          proposalId: cand.proposalId,
-          tool: cand.tool,
-          effectClass: cand.effectClass,
-          reason: "orphan_sweep_in_flight_mutation",
-        }).text;
-        insertRow(db, runId, cand.id, nextSeq++, "kernel", "unconfirmed_effect", 1, utext, null, null, null);
-      }
+    for (const cand of open) {
+      const utext = preparePayloadText({
+        approvedEventId: cand.id,
+        proposalId: cand.proposalId,
+        tool: cand.tool,
+        effectClass: cand.effectClass,
+        reason: "orphan_sweep_in_flight_mutation",
+      }).text;
+      insertRow(db, runId, cand.id, nextSeq++, "kernel", "unconfirmed_effect", 1, utext, null, null, null);
     }
     const stext = preparePayloadText({ status: "interrupted" }).text;
     insertRow(db, runId, null, nextSeq, "kernel", "run.status", 1, stext, null, null, null);
