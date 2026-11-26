@@ -39,7 +39,10 @@ export function createInput(ctx: RenderContext, onSubmit: (text: string) => void
   return {
     container,
     node,
-    focus: () => node.focus(),
+    focus: () => {
+      container.borderColor = theme.borderFocus;
+      node.focus();
+    },
     clear: () => node.setText(""),
   };
 }

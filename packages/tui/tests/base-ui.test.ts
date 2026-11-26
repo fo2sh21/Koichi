@@ -182,3 +182,18 @@ test("picker ctrl+r renames and ctrl+d archives while a filter is active", async
     await setup.dispose();
   }
 });
+
+test("status bar sanitizes hostile escape sequences in session model and mode", async () => {
+  const { setup, fake, attached } = await mount({}, 100);
+  try {
+    fake.push(ev(1, { type: "model.changed", model: "bad\x1b]52;c;SGVsbG8=\x07model\x1b[2J" }));
+    await waitForFrame(setup, (f) => f.includes("badmodel"));
+    const frame = setup.captureCharFrame();
+    expect(frame).not.toContain("SGVsbG8");
+    expect(frame).not.toContain("\x1b");
+    expect(frame).not.toContain("[2J");
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});

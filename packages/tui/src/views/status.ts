@@ -1,6 +1,7 @@
 import { BoxRenderable, TextRenderable } from "@opentui/core";
 import type { RenderContext } from "@opentui/core";
 import type { Snapshot } from "../store.ts";
+import { sanitizeText } from "../sanitize.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
 
 export interface StatusView {
@@ -22,8 +23,10 @@ export function createStatus(ctx: RenderContext, theme: Theme = DARK_THEME): Sta
   node.add(left);
   node.add(right);
   const render = (snap: Snapshot, extra?: string): void => {
-    const parts = [snap.title, snap.mode, snap.model, snap.turnState].filter((p) => p !== undefined);
-    if (extra) parts.push(extra);
+    const parts = [snap.title, snap.mode, snap.model, snap.turnState]
+      .filter((p): p is string => p !== undefined)
+      .map((p) => sanitizeText(p).replace(/\n/g, " "));
+    if (extra) parts.push(sanitizeText(extra).replace(/\n/g, " "));
     left.content = parts.join(" · ");
     right.content = snap.turnState === "idle" ? "/help" : "esc interrupt";
   };

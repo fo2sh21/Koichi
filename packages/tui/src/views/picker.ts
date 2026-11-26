@@ -207,8 +207,8 @@ const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
 
 export function pickerLines(picker: SessionPicker, theme: Theme = DARK_THEME): Line[] {
   if (!picker.open) return [];
-  const scope = picker.showAll ? "all projects (tab: this project)" : "this project (tab: all)";
-  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter switch · r/ctrl+r rename · a/ctrl+d archive · esc`, fg: theme.muted }];
+  const scope = picker.showAll ? "all projects (tab: project)" : "this project (tab: all)";
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter · ^r rename · ^d archive · esc`, fg: theme.muted }];
   if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: theme.error }];
   if (picker.confirmingArchive) {
     const target = picker.selected();
@@ -220,7 +220,7 @@ export function pickerLines(picker: SessionPicker, theme: Theme = DARK_THEME): L
   const view = windowed(list, picker.highlighted, 10);
   view.items.forEach((s, i) => {
     const on = view.start + i === picker.highlighted;
-    const meta = `${shortId(s.sessionId)}${s.mode ? ` ${flat(s.mode)}` : ""}${typeof s.turnCount === "number" ? ` ${s.turnCount} turns` : ""}${s.unread ? " •unread" : ""}`;
+    const meta = `${flat(shortId(s.sessionId))}${s.mode ? ` ${flat(s.mode)}` : ""}${typeof s.turnCount === "number" ? ` ${s.turnCount} turns` : ""}${s.unread ? " •unread" : ""}`;
     lines.push({ content: `${on ? "> " : "  "}${flat(s.title ?? "(untitled)")}  ${meta}`, fg: on ? theme.selectionFg : theme.text });
   });
   return lines;
