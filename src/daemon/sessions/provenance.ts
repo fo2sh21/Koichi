@@ -34,8 +34,11 @@ export function answererId(ctx: ConnectionContext, askId: string): string {
 
 const HUMAN_ONLY_ASK_SCOPES: ReadonlySet<string> = new Set(["always_ask_class", "outside_root"]);
 
+const READ_PATH_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_dir", "search_corpus"]);
+
 export function isHumanOnlyAsk(pend: PendingAsk): boolean {
   if (pend.kind === "ask_node") return true;
+  if (pend.kind === "amendment" && pend.tool !== undefined && READ_PATH_TOOLS.has(pend.tool)) return true;
   if (pend.kind !== "tool") return false;
   return pend.askScope !== undefined && HUMAN_ONLY_ASK_SCOPES.has(pend.askScope);
 }

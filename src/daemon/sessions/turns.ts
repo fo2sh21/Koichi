@@ -120,6 +120,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     proposalEventId: paused.parent_id,
     kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
     ...(askScope !== null ? { askScope } : {}),
+    tool: proposal.tool,
   };
 }
 
