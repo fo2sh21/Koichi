@@ -28,7 +28,7 @@ export function renderTaskContract(c: TaskContract): string {
       ? [`Active toolsets: ${[...c.activeToolsets].sort().join(", ")}`]
       : []),
     `Highest effect class: ${c.maxEffectClass}`,
-    `Paths outside the project root: ${c.allowOutsideRoot ? "allowed" : "ask first (use the tool; the user approves each path)"}`,
+    `Paths outside the project root: ${c.allowOutsideRoot ? "allowed" : "reads: call the tool directly, the harness asks the user (no ask_user first); writes: refused"}`,
     ...(c.maxLoopIterations !== undefined ? [`Loop iterations at most: ${c.maxLoopIterations}`] : []),
     `Tool calls per turn at most: ${c.maxToolsPerTurn}`,
     `Budget: ${budget.length > 0 ? budget.join(", ") : "none set"}`,

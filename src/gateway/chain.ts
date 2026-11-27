@@ -75,6 +75,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const allowedRoots = planCarve ? [planCarve] : (opts.outsideRootPolicy?.allowedRoots ?? []);
   const stateDir = planCarve ? undefined : opts.stateDir;
   const allowOutsideReads = opts.outsideRootPolicy?.allowReads ?? false;
+  const resolveOutside = opts.autoTier === true || (def.tier === "read" && !planCarve);
 
   let resolvedAbs: string | undefined;
   let inProjectRoot = true;
@@ -98,7 +99,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       allowedRoots,
       stateDir,
       harnessRoot: opts.harnessRoot,
-      ...(opts.autoTier === true ? { autoTier: true as const } : {}),
+      ...(resolveOutside ? { autoTier: true as const } : {}),
     });
     if (!parsed.success) {
       const semantic = "reason" in r ? r.reason : null;
@@ -140,7 +141,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       for (const key of def.paths ?? []) {
         const v = (args as Record<string, unknown> | null)?.[key];
         if (typeof v !== "string" || v.length === 0) return "path must be a non-empty string";
-        const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v, opts.autoTier === true ? { autoTier: true } : undefined);
+        const r = resolveInAllowedRoots(opts.projectRoot, allowedRoots, v, resolveOutside ? { autoTier: true } : undefined);
         if (r.status === "escape") return `path escapes project root: ${v}`;
         if (r.status === "missing" && def.tier === "read") return `path not found: ${v}`;
         if (r.status === "unreadable") return `path unreachable: ${v} (${r.detail})`;

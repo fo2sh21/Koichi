@@ -15,7 +15,7 @@ describe("prefix sections", () => {
         maxCostUsd: 1.5,
       }),
     ).toBe(
-      "## Task contract\nTier: plan\nAllowed tools: read_file, write_file\nHighest effect class: file_write\nPaths outside the project root: ask first (use the tool; the user approves each path)\nLoop iterations at most: 40\nTool calls per turn at most: 16\nBudget: 50 tool steps, $1.50",
+      "## Task contract\nTier: plan\nAllowed tools: read_file, write_file\nHighest effect class: file_write\nPaths outside the project root: reads: call the tool directly, the harness asks the user (no ask_user first); writes: refused\nLoop iterations at most: 40\nTool calls per turn at most: 16\nBudget: 50 tool steps, $1.50",
     );
   });
 
