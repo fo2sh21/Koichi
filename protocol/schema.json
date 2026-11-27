@@ -1281,6 +1281,9 @@
                     ],
                     "type": "string"
                   },
+                  "sessionGrant": {
+                    "type": "boolean"
+                  },
                   "title": {
                     "maxLength": 4096,
                     "minLength": 1,

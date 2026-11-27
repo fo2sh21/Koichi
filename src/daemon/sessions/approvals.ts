@@ -150,6 +150,7 @@ export async function respondApproval(
     resumeWaitingTurn(deps, session, params.askId, { rejectUnverified: true as const });
     return { accepted: true };
   }
+  if (params.decision === "run" && pend.kind === "amendment") session.envelopeRun = turn.runId;
   resumeWaitingTurn(deps, session, params.askId, {
     ...(params.decision === "deny"
       ? { denyAsk: true as const, ...(params.reason ? { denyReason: params.reason } : {}), denyHuman: provenance.human }

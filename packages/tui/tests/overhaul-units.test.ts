@@ -67,6 +67,10 @@ test("verification asks offer accept or reject only", () => {
   expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h" }).map((c) => c.decision)).toEqual(["once", "run", "deny"]);
 });
 
+test("asks that can't be granted for the session hide that choice", () => {
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", sessionGrant: false }).map((c) => c.decision)).toEqual(["once", "deny"]);
+});
+
 test("a rejected approval keeps the card open with the error", async () => {
   const store = new TuiStore("s1");
   store.applyNotification("event", ev(1, { type: "ask.opened", askId: "a1", turnId: "t1", kind: "tool", title: "Run", argHash: "h1" }));

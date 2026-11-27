@@ -101,6 +101,7 @@ export interface OpenAsk {
   argHash?: string;
   diffPreview?: string;
   choices?: string[];
+  sessionGrant?: boolean;
 }
 
 export type TurnState = "idle" | "starting" | "running" | "waiting";

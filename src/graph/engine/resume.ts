@@ -331,6 +331,11 @@ export async function resumeGraph(
       const generatedAmendId = `amend-${wallClock()}-${entropyHex(4)}`;
       if (persisted.cursor.pendingProposal) {
         const pending = persisted.cursor.pendingProposal;
+        if (opts.grantScope === "run") {
+          withLogWriteRetry("grant.recorded", () =>
+            grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets)),
+          );
+        }
         const widenedTools = Array.from(new Set([...persisted.planEnvelope.allowedTools, pending.tool]));
         let nextMaxEffect: EffectClass = persisted.planEnvelope.maxEffectClass;
         if (pending.effectiveEffectClass) {

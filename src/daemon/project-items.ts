@@ -3,6 +3,8 @@ import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
 import { askTitle } from "./ask-title.ts";
+import { ALWAYS_ASK_EFFECT_CLASSES, type Classification } from "../tools/contracts.ts";
+import { defaultRegistry } from "../tools/registry.ts";
 
 export function scrubText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -158,6 +160,20 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
   });
 }
 
+function staticClass(proposal: { tool: string; args: unknown }): Classification | undefined {
+  try {
+    return defaultRegistry().tools.get(proposal.tool)?.classify?.(proposal.args, { projectRoot: "" });
+  } catch {
+    return undefined;
+  }
+}
+
+function sessionGrantable(payload: Record<string, unknown>, cls: Classification | undefined): boolean {
+  const scope = strField(payload, "askScope");
+  if (scope === "always_ask_class" || scope === "irreversible") return false;
+  return cls === undefined || !ALWAYS_ASK_EFFECT_CLASSES.has(cls.effectClass);
+}
+
 export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
   const reason = strField(payload, "reason") ?? "";
   if (reason === "awaiting-ask" || reason === "awaiting-amendment") {
@@ -188,7 +204,9 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     }
     const explicit = question ?? strField(payload, "why");
     const described = proposal ? askTitle(proposal.tool, toolTitle(proposal.tool, proposal.args), strField(payload, "askScope") ?? undefined) : undefined;
-    const title = clip(explicit ?? described ?? reason, 4096) || reason;
+    const base = clip(explicit ?? described ?? reason, 4096) || reason;
+    const cls = proposal && tool !== "ask_user" ? staticClass(proposal) : undefined;
+    const title = cls?.runsProjectCode === true && explicit === null ? clip(`${base} · runs project code; allowing it for the session also covers files the agent edits later`, 4096) : base;
     const item: Record<string, unknown> = {
       type: "ask.opened",
       askId: askIdFor(row, payload),
@@ -198,6 +216,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     };
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
+    if (proposal && tool !== "ask_user" && !sessionGrantable(payload, cls)) item["sessionGrant"] = false;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

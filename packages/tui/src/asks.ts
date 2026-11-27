@@ -20,7 +20,7 @@ export function askChoices(ask: OpenAsk): AskChoice[] {
   }
   return [
     { key: "1", label: "Allow once", decision: "once" },
-    { key: "2", label: "Allow for the rest of this session", decision: "run" },
+    ...(ask.sessionGrant === false ? [] : [{ key: "2", label: "Allow for the rest of this session", decision: "run" as const }]),
     { key: "3", label: "Deny", decision: "deny" },
   ];
 }
