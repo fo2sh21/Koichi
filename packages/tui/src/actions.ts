@@ -1,4 +1,5 @@
 import type { DaemonClient } from "../../../src/client/types.ts";
+import type { TuiPrefs } from "./prefs.ts";
 import type { TuiStore } from "./store.ts";
 import type { ListItem, ListPicker } from "./listpicker.ts";
 
@@ -33,6 +34,7 @@ export interface ActionHost {
   note(text: string): void;
   fail(what: string, e: unknown): void;
   paint(): void;
+  remember?: (p: Partial<TuiPrefs>) => void;
 }
 
 export class Actions {
@@ -130,6 +132,7 @@ export class Actions {
     });
     this.h.store.setSession({ model: res.model, ...(res.effort ? { effort: res.effort } : {}) });
     this.h.note(`model: ${res.model} (from the next turn)`);
+    this.h.remember?.({ model: res.model, ...(res.effort !== undefined ? { effort: res.effort as TuiPrefs["effort"] } : {}) });
   }
 
   async pickEffort(): Promise<void> {
@@ -150,6 +153,7 @@ export class Actions {
     const res = await this.h.client.request<{ model: string; effort?: string }>("sessions.setModel", { sessionId: this.h.sid(), model, effort: level });
     this.h.store.setSession({ model: res.model, effort: res.effort ?? level });
     this.h.note(`effort: ${level} (from the next turn)`);
+    this.h.remember?.({ effort: (res.effort ?? level) as TuiPrefs["effort"] });
   }
 
   async pickMode(): Promise<void> {
