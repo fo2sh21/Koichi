@@ -51,7 +51,6 @@ export interface SessionRecord {
   pendingCompact: boolean;
   lastRead: number;
   lastTurnEnd: number;
-  envelopeRun?: string;
 }
 
 export interface SessionCreate {

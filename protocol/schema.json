@@ -1271,6 +1271,9 @@
                     "maxLength": 65536,
                     "type": "string"
                   },
+                  "grantable": {
+                    "type": "boolean"
+                  },
                   "kind": {
                     "enum": [
                       "tool",
@@ -1280,9 +1283,6 @@
                       "verification"
                     ],
                     "type": "string"
-                  },
-                  "sessionGrant": {
-                    "type": "boolean"
                   },
                   "title": {
                     "maxLength": 4096,

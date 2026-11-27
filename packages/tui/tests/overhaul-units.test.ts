@@ -68,7 +68,7 @@ test("verification asks offer accept or reject only", () => {
 });
 
 test("asks that can't be granted for the session hide that choice", () => {
-  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", sessionGrant: false }).map((c) => c.decision)).toEqual(["once", "deny"]);
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", grantable: false }).map((c) => c.decision)).toEqual(["once", "deny"]);
 });
 
 test("a rejected approval keeps the card open with the error", async () => {

@@ -16,21 +16,13 @@ describe("ask titles", () => {
     expect((item as { argHash?: string }).argHash).toBeDefined();
   });
 
-  test("opaque and always-ask commands can't be allowed for the session", () => {
-    const opts = { proposalArgs: () => ({ tool: "run_cmd", args: { command: "node -e 1" } }) };
-    const opaque = projectEvent(row(2, "run.paused", { tool: "run_cmd", askScope: "amendment", reason: "awaiting-amendment" }, 1), opts);
-    expect(opaque).toMatchObject({ sessionGrant: false });
-    const always = projectEvent(row(2, "run.paused", { tool: "run_cmd", askScope: "always_ask_class", reason: "awaiting-ask" }, 1), opts);
-    expect(always).toMatchObject({ sessionGrant: false });
-    const spawn = projectEvent(row(2, "run.paused", { tool: "run_cmd", askScope: "amendment", reason: "awaiting-amendment" }, 1), { proposalArgs: () => ({ tool: "run_cmd", args: { command: "git status" } }) });
-    expect(spawn).not.toHaveProperty("sessionGrant");
-  });
-
-  test("project-code commands warn what a session grant covers", () => {
-    const item = projectEvent(row(2, "run.paused", { tool: "run_cmd", askScope: "amendment", reason: "awaiting-amendment" }, 1), {
-      proposalArgs: () => ({ tool: "run_cmd", args: { command: "node app.js" } }),
-    });
-    expect((item as { title: string }).title).toContain("runs project code");
+  test("cards offer allow-for-the-turn only where it differs from allow once", () => {
+    const at = (command: string, askScope: string | undefined, reason: string) =>
+      projectEvent(row(2, "run.paused", { tool: "run_cmd", ...(askScope ? { askScope } : {}), reason }, 1), { proposalArgs: () => ({ tool: "run_cmd", args: { command } }) });
+    expect(at("node -e 1", undefined, "awaiting-ask")).toMatchObject({ grantable: false });
+    expect(at("git status", "always_ask_class", "awaiting-ask")).toMatchObject({ grantable: false });
+    expect(at("git status", "amendment", "awaiting-amendment")).toMatchObject({ grantable: false });
+    expect(at("git status", undefined, "awaiting-ask")).not.toHaveProperty("grantable");
   });
 
   test("outside-root ask names the path", () => {

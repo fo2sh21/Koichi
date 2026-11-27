@@ -23,23 +23,7 @@ export function matchingGrant(
     }
     return row;
   }
-  for (const sibling of sessionSiblingRuns(db, runId)) {
-    for (const row of activeGrants(db, sibling, (registry ?? defaultRegistry()).version)) {
-      if (row.scope !== "run" || row.grantKey !== classification.grantKey) continue;
-      if (row.argHash !== null && row.argHash !== wanted) continue;
-      if (classification.outsideWrite && row.argHash === null) continue;
-      if (classification.runsProjectCode && row.taint !== true) continue;
-      return row;
-    }
-  }
   return undefined;
-}
-
-function sessionSiblingRuns(db: Database, runId: string): string[] {
-  const rows = db
-    .query("SELECT s.turn_run_id AS id FROM proj_session_runs s JOIN proj_session_runs me ON me.run_id = s.run_id WHERE me.turn_run_id = ? AND s.turn_run_id != ? ORDER BY s.turn DESC")
-    .all(runId, runId) as { id: string }[];
-  return rows.map((r) => r.id);
 }
 
 export function matchingPolicyGrant(

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
@@ -110,46 +110,6 @@ describe("daemon session answers", () => {
       const resolved = items.filter((i) => i["type"] === "ask.resolved");
       expect(resolved.length).toBeGreaterThanOrEqual(1);
       for (const r of resolved) expect(opened.has(r["askId"])).toBe(true);
-    } finally {
-      client.close();
-      await daemon.close();
-    }
-  });
-});
-
-describe("allow for the rest of this session", () => {
-  test("a run-scope grant from an earlier turn covers the same call in a later turn", async () => {
-    const provider = scripted((turn) =>
-      turn === 0 || turn === 2
-        ? { proposals: [{ tool: "run_cmd", args: { command: "node mk.js" } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 }
-        : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-    );
-    const { daemon, client, root } = await setup(() => provider);
-    writeFileSync(join(root, "mk.js"), "require('fs').writeFileSync('marker-sess.txt', 'done')");
-    try {
-      const sessionId = await createSession(client, 2, root, "build");
-      client.call("sessions.subscribe", { sessionId }, 3);
-      await client.reply();
-      client.call("prompt", { sessionId, text: "run it" }, 4);
-      const first = ((await client.reply())["result"] as { turnId: string }).turnId;
-      let asks = 0;
-      await driveTurn(client, first, async (ask) => {
-        asks += 1;
-        client.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "run" }, 5);
-        await client.reply();
-      });
-      expect(asks).toBe(1);
-      rmSync(join(root, "marker-sess.txt"), { force: true });
-      client.call("prompt", { sessionId, text: "run it again" }, 6);
-      const second = ((await client.reply())["result"] as { turnId: string }).turnId;
-      const items = await driveTurn(client, second, async (ask) => {
-        if (ask.kind !== "verification") asks += 1;
-        client.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: ask.kind === "verification" ? "once" : "deny" }, 7);
-        await client.reply();
-      });
-      expect(asks).toBe(1);
-      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
-      expect(existsSync(join(root, "marker-sess.txt"))).toBe(true);
     } finally {
       client.close();
       await daemon.close();

@@ -160,6 +160,8 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
   });
 }
 
+const VERIFY_TITLE = "This turn's changes are unverified: the harness couldn't check what its commands did. Accept the result, or reject it to end the turn as failed.";
+
 function staticClass(proposal: { tool: string; args: unknown }): Classification | undefined {
   try {
     return defaultRegistry().tools.get(proposal.tool)?.classify?.(proposal.args, { projectRoot: "" });
@@ -168,9 +170,11 @@ function staticClass(proposal: { tool: string; args: unknown }): Classification 
   }
 }
 
-function sessionGrantable(payload: Record<string, unknown>, cls: Classification | undefined): boolean {
+function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
+  if (reason === "awaiting-amendment") return false;
   const scope = strField(payload, "askScope");
   if (scope === "always_ask_class" || scope === "irreversible") return false;
+  const cls = staticClass(proposal);
   return cls === undefined || !ALWAYS_ASK_EFFECT_CLASSES.has(cls.effectClass);
 }
 
@@ -190,7 +194,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
         askId: askIdFor(row, payload),
         turnId: row.run_id,
         kind: "verification",
-        title: clip(strField(payload, "question") ?? strField(payload, "why") ?? reason, 4096) || reason,
+        title: VERIFY_TITLE,
         argHash: argHash("verify", { unverifiedEventIds: ids }),
       });
     }
@@ -204,9 +208,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     }
     const explicit = question ?? strField(payload, "why");
     const described = proposal ? askTitle(proposal.tool, toolTitle(proposal.tool, proposal.args), strField(payload, "askScope") ?? undefined) : undefined;
-    const base = clip(explicit ?? described ?? reason, 4096) || reason;
-    const cls = proposal && tool !== "ask_user" ? staticClass(proposal) : undefined;
-    const title = cls?.runsProjectCode === true && explicit === null ? clip(`${base} · runs project code; allowing it for the session also covers files the agent edits later`, 4096) : base;
+    const title = clip(explicit ?? described ?? reason, 4096) || reason;
     const item: Record<string, unknown> = {
       type: "ask.opened",
       askId: askIdFor(row, payload),
@@ -216,7 +218,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     };
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
-    if (proposal && tool !== "ask_user" && !sessionGrantable(payload, cls)) item["sessionGrant"] = false;
+    if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal)) item["grantable"] = false;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

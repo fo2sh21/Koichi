@@ -177,7 +177,7 @@ export class TuiStore {
           ...(item.argHash !== undefined ? { argHash: item.argHash } : {}),
           ...(item.diffPreview !== undefined ? { diffPreview: item.diffPreview } : {}),
           ...(item.choices !== undefined ? { choices: [...item.choices] } : {}),
-          ...(item.sessionGrant !== undefined ? { sessionGrant: item.sessionGrant } : {}),
+          ...(item.grantable !== undefined ? { grantable: item.grantable } : {}),
         });
         break;
       case "ask.resolved": {

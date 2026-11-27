@@ -58,7 +58,7 @@ export function pendingGrantKey(
   runId: string,
   pending: PendingProposalState,
   ctx: PendingGrantContext,
-): { grantKey: string; hash: string; runsProjectCode: boolean } {
+): { grantKey: string; hash: string } {
   const registry = ctx.registry;
   const args = pendingCheckArgs(pending);
   const verdict = check(pending.tool, args, {
@@ -76,7 +76,7 @@ export function pendingGrantKey(
     ...(ctx.approvalsAllow ? { approvalsAllow: ctx.approvalsAllow } : {}),
     ...(ctx.projectGrants ? { projectGrants: ctx.projectGrants } : {}),
   });
-  return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args), runsProjectCode: verdict.classification?.runsProjectCode === true };
+  return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args) };
 }
 
 export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext, note?: string, human?: boolean): void {
@@ -88,6 +88,6 @@ export function denyPendingAsk(db: Database, runId: string, pending: PendingProp
 
 export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): void {
   const registry = ctx.registry;
-  const { grantKey, runsProjectCode } = pendingGrantKey(db, runId, pending, ctx);
-  recordGrant(db, runId, { scope: "run", tool: pending.tool, grantKey, taint: runsProjectCode, registryVersion: registry.version }, "user");
+  const { grantKey } = pendingGrantKey(db, runId, pending, ctx);
+  recordGrant(db, runId, { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version }, "user");
 }

@@ -6,7 +6,6 @@ import { argHash } from "../../gateway/grants.ts";
 import { runGraph, type GraphRunOutcome } from "../../graph/executor.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import { buildReActGraph } from "../../graph/nodes.ts";
-import type { PlanEnvelope } from "../../gateway/chain-types.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
@@ -148,19 +147,6 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
 }
 
-function carriedEnvelope(db: Database, runId: string): PlanEnvelope | undefined {
-  const row = db
-    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'plan.amendment_approved' ORDER BY seq DESC LIMIT 1")
-    .get(runId) as { payload: string } | null;
-  if (!row) return undefined;
-  try {
-    const env = (JSON.parse(row.payload) as { updatedEnvelope?: PlanEnvelope }).updatedEnvelope;
-    return env && Array.isArray(env.allowedTools) ? env : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 async function runTurn(
   deps: SessionDeps,
   session: SessionRecord,
@@ -171,11 +157,9 @@ async function runTurn(
 ): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
-  const planEnvelope = session.mode === "build" && session.envelopeRun ? carriedEnvelope(deps.db, session.envelopeRun) : undefined;
   const manifest = buildReActGraph({
     id: runId,
     tier: session.mode === "auto" ? "auto" : "direct",
-    ...(planEnvelope ? { planEnvelope } : {}),
     prompt: text,
     verify: { verifierKind: "effects_hash" },
   });

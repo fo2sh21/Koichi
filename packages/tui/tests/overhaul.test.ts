@@ -35,7 +35,7 @@ test("the approval card offers only valid choices and 3 denies", async () => {
   const { setup, fake, attached } = await mount();
   try {
     fake.push(ev(1, ASK));
-    await waitForFrame(setup, (f) => f.includes("Allow for the rest of this session"));
+    await waitForFrame(setup, (f) => f.includes("Allow for the rest of this turn"));
     const frame = setup.captureCharFrame();
     expect(frame).toContain("outside the project");
     expect(frame.toLowerCase()).not.toContain("project-wide");

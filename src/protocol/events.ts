@@ -75,7 +75,7 @@ export const AskOpened = z.strictObject({
   argHash: z.string().min(1).max(512).optional(),
   diffPreview: z.string().max(65536).optional(),
   choices: z.array(z.string().min(1).max(1024)).max(64).optional(),
-  sessionGrant: z.boolean().optional(),
+  grantable: z.boolean().optional(),
 });
 
 export const AskResolved = z.strictObject({

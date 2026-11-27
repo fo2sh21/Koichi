@@ -20,7 +20,7 @@ export function askChoices(ask: OpenAsk): AskChoice[] {
   }
   return [
     { key: "1", label: "Allow once", decision: "once" },
-    ...(ask.sessionGrant === false ? [] : [{ key: "2", label: "Allow for the rest of this session", decision: "run" as const }]),
+    ...(ask.grantable === false ? [] : [{ key: "2", label: "Allow for the rest of this turn", decision: "run" as const }]),
     { key: "3", label: "Deny", decision: "deny" },
   ];
 }
@@ -125,7 +125,7 @@ export class AskController {
       void this.answerUser(ask, trimmed);
       return true;
     }
-    if (trimmed.length === 0) return true;
+    if (trimmed.length === 0 || ask.kind === "verification") return true;
     this.h.input.clear();
     void this.answer(ask, "deny", trimmed);
     return true;
@@ -153,7 +153,7 @@ export class AskController {
       void this.answerUser(ask, choice);
       return true;
     }
-    if (key.name === "tab") {
+    if (key.name === "tab" && ask.kind !== "verification") {
       key.preventDefault();
       if (this.h.input.node.focused) this.h.input.node.blur();
       else this.h.input.focus();
@@ -174,7 +174,7 @@ export class AskController {
       void this.answer(ask, choice.decision);
       return true;
     }
-    if (key.name === "n" || key.name === "d") {
+    if ((key.name === "n" || key.name === "d") && ask.kind !== "verification") {
       key.preventDefault();
       this.denyFor = ask.askId;
       this.h.input.clear();
