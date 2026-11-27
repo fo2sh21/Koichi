@@ -2,6 +2,7 @@ import { argHash } from "../gateway/grants.ts";
 import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
+import { askTitle } from "./ask-title.ts";
 
 export function scrubText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -179,7 +180,15 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     }
     const tool = strField(payload, "tool");
     const question = strField(payload, "question");
-    const title = clip(question ?? strField(payload, "why") ?? reason, 4096) || reason;
+    let proposal: { tool: string; args: unknown } | null = null;
+    if (row.parent_id !== null && typeof opts.proposalArgs === "function") {
+      try {
+        proposal = opts.proposalArgs(row.parent_id);
+      } catch {}
+    }
+    const explicit = question ?? strField(payload, "why");
+    const described = proposal ? askTitle(proposal.tool, toolTitle(proposal.tool, proposal.args), strField(payload, "askScope") ?? undefined) : undefined;
+    const title = clip(explicit ?? described ?? reason, 4096) || reason;
     const item: Record<string, unknown> = {
       type: "ask.opened",
       askId: askIdFor(row, payload),
@@ -188,12 +197,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
       title,
     };
     if (tool) item["tool"] = clip(tool, 256);
-    if (row.parent_id !== null && typeof opts.proposalArgs === "function") {
-      try {
-        const proposal = opts.proposalArgs(row.parent_id);
-        if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
-      } catch {}
-    }
+    if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);
