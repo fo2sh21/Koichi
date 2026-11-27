@@ -2,6 +2,7 @@ import { BoxRenderable, MarkdownRenderable, ScrollBoxRenderable, SyntaxStyle, Te
 import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { prettyToolResult } from "./tool-pretty.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
 
 export interface TranscriptView {
@@ -59,6 +60,8 @@ function commandResult(text: string | undefined): { output: string; exitCode?: n
 function toolText(row: Extract<Row, { kind: "tool" }>, opts: TranscriptOptions): string {
   const cmd = commandResult(row.output ?? row.summary);
   if (cmd) row = { ...row, output: cmd.output, summary: cmd.output, ...(row.exitCode === undefined && cmd.exitCode !== undefined ? { exitCode: cmd.exitCode } : {}) };
+  const pretty = cmd ? null : prettyToolResult(row.tool, row.output ?? row.summary);
+  if (pretty) row = { ...row, summary: pretty.summary, output: pretty.body ?? pretty.summary };
   const state = row.status ?? (row.liveOutput !== undefined && row.tool === "output" ? "live" : "running");
   const exit = row.exitCode !== undefined ? ` · exit ${row.exitCode}` : "";
   const parts = [`${row.tool} ${row.title} · ${state}${exit}`.replace(/\s+·/, " ·")];

@@ -244,7 +244,7 @@ test("a long one-line tool output collapses until ctrl+o", async () => {
   try {
     const long = JSON.stringify({ entries: Array.from({ length: 80 }, (_, i) => ({ path: `entry-${i}` })) });
     fake.push(ev(1, { type: "turn.started", turnId: "t1" }));
-    fake.push(ev(2, { type: "tool_call", turnId: "t1", itemId: "5", tool: "list_dir", title: "." }));
+    fake.push(ev(2, { type: "tool_call", turnId: "t1", itemId: "5", tool: "search_corpus", title: "." }));
     fake.push(ev(3, { type: "tool_result", turnId: "t1", itemId: "5", tool: "list_dir", status: "ok", summary: long, output: long }));
     await waitForFrame(setup, (f) => f.includes("ctrl+o for all"));
     expect(setup.captureCharFrame()).not.toContain("entry-79");
