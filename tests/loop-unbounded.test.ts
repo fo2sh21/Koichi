@@ -176,7 +176,7 @@ describe("unbounded loop nodes", () => {
     });
     expect(withoutBound).not.toContain("Loop iterations at most");
     expect(withoutBound).toBe(
-      "## Task contract\nTier: plan\nAllowed tools: read_file\nHighest effect class: read\nPaths outside the project root: not allowed\nTool calls per turn at most: 16\nBudget: none set",
+      "## Task contract\nTier: plan\nAllowed tools: read_file\nHighest effect class: read\nPaths outside the project root: ask first (use the tool; the user approves each path)\nTool calls per turn at most: 16\nBudget: none set",
     );
 
     const withBound = renderTaskContract({
