@@ -56,6 +56,7 @@ function appendChunk(sink: Sink, chunk: Buffer): void {
 
 export function collapseCarriageReturns(text: string): string {
   return text
+    .replace(/\r+\n/g, "\n")
     .split("\n")
     .map((line) => line.slice(line.lastIndexOf("\r") + 1))
     .join("\n");
