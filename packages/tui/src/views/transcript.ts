@@ -36,10 +36,13 @@ function prefix(row: Row, theme: Theme): { label: string; fg: string; textFg?: s
   }
 }
 
+const MAX_COLLAPSED = 240;
+
 function tail(text: string, full: boolean): string {
   const lines = text.replace(/\n+$/, "").split("\n");
-  if (full || lines.length <= 3) return lines.join("\n");
-  return [`… ${lines.length - 3} more lines (ctrl+o)`, ...lines.slice(-3)].join("\n");
+  if (full) return lines.join("\n");
+  const shown = lines.length <= 3 ? lines.join("\n") : [`… ${lines.length - 3} more lines (ctrl+o)`, ...lines.slice(-3)].join("\n");
+  return shown.length <= MAX_COLLAPSED ? shown : `${shown.slice(0, MAX_COLLAPSED)}… (ctrl+o for all)`;
 }
 
 function commandResult(text: string | undefined): { output: string; exitCode?: number } | null {
@@ -62,7 +65,7 @@ function toolText(row: Extract<Row, { kind: "tool" }>, opts: TranscriptOptions):
   if (row.edit) parts.push(`${row.edit.path} +${row.edit.added} -${row.edit.removed}`);
   else if (row.summary && row.summary !== row.output) parts.push(row.summary);
   const out = row.output ?? row.liveOutput;
-  if (out) parts.push(tail(out, opts.fullOutput));
+  if (out && (!row.edit || opts.fullOutput)) parts.push(tail(out, opts.fullOutput));
   return parts.join("\n");
 }
 

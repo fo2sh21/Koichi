@@ -34,4 +34,9 @@ describe("ask titles", () => {
     expect(askTitle("custom_tool", "custom_tool", undefined)).toBe("custom_tool");
     expect(askTitle("write_file", "src/a.ts", "irreversible")).toBe("Write src/a.ts (can't be undone)");
   });
+
+  test("an envelope amendment for a read names the outside path", () => {
+    expect(askTitle("list_dir", "C:/", "amendment")).toBe("List C:/ (outside the project)");
+    expect(askTitle("write_file", "a.ts", "amendment")).toBe("Write a.ts (beyond this task's limits)");
+  });
 });
