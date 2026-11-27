@@ -272,6 +272,13 @@ export class Fanout {
     }
   }
 
+  private isCarriedTranscript(row: LogEvent): boolean {
+    const plan = this.db
+      .query("SELECT 1 AS x FROM events WHERE run_id = ? AND id < ? AND kind = 'plan.state' LIMIT 1")
+      .get(row.run_id, row.id);
+    return plan === null;
+  }
+
   private pausedProposalBefore(runId: string, rowId: number): number | null {
     const row = this.db
       .query("SELECT parent_id FROM events WHERE run_id = ? AND id < ? AND kind = 'run.paused' ORDER BY id DESC LIMIT 1")
@@ -352,7 +359,8 @@ export class Fanout {
         sub.lastSent = row.id;
         let items: ReturnType<typeof projectEvents> = [];
         try {
-          items = projectEvents(row, {
+          if (row.kind === "transcript.append" && row.run_id !== sub.sessionId && this.isCarriedTranscript(row)) items = [];
+          else items = projectEvents(row, {
             loadBlob: (ref) => this.loadBlob(ref),
             proposalArgs: (id) => this.proposalArgs(id),
             pausedProposalBefore: (runId, rowId) => this.pausedProposalBefore(runId, rowId),
