@@ -1,10 +1,10 @@
-import { appendEvent, finishRun } from "../../core/event-log.ts";
+import { appendEvent } from "../../core/event-log.ts";
 import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
-import { extractPendingAsk, requireSession, runStatus, settleTurn, startTurn, type SessionDeps } from "./turns.ts";
+import { extractPendingAsk, requireSession, runStatus, settleTurn, type SessionDeps } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
@@ -59,20 +59,6 @@ function resumeWaitingTurn(deps: SessionDeps, session: SessionRecord, askId: str
       }
     }
   })();
-}
-
-function rejectAmendment(deps: SessionDeps, session: SessionRecord, reason: string | undefined): void {
-  const turn = session.turn;
-  if (!turn) return;
-  finishRun(deps.db, turn.runId, "run.failed", { reason: "amendment_rejected", ...(reason ? { note: reason } : {}) }, "failed", {
-    actor: "user",
-  });
-  session.turn = null;
-  if (session.steerQueue.length > 0) {
-    try {
-      startTurn(deps, session.sessionId, "");
-    } catch {}
-  }
 }
 
 function logAnswer(
@@ -162,10 +148,6 @@ export async function respondApproval(
   session.answeredAsks.add(params.askId);
   if (params.decision === "deny" && pend.kind === "verification") {
     resumeWaitingTurn(deps, session, params.askId, { rejectUnverified: true as const });
-    return { accepted: true };
-  }
-  if (params.decision === "deny" && pend.kind === "amendment") {
-    rejectAmendment(deps, session, params.reason);
     return { accepted: true };
   }
   resumeWaitingTurn(deps, session, params.askId, {

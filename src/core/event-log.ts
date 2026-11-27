@@ -568,6 +568,7 @@ function checkTransition(db: Database, runId: string, status: RunStatus): void {
     let lastPlanApprovalPauseSeq = -1;
     let lastAmendmentPauseSeq = -1;
     let lastAmendmentApprovedSeq = -1;
+    let lastAmendmentDeniedSeq = -1;
     let lastAskPauseSeq = -1;
     let lastAskResolvedSeq = -1;
     let lastBudgetPauseSeq = -1;
@@ -600,6 +601,9 @@ function checkTransition(db: Database, runId: string, status: RunStatus): void {
         lastAmendmentApprovedSeq = h.seq;
       } else if (h.kind === "ask.resolved") {
         lastAskResolvedSeq = h.seq;
+        try {
+          if ((JSON.parse(h.payload) as { denied?: unknown }).denied === true) lastAmendmentDeniedSeq = h.seq;
+        } catch {}
       } else if (h.kind === "budget.reset") {
         lastBudgetResetSeq = h.seq;
       }
@@ -607,9 +611,9 @@ function checkTransition(db: Database, runId: string, status: RunStatus): void {
     if (lastApprovedSeq < 0 || lastApprovedSeq < lastPlanApprovalPauseSeq) {
       throw new Error(`illegal transition paused -> running for run ${runId}: run has not been approved after plan pause`);
     }
-    if (lastAmendmentPauseSeq >= 0 && lastAmendmentApprovedSeq < lastAmendmentPauseSeq) {
+    if (lastAmendmentPauseSeq >= 0 && Math.max(lastAmendmentApprovedSeq, lastAmendmentDeniedSeq) < lastAmendmentPauseSeq) {
       throw new Error(
-        `illegal transition paused -> running for run ${runId}: awaiting-amendment requires plan.amendment_approved before resume`,
+        `illegal transition paused -> running for run ${runId}: awaiting-amendment requires plan.amendment_approved or a denial before resume`,
       );
     }
     if (lastAskPauseSeq >= 0 && lastAskResolvedSeq < lastAskPauseSeq) {

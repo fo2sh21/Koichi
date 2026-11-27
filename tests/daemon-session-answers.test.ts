@@ -57,11 +57,11 @@ async function driveTurn(
 }
 
 describe("daemon session answers", () => {
-  test("denying an amendment ends the turn failed without running the tool", async () => {
+  test("denying an amendment continues the turn without running the tool", async () => {
     const provider = scripted((turn) =>
       turn === 0
         ? { proposals: [runProposal("marker-amend.txt")], stopReason: "continue", tokensIn: 1, tokensOut: 1 }
-        : { finalAnswer: "unreachable", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        : { finalAnswer: "ok, skipped", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
     const { daemon, client, root } = await setup(() => provider);
     try {
@@ -75,7 +75,7 @@ describe("daemon session answers", () => {
         client.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "deny" }, 5);
         expect(await client.reply()).toMatchObject({ result: { accepted: true } });
       });
-      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "failed" });
+      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
       expect(existsSync(join(root, "marker-amend.txt"))).toBe(false);
       client.call("sessions.get", { sessionId }, 6);
       expect(await client.reply()).toHaveProperty("result");

@@ -302,6 +302,11 @@ export async function resumeGraph(
           events: safeReadRun(db, runId),
         };
       }
+    } else if (lastPauseReason === "awaiting-amendment" && !opts.approveAmendment && opts.denyAsk && desugared.tier !== "auto" && persisted.cursor.pendingProposal !== null) {
+      const pending = persisted.cursor.pendingProposal;
+      withLogWriteRetry("grant.denied", () =>
+        denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
+      );
     } else if (lastPauseReason === "awaiting-amendment") {
       if (!opts.approveAmendment) {
         if (desugared.tier === "auto") {
