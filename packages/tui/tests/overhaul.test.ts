@@ -139,7 +139,7 @@ test("shift+tab toggles plan and build", async () => {
   }
 });
 
-test("ctrl+n creates a session in the same folder and switches to it", async () => {
+test("ctrl+n opens a draft in the same folder", async () => {
   const { setup, fake, attached } = await mount({
     "sessions.get": (p) => SESSION((p as { sessionId: string }).sessionId),
     "sessions.create": () => SESSION("s2"),
@@ -147,8 +147,9 @@ test("ctrl+n creates a session in the same folder and switches to it", async () 
   try {
     await setup.waitForVisualIdle();
     setup.mockInput.pressKey("n", { ctrl: true });
-    await waitFor(() => (lastCall(fake, "sessions.subscribe")?.params as { sessionId?: string } | undefined)?.sessionId === "s2");
-    expect(lastCall(fake, "sessions.create")!.params).toEqual({ projectRoot: "/repo", mode: "build" });
+    await waitFor(() => lastCall(fake, "sessions.unsubscribe") !== undefined);
+    await waitForFrame(setup, (f) => f.includes("new session"));
+    expect(fake.calls.some((c) => c.method === "sessions.create")).toBe(false);
     expect(lastCall(fake, "sessions.unsubscribe")!.params).toEqual({ sessionId: "s1" });
   } finally {
     await attached.close();
@@ -156,7 +157,7 @@ test("ctrl+n creates a session in the same folder and switches to it", async () 
   }
 });
 
-test("/folder starts a session in another folder", async () => {
+test("/folder opens a draft in another folder", async () => {
   const { setup, fake, attached } = await mount({
     "sessions.get": (p) => SESSION((p as { sessionId: string }).sessionId),
     "sessions.create": (p) => SESSION("s3", { projectRoot: (p as { projectRoot: string }).projectRoot }),
@@ -165,8 +166,8 @@ test("/folder starts a session in another folder", async () => {
     await setup.waitForVisualIdle();
     await setup.mockInput.typeText("/folder sub");
     setup.mockInput.pressEnter();
-    await waitFor(() => lastCall(fake, "sessions.create") !== undefined);
-    expect((lastCall(fake, "sessions.create")!.params as { projectRoot: string }).projectRoot).toBe("/repo/sub");
+    await waitForFrame(setup, (f) => f.includes("/repo/sub"));
+    expect(fake.calls.some((c) => c.method === "sessions.create")).toBe(false);
   } finally {
     await attached.close();
     await setup.dispose();
@@ -188,7 +189,7 @@ test("/rename renames the session", async () => {
   }
 });
 
-test("the session picker creates with n and deletes with d then y", async () => {
+test("the session picker drafts with n and deletes with d then y", async () => {
   let listed = [
     { sessionId: "s1", projectRoot: "/repo", title: "first", mode: "build", turnCount: 2 },
     { sessionId: "s5", projectRoot: "/repo", title: "old one", mode: "build", turnCount: 1 },
@@ -214,7 +215,8 @@ test("the session picker creates with n and deletes with d then y", async () => 
     await waitFor(() => lastCall(fake, "sessions.delete") !== undefined);
     await waitForFrame(setup, (f) => !f.includes("old one"));
     setup.mockInput.pressKey("n");
-    await waitFor(() => lastCall(fake, "sessions.create") !== undefined);
+    await waitForFrame(setup, (f) => f.includes("new session"));
+    expect(fake.calls.some((c) => c.method === "sessions.create")).toBe(false);
   } finally {
     await attached.close();
     await setup.dispose();

@@ -2130,6 +2130,11 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "keyEnv": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "models": {
                   "items": {
                     "maxLength": 256,

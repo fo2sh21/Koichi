@@ -3,6 +3,7 @@ import type { ChildProcess } from "node:child_process";
 import type { ClientInfo, DaemonClient } from "../client/types.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { readCredentialFile, type Credential } from "../daemon/auth/credential.ts";
+import { loadPrefs, savePrefs } from "../../packages/tui/src/prefs.ts";
 
 export interface TuiCmdOptions {
   readonly projectRoot: string;
@@ -134,6 +135,8 @@ export async function runTuiCommand(args: string[]): Promise<number> {
       title: opts.title,
       mode: opts.mode,
       model: opts.model,
+      loadPrefs,
+      remember: (p) => savePrefs(p),
     });
     await handle.closed;
     return 0;

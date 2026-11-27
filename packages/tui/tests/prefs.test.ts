@@ -41,6 +41,8 @@ function makeActions(store: TuiStore, client: DaemonClient, remembered: Partial<
     store,
     list: new ListPicker(),
     sid: () => "s1",
+    isDraft: () => false,
+    goDraft: async () => "/repo",
     openList: () => {},
     switchTo: async () => {},
     created: () => {},

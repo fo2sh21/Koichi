@@ -4,7 +4,7 @@ import { loadCliOperatorConfig } from "../runtime/operator-setup.ts";
 import { splitSpec } from "../runtime/provider-registry.ts";
 
 export interface ModelsList {
-  providers: { id: string; configured: boolean; defaultModel?: string; models: string[] }[];
+  providers: { id: string; configured: boolean; defaultModel?: string; keyEnv?: string; models: string[] }[];
   defaultProvider?: string;
 }
 
@@ -28,7 +28,7 @@ export function listModels(stateDir: string, projectRoot: string, env: Record<st
     const known = Object.keys(catalog[id]?.models ?? {}).sort();
     const models = [...new Set([...preferred, ...known])].slice(0, 4000);
     const defaultModel = cfg?.model ?? profile.defaultModel;
-    providers.push({ id, configured, ...(defaultModel ? { defaultModel } : {}), models });
+    providers.push({ id, configured, ...(defaultModel ? { defaultModel } : {}), ...(profile.apiKeyEnv ? { keyEnv: profile.apiKeyEnv } : {}), models });
   }
   providers.sort((a, b) => Number(b.configured) - Number(a.configured) || a.id.localeCompare(b.id));
   const defaultProvider = op.provider ? splitSpec(op.provider).name : undefined;

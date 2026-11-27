@@ -66,6 +66,21 @@ export class TuiStore {
     this.emit();
   }
 
+  resetDraft(projectRoot: string): void {
+    this.sessionId = "";
+    this.lastCursor = -1;
+    this.rows = [];
+    this.byItem = new Map();
+    this.live = new Map();
+    this.asks = new Map();
+    this.runningTurnId = undefined;
+    this.pending = null;
+    this.title = undefined;
+    this.costUsd = undefined;
+    this.projectRoot = projectRoot;
+    this.emit();
+  }
+
   addPending(text: string): void {
     this.pending = text;
     this.emit();

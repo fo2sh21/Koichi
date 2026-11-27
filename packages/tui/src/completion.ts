@@ -6,7 +6,7 @@ import { DARK_THEME, type Theme } from "./theme.ts";
 import { createAtList, createPalette, type AtListView, type PaletteView } from "./views/palette.ts";
 
 export interface CompletionCallbacks {
-  sessionId(): string;
+  sessionId(): string | null;
   submit(text: string): void;
   setPrompt(text: string, cursor?: number): void;
   notify(): void;

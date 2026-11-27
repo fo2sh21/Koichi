@@ -1,8 +1,11 @@
 import { BoxRenderable, createCliRenderer } from "@opentui/core";
 import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
-import { createSession, prompt } from "../../../src/client/helpers.ts";
+import { prompt } from "../../../src/client/helpers.ts";
 import { TuiStore } from "./store.ts";
+import type { TuiPrefs } from "./prefs.ts";
+import { createDraftController, draftNoteFor, isDraftSid, NEW_SESSION_TITLE } from "./draft.ts";
+import type { DraftController } from "./draft.ts";
 import { createSessionCleanup } from "./session-cleanup.ts";
 import { OverlayHost } from "./overlays.ts";
 import { AskController } from "./asks.ts";
@@ -12,6 +15,7 @@ import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
 import { createApprovals } from "./views/approvals.ts";
 import { createBanner } from "./views/banner.ts";
+import { createWelcome, renderMainPane } from "./views/welcome.ts";
 import { createStatus } from "./views/status.ts";
 import { createInput } from "./views/input.ts";
 
@@ -22,6 +26,8 @@ export interface RunTuiOptions {
   mode?: "plan" | "build" | "auto";
   model?: string;
   theme?: string;
+  loadPrefs?: () => TuiPrefs;
+  remember?: (p: Partial<TuiPrefs>) => void;
   createRenderer?: () => Promise<CliRenderer>;
 }
 
@@ -33,32 +39,32 @@ export interface TuiHandle {
 
 export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise<TuiHandle> {
   const cleanup = createSessionCleanup(client, opts);
-  let sessionId = opts.sessionId;
-  if (sessionId === undefined) {
-    const created = await createSession(client, {
-      projectRoot: opts.projectRoot ?? process.cwd(),
-      title: opts.title,
-      mode: opts.mode ?? "build",
-      model: opts.model,
-    });
-    sessionId = created.session.sessionId;
-    cleanup.trackCreated(sessionId);
-  }
-  const sid: string = sessionId;
-  const store = new TuiStore(sid);
+  const prefs: TuiPrefs = opts.sessionId === undefined ? (opts.loadPrefs ?? (() => ({})))() : {};
+  const store = new TuiStore(opts.sessionId ?? "");
   let renderer: CliRenderer;
   try {
-    const info = await client.request<{ session: { mode: string; model?: string; title?: string; effort?: string; projectRoot?: string; costUsd?: number } }>("sessions.get", { sessionId: sid });
-    const s = info.session;
-    store.setSession({ mode: s.mode, model: s.model, title: s.title, effort: s.effort, projectRoot: s.projectRoot, costUsd: s.costUsd });
-    await client.request("sessions.subscribe", { sessionId: sid });
+    if (opts.sessionId !== undefined) {
+      const info = await client.request<{ session: { mode: string; model?: string; title?: string; effort?: string; projectRoot?: string; costUsd?: number } }>("sessions.get", { sessionId: opts.sessionId });
+      const s = info.session;
+      store.setSession({ mode: s.mode, model: s.model, title: s.title, effort: s.effort, projectRoot: s.projectRoot, costUsd: s.costUsd });
+      await client.request("sessions.subscribe", { sessionId: opts.sessionId });
+    } else {
+      store.setSession({
+        projectRoot: opts.projectRoot ?? process.cwd(),
+        mode: opts.mode ?? "build",
+        ...(opts.model ?? prefs.model ? { model: opts.model ?? prefs.model } : {}),
+        ...(prefs.effort ? { effort: prefs.effort } : {}),
+      });
+    }
     renderer = opts.createRenderer ? await opts.createRenderer() : await createCliRenderer({ exitOnCtrlC: false });
   } catch (err) {
     await cleanup.cleanup();
     throw err;
   }
-  const attached = attachTui(client, sid, store, renderer, {
+  const attached = attachTui(client, opts.sessionId ?? null, store, renderer, {
     theme: resolveTheme(opts.theme),
+    draftTitle: opts.title,
+    remember: opts.remember,
     onActivity: (activeId) => cleanup.markUsed(activeId),
     onCreated: (newId) => cleanup.trackNew(newId),
     onClose: () => cleanup.cleanup(),
@@ -80,6 +86,8 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
 
 export interface AttachTuiOptions {
   theme?: Theme;
+  draftTitle?: string;
+  remember?: (p: Partial<TuiPrefs>) => void;
   onActivity?: (sessionId: string) => void;
   onCreated?: (sessionId: string) => void;
   onClose?: () => Promise<void>;
@@ -94,14 +102,15 @@ export interface AttachedTui {
 
 const PAINT_GAP_MS = 16;
 
-export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer, opts?: AttachTuiOptions): AttachedTui {
-  let sid = sessionId;
+export function attachTui(client: DaemonClient, sessionId: string | null, store: TuiStore, renderer: CliRenderer, opts?: AttachTuiOptions): AttachedTui {
+  let sid: string | null = sessionId;
   const ctx = renderer;
   const theme = opts?.theme ?? resolveTheme();
   const root = new BoxRenderable(ctx, { flexDirection: "column", width: "100%", height: "100%" });
 
   const banner = createBanner(ctx, theme);
   const transcript = createTranscript(ctx, theme);
+  const welcome = createWelcome(ctx, theme);
   const status = createStatus(ctx, theme);
   const approvals = createApprovals(ctx, theme);
   let host!: OverlayHost;
@@ -119,9 +128,9 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     if (statusExtra && statusExtra.until < lastPaint) statusExtra = null;
     const snap = store.getSnapshot();
     banner.render(snap.mode);
-    transcript.render(snap.rows, view);
+    renderMainPane(transcript, welcome, isDraftSid(sid), snap, view, renderer.width, welcomeCount);
     approvals.render(snap.asks, asks.viewState());
-    status.render(snap, renderer.width, asks.denyMode() ? "deny: type a reason" : statusExtra?.text);
+    status.render(isDraftSid(sid) && snap.title === undefined ? { ...snap, title: NEW_SESSION_TITLE } : snap, renderer.width, asks.denyMode() ? "deny: type a reason" : statusExtra?.text);
     host.renderAll();
   };
   const schedulePaint = (): void => {
@@ -131,6 +140,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     else paintTimer = setTimeout(() => { paintTimer = null; paint(); }, wait);
   };
 
+  let welcomeCount: number | null = null;
   let lastCtrlC = 0;
   const view = { showReasoning: false, fullOutput: false };
   let finished = false;
@@ -150,12 +160,21 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     if (text.trim().length === 0) return;
     submitPrompt(text);
   }, theme);
-  asks = new AskController({ client, store, input, sid: () => sid, paint: () => paint() });
+  asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint() });
 
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);
+    if (expanded === null) {
+      input.clear();
+      paint();
+      return;
+    }
+    if (isDraftSid(sid)) {
+      draft.submitDraft(expanded);
+      return;
+    }
     input.clear();
-    const text = expanded?.trim() ?? "";
+    const text = expanded.trim();
     if (text.length === 0) {
       paint();
       return;
@@ -176,40 +195,49 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     })();
   };
 
-  const switchTo = async (next: string): Promise<void> => {
-    if (next === sid) {
-      input.focus();
-      return;
-    }
-    try {
-      await client.request("sessions.unsubscribe", { sessionId: sid });
-    } catch {}
-    sid = next;
-    asks.reset();
-    store.resetSession(next);
-    host.resetForSession();
-    input.clear();
-    await actions.refresh();
-    try {
-      await client.request("sessions.subscribe", { sessionId: next });
-    } catch (e) {
-      report("switch", e);
-    }
-    input.focus();
-    paint();
-  };
+  let draft!: DraftController;
 
   const actions = new Actions({
     client,
     store,
     get list() { return host.list; },
     sid: () => sid,
+    isDraft: () => sid === null,
+    goDraft: (root) => draft.goDraft(root),
     openList: () => host.openList(),
-    switchTo,
+    switchTo: (next) => draft.switchTo(next),
     created: (id) => opts?.onCreated?.(id),
     note: (text) => paint(text),
     fail: (what, e) => report(what, e),
     paint: () => paint(),
+    remember: opts?.remember,
+  });
+
+  draft = createDraftController({
+    client,
+    store,
+    title: opts?.draftTitle,
+    getSid: () => sid,
+    setSid: (next) => { sid = next; },
+    resetForSession: () => {
+      asks.reset();
+      host.resetForSession();
+      input.clear();
+    },
+    focusComposer: () => input.focus(),
+    setComposer: (text) => {
+      input.node.setText(text);
+      host.onInputChanged();
+    },
+    clearComposer: () => input.clear(),
+    refresh: () => actions.refresh(),
+    report,
+    note: (text) => paint(text),
+    paint: () => paint(),
+    trackNew: (id) => opts?.onCreated?.(id),
+    markUsed: (id) => opts?.onActivity?.(id),
+    openModelPicker: (title) => actions.pickModel(title),
+    welcomeCount: (count) => { welcomeCount = count; },
   });
 
   host = new OverlayHost(renderer, client, input.node, () => input.focus(), {
@@ -217,7 +245,13 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     quit: () => {
       void finish();
     },
-    switchSession: (session: PickerSession) => void switchTo(session.sessionId).catch((e) => report("switch", e)),
+    draftCommand: (name) => {
+      if (sid !== null) return false;
+      input.clear();
+      paint(draftNoteFor(name));
+      return true;
+    },
+    switchSession: (session: PickerSession) => void draft.switchTo(session.sessionId).catch((e) => report("switch", e)),
     command: (name, arg) => void actions.run(name, arg),
     currentSessionId: () => sid,
     projectRoot: async () => store.getSnapshot().projectRoot ?? (await actions.refresh())?.projectRoot ?? process.cwd(),
@@ -236,6 +270,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
 
   root.add(banner.node);
   root.add(transcript.node);
+  root.add(welcome.node);
   root.add(approvals.node);
   root.add(host.node);
   root.add(input.container);
@@ -249,7 +284,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   let turnWasRunning = false;
   store.subscribe(() => {
     const snap = store.getSnapshot();
-    if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid);
+    if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid ?? "");
     host.syncHistory(snap.rows);
     if (snap.asks.length > 0) host.closeOverlays();
     asks.syncFocus();
@@ -260,6 +295,8 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     else paint();
   });
   paint();
+
+  if (isDraftSid(sid)) draft.start();
 
   const idleChord = (key: { ctrl?: boolean; shift?: boolean; name: string }): (() => Promise<void>) | null => {
     if (asks.mode() !== "prompt" || host.hasOverlay()) return null;
@@ -310,7 +347,10 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
         return;
       }
       if (host.handleKey(key)) return;
-      if (snap.turnState !== "idle") void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
+      if (snap.turnState !== "idle") {
+        if (isDraftSid(sid)) paint(draftNoteFor("interrupt"));
+        else void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
+      }
       return;
     }
     if (asks.key(key)) paint();
@@ -344,7 +384,9 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     finished = true;
     if (paintTimer) clearTimeout(paintTimer);
     finishPromise = (async () => {
-      try { await client.request("sessions.unsubscribe", { sessionId: sid }); } catch {}
+      if (sid !== null) {
+        try { await client.request("sessions.unsubscribe", { sessionId: sid }); } catch {}
+      }
       if (opts?.onClose) { try { await opts.onClose(); } catch {} }
       resolveClosed();
     })();

@@ -24,4 +24,21 @@ describe("models.list", () => {
       rmSync(proj, { recursive: true, force: true });
     }
   });
+
+  test("includes keyEnv from the profile and honors env keys", () => {
+    const dir = mkdtempSync(join(tmpdir(), "models-list-"));
+    const proj = mkdtempSync(join(tmpdir(), "models-proj-"));
+    try {
+      const out = listModels(dir, proj, { DEEPSEEK_API_KEY: "x" });
+      const ds = out.providers.find((p) => p.id === "deepseek");
+      expect(ds?.keyEnv).toBe("DEEPSEEK_API_KEY");
+      expect(ds?.configured).toBe(true);
+      const go = out.providers.find((p) => p.id === "opencode-go");
+      expect(go?.keyEnv).toBe("OPENCODE_GO_API_KEY");
+      expect(JSON.stringify(out)).not.toContain("\"x\"");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(proj, { recursive: true, force: true });
+    }
+  });
 });

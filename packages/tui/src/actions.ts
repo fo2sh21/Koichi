@@ -1,4 +1,5 @@
 import type { DaemonClient } from "../../../src/client/types.ts";
+import { draftNoteFor, noKeyHint } from "./draft.ts";
 import type { TuiPrefs } from "./prefs.ts";
 import type { TuiStore } from "./store.ts";
 import type { ListItem, ListPicker } from "./listpicker.ts";
@@ -20,6 +21,7 @@ interface ProviderModels {
   id: string;
   configured: boolean;
   defaultModel?: string;
+  keyEnv?: string;
   models: string[];
 }
 
@@ -27,7 +29,9 @@ export interface ActionHost {
   client: DaemonClient;
   store: TuiStore;
   list: ListPicker;
-  sid(): string;
+  sid(): string | null;
+  isDraft(): boolean;
+  goDraft(projectRoot?: string): Promise<string>;
   openList(): void;
   switchTo(sessionId: string): Promise<void>;
   created(sessionId: string): void;
@@ -45,6 +49,10 @@ export class Actions {
   }
 
   async refresh(): Promise<SessionInfo | null> {
+    if (this.h.isDraft()) {
+      const snap = this.h.store.getSnapshot();
+      return { sessionId: "", projectRoot: snap.projectRoot ?? process.cwd(), mode: snap.mode ?? "build" };
+    }
     try {
       const res = await this.h.client.request<{ session: SessionInfo }>("sessions.get", { sessionId: this.h.sid() });
       const s = res.session;
@@ -69,21 +77,11 @@ export class Actions {
   }
 
   async newSession(projectRoot?: string): Promise<void> {
-    const snap = this.h.store.getSnapshot();
-    const root = projectRoot ?? snap.projectRoot ?? (await this.refresh())?.projectRoot ?? process.cwd();
-    const mode = snap.mode === "plan" || snap.mode === "auto" ? snap.mode : "build";
-    const res = await this.h.client.request<{ session: SessionInfo }>("sessions.create", {
-      projectRoot: root,
-      mode,
-      ...(snap.model !== undefined ? { model: snap.model } : {}),
-      ...(isEffort(snap.effort) ? { effort: snap.effort } : {}),
-    });
-    this.h.created(res.session.sessionId);
-    await this.h.switchTo(res.session.sessionId);
-    this.h.note(`new session in ${res.session.projectRoot}`);
+    const root = await this.h.goDraft(projectRoot);
+    this.h.note(`new session in ${root}`);
   }
 
-  async pickModel(): Promise<void> {
+  async pickModel(title?: string): Promise<void> {
     this.h.list.begin("model");
     this.h.openList();
     this.h.paint();
@@ -97,6 +95,10 @@ export class Actions {
       this.h.paint();
       return;
     }
+    this.showModelPicker(title ?? `model · now ${this.h.store.getSnapshot().model ?? "default"}`, providers);
+  }
+
+  private showModelPicker(title: string, providers: ProviderModels[]): void {
     const current = this.h.store.getSnapshot().model;
     const items: ListItem[] = [];
     for (const p of providers) {
@@ -106,7 +108,7 @@ export class Actions {
           value,
           label: m,
           group: p.id,
-          ...(p.configured ? {} : { disabled: true, detail: "no key" }),
+          ...(p.configured ? {} : { detail: "no key" }),
           ...(m === p.defaultModel ? { detail: p.configured ? "default" : "no key" } : {}),
           ...(value === current ? { current: true } : {}),
         });
@@ -114,16 +116,32 @@ export class Actions {
     }
     if (current !== undefined && !items.some((i) => i.value === current)) items.unshift({ value: current, label: current, current: true });
     this.h.list.show({
-      title: `model · now ${current ?? "default"}`,
+      title,
       items,
       allowCustom: true,
       hint: "type to filter, or provider/model · enter switch · esc close",
-      onPick: (value) => void this.setModel(value).catch((e) => this.h.fail("model", e)),
+      onPick: (value) => {
+        const prov = providers.find((p) => p.id === value.split("/")[0]);
+        if (prov !== undefined && !prov.configured) {
+          this.h.note(noKeyHint(prov.id, prov.keyEnv));
+          this.showModelPicker(title, providers);
+          this.h.openList();
+          this.h.paint();
+          return;
+        }
+        void this.setModel(value).catch((e) => this.h.fail("model", e));
+      },
     });
     this.h.paint();
   }
 
   async setModel(spec: string): Promise<void> {
+    if (this.h.isDraft()) {
+      this.h.store.setSession({ model: spec });
+      this.h.note(`model: ${spec}`);
+      this.h.remember?.({ model: spec });
+      return;
+    }
     const snap = this.h.store.getSnapshot();
     const res = await this.h.client.request<{ model: string; effort?: string }>("sessions.setModel", {
       sessionId: this.h.sid(),
@@ -148,6 +166,12 @@ export class Actions {
 
   async setEffort(level: string): Promise<void> {
     if (!isEffort(level)) throw new Error(`effort must be one of ${EFFORTS.join(", ")}`);
+    if (this.h.isDraft()) {
+      this.h.store.setSession({ effort: level });
+      this.h.note(`effort: ${level}`);
+      this.h.remember?.({ effort: level });
+      return;
+    }
     const model = this.h.store.getSnapshot().model ?? (await this.defaultModel());
     if (model === undefined) throw new Error("no model to apply effort to; pick one with /model");
     const res = await this.h.client.request<{ model: string; effort?: string }>("sessions.setModel", { sessionId: this.h.sid(), model, effort: level });
@@ -170,6 +194,11 @@ export class Actions {
 
   async setMode(mode: string): Promise<void> {
     if (!(MODES as readonly string[]).includes(mode)) throw new Error(`mode must be one of ${MODES.join(", ")}`);
+    if (this.h.isDraft()) {
+      this.h.store.setSession({ mode });
+      this.h.note(`mode: ${mode}`);
+      return;
+    }
     const res = await this.h.client.request<{ mode: string }>("sessions.setMode", {
       sessionId: this.h.sid(),
       mode,
@@ -187,6 +216,10 @@ export class Actions {
   async rename(title: string): Promise<void> {
     const name = title.trim();
     if (name.length === 0) throw new Error("usage: /rename <title>");
+    if (this.h.isDraft()) {
+      this.h.note(draftNoteFor("/rename"));
+      return;
+    }
     await this.h.client.request("sessions.rename", { sessionId: this.h.sid(), title: name });
     this.h.store.setSession({ title: name });
     this.h.note(`renamed to ${name}`);

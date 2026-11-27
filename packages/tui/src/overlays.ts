@@ -23,9 +23,10 @@ export type PromptMode = "prompt" | "reply" | "blocked";
 export interface OverlayHostCallbacks {
   submit(text: string): void;
   quit(): void;
+  draftCommand(name: string): boolean;
   switchSession(session: PickerSession): void;
   command(name: string, arg: string): void;
-  currentSessionId(): string;
+  currentSessionId(): string | null;
   projectRoot(): Promise<string>;
   lastTurnId(): string | undefined;
   mode(): PromptMode;
@@ -294,8 +295,9 @@ export class OverlayHost {
       this.input.blur();
       this.renderAll();
     } else if (name === "/sessions") void this.openPicker();
-    else if (name === "/diff") void this.openDiff();
-    else if (name === "/quit") this.cb.quit();
+    else if (name === "/diff") {
+      if (!this.cb.draftCommand(name)) void this.openDiff();
+    } else if (name === "/quit") this.cb.quit();
     else this.cb.command(name, arg);
   }
 

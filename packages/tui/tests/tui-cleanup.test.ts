@@ -37,7 +37,7 @@ function fakeSessionClient(overrides: Record<string, (params: unknown) => unknow
   });
 }
 
-test("exiting runTui without sending a prompt deletes the freshly-created untitled session", async () => {
+test("exiting runTui without sending a prompt creates and deletes nothing", async () => {
   const setup = await createTestRenderer({ width: 70, height: 24, exitOnCtrlC: false });
   const fake = fakeSessionClient();
   const handle = await runTui(fake.client, {
@@ -50,15 +50,17 @@ test("exiting runTui without sending a prompt deletes the freshly-created untitl
   } finally {
     await setup.dispose();
   }
+  expect(fake.calls.some((c) => c.method === "sessions.create")).toBe(false);
   const deletes = fake.calls.filter((c) => c.method === "sessions.delete");
-  expect(deletes).toEqual([{ method: "sessions.delete", params: { sessionId: "created-1" } }]);
+  expect(deletes).toEqual([]);
 });
 
-test("quitting runTui via /quit without sending a prompt deletes the untitled session", async () => {
+test("quitting runTui via /quit without sending a prompt deletes nothing", async () => {
   const setup = await createTestRenderer({ width: 70, height: 24, exitOnCtrlC: false });
   const fake = fakeSessionClient();
   const handle = await runTui(fake.client, {
     projectRoot: "/repo",
+    model: "p1/m1",
     createRenderer: async () => setup.renderer,
   });
   try {
@@ -70,7 +72,7 @@ test("quitting runTui via /quit without sending a prompt deletes the untitled se
     await setup.dispose();
   }
   const deletes = fake.calls.filter((c) => c.method === "sessions.delete");
-  expect(deletes).toEqual([{ method: "sessions.delete", params: { sessionId: "created-1" } }]);
+  expect(deletes).toEqual([]);
 });
 
 test("sending a prompt in runTui keeps the freshly-created session", async () => {
@@ -78,6 +80,7 @@ test("sending a prompt in runTui keeps the freshly-created session", async () =>
   const fake = fakeSessionClient();
   const handle = await runTui(fake.client, {
     projectRoot: "/repo",
+    model: "p1/m1",
     createRenderer: async () => setup.renderer,
   });
   try {
@@ -121,7 +124,7 @@ test("attaching runTui to an existing sessionId or titled session does not delet
   } finally {
     await setup2.dispose();
   }
-  expect(fake2.calls.some((c) => c.method === "sessions.create")).toBe(true);
+  expect(fake2.calls.some((c) => c.method === "sessions.create")).toBe(false);
   expect(fake2.calls.some((c) => c.method === "sessions.delete")).toBe(false);
 });
 
@@ -130,10 +133,15 @@ test("replayed user message marks the created session used", async () => {
   const fake = fakeSessionClient();
   const handle = await runTui(fake.client, {
     projectRoot: "/repo",
+    model: "p1/m1",
     createRenderer: async () => setup.renderer,
   });
   try {
-    fake.push(ev(1, { type: "user_message", turnId: "t1", text: "from elsewhere" }, "created-1"));
+    await setup.waitForVisualIdle();
+    await setup.mockInput.typeText("hello");
+    setup.mockInput.pressEnter();
+    await waitFor(() => fake.calls.some((c) => c.method === "prompt"));
+    fake.push(ev(2, { type: "user_message", turnId: "t1", text: "from elsewhere" }, "created-1"));
     await waitFor(() => handle.store.getSnapshot().rows.some((r) => r.kind === "user"));
     await handle.close();
   } finally {
