@@ -41,6 +41,7 @@ export type PickerOutcome =
   | { type: "none" }
   | { type: "close" }
   | { type: "switch"; session: PickerSession }
+  | { type: "new" }
   | { type: "changed" };
 
 export class SessionPicker {
@@ -51,6 +52,7 @@ export class SessionPicker {
   highlighted = 0;
   showAll = false;
   confirmingArchive = false;
+  confirmingDelete = false;
   renaming = false;
   renameText = "";
   version = 0;
@@ -67,6 +69,7 @@ export class SessionPicker {
     this.highlighted = 0;
     this.showAll = false;
     this.confirmingArchive = false;
+    this.confirmingDelete = false;
     this.renaming = false;
     this.projectRoot = currentProjectRoot;
     await this.reload();
@@ -101,11 +104,20 @@ export class SessionPicker {
   close(): void {
     this.open = false;
     this.confirmingArchive = false;
+    this.confirmingDelete = false;
     this.renaming = false;
   }
 
   async handleKey(key: { name: string; sequence?: string; ctrl?: boolean }): Promise<PickerOutcome> {
-    if (!this.renaming && !this.confirmingArchive) {
+    if (!this.renaming && !this.confirmingArchive && !this.confirmingDelete) {
+      if (!key.ctrl && this.filter.length === 0 && key.name === "n") return { type: "new" };
+      if (!key.ctrl && this.filter.length === 0 && key.name === "d") {
+        if (this.selected()) {
+          this.confirmingDelete = true;
+          return { type: "changed" };
+        }
+        return { type: "none" };
+      }
       if ((key.ctrl && key.name === "r") || (!key.ctrl && this.filter.length === 0 && key.name === "r")) {
         const target = this.selected();
         if (target) {
@@ -147,6 +159,27 @@ export class SessionPicker {
       }
       if (key.sequence && key.sequence.length === 1) {
         this.renameText += key.sequence;
+        return { type: "changed" };
+      }
+      return { type: "none" };
+    }
+    if (this.confirmingDelete) {
+      if (key.name === "y" || key.sequence === "y") {
+        const target = this.selected();
+        if (target) {
+          try {
+            await this.client.request("sessions.delete", { sessionId: target.sessionId });
+            this.items = this.items.filter((s) => s.sessionId !== target.sessionId);
+            this.highlighted = 0;
+          } catch (e) {
+            this.loadError = e instanceof Error ? e.message : String(e);
+          }
+        }
+        this.confirmingDelete = false;
+        return { type: "changed" };
+      }
+      if (key.name === "escape" || key.name === "n" || key.sequence === "n") {
+        this.confirmingDelete = false;
         return { type: "changed" };
       }
       return { type: "none" };
@@ -208,11 +241,15 @@ const flat = (text: string): string => sanitizeText(text).replace(/\n/g, " ");
 export function pickerLines(picker: SessionPicker, theme: Theme = DARK_THEME): Line[] {
   if (!picker.open) return [];
   const scope = picker.showAll ? "all projects (tab: project)" : "this project (tab: all)";
-  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter · ^r rename · ^d archive · esc`, fg: theme.muted }];
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${scope} · enter open · n new · r rename · a archive · d delete · esc`, fg: theme.muted }];
   if (picker.loadError !== null) return [...lines, { content: `sessions failed: ${flat(picker.loadError)}`, fg: theme.error }];
   if (picker.confirmingArchive) {
     const target = picker.selected();
     return [...lines, { content: `archive ${flat(target?.title ?? target?.sessionId ?? "")}? (y/n)`, fg: theme.error }];
+  }
+  if (picker.confirmingDelete) {
+    const target = picker.selected();
+    return [...lines, { content: `delete ${flat(target?.title ?? target?.sessionId ?? "")} for good? (y/n)`, fg: theme.error }];
   }
   if (picker.renaming) return [...lines, { content: `rename to: ${flat(picker.renameText)} (enter ok, esc cancel)`, fg: theme.text }];
   const list = picker.visible();

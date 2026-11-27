@@ -3,6 +3,7 @@ export interface UserRow {
   key: string;
   turnId: string;
   text: string;
+  pending?: boolean;
 }
 
 export interface AssistantRow {
@@ -102,7 +103,7 @@ export interface OpenAsk {
   choices?: string[];
 }
 
-export type TurnState = "idle" | "running" | "waiting";
+export type TurnState = "idle" | "starting" | "running" | "waiting";
 
 export type Snapshot = TuiSnapshot;
 
@@ -113,5 +114,8 @@ export interface TuiSnapshot {
   runningTurnId?: string;
   mode?: string;
   model?: string;
+  effort?: string;
   title?: string;
+  projectRoot?: string;
+  costUsd?: number;
 }

@@ -1,10 +1,12 @@
 import { BoxRenderable, createCliRenderer } from "@opentui/core";
 import type { CliRenderer } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
-import { createSession, prompt, respond } from "../../../src/client/helpers.ts";
-import { TuiStore, type OpenAsk } from "./store.ts";
+import { createSession, prompt } from "../../../src/client/helpers.ts";
+import { TuiStore } from "./store.ts";
 import { createSessionCleanup } from "./session-cleanup.ts";
 import { OverlayHost } from "./overlays.ts";
+import { AskController } from "./asks.ts";
+import { Actions } from "./actions.ts";
 import { resolveTheme, type Theme } from "./theme.ts";
 import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
@@ -46,8 +48,9 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
   const store = new TuiStore(sid);
   let renderer: CliRenderer;
   try {
-    const info = await client.request<{ session: { mode: string; model?: string; title?: string } }>("sessions.get", { sessionId: sid });
-    store.setSession({ mode: info.session.mode, model: info.session.model, title: info.session.title });
+    const info = await client.request<{ session: { mode: string; model?: string; title?: string; effort?: string; projectRoot?: string; costUsd?: number } }>("sessions.get", { sessionId: sid });
+    const s = info.session;
+    store.setSession({ mode: s.mode, model: s.model, title: s.title, effort: s.effort, projectRoot: s.projectRoot, costUsd: s.costUsd });
     await client.request("sessions.subscribe", { sessionId: sid });
     renderer = opts.createRenderer ? await opts.createRenderer() : await createCliRenderer({ exitOnCtrlC: false });
   } catch (err) {
@@ -57,6 +60,7 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
   const attached = attachTui(client, sid, store, renderer, {
     theme: resolveTheme(opts.theme),
     onActivity: (activeId) => cleanup.markUsed(activeId),
+    onCreated: (newId) => cleanup.trackNew(newId),
     onClose: () => cleanup.cleanup(),
   });
   renderer.root.add(attached.root);
@@ -77,6 +81,7 @@ export async function runTui(client: DaemonClient, opts: RunTuiOptions): Promise
 export interface AttachTuiOptions {
   theme?: Theme;
   onActivity?: (sessionId: string) => void;
+  onCreated?: (sessionId: string) => void;
   onClose?: () => Promise<void>;
 }
 
@@ -86,6 +91,8 @@ export interface AttachedTui {
   close(): Promise<void>;
   closed: Promise<void>;
 }
+
+const PAINT_GAP_MS = 16;
 
 export function attachTui(client: DaemonClient, sessionId: string, store: TuiStore, renderer: CliRenderer, opts?: AttachTuiOptions): AttachedTui {
   let sid = sessionId;
@@ -98,16 +105,32 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   const status = createStatus(ctx, theme);
   const approvals = createApprovals(ctx, theme);
   let host!: OverlayHost;
+  let asks!: AskController;
+  let statusExtra: { text: string; until: number } | null = null;
+  let lastPaint = 0;
+  let paintTimer: ReturnType<typeof setTimeout> | null = null;
   const paint = (extra?: string): void => {
+    if (paintTimer) {
+      clearTimeout(paintTimer);
+      paintTimer = null;
+    }
+    lastPaint = Date.now();
+    if (extra !== undefined) statusExtra = { text: extra, until: lastPaint + 4000 };
+    if (statusExtra && statusExtra.until < lastPaint) statusExtra = null;
     const snap = store.getSnapshot();
     banner.render(snap.mode);
     transcript.render(snap.rows, view);
-    approvals.render(snap.asks, denyReason !== null);
-    status.render(snap, extra ?? (denyReason !== null ? "deny reason mode" : undefined));
+    approvals.render(snap.asks, asks.viewState());
+    status.render(snap, renderer.width, asks.denyMode() ? "deny: type a reason" : statusExtra?.text);
     host.renderAll();
   };
+  const schedulePaint = (): void => {
+    if (paintTimer) return;
+    const wait = PAINT_GAP_MS - (Date.now() - lastPaint);
+    if (wait <= 0) paint();
+    else paintTimer = setTimeout(() => { paintTimer = null; paint(); }, wait);
+  };
 
-  let denyReason: { askId: string } | null = null;
   let lastCtrlC = 0;
   const view = { showReasoning: false, fullOutput: false };
   let finished = false;
@@ -119,92 +142,85 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
     paint();
   };
 
-  const answer = async (ask: OpenAsk, decision: "once" | "run" | "project" | "deny", reason?: string): Promise<void> => {
-    if (ask.argHash === undefined) return;
-    try {
-      const res = await respond(client, {
-        sessionId: sid,
-        askId: ask.askId,
-        argHash: ask.argHash,
-        decision,
-        ...(reason !== undefined && reason.length > 0 ? { reason } : {}),
-      });
-      if (res.accepted !== true) {
-        store.pushError(`approval not accepted${res.outcome ? ` (${res.outcome})` : ""}`);
-        paint();
-      }
-    } catch (e) {
-      report("approval", e);
-    }
-  };
-
-  const answerUser = async (ask: OpenAsk, text: string): Promise<void> => {
-    try {
-      const res = await client.request<{ accepted: boolean; outcome?: string }>("askUser.respond", {
-        sessionId: sid,
-        askId: ask.askId,
-        answer: text,
-      });
-      if (res.accepted !== true) {
-        store.pushError(`answer not accepted${res.outcome ? ` (${res.outcome})` : ""}`);
-        paint();
-      }
-    } catch (e) {
-      report("answer", e);
-    }
-  };
-
-  const currentAsk = (): OpenAsk | undefined => store.getSnapshot().asks[0];
-  const isUserAsk = (ask: OpenAsk): boolean => ask.kind === "ask_user" || ask.argHash === undefined;
-
   const input = createInput(renderer, (text: string) => {
-    const trimmed = text.trim();
-    const ask = currentAsk();
-    if (denyReason !== null) {
-      const target = denyReason;
-      denyReason = null;
-      input.clear();
-      if (ask && ask.askId === target.askId) void answer(ask, "deny", trimmed);
+    if (asks.submit(text)) {
       paint();
       return;
     }
-    if (ask && isUserAsk(ask)) {
-      if (trimmed.length === 0) return;
-      input.clear();
-      void answerUser(ask, trimmed);
-      return;
-    }
-    if (trimmed.length === 0) return;
+    if (text.trim().length === 0) return;
     submitPrompt(text);
   }, theme);
+  asks = new AskController({ client, store, input, sid: () => sid, paint: () => paint() });
+
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);
     input.clear();
-    paint();
     const text = expanded?.trim() ?? "";
-    if (text.length === 0) return;
+    if (text.length === 0) {
+      paint();
+      return;
+    }
     opts?.onActivity?.(sid);
     const running = store.getSnapshot().turnState !== "idle";
+    if (!running && !text.startsWith("/")) store.addPending(text);
+    paint();
+    const target = sid;
     void (async () => {
       try {
-        if (running) await client.request("turn.steer", { sessionId: sid, text });
-        else await prompt(client, { sessionId: sid, text });
+        if (running) await client.request("turn.steer", { sessionId: target, text });
+        else await prompt(client, { sessionId: target, text });
       } catch (e) {
+        if (!running && target === sid) store.clearPending();
         report(running ? "steer" : "prompt", e);
       }
     })();
   };
+
+  const switchTo = async (next: string): Promise<void> => {
+    if (next === sid) {
+      input.focus();
+      return;
+    }
+    try {
+      await client.request("sessions.unsubscribe", { sessionId: sid });
+    } catch {}
+    sid = next;
+    asks.reset();
+    store.resetSession(next);
+    host.resetForSession();
+    input.clear();
+    await actions.refresh();
+    try {
+      await client.request("sessions.subscribe", { sessionId: next });
+    } catch (e) {
+      report("switch", e);
+    }
+    input.focus();
+    paint();
+  };
+
+  const actions = new Actions({
+    client,
+    store,
+    get list() { return host.list; },
+    sid: () => sid,
+    openList: () => host.openList(),
+    switchTo,
+    created: (id) => opts?.onCreated?.(id),
+    note: (text) => paint(text),
+    fail: (what, e) => report(what, e),
+    paint: () => paint(),
+  });
+
   host = new OverlayHost(renderer, client, input.node, () => input.focus(), {
     submit: submitPrompt,
     quit: () => {
       void finish();
     },
-    switchSession: (session: PickerSession) => switchSession(session),
+    switchSession: (session: PickerSession) => void switchTo(session.sessionId).catch((e) => report("switch", e)),
+    command: (name, arg) => void actions.run(name, arg),
     currentSessionId: () => sid,
-    projectRoot: async () => {
-      const info = await client.request<{ session: { projectRoot: string } }>("sessions.get", { sessionId: sid });
-      return info.session.projectRoot;
-    },
+    projectRoot: async () => store.getSnapshot().projectRoot ?? (await actions.refresh())?.projectRoot ?? process.cwd(),
     lastTurnId: () => {
       const rows = store.getSnapshot().rows;
       for (let i = rows.length - 1; i >= 0; i--) {
@@ -213,48 +229,11 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       }
       return undefined;
     },
-    mode: () => {
-      const ask = currentAsk();
-      if (denyReason !== null || (ask !== undefined && isUserAsk(ask))) return "reply";
-      return ask === undefined ? "prompt" : "blocked";
-    },
+    mode: () => asks.mode(),
     size: () => ({ width: renderer.width, height: renderer.height }),
     notify: () => paint(),
   }, theme);
-  const switchSession = (session: PickerSession): void => {
-    const next = session.sessionId;
-    if (next === sid) {
-      input.focus();
-      return;
-    }
-    void (async () => {
-      try {
-        await client.request("sessions.unsubscribe", { sessionId: sid });
-      } catch { /* best effort */ }
-      sid = next;
-      denyReason = null;
-      askFocus = null;
-      store.resetSession(next);
-      host.resetForSession();
-      input.clear();
-      try {
-        const info = await client.request<{ session: { mode: string; model?: string; title?: string } }>(
-          "sessions.get",
-          { sessionId: next },
-        );
-        store.setSession({ mode: info.session.mode, model: info.session.model, title: info.session.title });
-      } catch (e) {
-        report("switch", e);
-      }
-      try {
-        await client.request("sessions.subscribe", { sessionId: next });
-      } catch (e) {
-        report("switch", e);
-      }
-      input.focus();
-      paint();
-    })();
-  };
+
   root.add(banner.node);
   root.add(transcript.node);
   root.add(approvals.node);
@@ -266,31 +245,29 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   input.node.onCursorChange = () => host.onInputChanged();
   renderer.keyInput.on("paste", (event) => host.handlePaste(event));
 
-  let askFocus: string | null = null;
-  const syncFocus = (): void => {
-    const ask = currentAsk();
-    if (ask && !isUserAsk(ask) && denyReason === null) {
-      if (askFocus !== ask.askId) {
-        askFocus = ask.askId;
-        input.node.blur();
-      }
-      return;
-    }
-    if (askFocus !== null) {
-      askFocus = null;
-      input.focus();
-    }
-  };
-
+  let deltaBurst = false;
+  let turnWasRunning = false;
   store.subscribe(() => {
     const snap = store.getSnapshot();
     if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid);
     host.syncHistory(snap.rows);
     if (snap.asks.length > 0) host.closeOverlays();
-    syncFocus();
-    paint();
+    asks.syncFocus();
+    const running = snap.turnState === "running" || snap.turnState === "waiting";
+    if (turnWasRunning && !running) void actions.refresh().then(() => schedulePaint());
+    turnWasRunning = running;
+    if (deltaBurst) schedulePaint();
+    else paint();
   });
   paint();
+
+  const idleChord = (key: { ctrl?: boolean; shift?: boolean; name: string }): (() => Promise<void>) | null => {
+    if (asks.mode() !== "prompt" || host.hasOverlay()) return null;
+    if (key.ctrl && key.name === "n") return () => actions.newSession();
+    if (key.ctrl && key.name === "p") return () => actions.pickModel();
+    if (key.shift && key.name === "tab") return () => actions.toggleMode();
+    return null;
+  };
 
   renderer.keyInput.on("keypress", (key) => {
     const snap = store.getSnapshot();
@@ -316,18 +293,19 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       paint();
       return;
     }
+    const chord = idleChord(key);
+    if (chord) {
+      key.preventDefault();
+      void chord().catch((e) => report("command", e)).finally(() => paint());
+      return;
+    }
     if (key.name !== "escape" && host.handleKey(key)) {
       paint();
       return;
     }
     if (key.name === "escape") {
       key.preventDefault();
-      if (denyReason !== null) {
-        const target = denyReason;
-        denyReason = null;
-        input.clear();
-        const ask = currentAsk();
-        if (ask && ask.askId === target.askId) void answer(ask, "deny");
+      if (asks.escape()) {
         paint();
         return;
       }
@@ -335,42 +313,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
       if (snap.turnState !== "idle") void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
       return;
     }
-    const ask = snap.asks[0];
-    if (key.name === "tab" && ask && !isUserAsk(ask) && denyReason === null) {
-      key.preventDefault();
-      if (input.node.focused) input.node.blur();
-      else input.focus();
-      return;
-    }
-    if (!ask || denyReason !== null) return;
-    if (isUserAsk(ask)) {
-      if (!key.ctrl && !key.meta && (!input.node.focused || input.node.plainText.length === 0)) {
-        const n = Number(key.name);
-        const choice = Number.isInteger(n) && n >= 1 && n <= 9 ? ask.choices?.[n - 1] : undefined;
-        if (choice !== undefined) {
-          key.preventDefault();
-          void answerUser(ask, choice);
-        }
-      }
-      return;
-    }
-    if (input.node.focused) return;
-    if (key.name === "1" || key.name === "y") {
-      key.preventDefault();
-      void answer(ask, "once");
-    } else if (key.name === "2") {
-      key.preventDefault();
-      void answer(ask, "run");
-    } else if (key.name === "3") {
-      key.preventDefault();
-      void answer(ask, "project");
-    } else if (key.name === "n" || key.name === "d") {
-      key.preventDefault();
-      denyReason = { askId: ask.askId };
-      input.clear();
-      input.focus();
-      paint();
-    }
+    if (asks.key(key)) paint();
   });
 
   const pump = (async (): Promise<void> => {
@@ -379,7 +322,9 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
         if (finished) return;
         if (n.method !== "event" && n.method !== "delta") continue;
         try {
+          deltaBurst = n.method === "delta";
           store.applyNotification(n.method, n.params);
+          deltaBurst = false;
         } catch (e) {
           store.pushError(`bad notification: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -397,6 +342,7 @@ export function attachTui(client: DaemonClient, sessionId: string, store: TuiSto
   const finish = (): Promise<void> => {
     if (finishPromise) return finishPromise;
     finished = true;
+    if (paintTimer) clearTimeout(paintTimer);
     finishPromise = (async () => {
       try { await client.request("sessions.unsubscribe", { sessionId: sid }); } catch {}
       if (opts?.onClose) { try { await opts.onClose(); } catch {} }

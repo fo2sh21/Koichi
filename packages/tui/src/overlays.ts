@@ -15,6 +15,8 @@ import { createHelp, type HelpView } from "./views/palette.ts";
 import { createPicker, type PickerView } from "./views/picker.ts";
 import { createDiffOverlay, type DiffOverlayView } from "./views/diff.ts";
 import { createHistorySearch, type HistorySearchView } from "./views/history.ts";
+import { ListPicker } from "./listpicker.ts";
+import { createListPicker, type ListPickerView } from "./views/listpicker.ts";
 
 export type PromptMode = "prompt" | "reply" | "blocked";
 
@@ -22,6 +24,7 @@ export interface OverlayHostCallbacks {
   submit(text: string): void;
   quit(): void;
   switchSession(session: PickerSession): void;
+  command(name: string, arg: string): void;
   currentSessionId(): string;
   projectRoot(): Promise<string>;
   lastTurnId(): string | undefined;
@@ -39,6 +42,8 @@ export class OverlayHost {
   private picker: SessionPicker;
   private diff: DiffViewer;
   private hsearch = new HistorySearch();
+  readonly list = new ListPicker();
+  private listView: ListPickerView;
   private help = false;
   private recalled: string | null = null;
   private input: TextareaRenderable;
@@ -73,21 +78,37 @@ export class OverlayHost {
     this.pickerView = createPicker(ctx, theme);
     this.diffView = createDiffOverlay(ctx, theme);
     this.hsearchView = createHistorySearch(ctx, theme);
-    for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.diffView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
+    this.listView = createListPicker(ctx, theme);
+    for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.listView.node, this.diffView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
     this.renderAll();
   }
 
   hasOverlay(): boolean {
-    return this.completion.open || this.picker.open || this.diff.open || this.help || this.hsearch.open;
+    return this.completion.open || this.picker.open || this.list.open || this.diff.open || this.help || this.hsearch.open;
   }
 
   private ownsKeys(): boolean {
-    return this.picker.open || this.diff.open || this.help || this.hsearch.open;
+    return this.picker.open || this.list.open || this.diff.open || this.help || this.hsearch.open;
+  }
+
+  openList(): void {
+    this.completion.close();
+    this.picker.close();
+    this.diff.close();
+    this.help = false;
+    this.hsearch.open = false;
+    this.input.blur();
+    this.renderAll();
+  }
+
+  openSessions(): void {
+    void this.openPicker();
   }
 
   closeOverlays(): void {
     this.completion.close();
     this.picker.close();
+    this.list.close();
     this.diff.close();
     this.help = false;
     this.hsearch.open = false;
@@ -133,10 +154,13 @@ export class OverlayHost {
     this.completion.close();
     this.recalled = null;
     const trimmed = expanded.trim();
-    const local = LOCAL_COMMANDS.find((c) => c.name === trimmed);
+    const space = trimmed.search(/\s/);
+    const name = space === -1 ? trimmed : trimmed.slice(0, space);
+    const arg = space === -1 ? "" : trimmed.slice(space + 1).trim();
+    const local = LOCAL_COMMANDS.find((c) => c.name === name);
     this.renderAll();
     if (local === undefined) return expanded;
-    this.runLocal(local.name);
+    this.runLocal(local.name, arg);
     return null;
   }
 
@@ -148,6 +172,7 @@ export class OverlayHost {
     }
     if (this.hsearch.open) return this.searchKey(key);
     if (this.picker.open) return this.pickerKey(key);
+    if (this.list.open) return this.listKey(key);
     if (this.diff.open) return this.diffKey(key);
     const mode = this.cb.mode();
     if (mode === "blocked") return false;
@@ -186,6 +211,7 @@ export class OverlayHost {
     const size = this.cb.size();
     this.diffView.render(this.diff, size.width, size.height);
     this.helpView.render(this.help);
+    this.listView.render(this.list, Math.max(5, Math.min(14, size.height - 12)));
     this.hsearchView.render({
       open: this.hsearch.open,
       query: this.hsearch.query,
@@ -218,12 +244,27 @@ export class OverlayHost {
     return true;
   }
 
+  private listKey(key: KeyEvent): boolean {
+    key.preventDefault();
+    const outcome = this.list.handleKey(key);
+    if (outcome.type === "pick") {
+      const spec = this.list.spec;
+      this.closeAndRefocus(() => this.list.close());
+      spec?.onPick(outcome.value);
+    } else if (outcome.type === "close") this.closeAndRefocus(() => this.list.close());
+    this.renderAll();
+    return true;
+  }
+
   private pickerKey(key: KeyEvent): boolean {
     key.preventDefault();
     void this.picker.handleKey(key).then((outcome) => {
       if (outcome.type === "switch") {
         this.closeAndRefocus(() => this.picker.close());
         this.cb.switchSession(outcome.session);
+      } else if (outcome.type === "new") {
+        this.closeAndRefocus(() => this.picker.close());
+        this.cb.command("/new", "");
       } else if (outcome.type === "close") this.closeAndRefocus(() => this.picker.close());
       this.renderAll();
       this.cb.notify();
@@ -241,7 +282,7 @@ export class OverlayHost {
     return true;
   }
 
-  private runLocal(name: string): void {
+  private runLocal(name: string, arg: string): void {
     if (name === "/help") {
       this.closeOverlays();
       this.help = true;
@@ -250,6 +291,7 @@ export class OverlayHost {
     } else if (name === "/sessions") void this.openPicker();
     else if (name === "/diff") void this.openDiff();
     else if (name === "/quit") this.cb.quit();
+    else this.cb.command(name, arg);
   }
 
   private async openPicker(): Promise<void> {

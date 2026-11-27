@@ -59,12 +59,15 @@ export function createAtList(ctx: RenderContext, theme: Theme = DARK_THEME): AtL
 const HELP_LINES = [
   "keys",
   "  enter send (steers while a turn runs) · shift+enter newline · esc interrupt",
-  "  up/down history · ctrl+r search history · ctrl+s sessions · ctrl+c clear, twice to exit",
+  "  ctrl+n new session · ctrl+s sessions · ctrl+p model · shift+tab plan/build",
+  "  up/down history · ctrl+r search history · ctrl+c clear, twice to exit",
   "  ctrl+o full tool output · ctrl+t reasoning · tab prompt/approval focus",
   "  / commands · @ file paths · esc closes any overlay",
-  "  approval: 1/y once · 2 run · 3 project · n deny with reason",
+  "  approval: 1/y allow once · 2 allow for this session · 3 deny · n deny with a reason",
+  "           or type a message and press enter to deny with those instructions",
   "commands",
-  "  /help /sessions /diff /quit, plus the daemon's commands in the / palette",
+  "  /new /sessions /model /effort /mode /rename /folder /diff /help /quit",
+  "  plus the daemon's commands in the / palette",
   "any key closes this panel",
 ];
 

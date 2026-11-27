@@ -30,6 +30,10 @@ export class TuiStore {
   private mode?: string;
   private model?: string;
   private title?: string;
+  private effort?: string;
+  private projectRoot?: string;
+  private costUsd?: number;
+  private pending: string | null = null;
   private listeners = new Set<() => void>();
 
   constructor(sessionId: string) {
@@ -51,25 +55,46 @@ export class TuiStore {
     this.live = new Map();
     this.asks = new Map();
     this.runningTurnId = undefined;
+    this.pending = null;
+    this.title = undefined;
+    this.effort = undefined;
+    this.costUsd = undefined;
+    this.emit();
+  }
+
+  addPending(text: string): void {
+    this.pending = text;
+    this.emit();
+  }
+
+  clearPending(): void {
+    if (this.pending === null) return;
+    this.pending = null;
     this.emit();
   }
 
   getSnapshot(): TuiSnapshot {
     return {
-      rows: [...this.rows, ...this.liveRows()],
+      rows: [...this.rows, ...this.pendingRows(), ...this.liveRows()],
       asks: [...this.asks.values()],
-      turnState: this.asks.size > 0 ? "waiting" : this.runningTurnId !== undefined ? "running" : "idle",
+      turnState: this.asks.size > 0 ? "waiting" : this.runningTurnId !== undefined ? "running" : this.pending !== null ? "starting" : "idle",
       ...(this.runningTurnId !== undefined ? { runningTurnId: this.runningTurnId } : {}),
       ...(this.mode !== undefined ? { mode: this.mode } : {}),
       ...(this.model !== undefined ? { model: this.model } : {}),
       ...(this.title !== undefined ? { title: this.title } : {}),
+      ...(this.effort !== undefined ? { effort: this.effort } : {}),
+      ...(this.projectRoot !== undefined ? { projectRoot: this.projectRoot } : {}),
+      ...(this.costUsd !== undefined ? { costUsd: this.costUsd } : {}),
     };
   }
 
-  setSession(session: { mode?: string; model?: string; title?: string }): void {
+  setSession(session: { mode?: string; model?: string; title?: string; effort?: string; projectRoot?: string; costUsd?: number }): void {
     if (session.mode !== undefined) this.mode = session.mode;
     if (session.model !== undefined) this.model = session.model;
     if (session.title !== undefined) this.title = session.title;
+    if (session.effort !== undefined) this.effort = session.effort;
+    if (session.projectRoot !== undefined) this.projectRoot = session.projectRoot;
+    if (session.costUsd !== undefined) this.costUsd = session.costUsd;
     this.emit();
   }
 
@@ -107,6 +132,10 @@ export class TuiStore {
         break;
       case "turn.ended":
         if (this.runningTurnId === item.turnId) this.runningTurnId = undefined;
+        if (this.pending !== null) {
+          this.rows.push({ kind: "user", key: `${key}-u`, turnId: item.turnId, text: this.pending });
+          this.pending = null;
+        }
         this.dropLive(item.turnId);
         for (const [id, ask] of this.asks) {
           if (ask.turnId === item.turnId) this.asks.delete(id);
@@ -119,6 +148,7 @@ export class TuiStore {
         }
         break;
       case "user_message":
+        this.pending = null;
         this.rows.push({ kind: "user", key, turnId: item.turnId, text: item.text });
         break;
       case "assistant_message":
@@ -148,9 +178,12 @@ export class TuiStore {
           ...(item.choices !== undefined ? { choices: [...item.choices] } : {}),
         });
         break;
-      case "ask.resolved":
+      case "ask.resolved": {
+        const ask = this.asks.get(item.askId);
         this.asks.delete(item.askId);
+        if (ask?.kind === "ask_user") this.settleAskUser(ask.turnId);
         break;
+      }
       case "verifier":
         this.rows.push({ kind: "verifier", key, turnId: item.turnId, passed: item.passed, detail: item.detail });
         break;
@@ -196,6 +229,22 @@ export class TuiStore {
     const cur = this.live.get(k);
     this.live.set(k, { turnId: params.turnId, stream: params.stream, text: (cur?.text ?? "") + params.chunk });
     this.emit();
+  }
+
+  private pendingRows(): Row[] {
+    if (this.pending === null) return [];
+    return [{ kind: "user", key: "pending-user", turnId: "", text: this.pending, pending: true }];
+  }
+
+  private settleAskUser(turnId: string): void {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i]!;
+      if (row.kind === "tool" && row.tool === "ask_user" && row.turnId === turnId && row.status === undefined) {
+        row.status = "ok";
+        row.summary = "answered";
+        return;
+      }
+    }
   }
 
   private dropLive(turnId: string, stream?: LiveStream): void {

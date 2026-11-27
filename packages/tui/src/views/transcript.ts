@@ -22,7 +22,7 @@ interface CachedEntry {
 
 function prefix(row: Row, theme: Theme): { label: string; fg: string; textFg?: string } {
   switch (row.kind) {
-    case "user": return { label: "┃ you", fg: theme.user };
+    case "user": return row.pending ? { label: "┃ you", fg: theme.user, textFg: theme.muted } : { label: "┃ you", fg: theme.user };
     case "assistant": return { label: "koichi", fg: theme.assistant };
     case "reasoning": return { label: "thinking", fg: theme.muted, textFg: theme.muted };
     case "tool": return { label: "tool", fg: theme.tool };
@@ -74,14 +74,24 @@ function rowText(row: Row, opts: TranscriptOptions): string {
     case "error": return row.message;
     case "verifier": return row.passed ? `passed ${row.detail}` : `FAILED ${row.detail}`;
     case "compaction": return `compacted ${row.before} -> ${row.after}`;
+    case "user": return row.pending ? `${row.text}  (sending…)` : row.text;
     default: return row.text;
   }
 }
 
+function fp(text: string | undefined): string {
+  if (text === undefined) return "-";
+  return `${text.length}:${text.slice(0, 32)}:${text.slice(-64)}`;
+}
+
 function rowSignature(row: Row, opts: TranscriptOptions): string {
-  if (row.kind === "reasoning") return JSON.stringify([row, opts.showReasoning]);
-  if (row.kind === "tool") return JSON.stringify([row, opts.fullOutput]);
-  return JSON.stringify(row);
+  switch (row.kind) {
+    case "reasoning": return `r|${row.key}|${row.live}|${opts.showReasoning}|${fp(row.text)}`;
+    case "assistant": return `a|${row.key}|${row.live}|${fp(row.text)}`;
+    case "tool": return `t|${row.key}|${opts.fullOutput}|${row.tool}|${row.title}|${row.status}|${row.exitCode}|${fp(row.summary)}|${fp(row.output)}|${fp(row.liveOutput)}|${row.edit ? `${row.edit.path}+${row.edit.added}-${row.edit.removed}` : ""}`;
+    case "user": return `u|${row.key}|${row.pending === true}|${fp(row.text)}`;
+    default: return JSON.stringify(row);
+  }
 }
 
 export function createTranscript(ctx: RenderContext, theme: Theme = DARK_THEME): TranscriptView {

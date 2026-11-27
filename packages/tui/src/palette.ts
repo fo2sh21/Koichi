@@ -9,7 +9,13 @@ export interface PaletteCommand {
 
 export const LOCAL_COMMANDS: PaletteCommand[] = [
   { name: "/help", description: "Show key hints and commands", takesArgs: false, local: true },
-  { name: "/sessions", description: "Pick, rename or archive a session", takesArgs: false, local: true },
+  { name: "/new", description: "Start a new session in this folder (ctrl+n)", takesArgs: false, local: true },
+  { name: "/sessions", description: "Switch, rename, archive or delete sessions (ctrl+s)", takesArgs: false, local: true },
+  { name: "/model", description: "Pick the provider and model (ctrl+p), or /model provider/model", takesArgs: false, local: true },
+  { name: "/effort", description: "Set reasoning effort: low, medium, high, xhigh", takesArgs: false, local: true },
+  { name: "/mode", description: "Switch mode: plan, build or auto (shift+tab toggles plan/build)", takesArgs: false, local: true },
+  { name: "/rename", description: "Rename this session: /rename <title>", takesArgs: true, local: true },
+  { name: "/folder", description: "Start a session in another folder: /folder <path>", takesArgs: true, local: true },
   { name: "/diff", description: "Show the working-tree diff", takesArgs: false, local: true },
   { name: "/quit", description: "Exit the TUI", takesArgs: false, local: true },
 ];
