@@ -85,4 +85,23 @@ describe("denying an envelope amendment", () => {
       db.close();
     }
   });
+
+  test("a human deny with no note tells the model the user said no and not to retry", async () => {
+    const { root, stateDir, db } = setup("plain");
+    try {
+      const provider = createStubProvider([
+        stubTurn({ calls: [{ id: "w1", name: "write_file", args: { path: "a.txt", content: "no" } }] }),
+        stubTurn({ text: "ok" }),
+      ]);
+      const common = { mode: "build" as const, projectRoot: root, stateDir, provider, registry };
+      await runGraph(db, "amend-plain", manifest(), common);
+      const res = await resumeGraph(db, "amend-plain", { ...common, denyAsk: true, denyHuman: true });
+      expect(res.status).toBe("succeeded");
+      const msgs = JSON.stringify(provider.requests.at(-1));
+      expect(msgs).toContain("denied by the user. Do not retry this call");
+      expect(msgs).not.toContain("denied earlier in this run with the same arguments");
+    } finally {
+      db.close();
+    }
+  });
 });

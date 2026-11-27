@@ -25,8 +25,8 @@ export interface DenialRecord {
 }
 
 export interface DenialNote {
-  note: string;
-  human: boolean;
+  note?: string;
+  human?: boolean;
 }
 
 export interface GrantRow {
@@ -215,8 +215,10 @@ export function denialNote(db: Database, runId: string, grantKey: string, hash: 
     try {
       const p = JSON.parse(r.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
       if (p.grantKey === grantKey && p.argHash === hash) {
-        if (typeof p.note === "string" && p.note.length > 0) return { note: p.note, human: p.human === true };
-        return undefined;
+        return {
+          ...(typeof p.note === "string" && p.note.length > 0 ? { note: p.note } : {}),
+          ...(typeof p.human === "boolean" ? { human: p.human } : {}),
+        };
       }
     } catch {}
   }
@@ -236,4 +238,13 @@ export function runAllowAll(db: Database, runId: string, registryVersion: string
 
 export function runAlwaysAllow(db: Database, runId: string, registryVersion: string): boolean {
   return projectedAlwaysAllow(db, runId) || runAllowAll(db, runId, registryVersion);
+}
+
+export const USER_DENIED_NO_NOTE = "denied by the user. Do not retry this call; continue another way, or ask the user what they want instead.";
+
+export function denialReason(denial: DenialNote | undefined): string {
+  if (denial?.note !== undefined) return denial.human === true ? `denied by the user: ${denial.note}` : `denied by an agent client: ${denial.note}`;
+  if (denial?.human === true) return USER_DENIED_NO_NOTE;
+  if (denial?.human === false) return "denied by an agent client. Do not retry this call.";
+  return "denied earlier in this run with the same arguments";
 }

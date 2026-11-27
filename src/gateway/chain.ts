@@ -26,7 +26,7 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { classifyContext, finalClassification, runClassify } from "./classify.ts";
-import { argHash, deniedHash, denialNote, runAllowAll } from "./grants.ts";
+import { argHash, deniedHash, denialNote, denialReason, runAllowAll } from "./grants.ts";
 import { planCarveRoot } from "./plan-carve.ts";
 import { readBeforeWriteReason } from "../tools/read-set.ts";
 import { decidePlanEnvelope } from "./plan-envelope-check.ts";
@@ -240,11 +240,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     const seenHash = argHash(tool, args);
     if (deniedHash(opts.db, opts.runId, seenClassification.grantKey, seenHash)) {
       const denial = denialNote(opts.db, opts.runId, seenClassification.grantKey, seenHash);
-      const reason = denial
-        ? denial.human
-          ? `denied by the user: ${denial.note}`
-          : `denied by an agent client: ${denial.note}`
-        : "denied earlier in this run with the same arguments";
+      const reason = denialReason(denial);
       return { verdict: "deny", reason, classification: seenClassification };
     }
   }
