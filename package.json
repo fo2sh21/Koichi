@@ -6,6 +6,9 @@
   "workspaces": [
     "packages/*"
   ],
+  "bin": {
+    "koichi": "./bin/koichi.ts"
+  },
   "scripts": {
     "test": "bun test",
     "typecheck": "bun x tsc --noEmit && bun x tsc --noEmit -p packages/tui",

@@ -39,7 +39,7 @@ export function parseTuiArgs(raw: string[]): TuiCmdOptions {
       i++;
       continue;
     }
-    if (arg === "--continue") {
+    if (arg === "--continue" || arg === "-c") {
       continueLast = true;
       i++;
       continue;
@@ -110,31 +110,40 @@ export async function runTuiCommand(args: string[]): Promise<number> {
     }
   }
   const childRef: { child: ChildProcess | null } = { child: null };
+  let client: DaemonClient;
   try {
-    const client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
+    client = await connectDaemon(opts.stateDir, opts.noDaemon, credential, (c) => {
       childRef.child = c;
     }, TUI_CLIENT);
-    try {
-      const sessionId = opts.continueLast ? await latestSession(client, opts.projectRoot) : opts.sessionId;
-      const { runTui } = await import("../../packages/tui/src/app.ts");
-      const handle = await runTui(client, {
-        sessionId,
-        projectRoot: opts.projectRoot,
-        title: opts.title,
-        mode: opts.mode,
-        model: opts.model,
-      });
-      await handle.closed;
-    } finally {
+  } catch (e) {
+    process.stderr.write(`koichi: could not start or reach the daemon: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write("hint: check --state-dir, or stop another daemon that may already be running\n");
+    if (childRef.child) {
       try {
-        await client.close();
+        childRef.child.kill();
       } catch {}
     }
+    return 1;
+  }
+  try {
+    const sessionId = opts.continueLast ? await latestSession(client, opts.projectRoot) : opts.sessionId;
+    const { runTui } = await import("../../packages/tui/src/app.ts");
+    const handle = await runTui(client, {
+      sessionId,
+      projectRoot: opts.projectRoot,
+      title: opts.title,
+      mode: opts.mode,
+      model: opts.model,
+    });
+    await handle.closed;
     return 0;
   } catch (e) {
     process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
   } finally {
+    try {
+      await client.close();
+    } catch {}
     if (childRef.child) {
       try {
         childRef.child.kill();
