@@ -52,7 +52,7 @@ export const ApprovalsRespondParams = z.strictObject({
   sessionId: SessionId,
   askId: AskId,
   argHash: z.string().min(1).max(512),
-  decision: z.enum(["once", "run", "project", "deny"]),
+  decision: z.enum(["once", "run", "session", "project", "deny"]),
   reason: z.string().max(4096).optional(),
   via: Via.optional(),
   autoApprovedBy: AutoApprovedBy.optional(),

@@ -25,6 +25,14 @@ export interface PendingAsk {
   tool?: string;
 }
 
+export interface SessionAllow {
+  askId: string;
+  clientId: string | null;
+  kind: "human" | "agent" | null;
+  channel: "pipe" | "stdio";
+  human: boolean;
+}
+
 export interface ActiveTurn {
   runId: string;
   controller: AbortController;
@@ -49,6 +57,7 @@ export interface SessionRecord {
   btwNotes: string[];
   turnSeq: number;
   answeredAsks: Set<string>;
+  sessionAllows: Map<string, SessionAllow>;
   pendingCompact: boolean;
   lastRead: number;
   lastTurnEnd: number;
@@ -89,6 +98,7 @@ function blankRecord(sessionId: string): SessionRecord {
     btwNotes: [],
     turnSeq: 0,
     answeredAsks: new Set(),
+    sessionAllows: new Map(),
     pendingCompact: false,
     lastRead: 0,
     lastTurnEnd: 0,

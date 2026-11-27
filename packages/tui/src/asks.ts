@@ -3,7 +3,7 @@ import { respond } from "../../../src/client/helpers.ts";
 import type { OpenAsk, TuiStore } from "./store.ts";
 import type { InputView } from "./views/input.ts";
 
-export type Decision = "once" | "run" | "deny";
+export type Decision = "once" | "run" | "session" | "deny";
 
 export interface AskChoice {
   key: string;
@@ -21,6 +21,7 @@ export function askChoices(ask: OpenAsk): AskChoice[] {
   return [
     { key: "1", label: "Allow once", decision: "once" },
     ...(ask.grantable === false ? [] : [{ key: "2", label: "Allow for the rest of this turn", decision: "run" as const }]),
+    ...(ask.sessionAllowable === false ? [] : [{ key: "4", label: "Allow this exact call for the session", decision: "session" as const }]),
     { key: "3", label: "Deny", decision: "deny" },
   ];
 }

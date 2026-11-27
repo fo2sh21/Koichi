@@ -4,14 +4,15 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
-import { extractPendingAsk, requireSession, runStatus, settleTurn, type SessionDeps } from "./turns.ts";
+import { alwaysAsks } from "./session-allow-rule.ts";
+import { extractPendingAsk, readProposalArgs, requireSession, runStatus, settleTurn, type SessionDeps } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
   sessionId: string;
   askId: string;
   argHash: string;
-  decision: "once" | "run" | "project" | "deny";
+  decision: "once" | "run" | "session" | "project" | "deny";
   reason?: string;
   via?: string;
   autoApprovedBy?: "exec-policy";
@@ -144,6 +145,17 @@ export async function respondApproval(
     } catch {}
     refuseNonHuman(params, provenance);
   }
+  if (params.decision === "session") {
+    const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
+    if (!proposal || alwaysAsks(pend.askScope, proposal)) {
+      throttleRejection(deps, session, params.askId, provenance, ctx);
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(ERROR_CODES.invalid_state, "this call always asks; it cannot be allowed for the session");
+    }
+    session.sessionAllows.set(pend.argHash, { askId: params.askId, clientId: provenance.clientId, kind: provenance.kind, channel: provenance.channel, human: provenance.human });
+  }
   logAnswer(deps, turn.runId, params.askId, params.decision, provenance);
   session.answeredAsks.add(params.askId);
   if (params.decision === "deny" && pend.kind === "verification") {
@@ -180,4 +192,22 @@ export async function respondAskUser(
   session.answeredAsks.add(params.askId);
   resumeWaitingTurn(deps, session, params.askId, { answer: params.answer });
   return { accepted: true };
+}
+
+export function applySessionAllow(deps: SessionDeps, session: SessionRecord): boolean {
+  const turn = session.turn;
+  const pend = turn?.phase === "waiting" ? turn.pendingAsk : null;
+  if (!turn || !pend || (pend.kind !== "tool" && pend.kind !== "amendment")) return false;
+  const allow = session.sessionAllows.get(pend.argHash);
+  if (!allow || (isHumanOnlyAsk(pend) && !allow.human)) return false;
+  const proposal = readProposalArgs(deps.db, pend.proposalEventId);
+  if (!proposal || alwaysAsks(pend.askScope, proposal)) return false;
+  const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };
+  appendEvent(deps.db, turn.runId, "approval.answered", { askId: pend.askId, decision: "session", provenance, sessionAllowFrom: allow.askId }, { actor: "user" });
+  session.answeredAsks.add(pend.askId);
+  resumeWaitingTurn(deps, session, pend.askId, {
+    humanApprovalId: `session:${session.sessionId}:${pend.askId}`,
+    ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
+  });
+  return true;
 }

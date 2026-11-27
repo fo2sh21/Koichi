@@ -3,8 +3,7 @@ import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
 import { askTitle } from "./ask-title.ts";
-import { ALWAYS_ASK_EFFECT_CLASSES, type Classification } from "../tools/contracts.ts";
-import { defaultRegistry } from "../tools/registry.ts";
+import { alwaysAsks } from "./sessions/session-allow-rule.ts";
 
 export function scrubText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -162,20 +161,8 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
 
 const VERIFY_TITLE = "This turn's changes are unverified: the harness couldn't check what its commands did. Accept the result, or reject it to end the turn as failed.";
 
-function staticClass(proposal: { tool: string; args: unknown }): Classification | undefined {
-  try {
-    return defaultRegistry().tools.get(proposal.tool)?.classify?.(proposal.args, { projectRoot: "" });
-  } catch {
-    return undefined;
-  }
-}
-
 function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
-  if (reason === "awaiting-amendment") return false;
-  const scope = strField(payload, "askScope");
-  if (scope === "always_ask_class" || scope === "irreversible") return false;
-  const cls = staticClass(proposal);
-  return cls === undefined || !ALWAYS_ASK_EFFECT_CLASSES.has(cls.effectClass);
+  return reason !== "awaiting-amendment" && !alwaysAsks(strField(payload, "askScope"), proposal);
 }
 
 export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
@@ -219,6 +206,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
     if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal)) item["grantable"] = false;
+    if (proposal && tool !== "ask_user" && alwaysAsks(strField(payload, "askScope"), proposal)) item["sessionAllowable"] = false;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

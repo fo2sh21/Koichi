@@ -40,6 +40,7 @@
             "enum": [
               "once",
               "run",
+              "session",
               "project",
               "deny"
             ],
@@ -1283,6 +1284,9 @@
                       "verification"
                     ],
                     "type": "string"
+                  },
+                  "sessionAllowable": {
+                    "type": "boolean"
                   },
                   "title": {
                     "maxLength": 4096,

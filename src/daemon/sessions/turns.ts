@@ -12,6 +12,7 @@ import { defaultRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
+import { applySessionAllow } from "./approvals.ts";
 import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
 
 export interface SessionDeps {
@@ -64,7 +65,7 @@ export function buildPromptText(session: SessionRecord, extra: string): string {
   return parts.join("\n\n");
 }
 
-function readProposalArgs(db: Database, proposalEventId: number): { tool: string; args: unknown } | null {
+export function readProposalArgs(db: Database, proposalEventId: number): { tool: string; args: unknown } | null {
   try {
     const row = db
       .query("SELECT kind, payload FROM events WHERE id = ?")
@@ -141,6 +142,7 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     turn.phase = "waiting";
     turn.pendingAsk = extractPendingAsk(deps.db, runId);
     logTurnEnded(deps, session, runId, "paused");
+    applySessionAllow(deps, session);
     return;
   }
   logTurnEnded(deps, session, runId, outcome.status);

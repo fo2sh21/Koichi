@@ -182,6 +182,7 @@ export class TuiStore {
           ...(item.diffPreview !== undefined ? { diffPreview: item.diffPreview } : {}),
           ...(item.choices !== undefined ? { choices: [...item.choices] } : {}),
           ...(item.grantable !== undefined ? { grantable: item.grantable } : {}),
+          ...(item.sessionAllowable !== undefined ? { sessionAllowable: item.sessionAllowable } : {}),
         });
         break;
       case "ask.resolved": {

@@ -64,11 +64,11 @@ test("an answered ask_user marks its tool row answered", () => {
 test("verification asks offer accept or reject only", () => {
   const choices = askChoices({ askId: "a", turnId: "t", kind: "verification", title: "x", argHash: "h" });
   expect(choices.map((c) => c.decision)).toEqual(["once", "deny"]);
-  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h" }).map((c) => c.decision)).toEqual(["once", "run", "deny"]);
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h" }).map((c) => c.decision)).toEqual(["once", "run", "session", "deny"]);
 });
 
 test("asks that can't be granted for the session hide that choice", () => {
-  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", grantable: false }).map((c) => c.decision)).toEqual(["once", "deny"]);
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", grantable: false }).map((c) => c.decision)).toEqual(["once", "session", "deny"]);
 });
 
 test("a rejected approval keeps the card open with the error", async () => {
@@ -158,4 +158,8 @@ test("list picker shows each provider as its own header line", () => {
   p.show({ title: "model", items: [{ value: "a/1", label: "1", group: "a" }, { value: "a/2", label: "2", group: "a" }, { value: "b/3", label: "3", group: "b" }], onPick: () => {} });
   const text = listLines(p, 10).map((l) => l.content);
   expect(text.slice(1)).toEqual(["a", ">  1", "   2", "b", "   3"]);
+});
+
+test("asks that always ask hide the session choice", () => {
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", sessionAllowable: false }).map((c) => c.decision)).toEqual(["once", "run", "deny"]);
 });
