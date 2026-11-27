@@ -13,6 +13,7 @@ import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts
 import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
+import { listModels } from "../models-list.ts";
 
 export function requireApproveScope(ctx: ConnectionContext): void {
   if (ctx.client && !ctx.client.scopes.includes("approve")) {
@@ -55,6 +56,7 @@ const SESSION_METHODS = new Set([
   "sessions.export",
   "session.read",
   "commands.list",
+  "models.list",
   "usage.get",
   "rewind.list",
   "rewind.apply",
@@ -180,6 +182,10 @@ export async function handleSessionMethod(
   }
   if (method === "commands.list") {
     return { commands: SLASH_COMMANDS };
+  }
+  if (method === "models.list") {
+    const p = params as { projectRoot?: string };
+    return listModels(deps.stateDir, p.projectRoot ?? process.cwd());
   }
   if (method === "usage.get") {
     const p = params as { sessionId: string };

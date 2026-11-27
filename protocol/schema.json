@@ -2085,6 +2085,71 @@
         "type": "object"
       }
     },
+    "models.list": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "projectRoot": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultProvider": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "configured": {
+                  "type": "boolean"
+                },
+                "defaultModel": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "models": {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 4000,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "configured",
+                "models"
+              ],
+              "type": "object"
+            },
+            "maxItems": 256,
+            "type": "array"
+          }
+        },
+        "required": [
+          "providers"
+        ],
+        "type": "object"
+      }
+    },
     "permissions.list": {
       "direction": "request",
       "params": {

@@ -28,6 +28,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "approvals.respond": "approve",
   "askUser.respond": "approve",
   "commands.list": "read",
+  "models.list": "read",
   "context.get": "read",
   "status.get": "read",
   "usage.get": "read",

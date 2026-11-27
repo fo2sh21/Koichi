@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ERROR_CODES } from "./errors.ts";
 import { ClientAttachedParams, ClientDetachedParams, DeltaParams, EventParams, ExportChunkParams, ExportDoneParams } from "./events.ts";
+import { ModelsListParams, ModelsListResult } from "./models.ts";
 import {
   AskUserRespondParams,
   AskUserRespondResult,
@@ -137,6 +138,7 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "approvals.respond": { params: ApprovalsRespondParams, result: ApprovalsRespondResult, direction: "request" },
   "askUser.respond": { params: AskUserRespondParams, result: AskUserRespondResult, direction: "request" },
   "commands.list": { params: CommandsListParams, result: CommandsListResult, direction: "request" },
+  "models.list": { params: ModelsListParams, result: ModelsListResult, direction: "request" },
   "context.get": { params: ContextGetParams, result: ContextGetResult, direction: "request" },
   "status.get": { params: StatusGetParams, result: StatusGetResult, direction: "request" },
   "usage.get": { params: UsageGetParams, result: UsageGetResult, direction: "request" },

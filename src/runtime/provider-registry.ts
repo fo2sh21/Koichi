@@ -12,7 +12,7 @@ import type { Provider } from "../providers/types.ts";
 
 type Providers = Readonly<Record<string, ProviderConfig>> | undefined;
 
-const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK, anthropic: ANTHROPIC };
+export const BUILT_IN: Readonly<Record<string, DialectProfile>> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK, anthropic: ANTHROPIC };
 
 export interface ProviderPricingOptions {
   catalog?: PriceCatalogSource;

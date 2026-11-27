@@ -35,6 +35,7 @@ const PARAM_SAMPLES: Record<string, unknown> = {
   "approvals.respond": { sessionId: "s-1", askId: "a-1", argHash: "h-1", decision: "once" },
   "askUser.respond": { sessionId: "s-1", askId: "a-1", answer: "yes" },
   "commands.list": {},
+  "models.list": {},
   "context.get": { sessionId: "s-1" },
   "status.get": { sessionId: "s-1" },
   "usage.get": { sessionId: "s-1" },
@@ -96,6 +97,7 @@ const RESULT_SAMPLES: Record<string, unknown> = {
   "approvals.respond": { accepted: true },
   "askUser.respond": { accepted: false, outcome: "stale" },
   "commands.list": { commands: [{ name: "new", description: "start a session", source: "builtin" }] },
+  "models.list": { providers: [{ id: "opencode-go", configured: true, defaultModel: "m-1", models: ["m-1"] }], defaultProvider: "opencode-go" },
   "context.get": { sessionId: "s-1", sections: [{ name: "transcript", tokens: 10 }], total: 10 },
   "status.get": {
     sessionId: "s-1",
@@ -162,7 +164,7 @@ const RESULT_SAMPLES: Record<string, unknown> = {
   },
 };
 
-const ALL_OPTIONAL_PARAMS = new Set(["sessions.list", "commands.list", "runs.list", "clients.list"]);
+const ALL_OPTIONAL_PARAMS = new Set(["sessions.list", "commands.list", "models.list", "runs.list", "clients.list"]);
 
 describe("registry samples", () => {
   test("every registry method has a params sample", () => {
