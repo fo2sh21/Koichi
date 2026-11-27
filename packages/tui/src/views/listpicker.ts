@@ -21,12 +21,12 @@ export function listLines(picker: ListPicker, rows: number, theme: Theme = DARK_
   let lastGroup: string | undefined;
   list.slice(start, start + size).forEach((item, i) => {
     const on = start + i === picker.highlighted;
-    const group = item.group !== undefined && item.group !== lastGroup && picker.filter.length === 0 ? `${flat(item.group)}  ` : "";
+    if (item.group !== undefined && item.group !== lastGroup) lines.push({ content: flat(item.group), fg: theme.accent });
     lastGroup = item.group;
     const mark = item.current ? "● " : "  ";
     const detail = item.detail ? `  ${flat(item.detail)}` : "";
     const fg = item.disabled ? theme.muted : on ? theme.selectionFg : theme.text;
-    lines.push({ content: `${on ? ">" : " "}${mark}${group}${flat(item.label)}${detail}`, fg });
+    lines.push({ content: `${on ? ">" : " "}${mark}${flat(item.label)}${detail}`, fg });
   });
   if (list.length > size) lines.push({ content: `${list.length} items · ↑↓ pgup/pgdn`, fg: theme.muted });
   return lines;

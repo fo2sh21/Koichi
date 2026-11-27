@@ -137,6 +137,7 @@ export class TuiStore {
           this.pending = null;
         }
         this.dropLive(item.turnId);
+        if (item.status !== "paused") this.settleTurnTools(item.turnId);
         for (const [id, ask] of this.asks) {
           if (ask.turnId === item.turnId) this.asks.delete(id);
         }
@@ -182,6 +183,7 @@ export class TuiStore {
         const ask = this.asks.get(item.askId);
         this.asks.delete(item.askId);
         if (ask?.kind === "ask_user") this.settleAskUser(ask.turnId);
+        if (item.decision === "denied") this.settleTool(item.askId.replace(/^p/, ""), "denied");
         break;
       }
       case "verifier":
@@ -234,6 +236,17 @@ export class TuiStore {
   private pendingRows(): Row[] {
     if (this.pending === null) return [];
     return [{ kind: "user", key: "pending-user", turnId: "", text: this.pending, pending: true }];
+  }
+
+  private settleTool(itemId: string, status: string): void {
+    const row = this.rows.find((r) => r.kind === "tool" && r.itemId === itemId);
+    if (row && row.kind === "tool" && row.status === undefined) row.status = status;
+  }
+
+  private settleTurnTools(turnId: string): void {
+    for (const row of this.rows) {
+      if (row.kind === "tool" && row.turnId === turnId && row.status === undefined) row.status = "not run";
+    }
   }
 
   private settleAskUser(turnId: string): void {

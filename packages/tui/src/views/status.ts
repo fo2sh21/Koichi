@@ -36,7 +36,7 @@ export function statusText(snap: Snapshot, width: number, extra?: string): { lef
     .map(flat)
     .join(" · ");
   const hint = extra ? undefined : snap.turnState === "idle" ? "/ menu · ? help" : snap.turnState === "waiting" ? "esc interrupt" : "esc interrupt · enter steers";
-  const right = [snap.title ? flat(snap.title) : undefined, folderName(snap.projectRoot), typeof snap.costUsd === "number" && snap.costUsd > 0 ? `$${snap.costUsd.toFixed(snap.costUsd < 0.1 ? 4 : 2)}` : undefined, hint]
+  const right = [snap.title ? fit(flat(snap.title), 28) : undefined, folderName(snap.projectRoot), typeof snap.costUsd === "number" && snap.costUsd > 0 ? `$${snap.costUsd.toFixed(snap.costUsd < 0.1 ? 4 : 2)}` : undefined, hint]
     .filter((p): p is string => typeof p === "string" && p.length > 0)
     .join(" · ");
   const inner = Math.max(10, width - 2);

@@ -3,6 +3,7 @@ import { TuiStore } from "../src/store.ts";
 import { AskController, askChoices } from "../src/asks.ts";
 import { ListPicker } from "../src/listpicker.ts";
 import { statusText } from "../src/views/status.ts";
+import { listLines } from "../src/views/listpicker.ts";
 import { createSessionCleanup } from "../src/session-cleanup.ts";
 import type { DaemonClient } from "../../../src/client/types.ts";
 import type { InputView } from "../src/views/input.ts";
@@ -130,4 +131,27 @@ test("cleanup deletes unused new sessions but keeps used ones", async () => {
   c.markUsed("s3");
   await c.cleanup();
   expect(client.calls.map((x) => (x.params as { sessionId: string }).sessionId).sort()).toEqual(["s1", "s2"]);
+});
+
+test("a denied tool call settles its row as denied", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, { type: "turn.started", turnId: "t1" }));
+  s.applyNotification("event", ev(2, { type: "tool_call", turnId: "t1", itemId: "42", tool: "list_dir", title: "C:/" }));
+  s.applyNotification("event", ev(3, { type: "ask.resolved", askId: "p42", decision: "denied", by: { clientId: "k", kind: "kernel" } }));
+  expect(s.getSnapshot().rows.find((r) => r.kind === "tool")).toMatchObject({ status: "denied" });
+});
+
+test("tool rows still running when a turn ends are marked not run", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, { type: "turn.started", turnId: "t1" }));
+  s.applyNotification("event", ev(2, { type: "tool_call", turnId: "t1", itemId: "7", tool: "read_file", title: "x" }));
+  s.applyNotification("event", ev(3, { type: "turn.ended", turnId: "t1", status: "interrupted" }));
+  expect(s.getSnapshot().rows.find((r) => r.kind === "tool")).toMatchObject({ status: "not run" });
+});
+
+test("list picker shows each provider as its own header line", () => {
+  const p = new ListPicker();
+  p.show({ title: "model", items: [{ value: "a/1", label: "1", group: "a" }, { value: "a/2", label: "2", group: "a" }, { value: "b/3", label: "3", group: "b" }], onPick: () => {} });
+  const text = listLines(p, 10).map((l) => l.content);
+  expect(text.slice(1)).toEqual(["a", ">  1", "   2", "b", "   3"]);
 });

@@ -154,7 +154,7 @@ export class Actions {
 
   async pickMode(): Promise<void> {
     const cur = this.h.store.getSnapshot().mode;
-    const detail: Record<string, string> = { plan: "read and plan only", build: "edits ask for approval", auto: "tools approved automatically" };
+    const detail: Record<string, string> = { plan: "read and plan, no edits", build: "edits the project; outside paths and risky commands ask", auto: "approves tools automatically within kernel policy" };
     this.h.list.show({
       title: "mode",
       items: MODES.map((m) => ({ value: m, label: m, detail: detail[m]!, ...(m === cur ? { current: true } : {}) })),
