@@ -11,7 +11,7 @@ export function listLines(picker: ListPicker, rows: number, theme: Theme = DARK_
   if (!picker.open || picker.spec === null) return [];
   const spec = picker.spec;
   const hint = spec.hint ?? (spec.allowCustom ? "type to filter or enter a custom value · enter pick · esc close" : "type to filter · enter pick · esc close");
-  const lines: Line[] = [{ content: `${flat(picker.filter) || "…"}  ${hint}`, fg: theme.muted }];
+  const lines: Line[] = [{ content: `filter: ${flat(picker.filter)} · ${hint}`, fg: theme.muted }];
   if (picker.loading) return [...lines, { content: "loading…", fg: theme.muted }];
   if (picker.error !== null) return [...lines, { content: flat(picker.error), fg: theme.error }];
   const list = picker.visible();

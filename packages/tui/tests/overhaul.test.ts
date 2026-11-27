@@ -220,3 +220,21 @@ test("the session picker creates with n and deletes with d then y", async () => 
     await setup.dispose();
   }
 });
+
+test("? on an empty prompt opens help, and types normally otherwise", async () => {
+  const { setup, fake, attached } = await mount();
+  try {
+    await setup.waitForVisualIdle();
+    await setup.mockInput.typeText("?");
+    await waitForFrame(setup, (f) => f.includes("ctrl+n new session"));
+    setup.mockInput.pressEscape();
+    await waitForFrame(setup, (f) => !f.includes("ctrl+n new session"));
+    await setup.mockInput.typeText("why?");
+    setup.mockInput.pressEnter();
+    await waitFor(() => lastCall(fake, "prompt") !== undefined);
+    expect(lastCall(fake, "prompt")!.params).toEqual({ sessionId: "s1", text: "why?" });
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});

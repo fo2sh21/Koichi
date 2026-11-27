@@ -189,6 +189,11 @@ export class OverlayHost {
       this.renderAll();
       return true;
     }
+    if (mode === "prompt" && key.sequence === "?" && !key.ctrl && !key.meta && this.input.plainText.length === 0) {
+      key.preventDefault();
+      this.runLocal("/help", "");
+      return true;
+    }
     if (this.completion.handleKey(key)) {
       this.renderAll();
       return true;
