@@ -216,7 +216,7 @@ export function sessionUnread(row: SessionRow | null): boolean {
 }
 
 /** Token and cost totals over a session's control and turn runs. */
-export function sessionUsage(db: Database, sessionId: string): { input: number; output: number; cost: number } {
+export function sessionUsage(db: Database, sessionId: string): { input: number; output: number; cost: number; cached: number } {
   const runIds = [sessionId, ...sessionTurnRuns(db, sessionId).map((t) => t.runId)];
   const marks = runIds.map(() => "?").join(",");
   const row = db
@@ -224,7 +224,12 @@ export function sessionUsage(db: Database, sessionId: string): { input: number; 
       `SELECT COALESCE(SUM(tokens_in), 0) AS i, COALESCE(SUM(tokens_out), 0) AS o, COALESCE(SUM(cost_usd), 0) AS c FROM events WHERE run_id IN (${marks})`,
     )
     .get(...runIds) as { i: number | null; o: number | null; c: number | null };
-  return { input: row.i ?? 0, output: row.o ?? 0, cost: row.c ?? 0 };
+  const cache = db
+    .query(
+      `SELECT COALESCE(SUM(json_extract(payload, '$.usage.cacheReadTokens')), 0) AS r FROM events WHERE kind = 'model.response' AND run_id IN (${marks})`,
+    )
+    .get(...runIds) as { r: number | null };
+  return { input: row.i ?? 0, output: row.o ?? 0, cost: row.c ?? 0, cached: cache.r ?? 0 };
 }
 
 export function ensureSessionColumns(db: Database): void {

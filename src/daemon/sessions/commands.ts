@@ -135,7 +135,13 @@ function runTasks(deps: SessionDeps, sessionId: string): string {
 function runCost(deps: SessionDeps, sessionId: string): string {
   requireSession(deps, sessionId);
   const u = sessionUsage(deps.db, sessionId);
-  return `Tokens ${u.input} in / ${u.output} out (${u.input + u.output} total); cost $${u.cost.toFixed(6)} USD.`;
+  return `Tokens ${u.input} in${cachedPart(u.input, u.cached)} / ${u.output} out (${u.input + u.output} total); cost $${u.cost.toFixed(6)} USD.`;
+}
+
+export function cachedPart(input: number, cached: number): string {
+  if (cached <= 0) return "";
+  if (cached > input) return ` (+${cached} cached)`;
+  return ` (${cached} cached, ${input - cached} new)`;
 }
 
 const TERMINAL_RUN = new Set(["run.completed", "run.failed", "run.done_unverified", "run.interrupted"]);
