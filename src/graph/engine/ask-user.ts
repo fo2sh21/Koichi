@@ -13,6 +13,19 @@ export const ASK_USER_TOOL = "ask_user";
 export const ASK_USER_NOT_RUN_CONTENT =
   "not run: the turn paused to ask the user; call it again if still needed";
 export const ASK_USER_ANSWER_CONTENT = "The user answered; their reply follows.";
+export const USER_DENIAL_CONTENT = "denied by the user; the tool did not run. Their instructions follow.";
+
+export function appendUserDenial(rc: RunContext, toolCallId: string, note: string): void {
+  const entries: TranscriptEntry[] = [
+    { source: "harness", item: { kind: "tool_result", toolCallId, ok: false, content: USER_DENIAL_CONTENT } },
+    { source: "user", item: { kind: "user_text", text: note } },
+  ];
+  withEventTransaction(rc.db, () => {
+    const stored = ingestTranscriptItems(rc.db, entries);
+    appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    noteAppended(rc, stored.items);
+  });
+}
 
 interface AskPauseRequest {
   nodeId: string;

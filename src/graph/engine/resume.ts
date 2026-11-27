@@ -284,6 +284,7 @@ export async function resumeGraph(
     let effectiveApprovalId = opts.humanApprovalId;
     let amendmentApproved = false;
     let askAnswer: unknown;
+    const denyNote = opts.denyAsk && opts.denyHuman && opts.denyReason ? opts.denyReason : undefined;
 
     if (lastPauseReason === "awaiting-plan-approval") {
       if (!opts.approvePlan) {
@@ -591,6 +592,7 @@ export async function resumeGraph(
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
       askAnswer,
+      ...(denyNote !== undefined ? { denyNote } : {}),
       heldLease,
       runLockHeld: Boolean(opts.stateDir),
     });

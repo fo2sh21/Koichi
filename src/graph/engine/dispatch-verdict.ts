@@ -3,6 +3,7 @@ import { discardStagingPayload } from "../../core/state-dir.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
+import { appendUserDenial } from "./ask-user.ts";
 import { handleBreakerTrigger } from "./guards.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
@@ -96,8 +97,14 @@ export function handleGateVerdict(input: {
       ),
     );
     if (toolCallId) {
-      const items = withLogWriteRetry("tool.denied.result", () => appendToolResult(rc, toolCallId, false, `denied: ${verdict.reason}`, "harness"));
-      noteAppended(rc, items);
+      const note = rc.singleUseDenyNote;
+      rc.singleUseDenyNote = undefined;
+      if (note !== undefined) {
+        withLogWriteRetry("tool.denied.result", () => appendUserDenial(rc, toolCallId, note));
+      } else {
+        const items = withLogWriteRetry("tool.denied.result", () => appendToolResult(rc, toolCallId, false, `denied: ${verdict.reason}`, "harness"));
+        noteAppended(rc, items);
+      }
     }
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });

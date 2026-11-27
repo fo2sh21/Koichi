@@ -64,4 +64,25 @@ describe("denying an envelope amendment", () => {
       db.close();
     }
   });
+
+  test("a human's deny note reaches the model as a user message, not tool output", async () => {
+    const { root, stateDir, db } = setup("human");
+    try {
+      const provider = createStubProvider([
+        stubTurn({ calls: [{ id: "w1", name: "write_file", args: { path: "a.txt", content: "no" } }] }),
+        stubTurn({ text: "ok" }),
+      ]);
+      const common = { mode: "build" as const, projectRoot: root, stateDir, provider, registry };
+      await runGraph(db, "amend-human", manifest(), common);
+      const res = await resumeGraph(db, "amend-human", { ...common, denyAsk: true, denyReason: "write notes.md instead", denyHuman: true });
+      expect(res.status).toBe("succeeded");
+      const msgs = JSON.stringify(provider.requests.at(-1));
+      expect(msgs).toContain("Their instructions follow");
+      const req = provider.requests.at(-1)?.body as { messages?: { role: string; content: unknown }[] } | undefined;
+      const user = (req?.messages ?? []).filter((m) => m.role === "user" && JSON.stringify(m.content).includes("write notes.md instead"));
+      expect(user.length).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
 });

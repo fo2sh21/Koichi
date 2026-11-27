@@ -107,6 +107,7 @@ export interface ResumeContext {
   humanApprovalId?: string;
   amendmentApproved?: boolean;
   askAnswer?: unknown;
+  denyNote?: string;
   heldLease?: AcquiredWorkspaceLease | null;
   /** The caller already holds the run process lock; executeFromState still releases it. */
   runLockHeld?: boolean;
@@ -140,6 +141,7 @@ export class RunContext {
   singleUseApprovalId: string | undefined;
   singleUseAmendmentApproved: boolean;
   singleUseAskAnswer: unknown;
+  singleUseDenyNote: string | undefined;
   currentCaller?: Caller;
   lastProgressAtMs: number;
   lastModelTurnSig: string | null = null;
@@ -189,6 +191,7 @@ export class RunContext {
     this.singleUseApprovalId = resumeCtx.humanApprovalId;
     this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved);
     this.singleUseAskAnswer = resumeCtx.askAnswer;
+    this.singleUseDenyNote = resumeCtx.denyNote;
     this.activeSubgraphs = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
     this.repeatedWarnCap = opts.repeatedCallWarn ?? 3;
     this.repeatedPauseCap = opts.repeatedCallPause ?? 5;
