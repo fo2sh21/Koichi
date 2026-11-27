@@ -8,6 +8,7 @@ export function resolveCliLiveOptions(
   flagProviders: string[],
   stateDir: string,
   projectRoot: string,
+  overrides?: { effort?: "low" | "medium" | "high" | "xhigh" | "max" },
 ):
   | {
       ok: true;
@@ -22,9 +23,12 @@ export function resolveCliLiveOptions(
   const primarySpec = flagProviders.length > 0 ? flagProviders[flagProviders.length - 1] : op.provider;
   const primaryId = splitSpec(primarySpec ?? "opencode-go").name;
   const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
+  const providers = overrides?.effort
+    ? { ...op.providers, [primaryId]: { ...(op.providers && Object.hasOwn(op.providers, primaryId) ? op.providers[primaryId] : {}), effort: overrides.effort } }
+    : op.providers;
   let modelOpts: ReturnType<typeof liveModel>;
   try {
-    modelOpts = liveModel(op.providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }, primarySpec);
+    modelOpts = liveModel(providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }, primarySpec);
   } catch (e) {
     return { ok: false, exitCode: 2, output: e instanceof Error ? e.message : String(e) };
   }

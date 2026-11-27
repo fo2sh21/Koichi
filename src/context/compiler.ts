@@ -164,6 +164,7 @@ export function compile(prefixBytes: string, transcript: readonly TranscriptItem
   if (typeof o.tail === "string" && o.tail !== "") {
     messages.push({ role: "user", content: harnessNote(o.tail) });
   }
+  if (o.profile?.effort) body.reasoning_effort = o.profile.effort;
   if (o.profile?.streaming) {
     body.stream = true;
     if (o.profile.includeUsage) body.stream_options = { include_usage: true };

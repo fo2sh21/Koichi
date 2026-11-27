@@ -36,7 +36,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
   if (deps.providerFactory) {
     return { mode: execMode(session), projectRoot: session.projectRoot, stateDir: deps.stateDir, provider: deps.providerFactory() };
   }
-  const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot);
+  const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
   return {
