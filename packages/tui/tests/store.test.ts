@@ -130,3 +130,11 @@ test("turn end clears live rows and reports a non-success status", () => {
   expect(snap.turnState).toBe("idle");
   expect(snap.rows).toEqual([{ kind: "error", key: "ev-2", message: "turn paused: provider_error" }]);
 });
+
+test("a rejected unverified turn explains itself", () => {
+  const s = new TuiStore("s1");
+  s.applyNotification("event", ev(1, "s1", { type: "turn.started", turnId: "t1" }));
+  s.applyNotification("event", ev(2, "s1", { type: "turn.ended", turnId: "t1", status: "failed", reason: "unverified_effect" }));
+  const err = s.getSnapshot().rows.find((r) => r.kind === "error");
+  expect(err && "message" in err ? err.message : "").toBe("turn failed: its changes were not accepted; files it wrote stay on disk (/diff shows them)");
+});

@@ -19,6 +19,10 @@ interface DeltaParamsLike {
   chunk: string;
 }
 
+const REASON_TEXT: Record<string, string> = {
+  unverified_effect: "its changes were not accepted; files it wrote stay on disk (/diff shows them)",
+};
+
 export class TuiStore {
   sessionId: string;
   private lastCursor = -1;
@@ -142,7 +146,7 @@ export class TuiStore {
           if (ask.turnId === item.turnId) this.asks.delete(id);
         }
         if (item.status !== "succeeded") {
-          const why = item.reason !== undefined ? `: ${item.reason}` : "";
+          const why = item.reason === undefined ? "" : `: ${REASON_TEXT[item.reason] ?? item.reason}`;
           const text = `turn ${item.status.replace("_", " ")}${why}`;
           if (item.status === "done_unverified") this.rows.push({ kind: "command-output", key, name: "turn", text, turnId: item.turnId });
           else this.rows.push({ kind: "error", key, message: text });
