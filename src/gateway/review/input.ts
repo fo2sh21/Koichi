@@ -25,8 +25,15 @@ function asText(value: unknown): string {
   }
 }
 
-function scrubText(value: string): string {
-  return String(scrubSecrets(value) ?? "");
+const ENV_SECRET_ASSIGN = /\b([A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIALS?)[A-Za-z0-9_]*)(\s*[=:]\s*)(["']?)([^\s"']{4,})/gi;
+
+export function scrubText(value: string): string {
+  return String(scrubSecrets(value) ?? "").replace(ENV_SECRET_ASSIGN, "$1$2$3[REDACTED]");
+}
+
+function pendingTodoText(todo: readonly TodoItem[] | undefined): string {
+  const pending = (todo ?? []).filter((t) => t.status !== "done");
+  return pending.length > 0 ? pending.map((t) => `- [${t.status}] ${t.content}`).join("\n") : "(no open todos)";
 }
 
 export function callHashFor(input: {
@@ -36,8 +43,10 @@ export function callHashFor(input: {
   classification: unknown;
   effectClass: unknown;
   abs: string | undefined;
+  todo?: readonly TodoItem[];
 }): string {
-  return `sha256:${sha256Hex(input.sessionId + canonicalJson([input.tool, input.args, input.classification, input.effectClass, input.abs ?? null]))}`;
+  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo)];
+  return `sha256:${sha256Hex(input.sessionId + canonicalJson(key))}`;
 }
 
 export function buildReviewInput(input: {
@@ -64,12 +73,7 @@ export function buildReviewInput(input: {
     else if (item.kind === "tool_result") results.push({ tool: item.toolCallId, content: item.content });
   }
   const recentUsers = userMessages.slice(-8);
-  const pending = (todo ?? []).filter((t) => t.status !== "done");
-  const todoText = scrubText(
-    pending.length > 0
-      ? pending.map((t) => `- [${t.status}] ${t.content}`).join("\n")
-      : "(no open todos)",
-  ).slice(0, 1000);
+  const todoText = scrubText(pendingTodoText(todo)).slice(0, 1000);
   const callText = scrubText(
     [
       `tool: ${tool}`,

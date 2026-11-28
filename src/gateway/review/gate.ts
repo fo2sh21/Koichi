@@ -142,6 +142,7 @@ export async function runReviewer(input: {
     classification: verdict.classification ?? "unknown",
     effectClass: verdict.effectiveEffectClass ?? "unknown",
     abs: verdict.abs,
+    todo,
   });
   const askId = `review:${runId}:${proposalEventId ?? 0}`;
   const timeoutMs = input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT;
