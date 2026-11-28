@@ -6,6 +6,7 @@ import {
   deriveValidate,
   isCriticalDeniedPath,
   isDotGitWritePath,
+  isPolicyWritePath,
   isSecretPath,
   isSelfConfigWritePath,
   resolveInAllowedRoots,
@@ -189,12 +190,19 @@ function checkRunCmd(
     if (res.kind === "refused") return { reason: res.reason };
     const exeBase = exeBaseOf(stage.argv[0]!);
     const seen = new Set<string>();
+    const writeAbs = new Set<string>();
+    for (const t of stageWriteTargets(exeBase, stage.argv)) {
+      if (t.length === 0) continue;
+      writeAbs.add(isAbsolute(t) ? resolve(t) : resolve(cwdAbs, t));
+    }
     const candidates = [...stageOperandCandidates(stage.argv), ...stageWriteTargets(exeBase, stage.argv)];
     for (const c of candidates) {
       if (c.length === 0 || seen.has(c)) continue;
       seen.add(c);
       const abs = isAbsolute(c) ? c : resolve(cwdAbs, c);
-      if (isSecretPath(abs, opts?.stateDir)) return { reason: "secret path refused" };
+      if (isSecretPath(abs, opts?.stateDir) && !(writeAbs.has(resolve(abs)) && isPolicyWritePath(abs, projectRoot))) {
+        return { reason: "secret path refused" };
+      }
       if (isCriticalDeniedPath(abs)) return { reason: `critical OS/user path denied: ${abs}` };
     }
     if (!selfConfig) {

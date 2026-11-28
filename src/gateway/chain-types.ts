@@ -3,8 +3,11 @@ import type { ToolRegistry } from "../tools/registry.ts";
 import type { Classification, EffectClass, Reversibility } from "../tools/contracts.ts";
 import type { ConstraintSpec } from "./constraints-check.ts";
 import type { ProjectGrants } from "./policy.ts";
+import type { MergedPermissions, PermissionVerdictInfo } from "./permissions/index.ts";
 
 export type Mode = "plan" | "build";
+
+export type AskScope = "outside_root" | "always_ask_class" | "irreversible" | "amendment" | "policy_file";
 
 export interface OutsideRootPolicy {
   allowedRoots: readonly string[];
@@ -37,6 +40,7 @@ export interface CheckOptions {
   harnessRoot?: string;
   registry?: ToolRegistry;
   readSet?: Readonly<Record<string, string>>;
+  permissions?: MergedPermissions;
 }
 
 export interface Verdict {
@@ -50,7 +54,8 @@ export interface Verdict {
   effectiveEffectClass?: EffectClass;
   classification?: Classification;
   reversibility?: Reversibility;
-  askScope?: "outside_root" | "always_ask_class" | "irreversible" | "amendment";
+  permission?: PermissionVerdictInfo;
+  askScope?: AskScope;
   amendmentRequired?: boolean;
   autoApprovedBy?: string;
   grantEventId?: number;

@@ -88,11 +88,12 @@ describe("chain elevation", () => {
     }
   });
 
-  test("app-dir path is refused as secret with precedence over write elevation", () => {
+  test("policy file asks with the policy_file scope instead of secret-denying", () => {
     const { root, stateDir } = scratch();
     expect(isSelfConfigWritePath(join(root, APP_DIR, "policy.json"))).toBe(true);
     const v = chainVerdict(root, stateDir, "write_file", { path: `${APP_DIR}/policy.json`, content: "{}" });
-    expect(v.verdict).toBe("deny");
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("policy_file");
   });
 });
 

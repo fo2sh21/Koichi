@@ -17,6 +17,7 @@ const SCOPES: Record<string, string> = {
   amendment: "not on the allowlist",
   irreversible: "can't be undone",
   always_ask_class: "always asks",
+  policy_file: "policy file",
 };
 
 const READ_PATH_TOOLS = new Set(["read_file", "list_dir", "search_corpus"]);

@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { PricingConfig, ProviderConfig, QuotaConfig } from "../config/operator.ts";
+import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 import { defaultRegistry } from "../tools/registry.ts";
@@ -12,6 +13,8 @@ export interface CliOperatorConfig {
   providers?: Readonly<Record<string, ProviderConfig>>;
   fallback?: readonly string[];
   approvalsAllow?: readonly string[];
+  /** User-layer permissions table (project config files may not carry permissions); merged with the approved project policy by the caller. */
+  permissions?: PartialPermTable;
   quota?: QuotaConfig;
   pricing?: PricingConfig;
   warnings: string[];
@@ -51,6 +54,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
     ...(loaded.config.providers ? { providers: loaded.config.providers } : {}),
     ...(loaded.config.fallback ? { fallback: loaded.config.fallback } : {}),
     ...(approvalsAllow ? { approvalsAllow } : {}),
+    ...(loaded.config.permissions ? { permissions: loaded.config.permissions } : {}),
     ...(loaded.config.quota ? { quota: loaded.config.quota } : {}),
     ...(loaded.config.pricing ? { pricing: loaded.config.pricing } : {}),
     warnings,

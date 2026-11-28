@@ -15,6 +15,7 @@ export interface MergedPermissions {
 }
 
 const MODES: readonly PermMode[] = ["plan", "build", "smart", "auto"];
+export const PERM_MODES: readonly PermMode[] = MODES;
 
 const CATEGORIES: readonly PermCategory[] = [
   "readProject",
@@ -30,6 +31,7 @@ const CATEGORIES: readonly PermCategory[] = [
   "system",
   "harnessConfig",
 ];
+export const PERM_CATEGORIES: readonly PermCategory[] = CATEGORIES;
 
 const VALUES: ReadonlySet<string> = new Set(["allow", "ask", "deny", "review"]);
 

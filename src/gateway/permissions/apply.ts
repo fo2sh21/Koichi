@@ -1,0 +1,318 @@
+import { isAbsolute, resolve } from "node:path";
+import { parseCommand } from "../../tools/run_cmd/parse.ts";
+import { exeBaseOf } from "../../tools/run_cmd/table.ts";
+import { stageWriteTargets } from "../../tools/run_cmd/classify.ts";
+import { effectClassOf, isPolicyWritePath, type Classification, type EffectClass, type Reversibility, type ToolDef, type ToolTier } from "../../tools/contracts.ts";
+import type { AskScope, Mode, Verdict } from "../chain-types.ts";
+import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "../grant-verdict.ts";
+import { ALLOW_ALL, AUTO_TIER } from "../mode-asks.ts";
+import { finalClassification } from "../classify.ts";
+import { categoriesFor, type CallFacts, type PermCategory } from "./categories.ts";
+import type { MergedPermissions, PermSource } from "./config.ts";
+import { decide, type PermMode } from "./decide.ts";
+import { DEFAULT_TABLE } from "./table.ts";
+
+export interface PermissionVerdictInfo {
+  mode: PermMode;
+  category: PermCategory;
+  value: "allow" | "ask" | "deny" | "review";
+  source: PermSource;
+}
+
+export type PermissionOverride =
+  | { kind: "default" }
+  | { kind: "deny"; reason: string; permission: PermissionVerdictInfo }
+  | { kind: "ask"; reason: string; askScope: AskScope; permission: PermissionVerdictInfo }
+  | { kind: "allow"; autoApprovedBy: string; permission: PermissionVerdictInfo };
+
+export function effectivePermMode(mode: Mode, autoTier: boolean): PermMode {
+  return autoTier ? "auto" : mode;
+}
+
+export function overrideReason(mode: PermMode, permission: PermissionVerdictInfo): string {
+  return `permissions: ${mode}.${permission.category} is ${permission.value} (${permission.source})`;
+}
+
+export function decidePermissionOverride(input: {
+  tool: string;
+  mode: PermMode;
+  merged: MergedPermissions | undefined;
+  facts: CallFacts;
+}): PermissionOverride {
+  if (!input.merged) return { kind: "default" };
+  const cats = categoriesFor(input.facts);
+  if (cats.length === 0) return { kind: "default" };
+  const eff = decide(input.mode, cats, input.merged.table);
+  const def = decide(input.mode, cats, DEFAULT_TABLE);
+  if (eff.value === def.value) return { kind: "default" };
+  const permission: PermissionVerdictInfo = {
+    mode: input.mode,
+    category: eff.category,
+    value: eff.value,
+    source: input.merged.source[input.mode][eff.category],
+  };
+  const reason = overrideReason(input.mode, permission);
+  if (eff.value === "deny") return { kind: "deny", reason, permission };
+  if (eff.value === "allow") {
+    return { kind: "allow", autoApprovedBy: `permissions:${input.mode}.${eff.category}`, permission };
+  }
+  return { kind: "ask", reason, askScope: askScopeFor(eff.category), permission };
+}
+
+function askScopeFor(category: PermCategory): AskScope {
+  if (category === "readOutside" || category === "writeOutside") return "outside_root";
+  if (category === "irreversible") return "irreversible";
+  return "always_ask_class";
+}
+
+export function isPolicyFilePath(abs: string, projectRoot: string): boolean {
+  return isPolicyWritePath(abs, projectRoot);
+}
+
+function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: string): boolean {
+  if (typeof args !== "object" || args === null) return false;
+  const command = (args as { command?: unknown }).command;
+  if (typeof command !== "string" || command.length === 0) return false;
+  const parsed = parseCommand(command);
+  if (!parsed.ok) return false;
+  for (const stage of parsed.chain.stages) {
+    if (stage.argv.length === 0) continue;
+    const exe = exeBaseOf(stage.argv[0] ?? "");
+    for (const target of stageWriteTargets(exe, stage.argv)) {
+      if (target.length === 0) continue;
+      const abs = isAbsolute(target) ? resolve(target) : resolve(cwdAbs, target);
+      if (isPolicyFilePath(abs, projectRoot)) return true;
+    }
+  }
+  return false;
+}
+
+export function isPolicyWrite(input: {
+  tool: string;
+  def: ToolDef;
+  args: unknown;
+  resolvedAbs: string | undefined;
+  extraAbs?: readonly string[];
+  projectRoot: string;
+}): boolean {
+  if (input.tool === "run_cmd" && typeof input.resolvedAbs === "string") {
+    return runCmdWritesPolicyFile(input.args, input.resolvedAbs, input.projectRoot);
+  }
+  if (input.def.tier === "read") return false;
+  const cands = [input.resolvedAbs, ...(input.extraAbs ?? [])];
+  return cands.some((a) => typeof a === "string" && isPolicyFilePath(a, input.projectRoot));
+}
+
+export type PermissionGate =
+  | { verdict: Verdict }
+  | { pass: true; tableAllow?: PermissionVerdictInfo; forceAsk?: ForcedAsk; classification: Classification };
+
+export function checkPermissionTable(input: {
+  tool: string;
+  def: ToolDef;
+  args: unknown;
+  mode: Mode;
+  autoTier: boolean;
+  merged: MergedPermissions | undefined;
+  resolvedAbs: string | undefined;
+  extraAbs?: readonly string[];
+  projectRoot: string;
+  humanApprovalId: string | undefined;
+  inProjectRoot: boolean;
+  matchedRootReal: string | undefined;
+  effectiveEffectClass: EffectClass;
+  baseClassification: Classification | undefined;
+  reversibility: Reversibility;
+  autoRoot: string | undefined;
+}): PermissionGate {
+  const classification = finalClassification(input.def, input.baseClassification, input.effectiveEffectClass);
+  const policyAsk = checkPolicyFileAsk({
+    tool: input.tool,
+    def: input.def,
+    args: input.args,
+    resolvedAbs: input.resolvedAbs,
+    ...(input.extraAbs ? { extraAbs: input.extraAbs } : {}),
+    projectRoot: input.projectRoot,
+    humanApprovalId: input.humanApprovalId,
+    inProjectRoot: input.inProjectRoot,
+    matchedRootReal: input.matchedRootReal,
+    effectiveEffectClass: input.effectiveEffectClass,
+    classification,
+    reversibility: input.reversibility,
+    autoRoot: input.autoRoot,
+  });
+  if (policyAsk) return { verdict: policyAsk };
+  const permOverride = decidePermissionOverride({
+    tool: input.tool,
+    mode: effectivePermMode(input.mode, input.autoTier),
+    merged: input.merged,
+    facts: {
+      tier: input.def.tier,
+      effectClass: input.effectiveEffectClass,
+      readOnly: classification.readOnly,
+      inProjectRoot: input.inProjectRoot,
+      outsideWrite: classification.outsideWrite,
+      reversibility: input.reversibility,
+    },
+  });
+  if (permOverride.kind === "deny") {
+    return {
+      verdict: { verdict: "deny", reason: permOverride.reason, classification, permission: permOverride.permission },
+    };
+  }
+  if (permOverride.kind === "allow") {
+    return { pass: true, tableAllow: permOverride.permission, classification };
+  }
+  if (permOverride.kind === "ask") {
+    return {
+      pass: true,
+      forceAsk: { reason: permOverride.reason, askScope: permOverride.askScope, permission: permOverride.permission },
+      classification,
+    };
+  }
+  return { pass: true, classification };
+}
+
+export function planWriteTablePasses(
+  opts: { mode: Mode; autoTier?: boolean; permissions?: MergedPermissions },
+  def: ToolDef,
+  facts: { effectiveEffectClass: EffectClass; baseReadOnly?: boolean; baseOutsideWrite?: boolean; inProjectRoot: boolean; reversibility: Reversibility },
+): boolean {
+  if (!opts.permissions) return false;
+  const outcome = decidePermissionOverride({
+    tool: def.name,
+    mode: effectivePermMode(opts.mode, opts.autoTier === true),
+    merged: opts.permissions,
+    facts: {
+      tier: def.tier,
+      effectClass: facts.effectiveEffectClass,
+      readOnly: facts.baseReadOnly ?? facts.effectiveEffectClass === "read",
+      inProjectRoot: facts.inProjectRoot,
+      outsideWrite: facts.baseOutsideWrite ?? false,
+      reversibility: facts.reversibility,
+    },
+  });
+  return outcome.kind === "allow" || outcome.kind === "ask";
+}
+
+export function planWritePresumedPasses(
+  opts: { mode: Mode; autoTier?: boolean; permissions?: MergedPermissions },
+  def: ToolDef,
+): boolean {
+  if (!opts.permissions) return false;
+  const effectClass = effectClassOf(def);
+  const outcome = decidePermissionOverride({
+    tool: def.name,
+    mode: effectivePermMode(opts.mode, opts.autoTier === true),
+    merged: opts.permissions,
+    facts: {
+      tier: def.tier,
+      effectClass,
+      readOnly: effectClass === "read",
+      inProjectRoot: true,
+      outsideWrite: false,
+      reversibility: def.reversibility ?? "reversible",
+    },
+  });
+  return outcome.kind === "allow" || outcome.kind === "ask";
+}
+
+export function checkPolicyFileAsk(input: {
+  tool: string;
+  def: ToolDef;
+  args: unknown;
+  resolvedAbs: string | undefined;
+  extraAbs?: readonly string[];
+  projectRoot: string;
+  humanApprovalId: string | undefined;
+  inProjectRoot: boolean;
+  matchedRootReal: string | undefined;
+  effectiveEffectClass: EffectClass;
+  classification: Classification;
+  reversibility: Reversibility;
+  autoRoot: string | undefined;
+}): Verdict | null {
+  if (
+    !isPolicyWrite({
+      tool: input.tool,
+      def: input.def,
+      args: input.args,
+      resolvedAbs: input.resolvedAbs,
+      ...(input.extraAbs ? { extraAbs: input.extraAbs } : {}),
+      projectRoot: input.projectRoot,
+    })
+  ) {
+    return null;
+  }
+  if (input.humanApprovalId) return null;
+  return {
+    verdict: "ask",
+    reason: `write to policy file requires explicit human approval: ${input.resolvedAbs ?? input.tool}`,
+    abs: input.resolvedAbs,
+    inProjectRoot: input.inProjectRoot,
+    matchedRootReal: input.matchedRootReal,
+    effectiveEffectClass: input.effectiveEffectClass,
+    classification: input.classification,
+    reversibility: input.reversibility,
+    askScope: "policy_file",
+    ...(input.autoRoot ? { autoRoot: input.autoRoot } : {}),
+  };
+}
+
+export type ForcedAsk = { reason: string; askScope: AskScope; permission: PermissionVerdictInfo };
+
+export function resolveForcedAsk(input: {
+  forceAsk: ForcedAsk;
+  grantInput: GrantAllowInput;
+  classification: Classification;
+  tier: ToolTier;
+  allowAll: boolean;
+  autoAllow: boolean;
+  approvalRule: string | null;
+  autoApprovedBy: string | undefined;
+  humanApprovalId: string | undefined;
+  inProjectRoot: boolean;
+  matchedRootReal: string | undefined;
+  autoRoot: string | undefined;
+}): { verdict: Verdict } | { pass: true; autoApprovedBy: string | undefined } {
+  const forced = input.forceAsk;
+  if (!input.humanApprovalId) {
+    const source = grantSourceFor(input.grantInput, input.classification);
+    if (source) {
+      return {
+        verdict: {
+          ...grantAllowVerdict(
+            input.grantInput,
+            input.autoApprovedBy,
+            source,
+            input.classification,
+            input.tier === "read" ? "read-tier" : "build-tier",
+          ),
+          permission: forced.permission,
+        },
+      };
+    }
+    if (input.allowAll || input.autoAllow) {
+      return { pass: true, autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
+    }
+    if (input.approvalRule !== null) {
+      return { pass: true, autoApprovedBy: input.approvalRule };
+    }
+    return {
+      verdict: {
+        verdict: "ask",
+        reason: forced.reason,
+        abs: input.grantInput.abs,
+        inProjectRoot: input.inProjectRoot,
+        matchedRootReal: input.matchedRootReal,
+        effectiveEffectClass: input.grantInput.effectiveEffectClass,
+        classification: input.classification,
+        reversibility: input.grantInput.reversibility,
+        askScope: forced.askScope,
+        permission: forced.permission,
+        ...(input.autoRoot ? { autoRoot: input.autoRoot } : {}),
+      },
+    };
+  }
+  return { pass: true, autoApprovedBy: input.autoApprovedBy };
+}

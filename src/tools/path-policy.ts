@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
+import { APP_DIR, LEGACY_APP_DIRS, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { containedIn } from "./paths.ts";
 
 const realpath = realpathSync.native;
@@ -115,6 +115,21 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   }
   if (matchesSecretPathComponents(canonicalAbs)) return true;
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
+}
+
+export function isPolicyWritePath(absPath: string, projectRoot: string): boolean {
+  const norm = resolve(absPath);
+  const userPath = process.env[USER_CONFIG_ENV];
+  if (userPath !== undefined && userPath.length > 0 && norm === resolve(userPath)) return true;
+  if (userPath === undefined || userPath.length === 0) {
+    if (norm === resolve(join(homeFallback(), APP_DIR, "config.json"))) return true;
+  }
+  const appDir = resolve(join(projectRoot, APP_DIR));
+  return (
+    norm === resolve(join(appDir, "policy.json")) ||
+    norm === resolve(join(appDir, "config.json")) ||
+    norm === resolve(join(appDir, "config.local.json"))
+  );
 }
 
 function matchesSelfConfigPathSuffix(targetPath: string): boolean {

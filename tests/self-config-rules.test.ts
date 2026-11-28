@@ -105,8 +105,10 @@ describe("self_config rules in the chain", () => {
     }
   });
 
-  test("the harness's own config dir stays refused under any rule", () => {
-    expect(verdictOf("write_file", { path: ".koichi/config.local.json", content: "{}" }, ["self_config", "self_config:**"]).v.verdict).toBe("deny");
+  test("the harness's own config dir asks with the policy_file scope under any rule", () => {
+    const v = verdictOf("write_file", { path: ".koichi/config.local.json", content: "{}" }, ["self_config", "self_config:**"]).v;
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("policy_file");
   });
 });
 

@@ -86,11 +86,13 @@ describe("auto tier approves everything allow-all approves", () => {
     expect(check("read_file", { path: ".env" }, { mode: "build", projectRoot: root, registry, autoTier: true }).verdict).toBe("deny");
   });
 
-  test("a harness self-file is still denied", () => {
+  test("a harness config file asks with the policy_file scope", () => {
     const { root } = setup();
-    expect(check("write_file", { path: ".koichi/config.local.json", content: "{}" }, {
+    const v = check("write_file", { path: ".koichi/config.local.json", content: "{}" }, {
       mode: "build", projectRoot: root, registry, autoTier: true,
-    }).verdict).toBe("deny");
+    });
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("policy_file");
   });
 
   test("with allow-all on as well the label is allow-all", () => {

@@ -21,6 +21,7 @@ import {
   containedIn,
   deriveValidate,
   isDotGitWritePath,
+  isPolicyWritePath,
   isSecretPath,
   isSelfConfigWritePath,
   norm,
@@ -114,10 +115,10 @@ export function checkMovePaths(
   if (norm(fromAbs) === norm(toAbs)) return { reason: "move source and target are the same path" };
 
   const dotGitWrite = isDotGitWritePath(fromAbs) || isDotGitWritePath(toAbs);
-  if (isSecretPath(fromAbs, opts?.stateDir)) {
+  if (isSecretPath(fromAbs, opts?.stateDir) && !isPolicyWritePath(fromAbs, projectRoot)) {
     return { reason: `secret file refused: ${fromAbs.split(/[/\\]/).pop() ?? ""}` };
   }
-  if (isSecretPath(toAbs, opts?.stateDir)) {
+  if (isSecretPath(toAbs, opts?.stateDir) && !isPolicyWritePath(toAbs, projectRoot)) {
     return { reason: `secret file refused: ${toAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   const effectiveEffectClass =

@@ -108,16 +108,18 @@ describe("gw2-1: run_cmd file operands must face the kernel path checks", () => 
     });
   });
 
-  test("overwriting the approved policy file via run_cmd is denied like write_file", () => {
+  test("overwriting the approved policy file via run_cmd asks like write_file", () => {
     const { root, bin, stateDir } = scratch();
     const db = openLog(":memory:");
     startRun(db, "r");
     const opts = optsOf(root, stateDir, db);
     const control = check("write_file", { path: ".koichi/policy.json", content: "{}" }, opts);
-    expect(control.verdict).toBe("deny");
+    expect(control.verdict).toBe("ask");
+    expect(control.askScope).toBe("policy_file");
     withPath(bin, () => {
       const v = check("run_cmd", { command: "cp x .koichi/policy.json" }, opts);
-      expect(v.verdict).toBe("deny");
+      expect(v.verdict).toBe("ask");
+      expect(v.askScope).toBe("policy_file");
     });
   });
 

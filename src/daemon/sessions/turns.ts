@@ -2,6 +2,8 @@ import { appendEvent, finishRun, readRun } from "../../core/event-log.ts";
 import { closeOpenToolCalls } from "../../graph/engine/outcomes.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
+import { mergePermissions } from "../../gateway/permissions/config.ts";
+import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
 import { argHash } from "../../gateway/grants.ts";
 import { runGraph, type GraphRunOutcome } from "../../graph/executor.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
@@ -37,6 +39,7 @@ export function requireSession(deps: SessionDeps, sessionId: string): SessionRec
 export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
   if (deps.providerFactory) {
     return {
       mode: execMode(session),
@@ -45,17 +48,27 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
       provider: deps.providerFactory(),
       outsideRootPolicy,
       scratchDir,
+      permissions: mergePermissions(
+        DEFAULT_TABLE,
+        undefined,
+        policy.status === "approved" ? policy.permissions : undefined,
+      ),
     };
   }
   const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
+  const permissions = mergePermissions(
+    DEFAULT_TABLE,
+    live.op.permissions,
+    policy.status === "approved" ? policy.permissions : undefined,
+  );
   return {
     mode: execMode(session),
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
     outsideRootPolicy,
     scratchDir,
+    permissions,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
     ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),

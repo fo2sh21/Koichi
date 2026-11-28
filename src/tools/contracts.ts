@@ -204,4 +204,4 @@ export {
   verifyCanonicalExistingChain,
 } from "./paths.ts";
 export type { ResolveInRoot } from "./paths.ts";
-export { isCriticalDeniedPath, isDotGitWritePath, isSelfConfigPath, isSelfConfigWritePath, isSecretPath } from "./path-policy.ts";
+export { isCriticalDeniedPath, isDotGitWritePath, isPolicyWritePath, isSelfConfigPath, isSelfConfigWritePath, isSecretPath } from "./path-policy.ts";

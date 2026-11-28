@@ -7,6 +7,7 @@ import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
+import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
@@ -138,6 +139,8 @@ export interface GraphExecutorOptions {
   toolsOutputBudget?: number;
   approvalsAllow?: readonly string[];
   projectGrants?: ProjectGrants;
+  /** Merged permissions table (global user layer + approved project policy); read by check() at every gate. */
+  permissions?: MergedPermissions;
   random?: () => number;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
   repeatedCallWarn?: number;

@@ -35,6 +35,7 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
     autoTier: rc.desugared.tier === "auto",
     readSet: rc.readSet,
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
+    ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
   });
 }
 

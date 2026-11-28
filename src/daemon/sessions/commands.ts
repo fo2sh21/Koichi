@@ -8,12 +8,14 @@ import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
+import { runPermissions } from "./permissions-view.ts";
 
 export const SLASH_COMMANDS = [
   { name: "/compact", description: "Compact context at the start of the next turn", source: "builtin" as const },
   { name: "/rewind", description: "Restore files and cut transcript to a checkpoint: /rewind <checkpointId>", args: "<checkpointId>", source: "builtin" as const },
   { name: "/tasks", description: "List background tasks", source: "builtin" as const },
   { name: "/cost", description: "Show token and cost usage for this session", source: "builtin" as const },
+  { name: "/permissions", description: "Show the effective permissions table for this session", source: "builtin" as const },
   { name: "/recap", description: "Recap the last turn", source: "builtin" as const },
   { name: "/btw", description: "Note text for the next turn: /btw <text>", args: "<text>", source: "builtin" as const },
 ];
@@ -216,6 +218,13 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
     }
     case "cost": {
       out = runCost(deps, sessionId);
+      break;
+    }
+    case "permissions": {
+      if (args !== "" && args !== "all") {
+        throw jsonRpcError(ERROR_CODES.invalid_params, "usage: /permissions [all]");
+      }
+      out = runPermissions(deps, sessionId, args === "all");
       break;
     }
     case "recap": {

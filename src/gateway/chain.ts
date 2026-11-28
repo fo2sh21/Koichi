@@ -10,12 +10,12 @@ import {
   mergeActiveConstraints,
 } from "./constraints-check.ts";
 import {
-  ALWAYS_ASK_EFFECT_CLASSES,
   containedIn,
   effectClassOf,
   isCriticalDeniedPath,
   isDotGitWritePath,
   isFilesystemRootReal,
+  isPolicyWritePath,
   isSecretPath,
   isSelfConfigWritePath,
   resolveInAllowedRoots,
@@ -31,14 +31,20 @@ import { argHash, deniedHash, denialNote, denialReason, runAllowAll } from "./gr
 import { planCarveRoot } from "./plan-carve.ts";
 import { readBeforeWriteReason } from "../tools/read-set.ts";
 import { decidePlanEnvelope } from "./plan-envelope-check.ts";
-import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "./grant-verdict.ts";
+import type { GrantAllowInput } from "./grant-verdict.ts";
+import { ALLOW_ALL, AUTO_TIER, runModeAsks } from "./mode-asks.ts";
+import {
+  checkPermissionTable,
+  planWritePresumedPasses,
+  planWriteTablePasses,
+  resolveForcedAsk,
+  type PermissionVerdictInfo,
+} from "./permissions/index.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
 import type { CheckOptions, Verdict } from "./chain-types.ts";
 
 const MAX_TOOL_NAME = 256;
-const ALLOW_ALL = "allow-all";
-const AUTO_TIER = "auto-tier";
 
 export function getAlwaysAllow(db: Database, runId: string): boolean {
   return projectedAlwaysAllow(db, runId);
@@ -56,7 +62,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const planDeny: Verdict = { verdict: "deny", reason: `${tool} is not read-tier (plan mode)` };
   const planWrite = opts.mode === "plan" && def.tier !== "read";
   const planCarve = planWrite ? planCarveRoot(opts.stateDir, opts.runId, args) : undefined;
-  if (planWrite && !planCarve && !def.classify) return planDeny;
+  if (planWrite && !planCarve && !def.classify && !planWritePresumedPasses(opts, def)) return planDeny;
 
   let alwaysAllow = false;
   let allowAll = false;
@@ -80,6 +86,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const resolveOutside = opts.autoTier === true || (def.tier === "read" && !planCarve);
 
   let resolvedAbs: string | undefined;
+  const extraAbs: string[] = [];
   let inProjectRoot = true;
   let matchedRootReal: string | undefined;
   let autoRoot: string | undefined;
@@ -126,6 +133,10 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
     resolvedAbs = r.abs;
     existed = Boolean(r.exists);
+    const rMove = (r as { move?: { fromAbs?: unknown; toAbs?: unknown } }).move;
+    for (const m of [rMove?.fromAbs, rMove?.toAbs]) {
+      if (typeof m === "string" && m.length > 0) extraAbs.push(m);
+    }
     if (r.effectiveEffectClass) {
       effectiveEffectClass = r.effectiveEffectClass;
     }
@@ -184,7 +195,21 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
   }
 
-  if (planWrite && !(planCarve ? effectiveEffectClass === "file_write" : baseClassification?.readOnly === true)) return planDeny;
+  const planTableAllow =
+    planWrite && !planCarve
+      ? planWriteTablePasses(opts, def, {
+          effectiveEffectClass,
+          ...(baseClassification?.readOnly !== undefined ? { baseReadOnly: baseClassification.readOnly } : {}),
+          ...(baseClassification?.outsideWrite !== undefined
+            ? { baseOutsideWrite: baseClassification.outsideWrite }
+            : {}),
+          inProjectRoot,
+          reversibility,
+        })
+      : false;
+  if (planWrite && !(planCarve ? effectiveEffectClass === "file_write" : baseClassification?.readOnly === true) && !planTableAllow) {
+    return planDeny;
+  }
 
   let ruleTarget: RuleTarget = {};
   if (resolvedAbs) {
@@ -197,7 +222,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       ...(inProjectRoot && projectReal ? { rel: relativeForward(resolvedAbs, projectReal) } : {}),
       harnessFile: harnessReal ? containedIn(harnessReal, resolvedAbs) : false,
     };
-    if (isSecretPath(resolvedAbs, stateDir)) {
+    if (isSecretPath(resolvedAbs, stateDir) && !(def.tier !== "read" && isPolicyWritePath(resolvedAbs, opts.projectRoot))) {
       return { verdict: "deny", reason: "secret path refused" };
     }
     if (isSelfConfigWritePath(resolvedAbs, opts.harnessRoot)) {
@@ -253,7 +278,45 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot, ruleTarget);
   let autoApprovedBy: string | undefined;
 
-  if (opts.planEnvelope) {
+  const permGate = checkPermissionTable({
+    tool,
+    def,
+    args,
+    mode: opts.mode,
+    autoTier: opts.autoTier === true,
+    merged: opts.permissions,
+    resolvedAbs,
+    extraAbs,
+    projectRoot: opts.projectRoot,
+    humanApprovalId: opts.humanApprovalId,
+    inProjectRoot,
+    matchedRootReal,
+    effectiveEffectClass,
+    baseClassification,
+    reversibility,
+    autoRoot,
+  });
+  if ("verdict" in permGate) return permGate.verdict;
+  const permClassification = permGate.classification;
+  let tableAllow = permGate.tableAllow;
+  let forceAsk = permGate.forceAsk;
+  if (tableAllow) autoApprovedBy = `permissions:${tableAllow.mode}.${tableAllow.category}`;
+
+  const grantInput: GrantAllowInput = {
+    tool,
+    args,
+    registry: opts.registry,
+    db: opts.db,
+    runId: opts.runId,
+    projectGrants: opts.projectGrants,
+    abs: resolvedAbs,
+    inProjectRoot,
+    matchedRootReal,
+    effectiveEffectClass,
+    reversibility,
+  };
+
+  if (opts.planEnvelope && !(tableAllow && !opts.planEnvelope.allowedTools.includes(tool))) {
     const decided = decidePlanEnvelope(
       {
         tool,
@@ -277,126 +340,46 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (decided.autoApprovedBy !== undefined) autoApprovedBy = decided.autoApprovedBy;
   }
 
-  const webGet = effectiveEffectClass === "network_call" && baseClassification?.readOnly === true;
-  if (ALWAYS_ASK_EFFECT_CLASSES.has(effectiveEffectClass) && !webGet) {
-    if (!opts.humanApprovalId) {
-      if (allowAll || autoAllow) {
-        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
-      } else if (approvalRule === null) {
-        return {
-          verdict: "ask",
-          reason: `effect class '${effectiveEffectClass}' always requires explicit human approval`,
-          abs: resolvedAbs,
-          inProjectRoot,
-          matchedRootReal,
-          effectiveEffectClass,
-          classification: finalClassification(def, baseClassification, effectiveEffectClass),
-          reversibility,
-          askScope: "always_ask_class",
-          ...(autoRoot ? { autoRoot } : {}),
-        };
-      } else {
-        autoApprovedBy = approvalRule;
-      }
-    }
+  if (forceAsk) {
+    const forced = resolveForcedAsk({
+      forceAsk,
+      grantInput,
+      classification: permClassification,
+      tier: def.tier,
+      allowAll,
+      autoAllow,
+      approvalRule,
+      autoApprovedBy,
+      humanApprovalId: opts.humanApprovalId,
+      inProjectRoot,
+      matchedRootReal,
+      autoRoot,
+    });
+    if ("verdict" in forced) return forced.verdict;
+    autoApprovedBy = forced.autoApprovedBy;
   }
 
-  if (reversibility === "irreversible" && def.tier !== "read") {
-    if ((allowAll || autoAllow) && !opts.humanApprovalId) {
-      autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
-    } else if (!opts.humanApprovalId) {
-      return {
-        verdict: "ask",
-        reason: `irreversible tool '${tool}' requires explicit human approval`,
-        abs: resolvedAbs,
-        inProjectRoot,
-        matchedRootReal,
-        effectiveEffectClass,
-        classification: finalClassification(def, baseClassification, effectiveEffectClass),
-        reversibility,
-        askScope: "irreversible",
-        ...(autoRoot ? { autoRoot } : {}),
-      };
-    }
-  }
-
-  const grantInput: GrantAllowInput = {
-    tool,
-    args,
-    registry: opts.registry,
-    db: opts.db,
-    runId: opts.runId,
-    projectGrants: opts.projectGrants,
-    abs: resolvedAbs,
-    inProjectRoot,
-    matchedRootReal,
-    effectiveEffectClass,
-    reversibility,
-  };
-
-  if (!inProjectRoot && !planCarve) {
-    if (def.tier === "read") {
-      if (!allowOutsideReads && !alwaysAllow && !autoAllow && !opts.humanApprovalId) {
-        const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const source = grantSourceFor(grantInput, classification);
-        if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "read-tier");
-        return {
-          verdict: "ask",
-          reason: "outside-root read requires approval",
-          abs: resolvedAbs,
-          inProjectRoot,
-          matchedRootReal,
-          effectiveEffectClass,
-          classification,
-          reversibility,
-          askScope: "outside_root",
-          ...(autoRoot ? { autoRoot } : {}),
-        };
-      } else if (autoAllow && !opts.humanApprovalId) {
-        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
-      }
-    } else {
-      if (!alwaysAllow && !autoAllow && !opts.humanApprovalId) {
-        const classification = finalClassification(def, baseClassification, effectiveEffectClass);
-        const source = grantSourceFor(grantInput, classification);
-        if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, classification, "build-tier");
-        return {
-          verdict: "ask",
-          reason: "outside-root write requires approval",
-          abs: resolvedAbs,
-          inProjectRoot,
-          matchedRootReal,
-          effectiveEffectClass,
-          classification,
-          reversibility,
-          askScope: "outside_root",
-          ...(autoRoot ? { autoRoot } : {}),
-        };
-      } else if (autoAllow && !opts.humanApprovalId) {
-        autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
-      }
-    }
-  }
-
-  if (inProjectRoot && !planCarve) {
-    const writeClassification = finalClassification(def, baseClassification, effectiveEffectClass);
-    if (writeClassification.outsideWrite && !alwaysAllow && !autoAllow && !opts.humanApprovalId) {
-      const source = grantSourceFor(grantInput, writeClassification);
-      if (source) return grantAllowVerdict(grantInput, autoApprovedBy, source, writeClassification, def.tier === "read" ? "read-tier" : "build-tier");
-      return {
-        verdict: "ask",
-        reason: "outside-root write requires approval",
-        abs: resolvedAbs,
-        inProjectRoot,
-        matchedRootReal,
-        effectiveEffectClass,
-        classification: writeClassification,
-        reversibility,
-        askScope: "outside_root",
-        ...(autoRoot ? { autoRoot } : {}),
-      };
-    } else if (writeClassification.outsideWrite && autoAllow && !opts.humanApprovalId) {
-      autoApprovedBy = allowAll ? ALLOW_ALL : AUTO_TIER;
+  if (!tableAllow) {
+    const asked = runModeAsks({
+      def,
+      tool,
+      grantInput,
+      allowAll,
+      autoAllow,
+      alwaysAllow,
+      allowOutsideReads,
+      approvalRule,
+      humanApprovalId: opts.humanApprovalId,
+      autoApprovedBy,
+      inProjectRoot,
+      planCarve,
+      baseClassification,
+      matchedRootReal,
+      autoRoot,
+    });
+    if (asked) {
+      if ("verdict" in asked) return asked.verdict;
+      autoApprovedBy = asked.autoApprovedBy;
     }
   }
 
@@ -410,6 +393,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     classification: finalClassification(def, baseClassification, effectiveEffectClass),
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
+    ...(tableAllow ? { permission: tableAllow } : {}),
     ...(planCarve ? { planCarve } : {}),
     ...(autoRoot ? { autoRoot } : {}),
   };

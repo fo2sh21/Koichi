@@ -22,6 +22,7 @@ import {
   containedIn,
   deriveValidate,
   isDotGitWritePath,
+  isPolicyWritePath,
   isSecretPath,
   isSelfConfigPath,
   isSelfConfigWritePath,
@@ -118,7 +119,7 @@ export function checkWritePath(
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
   const base = targetAbs.split(/[/\\]/).pop() ?? "";
   const dotGitWrite = isDotGitWritePath(targetAbs);
-  if (isSecretPath(targetAbs, opts?.stateDir)) {
+  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot)) {
     return { reason: `secret file refused: ${base}` };
   }
   const effectiveEffectClass: EffectClass =

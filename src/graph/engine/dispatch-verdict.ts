@@ -49,7 +49,13 @@ export function handleGateVerdict(input: {
           db,
           runId,
           "tool.denied",
-          { nodeId, tool: toolName, reason: verdict.reason, autoReason },
+          {
+            nodeId,
+            tool: toolName,
+            reason: verdict.reason,
+            autoReason,
+            ...(verdict.permission ? { permission: verdict.permission } : {}),
+          },
           { parentId: proposalEventId, actor: "kernel" },
         ),
       );
@@ -71,6 +77,7 @@ export function handleGateVerdict(input: {
         tool: toolName,
         askScope: verdict.askScope,
         reason: verdict.reason,
+        ...(verdict.permission ? { permission: verdict.permission } : {}),
       },
       nextNodeAfterPending,
       frames,
@@ -92,7 +99,12 @@ export function handleGateVerdict(input: {
         db,
         runId,
         "tool.denied",
-        { nodeId, tool: toolName, reason: verdict.reason },
+        {
+          nodeId,
+          tool: toolName,
+          reason: verdict.reason,
+          ...(verdict.permission ? { permission: verdict.permission } : {}),
+        },
         { parentId: proposalEventId, actor: "kernel" },
       ),
     );

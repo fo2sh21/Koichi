@@ -1,9 +1,12 @@
 import { loadAttachment } from "../context/attachments.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
+import { mergePermissions } from "../gateway/permissions/config.ts";
+import { DEFAULT_TABLE } from "../gateway/permissions/table.ts";
 import type { OutsideRootPolicy, PlanEnvelope } from "../gateway/gateway.ts";
 import type { Mode } from "../protocol/common.ts";
 import type { Provider } from "../providers/types.ts";
 import { defaultRegistry } from "../tools/registry.ts";
+import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.ts";
@@ -63,11 +66,13 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   const execMode = input.mode === "plan" ? "plan" : "build";
   let execOpts: GraphExecutorOptions;
   let policyIgnored: string | undefined;
+  let globalPerms: PartialPermTable | undefined;
   if (input.providerFactory) {
     execOpts = { mode: execMode, projectRoot: input.projectRoot, stateDir: input.stateDir, provider: input.providerFactory() };
   } else {
     const live = resolveCliLiveOptions(input.flagProviders ?? [], input.stateDir, input.projectRoot);
     if (!live.ok) return { ok: false, exitCode: live.exitCode, output: live.output };
+    globalPerms = live.op.permissions;
     execOpts = {
       mode: execMode,
       projectRoot: input.projectRoot,
@@ -81,6 +86,14 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   }
 
   const policy = loadProjectPolicy(input.stateDir, input.projectRoot, defaultRegistry().version);
+  execOpts = {
+    ...execOpts,
+    permissions: mergePermissions(
+      DEFAULT_TABLE,
+      globalPerms,
+      policy.status === "approved" ? policy.permissions : undefined,
+    ),
+  };
   if (policy.status === "approved") {
     execOpts = { ...execOpts, projectGrants: { sha256: policy.sha256, grants: policy.grants } };
   } else if (policy.status === "ignored") {

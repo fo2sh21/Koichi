@@ -6,6 +6,7 @@ import {
   containedIn,
   deriveValidate,
   isDotGitWritePath,
+  isPolicyWritePath,
   isSecretPath,
   isSelfConfigWritePath,
   norm,
@@ -69,7 +70,7 @@ export function checkDeletePath(
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
 
   const dotGitWrite = isDotGitWritePath(targetAbs);
-  if (isSecretPath(targetAbs, opts?.stateDir)) {
+  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot)) {
     return { reason: `secret file refused: ${targetAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   if (r.status !== "ok") return { reason: `delete target not found: ${p}` };

@@ -296,9 +296,10 @@ describe("project grants in check()", () => {
     }
   });
 
-  test("a model write to .koichi/policy.json is refused by the chain", () => {
+  test("a model write to .koichi/policy.json asks with the policy_file scope", () => {
     const { root } = setup("self-read");
     const verdict = check("write_file", { path: join(root, APP_DIR, "policy.json"), content: "{}" }, { mode: "build" as const, projectRoot: root });
-    expect(verdict.verdict).toBe("deny");
+    expect(verdict.verdict).toBe("ask");
+    expect(verdict.askScope).toBe("policy_file");
   });
 });

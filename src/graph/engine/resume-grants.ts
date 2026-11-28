@@ -2,6 +2,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { check, getPinnedConstraints, type ConstraintSpec, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
+import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import { argHash, recordDenial, recordGrant } from "../../gateway/grants.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
@@ -18,6 +19,7 @@ export interface PendingGrantContext {
   approvalsAllow?: readonly string[];
   planEnvelope?: PlanEnvelope;
   projectGrants?: ProjectGrants;
+  permissions?: MergedPermissions;
   constraints?: readonly ConstraintSpec[];
 }
 
@@ -31,6 +33,7 @@ export function resumeGrantContext(db: Database, runId: string, opts: ResumeGrap
     ...(opts.harnessRoot ? { harnessRoot: opts.harnessRoot } : {}),
     ...(opts.approvalsAllow ? { approvalsAllow: opts.approvalsAllow } : {}),
     ...(opts.projectGrants ? { projectGrants: opts.projectGrants } : {}),
+    ...(opts.permissions ? { permissions: opts.permissions } : {}),
     planEnvelope,
     constraints: getPinnedConstraints(db, runId),
   };
@@ -75,6 +78,7 @@ export function pendingGrantKey(
     ...(ctx.harnessRoot ? { harnessRoot: ctx.harnessRoot } : {}),
     ...(ctx.approvalsAllow ? { approvalsAllow: ctx.approvalsAllow } : {}),
     ...(ctx.projectGrants ? { projectGrants: ctx.projectGrants } : {}),
+    ...(ctx.permissions ? { permissions: ctx.permissions } : {}),
   });
   return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args) };
 }

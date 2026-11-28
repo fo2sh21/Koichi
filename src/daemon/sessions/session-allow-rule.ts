@@ -10,7 +10,7 @@ export function staticClass(proposal: { tool: string; args: unknown }): Classifi
 }
 
 export function alwaysAsks(askScope: string | null | undefined, proposal: { tool: string; args: unknown }): boolean {
-  if (askScope === "always_ask_class" || askScope === "irreversible") return true;
+  if (askScope === "always_ask_class" || askScope === "irreversible" || askScope === "policy_file") return true;
   const cls = staticClass(proposal);
   return cls !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(cls.effectClass);
 }
