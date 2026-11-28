@@ -5,7 +5,7 @@ import type { TuiStore } from "./store.ts";
 import type { ListItem, ListPicker } from "./listpicker.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
-export const MODES = ["plan", "build", "auto"] as const;
+export const MODES = ["plan", "build", "smart", "auto"] as const;
 
 export interface SessionInfo {
   sessionId: string;
@@ -182,7 +182,7 @@ export class Actions {
 
   async pickMode(): Promise<void> {
     const cur = this.h.store.getSnapshot().mode;
-    const detail: Record<string, string> = { plan: "read and plan, no edits", build: "edits the project; outside paths and risky commands ask", auto: "approves tools automatically within kernel policy" };
+    const detail: Record<string, string> = { plan: "read and plan, no edits", build: "edits the project; outside paths and risky commands ask", smart: "a reviewer decides risky calls; the rest as build", auto: "approves tools automatically within kernel policy" };
     this.h.list.show({
       title: "mode",
       items: MODES.map((m) => ({ value: m, label: m, detail: detail[m]!, ...(m === cur ? { current: true } : {}) })),

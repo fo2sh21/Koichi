@@ -7,6 +7,9 @@ import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
 import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
 import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
+import { resolveReviewerConfig } from "../gateway/review/index.ts";
+import type { ReviewerConfig } from "../gateway/review/index.ts";
+export type { ReviewerConfig };
 import type { PermCategory } from "../gateway/permissions/categories.ts";
 import type { PermMode, PermValue } from "../gateway/permissions/decide.ts";
 
@@ -51,6 +54,7 @@ export interface OperatorConfig {
   pricing?: PricingConfig;
   tools?: ToolsConfig;
   permissions?: PartialPermTable;
+  reviewer?: ReviewerConfig;
 }
 
 export interface ConfigFile {
@@ -122,7 +126,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer") {
       continue;
     }
     if (key === "$schema") {
@@ -266,6 +270,13 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   if ("permissions" in record) {
     config.permissions = parsePermissions(record.permissions, `operator config ${path}`);
   }
+  if ("reviewer" in record) {
+    try {
+      config.reviewer = resolveReviewerConfig(record.reviewer);
+    } catch (e) {
+      throw new Error(`operator config ${path}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   if ("tools" in record) {
     const tools = record.tools;
     if (typeof tools !== "object" || tools === null || Array.isArray(tools)) {
@@ -310,6 +321,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let pricing: PricingConfig | undefined;
   let toolsOutputBudget: number | undefined;
   let permissions: PartialPermTable | undefined;
+  let reviewer: ReviewerConfig | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -356,6 +368,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
         }
       }
     }
+    if (layer.reviewer !== undefined) {
+      reviewer = { ...reviewer, ...layer.reviewer };
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -367,5 +382,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (pricing !== undefined) out.pricing = pricing;
   if (toolsOutputBudget !== undefined) out.tools = { outputBudget: toolsOutputBudget };
   if (permissions !== undefined) out.permissions = permissions;
+  if (reviewer !== undefined) out.reviewer = reviewer;
   return out;
 }

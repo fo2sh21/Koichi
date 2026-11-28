@@ -18,7 +18,7 @@ export type ClientId = z.infer<typeof ClientId>;
 export const Cursor = z.number().int().min(0);
 export type Cursor = z.infer<typeof Cursor>;
 
-export const Mode = z.enum(["plan", "build", "auto"]);
+export const Mode = z.enum(["plan", "build", "smart", "auto"]);
 export type Mode = z.infer<typeof Mode>;
 
 export const Effort = z.enum(["low", "medium", "high", "xhigh"]);

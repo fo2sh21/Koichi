@@ -25,12 +25,42 @@ export type PermissionOverride =
   | { kind: "ask"; reason: string; askScope: AskScope; permission: PermissionVerdictInfo }
   | { kind: "allow"; autoApprovedBy: string; permission: PermissionVerdictInfo };
 
-export function effectivePermMode(mode: Mode, autoTier: boolean): PermMode {
-  return autoTier ? "auto" : mode;
+export function effectivePermMode(mode: Mode, autoTier: boolean, smart?: boolean): PermMode {
+  if (autoTier) return "auto";
+  if (smart === true) return "smart";
+  return mode;
 }
 
 export function overrideReason(mode: PermMode, permission: PermissionVerdictInfo): string {
   return `permissions: ${mode}.${permission.category} is ${permission.value} (${permission.source})`;
+}
+
+const SMART_CATEGORIES: readonly PermCategory[] = [
+  "readProject",
+  "writeProject",
+  "irreversible",
+  "readOutside",
+  "writeOutside",
+  "cmdReadOnly",
+  "cmd",
+  "cmdRisky",
+  "network",
+  "publish",
+  "system",
+  "harnessConfig",
+];
+
+let cachedSmartMerged: MergedPermissions | undefined;
+function defaultSmartMerged(): MergedPermissions {
+  if (!cachedSmartMerged) {
+    const source = {} as Record<PermMode, Record<PermCategory, PermSource>>;
+    for (const mode of ["plan", "build", "smart", "auto"] as const) {
+      source[mode] = {} as Record<PermCategory, PermSource>;
+      for (const category of SMART_CATEGORIES) source[mode][category] = "default";
+    }
+    cachedSmartMerged = { table: DEFAULT_TABLE, source };
+  }
+  return cachedSmartMerged;
 }
 
 export function decidePermissionOverride(input: {
@@ -39,17 +69,19 @@ export function decidePermissionOverride(input: {
   merged: MergedPermissions | undefined;
   facts: CallFacts;
 }): PermissionOverride {
-  if (!input.merged) return { kind: "default" };
+  const merged = input.merged ?? (input.mode === "smart" ? defaultSmartMerged() : undefined);
+  if (!merged) return { kind: "default" };
   const cats = categoriesFor(input.facts);
   if (cats.length === 0) return { kind: "default" };
-  const eff = decide(input.mode, cats, input.merged.table);
-  const def = decide(input.mode, cats, DEFAULT_TABLE);
+  const eff = decide(input.mode, cats, merged.table);
+  const defTableMode: PermMode = input.mode === "smart" ? "build" : input.mode;
+  const def = decide(defTableMode, cats, DEFAULT_TABLE);
   if (eff.value === def.value) return { kind: "default" };
   const permission: PermissionVerdictInfo = {
     mode: input.mode,
     category: eff.category,
     value: eff.value,
-    source: input.merged.source[input.mode][eff.category],
+    source: merged.source[input.mode][eff.category],
   };
   const reason = overrideReason(input.mode, permission);
   if (eff.value === "deny") return { kind: "deny", reason, permission };
@@ -113,6 +145,7 @@ export function checkPermissionTable(input: {
   args: unknown;
   mode: Mode;
   autoTier: boolean;
+  smart?: boolean;
   merged: MergedPermissions | undefined;
   resolvedAbs: string | undefined;
   extraAbs?: readonly string[];
@@ -144,7 +177,7 @@ export function checkPermissionTable(input: {
   if (policyAsk) return { verdict: policyAsk };
   const permOverride = decidePermissionOverride({
     tool: input.tool,
-    mode: effectivePermMode(input.mode, input.autoTier),
+    mode: effectivePermMode(input.mode, input.autoTier, input.smart),
     merged: input.merged,
     facts: {
       tier: input.def.tier,
@@ -174,14 +207,14 @@ export function checkPermissionTable(input: {
 }
 
 export function planWriteTablePasses(
-  opts: { mode: Mode; autoTier?: boolean; permissions?: MergedPermissions },
+  opts: { mode: Mode; autoTier?: boolean; smart?: boolean; permissions?: MergedPermissions },
   def: ToolDef,
   facts: { effectiveEffectClass: EffectClass; baseReadOnly?: boolean; baseOutsideWrite?: boolean; inProjectRoot: boolean; reversibility: Reversibility },
 ): boolean {
   if (!opts.permissions) return false;
   const outcome = decidePermissionOverride({
     tool: def.name,
-    mode: effectivePermMode(opts.mode, opts.autoTier === true),
+    mode: effectivePermMode(opts.mode, opts.autoTier === true, opts.smart),
     merged: opts.permissions,
     facts: {
       tier: def.tier,
@@ -196,14 +229,14 @@ export function planWriteTablePasses(
 }
 
 export function planWritePresumedPasses(
-  opts: { mode: Mode; autoTier?: boolean; permissions?: MergedPermissions },
+  opts: { mode: Mode; autoTier?: boolean; smart?: boolean; permissions?: MergedPermissions },
   def: ToolDef,
 ): boolean {
   if (!opts.permissions) return false;
   const effectClass = effectClassOf(def);
   const outcome = decidePermissionOverride({
     tool: def.name,
-    mode: effectivePermMode(opts.mode, opts.autoTier === true),
+    mode: effectivePermMode(opts.mode, opts.autoTier === true, opts.smart),
     merged: opts.permissions,
     facts: {
       tier: def.tier,
@@ -315,4 +348,15 @@ export function resolveForcedAsk(input: {
     };
   }
   return { pass: true, autoApprovedBy: input.autoApprovedBy };
+}
+
+export function tableSkipsEnvelope(
+  opts: { planEnvelope?: { allowedTools: readonly string[] }; planHumanApproved?: boolean },
+  tool: string,
+  tableAllow: boolean,
+  tableAsk: boolean,
+): boolean {
+  if (!tableAllow && !tableAsk) return false;
+  if (opts.planHumanApproved !== true) return true;
+  return tableAllow && !(opts.planEnvelope?.allowedTools ?? []).includes(tool);
 }

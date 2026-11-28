@@ -51,5 +51,5 @@ export function formatPermissions(merged: MergedPermissions, sessionMode: string
 export function runPermissions(deps: SessionDeps, sessionId: string, all: boolean): string {
   const session = requireSession(deps, sessionId);
   const { merged, policyNote } = resolveSessionPermissions(deps, sessionId);
-  return formatPermissions(merged, session.mode === "plan" ? "plan" : "build", policyNote, all);
+  return formatPermissions(merged, session.mode, policyNote, all);
 }

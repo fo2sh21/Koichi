@@ -12,7 +12,7 @@ import { handleBreakerTrigger, runWithInactivityTimeout } from "./guards.ts";
 import { recordToolReadSet } from "../../tools/read-set.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
-import { appendToolResult, noteAppended } from "./provider-turn.ts";
+import { appendToolResult, noteAppended, pinnedSession } from "./provider-turn.ts";
 import { WatchdogTimeoutError, InterruptedError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, failSingleToolDirect, finishInterrupted } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
@@ -21,6 +21,7 @@ import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types
 import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } from "./dispatch-pending.ts";
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
+import { reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import {
@@ -34,6 +35,7 @@ import { trackRepeatCall } from "./dispatch-repeat.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
 import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
+import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -148,9 +150,29 @@ export async function dispatchSingleTool(
     autoTier: rc.desugared.tier === "auto",
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
     ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
+    ...(opts.smart === true ? { smart: true as const } : {}),
+    planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
-  const verdict =
+  let verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
+
+  if (reviewerMayAnswer(verdict) && opts.provider && opts.model) {
+    verdict = await runReviewer({
+      db,
+      runId,
+      sessionId: opts.sessionId ?? runId,
+      provider: opts.provider,
+      model: opts.model,
+      ...(opts.reviewer ? { reviewer: opts.reviewer } : {}),
+      verdict,
+      tool: toolName,
+      args: frozenArgs,
+      todo: rc.todo,
+      nodeId,
+      proposalEventId,
+      ...reviewHeaders(rc),
+    });
+  }
 
   const stageDeferredIfNeeded = (): void =>
     stageDeferredPayload({ rc, verdict, formatted, frozenArgs, proposalEventId, deferredResumeMeta });
@@ -249,6 +271,8 @@ export async function dispatchSingleTool(
         absHash: verdict.abs ? hashCanonicalPath(verdict.abs) : null,
         humanApprovalId: approvalToUse ?? null,
         ...(verdict.autoApprovedBy ? { autoApprovedBy: verdict.autoApprovedBy } : {}),
+        ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
+        ...(verdict.reviewerModel ? { reviewerModel: verdict.reviewerModel } : {}),
         ...(verdict.grantEventId !== undefined ? { grantEventId: verdict.grantEventId } : {}),
         ...(verdict.policyGrant ? { policyGrant: verdict.policyGrant } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),
@@ -499,4 +523,10 @@ export async function dispatchSingleTool(
   return {
     result: { ok: true, output, eventId: resEv.id },
   };
+}
+
+function reviewHeaders(rc: RunContext): { headers?: Record<string, string> } {
+  const header = rc.opts.profile?.sessionHeader;
+  const sessionId = header ? pinnedSession(rc) : undefined;
+  return header && sessionId ? { headers: { [header]: sessionId } } : {};
 }

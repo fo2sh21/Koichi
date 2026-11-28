@@ -14,7 +14,7 @@ import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
 
-export type SessionMode = "plan" | "build" | "auto";
+export type SessionMode = "plan" | "build" | "smart" | "auto";
 
 export interface PendingAsk {
   askId: string;

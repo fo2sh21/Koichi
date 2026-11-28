@@ -76,7 +76,7 @@ export async function handleSessionMethod(
   deps: SessionDeps,
 ): Promise<unknown> {
   if (method === "sessions.create") {
-    const p = params as { projectRoot: string; title?: string; mode: "plan" | "build" | "auto"; model?: string; effort?: "low" | "medium" | "high" | "xhigh" };
+    const p = params as { projectRoot: string; title?: string; mode: "plan" | "build" | "smart" | "auto"; model?: string; effort?: "low" | "medium" | "high" | "xhigh" };
     if (p.mode === "auto") requireApproveScope(ctx);
     if (!isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${p.projectRoot}`);
@@ -258,7 +258,7 @@ export async function handleSessionMethod(
     return { sessionId: p.sessionId, checkpointId: p.checkpointId };
   }
   if (method === "sessions.setMode") {
-    const p = params as { sessionId: string; mode: "plan" | "build" | "auto" };
+    const p = params as { sessionId: string; mode: "plan" | "build" | "smart" | "auto" };
     if (p.mode === "auto") requireApproveScope(ctx);
     const rec = opts.sessions.setMode(p.sessionId, p.mode);
     return { sessionId: rec.sessionId, mode: rec.mode };

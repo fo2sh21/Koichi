@@ -8,7 +8,7 @@ import { loadPrefs, savePrefs } from "../../packages/tui/src/prefs.ts";
 export interface TuiCmdOptions {
   readonly projectRoot: string;
   readonly stateDir: string | undefined;
-  readonly mode: "plan" | "build" | "auto";
+  readonly mode: "plan" | "build" | "smart" | "auto";
   readonly model: string | undefined;
   readonly sessionId: string | undefined;
   readonly title: string | undefined;
@@ -18,14 +18,14 @@ export interface TuiCmdOptions {
 }
 
 const TUI_CLIENT: ClientInfo = { name: "koichi-tui", version: "0.0.0", kind: "human" };
-const MODES: ReadonlySet<string> = new Set(["plan", "build", "auto"]);
+const MODES: ReadonlySet<string> = new Set(["plan", "build", "smart", "auto"]);
 const USAGE =
-  'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|auto] [--model spec] [--session id | --continue] [--title text] [--no-daemon] [--credential file]';
+  'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|smart|auto] [--model spec] [--session id | --continue] [--title text] [--no-daemon] [--credential file]';
 
 export function parseTuiArgs(raw: string[]): TuiCmdOptions {
   let projectRoot = process.cwd();
   let stateDir: string | undefined;
-  let mode: "plan" | "build" | "auto" = "build";
+  let mode: "plan" | "build" | "smart" | "auto" = "build";
   let model: string | undefined;
   let sessionId: string | undefined;
   let title: string | undefined;
@@ -68,8 +68,8 @@ export function parseTuiArgs(raw: string[]): TuiCmdOptions {
       if (name === "--project-root") projectRoot = value;
       else if (name === "--state-dir") stateDir = value;
       else if (name === "--mode") {
-        if (!MODES.has(value)) throw new Error(`tui: invalid --mode ${value}, expected plan|build|auto`);
-        mode = value as "plan" | "build" | "auto";
+        if (!MODES.has(value)) throw new Error(`tui: invalid --mode ${value}, expected plan|build|smart|auto`);
+        mode = value as "plan" | "build" | "smart" | "auto";
       } else if (name === "--model") model = value;
       else if (name === "--session") sessionId = value;
       else if (name === "--title") title = value;

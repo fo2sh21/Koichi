@@ -15,11 +15,11 @@ export function routeKoichi(argv: string[]): KoichiRoute {
 
 function printHelp(): void {
   console.log("koichi: open the TUI for this folder");
-  console.log("usage: koichi [--continue|-c] [--model spec] [--session id] [--mode plan|build|auto] [--project-root dir] [--state-dir dir]");
+  console.log("usage: koichi [--continue|-c] [--model spec] [--session id] [--mode plan|build|smart|auto] [--project-root dir] [--state-dir dir]");
   console.log("  --continue, -c   resume the latest session for this folder");
   console.log("  --model spec     use this model for one run");
   console.log("  --session id     open this session");
-  console.log("  --mode mode      plan, build, or auto");
+  console.log("  --mode mode      plan, build, smart, or auto");
   console.log("  --help, -h       print this help");
   console.log("  --version, -v    print the version");
   console.log("other subcommands: koichi exec|tui|serve|run|resume|audit|replay|doctor|... (see cli.ts)");

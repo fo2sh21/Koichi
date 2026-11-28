@@ -18,4 +18,5 @@ export {
   planWritePresumedPasses,
   planWriteTablePasses,
   resolveForcedAsk,
+  tableSkipsEnvelope,
 } from "./apply.ts";

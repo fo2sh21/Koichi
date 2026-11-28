@@ -23,7 +23,7 @@ export interface RunTuiOptions {
   sessionId?: string;
   projectRoot?: string;
   title?: string;
-  mode?: "plan" | "build" | "auto";
+  mode?: "plan" | "build" | "smart" | "auto";
   model?: string;
   theme?: string;
   loadPrefs?: () => TuiPrefs;

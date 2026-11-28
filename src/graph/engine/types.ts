@@ -8,6 +8,7 @@ import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
 import type { MergedPermissions } from "../../gateway/permissions/config.ts";
+import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
@@ -43,6 +44,7 @@ export interface PendingProposalState {
   canonicalAbs?: string;
   nodeReversibility?: Reversibility;
   toolCallId?: string;
+  reviewReason?: string;
   caller?: Caller;
 }
 
@@ -160,6 +162,9 @@ export interface GraphExecutorOptions {
   forceCompaction?: boolean;
   signal?: AbortSignal;
   onDelta?: (delta: ModelDelta) => void;
+  smart?: boolean;
+  sessionId?: string;
+  reviewer?: ReviewerConfig;
 }
 
 export interface ModelDelta {

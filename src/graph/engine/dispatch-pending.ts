@@ -88,6 +88,7 @@ export function buildPendingProposal(input: {
     nodeReversibility,
     ...(toolCallId ? { toolCallId } : {}),
     ...(caller?.kind === "script" ? { caller } : {}),
+    ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
   };
 }
 

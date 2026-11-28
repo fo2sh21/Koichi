@@ -38,6 +38,7 @@ import {
   planWritePresumedPasses,
   planWriteTablePasses,
   resolveForcedAsk,
+  tableSkipsEnvelope,
   type PermissionVerdictInfo,
 } from "./permissions/index.ts";
 
@@ -283,7 +284,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     def,
     args,
     mode: opts.mode,
-    autoTier: opts.autoTier === true,
+    autoTier: opts.autoTier === true, ...(opts.smart === true ? { smart: true as const } : {}),
     merged: opts.permissions,
     resolvedAbs,
     extraAbs,
@@ -316,7 +317,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     reversibility,
   };
 
-  if (opts.planEnvelope && !(tableAllow && !opts.planEnvelope.allowedTools.includes(tool))) {
+  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined, forceAsk !== undefined)) {
     const decided = decidePlanEnvelope(
       {
         tool,

@@ -30,6 +30,10 @@ export function execMode(session: SessionRecord): "plan" | "build" {
   return session.mode === "plan" ? "plan" : "build";
 }
 
+export function isSmartMode(session: SessionRecord): boolean {
+  return session.mode === "smart";
+}
+
 export function requireSession(deps: SessionDeps, sessionId: string): SessionRecord {
   const session = deps.sessions.get(sessionId);
   if (!session) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
@@ -43,6 +47,8 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
   if (deps.providerFactory) {
     return {
       mode: execMode(session),
+      ...(isSmartMode(session) ? { smart: true as const } : {}),
+      sessionId: session.sessionId,
       projectRoot: session.projectRoot,
       stateDir: deps.stateDir,
       provider: deps.providerFactory(),
@@ -64,6 +70,8 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
   );
   return {
     mode: execMode(session),
+    ...(isSmartMode(session) ? { smart: true as const } : {}),
+    sessionId: session.sessionId,
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
     outsideRootPolicy,
@@ -74,6 +82,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
     ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
     ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
+    ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
   };
 }

@@ -232,6 +232,21 @@ export function sessionUsage(db: Database, sessionId: string): { input: number; 
   return { input: row.i ?? 0, output: row.o ?? 0, cost: row.c ?? 0, cached: cache.r ?? 0 };
 }
 
+/** Reviewer verdict totals over a session's control and turn runs. Computed on read; nothing is stored. */
+export function sessionReviews(
+  db: Database,
+  sessionId: string,
+): { count: number; cached: number; input: number; output: number } {
+  const runIds = [sessionId, ...sessionTurnRuns(db, sessionId).map((t) => t.runId)];
+  const marks = runIds.map(() => "?").join(",");
+  const row = db
+    .query(
+      `SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN json_extract(payload, '$.cacheHit') = 1 THEN 1 ELSE 0 END), 0) AS h, COALESCE(SUM(tokens_in), 0) AS i, COALESCE(SUM(tokens_out), 0) AS o FROM events WHERE kind = 'approval.reviewed' AND run_id IN (${marks})`,
+    )
+    .get(...runIds) as { c: number | null; h: number | null; i: number | null; o: number | null };
+  return { count: row.c ?? 0, cached: row.h ?? 0, input: row.i ?? 0, output: row.o ?? 0 };
+}
+
 export function ensureSessionColumns(db: Database): void {
   const cols = db.query("PRAGMA table_info(proj_sessions)").all() as { name: string }[];
   for (const col of ["last_read", "last_turn_end", "compact_pending"]) {

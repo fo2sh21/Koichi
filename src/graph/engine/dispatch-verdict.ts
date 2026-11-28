@@ -78,6 +78,7 @@ export function handleGateVerdict(input: {
         askScope: verdict.askScope,
         reason: verdict.reason,
         ...(verdict.permission ? { permission: verdict.permission } : {}),
+        ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
       },
       nextNodeAfterPending,
       frames,

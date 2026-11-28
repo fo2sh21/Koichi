@@ -2,7 +2,7 @@ import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
 import { projectEvents } from "../project.ts";
 import { rollbackToCheckpoint } from "../../core/checkpoints.ts";
 import { restoreLaterRunWrites } from "./rewind-files.ts";
-import { sessionMaxTurn, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
+import { sessionMaxTurn, sessionReviews, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
@@ -137,7 +137,10 @@ function runTasks(deps: SessionDeps, sessionId: string): string {
 function runCost(deps: SessionDeps, sessionId: string): string {
   requireSession(deps, sessionId);
   const u = sessionUsage(deps.db, sessionId);
-  return `Tokens ${u.input} in${cachedPart(u.input, u.cached)} / ${u.output} out (${u.input + u.output} total); cost $${u.cost.toFixed(6)} USD.`;
+  const base = `Tokens ${u.input} in${cachedPart(u.input, u.cached)} / ${u.output} out (${u.input + u.output} total); cost $${u.cost.toFixed(6)} USD.`;
+  const r = sessionReviews(deps.db, sessionId);
+  if (r.count <= 0) return base;
+  return `${base}\nreviews: ${r.count} (${r.cached} cached), ${r.input} in / ${r.output} out tokens.`;
 }
 
 export function cachedPart(input: number, cached: number): string {

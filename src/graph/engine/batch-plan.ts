@@ -5,6 +5,7 @@ import type { ToolRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 
 export interface BatchPlanEntry {
   index: number;
@@ -36,6 +37,8 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
     readSet: rc.readSet,
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
     ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
+    ...(rc.opts.smart === true ? { smart: true as const } : {}),
+    planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
 }
 

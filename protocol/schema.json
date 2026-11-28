@@ -901,6 +901,7 @@
                     "enum": [
                       "plan",
                       "build",
+                      "smart",
                       "auto"
                     ],
                     "type": "string"
@@ -1463,6 +1464,7 @@
                     "enum": [
                       "plan",
                       "build",
+                      "smart",
                       "auto"
                     ],
                     "type": "string"
@@ -2580,6 +2582,7 @@
                   "enum": [
                     "plan",
                     "build",
+                    "smart",
                     "auto"
                   ],
                   "type": "string"
@@ -2658,6 +2661,7 @@
             "enum": [
               "plan",
               "build",
+              "smart",
               "auto"
             ],
             "type": "string"
@@ -2767,6 +2771,7 @@
                 "enum": [
                   "plan",
                   "build",
+                  "smart",
                   "auto"
                 ],
                 "type": "string"
@@ -2830,6 +2835,7 @@
             "enum": [
               "plan",
               "build",
+              "smart",
               "auto"
             ],
             "type": "string"
@@ -2882,6 +2888,7 @@
                 "enum": [
                   "plan",
                   "build",
+                  "smart",
                   "auto"
                 ],
                 "type": "string"
@@ -3050,6 +3057,7 @@
                 "enum": [
                   "plan",
                   "build",
+                  "smart",
                   "auto"
                 ],
                 "type": "string"
@@ -3150,6 +3158,7 @@
                   "enum": [
                     "plan",
                     "build",
+                    "smart",
                     "auto"
                   ],
                   "type": "string"
@@ -3245,6 +3254,7 @@
                 "enum": [
                   "plan",
                   "build",
+                  "smart",
                   "auto"
                 ],
                 "type": "string"
@@ -3361,6 +3371,7 @@
             "enum": [
               "plan",
               "build",
+              "smart",
               "auto"
             ],
             "type": "string"
@@ -3384,6 +3395,7 @@
             "enum": [
               "plan",
               "build",
+              "smart",
               "auto"
             ],
             "type": "string"
@@ -3539,6 +3551,7 @@
                 "enum": [
                   "plan",
                   "build",
+                  "smart",
                   "auto"
                 ],
                 "type": "string"
@@ -3677,6 +3690,7 @@
             "enum": [
               "plan",
               "build",
+              "smart",
               "auto"
             ],
             "type": "string"

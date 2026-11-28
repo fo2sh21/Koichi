@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
-import type { PricingConfig, ProviderConfig, QuotaConfig } from "../config/operator.ts";
+import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig } from "../config/operator.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
@@ -17,6 +17,7 @@ export interface CliOperatorConfig {
   permissions?: PartialPermTable;
   quota?: QuotaConfig;
   pricing?: PricingConfig;
+  reviewer?: ReviewerConfig;
   warnings: string[];
 }
 
@@ -57,6 +58,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
     ...(loaded.config.permissions ? { permissions: loaded.config.permissions } : {}),
     ...(loaded.config.quota ? { quota: loaded.config.quota } : {}),
     ...(loaded.config.pricing ? { pricing: loaded.config.pricing } : {}),
+    ...(loaded.config.reviewer ? { reviewer: loaded.config.reviewer } : {}),
     warnings,
   };
 }

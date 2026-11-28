@@ -64,17 +64,27 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   }
 
   const execMode = input.mode === "plan" ? "plan" : "build";
+  const smart = input.mode === "smart" ? true : undefined;
   let execOpts: GraphExecutorOptions;
   let policyIgnored: string | undefined;
   let globalPerms: PartialPermTable | undefined;
+  let reviewer: GraphExecutorOptions["reviewer"];
   if (input.providerFactory) {
-    execOpts = { mode: execMode, projectRoot: input.projectRoot, stateDir: input.stateDir, provider: input.providerFactory() };
+    execOpts = {
+      mode: execMode,
+      ...(smart === true ? { smart: true as const } : {}),
+      projectRoot: input.projectRoot,
+      stateDir: input.stateDir,
+      provider: input.providerFactory(),
+    };
   } else {
     const live = resolveCliLiveOptions(input.flagProviders ?? [], input.stateDir, input.projectRoot);
     if (!live.ok) return { ok: false, exitCode: live.exitCode, output: live.output };
     globalPerms = live.op.permissions;
+    reviewer = live.op.reviewer;
     execOpts = {
       mode: execMode,
+      ...(smart === true ? { smart: true as const } : {}),
       projectRoot: input.projectRoot,
       stateDir: input.stateDir,
       ...live.modelOpts,
@@ -82,6 +92,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
       ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
       ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
+      ...(reviewer ? { reviewer } : {}),
     };
   }
 

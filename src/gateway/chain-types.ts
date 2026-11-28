@@ -41,6 +41,8 @@ export interface CheckOptions {
   registry?: ToolRegistry;
   readSet?: Readonly<Record<string, string>>;
   permissions?: MergedPermissions;
+  smart?: boolean;
+  planHumanApproved?: boolean;
 }
 
 export interface Verdict {
@@ -62,4 +64,6 @@ export interface Verdict {
   policyGrant?: { sha256: string; index: number };
   planCarve?: string;
   autoRoot?: string;
+  reviewReason?: string;
+  reviewerModel?: string;
 }
