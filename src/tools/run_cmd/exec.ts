@@ -4,7 +4,7 @@ import { scrubSecrets } from "../../core/event-log.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
-import { childEnv } from "./env.ts";
+import { childEnv, scratchChildEnv } from "./env.ts";
 import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
@@ -266,7 +266,7 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
   const parsed = parseCommand(command);
   if (!parsed.ok) throw new Error(`cannot run an unparseable command: ${parsed.reason}`);
   const cwdInput = typeof rec.cwd === "string" && rec.cwd.length > 0 ? rec.cwd : undefined;
-  const classification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd: cwdInput });
+  const classification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd: cwdInput, ...(ctx.scratchDir ? { extraRoots: [ctx.scratchDir] } : {}) });
   if (classification.effectClass === "opaque" && !ctx.approvedBy) {
     throw new Error("effect class 'opaque' requires approval");
   }
@@ -279,7 +279,7 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
   const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : 600;
   const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : 120;
   const rawArgv = parsed.chain.stages.map((stage) => stage.argv);
-  const baseEnv = { ...childEnv(ctx.projectRoot), ...vercelEnv(rawArgv, ctx) };
+  const baseEnv = { ...childEnv(ctx.projectRoot), ...scratchChildEnv(ctx), ...vercelEnv(rawArgv, ctx) };
   const specs = await hardenGitStageSpecs(
     rawArgv.map((argv) => resolveStage(argv, ctx.projectRoot)),
     rawArgv,

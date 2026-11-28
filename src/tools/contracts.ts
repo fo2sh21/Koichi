@@ -69,6 +69,8 @@ export interface ToolContext {
   harnessRoot?: string;
   allowedRoots?: readonly string[];
   approvedBy?: string | null;
+  scratchDir?: string;
+  extraProjectRoots?: readonly string[];
   runId?: string;
   editPolicy?: "exact" | "cascade";
   allowedTools?: readonly string[];

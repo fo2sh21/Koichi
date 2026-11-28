@@ -114,6 +114,20 @@ export function rootRealOf(projectRoot: string): string | null {
   }
 }
 
+export function inExtraRoot(abs: string, roots: readonly string[] | undefined): boolean {
+  if (!roots || roots.length === 0) return false;
+  let target = abs;
+  try {
+    target = realpath(abs);
+  } catch {
+    target = abs;
+  }
+  return roots.some((root) => {
+    const real = rootRealOf(root);
+    return real !== null && containedIn(real, target);
+  });
+}
+
 export function isFilesystemRootReal(p: string): boolean {
   return dirname(p) === p;
 }

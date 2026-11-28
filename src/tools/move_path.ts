@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { z } from "zod";
+import { inExtraRoot } from "./paths.ts";
 import { sha256Hex } from "../core/state-dir.ts";
 import {
   containedIn,
@@ -244,7 +245,9 @@ export const movePathTool: ToolDef = {
       effectClass: r.move.effectiveEffectClass,
       readOnly: false,
       grantKey: "move_path",
-      outsideWrite: !r.move.fromInProject || !r.move.toInProject,
+      outsideWrite:
+        !(r.move.fromInProject || inExtraRoot(r.move.fromAbs, ctx.extraProjectRoots)) ||
+        !(r.move.toInProject || inExtraRoot(r.move.toAbs, ctx.extraProjectRoots)),
       runsProjectCode: false,
     };
   },

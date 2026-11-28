@@ -241,7 +241,7 @@ export const runCmdTool: ToolDef = {
     }
     const command = rec.command as string;
     const cwd = typeof rec.cwd === "string" ? rec.cwd : undefined;
-    const baseClassification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd });
+    const baseClassification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd, ...(ctx.extraProjectRoots ? { extraRoots: ctx.extraProjectRoots } : {}) });
     if (rec.background === "detached") {
       return { ...baseClassification, effectClass: "persistent_effect", readOnly: false };
     }

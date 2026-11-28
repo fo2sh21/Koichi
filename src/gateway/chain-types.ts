@@ -9,6 +9,7 @@ export type Mode = "plan" | "build";
 export interface OutsideRootPolicy {
   allowedRoots: readonly string[];
   allowReads?: boolean;
+  projectRoots?: readonly string[];
 }
 
 export interface PlanEnvelope {

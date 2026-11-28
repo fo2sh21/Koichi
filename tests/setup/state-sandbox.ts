@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { STATE_DIR_ENV } from "../../src/core/app-name.ts";
 
 process.env.KOICHI_KEY_DIR = mkdtempSync(join(tmpdir(), "lma-keys-"));
+process.env.KOICHI_SCRATCH_BASE = mkdtempSync(join(tmpdir(), "lma-scratch-"));
 
 const active: Array<{ prev: string | undefined; prevFetch: string | undefined; dir: string }> = [];
 

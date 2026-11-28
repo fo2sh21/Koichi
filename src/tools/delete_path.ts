@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { z } from "zod";
+import { inExtraRoot } from "./paths.ts";
 import { sha256Hex } from "../core/state-dir.ts";
 import {
   containedIn,
@@ -146,7 +147,7 @@ export const deletePathTool: ToolDef = {
       effectClass: r.del.effectiveEffectClass,
       readOnly: false,
       grantKey: "delete_path",
-      outsideWrite: !r.del.inProjectRoot,
+      outsideWrite: !r.del.inProjectRoot && !inExtraRoot(r.del.abs, ctx.extraProjectRoots),
       runsProjectCode: false,
     };
   },

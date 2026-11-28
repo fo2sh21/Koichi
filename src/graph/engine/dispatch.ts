@@ -295,6 +295,7 @@ export async function dispatchSingleTool(
               runId,
               allowedTools: rc.currentEnvelope.allowedTools,
               knownTools: [...rcRegistry(rc).tools.keys()],
+              ...(opts.scratchDir ? { scratchDir: opts.scratchDir } : {}),
               ...(editPolicy !== undefined ? { editPolicy } : {}),
               approvedBy:
                 approvalToUse ??
@@ -442,7 +443,12 @@ export async function dispatchSingleTool(
   }
 
   if (toolName === "run_cmd" && isRunCmdBackgroundEvent(output)) {
-    const bgCtx: ToolContext = { projectRoot: opts.projectRoot, stateDir: opts.stateDir, runId };
+    const bgCtx: ToolContext = {
+      projectRoot: opts.projectRoot,
+      stateDir: opts.stateDir,
+      runId,
+      ...(opts.scratchDir ? { scratchDir: opts.scratchDir } : {}),
+    };
     try {
       if (output.stopped === true && typeof output.reason === "string") {
         withLogWriteRetry("process.stopped", () =>

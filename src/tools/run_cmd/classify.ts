@@ -7,6 +7,7 @@ import {
   type Classification,
   type EffectClass,
 } from "../contracts.ts";
+import { inExtraRoot } from "../paths.ts";
 import { parseCommand } from "./parse.ts";
 import { classifyStage, exeBaseOf, gitSubcommand, grantArity, writesOutput } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
@@ -14,6 +15,7 @@ import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.t
 export interface RunCmdClassifyContext {
   projectRoot: string;
   cwd?: string;
+  extraRoots?: readonly string[];
 }
 
 const WRITE_FLAGS = new Set([
@@ -38,7 +40,7 @@ function resolveAgainst(projectRoot: string, cwd: string | undefined, p: string)
   return isAbsolute(p) ? p : resolve(base, p);
 }
 
-function isOutsideRoot(projectRoot: string, abs: string): boolean {
+function isOutsideRoot(projectRoot: string, abs: string, extraRoots?: readonly string[]): boolean {
   const rootReal = rootOf(projectRoot);
   let target = abs;
   try {
@@ -46,7 +48,7 @@ function isOutsideRoot(projectRoot: string, abs: string): boolean {
   } catch {
     target = abs;
   }
-  return !containedIn(rootReal, target);
+  return !containedIn(rootReal, target) && !inExtraRoot(abs, extraRoots);
 }
 
 function flagValue(flag: string, argv: string[], i: number): string | undefined {
@@ -274,21 +276,22 @@ function stageOutsideWrite(
   cwd: string | undefined,
   exeBase: string,
   argv: string[],
+  extraRoots?: readonly string[],
 ): boolean {
   if (isVercelExe(exeBase)) {
     for (const v of vercelOutsideWritePaths(exeBase, argv.slice(1))) {
-      if (isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v))) return true;
+      if (isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v), extraRoots)) return true;
     }
   }
   for (const t of stageWriteTargets(exeBase, argv)) {
-    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t))) return true;
+    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots)) return true;
   }
   return false;
 }
 
 export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Classification {
   const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? ctx.cwd : undefined;
-  const cwdOutside = cwd !== undefined && isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, undefined, cwd));
+  const cwdOutside = cwd !== undefined && isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, undefined, cwd), ctx.extraRoots);
   const parsed = parseCommand(text);
   if (!parsed.ok) {
     const first = text.trim().split(/\s+/, 1)[0] ?? "";
@@ -313,7 +316,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     }
     readOnly = readOnly && sc.readOnly;
     runsProjectCode = runsProjectCode || sc.runsProjectCode;
-    if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv)) {
+    if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots)) {
       outsideWrite = true;
     }
   }

@@ -11,7 +11,7 @@ import {
   type BgRecord,
 } from "./bg-store.ts";
 import { classifyCommand } from "./classify.ts";
-import { childEnv } from "./env.ts";
+import { childEnv, scratchChildEnv } from "./env.ts";
 import { vercelEnv } from "./vercel.ts";
 import { renderCapturedText, type ChainOpts, type StageSpec } from "./exec.ts";
 import { hardenGitStageSpecs } from "./git-harden.ts";
@@ -161,7 +161,7 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
   const parsed = parseCommand(command);
   if (!parsed.ok) throw new Error(`cannot run an unparseable command: ${parsed.reason}`);
   const cwdInput = typeof rec.cwd === "string" && rec.cwd.length > 0 ? rec.cwd : undefined;
-  const classification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd: cwdInput });
+  const classification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd: cwdInput, ...(ctx.scratchDir ? { extraRoots: [ctx.scratchDir] } : {}) });
   if (classification.effectClass === "opaque" && !ctx.approvedBy) {
     throw new Error("effect class 'opaque' requires approval");
   }
@@ -172,7 +172,7 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
     cwd = r.status === "ok" ? r.abs : r.candidateAbs;
   }
   const rawArgv = parsed.chain.stages.map((s) => s.argv);
-  const baseEnv = { ...childEnv(ctx.projectRoot), ...vercelEnv(rawArgv, ctx) };
+  const baseEnv = { ...childEnv(ctx.projectRoot), ...scratchChildEnv(ctx), ...vercelEnv(rawArgv, ctx) };
   const specs = await hardenGitStageSpecs(rawArgv.map((a) => resolveBgStage(a, ctx.projectRoot)), rawArgv, { projectRoot: ctx.projectRoot, cwd, baseEnv, stateDir: ctx.stateDir });
   const { groups, connectors } = splitBgGroups(specs, parsed.chain.ops);
   const entry: BgLive = {

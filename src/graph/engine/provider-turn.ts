@@ -308,6 +308,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     }
   }
   const notes = rc.pendingNotes.length > 0 ? [...rc.pendingNotes] : [];
+  const scratchNote = opts.scratchDir ? `Scratch folder: ${opts.scratchDir} — put throwaway files here, never in the project.` : undefined;
+  if (scratchNote && !transcript.some((i) => i.kind === "note" && i.text === scratchNote)) {
+    notes.push({ source: "harness", item: { kind: "note", text: scratchNote } });
+  }
   if (!needsInstructionRewrite && notes.length > 0) inputs.push(...notes);
   const items = [
     ...transcript,

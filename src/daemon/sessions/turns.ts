@@ -13,6 +13,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
+import { ensureScratchDir } from "./scratch.ts";
 import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
 
 export interface SessionDeps {
@@ -34,8 +35,17 @@ export function requireSession(deps: SessionDeps, sessionId: string): SessionRec
 }
 
 export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions {
+  const scratchDir = ensureScratchDir(session.sessionId);
+  const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
   if (deps.providerFactory) {
-    return { mode: execMode(session), projectRoot: session.projectRoot, stateDir: deps.stateDir, provider: deps.providerFactory() };
+    return {
+      mode: execMode(session),
+      projectRoot: session.projectRoot,
+      stateDir: deps.stateDir,
+      provider: deps.providerFactory(),
+      outsideRootPolicy,
+      scratchDir,
+    };
   }
   const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
@@ -44,6 +54,8 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
     mode: execMode(session),
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    outsideRootPolicy,
+    scratchDir,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
     ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),

@@ -3,6 +3,7 @@ import { openLog } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { startDaemon } from "./server.ts";
+import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
 
 export interface ServeOptions {
   stateDir?: string;
@@ -14,6 +15,9 @@ export interface ServeOptions {
 
 export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCode: number; output: unknown }> {
   const stateDir = opts.stateDir ?? defaultStateDir();
+  try {
+    cleanupOldScratchDirs();
+  } catch {}
   const ownedDb = opts.db === undefined;
   const db = opts.db ?? openLog(opts.dbPath ?? join(stateDir, "harness.db"));
   let daemon;

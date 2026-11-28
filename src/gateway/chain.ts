@@ -1,3 +1,4 @@
+import { inExtraRoot } from "../tools/paths.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { matchApprovalRule, type RuleTarget } from "./approvals.ts";
 import { closeAppNeedsAsk } from "../tools/run_cmd/close-app.ts";
@@ -75,6 +76,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const allowedRoots = planCarve ? [planCarve] : (opts.outsideRootPolicy?.allowedRoots ?? []);
   const stateDir = planCarve ? undefined : opts.stateDir;
   const allowOutsideReads = opts.outsideRootPolicy?.allowReads ?? false;
+  const extraProjectRoots = planCarve ? undefined : opts.outsideRootPolicy?.projectRoots;
   const resolveOutside = opts.autoTier === true || (def.tier === "read" && !planCarve);
 
   let resolvedAbs: string | undefined;
@@ -116,7 +118,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, r.abs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots }, r.abs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;
@@ -163,6 +165,9 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     }
     if (err) return { verdict: "deny", reason: err };
   }
+  if (!inProjectRoot && resolvedAbs !== undefined) {
+    if (inExtraRoot(resolvedAbs, extraProjectRoots)) inProjectRoot = true;
+  }
   if (autoRoot && def.tier !== "read" && isFilesystemRootReal(autoRoot)) {
     return { verdict: "deny", reason: `auto tier will not change entries directly in a drive root: ${resolvedAbs ?? autoRoot}` };
   }
@@ -171,7 +176,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots }, resolvedAbs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots }, resolvedAbs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;

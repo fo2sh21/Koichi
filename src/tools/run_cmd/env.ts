@@ -38,3 +38,11 @@ export function childEnv(
   out["GIT_TERMINAL_PROMPT"] = "0";
   return out;
 }
+
+export function scratchChildEnv(ctx: { scratchDir?: string }): Record<string, string> {
+  if (!ctx.scratchDir) return {};
+  if (process.platform === "win32") {
+    return { KOICHI_SCRATCH: ctx.scratchDir, TMP: ctx.scratchDir, TEMP: ctx.scratchDir };
+  }
+  return { KOICHI_SCRATCH: ctx.scratchDir, TMPDIR: ctx.scratchDir };
+}

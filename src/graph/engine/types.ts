@@ -131,6 +131,7 @@ export interface GraphExecutorOptions {
   profile?: DialectProfile;
   model?: string;
   attachments?: readonly RunAttachment[];
+  scratchDir?: string;
   /** Merged operator config instructions; pinned into the prefix at run start, so later edits never reach a running run. */
   operatorInstructions?: string;
   /** Operator config tools.outputBudget in chars; scaled by the profile's effectiveWindow per call. */

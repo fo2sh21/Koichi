@@ -2,7 +2,7 @@ import type { Classification, EffectClass, ToolContext, ToolDef } from "../tools
 
 export function classifyContext(
   projectRoot: string,
-  opts: { stateDir?: string; harnessRoot?: string; allowedRoots?: readonly string[] },
+  opts: { stateDir?: string; harnessRoot?: string; allowedRoots?: readonly string[]; extraProjectRoots?: readonly string[] },
   abs?: string,
 ): ToolContext {
   return {
@@ -11,6 +11,7 @@ export function classifyContext(
     ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
     ...(opts.harnessRoot !== undefined ? { harnessRoot: opts.harnessRoot } : {}),
     ...(opts.allowedRoots !== undefined ? { allowedRoots: opts.allowedRoots } : {}),
+    ...(opts.extraProjectRoots !== undefined ? { extraProjectRoots: opts.extraProjectRoots } : {}),
   };
 }
 
