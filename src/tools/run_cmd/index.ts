@@ -107,7 +107,9 @@ function deniedGitWriteReason(argv: readonly string[]): string | null {
     if (!DENIED_GIT_WRITES.has(a)) return null;
     return a === "commit"
       ? "git commit is denied in run_cmd; use the git_commit tool instead"
-      : `git ${a} is denied in run_cmd; ask the user instead`;
+      : a === "checkout"
+        ? "git checkout is denied in run_cmd; to create or switch branches use git switch (git switch -c <branch>), otherwise ask the user"
+        : `git ${a} is denied in run_cmd; ask the user instead`;
   }
   return null;
 }
