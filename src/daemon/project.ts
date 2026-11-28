@@ -10,6 +10,7 @@ import {
   projectToolDenied,
   projectToolProposed,
   projectToolResult,
+  projectToolReviewed,
   projectVerifier,
 } from "./project-items.ts";
 import { projectTranscriptAppend, projectTranscriptRewrite } from "./project-transcript.ts";
@@ -43,6 +44,8 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return projectToolDenied(row, payload);
     case "tool.approved":
       return projectToolApproved(row, payload);
+    case "approval.reviewed":
+      return projectToolReviewed(row, payload);
     case "run.paused":
       return projectRunPaused(row, payload, opts);
     case "ask.resolved":

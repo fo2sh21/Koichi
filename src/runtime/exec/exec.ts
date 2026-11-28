@@ -73,6 +73,8 @@ async function finishTurn(
       if (typeof item["text"] === "string") lastAnswer = item["text"];
     } else if (item["type"] === "tool_call") {
       io.stderr(`tool ${String(item["tool"] ?? "?")}: ${String(item["title"] ?? "")}\n`);
+    } else if (item["type"] === "tool.reviewed") {
+      if (!opts.json) io.stderr(`reviewer: ${String(item["verdict"] ?? "?")} — ${String(item["reason"] ?? "")}\n`);
     } else if (item["type"] === "ask.opened") {
       if ((await handleAsk(client, sessionId, item, opts, io)) === "stop") return EXIT_CODES.NEEDS_APPROVAL;
     } else if (item["type"] === "turn.ended") {

@@ -323,3 +323,26 @@ export function projectCompaction(row: LogEvent, payload: Record<string, unknown
   }
   return finish({ type: "compaction", turnId: row.run_id, before, after });
 }
+
+const REVIEWED_SKIP_REASONS = new Set(["reviewer-unavailable", "reviewer-unparseable", "reviewer-oversize"]);
+
+export function projectToolReviewed(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+  const askId = strField(payload, "askId");
+  const verdict = strField(payload, "verdict");
+  const reason = strField(payload, "reason");
+  if (askId === null || (verdict !== "allow" && verdict !== "ask") || reason === null) return null;
+  if (REVIEWED_SKIP_REASONS.has(reason)) return null;
+  const proposalId = askId.split(":")[2];
+  if (proposalId === undefined || !/^[0-9]+$/.test(proposalId)) return null;
+  const model = strField(payload, "reviewerModel") ?? "unknown";
+  const scrubbed = scrubText(reason);
+  if (scrubbed.length === 0) return null;
+  return finish({
+    type: "tool.reviewed",
+    turnId: row.run_id,
+    itemId: proposalId,
+    verdict,
+    reason: clip(scrubbed, 1024),
+    model: clip(scrubText(model) || "unknown", 256),
+  });
+}

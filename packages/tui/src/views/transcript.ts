@@ -2,6 +2,7 @@ import { BoxRenderable, MarkdownRenderable, ScrollBoxRenderable, SyntaxStyle, Te
 import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
+import { reviewLine } from "../review.ts";
 import { prettyToolResult } from "./tool-pretty.ts";
 import { splitUnverified } from "./unverified.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
@@ -66,6 +67,7 @@ function toolText(row: Extract<Row, { kind: "tool" }>, opts: TranscriptOptions):
   const state = row.status ?? (row.liveOutput !== undefined && row.tool === "output" ? "live" : "running");
   const exit = row.exitCode !== undefined ? ` · exit ${row.exitCode}` : "";
   const parts = [`${row.tool} ${row.title} · ${state}${exit}`.replace(/\s+·/, " ·")];
+  if (row.review !== undefined) parts.push(reviewLine(row.review));
   if (row.edit) parts.push(`${row.edit.path} +${row.edit.added} -${row.edit.removed}`);
   else if (row.summary && row.summary !== row.output) parts.push(row.summary);
   const out = row.output ?? row.liveOutput;
@@ -95,7 +97,7 @@ function rowSignature(row: Row, opts: TranscriptOptions): string {
   switch (row.kind) {
     case "reasoning": return `r|${row.key}|${row.live}|${opts.showReasoning}|${fp(row.text)}`;
     case "assistant": return `a|${row.key}|${row.live}|${fp(row.text)}`;
-    case "tool": return `t|${row.key}|${opts.fullOutput}|${row.tool}|${row.title}|${row.status}|${row.exitCode}|${fp(row.summary)}|${fp(row.output)}|${fp(row.liveOutput)}|${row.edit ? `${row.edit.path}+${row.edit.added}-${row.edit.removed}` : ""}`;
+    case "tool": return `t|${row.key}|${opts.fullOutput}|${row.tool}|${row.title}|${row.status}|${row.exitCode}|${fp(row.summary)}|${fp(row.output)}|${fp(row.liveOutput)}|${row.edit ? `${row.edit.path}+${row.edit.added}-${row.edit.removed}` : ""}|${row.review ? `${row.review.verdict}:${fp(row.review.reason)}` : ""}`;
     case "user": return `u|${row.key}|${row.pending === true}|${fp(row.text)}`;
     default: return JSON.stringify(row);
   }

@@ -3,6 +3,7 @@ import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { OpenAsk } from "../store.ts";
 import { askChoices, isUserAsk, type AskViewState } from "../asks.ts";
+import { reviewLine } from "../review.ts";
 import { sanitizeText } from "../sanitize.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
 
@@ -41,6 +42,9 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
       flexShrink: 0,
     });
     box.add(new TextRenderable(ctx, { content: sanitizeText(ask.title || ask.tool || ask.kind), fg: theme.text }));
+    if (ask.reviewReason !== undefined) {
+      box.add(new TextRenderable(ctx, { content: sanitizeText(reviewLine({ verdict: "ask", reason: ask.reviewReason })), fg: theme.muted }));
+    }
     if (!user && ask.diffPreview) box.add(new DiffRenderable(ctx, { diff: sanitizeText(ask.diffPreview), view: "unified", showLineNumbers: false, height: 10 }));
     if (user) {
       const lines = (ask.choices ?? []).map((c, i) => `${i + 1}. ${sanitizeText(c)}`);

@@ -79,6 +79,8 @@ export function renderMarkdown(item: EventItem): string | null {
       return `- ask [${item.kind}]: ${item.title}`;
     case "ask.resolved":
       return `- ask ${item.askId} resolved: ${item.decision}`;
+    case "tool.reviewed":
+      return `- reviewer [${item.verdict}]: ${item.reason}`;
     case "turn.ended":
       return `*turn ${item.status}${item.reason ? `: ${item.reason}` : ""}*`;
     case "compaction":

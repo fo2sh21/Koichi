@@ -124,6 +124,15 @@ export const SteerQueued = z.strictObject({
   text: z.string().min(1).max(1000000),
 });
 
+export const ToolReviewed = z.strictObject({
+  type: z.literal("tool.reviewed"),
+  turnId: TurnId,
+  itemId: ItemId,
+  verdict: z.enum(["allow", "ask"]),
+  reason: z.string().min(1).max(1024),
+  model: z.string().min(1).max(256),
+});
+
 export const ErrorItem = z.strictObject({
   type: z.literal("error"),
   message: z.string().min(1).max(8192),
@@ -146,6 +155,7 @@ export const EventItem = z.discriminatedUnion("type", [
   Reasoning,
   ToolCall,
   ToolResult,
+  ToolReviewed,
   AskOpened,
   AskResolved,
   Verifier,

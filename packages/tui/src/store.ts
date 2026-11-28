@@ -1,5 +1,6 @@
 import type { EventItem } from "../../../src/protocol/events.ts";
 import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
+import { applyReviewToAsk, applyReviewed } from "./review.ts";
 
 export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
@@ -186,6 +187,9 @@ export class TuiStore {
         this.dropLive(item.turnId, "tool_output");
         this.upsertToolResult(key, item.turnId, item.itemId, item.tool, item.status, item.summary, item.output, item.exitCode, item.edit);
         break;
+      case "tool.reviewed":
+        applyReviewed(this.byItem, this.asks, item);
+        break;
       case "ask.opened":
         this.asks.set(item.askId, {
           askId: item.askId,
@@ -199,6 +203,7 @@ export class TuiStore {
           ...(item.grantable !== undefined ? { grantable: item.grantable } : {}),
           ...(item.sessionAllowable !== undefined ? { sessionAllowable: item.sessionAllowable } : {}),
         });
+        applyReviewToAsk(this.byItem, this.asks, item.askId);
         break;
       case "ask.resolved": {
         const ask = this.asks.get(item.askId);

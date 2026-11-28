@@ -30,6 +30,11 @@ export interface ToolEditInfo {
   removed: number;
 }
 
+export interface ToolReview {
+  verdict: "allow" | "ask";
+  reason: string;
+}
+
 export interface ToolRow {
   kind: "tool";
   key: string;
@@ -43,6 +48,7 @@ export interface ToolRow {
   liveOutput?: string;
   exitCode?: number;
   edit?: ToolEditInfo;
+  review?: ToolReview;
 }
 
 export interface VerifierRow {
@@ -103,6 +109,7 @@ export interface OpenAsk {
   choices?: string[];
   grantable?: boolean;
   sessionAllowable?: boolean;
+  reviewReason?: string;
 }
 
 export type TurnState = "idle" | "starting" | "running" | "waiting";
