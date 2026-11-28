@@ -32,8 +32,7 @@ export function categoriesFor(facts: CallFacts): PermCategory[] {
   switch (facts.effectClass) {
     case "file_write":
     case "git_commit":
-      out.add("writeProject");
-      if (!facts.inProjectRoot || facts.outsideWrite) out.add("writeOutside");
+      if (facts.inProjectRoot) out.add("writeProject");
       break;
     case "process_spawn":
       out.add(facts.readOnly ? "cmdReadOnly" : "cmd");
@@ -58,6 +57,7 @@ export function categoriesFor(facts: CallFacts): PermCategory[] {
       out.add("harnessConfig");
       break;
   }
+  if (!facts.inProjectRoot || facts.outsideWrite) out.add("writeOutside");
   if (facts.reversibility === "irreversible") out.add("irreversible");
   return [...out];
 }

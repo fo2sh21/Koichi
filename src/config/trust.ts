@@ -98,9 +98,15 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
     const shared = projectConfigPath(o.projectRoot);
     const ruleWarnings: string[] = [];
     const layers = projectFiles.map((f) => {
-      if (f.path !== shared || f.config.approvals === undefined) return f.config;
+      let cfg = f.config;
+      if (cfg.permissions !== undefined) {
+        ruleWarnings.push(`operator config ${f.path}: permissions is only read from the user file or .koichi/policy.json, ignored`);
+        const { permissions: _perm, ...rest } = cfg;
+        cfg = rest;
+      }
+      if (f.path !== shared || cfg.approvals === undefined) return cfg;
       ruleWarnings.push(`operator config ${f.path}: approvals is only read from the user file or config.local.json, ignored`);
-      const { approvals: _dropped, ...rest } = f.config;
+      const { approvals: _dropped, ...rest } = cfg;
       return rest;
     });
     return {

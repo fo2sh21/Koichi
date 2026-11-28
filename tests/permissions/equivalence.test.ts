@@ -55,6 +55,8 @@ function calls(ctx: Ctx): Call[] {
   const out = (file: string): string => join(ctx.ext, file);
   return [
     { name: "read inside", tool: "read_file", args: { path: "a.txt" } },
+    { name: "command writes outside", tool: "run_cmd", args: { command: `git diff --output=${out("d.txt")}` } },
+    { name: "command writes inside", tool: "run_cmd", args: { command: "git diff --output=d.txt" } },
     { name: "read outside", tool: "read_file", args: { path: out("outside.txt") } },
     { name: "list dir", tool: "list_dir", args: { path: "." } },
     { name: "write new", tool: "write_file", args: { path: "new.txt", content: "x" } },
@@ -120,10 +122,10 @@ function optsFor(ctx: Ctx, mode: PermMode, over?: Partial<CheckOptions>): CheckO
 }
 
 describe("equivalence with check()", () => {
-  test("34 calls reproduce check() verdicts in plan, build and auto", () => {
+  test("36 calls reproduce check() verdicts in plan, build and auto", () => {
     const ctx = setup();
     const list = calls(ctx);
-    expect(list.length).toBe(34);
+    expect(list.length).toBe(36);
     for (const call of list) {
       const def = getTool(registry, call.tool);
       if (!def) throw new Error(`unknown tool ${call.tool}`);

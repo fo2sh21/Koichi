@@ -21,13 +21,10 @@ describe("categoriesFor", () => {
     ]);
   });
 
-  test("file_write and git_commit map to writeProject, plus writeOutside when outside", () => {
+  test("file_write and git_commit map to writeProject inside, writeOutside outside", () => {
     expect(categoriesFor(facts({ effectClass: "file_write" }))).toEqual(["writeProject"]);
     expect(categoriesFor(facts({ effectClass: "git_commit" }))).toEqual(["writeProject"]);
-    expect(categoriesFor(facts({ effectClass: "file_write", inProjectRoot: false }))).toEqual([
-      "writeProject",
-      "writeOutside",
-    ]);
+    expect(categoriesFor(facts({ effectClass: "file_write", inProjectRoot: false }))).toEqual(["writeOutside"]);
     expect(categoriesFor(facts({ effectClass: "file_write", outsideWrite: true }))).toEqual([
       "writeProject",
       "writeOutside",
@@ -41,7 +38,7 @@ describe("categoriesFor", () => {
     ]);
     expect(
       categoriesFor(facts({ reversibility: "irreversible", inProjectRoot: false })),
-    ).toEqual(["writeProject", "writeOutside", "irreversible"]);
+    ).toEqual(["writeOutside", "irreversible"]);
     expect(categoriesFor(facts({ tier: "read", effectClass: "read", reversibility: "irreversible" }))).toEqual([
       "readProject",
     ]);
@@ -70,6 +67,14 @@ describe("categoriesFor", () => {
     expect(categoriesFor(facts({ tier: "config", effectClass: "self_config" }))).toEqual(["harnessConfig"]);
     expect(categoriesFor(facts({ tier: "config", effectClass: "self_config", inProjectRoot: false }))).toEqual([
       "harnessConfig",
+      "writeOutside",
+    ]);
+  });
+
+  test("a command that writes outside the project adds writeOutside", () => {
+    expect(categoriesFor(facts({ tier: "spawn", effectClass: "process_spawn", outsideWrite: true }))).toEqual([
+      "cmd",
+      "writeOutside",
     ]);
   });
 
