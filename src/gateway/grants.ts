@@ -1,4 +1,5 @@
 import { projectedAlwaysAllow } from "../core/projections.ts";
+import { loadTranscriptItem } from "../core/transcript.ts";
 import { appendEvent, type Actor, type LogEvent } from "../core/event-log.ts";
 import { canonicalJson } from "../core/jcs.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
@@ -198,31 +199,85 @@ export function onceGrantSpentBySkip(
   return false;
 }
 
-export function deniedHash(db: Database, runId: string, grantKey: string, hash: string): boolean {
-  const row = db
+interface LatestDenial {
+  seq: number;
+  note?: string;
+  human?: boolean;
+}
+
+function latestDenial(db: Database, runId: string, grantKey: string, hash: string): LatestDenial | null {
+  const rows = db
+    .query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'grant.denied' ORDER BY seq DESC")
+    .all(runId) as { seq: number; payload: string }[];
+  for (const row of rows) {
+    let p: { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+    try {
+      p = JSON.parse(row.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+    } catch {
+      continue;
+    }
+    if (p.grantKey === grantKey && p.argHash === hash) {
+      return {
+        seq: row.seq,
+        ...(typeof p.note === "string" && p.note.length > 0 ? { note: p.note } : {}),
+        ...(typeof p.human === "boolean" ? { human: p.human } : {}),
+      };
+    }
+  }
+  return null;
+}
+
+function hasNewerUserInput(db: Database, runId: string, denial: LatestDenial, grantKey: string, hash: string): boolean {
+  const answered = db
     .query(
-      "SELECT 1 AS one FROM proj_grants WHERE run_id = ? AND kind = 'denial' AND grant_key = ? AND arg_hash = ? LIMIT 1",
+      "SELECT 1 AS one FROM events WHERE run_id = ? AND kind = 'ask.resolved' AND seq > ? AND json_extract(payload, '$.answer') IS NOT NULL LIMIT 1",
     )
-    .get(runId, grantKey, hash) as { one: number } | null;
-  return row !== null;
+    .get(runId, denial.seq) as { one: number } | null;
+  if (answered !== null) return true;
+  const denials = db
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'grant.denied' AND seq > ?")
+    .all(runId, denial.seq) as { payload: string }[];
+  for (const row of denials) {
+    let p: { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+    try {
+      p = JSON.parse(row.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+    } catch {
+      continue;
+    }
+    if (typeof p.note === "string" && p.note.length > 0 && p.human !== false && (p.grantKey !== grantKey || p.argHash !== hash)) {
+      return true;
+    }
+  }
+  const texts = db
+    .query("SELECT blob_ref FROM proj_transcript WHERE run_id = ? AND item_kind = 'user_text' AND seq > ?")
+    .all(runId, denial.seq) as { blob_ref: string }[];
+  for (const row of texts) {
+    let item: { kind: string; text?: unknown };
+    try {
+      item = loadTranscriptItem(db, row.blob_ref);
+    } catch {
+      continue;
+    }
+    // The denial's own note is delivered as user_text when the call is denied again; that echo is not newer input.
+    if (item.kind === "user_text" && item.text !== denial.note) return true;
+  }
+  return false;
+}
+
+export function deniedHash(db: Database, runId: string, grantKey: string, hash: string): boolean {
+  const denial = latestDenial(db, runId, grantKey, hash);
+  if (denial === null) return false;
+  return !hasNewerUserInput(db, runId, denial, grantKey, hash);
 }
 
 export function denialNote(db: Database, runId: string, grantKey: string, hash: string): DenialNote | undefined {
-  const rows = db
-    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'grant.denied' ORDER BY seq DESC")
-    .all(runId) as { payload: string }[];
-  for (const r of rows) {
-    try {
-      const p = JSON.parse(r.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
-      if (p.grantKey === grantKey && p.argHash === hash) {
-        return {
-          ...(typeof p.note === "string" && p.note.length > 0 ? { note: p.note } : {}),
-          ...(typeof p.human === "boolean" ? { human: p.human } : {}),
-        };
-      }
-    } catch {}
-  }
-  return undefined;
+  const denial = latestDenial(db, runId, grantKey, hash);
+  if (denial === null) return undefined;
+  if (hasNewerUserInput(db, runId, denial, grantKey, hash)) return undefined;
+  return {
+    ...(denial.note !== undefined ? { note: denial.note } : {}),
+    ...(denial.human !== undefined ? { human: denial.human } : {}),
+  };
 }
 
 export const ALWAYS_ALLOW_GRANT_KEY = "always_allow";
