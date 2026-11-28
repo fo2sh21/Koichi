@@ -109,7 +109,7 @@ export function verifyCompletionIntegrity(
         continue;
       }
     }
-    if (!isAuto && eff.humanApprovalId && eff.tool !== "write_file" && eff.effectClass !== "file_write") {
+    if (!isAuto && (eff.humanApprovalId || eff.policyAllowed) && eff.tool !== "write_file" && eff.effectClass !== "file_write") {
       continue;
     }
     if (!isAuto && humanAckedUnverifiedIds.has(eff.eventId)) {

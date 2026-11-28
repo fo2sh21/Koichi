@@ -54,6 +54,7 @@ export function commitToolResult(input: {
             targetHash,
             targetManifestRef,
             humanApprovalId: approvalToUse ?? null,
+            ...(opts.envelopeDefersToTable === true && verdict.verdict === "allow" ? { policyAllowed: true } : {}),
             ok: true,
             output,
             ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),

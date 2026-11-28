@@ -24,6 +24,7 @@ export interface EffectRecord {
   targetHash: string | null;
   postSha256: string | null;
   humanApprovalId: string | null;
+  policyAllowed: boolean;
 }
 
 export function collectActiveEffectRecords(db: Database, runId: string, stateDir?: string): EffectRecord[] {
@@ -42,6 +43,7 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
           targetHash?: string | null;
           targetManifestRef?: string | null;
           humanApprovalId?: string | null;
+          policyAllowed?: boolean;
           output?: {
             path?: string;
             abs?: string;
@@ -76,6 +78,7 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
           targetHash: typeof p.targetHash === "string" ? p.targetHash : rawPath ? hashCanonicalPath(rawPath) : null,
           postSha256: typeof p.output?.postSha256 === "string" ? p.output.postSha256 : null,
           humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
+          policyAllowed: p.policyAllowed === true,
         });
         const moved = p.output && typeof p.output === "object" ? readMovedFiles(p.output) : null;
         if (moved) {
@@ -91,6 +94,7 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
               targetHash: hashCanonicalPath(toAbs),
               postSha256: m.sha256,
               humanApprovalId: typeof p.humanApprovalId === "string" ? p.humanApprovalId : null,
+              policyAllowed: p.policyAllowed === true,
             });
           }
         }

@@ -61,9 +61,27 @@ describe("build lets the permissions table decide commands", () => {
       const sessionId = await createSession(client, 2, root, "build");
       client.call("sessions.subscribe", { sessionId }, 3);
       await client.reply();
-      const { asks, ended } = await runTurn(client, sessionId, "check node", 4, "once");
-      expect(asks.filter((a) => a["kind"] !== "verification")).toEqual([]);
+      const { asks, ended } = await runTurn(client, sessionId, "check node", 4, "deny");
+      expect(asks).toEqual([]);
       expect(ended).toMatchObject({ status: "succeeded" });
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("a script the table allows runs and the turn ends verified without a card", async () => {
+    const provider = scripted((turn) => (turn === 0 ? propose("run_cmd", { command: "node mk.js" }) : done));
+    const { daemon, client, root } = await setup(() => provider);
+    writeFileSync(join(root, "mk.js"), "require('fs').writeFileSync('marker.txt', 'done')");
+    try {
+      const sessionId = await createSession(client, 2, root, "build");
+      client.call("sessions.subscribe", { sessionId }, 3);
+      await client.reply();
+      const { asks, ended } = await runTurn(client, sessionId, "run it", 4, "deny");
+      expect(asks).toEqual([]);
+      expect(ended).toMatchObject({ status: "succeeded" });
+      expect(existsSync(join(root, "marker.txt"))).toBe(true);
     } finally {
       client.close();
       await daemon.close();
