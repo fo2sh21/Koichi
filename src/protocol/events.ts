@@ -84,6 +84,7 @@ export const AskResolved = z.strictObject({
   askId: AskId,
   decision: z.string().min(1).max(128),
   by: z.strictObject({ clientId: ClientId, kind: ClientKind }),
+  reason: z.string().min(1).max(1024).optional(),
 });
 
 export const Verifier = z.strictObject({

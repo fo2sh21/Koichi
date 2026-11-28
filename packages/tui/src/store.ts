@@ -1,8 +1,9 @@
 import type { EventItem } from "../../../src/protocol/events.ts";
-import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
+import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 import { applyReviewToAsk, applyReviewed } from "./review.ts";
+import { turnEndedRow } from "./turn-ended.ts";
 
-export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
+export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
 type LiveStream = "text" | "reasoning" | "tool_output";
 
@@ -19,10 +20,6 @@ interface DeltaParamsLike {
   stream: string;
   chunk: string;
 }
-
-const REASON_TEXT: Record<string, string> = {
-  unverified_effect: "its changes were not accepted; files it wrote stay on disk (/diff shows them)",
-};
 
 export class TuiStore {
   sessionId: string;
@@ -161,12 +158,8 @@ export class TuiStore {
         for (const [id, ask] of this.asks) {
           if (ask.turnId === item.turnId) this.asks.delete(id);
         }
-        if (item.status !== "succeeded") {
-          const why = item.reason === undefined ? "" : `: ${REASON_TEXT[item.reason] ?? item.reason}`;
-          const text = `turn ${item.status.replace("_", " ")}${why}`;
-          if (item.status === "done_unverified") this.rows.push({ kind: "command-output", key, name: "turn", text, turnId: item.turnId });
-          else this.rows.push({ kind: "error", key, message: text });
-        }
+        const endRow = turnEndedRow(key, item);
+        if (endRow !== null) this.rows.push(endRow);
         break;
       case "user_message":
         this.pending = null;
@@ -209,7 +202,7 @@ export class TuiStore {
         const ask = this.asks.get(item.askId);
         this.asks.delete(item.askId);
         if (ask?.kind === "ask_user") this.settleAskUser(ask.turnId);
-        if (item.decision === "denied") this.settleTool(item.askId.replace(/^p/, ""), "denied");
+        if (item.decision === "denied") this.settleTool(item.askId.replace(/^p/, ""), "denied", item.reason);
         break;
       }
       case "verifier":
@@ -264,9 +257,12 @@ export class TuiStore {
     return [{ kind: "user", key: "pending-user", turnId: "", text: this.pending, pending: true }];
   }
 
-  private settleTool(itemId: string, status: string): void {
+  private settleTool(itemId: string, status: string, deniedReason?: string): void {
     const row = this.rows.find((r) => r.kind === "tool" && r.itemId === itemId);
-    if (row && row.kind === "tool" && row.status === undefined) row.status = status;
+    if (row && row.kind === "tool" && row.status === undefined) {
+      row.status = status;
+      if (deniedReason !== undefined && deniedReason.length > 0) row.deniedReason = deniedReason;
+    }
   }
 
   private settleTurnTools(turnId: string): void {

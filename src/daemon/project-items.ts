@@ -120,8 +120,20 @@ export function projectToolResult(row: LogEvent, payload: Record<string, unknown
   const tool = strField(payload, "tool");
   if (!tool) return null;
   const ok = payload["ok"] === true;
+  const reason = strField(payload, "reason");
+  if (reason === "skipped_after_failure") {
+    return finish({
+      type: "tool_result",
+      turnId: row.run_id,
+      itemId: proposalItemId(row, payload),
+      tool: clip(tool, 256),
+      status: "skipped",
+      summary: "skipped: an earlier call in this batch failed",
+    });
+  }
   const text = scrubText(outputText(payload));
-  const summary = clip(firstLine(text) || (ok ? "ok" : "error"), 4096);
+  const errText = scrubText(strField(payload, "error") ?? reason ?? "");
+  const summary = clip(firstLine(text) || firstLine(errText) || (ok ? "ok" : "error"), 4096);
   const clipped = clip(text, 65536);
   const item: Record<string, unknown> = {
     type: "tool_result",
@@ -141,11 +153,13 @@ export function projectToolResult(row: LogEvent, payload: Record<string, unknown
 }
 
 export function projectToolDenied(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+  const reason = clip(firstLine(scrubText(strField(payload, "reason") ?? "")), 1024);
   return finish({
     type: "ask.resolved",
     askId: askIdFor(row, payload),
     decision: "denied",
     by: byFor(row.actor),
+    ...(reason.length > 0 ? { reason } : {}),
   });
 }
 
@@ -243,7 +257,14 @@ function resolvedAskId(row: LogEvent, payload: Record<string, unknown>, opts: Pr
 export function projectAskResolved(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
   const askId = resolvedAskId(row, payload, opts);
   if (payload["denied"] === true) {
-    return finish({ type: "ask.resolved", askId, decision: "denied", by: byFor(row.actor) });
+    const reason = clip(firstLine(scrubText(strField(payload, "reason") ?? "")), 1024);
+    return finish({
+      type: "ask.resolved",
+      askId,
+      decision: "denied",
+      by: byFor(row.actor),
+      ...(reason.length > 0 ? { reason } : {}),
+    });
   }
   if (strField(payload, "humanApprovalId") !== null) {
     return finish({ type: "ask.resolved", askId, decision: "approved", by: byFor(row.actor) });

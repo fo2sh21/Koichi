@@ -10,6 +10,7 @@ import { createSessionCleanup } from "./session-cleanup.ts";
 import { OverlayHost } from "./overlays.ts";
 import { AskController } from "./asks.ts";
 import { Actions } from "./actions.ts";
+import { handleTranscriptScroll } from "./scroll-keys.ts";
 import { resolveTheme, type Theme } from "./theme.ts";
 import type { PickerSession } from "./views/picker.ts";
 import { createTranscript } from "./views/transcript.ts";
@@ -351,6 +352,10 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
         if (isDraftSid(sid)) paint(draftNoteFor("interrupt"));
         else void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));
       }
+      return;
+    }
+    if (handleTranscriptScroll(key, transcript, Math.max(1, renderer.height - 6))) {
+      paint();
       return;
     }
     if (asks.key(key)) paint();

@@ -141,9 +141,11 @@ export class AskController {
     return true;
   }
 
-  key(key: { name: string; ctrl?: boolean; meta?: boolean; preventDefault(): void }): boolean {
+  key(key: { name: string; ctrl?: boolean; meta?: boolean; shift?: boolean; preventDefault(): void }): boolean {
     const ask = this.current();
     if (!ask || this.denyMode()) return false;
+    if (key.name === "pageup" || key.name === "pagedown") return false;
+    if (key.shift === true && (key.name === "up" || key.name === "down")) return false;
     if (isUserAsk(ask)) {
       if (key.ctrl || key.meta) return false;
       if (this.h.input.node.focused && this.h.input.node.plainText.length > 0) return false;

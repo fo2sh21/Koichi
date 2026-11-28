@@ -49,6 +49,7 @@ export interface ToolRow {
   exitCode?: number;
   edit?: ToolEditInfo;
   review?: ToolReview;
+  deniedReason?: string;
 }
 
 export interface VerifierRow {
@@ -81,6 +82,13 @@ export interface ErrorRow {
   message: string;
 }
 
+export interface NoteRow {
+  kind: "note";
+  key: string;
+  text: string;
+  turnId?: string;
+}
+
 export interface SteerRow {
   kind: "steer";
   key: string;
@@ -96,6 +104,7 @@ export type Row =
   | CompactionRow
   | CommandOutputRow
   | ErrorRow
+  | NoteRow
   | SteerRow;
 
 export interface OpenAsk {

@@ -52,6 +52,12 @@ async function handleAsk(
   }
 }
 
+export function deniedStderrLine(item: Record<string, unknown> | null | undefined): string | null {
+  if (!item || item["type"] !== "ask.resolved" || item["decision"] !== "denied") return null;
+  if (typeof item["reason"] !== "string" || item["reason"].length === 0) return null;
+  return `denied: ${String(item["reason"])}\n`;
+}
+
 async function finishTurn(
   client: DaemonClient,
   sessionId: string,
@@ -68,6 +74,8 @@ async function finishTurn(
     const item = params.item as Record<string, unknown> | null | undefined;
     if (!item || typeof item["type"] !== "string") continue;
     if (opts.json) io.stdout(`${JSON.stringify({ method: "event", params: n.params })}\n`);
+    const denied = deniedStderrLine(item);
+    if (denied !== null && !opts.json) io.stderr(denied);
     if (item["turnId"] !== turnId) continue;
     if (item["type"] === "assistant_message") {
       if (typeof item["text"] === "string") lastAnswer = item["text"];

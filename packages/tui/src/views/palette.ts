@@ -61,6 +61,7 @@ const HELP_LINES = [
   "  enter send (steers while a turn runs) · shift+enter newline · esc interrupt",
   "  ctrl+n new session · ctrl+s sessions · ctrl+p model · shift+tab plan/build",
   "  up/down history · ctrl+r search history · ctrl+c clear, twice to exit",
+  "  pgup/pgdn scroll transcript a page · shift+up/down scroll one line",
   "  ctrl+o full tool output · ctrl+t reasoning · tab prompt/approval focus",
   "  / commands · @ file paths · esc closes any overlay",
   "  approval: 1/y allow once · 2 allow for this session · 3 deny · n deny with a reason",

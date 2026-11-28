@@ -94,5 +94,5 @@ export function renderMainPane(transcript: TranscriptView, welcome: WelcomeView,
   }
   welcome.render(null);
   transcript.node.visible = true;
-  transcript.render(snap.rows, view);
+  transcript.render(snap.rows, { ...view, width });
 }

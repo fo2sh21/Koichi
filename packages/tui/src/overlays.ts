@@ -200,6 +200,7 @@ export class OverlayHost {
       return true;
     }
     if (mode !== "prompt" || key.ctrl || key.meta || (key.name !== "up" && key.name !== "down")) return false;
+    if (key.shift === true) return false;
     const row = this.input.logicalCursor.row;
     if (key.name === "up" ? row !== 0 : row !== this.input.lineCount - 1) return false;
     const recalled = key.name === "up" ? this.history.recallUp(this.input.plainText) : this.history.recallDown();
