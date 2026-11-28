@@ -234,7 +234,7 @@ describe("run_cmd hardened git execution", () => {
     expect(globalCommitV.verdict).toBe("deny");
     if (globalCommitV.verdict === "deny") expect(globalCommitV.reason).toContain("git_commit");
 
-    for (const sub of ["push", "reset --hard", "rebase main", "checkout main"]) {
+    for (const sub of ["push", "rebase main"]) {
       const v = check("run_cmd", { command: `git ${sub}` }, { mode: "build", projectRoot: repo });
       expect(v.verdict).toBe("deny");
       if (v.verdict === "deny") expect(v.reason).toContain("ask the user");

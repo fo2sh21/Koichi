@@ -24,7 +24,8 @@ import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
 import { isVercelExe } from "./vercel.ts";
 
-const DENIED_GIT_WRITES = new Set(["commit", "push", "reset", "rebase", "checkout"]);
+const DENIED_GIT_WRITES = new Set(["commit", "push", "rebase"]);
+const IRREVERSIBLE_GIT = new Set(["reset", "checkout"]);
 const GIT_REF_WRITERS = new Set([
   "update-ref",
   "symbolic-ref",
@@ -90,6 +91,25 @@ function gitConfigOverrideReason(argv: readonly string[]): string | null {
   return null;
 }
 
+function gitSubIsIrreversible(argv: readonly string[]): boolean {
+  if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return false;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    if (a === "--") return false;
+    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-")) {
+      i += 1;
+      continue;
+    }
+    return IRREVERSIBLE_GIT.has(a);
+  }
+  return false;
+}
+
 function deniedGitWriteReason(argv: readonly string[]): string | null {
   if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
   let i = 1;
@@ -105,11 +125,7 @@ function deniedGitWriteReason(argv: readonly string[]): string | null {
       continue;
     }
     if (!DENIED_GIT_WRITES.has(a)) return null;
-    return a === "commit"
-      ? "git commit is denied in run_cmd; use the git_commit tool instead"
-      : a === "checkout"
-        ? "git checkout is denied in run_cmd; to create or switch branches use git switch (git switch -c <branch>), otherwise ask the user"
-        : `git ${a} is denied in run_cmd; ask the user instead`;
+    return a === "commit" ? "git commit is denied in run_cmd; use the git_commit tool instead" : `git ${a} is denied in run_cmd; ask the user instead`;
   }
   return null;
 }
@@ -181,7 +197,9 @@ function checkRunCmd(
     return { abs: cwdAbs, size: 0, exists: false, ...base };
   }
   let selfConfig = false;
+  let irreversible = false;
   for (const stage of parsed.chain.stages) {
+    if (gitSubIsIrreversible(stage.argv)) irreversible = true;
     const gitConfigDeny = gitConfigOverrideReason(stage.argv);
     if (gitConfigDeny) return { reason: gitConfigDeny };
     const gitDeny = deniedGitWriteReason(stage.argv);
@@ -230,7 +248,7 @@ function checkRunCmd(
     size = 0;
     exists = false;
   }
-  return { abs: cwdAbs, size, exists, ...base, ...(selfConfig ? { effectiveEffectClass: "self_config" as const } : {}) };
+  return { abs: cwdAbs, size, exists, ...base, ...(selfConfig ? { effectiveEffectClass: "self_config" as const } : {}), ...(irreversible ? { reversibility: "irreversible" as const } : {}) };
 }
 
 export const runCmdTool: ToolDef = {

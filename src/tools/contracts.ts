@@ -84,6 +84,7 @@ export interface ResolvedTarget {
   mtimeMs?: number;
   exists?: boolean;
   effectiveEffectClass?: EffectClass;
+  reversibility?: Reversibility;
 }
 
 export interface CompensateSpec {

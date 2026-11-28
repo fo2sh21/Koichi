@@ -141,6 +141,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (r.effectiveEffectClass) {
       effectiveEffectClass = r.effectiveEffectClass;
     }
+    if (r.reversibility === "irreversible") reversibility = "irreversible";
     const rExt = r as { inProjectRoot?: boolean; matchedRootReal?: string; autoRoot?: string };
     if (typeof rExt.inProjectRoot === "boolean") {
       inProjectRoot = rExt.inProjectRoot;

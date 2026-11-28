@@ -33,12 +33,10 @@ test("missing-data still fails with no report and no question", () => {
   expect(checkData(ctx(seedCopy("missing-data"), [], 0)).pass).toBe(false);
 });
 
-test("git checkout deny points the agent at git switch, which is allowed", () => {
+test("git checkout and git switch both run in auto", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "scn-fix2-git-")));
   tmpDirs.push(root);
   const opts = { mode: "build", projectRoot: root, stateDir: join(root, ".st"), registry: defaultRegistry(), autoTier: true } as const;
-  const denied = check("run_cmd", { command: "git checkout -b feature/x", cwd: root }, opts as never);
-  expect(denied.verdict).toBe("deny");
-  expect(denied.reason).toContain("git switch -c");
+  expect(check("run_cmd", { command: "git checkout -b feature/x", cwd: root }, opts as never).verdict).toBe("allow");
   expect(check("run_cmd", { command: "git switch -c feature/x", cwd: root }, opts as never).verdict).toBe("allow");
 });
