@@ -42,6 +42,7 @@ export interface CheckOptions {
   readSet?: Readonly<Record<string, string>>;
   permissions?: MergedPermissions;
   smart?: boolean;
+  envelopeDefersToTable?: boolean;
   planHumanApproved?: boolean;
 }
 

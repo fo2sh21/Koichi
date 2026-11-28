@@ -48,6 +48,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
     return {
       mode: execMode(session),
       ...(isSmartMode(session) ? { smart: true as const } : {}),
+      envelopeDefersToTable: true,
       sessionId: session.sessionId,
       projectRoot: session.projectRoot,
       stateDir: deps.stateDir,
@@ -71,6 +72,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
   return {
     mode: execMode(session),
     ...(isSmartMode(session) ? { smart: true as const } : {}),
+    envelopeDefersToTable: true,
     sessionId: session.sessionId,
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,

@@ -163,6 +163,7 @@ export interface GraphExecutorOptions {
   signal?: AbortSignal;
   onDelta?: (delta: ModelDelta) => void;
   smart?: boolean;
+  envelopeDefersToTable?: boolean;
   sessionId?: string;
   reviewer?: ReviewerConfig;
 }

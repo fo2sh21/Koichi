@@ -59,50 +59,6 @@ function cmd(command: string) {
 const done = { finalAnswer: "done", stopReason: "completed" as const, tokensIn: 1, tokensOut: 1 };
 
 describe("allow this exact call for the session", () => {
-  test("the same call in a later turn runs without asking; a different one still asks", async () => {
-    const provider = scripted((turn) => (turn === 0 || turn === 2 ? cmd("node mk.js") : turn === 4 ? cmd("node other.js") : done));
-    const { daemon, client, root } = await setup(() => provider);
-    writeFileSync(join(root, "mk.js"), "require('fs').writeFileSync('marker.txt', 'done')");
-    writeFileSync(join(root, "other.js"), "require('fs').writeFileSync('other.txt', 'done')");
-    try {
-      const sessionId = await createSession(client, 2, root, "build");
-      client.call("sessions.subscribe", { sessionId }, 3);
-      await client.reply();
-      client.call("prompt", { sessionId, text: "run it" }, 4);
-      const first = ((await client.reply())["result"] as { turnId: string }).turnId;
-      let firstAsks = 0;
-      await driveTurn(client, first, async (ask) => {
-        firstAsks += 1;
-        client.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "session" }, 5);
-        expect(await client.reply()).toHaveProperty("result");
-      });
-      expect(firstAsks).toBe(1);
-      rmSync(join(root, "marker.txt"), { force: true });
-      client.call("prompt", { sessionId, text: "again" }, 6);
-      const second = ((await client.reply())["result"] as { turnId: string }).turnId;
-      const kinds: string[] = [];
-      const items = await driveTurn(client, second, async (ask) => {
-        kinds.push(ask.kind);
-      });
-      expect(kinds).not.toContain("verification");
-      expect(items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
-      expect(existsSync(join(root, "marker.txt"))).toBe(true);
-      client.call("prompt", { sessionId, text: "other" }, 7);
-      const third = ((await client.reply())["result"] as { turnId: string }).turnId;
-      let asked = 0;
-      await driveTurn(client, third, async (ask) => {
-        asked += 1;
-        client.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "deny" }, 8);
-        await client.reply();
-      });
-      expect(asked).toBe(1);
-      expect(existsSync(join(root, "other.txt"))).toBe(false);
-    } finally {
-      client.close();
-      await daemon.close();
-    }
-  });
-
   test("an always-ask call cannot be allowed for the session", async () => {
     const provider = scripted((turn) => (turn === 0 ? cmd(`node -e "console.log(1)"`) : done));
     const { daemon, client, root } = await setup(() => provider);

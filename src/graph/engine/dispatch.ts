@@ -151,6 +151,7 @@ export async function dispatchSingleTool(
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
     ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
     ...(opts.smart === true ? { smart: true as const } : {}),
+    ...(opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
   let verdict =

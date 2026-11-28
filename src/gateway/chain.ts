@@ -318,7 +318,24 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     reversibility,
   };
 
-  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined, forceAsk !== undefined)) {
+  const modeAskInput = {
+    def,
+    tool,
+    grantInput,
+    allowAll,
+    autoAllow,
+    alwaysAllow,
+    allowOutsideReads,
+    approvalRule,
+    humanApprovalId: opts.humanApprovalId,
+    inProjectRoot,
+    planCarve,
+    baseClassification,
+    matchedRootReal,
+    autoRoot,
+  };
+  const defers = opts.envelopeDefersToTable === true && permGate.tableDefaultAllow === true && !("verdict" in (runModeAsks({ ...modeAskInput, autoApprovedBy }) ?? {}));
+  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined)) {
     const decided = decidePlanEnvelope(
       {
         tool,
@@ -362,23 +379,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   }
 
   if (!tableAllow) {
-    const asked = runModeAsks({
-      def,
-      tool,
-      grantInput,
-      allowAll,
-      autoAllow,
-      alwaysAllow,
-      allowOutsideReads,
-      approvalRule,
-      humanApprovalId: opts.humanApprovalId,
-      autoApprovedBy,
-      inProjectRoot,
-      planCarve,
-      baseClassification,
-      matchedRootReal,
-      autoRoot,
-    });
+    const asked = runModeAsks({ ...modeAskInput, autoApprovedBy });
     if (asked) {
       if ("verdict" in asked) return asked.verdict;
       autoApprovedBy = asked.autoApprovedBy;

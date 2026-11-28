@@ -139,7 +139,7 @@ export function isPolicyWrite(input: {
 
 export type PermissionGate =
   | { verdict: Verdict }
-  | { pass: true; tableAllow?: PermissionVerdictInfo; forceAsk?: ForcedAsk; classification: Classification };
+  | { pass: true; tableAllow?: PermissionVerdictInfo; forceAsk?: ForcedAsk; tableDefaultAllow?: true; classification: Classification };
 
 export function checkPermissionTable(input: {
   tool: string;
@@ -177,19 +177,16 @@ export function checkPermissionTable(input: {
     autoRoot: input.autoRoot,
   });
   if (policyAsk) return { verdict: policyAsk };
-  const permOverride = decidePermissionOverride({
-    tool: input.tool,
-    mode: effectivePermMode(input.mode, input.autoTier, input.smart),
-    merged: input.merged,
-    facts: {
-      tier: input.def.tier,
-      effectClass: input.effectiveEffectClass,
-      readOnly: classification.readOnly,
-      inProjectRoot: input.inProjectRoot,
-      outsideWrite: classification.outsideWrite,
-      reversibility: input.reversibility,
-    },
-  });
+  const permMode = effectivePermMode(input.mode, input.autoTier, input.smart);
+  const facts: CallFacts = {
+    tier: input.def.tier,
+    effectClass: input.effectiveEffectClass,
+    readOnly: classification.readOnly,
+    inProjectRoot: input.inProjectRoot,
+    outsideWrite: classification.outsideWrite,
+    reversibility: input.reversibility,
+  };
+  const permOverride = decidePermissionOverride({ tool: input.tool, mode: permMode, merged: input.merged, facts });
   if (permOverride.kind === "deny") {
     return {
       verdict: { verdict: "deny", reason: permOverride.reason, classification, permission: permOverride.permission },
@@ -205,7 +202,14 @@ export function checkPermissionTable(input: {
       classification,
     };
   }
+  if (defaultTableAllows(permMode, input.merged, facts)) return { pass: true, tableDefaultAllow: true, classification };
   return { pass: true, classification };
+}
+
+function defaultTableAllows(mode: PermMode, merged: MergedPermissions | undefined, facts: CallFacts): boolean {
+  const cats = categoriesFor(facts);
+  if (cats.length === 0) return false;
+  return decide(mode, cats, merged?.table ?? DEFAULT_TABLE).value === "allow";
 }
 
 export function planWriteTablePasses(
