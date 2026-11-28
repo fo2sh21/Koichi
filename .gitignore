@@ -7,6 +7,7 @@ node_modules/
 evals/baseline.json
 evals/v0/out/
 evals/scenarios/out/
+evals/polyglot/out/
 dist/
 build/
 coverage/
