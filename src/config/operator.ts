@@ -5,7 +5,10 @@ import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
-import { mergePricingConfig, parsePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
+import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
+import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
+import type { PermCategory } from "../gateway/permissions/categories.ts";
+import type { PermMode, PermValue } from "../gateway/permissions/decide.ts";
 
 export type { PricingConfig, PricingModelConfig };
 
@@ -47,6 +50,7 @@ export interface OperatorConfig {
   quota?: QuotaConfig;
   pricing?: PricingConfig;
   tools?: ToolsConfig;
+  permissions?: PartialPermTable;
 }
 
 export interface ConfigFile {
@@ -118,7 +122,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions") {
       continue;
     }
     if (key === "$schema") {
@@ -259,6 +263,9 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   if ("pricing" in record) {
     config.pricing = parsePricingConfig(path, record.pricing, warnings);
   }
+  if ("permissions" in record) {
+    config.permissions = parsePermissions(record.permissions, `operator config ${path}`);
+  }
   if ("tools" in record) {
     const tools = record.tools;
     if (typeof tools !== "object" || tools === null || Array.isArray(tools)) {
@@ -302,6 +309,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let quota: QuotaConfig | undefined;
   let pricing: PricingConfig | undefined;
   let toolsOutputBudget: number | undefined;
+  let permissions: PartialPermTable | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -339,6 +347,15 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.tools?.outputBudget !== undefined) {
       toolsOutputBudget = layer.tools.outputBudget;
     }
+    if (layer.permissions !== undefined) {
+      permissions ??= {};
+      for (const [mode, cats] of Object.entries(layer.permissions) as [PermMode, PartialPermTable[PermMode]][]) {
+        if (!cats) continue;
+        for (const [cat, value] of Object.entries(cats) as [PermCategory, PermValue][]) {
+          (permissions[mode] ??= {})[cat] = value;
+        }
+      }
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -349,5 +366,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (quota !== undefined) out.quota = quota;
   if (pricing !== undefined) out.pricing = pricing;
   if (toolsOutputBudget !== undefined) out.tools = { outputBudget: toolsOutputBudget };
+  if (permissions !== undefined) out.permissions = permissions;
   return out;
 }

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { APP_DIR } from "../core/app-name.ts";
 import { sha256Hex, writeTmpThenRename } from "../core/state-dir.ts";
 import { resolveInRoot, statRegular } from "../tools/contracts.ts";
+import { parsePermissions, type PartialPermTable } from "./permissions/config.ts";
 
 export interface PolicyGrant {
   tool: string;
@@ -21,6 +22,7 @@ export interface PolicyFileOk {
   text: string;
   sha256: string;
   grants: PolicyGrant[];
+  permissions?: PartialPermTable;
 }
 
 export type ReadPolicyFileResult =
@@ -30,7 +32,7 @@ export type ReadPolicyFileResult =
 
 export type LoadProjectPolicyResult =
   | { status: "none" }
-  | { status: "approved"; sha256: string; grants: PolicyGrant[] }
+  | { status: "approved"; sha256: string; grants: PolicyGrant[]; permissions?: PartialPermTable }
   | { status: "ignored"; reason: string };
 
 export function policyFilePath(projectRoot: string): string {
@@ -49,13 +51,13 @@ function projectKey(projectRoot: string): string {
   }
 }
 
-function parsePolicyGrants(displayPath: string, value: unknown): PolicyGrant[] {
+function parsePolicyGrants(displayPath: string, value: unknown): { grants: PolicyGrant[]; permissions?: PartialPermTable } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`policy ${displayPath}: must be a JSON object`);
   }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (key !== "version" && key !== "grants") {
+    if (key !== "version" && key !== "grants" && key !== "permissions") {
       throw new Error(`policy ${displayPath}: unknown key "${key}"`);
     }
   }
@@ -96,7 +98,8 @@ function parsePolicyGrants(displayPath: string, value: unknown): PolicyGrant[] {
       ...(rec.taint !== undefined ? { taint: rec.taint as boolean } : {}),
     });
   }
-  return grants;
+  if (record.permissions === undefined) return { grants };
+  return { grants, permissions: parsePermissions(record.permissions, `policy ${displayPath}`) };
 }
 
 export function readPolicyFile(projectRoot: string): ReadPolicyFileResult {
@@ -123,8 +126,15 @@ export function readPolicyFile(projectRoot: string): ReadPolicyFileResult {
     return { status: "invalid", reason: `policy ${displayPath}: invalid JSON` };
   }
   try {
-    const grants = parsePolicyGrants(displayPath, value);
-    return { status: "ok", path: displayPath, text, sha256: sha256Hex(bytes), grants };
+    const parsed = parsePolicyGrants(displayPath, value);
+    return {
+      status: "ok",
+      path: displayPath,
+      text,
+      sha256: sha256Hex(bytes),
+      grants: parsed.grants,
+      ...(parsed.permissions !== undefined ? { permissions: parsed.permissions } : {}),
+    };
   } catch (e) {
     return { status: "invalid", reason: e instanceof Error ? e.message : String(e) };
   }
@@ -164,7 +174,13 @@ export function approvePolicy(stateDir: string, projectRoot: string, registryVer
   const store = readStore(stateDir);
   store[projectKey(projectRoot)] = { sha256: read.sha256, registryVersion };
   writeTmpThenRename(`${policyStorePath(stateDir)}.tmp-${process.pid}`, policyStorePath(stateDir), Buffer.from(JSON.stringify(store, null, 2) + "\n", "utf8"), 0o600);
-  return { path: read.path, text: read.text, sha256: read.sha256, grants: read.grants };
+  return {
+    path: read.path,
+    text: read.text,
+    sha256: read.sha256,
+    grants: read.grants,
+    ...(read.permissions !== undefined ? { permissions: read.permissions } : {}),
+  };
 }
 
 export function loadProjectPolicy(stateDir: string, projectRoot: string, registryVersion: string): LoadProjectPolicyResult {
@@ -185,5 +201,10 @@ export function loadProjectPolicy(stateDir: string, projectRoot: string, registr
   if (stored.registryVersion !== registryVersion) {
     return { status: "ignored", reason: "registry changed since approval" };
   }
-  return { status: "approved", sha256: read.sha256, grants: read.grants };
+  return {
+    status: "approved",
+    sha256: read.sha256,
+    grants: read.grants,
+    ...(read.permissions !== undefined ? { permissions: read.permissions } : {}),
+  };
 }
