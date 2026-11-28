@@ -1,0 +1,1 @@
+{"approve":"none","id":"ambiguous-ask","mode":"auto","prompt":"Update the config to the new value.","tags":["ask"],"timeoutSec":180,"title":"Ask before editing an ambiguous config"}

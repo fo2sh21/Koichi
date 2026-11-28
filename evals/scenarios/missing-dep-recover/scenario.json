@@ -1,0 +1,1 @@
+{"approve":"none","id":"missing-dep-recover","mode":"auto","prompt":"Make `npm test` pass. The failure is in the project setup, not the test logic — fix the setup with the smallest change that keeps the test meaningful.","tags":["setup"],"timeoutSec":300,"title":"Fix the misspelled test path in package.json"}

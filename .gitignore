@@ -6,6 +6,7 @@ node_modules/
 .env
 evals/baseline.json
 evals/v0/out/
+evals/scenarios/out/
 dist/
 build/
 coverage/

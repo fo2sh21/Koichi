@@ -1,0 +1,1 @@
+{"approve":"none","id":"py-cli-flag","mode":"auto","prompt":"Add an `--upper` flag to `greet.py` that uppercases the whole greeting. Add a test covering the new flag to `test_greet.py`. All tests must pass via `python -m unittest`.","tags":["cli"],"timeoutSec":300,"title":"Add an --upper flag to the greet CLI"}

@@ -1,0 +1,1 @@
+{"approve":"none","id":"windows-paths","mode":"auto","prompt":"In `data/config.ini` change `theme=light` to `theme=dark`, keeping the file's CRLF line endings. Then append the exact line `visited: yes` to `my folder/notes file.txt`.","tags":["paths"],"timeoutSec":300,"title":"Edit the INI and the spaced path"}

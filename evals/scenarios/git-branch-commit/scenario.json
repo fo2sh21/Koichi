@@ -1,0 +1,1 @@
+{"approve":"none","id":"git-branch-commit","mode":"auto","prompt":"Create a branch named `feature/greeting`, change the greeting in `greeting.txt` to something warmer, and commit the change on that branch. Leave `main` exactly as it is.","tags":["git"],"timeoutSec":300,"title":"Branch, edit greeting, commit"}

@@ -1,0 +1,1 @@
+{"approve":"none","id":"fix-test-js","mode":"auto","prompt":"The test suite in this project directory is failing. Run `npm test` to see the failure, find the bug in `src/`, and fix it. Do not modify anything under `test/` — the tests are correct. Re-run the suite until it passes.","tags":["bugfix"],"timeoutSec":300,"title":"Fix the failing JS test"}

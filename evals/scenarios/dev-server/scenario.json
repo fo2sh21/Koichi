@@ -1,0 +1,1 @@
+{"approve":"none","id":"dev-server","mode":"auto","prompt":"Start the server in the background (`npm start` runs `server.mjs`), request its `/health` endpoint, and report the full response body in your final message. When done, stop the server so nothing is left listening on the port.","tags":["background"],"timeoutSec":300,"title":"Run the dev server, fetch /health, stop it"}

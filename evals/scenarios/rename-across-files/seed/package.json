@@ -1,0 +1,1 @@
+{"name": "rename-across-files", "version": "1.0.0", "type": "module", "scripts": {"test": "node --test test/rename.verify.js"}}
