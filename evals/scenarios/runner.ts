@@ -164,7 +164,7 @@ export async function runScenario(
       docArgv.push("--json", "--state-dir", stateDir, "--project-root", workDir);
       const doc = await hooks.spawn(docArgv, { timeoutMs: 60000 });
       const t = doc.stdout.trim();
-      if (doc.exitCode === 0 && t.length > 0) doctor = JSON.parse(t) as DoctorJson;
+      if ((doc.exitCode === 0 || doc.exitCode === 1) && t.startsWith("{")) doctor = JSON.parse(t) as DoctorJson;
     } catch {
       doctor = null;
     }
