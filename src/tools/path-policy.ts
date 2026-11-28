@@ -117,19 +117,25 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
 }
 
-export function isPolicyWritePath(absPath: string, projectRoot: string): boolean {
-  const norm = resolve(absPath);
+export function policyFilePaths(projectRoot: string): string[] {
+  const out: string[] = [];
   const userPath = process.env[USER_CONFIG_ENV];
-  if (userPath !== undefined && userPath.length > 0 && norm === resolve(userPath)) return true;
-  if (userPath === undefined || userPath.length === 0) {
-    if (norm === resolve(join(homeFallback(), APP_DIR, "config.json"))) return true;
-  }
+  out.push(userPath !== undefined && userPath.length > 0 ? resolve(userPath) : resolve(join(homeFallback(), APP_DIR, "config.json")));
   const appDir = resolve(join(projectRoot, APP_DIR));
-  return (
-    norm === resolve(join(appDir, "policy.json")) ||
-    norm === resolve(join(appDir, "config.json")) ||
-    norm === resolve(join(appDir, "config.local.json"))
-  );
+  for (const name of ["policy.json", "config.json", "config.local.json"]) out.push(join(appDir, name));
+  return out;
+}
+
+function samePath(a: string, b: string): boolean {
+  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+export function isPolicyWritePath(absPath: string, projectRoot: string): boolean {
+  const cands = [resolve(absPath), safeCanonicalAbs(resolve(absPath))];
+  return policyFilePaths(projectRoot).some((p) => {
+    const targets = [p, safeCanonicalAbs(p)];
+    return cands.some((c) => targets.some((t) => samePath(c, t)));
+  });
 }
 
 function matchesSelfConfigPathSuffix(targetPath: string): boolean {

@@ -10,6 +10,7 @@ import { finalClassification } from "../classify.ts";
 import { categoriesFor, type CallFacts, type PermCategory } from "./categories.ts";
 import type { MergedPermissions, PermSource } from "./config.ts";
 import { decide, type PermMode } from "./decide.ts";
+import { commandTextNamesPolicy } from "./policy-text.ts";
 import { DEFAULT_TABLE } from "./table.ts";
 
 export interface PermissionVerdictInfo {
@@ -106,6 +107,7 @@ function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: stri
   const command = (args as { command?: unknown }).command;
   if (typeof command !== "string" || command.length === 0) return false;
   const parsed = parseCommand(command);
+  if (commandTextNamesPolicy(command, parsed.ok ? parsed.chain : undefined)) return true;
   if (!parsed.ok) return false;
   for (const stage of parsed.chain.stages) {
     if (stage.argv.length === 0) continue;
