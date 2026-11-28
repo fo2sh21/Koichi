@@ -1,5 +1,5 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { writeReport, type RunReport } from "./report.ts";
@@ -28,7 +28,7 @@ export async function realSpawn(argv: string[], opts: { cwd?: string; timeoutMs:
     cwd: opts.cwd,
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, MSYS_NO_PATHCONV: "1", MSYS_NO_PATHFWD: "1" },
+    env: { ...process.env, KOICHI_USER_CONFIG: process.env.KOICHI_USER_CONFIG || join(homedir(), ".koichi", "config.json"), MSYS_NO_PATHCONV: "1", MSYS_NO_PATHFWD: "1" },
   });
   const timer = setTimeout(() => {
     try {
