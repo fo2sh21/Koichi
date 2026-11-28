@@ -39,6 +39,7 @@ const BUILTIN_HINTS: Readonly<Record<string, string>> = {
 
 const DEFAULT_PATHEXT = [".COM", ".EXE", ".BAT", ".CMD"];
 const SHIM_TARGET = /"([^"\r\n]*?\.(?:js|mjs|cjs))"/g;
+const SHIM_SET = /^\s*SET\s+"([A-Za-z_][A-Za-z0-9_]*)=([^"\r\n]*)"/gim;
 
 function envValue(env: Record<string, string | undefined>, key: string): string | undefined {
   if (process.platform === "win32") {
@@ -75,10 +76,20 @@ function resolveShim(name: string, shimPath: string): ExeResolution {
   }
   if (text.includes("\0")) return batchRefused(name);
   const dir = dirname(shimPath);
+  const dp0 = (s: string) => s.replace(/%~dp0%/gi, dir + sep).replace(/%dp0%/gi, dir + sep).replace(/%~dp0/gi, dir + sep);
+  const vars = new Map<string, string>();
+  for (const sm of text.matchAll(SHIM_SET)) {
+    const key = sm[1]!.toUpperCase();
+    if (!vars.has(key)) vars.set(key, dp0(sm[2]!));
+  }
+  const lines = text.split(/\r?\n/);
+  const runLines = lines.filter((l) => l.includes("%*") && !/^\s*SET\s/i.test(l));
+  const quoted = [...runLines, ...lines.filter((l) => !/^\s*SET\s/i.test(l))].join("\n");
+  const scan = quoted.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (whole, v: string) => vars.get(v.toUpperCase()) ?? whole);
   SHIM_TARGET.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = SHIM_TARGET.exec(text)) !== null) {
-    const expanded = m[1]!.replace(/%~dp0%/gi, dir + sep).replace(/%dp0%/gi, dir + sep).replace(/%~dp0/gi, dir + sep);
+  while ((m = SHIM_TARGET.exec(scan)) !== null) {
+    const expanded = dp0(m[1]!);
     if (/%[^%]*%/.test(expanded)) continue;
     const abs = resolve(dir, expanded);
     if (!/\.(js|mjs|cjs)$/i.test(abs)) continue;
