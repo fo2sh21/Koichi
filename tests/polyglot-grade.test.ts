@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gradeExercise } from "../evals/polyglot/grade.ts";
 import { prepareExercise, resolveExercises } from "../evals/polyglot/prepare.ts";
 import { realPolySpawn } from "../evals/polyglot/runner.ts";
+
+const hasPytest = spawnSync("python", ["-m", "pytest", "--version"]).status === 0;
 
 const hooks = { spawn: realPolySpawn };
 
@@ -31,7 +34,7 @@ function makeSource(kind: "pass" | "fail", lang: "javascript" | "python"): { roo
   return { root, tmpRoot };
 }
 
-test("grade passes a good solution and fails a bad one, javascript and python", async () => {
+test.skipIf(!hasPytest)("grade passes a good solution and fails a bad one, javascript and python", async () => {
   const cases = [
     makeSource("pass", "javascript"),
     makeSource("fail", "javascript"),
@@ -76,7 +79,7 @@ test("grade restores an agent-edited test file and flags it", async () => {
   }
 });
 
-test("grade restores an agent-edited python test file and flags it", async () => {
+test.skipIf(!hasPytest)("grade restores an agent-edited python test file and flags it", async () => {
   const c = makeSource("pass", "python");
   try {
     const spec = resolveExercises(c.root, { python: ["demo"] })[0]!;
