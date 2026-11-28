@@ -1,0 +1,1 @@
+{"approve":"none","id":"bulk-rename","mode":"auto","prompt":"Rename every `.jpeg` file in this directory tree (nested folders included; one folder name contains a space) to the same name with a `.jpg` extension, keeping file contents byte-identical. No `.jpeg` files may remain.","tags":["terminal"],"timeoutSec":300,"title":"Rename .jpeg to .jpg"}

@@ -1,0 +1,1 @@
+{"approve":"none","id":"merge-dedupe","mode":"auto","prompt":"Combine `a.txt` and `b.txt` into `merged.txt`: the unique lines appearing in either file, with trailing whitespace trimmed, sorted alphabetically, one per line with LF line endings.","tags":["terminal"],"timeoutSec":300,"title":"Merge and dedupe two files"}

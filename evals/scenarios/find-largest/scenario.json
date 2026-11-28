@@ -1,0 +1,1 @@
+{"approve":"none","id":"find-largest","mode":"auto","prompt":"This directory tree holds about 20 files in nested folders (some names contain spaces). Find the largest file by size and write its path relative to this directory, using forward slashes, to `answer.txt` (a single line).","tags":["terminal"],"timeoutSec":300,"title":"Find the largest file"}

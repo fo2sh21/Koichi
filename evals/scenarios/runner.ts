@@ -20,6 +20,7 @@ export interface RunAllOpts {
   outDir: string;
   model?: string;
   only?: string[];
+  tag?: string;
   modeOverride?: "auto" | "build" | "smart";
 }
 
@@ -212,6 +213,7 @@ export async function runAll(
   for (const dir of scenarioDirs) {
     const meta = loadMeta(dir);
     if (opts.only !== undefined && !opts.only.includes(meta.id)) continue;
+    if (opts.tag !== undefined && !meta.tags.includes(opts.tag)) continue;
     console.log(`--- scenario ${meta.id}: ${meta.title}`);
     const { result, doctor } = await runScenario(meta, dir, opts, hooks, harnessRoot, stateDir);
     report.results.push(result);

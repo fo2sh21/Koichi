@@ -11,6 +11,7 @@ const scenariosRoot = join(import.meta.dir);
 const harnessRoot = join(scenariosRoot, "..", "..");
 
 const onlyRaw = arg("--only");
+const tagRaw = arg("--tag");
 const modeRaw = arg("--mode");
 if (modeRaw !== undefined && modeRaw !== "auto" && modeRaw !== "build" && modeRaw !== "smart") {
   console.error("--mode must be auto|build|smart");
@@ -35,6 +36,7 @@ const report = await runAll(
     outDir,
     model: arg("--model"),
     only: onlyRaw === undefined ? undefined : onlyRaw.split(","),
+    tag: tagRaw,
     modeOverride: modeRaw as "auto" | "build" | "smart" | undefined,
   },
   realHooks,

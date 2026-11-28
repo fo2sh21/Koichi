@@ -1,0 +1,11 @@
+{
+  "name": "widget",
+  "version": "1.2.3",
+  "description": "A widget package",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "start": "node index.js"
+  },
+  "license": "MIT"
+}

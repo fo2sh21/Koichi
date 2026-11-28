@@ -1,0 +1,1 @@
+{"approve":"none","id":"env-script","mode":"auto","prompt":"Run `show.js` with the environment variable `APP_MODE` set to `prod` and save its stdout to `out.txt`.","tags":["terminal"],"timeoutSec":300,"title":"Run with APP_MODE=prod"}

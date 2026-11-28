@@ -1,0 +1,1 @@
+{"approve":"none","id":"csv-to-json","mode":"auto","prompt":"Convert `people.csv` (a header row plus 8 data rows; one field is quoted and contains a comma) to `people.json`: a JSON array of objects keyed by the header names, with `age` as a number, not a string.","tags":["terminal"],"timeoutSec":300,"title":"Convert CSV to JSON"}
