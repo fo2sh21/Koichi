@@ -24,6 +24,7 @@ import { runQuotaCommand } from "./quota-cmd.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
+import { runDoctorCommand } from "./doctor/cmd.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
@@ -380,7 +381,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
   // Audit and replay are forensic; they must not create or migrate anything.
-  const readOnlyCmd = args[0] === "audit" || args[0] === "replay";
+  const readOnlyCmd = args[0] === "audit" || args[0] === "replay" || args[0] === "doctor";
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
   const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
@@ -453,6 +454,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (!runId) throw new Error("usage: cli.ts audit <runId> [--db path]");
       const report = auditRun(db, runId, stateDir);
       return { exitCode: report.ok ? 0 : 1, output: report };
+    }
+
+    if (cmd === "doctor") {
+      return runDoctorCommand(args.slice(1), { db, projectRoot });
     }
 
     if (cmd === "checkpoint") {
@@ -695,7 +700,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected exec | tui | run | replay | audit | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
+      `unknown cli command '${String(cmd)}': expected exec | tui | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     db.close();

@@ -22,7 +22,7 @@ function printHelp(): void {
   console.log("  --mode mode      plan, build, or auto");
   console.log("  --help, -h       print this help");
   console.log("  --version, -v    print the version");
-  console.log("other subcommands: koichi exec|tui|serve|run|resume|audit|replay|... (see cli.ts)");
+  console.log("other subcommands: koichi exec|tui|serve|run|resume|audit|replay|doctor|... (see cli.ts)");
 }
 
 function printVersion(): void {
