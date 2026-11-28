@@ -3,6 +3,7 @@ import type { RenderContext } from "@opentui/core";
 import type { Row } from "../store.ts";
 import { sanitizeText } from "../sanitize.ts";
 import { prettyToolResult } from "./tool-pretty.ts";
+import { splitUnverified } from "./unverified.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
 
 export interface TranscriptView {
@@ -108,12 +109,31 @@ export function createTranscript(ctx: RenderContext, theme: Theme = DARK_THEME):
   const buildRowNode = (row: Row, opts: TranscriptOptions): BoxRenderable | MarkdownRenderable => {
     const text = sanitizeText(rowText(row, opts));
     if (row.kind === "assistant") {
-      return new MarkdownRenderable(ctx, {
-        content: text || " ",
+      const md = new MarkdownRenderable(ctx, {
         streaming: row.live === true,
         syntaxStyle: style,
         marginBottom: 1,
       });
+      if (row.live === true) {
+        md.content = text || " ";
+        return md;
+      }
+      const split = splitUnverified(row.text);
+      md.content = sanitizeText(split.body) || " ";
+      if (split.items === null) return md;
+      const wrap = new BoxRenderable(ctx, { flexDirection: "column", marginBottom: 1 });
+      wrap.add(md);
+      const warn = new BoxRenderable(ctx, {
+        flexDirection: "column",
+        border: true,
+        borderColor: theme.warning,
+        paddingLeft: 1,
+        paddingRight: 1,
+      });
+      warn.add(new TextRenderable(ctx, { content: "⚠ not verified", fg: theme.warning }));
+      for (const item of split.items) warn.add(new TextRenderable(ctx, { content: sanitizeText(item), fg: theme.text }));
+      wrap.add(warn);
+      return wrap;
     }
     const { label, fg, textFg } = prefix(row, theme);
     const wrap = new BoxRenderable(ctx, { flexDirection: "row", marginBottom: 1 });
@@ -140,9 +160,10 @@ export function createTranscript(ctx: RenderContext, theme: Theme = DARK_THEME):
       cache[prefixLen]!.node instanceof MarkdownRenderable
     ) {
       const row = visible[prefixLen] as Extract<Row, { kind: "assistant" }>;
+      if (row.live !== true && splitUnverified(row.text).items !== null) break;
       const md = cache[prefixLen]!.node as MarkdownRenderable;
       md.streaming = row.live === true;
-      md.content = sanitizeText(row.text) || " ";
+      md.content = (row.live === true ? sanitizeText(row.text) : sanitizeText(splitUnverified(row.text).body)) || " ";
       cache[prefixLen]!.sig = sigs[prefixLen]!;
       prefixLen++;
       while (prefixLen < cache.length && prefixLen < visible.length && cache[prefixLen]!.sig === sigs[prefixLen]) {

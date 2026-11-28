@@ -66,7 +66,7 @@ describe("rt2: tool-call id collisions in newestDeliveredContent and sendModelTu
     const profile: DialectProfile = {
       ...OPENCODE_GO,
       passBack: "none",
-      governor: { effectiveWindow: 12_000 },
+      governor: { effectiveWindow: 12_500 },
     };
 
     const manifest: GraphManifestSpec = {
