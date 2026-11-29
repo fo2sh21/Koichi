@@ -23,7 +23,7 @@ describe("sc-4: non-exact secrets in reasoning are stored raw and passed back", 
       ],
       toolCalls: [],
     });
-    if (res.item.kind !== "assistant") return;
+    if (res.item.kind !== "assistant") throw new Error(`expected an assistant item, got ${res.item.kind}`);
     const kept = res.item.reasoning.filter((r) => !r.dropped).map((r) => r.text).join("");
     expect(kept).not.toContain(encodeURIComponent(secret));
     expect(kept).not.toContain(secret);

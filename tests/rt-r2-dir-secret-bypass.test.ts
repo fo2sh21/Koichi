@@ -47,19 +47,19 @@ describe("RT2-FS-02: directory move/delete bypasses the secret hard deny", () =>
     expect(check("delete_path", { path: join(root, ".env") }, allowAll(root, ext)).verdict).toBe("deny");
   });
 
-  test("moving a directory containing a secret is allowed in allow-all mode", () => {
+  test("moving a directory containing a secret is refused in allow-all mode", () => {
     const { root, ext, sub } = setup();
     const v = check("move_path", { from: sub, to: join(root, "data2") }, allowAll(root, ext));
     expect(v.verdict).toBe("deny");
   });
 
-  test("moving a directory containing a secret outside the root is allowed in allow-all mode", () => {
+  test("moving a directory containing a secret outside the root is refused in allow-all mode", () => {
     const { root, ext, sub } = setup();
     const v = check("move_path", { from: sub, to: join(ext, "data") }, allowAll(root, ext));
     expect(v.verdict).toBe("deny");
   });
 
-  test("recursively deleting a directory containing a secret is allowed in allow-all mode", () => {
+  test("recursively deleting a directory containing a secret is refused in allow-all mode", () => {
     const { root, ext, sub } = setup();
     const v = check("delete_path", { path: sub, recursive: true }, allowAll(root, ext));
     expect(v.verdict).toBe("deny");

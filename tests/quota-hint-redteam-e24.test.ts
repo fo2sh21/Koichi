@@ -15,7 +15,7 @@ function scratch() {
   return { base, root, stateDir };
 }
 
-test("quota error hint from provider reaches stdout raw", async () => {
+test("quota error hint from provider is sanitized before stdout", async () => {
   const { base, root, stateDir } = scratch();
   writeFileSync(
     join(base, "config.json"),

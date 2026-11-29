@@ -70,8 +70,8 @@ describe("file key backend", () => {
     await backend.delete("host-abc");
     expect(await backend.get("host-abc")).toBeNull();
     for (const name of ["Bad", "a/b", "..", "", "A B"]) {
-      expect(backend.get(name)).rejects.toThrow();
-      expect(backend.set(name, "x")).rejects.toThrow();
+      await expect(backend.get(name)).rejects.toThrow();
+      await expect(backend.set(name, "x")).rejects.toThrow();
     }
   });
 

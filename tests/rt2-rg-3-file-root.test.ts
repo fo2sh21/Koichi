@@ -33,13 +33,7 @@ describe("rg-3: sessions.create accepts a regular file as projectRoot", () => {
     try {
       client.call("sessions.create", { projectRoot: fileRoot, mode: "build" }, 10);
       const res = await client.reply();
-      expect("error" in res).toBe(true);
-      if (!("error" in res)) {
-        const sessionId = (res["result"] as { session: { sessionId: string } }).session.sessionId;
-        client.call("files.read", { sessionId, path: "not-a-dir.txt" }, 11);
-        const read = await client.reply();
-        expect("error" in read).toBe(true);
-      }
+      expect(res).toMatchObject({ error: { code: -32602, message: expect.stringContaining("existing absolute directory") } });
     } finally {
       client.close();
       await daemon.close();
