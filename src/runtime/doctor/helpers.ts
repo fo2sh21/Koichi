@@ -1,5 +1,6 @@
 import type { LogEvent } from "../../core/event-log.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { sanitizeText } from "../../client/sanitize.ts";
 import type { DoctorCheckInput } from "./checks.ts";
 
 export const COMMAND_TOOLS: ReadonlySet<string> = new Set(["run_cmd", "gh", "git_commit", "background"]);
@@ -11,6 +12,7 @@ export function sanitizeLine(s: string): string {
   } catch {
     out = s;
   }
+  out = sanitizeText(out);
   out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
   if (out.length > 120) out = out.slice(0, 117) + "...";
   return out;

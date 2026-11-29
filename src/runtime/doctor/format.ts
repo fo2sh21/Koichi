@@ -37,7 +37,7 @@ export function formatText(report: DoctorReport): string {
   const t = report.totals;
   const byTool = Object.entries(t.toolCallsByTool)
     .sort((a, b) => b[1] - a[1])
-    .map(([k, v]) => `${k}x${v}`)
+    .map(([k, v]) => `${sanitizeLine(k)}x${v}`)
     .join(", ");
   lines.push(
     `totals: model calls ${t.modelCalls}, tool calls ${t.toolCalls}${byTool ? ` (${byTool})` : ""}, in ${t.tokensIn} / cached ${t.tokensCached} / new ${t.tokensNew} / out ${t.tokensOut} / reasoning ${t.tokensReasoning}, cost ${fmtUsd(t.costUsd)}, cache ${fmtPct(t.cacheShare)}, wall ${Math.round(t.wallTimeMs / 1000)}s, ${t.modelCallsPerToolCall.toFixed(2)} model calls per tool call`,
