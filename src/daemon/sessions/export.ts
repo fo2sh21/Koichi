@@ -220,6 +220,7 @@ export async function streamSessionExport(
   for (let i = 0; i < payloadText.length; i += chunkSize) {
     chunks.push(payloadText.slice(i, i + chunkSize));
   }
+  let prevYield = Date.now();
   for (let i = 0; i < chunks.length; i++) {
     if (deps.isClosed()) return 0;
     deps.send("export.chunk", { sessionId, exportId, chunk: chunks[i], index: i });
@@ -229,10 +230,16 @@ export async function streamSessionExport(
         if (Date.now() > deadline) return 0;
         await new Promise<void>((resolve) => setTimeout(resolve, 5));
       }
+      const now = Date.now();
+      if ((i & 63) === 0 && now !== prevYield) {
+        prevYield = now;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
     } else {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   if (deps.isClosed()) return 0;
   deps.send("export.done", { sessionId, exportId, chunks: chunks.length });
   appendEvent(
