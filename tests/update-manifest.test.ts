@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
   compareSemver,
   currentPlatform,
+  defaultFetchJson,
   GITHUB_MANIFEST_ASSET,
   GITHUB_RELEASES_URL,
+  isGithubUrl,
   parseManifest,
   pickAsset,
+  resolveGithubToken,
   resolveManifest,
 } from "../src/runtime/update/manifest.ts";
 
@@ -123,5 +126,98 @@ describe("resolveManifest", () => {
     await expect(
       resolveManifest({ flagUrl: "https://x.example/m.json", fetchJson: async () => ({ nope: true }) }),
     ).rejects.toThrow(/release manifest/);
+  });
+});
+
+describe("github token auth", () => {
+  const TOKEN_URL = "https://api.github.com/download/v2/manifest.json";
+  const releaseJson = {
+    tag_name: "v2.0.0",
+    assets: [
+      { name: "koichi-win-x64.exe", url: "https://api.github.com/assets/exe-id", browser_download_url: "https://github.com/download/v2/koichi-win-x64.exe" },
+      { name: GITHUB_MANIFEST_ASSET, browser_download_url: TOKEN_URL },
+    ],
+  };
+
+  test("GITHUB_TOKEN is sent only to github hosts and api urls are recorded", async () => {
+    const seen: Array<{ url: string; headers?: Record<string, string> }> = [];
+    const fetchJson = async (url: string, headers?: Record<string, string>): Promise<unknown> => {
+      seen.push({ url, headers });
+      if (url === GITHUB_RELEASES_URL) return releaseJson;
+      if (url === TOKEN_URL) return { ...MANIFEST, version: "2.0.0" };
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    const resolved = await resolveManifest({ fetchJson, getToken: async () => "tok-123" });
+    expect(resolved.authenticated).toBe(true);
+    expect(resolved.apiDownloadUrls["koichi-win-x64.exe"]).toBe("https://api.github.com/assets/exe-id");
+    for (const call of seen) {
+      expect(call.headers?.Authorization).toBe("Bearer tok-123");
+    }
+  });
+
+  test("a token is never sent to non-github hosts", async () => {
+    let headers: Record<string, string> | undefined;
+    const fetchJson = async (_url: string, h?: Record<string, string>): Promise<unknown> => {
+      headers = h;
+      return MANIFEST;
+    };
+    const resolved = await resolveManifest({
+      flagUrl: "https://other.example/manifest.json",
+      fetchJson,
+      getToken: async () => "tok-123",
+    });
+    expect(resolved.authenticated).toBe(false);
+    expect(headers).toBeUndefined();
+  });
+
+  test("the token never appears in results or errors", async () => {
+    const secret = "SECRET-TOKEN-ABC-123";
+    const fetchJson = async (url: string): Promise<unknown> => {
+      if (url === GITHUB_RELEASES_URL) return releaseJson;
+      if (url === TOKEN_URL) return { ...MANIFEST, version: "2.0.0" };
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    const resolved = await resolveManifest({ fetchJson, getToken: async () => secret });
+    expect(resolved.authenticated).toBe(true);
+    expect(JSON.stringify(resolved)).not.toContain(secret);
+    const failing = async (): Promise<unknown> => {
+      throw new Error("500 Server Error");
+    };
+    const err = await resolveManifest({ fetchJson: failing, getToken: async () => secret }).catch((e: unknown) => e);
+    expect(String((err as Error)?.message ?? err)).not.toContain(secret);
+  });
+
+  test("a 404 on github without a token hints at private-rate-limit auth", async () => {
+    const notFound = async (): Promise<Response> => new Response("nope", { status: 404 });
+    const fetchJson = defaultFetchJson(30000, notFound);
+    await expect(fetchJson("https://api.github.com/repos/o/r/releases/latest")).rejects.toThrow(/token|rate/i);
+    await expect(fetchJson("https://api.github.com/x", { Authorization: "Bearer t" })).rejects.toThrow(
+      /^failed to fetch https:\/\/api\.github\.com\/x: HTTP 404$/,
+    );
+    await expect(fetchJson("https://other.example/m.json")).rejects.toThrow(
+      /^failed to fetch https:\/\/other\.example\/m\.json: HTTP 404$/,
+    );
+  });
+
+  test("resolveGithubToken prefers env, then gh, then undefined", async () => {    await expect(resolveGithubToken({ env: { GITHUB_TOKEN: "env-tok" }, runGhAuthToken: () => "gh-tok" })).resolves.toBe(
+      "env-tok",
+    );
+    await expect(resolveGithubToken({ env: {}, runGhAuthToken: () => "gh-tok" })).resolves.toBe("gh-tok");
+    await expect(
+      resolveGithubToken({
+        env: {},
+        runGhAuthToken: () => {
+          throw new Error("no gh");
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  test("isGithubUrl matches github hosts only, never cdn or third parties", () => {
+    expect(isGithubUrl("https://api.github.com/x")).toBe(true);
+    expect(isGithubUrl("https://github.com/x")).toBe(true);
+    expect(isGithubUrl("https://uploads.github.com/x")).toBe(false);
+    expect(isGithubUrl("https://objects.githubusercontent.com/x")).toBe(false);
+    expect(isGithubUrl("https://other.example/m.json")).toBe(false);
   });
 });
