@@ -84,9 +84,15 @@ export async function executeModelTurn(
   const postGovernBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
   if (postGovernBudget) return { ok: false, earlyOutcome: postGovernBudget };
 
-  const swapped = await runWithInactivityTimeout(rc, `toolset-swap(${node.id})`, (signal) =>
-    maybeSwapToolsets(rc, provider, node.id, signal, preTurnCursor, preTurnFrames),
-  );
+  let swapped: GraphRunOutcome | null;
+  try {
+    swapped = await runWithInactivityTimeout(rc, `toolset-swap(${node.id})`, (signal) =>
+      maybeSwapToolsets(rc, provider, node.id, signal, preTurnCursor, preTurnFrames),
+    );
+  } catch (e) {
+    if (!(e instanceof WatchdogTimeoutError)) throw e;
+    swapped = handleBreakerTrigger(rc, "no_progress", e.message, { nodeId: node.id, reason: e.message }, preTurnCursor, preTurnFrames);
+  }
   if (swapped) return { ok: false, earlyOutcome: swapped };
 
   let sent: SentTurn;
