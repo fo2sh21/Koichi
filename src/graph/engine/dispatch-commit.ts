@@ -1,4 +1,4 @@
-import { appendEvent, appendEventGuarded, GuardRejected, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
+import { appendEvent, appendEventGuarded, cachedStatement, GuardRejected, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
 import { checkWritePathFence, recordFenceLost } from "../../core/lease.ts";
 import { writeManifest } from "../../core/state-dir.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolDef } from "../../tools/contracts.ts";
@@ -68,7 +68,9 @@ export function commitToolResult(input: {
                 return fence.detail;
               }
             }
-            const liveRunRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+            const liveRunRow = cachedStatement(db, "SELECT status FROM runs WHERE id = ?").get(runId) as {
+              status: string;
+            } | null;
             if (liveRunRow && ["interrupted", "cancelled", "failed", "timed_out", "done_unverified"].includes(liveRunRow.status)) {
               liveStatus = liveRunRow.status;
               return liveRunRow.status;

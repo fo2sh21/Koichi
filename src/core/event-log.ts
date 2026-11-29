@@ -58,6 +58,10 @@ function q(db: Database, sql: string): Statement {
   return stmt;
 }
 
+export function cachedStatement(db: Database, sql: string): Statement {
+  return q(db, sql);
+}
+
 const SECRET_SUBSTRINGS = [
   "token",
   "api_key",
