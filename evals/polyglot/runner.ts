@@ -113,7 +113,7 @@ export function execArgv(harnessRoot: string, workDir: string, stateDir: string,
     "--mode",
     mode,
     "--approve",
-    "none",
+    "deny",
   ];
   if (model !== undefined) argv.push("--model", model);
   argv.push(prompt);

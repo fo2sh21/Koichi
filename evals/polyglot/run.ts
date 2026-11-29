@@ -13,7 +13,7 @@ const harnessRoot = join(polyRoot, "..", "..");
 const onlyRaw = arg("--only");
 const langRaw = arg("--lang");
 const triesRaw = arg("--tries");
-const modeRaw = arg("--mode") ?? "auto";
+const modeRaw = arg("--mode") ?? "build";
 
 if (langRaw !== undefined && langRaw !== "javascript" && langRaw !== "python") {
   console.error("--lang must be javascript|python");
