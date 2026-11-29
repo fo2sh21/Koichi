@@ -11,6 +11,49 @@ import type { CursorFrame, GraphRunOutcome } from "./types.ts";
 
 type FormattedProposalArgs = ReturnType<typeof formatProposalArgsForLog>;
 
+type RepeatEntry = { sig: string; resultHash: string };
+
+function repeatCountFor(history: readonly RepeatEntry[]): number {
+  if (history.length === 0) return 0;
+  const last = history[history.length - 1];
+  let identicalTailCount = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].sig === last.sig && history[i].resultHash === last.resultHash) {
+      identicalTailCount++;
+    } else {
+      break;
+    }
+  }
+
+  let twoStepCycleCount = 0;
+  if (history.length >= 4) {
+    const a = history[history.length - 2];
+    const b = history[history.length - 1];
+    if (a.sig !== b.sig) {
+      let pairs = 0;
+      for (let i = history.length - 2; i >= 0; i -= 2) {
+        const curA = history[i];
+        const curB = history[i + 1];
+        if (
+          curA &&
+          curB &&
+          curA.sig === a.sig &&
+          curA.resultHash === a.resultHash &&
+          curB.sig === b.sig &&
+          curB.resultHash === b.resultHash
+        ) {
+          pairs++;
+        } else {
+          break;
+        }
+      }
+      twoStepCycleCount = pairs;
+    }
+  }
+
+  return Math.max(identicalTailCount, twoStepCycleCount);
+}
+
 export function trackRepeatCall(input: {
   rc: RunContext;
   nodeId: string;
@@ -32,43 +75,9 @@ export function trackRepeatCall(input: {
   const resultHash = sha256Hex(canonicalJson(stripEphemeralFields(output)));
   callHistory.push({ sig, resultHash });
 
-  let identicalTailCount = 0;
-  for (let i = callHistory.length - 1; i >= 0; i--) {
-    if (callHistory[i].sig === sig && callHistory[i].resultHash === resultHash) {
-      identicalTailCount++;
-    } else {
-      break;
-    }
-  }
-
-  let twoStepCycleCount = 0;
-  if (callHistory.length >= 4) {
-    const a = callHistory[callHistory.length - 2];
-    const b = callHistory[callHistory.length - 1];
-    if (a.sig !== b.sig) {
-      let pairs = 0;
-      for (let i = callHistory.length - 2; i >= 0; i -= 2) {
-        const curA = callHistory[i];
-        const curB = callHistory[i + 1];
-        if (
-          curA &&
-          curB &&
-          curA.sig === a.sig &&
-          curA.resultHash === a.resultHash &&
-          curB.sig === b.sig &&
-          curB.resultHash === b.resultHash
-        ) {
-          pairs++;
-        } else {
-          break;
-        }
-      }
-      twoStepCycleCount = pairs;
-    }
-  }
-
-  const effectiveRepeat = Math.max(identicalTailCount, twoStepCycleCount);
-  if (effectiveRepeat === repeatedWarnCap) {
+  const effectiveRepeat = repeatCountFor(callHistory);
+  const prevRepeat = repeatCountFor(callHistory.slice(0, -1));
+  if (effectiveRepeat === repeatedWarnCap && prevRepeat < repeatedWarnCap) {
     withLogWriteRetry("loop.warn.repeated_call", () =>
       appendEvent(
         db,

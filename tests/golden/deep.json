@@ -1120,10 +1120,6 @@
      },
      {},
      {
-      "tool": "read_file",
-      "reason": "repeated_call_warning"
-     },
-     {
       "nodeId": "loop-1"
      },
      {
@@ -1341,10 +1337,6 @@
       "effectClass": "read"
      },
      {},
-     {
-      "tool": "read_file",
-      "reason": "repeated_call_warning"
-     },
      {
       "nodeId": "loop-1"
      },

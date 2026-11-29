@@ -1309,11 +1309,6 @@
       null
      ],
      [
-      "loop.warn",
-      "kernel",
-      null
-     ],
-     [
       "model.request",
       "kernel",
       null
@@ -1599,11 +1594,6 @@
      ],
      [
       "transcript.append",
-      "kernel",
-      null
-     ],
-     [
-      "loop.warn",
       "kernel",
       null
      ],
