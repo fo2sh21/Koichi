@@ -14,6 +14,7 @@ import { runProbes } from "../calibrate/runner.ts";
 import type { Probe, ProbeContext, ProbeResult } from "../calibrate/types.ts";
 import { resolveBaseUrlEnv } from "../providers/profiles.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { sanitizedWriteErr, sanitizeCliText } from "./cli-sanitize.ts";
 import { profileFor } from "./provider-registry.ts";
 
 export const CALIBRATE_USAGE = "usage: cli.ts calibrate <provider> [--model <id>] [--context-tokens <n>]";
@@ -57,7 +58,7 @@ export async function runCalibrateCommand(
     return { exitCode: 2, output: CALIBRATE_USAGE };
   }
 
-  const writeErr = opts.writeErr ?? ((line: string) => console.error(line));
+  const writeErr = sanitizedWriteErr(opts.writeErr);
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
   for (const w of op.warnings) writeErr(w);
 
@@ -66,7 +67,7 @@ export async function runCalibrateCommand(
   if (profile.wire === "anthropic") {
     return {
       exitCode: 2,
-      output: `calibrate does not support "${providerName}": its probes speak Chat Completions, not Anthropic Messages`,
+      output: sanitizeCliText(`calibrate does not support "${providerName}": its probes speak Chat Completions, not Anthropic Messages`),
     };
   }
   const apiKey = (profile.apiKeyEnv ? process.env[profile.apiKeyEnv] : undefined) || cfg?.apiKey;
@@ -75,7 +76,7 @@ export async function runCalibrateCommand(
     const hint = `set ${profile.apiKeyEnv ? `${profile.apiKeyEnv} or ` : ""}providers.${providerName}.apiKey`;
     return {
       exitCode: 2,
-      output: `provider "${providerName}" has no API key: ${missing}${hint}`,
+      output: sanitizeCliText(`provider "${providerName}" has no API key: ${missing}${hint}`),
     };
   }
 
@@ -123,7 +124,7 @@ export async function runCalibrateCommand(
   const lines = Object.entries(report.results).map(([name, res]) => formatProbeLine(name, res));
   const allErrored = Object.values(report.results).every((res) => res.status === "error");
   if (allErrored) {
-    return { exitCode: 1, output: lines.join("\n") };
+    return { exitCode: 1, output: sanitizeCliText(lines.join("\n")) };
   }
 
   const derived = deriveProfile(report);
@@ -137,5 +138,5 @@ export async function runCalibrateCommand(
 
   lines.push(`fields: ${JSON.stringify(derived.fields)}`);
   lines.push(`profile: ${filePath}`);
-  return { exitCode: 0, output: lines.join("\n") };
+  return { exitCode: 0, output: sanitizeCliText(lines.join("\n")) };
 }

@@ -4,6 +4,7 @@ import { readAntigravityQuota } from "./antigravity.ts";
 import { readClaudeQuota } from "./claude.ts";
 import { readCodexQuota } from "./codex.ts";
 import { readCopilotQuota } from "./copilot.ts";
+import { sanitizeCliText } from "../cli-sanitize.ts";
 
 export interface DisplayQuotaSource {
   name: string;
@@ -46,7 +47,7 @@ export function warnRestrictedOnce(
 ): void {
   if (warnedRestricted.has(name)) return;
   warnedRestricted.add(name);
-  emit(restrictedWarningMessage(name));
+  emit(sanitizeCliText(restrictedWarningMessage(name)));
 }
 
 export function isDisplaySourceEnabled(source: DisplayQuotaSource, cfg?: QuotaConfig): boolean {

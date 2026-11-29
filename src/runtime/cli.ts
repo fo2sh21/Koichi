@@ -23,6 +23,7 @@ import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { resolveGraphRunSetup } from "./graph-run.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
@@ -539,7 +540,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         attachPaths: getFlags("--attach"),
       });
       if (!setup.ok) return { exitCode: setup.exitCode, output: setup.output };
-      if (setup.policyIgnored) console.error(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`);
+      if (setup.policyIgnored) console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`));
       const out = await runGraph(db, runId, manifest, setup.execOpts);
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -569,7 +570,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
       const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
-      if (policy.status === "ignored") console.error(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`);
+      if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
@@ -727,7 +728,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 if (import.meta.main) {
   runCli(process.argv.slice(2))
     .then(({ exitCode, output }) => {
-      if (output !== undefined) console.log(typeof output === "string" ? output : JSON.stringify(output, null, 2));
+      if (output !== undefined) console.log(typeof output === "string" ? sanitizeCliText(output) : JSON.stringify(output, null, 2));
       process.exit(exitCode);
     })
     .catch((e) => {

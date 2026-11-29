@@ -1,6 +1,7 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import { loadRegistryPriceCatalog, splitSpec } from "./provider-registry.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 
@@ -19,7 +20,7 @@ export function resolveCliLiveOptions(
     }
   | { ok: false; exitCode: number; output: string } {
   const op = loadCliOperatorConfig(stateDir, projectRoot);
-  for (const w of op.warnings) console.error(w);
+  for (const w of op.warnings) console.error(sanitizeCliText(w));
   const primarySpec = flagProviders.length > 0 ? flagProviders[flagProviders.length - 1] : op.provider;
   const primaryId = splitSpec(primarySpec ?? "opencode-go").name;
   const priceCatalog = loadRegistryPriceCatalog({ stateDir, pricing: op.pricing });
@@ -30,7 +31,7 @@ export function resolveCliLiveOptions(
   try {
     modelOpts = liveModel(providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }, primarySpec);
   } catch (e) {
-    return { ok: false, exitCode: 2, output: e instanceof Error ? e.message : String(e) };
+    return { ok: false, exitCode: 2, output: sanitizeCliText(e instanceof Error ? e.message : String(e)) };
   }
   const quota = buildQuotaGate(quotaChain(op.fallback, primaryId), op.providers, op.quota);
   return { ok: true, op, primaryId, modelOpts, quota };
@@ -51,6 +52,8 @@ export function warnIfProviderSwitched(db: Database, runId: string, primaryId: s
   if (prior.has(primaryId)) return;
   const prev = prior.size > 0 ? ` (previous requests used ${[...prior].join(", ")})` : "";
   console.error(
-    `warning: resuming run ${runId} with provider "${primaryId}"${prev}; switching provider mid-run loses the cache and may drop reasoning`,
+    sanitizeCliText(
+      `warning: resuming run ${runId} with provider "${primaryId}"${prev}; switching provider mid-run loses the cache and may drop reasoning`,
+    ),
   );
 }

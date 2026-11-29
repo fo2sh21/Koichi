@@ -8,6 +8,7 @@ import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
 import { loadPriceCatalog, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import type { Provider } from "../providers/types.ts";
 
 type Providers = Readonly<Record<string, ProviderConfig>> | undefined;
@@ -40,7 +41,8 @@ export function loadRegistryPriceCatalog(opts: RegistryPriceCatalogOptions): Loa
   const fetchEnabled = opts.forceRefresh
     ? true
     : opts.pricing?.fetch !== false && process.env.HARNESS_DISABLE_PRICE_FETCH !== "1";
-  const writeErr = opts.writeErr ?? ((line: string) => console.error(line));
+  const rawWriteErr = opts.writeErr ?? ((line: string) => console.error(line));
+  const writeErr = (line: string): void => rawWriteErr(sanitizeCliText(line));
   let loaded: LoadedPriceCatalog | undefined;
   loaded = loadPriceCatalog({
     stateDir: opts.stateDir,
@@ -145,7 +147,8 @@ export function resolveNamedProvider(
   const model = (name === "opencode-go" ? env.OPENCODE_GO_MODEL : undefined) || cfg?.model;
   const calibrationModel = pricingOpts?.model ?? model ?? baseProfile.defaultModel;
   const resolvedBaseUrl = baseUrl ?? baseProfile.baseUrl;
-  const writeErr = pricingOpts?.writeErr ?? ((line: string) => console.error(line));
+  const rawWriteErr = pricingOpts?.writeErr ?? ((line: string) => console.error(line));
+  const writeErr = (line: string): void => rawWriteErr(sanitizeCliText(line));
   const profile = applyCalibratedProfile(
     baseProfile,
     name,

@@ -1,5 +1,6 @@
 import type { QuotaBalance, QuotaReading, QuotaSource, QuotaWindow } from "../providers/quota-types.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import { splitSpec } from "./provider-registry.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 import { enabledDisplaySources, type DisplayQuotaSource } from "./quota/registry.ts";
@@ -39,13 +40,15 @@ export async function runQuotaCommand(
   reader: QuotaReader = (source) => source.read(),
 ): Promise<{ exitCode: number; output: string }> {
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
-  for (const w of op.warnings) console.error(w);
+  for (const w of op.warnings) console.error(sanitizeCliText(w));
+  const outerEmit = opts.emitWarning;
+  const emit = outerEmit === undefined ? undefined : (line: string) => outerEmit(sanitizeCliText(line));
   const primaryId = splitSpec(op.provider ?? "opencode-go").name;
   const gate = buildQuotaGate(quotaChain(op.fallback, primaryId), op.providers, op.quota);
   const sources: QuotaSource[] = [...(gate?.sources ?? [])];
   if (opts.all) {
     const seen = new Set(sources.map((s) => s.provider));
-    for (const source of enabledDisplaySources(op.quota, opts.displaySources, opts.emitWarning)) {
+    for (const source of enabledDisplaySources(op.quota, opts.displaySources, emit)) {
       if (seen.has(source.provider)) continue;
       seen.add(source.provider);
       sources.push(source);
@@ -57,5 +60,5 @@ export async function runQuotaCommand(
   const readings = await Promise.all(sources.map((source) => reader(source)));
   const sections = sources.map((source, i) => formatSourceSection(source.provider, readings[i]!).join("\n"));
   const allFailed = readings.every((r) => "error" in r);
-  return { exitCode: allFailed ? 1 : 0, output: sections.join("\n") };
+  return { exitCode: allFailed ? 1 : 0, output: sanitizeCliText(sections.join("\n")) };
 }

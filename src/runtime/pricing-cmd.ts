@@ -1,5 +1,6 @@
 import type { PriceCatalog } from "../providers/price-catalog.ts";
 import { lookupModelPrices } from "../providers/pricing.ts";
+import { sanitizedWriteErr, sanitizeCliText } from "./cli-sanitize.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
 import { loadRegistryPriceCatalog } from "./provider-registry.ts";
 
@@ -28,7 +29,7 @@ function splitModelSpec(spec: string): { provider: string; model: string } {
 }
 
 export async function runPricingRefreshCommand(opts: PricingCommandOptions): Promise<{ exitCode: number; output: string }> {
-  const writeErr = opts.writeErr ?? ((line: string) => console.error(line));
+  const writeErr = sanitizedWriteErr(opts.writeErr);
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
   for (const w of op.warnings) writeErr(w);
 
@@ -50,13 +51,13 @@ export async function runPricingRefreshCommand(opts: PricingCommandOptions): Pro
   const count = countCatalogModels(loaded.catalog);
   return {
     exitCode: fetchFailed ? 1 : 0,
-    output: `prices: ${loaded.source}, fetched ${fetched}, ${count} models`,
+    output: sanitizeCliText(`prices: ${loaded.source}, fetched ${fetched}, ${count} models`),
   };
 }
 
 export function runPricingShowCommand(spec: string, opts: PricingCommandOptions): { exitCode: number; output: string } {
   const { provider, model } = splitModelSpec(spec);
-  const writeErr = opts.writeErr ?? ((line: string) => console.error(line));
+  const writeErr = sanitizedWriteErr(opts.writeErr);
   const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
   for (const w of op.warnings) writeErr(w);
 
@@ -78,17 +79,19 @@ export function runPricingShowCommand(spec: string, opts: PricingCommandOptions)
     nowMs,
   });
   if (!resolved) {
-    return { exitCode: 1, output: `unknown pricing for ${provider}/${model}` };
+    return { exitCode: 1, output: sanitizeCliText(`unknown pricing for ${provider}/${model}`) };
   }
   const { prices, source } = resolved;
   return {
     exitCode: 0,
-    output: [
-      `${provider}/${model} (${source})`,
-      `input       ${prices.inputPerM}`,
-      `cacheRead   ${prices.cachedReadPerM}`,
-      `cacheWrite  ${prices.cacheWritePerM}`,
-      `output      ${prices.outputPerM}`,
-    ].join("\n"),
+    output: sanitizeCliText(
+      [
+        `${provider}/${model} (${source})`,
+        `input       ${prices.inputPerM}`,
+        `cacheRead   ${prices.cachedReadPerM}`,
+        `cacheWrite  ${prices.cacheWritePerM}`,
+        `output      ${prices.outputPerM}`,
+      ].join("\n"),
+    ),
   };
 }

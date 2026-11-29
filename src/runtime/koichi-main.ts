@@ -1,4 +1,5 @@
 import { runCli } from "./cli.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { isCompiled } from "./compiled.ts";
 import { cleanupOldExecutable } from "./update/swap.ts";
@@ -46,7 +47,7 @@ export async function koichiMain(argv: string[]): Promise<number> {
       return await runTuiCommand(argv.map((a) => (a === "-c" ? "--continue" : a)));
     }
     const { exitCode, output } = await runCli(argv);
-    if (output !== undefined) console.log(typeof output === "string" ? output : JSON.stringify(output, null, 2));
+    if (output !== undefined) console.log(typeof output === "string" ? sanitizeCliText(output) : JSON.stringify(output, null, 2));
     return exitCode;
   } catch (e) {
     process.stderr.write(`koichi: ${e instanceof Error ? e.message : String(e)}\n`);
