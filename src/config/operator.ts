@@ -44,6 +44,10 @@ export interface ToolsConfig {
   outputBudget?: number;
 }
 
+export interface UpdateConfig {
+  manifestUrl?: string;
+}
+
 export interface OperatorConfig {
   instructions?: string;
   provider?: string;
@@ -55,6 +59,7 @@ export interface OperatorConfig {
   tools?: ToolsConfig;
   permissions?: PartialPermTable;
   reviewer?: ReviewerConfig;
+  update?: UpdateConfig;
 }
 
 export interface ConfigFile {
@@ -126,7 +131,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "update") {
       continue;
     }
     if (key === "$schema") {
@@ -305,6 +310,29 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
       if (s.token) registerLoadedSecret(s.token);
     }
   }
+  if ("update" in record) {
+    const update = record.update;
+    if (typeof update !== "object" || update === null || Array.isArray(update)) {
+      throw new Error(`operator config ${path}: update must be an object`);
+    }
+    const stored: UpdateConfig = {};
+    for (const [field, fieldValue] of Object.entries(update as Record<string, unknown>)) {
+      if (field === "manifestUrl") {
+        if (typeof fieldValue !== "string" || fieldValue.trim().length === 0) {
+          throw new Error(`operator config ${path}: update.manifestUrl must be a non-empty string`);
+        }
+        try {
+          new URL(fieldValue);
+        } catch {
+          throw new Error(`operator config ${path}: update.manifestUrl must be a valid URL`);
+        }
+        stored.manifestUrl = fieldValue;
+      } else {
+        warnings.push(`operator config ${path}: unknown key "update.${field}" ignored`);
+      }
+    }
+    config.update = stored;
+  }
   return { path, text, config, warnings };
 }
 
@@ -322,6 +350,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let toolsOutputBudget: number | undefined;
   let permissions: PartialPermTable | undefined;
   let reviewer: ReviewerConfig | undefined;
+  let updateManifestUrl: string | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -371,6 +400,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.reviewer !== undefined) {
       reviewer = { ...reviewer, ...layer.reviewer };
     }
+    if (layer.update?.manifestUrl !== undefined) {
+      updateManifestUrl = layer.update.manifestUrl;
+    }
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -383,5 +415,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (toolsOutputBudget !== undefined) out.tools = { outputBudget: toolsOutputBudget };
   if (permissions !== undefined) out.permissions = permissions;
   if (reviewer !== undefined) out.reviewer = reviewer;
+  if (updateManifestUrl !== undefined) out.update = { manifestUrl: updateManifestUrl };
   return out;
 }
