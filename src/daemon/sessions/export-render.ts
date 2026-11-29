@@ -1,4 +1,5 @@
 import { scrubSecrets } from "../../core/event-log.ts";
+import { sanitizeText } from "../../client/sanitize.ts";
 import { EventItem } from "../../protocol/events.ts";
 
 const ESC = String.fromCharCode(27);
@@ -39,7 +40,7 @@ function stripEscapes(text: string): string {
 
 export function clean(text: string): string {
   const scrubbed = scrubSecrets(text);
-  return stripEscapes(typeof scrubbed === "string" ? scrubbed : "");
+  return sanitizeText(stripEscapes(typeof scrubbed === "string" ? scrubbed : ""));
 }
 
 function cleanStrings(value: unknown): unknown {
