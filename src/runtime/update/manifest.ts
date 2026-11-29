@@ -144,6 +144,7 @@ export function defaultFetchJson(
     } catch (e) {
       throw new Error(`failed to fetch ${url}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (res.url.length > 0) assertHttpsOrLoopback(res.url);
     if (!res.ok) {
       if (res.status === 404 && isGithubUrl(url) && !hasAuthHeader(headers)) {
         throw new Error(

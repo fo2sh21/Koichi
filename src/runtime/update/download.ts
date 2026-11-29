@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream, promises as fs } from "node:fs";
+import { assertHttpsOrLoopback } from "../../config/update-url.ts";
 
 export type FetchBytes = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -21,6 +22,7 @@ export async function downloadAsset(opts: {
   } catch (e) {
     throw new Error(`failed to download ${opts.url}: ${e instanceof Error ? e.message : String(e)}`);
   }
+  if (res.url.length > 0) assertHttpsOrLoopback(res.url);
   if (!res.ok || !res.body) {
     throw new Error(`failed to download ${opts.url}: HTTP ${res.status}`);
   }
