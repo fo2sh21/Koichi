@@ -22,28 +22,45 @@ export function dial(endpoint: string): Promise<Socket> {
 export function attach(socket: Socket): RpcClient {
   const decoder = createLineDecoder();
   const buf: Record<string, unknown>[] = [];
-  const waiters: Array<{ pred: (m: Record<string, unknown>) => boolean; res: (m: Record<string, unknown>) => void }> = [];
+  const waiters: Array<{ pred: (m: Record<string, unknown>) => boolean; res: (m: Record<string, unknown>) => void; rej: (e: Error) => void }> = [];
+  const closedError = (): Error => new Error("connection closed while waiting for daemon message");
   socket.on("data", (chunk: Buffer) => {
     for (const decoded of decoder.push(chunk)) {
       if (!decoded.ok) continue;
       const msg = decoded.message as Record<string, unknown>;
       const wi = waiters.findIndex((w) => w.pred(msg));
-      if (wi >= 0) waiters.splice(wi, 1)[0].res(msg);
-      else buf.push(msg);
+      if (wi >= 0) {
+        const [w] = waiters.splice(wi, 1);
+        w.res(msg);
+      } else buf.push(msg);
     }
+  });
+  socket.on("close", () => {
+    const err = closedError();
+    for (const w of waiters.splice(0)) w.rej(err);
   });
   const nextMatching = (pred: (m: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> => {
     const i = buf.findIndex(pred);
     if (i >= 0) return Promise.resolve(buf.splice(i, 1)[0]);
+    if (socket.destroyed) return Promise.reject(closedError());
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("timed out waiting for daemon message")), 15000);
-      waiters.push({
+      const entry = {
         pred,
-        res: (m) => {
+        res: (m: Record<string, unknown>) => {
           clearTimeout(timer);
           resolve(m);
         },
-      });
+        rej: (e: Error) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      };
+      const timer = setTimeout(() => {
+        const wi = waiters.indexOf(entry);
+        if (wi >= 0) waiters.splice(wi, 1);
+        reject(new Error("timed out waiting for daemon message"));
+      }, 15000);
+      waiters.push(entry);
     });
   };
   return {
