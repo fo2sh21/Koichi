@@ -36,6 +36,7 @@ export interface AskHost {
   input: InputView;
   sid(): string;
   paint(): void;
+  submitEditor?(text: string): void;
 }
 
 export interface AskViewState {
@@ -52,6 +53,7 @@ export class AskController {
   private error: { askId: string; message: string } | null = null;
   private busy: string | null = null;
   private focusedAsk: string | null = null;
+  private enterArmedFor: string | null = null;
 
   private h: AskHost;
 
@@ -69,6 +71,7 @@ export class AskController {
     this.error = null;
     this.busy = null;
     this.focusedAsk = null;
+    this.enterArmedFor = null;
   }
 
   denyMode(): boolean {
@@ -100,12 +103,14 @@ export class AskController {
       if (this.focusedAsk !== ask.askId) {
         this.focusedAsk = ask.askId;
         this.selected = 0;
+        this.enterArmedFor = null;
         this.h.input.node.blur();
       }
       return;
     }
     if (this.focusedAsk !== null) {
       this.focusedAsk = null;
+      this.enterArmedFor = null;
       this.h.input.focus();
     }
   }
@@ -158,12 +163,14 @@ export class AskController {
     }
     if (key.name === "tab" && ask.kind !== "verification") {
       key.preventDefault();
+      this.enterArmedFor = ask.askId;
       if (this.h.input.node.focused) this.h.input.node.blur();
       else this.h.input.focus();
       this.h.paint();
       return true;
     }
     if (this.h.input.node.focused || key.ctrl || key.meta) return false;
+    if (key.name !== "return") this.enterArmedFor = ask.askId;
     const choices = askChoices(ask);
     if (key.name === "up" || key.name === "down") {
       key.preventDefault();
@@ -172,6 +179,14 @@ export class AskController {
       return true;
     }
     if (key.name === "return") {
+      if (this.enterArmedFor !== ask.askId) {
+        this.enterArmedFor = ask.askId;
+        this.h.input.focus();
+        const text = this.h.input.node.plainText;
+        if (text.trim().length > 0) this.h.submitEditor?.(text);
+        else this.h.paint();
+        return true;
+      }
       key.preventDefault();
       const choice = choices[Math.min(this.selected, choices.length - 1)]!;
       void this.answer(ask, choice.decision);
