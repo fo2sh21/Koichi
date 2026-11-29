@@ -3,8 +3,9 @@ export function sanitizeText(input: string): string {
   let i = 0;
   const n = input.length;
   while (i < n) {
-    const code = input.charCodeAt(i)!;
-    if (code === 0x1b) {
+    const cp = input.codePointAt(i)!;
+    const len = cp > 0xffff ? 2 : 1;
+    if (cp === 0x1b) {
       const next = i + 1 < n ? input.charCodeAt(i + 1)! : -1;
       if (next === 0x5b) {
         i += 2;
@@ -38,7 +39,7 @@ export function sanitizeText(input: string): string {
       i += 2;
       continue;
     }
-    if (code === 0x9b) {
+    if (cp === 0x9b) {
       i++;
       while (i < n) {
         const c = input.charCodeAt(i)!;
@@ -47,7 +48,7 @@ export function sanitizeText(input: string): string {
       }
       continue;
     }
-    if (code === 0x90 || code === 0x98 || code === 0x9d || code === 0x9e || code === 0x9f) {
+    if (cp === 0x90 || cp === 0x98 || cp === 0x9d || cp === 0x9e || cp === 0x9f) {
       i++;
       while (i < n) {
         const c = input.charCodeAt(i)!;
@@ -63,11 +64,11 @@ export function sanitizeText(input: string): string {
       }
       continue;
     }
-    if (code >= 0x80 && code <= 0x9f) {
-      i++;
+    if (cp >= 0x80 && cp <= 0x9f) {
+      i += len;
       continue;
     }
-    if (code === 0x0d) {
+    if (cp === 0x0d) {
       if (i + 1 < n && input.charCodeAt(i + 1) === 0x0a) {
         out += "\n";
         i += 2;
@@ -76,28 +77,39 @@ export function sanitizeText(input: string): string {
       }
       continue;
     }
-    if (code === 0x0a || code === 0x09) {
-      out += input[i]!;
-      i++;
+    if (cp === 0x0a || cp === 0x09) {
+      out += String.fromCodePoint(cp);
+      i += len;
       continue;
     }
-    if (code <= 0x08 || code === 0x0b || code === 0x0c || (code >= 0x0e && code <= 0x1f) || code === 0x7f) {
-      i++;
+    if (cp <= 0x08 || cp === 0x0b || cp === 0x0c || (cp >= 0x0e && cp <= 0x1f) || cp === 0x7f) {
+      i += len;
       continue;
     }
     if (
-      (code >= 0x200b && code <= 0x200f) ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2060 && code <= 0x2064) ||
-      (code >= 0x2066 && code <= 0x2069) ||
-      code === 0x061c ||
-      code === 0xfeff
+      (cp >= 0x200b && cp <= 0x200f) ||
+      (cp >= 0x202a && cp <= 0x202e) ||
+      (cp >= 0x2060 && cp <= 0x2064) ||
+      (cp >= 0x2066 && cp <= 0x2069) ||
+      cp === 0x061c ||
+      cp === 0xfeff ||
+      cp === 0x00ad ||
+      cp === 0x115f ||
+      cp === 0x1160 ||
+      cp === 0x180e ||
+      cp === 0x2028 ||
+      cp === 0x2029 ||
+      cp === 0x3164 ||
+      cp === 0xffa0 ||
+      (cp >= 0xfe00 && cp <= 0xfe0f) ||
+      (cp >= 0xe0000 && cp <= 0xe007f) ||
+      (cp >= 0xe0100 && cp <= 0xe01ef)
     ) {
-      i++;
+      i += len;
       continue;
     }
-    out += input[i]!;
-    i++;
+    out += String.fromCodePoint(cp);
+    i += len;
   }
   return out;
 }
