@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { connectLocal, connectStreams, requireLocalCredential } from "../client/transports.ts";
 import { ClientRpcError, type ClientInfo, type DaemonClient } from "../client/types.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
+import { isCompiled } from "./compiled.ts";
 import { KOICHI_VERSION } from "./version.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
@@ -10,6 +11,11 @@ import type { Credential } from "../daemon/auth/credential.ts";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: KOICHI_VERSION, kind: "agent" };
+
+function serveArgv(extra: readonly string[]): string[] {
+  if (isCompiled()) return ["serve", ...extra];
+  return [CLI_PATH, "serve", ...extra];
+}
 
 function rethrowAuthError(e: unknown): void {
   if (e instanceof ClientRpcError && e.code !== ERROR_CODES.not_found) throw e;
@@ -23,7 +29,7 @@ export async function connectDaemon(
   info: ClientInfo = CLIENT_INFO,
 ): Promise<DaemonClient> {
   if (noDaemon) {
-    const child = spawn(process.execPath, [CLI_PATH, "serve", "--stdio", "--state-dir", stateDir ?? defaultStateDir()], {
+    const child = spawn(process.execPath, serveArgv(["--stdio", "--state-dir", stateDir ?? defaultStateDir()]), {
       stdio: ["pipe", "pipe", "ignore"],
     });
     child.on("error", () => undefined);
@@ -52,7 +58,7 @@ export async function connectDaemon(
   }
   const child = spawn(
     process.execPath,
-    [CLI_PATH, "serve", "--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"],
+    serveArgv(["--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"]),
     { detached: true, stdio: "ignore" },
   );
   child.on("error", () => undefined);
