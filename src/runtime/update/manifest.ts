@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { assertHttpsOrLoopback } from "../../config/update-url.ts";
 
 export interface UpdateManifestAsset {
   platform: string;
@@ -194,6 +195,9 @@ export async function resolveManifest(opts: {
   getToken?: () => Promise<string | undefined>;
 }): Promise<ManifestResolution> {
   const fetchJson = opts.fetchJson ?? defaultFetchJson();
+  if (opts.flagUrl !== undefined) assertHttpsOrLoopback(opts.flagUrl);
+  if (opts.configUrl !== undefined) assertHttpsOrLoopback(opts.configUrl);
+  assertHttpsOrLoopback(GITHUB_RELEASES_URL);
   let token: string | undefined;
   let tokenFetched = false;
   const authed = async (url: string): Promise<{ data: unknown; authenticated: boolean }> => {
@@ -241,6 +245,7 @@ export async function resolveManifest(opts: {
     );
   }
   const manifestAssetUrl = found.browser_download_url;
+  assertHttpsOrLoopback(manifestAssetUrl);
   const { data: manifestData, authenticated } = await authed(manifestAssetUrl);
   const manifest = parseManifest(manifestData);
   const apiDownloadUrls: Record<string, string> = {};

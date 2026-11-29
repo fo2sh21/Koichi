@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { loadOperatorConfig } from "../../config/trust.ts";
+import { assertHttpsOrLoopback } from "../../config/update-url.ts";
 import { isCompiled } from "../compiled.ts";
 import { KOICHI_VERSION } from "../version.ts";
 import { settleDaemonForUpdate, type DaemonSettleResult } from "./daemon.ts";
@@ -118,6 +119,17 @@ export async function runUpdateCommand(
   const configUrl =
     deps.configManifestUrl !== undefined ? deps.configManifestUrl : (deps.loadConfigManifestUrl ?? defaultLoadConfigManifestUrl)(stateDir);
   if (configUrl !== undefined && configUrl.trim().length === 0) throw new Error("update.manifestUrl must be a non-empty string");
+  for (const url of [flagUrl, configUrl]) {
+    if (url === undefined) continue;
+    try {
+      assertHttpsOrLoopback(url);
+    } catch (e) {
+      return {
+        exitCode: UPDATE_EXIT.FAILED,
+        output: { mode: "error", message: e instanceof Error ? e.message : String(e) },
+      };
+    }
+  }
   const getToken = deps.getToken ?? (() => resolveGithubToken({
     ...(deps.env !== undefined ? { env: deps.env } : {}),
     ...(deps.runGhAuthToken !== undefined ? { runGhAuthToken: deps.runGhAuthToken } : {}),
@@ -150,6 +162,14 @@ export async function runUpdateCommand(
   const asset = pickAsset(resolved.manifest, platform);
   const apiUrl = resolved.apiDownloadUrls[asset.file];
   const downloadUrl = resolved.authenticated && apiUrl !== undefined ? apiUrl : new URL(asset.file, resolved.assetBaseUrl).href;
+  try {
+    assertHttpsOrLoopback(downloadUrl);
+  } catch (e) {
+    return {
+      exitCode: UPDATE_EXIT.FAILED,
+      output: { mode: "error", message: e instanceof Error ? e.message : String(e) },
+    };
+  }
 
   const tty = deps.stdinTTY ?? process.stdin.isTTY ?? false;
   if (check || (!yes && !tty)) {

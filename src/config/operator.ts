@@ -5,6 +5,7 @@ import { APP_DIR, USER_CONFIG_ENV } from "../core/app-name.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { containsSecretValue } from "../core/state-dir.ts";
 import { parseJsonc } from "./jsonc.ts";
+import { assertHttpsOrLoopback } from "./update-url.ts";
 import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
 import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
 import { resolveReviewerConfig } from "../gateway/review/index.ts";
@@ -325,6 +326,11 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
           new URL(fieldValue);
         } catch {
           throw new Error(`operator config ${path}: update.manifestUrl must be a valid URL`);
+        }
+        try {
+          assertHttpsOrLoopback(fieldValue);
+        } catch {
+          throw new Error(`operator config ${path}: update.manifestUrl must be https (loopback http is allowed)`);
         }
         stored.manifestUrl = fieldValue;
       } else {
