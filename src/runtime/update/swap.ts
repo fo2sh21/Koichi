@@ -23,6 +23,12 @@ export async function swapExecutable(opts: {
     return { exePath: opts.exePath, oldPath: null };
   }
   const oldPath = oldExePath(opts.exePath);
+  const stale = await fs.lstat(oldPath).catch(() => undefined);
+  if (stale !== undefined && !stale.isFile()) {
+    throw new Error(
+      `cannot install update: ${oldPath} is not a regular file; remove it and retry`,
+    );
+  }
   await fs.unlink(oldPath).catch(() => undefined);
   try {
     await fs.rename(opts.exePath, oldPath);
