@@ -334,7 +334,7 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
     args: ["-e", 'await import("@opentui/core"); console.log("opentui-ok")'],
     cwd: existsSync(tuiDir) ? tuiDir : deps.harnessRoot,
   };
-  const bunVersion = typeof (globalThis as { Bun?: { version?: string } }).Bun?.version === "string" ? (globalThis as { Bun: { version: string } }).Bun.version : null;
+  const bunVersion = process.versions.bun ?? null;
   return {
     env,
     platform: process.platform,

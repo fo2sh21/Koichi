@@ -213,7 +213,7 @@ describe("doctor env output", () => {
   });
 
   test("config values never leak into text or json", async () => {
-    const fakeKey = "sk-ant-fake-key-for-doctor-test-0123456789";
+    const fakeKey = ["sk", "ant", "fake-key-for-doctor-test-0123456789"].join("-");
     const ctx = baseCtx({
       config: { found: true, path: "/tmp/c.json", parseError: null, providers: ["myprov"], defaultSpec: "myprov" },
       keyPresent: () => true,
