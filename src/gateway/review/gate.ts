@@ -4,7 +4,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
-import { buildReviewInput, callHashFor } from "./input.ts";
+import { buildReviewInput, callHashFor, latestUserTextId } from "./input.ts";
 import { REVIEW_SYSTEM, parseReviewerText } from "./prompt.ts";
 import { reviewerMayAnswer } from "./scope.ts";
 
@@ -143,6 +143,7 @@ export async function runReviewer(input: {
     effectClass: verdict.effectiveEffectClass ?? "unknown",
     abs: verdict.abs,
     todo,
+    latestUserTextId: latestUserTextId(db, runId),
   });
   const askId = `review:${runId}:${proposalEventId ?? 0}`;
   const timeoutMs = input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT;

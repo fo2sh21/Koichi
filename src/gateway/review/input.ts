@@ -36,6 +36,15 @@ function pendingTodoText(todo: readonly TodoItem[] | undefined): string {
   return pending.length > 0 ? pending.map((t) => `- [${t.status}] ${t.content}`).join("\n") : "(no open todos)";
 }
 
+export function latestUserTextId(db: Database, runId: string): string | null {
+  const rows = projectedTranscript(db, runId);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    if (row.superseded_by === null && row.item_kind === "user_text") return `${row.seq}:${row.idx}`;
+  }
+  return null;
+}
+
 export function callHashFor(input: {
   sessionId: string;
   tool: string;
@@ -44,8 +53,9 @@ export function callHashFor(input: {
   effectClass: unknown;
   abs: string | undefined;
   todo?: readonly TodoItem[];
+  latestUserTextId?: string | null;
 }): string {
-  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo)];
+  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo), input.latestUserTextId ?? null];
   return `sha256:${sha256Hex(input.sessionId + canonicalJson(key))}`;
 }
 
