@@ -350,6 +350,7 @@ export const writeFileTool: ToolDef = {
       try {
         writeSync(fd, contentBuf, 0, contentBuf.byteLength);
         fsyncSync(fd);
+        closeSync(fd);
       } catch (e) {
         try {
           closeSync(fd);
@@ -359,7 +360,6 @@ export const writeFileTool: ToolDef = {
         } catch {}
         throw e;
       }
-      closeSync(fd);
 
       try {
         const recheckParent = realpath(parentTarget);
