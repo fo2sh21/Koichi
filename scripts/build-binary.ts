@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KOICHI_VERSION } from "../src/runtime/version.ts";
@@ -60,7 +60,6 @@ export function buildBinary(): { exePath: string; manifestPath: string } {
     size: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   });
-  void statSync(exePath);
   const manifestPath = join(distDir, "manifest.json");
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
   return { exePath, manifestPath };
