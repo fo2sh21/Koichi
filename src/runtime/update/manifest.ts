@@ -59,7 +59,7 @@ function parseAsset(input: unknown): UpdateManifestAsset {
   const { platform, file, size, sha256 } = input;
   if (typeof platform !== "string" || platform.length === 0) throw new Error("release manifest: asset platform must be a non-empty string");
   if (typeof file !== "string" || file.length === 0) throw new Error("release manifest: asset file must be a non-empty string");
-  if (file.includes("/") || file.includes("\\") || file.split(".").includes("..")) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file)) {
     throw new Error(`release manifest: asset file must be a plain file name: ${JSON.stringify(file)}`);
   }
   if (typeof size !== "number" || !Number.isInteger(size) || size <= 0) {
