@@ -10,9 +10,10 @@ function termName(ctx: EnvContext): string {
 export function checkTerm(ctx: EnvContext): EnvCheck {
   const term = (ctx.env.TERM ?? "").trim();
   if (term.length === 0) {
+    if (ctx.platform === "win32") return { group: "terminal", level: "ok", code: "term", message: "TERM unset (normal on Windows)" };
     return {
       group: "terminal",
-      level: "error",
+      level: "warn",
       code: "term-missing",
       message: "TERM is not set",
       fix: "export TERM=xterm-256color (or your terminal's entry)",

@@ -70,12 +70,14 @@ describe("doctor env terminal", () => {
     expect(checks.every((c) => c.level === "ok")).toBe(true);
   });
 
-  test("missing TERM is an error", async () => {
-    const checks = await runTerminalChecks(baseCtx({ env: {} }), false);
-    const err = checks.find((c) => c.code === "term-missing");
-    expect(err?.level).toBe("error");
-    expect(err?.fix).toBeDefined();
-    expect(envExitCode(checks)).toBe(1);
+  test("missing TERM warns off Windows and is ok on Windows", async () => {
+    const posix = await runTerminalChecks(baseCtx({ env: {}, platform: "linux" }), false);
+    const w = posix.find((c) => c.code === "term-missing");
+    expect(w?.level).toBe("warn");
+    expect(w?.fix).toBeDefined();
+    const win = await runTerminalChecks(baseCtx({ env: {}, platform: "win32" }), false);
+    expect(win.find((c) => c.code === "term-missing")).toBeUndefined();
+    expect(envExitCode(win)).toBe(0);
   });
 
   test("probe wide is ok, timeout warns, never hangs", async () => {
