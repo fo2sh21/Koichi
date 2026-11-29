@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { isCompiled } from "../../compiled.ts";
+import { KOICHI_ENGINES } from "../../version.ts";
 import { existsSync, lstatSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { release } from "node:os";
@@ -222,20 +224,6 @@ function probeStateDir(stateDir: string): Pick<EnvContext, "stateDirExists" | "s
   }
 }
 
-function readEngines(harnessRoot: string): { bun: string | null; node: string | null } {
-  try {
-    const pkg = JSON.parse(readFileSync(join(harnessRoot, "package.json"), "utf8")) as {
-      engines?: { bun?: unknown; node?: unknown };
-    };
-    return {
-      bun: typeof pkg.engines?.bun === "string" ? pkg.engines.bun : null,
-      node: typeof pkg.engines?.node === "string" ? pkg.engines.node : null,
-    };
-  } catch {
-    return { bun: null, node: null };
-  }
-}
-
 function detectNode(spawn: EnvContext["spawn"]): string | null {
   const r = spawn("node", ["--version"], { timeoutMs: 5000 });
   if (r.timedOut || r.status !== 0) return null;
@@ -329,11 +317,13 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
   const ping = lock.present && lock.alive ? await pingEndpoint(lock.endpoint) : { attempted: false, ok: false, latencyMs: null as number | null, error: null as string | null };
   const clients = readClientConsistency(deps.stateDir, deps.db);
   const tuiDir = join(deps.harnessRoot, "packages", "tui");
-  const openTui: OpenTuiProbe = {
-    cmd: process.execPath,
-    args: ["-e", 'await import("@opentui/core"); console.log("opentui-ok")'],
-    cwd: existsSync(tuiDir) ? tuiDir : deps.harnessRoot,
-  };
+  const openTui: OpenTuiProbe | null = isCompiled()
+    ? null
+    : {
+        cmd: process.execPath,
+        args: ["-e", 'await import("@opentui/core"); console.log("opentui-ok")'],
+        cwd: existsSync(tuiDir) ? tuiDir : deps.harnessRoot,
+      };
   const bunVersion = process.versions.bun ?? null;
   return {
     env,
@@ -341,7 +331,7 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
     isTTY: process.stdout.isTTY ?? false,
     osRelease: release(),
     versions: { bun: bunVersion, node: detectNode(spawn) },
-    engines: readEngines(deps.harnessRoot),
+    engines: KOICHI_ENGINES,
     stateDir: resolve(deps.stateDir),
     ...probeStateDir(deps.stateDir),
     config: cfg,

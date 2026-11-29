@@ -90,7 +90,7 @@ export interface EnvContext {
   lock: DaemonLockState;
   ping: DaemonPing;
   clients: ClientConsistency;
-  openTui: OpenTuiProbe;
+  openTui: OpenTuiProbe | null;
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => SpawnResult;
   now: () => number;
   probeUnicode: () => Promise<UnicodeProbeResult>;

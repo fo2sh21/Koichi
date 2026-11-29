@@ -9,3 +9,16 @@ function pickVersion(raw: unknown): string {
 }
 
 export const KOICHI_VERSION: string = pickVersion(pkg);
+
+function pickEngine(raw: unknown, name: "bun" | "node"): string | null {
+  if (typeof raw !== "object" || raw === null || !("engines" in raw)) return null;
+  const engines = (raw as { engines?: unknown }).engines;
+  if (typeof engines !== "object" || engines === null) return null;
+  const v = (engines as Record<string, unknown>)[name];
+  return typeof v === "string" ? v : null;
+}
+
+export const KOICHI_ENGINES: { bun: string | null; node: string | null } = {
+  bun: pickEngine(pkg, "bun"),
+  node: pickEngine(pkg, "node"),
+};

@@ -138,6 +138,9 @@ export function checkDefaultProvider(ctx: EnvContext): EnvCheck {
 }
 
 export function checkOpenTui(ctx: EnvContext): EnvCheck {
+  if (ctx.openTui === null) {
+    return { group: "setup", level: "ok", code: "opentui-load", message: "OpenTUI native library is embedded in the binary" };
+  }
   const started = ctx.now();
   let result: ReturnType<EnvContext["spawn"]>;
   try {
