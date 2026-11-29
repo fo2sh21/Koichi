@@ -77,6 +77,8 @@ export interface SubgraphStackFrame {
 export interface PersistedGraphState {
   // Absent on older blobs; read as 1. A v1 state has no transcript and is seeded on resume.
   v?: 1 | 2;
+  // Absent on older blobs; read as 1.
+  desugarVersion?: number;
   runId: string;
   manifest: GraphManifestSpec;
   registrySnapshot: RegistrySnapshot;

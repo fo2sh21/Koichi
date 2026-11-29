@@ -7,6 +7,7 @@ import { verifyCompletionIntegrity } from "../verifier.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { cloneFramesList, cloneSubStackFrame, stampUncompletedFramesIfDone, type RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState, PendingSubgraphState, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
+import { DESUGAR_VERSION } from "../desugar-version.ts";
 
 export function releaseActiveLeaseSafe(rc: RunContext): void {
   const { db, runId } = rc;
@@ -45,6 +46,7 @@ export function saveCursorAndPause(
   savedSubgraphStack = stamped.subgraphStack;
   const nextPersisted: PersistedGraphState = {
     v: 2,
+    desugarVersion: persisted.desugarVersion ?? DESUGAR_VERSION,
     runId,
     manifest: persisted.manifest,
     registrySnapshot: persisted.registrySnapshot,

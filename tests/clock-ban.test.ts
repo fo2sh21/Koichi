@@ -31,7 +31,7 @@ describe("wall-clock/RNG ban", () => {
 
   test("node-side graph modules never import the kernel clock (they use rt.now()/rt.random())", () => {
     // Only the executor may record time/entropy (into node.entered) or use operational time (watchdog).
-    const nodeSide = ["nodes.ts", "runtime.ts", "verifier.ts", "verifier-effects.ts", "verifier-integrity.ts", "desugar.ts", "gate.ts"];
+    const nodeSide = ["nodes.ts", "runtime.ts", "verifier.ts", "verifier-effects.ts", "verifier-integrity.ts", "desugar.ts", "desugar-version.ts", "gate.ts"];
     for (const file of nodeSide) {
       const src = readFileSync(join(import.meta.dir, "..", "src", "graph", file), "utf8");
       expect(`${file}: ${/core\/clock(\.ts)?["']/.test(src)}`).toBe(`${file}: false`);

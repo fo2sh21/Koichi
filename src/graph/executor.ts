@@ -6,6 +6,7 @@ import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant } from "../gateway/grants.ts";
 import { ensurePlanDir } from "../gateway/plan-carve.ts";
 import { defaultRegistry } from "../tools/registry.ts";
 import { desugarManifest } from "./desugar.ts";
+import { DESUGAR_VERSION } from "./desugar-version.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
 import { appendHandover, buildHandoverSeed } from "../core/handover.ts";
 import { createCheckpoint } from "../core/checkpoints.ts";
@@ -82,6 +83,7 @@ export async function runGraph(
 
     const initialPersisted: PersistedGraphState = {
       v: 2,
+      desugarVersion: DESUGAR_VERSION,
       runId,
       manifest,
       registrySnapshot: desugared.registrySnapshot,

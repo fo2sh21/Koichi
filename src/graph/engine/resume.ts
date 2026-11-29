@@ -18,6 +18,7 @@ import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
+import { DESUGAR_VERSION } from "../desugar-version.ts";
 import { commitPlanApprovalFromPause, validateAmendmentConstraints } from "../gate.ts";
 import { type GraphManifestSpec } from "../nodes.ts";
 
@@ -164,6 +165,33 @@ export async function resumeGraph(
         status: "failed",
         terminal: true,
         reason: "registry_invalidated",
+        state: Object.fromEntries(persisted.cursor.stateEntries),
+        events: safeReadRun(db, runId),
+      };
+    }
+
+    const pinnedDesugarVersion = persisted.desugarVersion ?? 1;
+    if (pinnedDesugarVersion !== DESUGAR_VERSION) {
+      withLogWriteRetry("finishRun.desugar_changed", () =>
+        finishRun(
+          db,
+          runId,
+          "run.failed",
+          {
+            reason: "desugar_changed",
+            detail: `run was expanded by desugar v${pinnedDesugarVersion}, this code is v${DESUGAR_VERSION}; restart the task`,
+          },
+          "failed",
+          {
+            actor: "kernel",
+          },
+        ),
+      );
+      return {
+        runId,
+        status: "failed",
+        terminal: true,
+        reason: "desugar_changed",
         state: Object.fromEntries(persisted.cursor.stateEntries),
         events: safeReadRun(db, runId),
       };
