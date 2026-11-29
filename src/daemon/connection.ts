@@ -33,6 +33,8 @@ export interface AuthedClient {
   projects: string[];
 }
 
+export type AuthFailureReason = "unknown_client" | "bad_signature";
+
 export interface ConnectionAuth {
   host: {
     daemonId: string;
@@ -42,6 +44,7 @@ export interface ConnectionAuth {
   };
   lookup(clientId: string): (AuthedClient & { publicKey: string }) | null;
   unauthTimeoutMs?: number;
+  onAuthFailed?(clientId: string, reason: AuthFailureReason): void;
   onAuthenticated?(client: AuthedClient, ctx: ConnectionContext): void;
 }
 
@@ -244,6 +247,9 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
         );
       if (!ok) {
         failFast(id, ERROR_CODES.unauthorized, "authentication failed");
+        try {
+          auth.onAuthFailed?.(clientId, record === null ? "unknown_client" : "bad_signature");
+        } catch {}
         return;
       }
       authed = {

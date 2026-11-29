@@ -11,6 +11,8 @@ export interface DaemonAuthSetup {
   host: HostIdentity;
 }
 
+export const MAX_AUTH_FAILURE_EVENTS = 100;
+
 export async function setupDaemonAuth(opts: {
   stateDir: string;
   db: SqlDb;
@@ -29,6 +31,7 @@ export async function setupDaemonAuth(opts: {
   }
   await ensureLocalClient(opts.stateDir, opts.db, backend, host);
   const clients = ClientStore.load(opts.stateDir, opts.db).store;
+  let authFailuresLogged = 0;
   const auth: ConnectionAuth = {
     host: { daemonId: host.daemonId, publicKey: host.publicKey, privateKey: host.privateKey, fingerprint: host.fingerprint },
     lookup: (clientId: string) => {
@@ -42,6 +45,13 @@ export async function setupDaemonAuth(opts: {
         projects: [...r.projects],
         publicKey: r.publicKey,
       };
+    },
+    onAuthFailed: (clientId, reason) => {
+      // Unauthenticated callers reach this, so the cap keeps them from growing the log without bound.
+      if (authFailuresLogged >= MAX_AUTH_FAILURE_EVENTS) return;
+      authFailuresLogged += 1;
+      ensureClientsRun(opts.db);
+      appendEvent(opts.db, CLIENTS_RUN_ID, "client.auth_failed", { clientId, reason }, { actor: "kernel" });
     },
     ...(opts.unauthTimeoutMs !== undefined ? { unauthTimeoutMs: opts.unauthTimeoutMs } : {}),
     ...(opts.onAuthenticated ? { onAuthenticated: opts.onAuthenticated } : {}),

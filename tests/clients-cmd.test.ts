@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLog } from "../src/core/event-log.ts";
+import { openLog, readRun } from "../src/core/event-log.ts";
 import { connectLocal } from "../src/client/index.ts";
 import { readCredentialFile } from "../src/daemon/auth/credential.ts";
 import { startDaemon, type Daemon } from "../src/daemon/server.ts";
@@ -19,6 +19,7 @@ afterAll(() => {
 });
 
 const INFO = { name: "test", version: "0", kind: "human" } as const;
+const dbByDir = new Map<string, ReturnType<typeof openLog>>();
 
 interface Harness {
   dir: string;
@@ -31,6 +32,7 @@ async function startTestDaemon(): Promise<Harness> {
   tmpRoots.push(dir);
   const db = openLog(":memory:");
   const daemon = await startDaemon({ stateDir: dir, db, pollMs: 10 });
+  dbByDir.set(dir, db);
   return { dir, db, daemon };
 }
 
@@ -50,8 +52,16 @@ interface ListedClient {
   name: string;
 }
 
+function authFailures(stateDir: string): string {
+  const db = dbByDir.get(stateDir);
+  if (!db) return "no db";
+  return JSON.stringify(readRun(db, "daemon-clients").filter((e) => e.kind === "client.auth_failed").map((e) => e.payload));
+}
+
 async function listNames(stateDir: string): Promise<string[]> {
-  const admin = await connectLocal({ stateDir }, INFO);
+  const admin = await connectLocal({ stateDir }, INFO).catch((e: unknown) => {
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; logged auth failures: ${authFailures(stateDir)}`);
+  });
   try {
     const res = await admin.request<{ clients: ListedClient[] }>("clients.list", {});
     return res.clients.map((c) => c.name);

@@ -689,6 +689,7 @@ const CLIENT_EVENT_KINDS: ReadonlySet<string> = new Set([
   "client.revoked",
   "client.renamed",
   "client.rejected",
+  "client.auth_failed",
 ]);
 
 // Daemon session lifecycle events, logged on the session's control run. The
