@@ -47,6 +47,8 @@ export interface AskViewState {
   busy: boolean;
   typing: boolean;
   armed: boolean;
+  confirmPending: boolean;
+  needsView: boolean;
 }
 
 export class AskController {
@@ -56,6 +58,8 @@ export class AskController {
   private busy: string | null = null;
   private focusedAsk: string | null = null;
   private enterArmedFor: string | null = null;
+  private armRequiredFor: string | null = null;
+  private lastEditorKeyAt = 0;
   private viewedFull = new Set<string>();
 
   private h: AskHost;
@@ -75,6 +79,7 @@ export class AskController {
     this.busy = null;
     this.focusedAsk = null;
     this.enterArmedFor = null;
+    this.armRequiredFor = null;
     this.viewedFull.clear();
   }
 
@@ -102,6 +107,8 @@ export class AskController {
       busy: ask !== undefined && this.busy === ask.askId,
       typing: this.h.input.node.focused,
       armed: ask !== undefined && this.enterArmedFor === ask.askId,
+      confirmPending: ask !== undefined && this.armRequiredFor === ask.askId && this.enterArmedFor !== ask.askId,
+      needsView: ask !== undefined && this.needsFullView(ask) && !this.viewedFull.has(ask.askId),
     };
   }
 
@@ -113,6 +120,8 @@ export class AskController {
         this.focusedAsk = ask.askId;
         this.selected = 0;
         this.enterArmedFor = null;
+        const typing = this.h.input.node.plainText.trim().length > 0 || Date.now() - this.lastEditorKeyAt < 1000;
+        this.armRequiredFor = typing ? ask.askId : null;
         this.h.input.node.blur();
       }
       return;
@@ -156,6 +165,7 @@ export class AskController {
   }
 
   key(key: { name: string; ctrl?: boolean; meta?: boolean; shift?: boolean; preventDefault(): void }): boolean {
+    if (this.h.input.node.focused) this.lastEditorKeyAt = Date.now();
     const ask = this.current();
     if (!ask || this.denyMode()) return false;
     if (key.name === "pageup" || key.name === "pagedown") return false;
@@ -180,7 +190,7 @@ export class AskController {
     }
     if (this.h.input.node.focused || key.ctrl || key.meta) return false;
     const choices = askChoices(ask);
-    const armed = this.enterArmedFor === ask.askId;
+    const armed = this.armRequiredFor !== ask.askId || this.enterArmedFor === ask.askId;
     if (key.name === "v" && (ask.reviewReason !== undefined || ask.diffPreview)) {
       key.preventDefault();
       this.viewedFull.add(ask.askId);
