@@ -4,6 +4,7 @@ import type { ClientInfo, DaemonClient } from "../client/types.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { readCredentialFile, type Credential } from "../daemon/auth/credential.ts";
 import { loadPrefs, savePrefs } from "../../packages/tui/src/prefs.ts";
+import { KOICHI_VERSION } from "./version.ts";
 
 export interface TuiCmdOptions {
   readonly projectRoot: string;
@@ -17,7 +18,7 @@ export interface TuiCmdOptions {
   readonly credential: string | undefined;
 }
 
-const TUI_CLIENT: ClientInfo = { name: "koichi-tui", version: "0.0.0", kind: "human" };
+const TUI_CLIENT: ClientInfo = { name: "koichi-tui", version: KOICHI_VERSION, kind: "human" };
 const MODES: ReadonlySet<string> = new Set(["plan", "build", "smart", "auto"]);
 const USAGE =
   'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|smart|auto] [--model spec] [--session id | --continue] [--title text] [--no-daemon] [--credential file]';

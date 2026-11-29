@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { containedIn } from "../tools/contracts.ts";
+import { KOICHI_VERSION } from "../runtime/version.ts";
 import type { CalibratedFields, ProbeResult } from "./types.ts";
 
 export interface CalibratedProfileFile {
@@ -31,17 +31,11 @@ export type ReadProfileOptions =
   | ((message: string) => void)
   | { warn?: (message: string) => void };
 
-const PACKAGE_JSON_PATH = fileURLToPath(new URL("../../package.json", import.meta.url));
 let cachedHarnessVersion: string | undefined;
 
 function readHarnessVersion(): string {
   if (cachedHarnessVersion !== undefined) return cachedHarnessVersion;
-  try {
-    const raw = JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf8")) as { version?: unknown };
-    cachedHarnessVersion = typeof raw.version === "string" && raw.version !== "" ? raw.version : "0.0.0";
-  } catch {
-    cachedHarnessVersion = "0.0.0";
-  }
+  cachedHarnessVersion = KOICHI_VERSION;
   return cachedHarnessVersion;
 }
 

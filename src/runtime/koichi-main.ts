@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { runCli } from "./cli.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
+import { KOICHI_VERSION } from "./version.ts";
 
 export type KoichiRoute = "tui" | "help" | "version" | "cli";
 
@@ -26,10 +25,7 @@ function printHelp(): void {
 }
 
 function printVersion(): void {
-  const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8")) as {
-    version: string;
-  };
-  console.log(pkg.version);
+  console.log(KOICHI_VERSION);
 }
 
 export async function koichiMain(argv: string[]): Promise<number> {

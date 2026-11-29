@@ -3,12 +3,13 @@ import { fileURLToPath } from "node:url";
 import { connectLocal, connectStreams, requireLocalCredential } from "../client/transports.ts";
 import { ClientRpcError, type ClientInfo, type DaemonClient } from "../client/types.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
+import { KOICHI_VERSION } from "./version.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
 import type { Credential } from "../daemon/auth/credential.ts";
 
 const CLI_PATH = fileURLToPath(new URL("./cli.ts", import.meta.url));
-const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: "0.0.0", kind: "agent" };
+const CLIENT_INFO: ClientInfo = { name: "koichi-exec", version: KOICHI_VERSION, kind: "agent" };
 
 function rethrowAuthError(e: unknown): void {
   if (e instanceof ClientRpcError && e.code !== ERROR_CODES.not_found) throw e;
