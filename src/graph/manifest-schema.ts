@@ -4,7 +4,7 @@ import type { GraphManifestSpec } from "./nodes.ts";
 const ManifestTopLevel = z.strictObject({
   id: z.string(),
   version: z.string(),
-  manifestVersion: z.number().int().optional(),
+  manifestVersion: z.number().int().min(1).optional(),
   tier: z.enum(["direct", "plan", "auto"]).optional(),
   profile: z.enum(["coding", "file-research", "desktop", "tester"]).optional(),
   entryNodeId: z.string(),

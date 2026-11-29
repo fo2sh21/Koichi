@@ -83,3 +83,7 @@ describe("runs.start manifest check", () => {
     }
   });
 });
+
+test("manifestVersion below 1 is rejected", () => {
+  expect(() => parseManifest({ id: "m", version: "1", manifestVersion: 0, entryNodeId: "a", nodes: [], edges: [] })).toThrow(/manifestVersion/);
+});
