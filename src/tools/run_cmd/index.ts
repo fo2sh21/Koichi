@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { gitDestroysWork } from "./git-destructive.ts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -25,7 +26,6 @@ import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
 import { isVercelExe } from "./vercel.ts";
 
 const DENIED_GIT_WRITES = new Set(["commit", "push", "rebase"]);
-const IRREVERSIBLE_GIT = new Set(["reset", "checkout"]);
 const GIT_REF_WRITERS = new Set([
   "update-ref",
   "symbolic-ref",
@@ -89,25 +89,6 @@ function gitConfigOverrideReason(argv: readonly string[]): string | null {
     return null;
   }
   return null;
-}
-
-function gitSubIsIrreversible(argv: readonly string[]): boolean {
-  if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return false;
-  let i = 1;
-  while (i < argv.length) {
-    const a = argv[i]!;
-    if (a === "--") return false;
-    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
-      i += 2;
-      continue;
-    }
-    if (a.startsWith("-")) {
-      i += 1;
-      continue;
-    }
-    return IRREVERSIBLE_GIT.has(a);
-  }
-  return false;
 }
 
 function deniedGitWriteReason(argv: readonly string[]): string | null {
@@ -199,7 +180,7 @@ function checkRunCmd(
   let selfConfig = false;
   let irreversible = false;
   for (const stage of parsed.chain.stages) {
-    if (gitSubIsIrreversible(stage.argv)) irreversible = true;
+    if (gitDestroysWork(stage.argv, cwdAbs)) irreversible = true;
     const gitConfigDeny = gitConfigOverrideReason(stage.argv);
     if (gitConfigDeny) return { reason: gitConfigDeny };
     const gitDeny = deniedGitWriteReason(stage.argv);

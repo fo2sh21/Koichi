@@ -13,7 +13,7 @@ function verdict(command: string, extra: Record<string, unknown>) {
   return check("run_cmd", { command, cwd: root }, opts as never);
 }
 
-for (const cmd of ["git reset --hard HEAD~1", "git checkout main", "git checkout -- a.txt"]) {
+for (const cmd of ["git reset --hard HEAD~1", "git switch -f main", "git checkout -- a.txt"]) {
   test(`${cmd} asks as irreversible in build`, () => {
     const v = verdict(cmd, {});
     expect(v.verdict).toBe("ask");
