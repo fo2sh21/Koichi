@@ -33,7 +33,7 @@ const outDir = arg("--out") ?? join(polyRoot, "out", new Date().toISOString().re
 
 const report = await runAll(
   sourceDir,
-  join(polyRoot, "subset.json"),
+  arg("--subset") ?? join(polyRoot, "subset.json"),
   {
     outDir,
     model: arg("--model"),
