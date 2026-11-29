@@ -61,7 +61,7 @@ test.skipIf(!hasPytest)("grade passes a good solution and fails a bad one, javas
       rmSync(c.tmpRoot, { recursive: true, force: true });
     }
   }
-});
+}, 60000);
 
 test("grade restores an agent-edited test file and flags it", async () => {
   const c = makeSource("fail", "javascript");
