@@ -52,9 +52,10 @@ describe("pin: stale koichi.old.exe handling", () => {
       mkdirSync(oldExePath(exe));
       writeFileSync(join(dir, "new.exe"), "NEW-BIN");
       await expect(swapExecutable({ exePath: exe, downloadedPath: join(dir, "new.exe") })).rejects.toThrow(
-        /not a regular file/,
+        /not a regular file.*remove it/s,
       );
       expect(readFileSync(exe).toString()).toBe("ORIGINAL-EXE");
+      expect(lstatSync(oldExePath(exe)).isDirectory()).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

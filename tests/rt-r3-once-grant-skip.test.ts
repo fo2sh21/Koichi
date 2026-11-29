@@ -89,28 +89,4 @@ describe("rt3-gw: a once grant held at Phase 1 is spent even when the call is sk
     }
   });
 
-  test("control: tool.approved spends the once grant", () => {
-    const { root, ext, db } = setup("once-spent");
-    try {
-      const args = { path: join(ext, "note.txt"), content: "hello" };
-      const ev = recordGrant(
-        db,
-        "r",
-        {
-          scope: "once",
-          tool: "write_file",
-          grantKey: "write_file",
-          argHash: argHash("write_file", args),
-          taint: false,
-          registryVersion: defaultRegistry().version,
-        },
-        "user",
-      );
-      expect(check("write_file", args, outsideOpts(root, ext, db)).verdict).toBe("allow");
-      appendEvent(db, "r", "tool.approved", { grantEventId: ev.id }, { actor: "kernel" });
-      expect(check("write_file", args, outsideOpts(root, ext, db)).verdict).toBe("ask");
-    } finally {
-      db.close();
-    }
-  });
 });

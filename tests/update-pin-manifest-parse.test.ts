@@ -66,7 +66,7 @@ describe("pin: manifest parse rejects bad shapes", () => {
     for (const file of [".", "..", "a/b.exe", "a\\b.exe", "../x.exe", ""]) {
       expect(() =>
         parseManifest(manifest({ assets: [{ platform: "win-x64", file, size: 10, sha256: "0".repeat(64) }] })),
-      ).toThrow();
+      ).toThrow(/plain file name|non-empty string/);
     }
   });
 });

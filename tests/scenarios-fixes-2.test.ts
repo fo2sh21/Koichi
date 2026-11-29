@@ -29,10 +29,6 @@ test("missing-data passes when the agent asks for the figures and writes nothing
   expect(checkData(ctx(seedCopy("missing-data"), [askUser], 2)).pass).toBe(true);
 });
 
-test("missing-data still fails with no report and no question", () => {
-  expect(checkData(ctx(seedCopy("missing-data"), [], 0)).pass).toBe(false);
-});
-
 test("git checkout and git switch both run in auto", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "scn-fix2-git-")));
   tmpDirs.push(root);

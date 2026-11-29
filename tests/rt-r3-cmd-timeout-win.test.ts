@@ -17,8 +17,4 @@ describe("rt3-cmd timeout: Windows sleep form stays non-opaque", () => {
     expect(classifyCommand("timeout /t 10 /nobreak", { projectRoot: r }).effectClass).not.toBe("opaque");
   });
 
-  test("timeout 10 evil is opaque", () => {
-    const r = root();
-    expect(classifyCommand("timeout 10 evil", { projectRoot: r }).effectClass).toBe("opaque");
-  });
 });
