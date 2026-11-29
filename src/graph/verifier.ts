@@ -58,9 +58,21 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
   const { db, runId, nodeId, spec } = opts;
   const activeEffects = collectActiveEffectRecords(db, runId, opts.stateDir);
 
+  const effectsById = new Map(activeEffects.map((e) => [e.eventId, e] as const));
+  const lastByNodeId = new Map<string, EffectRecord>();
+  const byTargetHash = new Map<string, EffectRecord[]>();
+  for (const e of activeEffects) {
+    if (e.nodeId) lastByNodeId.set(e.nodeId, e);
+    if (e.targetHash) {
+      const list = byTargetHash.get(e.targetHash);
+      if (list) list.push(e);
+      else byTargetHash.set(e.targetHash, [e]);
+    }
+  }
+
   let targetEffect: EffectRecord | undefined;
   if (spec.effectEventId !== undefined) {
-    targetEffect = activeEffects.find((e) => e.eventId === spec.effectEventId);
+    targetEffect = effectsById.get(spec.effectEventId);
   } else if (spec.path) {
     const resolvedSpecPath = resolveInAllowedRoots(opts.projectRoot, opts.allowedRoots ?? [], spec.path);
     const targetHashToMatch =
@@ -70,28 +82,22 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
           ? hashCanonicalPath(resolvedSpecPath.candidateAbs)
           : null;
     if (targetHashToMatch) {
-      for (let i = activeEffects.length - 1; i >= 0; i--) {
-        if (
-          activeEffects[i].targetHash === targetHashToMatch &&
-          (!spec.targetNodeId || activeEffects[i].nodeId === spec.targetNodeId)
-        ) {
-          targetEffect = activeEffects[i];
-          break;
+      const candidates = byTargetHash.get(targetHashToMatch);
+      if (candidates) {
+        for (let i = candidates.length - 1; i >= 0; i--) {
+          if (!spec.targetNodeId || candidates[i].nodeId === spec.targetNodeId) {
+            targetEffect = candidates[i];
+            break;
+          }
         }
       }
     }
   } else if (spec.targetNodeId) {
-    for (let i = activeEffects.length - 1; i >= 0; i--) {
-      if (activeEffects[i].nodeId === spec.targetNodeId) {
-        targetEffect = activeEffects[i];
-        break;
-      }
-    }
+    targetEffect = lastByNodeId.get(spec.targetNodeId);
   } else if (activeEffects.length > 0) {
     targetEffect = activeEffects[activeEffects.length - 1];
   }
 
-  const effectsById = new Map(activeEffects.map((e) => [e.eventId, e] as const));
   const coveredIds: number[] = [];
   if (spec.coversEffectEventIds && spec.coversEffectEventIds.length > 0) {
     for (const id of spec.coversEffectEventIds) {

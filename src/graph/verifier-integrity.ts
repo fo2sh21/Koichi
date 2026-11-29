@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
+import { getRollbackIntervals, isSeqRolledBack, type LogEvent } from "../core/event-log.ts";
 import { collectActiveEffectRecords, type EffectRecord } from "./verifier-effects.ts";
 
 export function verifyCompletionIntegrity(
@@ -12,7 +12,11 @@ export function verifyCompletionIntegrity(
   const effectiveTier = opts?.tier ?? runRow?.tier ?? "direct";
   const isAuto = effectiveTier === "auto";
 
-  const events = readRun(db, runId);
+  const events = db
+    .query(
+      "SELECT id, seq, actor, kind, payload FROM events WHERE run_id = ? AND kind IN ('rollback.completed', 'unconfirmed_effect', 'tool.result', 'ask.resolved', 'verifier.passed') ORDER BY seq ASC",
+    )
+    .all(runId) as LogEvent[];
   const intervals = getRollbackIntervals(events);
 
   for (const e of events) {

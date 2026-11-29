@@ -1,6 +1,6 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
-import { getRollbackIntervals, isSeqRolledBack, readRun } from "../core/event-log.ts";
+import { getRollbackIntervals, isSeqRolledBack, type LogEvent } from "../core/event-log.ts";
 import { MAX_BLOB_BYTES, readManifest, sha256Hex } from "../core/state-dir.ts";
 import {
   hashCanonicalPath,
@@ -28,12 +28,17 @@ export interface EffectRecord {
 }
 
 export function collectActiveEffectRecords(db: Database, runId: string, stateDir?: string): EffectRecord[] {
-  const events = readRun(db, runId);
-  const intervals = getRollbackIntervals(events);
+  const rollbackRows = db
+    .query("SELECT seq, actor, kind, payload FROM events WHERE run_id = ? AND kind = 'rollback.completed' ORDER BY seq ASC")
+    .all(runId) as LogEvent[];
+  const intervals = getRollbackIntervals(rollbackRows);
+  const toolResults = db
+    .query("SELECT id, seq, payload FROM events WHERE run_id = ? AND kind = 'tool.result' ORDER BY seq ASC")
+    .all(runId) as { id: number; seq: number; payload: string }[];
 
   const out: EffectRecord[] = [];
-  for (const e of events) {
-    if (e.kind === "tool.result" && !isSeqRolledBack(e.seq, intervals)) {
+  for (const e of toolResults) {
+    if (!isSeqRolledBack(e.seq, intervals)) {
       try {
         const p = JSON.parse(e.payload) as {
           ok?: boolean;
