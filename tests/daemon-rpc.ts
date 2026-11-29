@@ -35,14 +35,19 @@ export function attach(socket: Socket): RpcClient {
       } else buf.push(msg);
     }
   });
-  socket.on("close", () => {
+  let ended = false;
+  const failWaiters = (): void => {
+    ended = true;
     const err = closedError();
     for (const w of waiters.splice(0)) w.rej(err);
-  });
+  };
+  socket.on("end", failWaiters);
+  socket.on("error", failWaiters);
+  socket.on("close", failWaiters);
   const nextMatching = (pred: (m: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> => {
     const i = buf.findIndex(pred);
     if (i >= 0) return Promise.resolve(buf.splice(i, 1)[0]);
-    if (socket.destroyed) return Promise.reject(closedError());
+    if (ended || socket.destroyed) return Promise.reject(closedError());
     return new Promise((resolve, reject) => {
       const entry = {
         pred,
