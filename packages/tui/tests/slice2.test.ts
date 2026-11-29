@@ -190,6 +190,10 @@ test("an approval closes the open palette and answers by key", async () => {
     await waitForFrame(setup, (frame) => frame.includes("Show key hints"));
     fake.push(ev(1, { type: "ask.opened", askId: "a1", turnId: "t1", kind: "tool", title: "run tests", argHash: "h1" }));
     await waitForFrame(setup, (frame) => !frame.includes("Show key hints"));
+    await waitForFrame(setup, (frame) => frame.includes("again to confirm"));
+    mockInput.pressKey("1");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(lastCall(fake, "approvals.respond")).toBeUndefined();
     mockInput.pressKey("1");
     await waitFor(() => lastCall(fake, "approvals.respond") !== undefined);
   } finally {
