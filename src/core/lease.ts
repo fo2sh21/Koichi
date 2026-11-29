@@ -17,7 +17,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, finishRun, readRun } from "./event-log.ts";
+import { appendEvent, finishRun, readRun, withEventTransaction } from "./event-log.ts";
 import {
   getHostBootIdentity,
   initStateDir,
@@ -408,47 +408,45 @@ export function recordFenceLost(
   approvedEventId?: number,
   proposalId?: number,
 ): { ok: false; reason: string } {
-  const existingEvents = readRun(db, runId);
-  const alreadyUnconfirmed =
-    approvedEventId !== undefined &&
-    existingEvents.some((e) => {
-      if (e.kind !== "unconfirmed_effect") return false;
-      if (e.parent_id === approvedEventId) return true;
-      try {
-        const p = JSON.parse(e.payload) as { approvedEventId?: number; proposalId?: number };
-        return p.approvedEventId === approvedEventId || (proposalId !== undefined && p.proposalId === proposalId);
-      } catch {
-        return false;
+  try {
+    withEventTransaction(db, () => {
+      const existingEvents = readRun(db, runId);
+      const alreadyUnconfirmed =
+        approvedEventId !== undefined &&
+        existingEvents.some((e) => {
+          if (e.kind !== "unconfirmed_effect") return false;
+          if (e.parent_id === approvedEventId) return true;
+          try {
+            const p = JSON.parse(e.payload) as { approvedEventId?: number; proposalId?: number };
+            return p.approvedEventId === approvedEventId || (proposalId !== undefined && p.proposalId === proposalId);
+          } catch {
+            return false;
+          }
+        });
+      if (approvedEventId !== undefined && !alreadyUnconfirmed) {
+        appendEvent(
+          db,
+          runId,
+          "unconfirmed_effect",
+          {
+            approvedEventId,
+            proposalId: proposalId ?? null,
+            reason: "lease_superseded",
+            detail,
+          },
+          { parentId: approvedEventId, actor: "kernel" },
+        );
+      }
+      appendEvent(db, runId, "lease.lost", { leaseNonce, reason: "lease_superseded", detail }, { actor: "kernel" });
+      const row = cachedQuery(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+      if (
+        row &&
+        !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)
+      ) {
+        finishRun(db, runId, "run.failed", { reason: "lease_superseded", detail }, "failed", { actor: "kernel" });
       }
     });
-
-  if (approvedEventId !== undefined && !alreadyUnconfirmed) {
-    try {
-      appendEvent(
-        db,
-        runId,
-        "unconfirmed_effect",
-        {
-          approvedEventId,
-          proposalId: proposalId ?? null,
-          reason: "lease_superseded",
-          detail,
-        },
-        { parentId: approvedEventId, actor: "kernel" },
-      );
-    } catch {}
-  }
-
-  try {
-    appendEvent(db, runId, "lease.lost", { leaseNonce, reason: "lease_superseded", detail }, { actor: "kernel" });
   } catch {}
-
-  const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
-  if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
-    try {
-      finishRun(db, runId, "run.failed", { reason: "lease_superseded", detail }, "failed", { actor: "kernel" });
-    } catch {}
-  }
   return { ok: false, reason: `lease_superseded (${detail})` };
 }
 
