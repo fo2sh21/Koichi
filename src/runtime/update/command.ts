@@ -1,4 +1,5 @@
 import { createInterface } from "node:readline";
+import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { loadOperatorConfig } from "../../config/trust.ts";
 import { assertHttpsOrLoopback } from "../../config/update-url.ts";
@@ -200,7 +201,7 @@ export async function runUpdateCommand(
   }
 
   const exePath = deps.exePath ?? process.execPath;
-  const destPath = join(dirname(exePath), `.koichi-update-${process.pid}.tmp`);
+  const destPath = join(dirname(exePath), `.koichi-update-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
   out(`downloading v${resolved.manifest.version} (${asset.size} bytes)...\n`);
   await downloadAsset({
     url: downloadUrl,

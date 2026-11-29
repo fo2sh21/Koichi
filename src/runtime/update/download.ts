@@ -33,7 +33,7 @@ export async function downloadAsset(opts: {
     }
   }
   const hash = createHash("sha256");
-  const out = createWriteStream(opts.destPath);
+  const out = createWriteStream(opts.destPath, { flags: "wx" });
   let received = 0;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -68,7 +68,9 @@ export async function downloadAsset(opts: {
       pump();
     });
   } catch (e) {
-    await fs.unlink(opts.destPath).catch(() => undefined);
+    if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") {
+      await fs.unlink(opts.destPath).catch(() => undefined);
+    }
     throw new Error(`failed to download ${opts.url}: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (received !== opts.expectedSize) {
