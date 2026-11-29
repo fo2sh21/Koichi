@@ -16,6 +16,7 @@ import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, scree
 import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "./run_cmd/exec.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
+import { resolveNodeBin } from "./run_cmd/node-bin.ts";
 
 export const ghInputSchema = z.strictObject({
   args: z.array(z.string().min(1).max(4000)).min(1).max(64),
@@ -201,9 +202,9 @@ function resolveGhCommand(
   const res = resolveExecutable("gh", { projectRoot, env: process.env });
   if (res.kind === "refused") return { ok: false, reason: res.reason };
   if (res.kind === "node-shim") {
-    const nodeRes = resolveExecutable("node", { projectRoot, env: process.env });
-    const nodeBin = nodeRes.kind === "file" ? nodeRes.path : process.execPath;
-    return { ok: true, file: nodeBin, prefixArgs: [res.script] };
+    const nodeBin = resolveNodeBin(projectRoot, process.env);
+    if (!nodeBin.ok) return { ok: false, reason: nodeBin.reason };
+    return { ok: true, file: nodeBin.file, prefixArgs: [res.script] };
   }
   return { ok: true, file: res.path, prefixArgs: [] };
 }

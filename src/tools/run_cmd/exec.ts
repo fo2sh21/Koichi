@@ -9,6 +9,7 @@ import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
+import { resolveNodeBin } from "./node-bin.ts";
 import { vercelEnv } from "./vercel.ts";
 
 export interface RunCmdResult {
@@ -252,9 +253,9 @@ function resolveStage(argv: string[], projectRoot: string): StageSpec {
   const res = resolveExecutable(argv[0]!, { projectRoot, env: process.env });
   if (res.kind === "refused") throw new Error(res.reason);
   if (res.kind === "node-shim") {
-    const nodeRes = resolveExecutable("node", { projectRoot, env: process.env });
-    const nodeBin = nodeRes.kind === "file" ? nodeRes.path : process.execPath;
-    return { file: nodeBin, args: [res.script, ...argv.slice(1)] };
+    const nodeBin = resolveNodeBin(projectRoot, process.env);
+    if (!nodeBin.ok) throw new Error(nodeBin.reason);
+    return { file: nodeBin.file, args: [res.script, ...argv.slice(1)] };
   }
   return { file: res.path, args: argv.slice(1) };
 }
