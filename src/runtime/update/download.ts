@@ -1,8 +1,6 @@
 import { createHash } from "node:crypto";
 import { createWriteStream, promises as fs } from "node:fs";
 
-export const DEFAULT_MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
-
 export type FetchBytes = (url: string, init?: RequestInit) => Promise<Response>;
 
 export async function downloadAsset(opts: {
@@ -10,15 +8,16 @@ export async function downloadAsset(opts: {
   expectedSize: number;
   sha256: string;
   destPath: string;
-  maxBytes?: number;
+  headers?: Record<string, string>;
   fetchFn?: FetchBytes;
 }): Promise<{ bytes: number }> {
-  const cap = opts.maxBytes ?? DEFAULT_MAX_DOWNLOAD_BYTES;
-  if (cap <= 0) throw new Error("download cap must be a positive integer");
+  if (!Number.isInteger(opts.expectedSize) || opts.expectedSize <= 0) {
+    throw new Error("download size must be a positive integer");
+  }
   const doFetch: FetchBytes = opts.fetchFn ?? ((url, init) => fetch(url, init));
   let res: Response;
   try {
-    res = await doFetch(opts.url);
+    res = await doFetch(opts.url, opts.headers !== undefined ? { headers: opts.headers } : undefined);
   } catch (e) {
     throw new Error(`failed to download ${opts.url}: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -32,7 +31,6 @@ export async function downloadAsset(opts: {
     if (n !== opts.expectedSize) {
       throw new Error(`download size ${n} does not match manifest size ${opts.expectedSize}`);
     }
-    if (n > cap) throw new Error(`download size ${n} exceeds the ${cap} byte cap`);
   }
   const hash = createHash("sha256");
   const out = createWriteStream(opts.destPath);
@@ -50,11 +48,6 @@ export async function downloadAsset(opts: {
               return;
             }
             received += value.byteLength;
-            if (received > cap) {
-              reader.cancel().catch(() => undefined);
-              out.destroy(new Error(`download exceeds the ${cap} byte cap`));
-              return;
-            }
             if (received > opts.expectedSize) {
               reader.cancel().catch(() => undefined);
               out.destroy(new Error(`download is larger than manifest size ${opts.expectedSize}`));

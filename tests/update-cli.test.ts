@@ -22,13 +22,14 @@ function manifestUrl(version: string): string {
 }
 
 describe("update cli routing", () => {
-  test("--check via runCli leaves the state dir untouched", async () => {
+  test("refuses without a compiled binary and leaves the state dir untouched", async () => {
     const base = mkdtempSync(join(tmpdir(), "lma-update-cli-"));
     const stateDir = join(base, "state");
     try {
       const res = await runCli(["update", "--check", "--manifest-url", manifestUrl(KOICHI_VERSION), "--state-dir", stateDir]);
-      expect(res.exitCode).toBe(0);
-      expect(res.output).toMatchObject({ mode: "check", upToDate: true, source: "flag" });
+      expect(res.exitCode).toBe(3);
+      expect(res.output).toMatchObject({ mode: "error" });
+      expect(JSON.stringify(res.output)).toMatch(/git/);
       expect(existsSync(stateDir)).toBe(false);
     } finally {
       rmSync(base, { recursive: true, force: true });

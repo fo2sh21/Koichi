@@ -30,7 +30,7 @@ describe("swapExecutable", () => {
     expect(res.exePath).toBe(exe);
     expect(res.oldPath).toBe(oldExePath(exe));
     expect(readFileSync(exe, "utf8")).toBe("new-binary");
-    expect(readFileSync(res.oldPath, "utf8")).toBe("old-binary");
+    expect(readFileSync(res.oldPath!, "utf8")).toBe("old-binary");
     expect(existsSync(dl)).toBe(false);
   });
 
@@ -41,7 +41,30 @@ describe("swapExecutable", () => {
     writeFileSync(oldExePath(exe), "stale");
     writeFileSync(join(dir, "new.tmp"), "new-binary");
     const res = await swapExecutable({ exePath: exe, downloadedPath: join(dir, "new.tmp") });
-    expect(readFileSync(res.oldPath, "utf8")).toBe("old-binary");
+    expect(readFileSync(res.oldPath!, "utf8")).toBe("old-binary");
+  });
+
+  test("restores the original when the install rename fails", async () => {
+    const dir = scratch();
+    const exe = join(dir, "koichi.exe");
+    writeFileSync(exe, "old-binary");
+    await expect(
+      swapExecutable({ exePath: exe, downloadedPath: join(dir, "missing.tmp") }),
+    ).rejects.toThrow(/cannot install it/);
+    expect(readFileSync(exe, "utf8")).toBe("old-binary");
+    expect(existsSync(oldExePath(exe))).toBe(false);
+  });
+
+  test("posix reinstalls over the executable without keeping an old copy", async () => {
+    const dir = scratch();
+    const exe = join(dir, "koichi");
+    const dl = join(dir, "new.tmp");
+    writeFileSync(exe, "old-binary");
+    writeFileSync(dl, "new-binary");
+    const res = await swapExecutable({ exePath: exe, downloadedPath: dl, platform: "linux" });
+    expect(res.oldPath).toBeNull();
+    expect(readFileSync(exe, "utf8")).toBe("new-binary");
+    expect(existsSync(dl)).toBe(false);
   });
 
   test("fails when the running binary cannot be moved aside", async () => {

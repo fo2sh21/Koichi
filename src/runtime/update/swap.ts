@@ -12,30 +12,38 @@ export function exeBaseName(exePath: string): string {
 }
 
 export async function swapExecutable(opts: {
-  exePath?: string;
+  exePath: string;
   downloadedPath: string;
-}): Promise<{ exePath: string; oldPath: string }> {
-  const exePath = opts.exePath ?? process.execPath;
-  const oldPath = oldExePath(exePath);
+  platform?: NodeJS.Platform;
+}): Promise<{ exePath: string; oldPath: string | null }> {
+  if (opts.exePath.length === 0) throw new Error("swapExecutable requires an explicit exePath");
+  if ((opts.platform ?? process.platform) !== "win32") {
+    await fs.chmod(opts.downloadedPath, 0o755);
+    await fs.rename(opts.downloadedPath, opts.exePath);
+    return { exePath: opts.exePath, oldPath: null };
+  }
+  const oldPath = oldExePath(opts.exePath);
   await fs.unlink(oldPath).catch(() => undefined);
   try {
-    await fs.rename(exePath, oldPath);
+    await fs.rename(opts.exePath, oldPath);
   } catch (e) {
     throw new Error(
-      `cannot move the running binary aside (${exeBaseName(exePath)} -> ${OLD_EXE_NAME}): ${e instanceof Error ? e.message : String(e)}`,
+      `cannot move the running binary aside (${exeBaseName(opts.exePath)} -> ${OLD_EXE_NAME}): ${e instanceof Error ? e.message : String(e)}`,
     );
   }
   try {
-    await fs.rename(opts.downloadedPath, exePath);
+    await fs.rename(opts.downloadedPath, opts.exePath);
   } catch (e) {
+    await fs.rename(oldPath, opts.exePath).catch(() => undefined);
     throw new Error(
       `downloaded the new binary but cannot install it: ${e instanceof Error ? e.message : String(e)}`,
     );
   }
-  return { exePath, oldPath };
+  return { exePath: opts.exePath, oldPath };
 }
 
-export async function cleanupOldExecutable(exePath: string = process.execPath): Promise<boolean> {
+export async function cleanupOldExecutable(exePath: string): Promise<boolean> {
+  if (exePath.length === 0) throw new Error("cleanupOldExecutable requires an explicit exePath");
   try {
     await fs.unlink(oldExePath(exePath));
     return true;

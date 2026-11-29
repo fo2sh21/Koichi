@@ -15,7 +15,6 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { runCalibrateCommand } from "./calibrate-cmd.ts";
-import { cleanupOldExecutable } from "./update/swap.ts";
 import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
@@ -363,7 +362,6 @@ export function auditRun(
 
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
   const args = [...argv];
-  await cleanupOldExecutable();
   const getFlag = (name: string): string | undefined => {
     const idx = args.indexOf(name);
     if (idx >= 0 && idx + 1 < args.length) return args[idx + 1];

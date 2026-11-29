@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_MAX_DOWNLOAD_BYTES, downloadAsset } from "../src/runtime/update/download.ts";
+import { downloadAsset } from "../src/runtime/update/download.ts";
 
 const tmpRoots: string[] = [];
 afterAll(() => {
@@ -65,8 +65,7 @@ describe("downloadAsset", () => {
     expect(existsSync(dest)).toBe(false);
   });
 
-  test("rejects a truncated body", async () => {
-    const dir = scratch();
+  test("rejects a truncated body", async () => {    const dir = scratch();
     const dest = join(dir, "koichi.exe");
     const short = BYTES.slice(0, BYTES.byteLength - 2);
     await expect(
@@ -81,19 +80,18 @@ describe("downloadAsset", () => {
     expect(existsSync(dest)).toBe(false);
   });
 
-  test("enforces the cap even without a Content-Length header", async () => {
+  test("stops an oversized stream with no Content-Length and removes the partial file", async () => {
     const dir = scratch();
     const dest = join(dir, "koichi.exe");
     await expect(
       downloadAsset({
         url: "https://example.com/k.exe",
-        expectedSize: 1_000_000,
+        expectedSize: 4,
         sha256: DIGEST,
         destPath: dest,
-        maxBytes: 4,
         fetchFn: fakeFetch(BYTES, 200, null),
       }),
-    ).rejects.toThrow(/exceeds the 4 byte cap/);
+    ).rejects.toThrow(/larger than manifest size/);
     expect(existsSync(dest)).toBe(false);
   });
 
@@ -104,7 +102,22 @@ describe("downloadAsset", () => {
     ).rejects.toThrow(/HTTP 404/);
   });
 
-  test("default cap is stated and positive", () => {
-    expect(DEFAULT_MAX_DOWNLOAD_BYTES).toBe(256 * 1024 * 1024);
+  test("forwards request headers to the fetcher", async () => {
+    const dir = scratch();
+    const dest = join(dir, "koichi.exe");
+    const seen: { url: string; init: RequestInit | undefined }[] = [];
+    const res = await downloadAsset({
+      url: "https://example.com/k.exe",
+      expectedSize: BYTES.byteLength,
+      sha256: DIGEST,
+      destPath: dest,
+      headers: { Accept: "application/octet-stream" },
+      fetchFn: (async (url: string, init?: RequestInit): Promise<Response> => {
+        seen.push({ url, init });
+        return fakeFetch(BYTES)(url);
+      }),
+    });
+    expect(res).toEqual({ bytes: BYTES.byteLength });
+    expect((seen[0]?.init?.headers as Record<string, string>)["Accept"]).toBe("application/octet-stream");
   });
 });

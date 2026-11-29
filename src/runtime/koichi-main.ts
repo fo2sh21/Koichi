@@ -1,5 +1,6 @@
 import { runCli } from "./cli.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
+import { isCompiled } from "./compiled.ts";
 import { cleanupOldExecutable } from "./update/swap.ts";
 import { KOICHI_VERSION } from "./version.ts";
 
@@ -31,7 +32,7 @@ function printVersion(): void {
 
 export async function koichiMain(argv: string[]): Promise<number> {
   try {
-    await cleanupOldExecutable();
+    if (isCompiled()) await cleanupOldExecutable(process.execPath);
     const route = routeKoichi(argv);
     if (route === "help") {
       printHelp();
