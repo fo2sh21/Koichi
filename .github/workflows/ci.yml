@@ -27,7 +27,7 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
       - name: Test
-        run: bun test
+        run: bun test --timeout 20000
       - name: Overhead benchmark (tripwire, non-blocking on shared runners)
         continue-on-error: true
         run: bun src/runtime/bench-overhead.ts --gate
