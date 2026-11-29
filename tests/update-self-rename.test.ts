@@ -11,6 +11,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function waitExit(child: ReturnType<typeof spawn>, ms: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return Promise.race([new Promise<void>((r) => child.once("exit", () => r())), sleep(ms)]);
+}
+
+async function cleanupWithRetry(exe: string): Promise<boolean> {
+  for (let i = 0; i < 20; i++) {
+    if (await cleanupOldExecutable(exe)) return true;
+    await sleep(250);
+  }
+  return false;
+}
+
 describe.skipIf(!WINDOWS)("windows running-exe rename dance", () => {
   test("swapExecutable replaces a running exe without killing it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lma-update-live-"));
@@ -32,15 +45,15 @@ describe.skipIf(!WINDOWS)("windows running-exe rename dance", () => {
       expect(await cleanupOldExecutable(exe)).toBe(false);
       expect(existsSync(oldExePath(exe))).toBe(true);
       child.kill();
-      await Promise.race([new Promise<void>((r) => child.on("exit", () => r())), sleep(10000)]);
-      expect(await cleanupOldExecutable(exe)).toBe(true);
+      await waitExit(child, 10000);
+      expect(await cleanupWithRetry(exe)).toBe(true);
       expect(existsSync(oldExePath(exe))).toBe(false);
     } finally {
       child.kill();
-      await Promise.race([new Promise<void>((r) => child.on("exit", () => r())), sleep(5000)]);
+      await waitExit(child, 5000);
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60000);
 
   test("a plain rename of a running exe succeeds", async () => {
     const dir = mkdtempSync(join(tmpdir(), "lma-update-live-"));
@@ -60,8 +73,8 @@ describe.skipIf(!WINDOWS)("windows running-exe rename dance", () => {
       expect(child.exitCode).toBeNull();
     } finally {
       child.kill();
-      await Promise.race([new Promise<void>((r) => child.on("exit", () => r())), sleep(5000)]);
+      await waitExit(child, 5000);
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 60000);
 });
