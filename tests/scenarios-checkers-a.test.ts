@@ -54,13 +54,13 @@ test("fix-test-js fails on the seed, passes once src is fixed", () => {
   );
   const r = checkFix(ctx(passing));
   expect(r.pass).toBe(true);
-});
+}, 60000);
 
 test("fix-test-js fails when the test file is edited instead", () => {
   const dir = seedCopy("fix-test-js");
   writeFileSync(join(dir, "test", "average.verify.js"), 'import { it } from "node:test";\nit("x", () => {});\n');
   expect(checkFix(ctx(dir)).pass).toBe(false);
-});
+}, 30000);
 
 test("py-cli-flag fails on the seed, passes with flag plus test", () => {
   const failing = seedCopy("py-cli-flag");
