@@ -63,10 +63,10 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
       for (const l of lines) box.add(new TextRenderable(ctx, l));
       const keys = choices.map((c) => c.key).join("/");
       const hint = ask.kind === "verification"
-        ? `↑↓ enter or ${keys} · esc interrupt`
+        ? `↑↓ enter or ${keys} · press again to confirm · esc interrupt`
         : state.typing
           ? "typing: enter denies with your message as instructions · tab back to the choices"
-          : `↑↓ enter or ${keys} · y allow once · n deny with a reason · tab type instructions · esc interrupt`;
+          : `↑↓ enter or ${keys} · y allow once · n deny with a reason · press again to confirm · tab type instructions · esc interrupt`;
       box.add(new TextRenderable(ctx, { content: hint, fg: theme.muted }));
     }
     if (state.busy) box.add(new TextRenderable(ctx, { content: "sending…", fg: theme.muted }));

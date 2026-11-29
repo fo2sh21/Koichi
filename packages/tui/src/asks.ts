@@ -44,6 +44,7 @@ export interface AskViewState {
   error: string | null;
   busy: boolean;
   typing: boolean;
+  armed: boolean;
 }
 
 export class AskController {
@@ -92,6 +93,7 @@ export class AskController {
       error: ask && this.error?.askId === ask.askId ? this.error.message : null,
       busy: ask !== undefined && this.busy === ask.askId,
       typing: this.h.input.node.focused,
+      armed: ask !== undefined && this.enterArmedFor === ask.askId,
     };
   }
 
@@ -169,19 +171,19 @@ export class AskController {
       return true;
     }
     if (this.h.input.node.focused || key.ctrl || key.meta) return false;
-    if (key.name !== "return") this.enterArmedFor = ask.askId;
     const choices = askChoices(ask);
+    const armed = this.enterArmedFor === ask.askId;
     if (key.name === "up" || key.name === "down") {
       key.preventDefault();
+      this.enterArmedFor = ask.askId;
       this.selected = (this.selected + (key.name === "up" ? -1 : 1) + choices.length) % choices.length;
       this.h.paint();
       return true;
     }
     if (key.name === "return") {
-      if (this.enterArmedFor !== ask.askId) {
+      if (!armed) {
         this.enterArmedFor = ask.askId;
         key.preventDefault();
-        this.h.input.focus();
         this.h.paint();
         return true;
       }
@@ -191,6 +193,12 @@ export class AskController {
       return true;
     }
     if ((key.name === "n" || key.name === "d") && ask.kind !== "verification") {
+      if (!armed) {
+        this.enterArmedFor = ask.askId;
+        key.preventDefault();
+        this.h.paint();
+        return true;
+      }
       key.preventDefault();
       this.denyFor = ask.askId;
       this.h.input.clear();
@@ -198,8 +206,14 @@ export class AskController {
       this.h.paint();
       return true;
     }
-    const byKey = key.name === "y" ? choices[0] : choices.find((c) => c.key === key.name);
+    const byKey = key.name === "y" && ask.kind !== "verification" ? choices[0] : choices.find((c) => c.key === key.name);
     if (byKey === undefined) return true;
+    if (!armed) {
+      this.enterArmedFor = ask.askId;
+      key.preventDefault();
+      this.h.paint();
+      return true;
+    }
     key.preventDefault();
     void this.answer(ask, byKey.decision);
     return true;
