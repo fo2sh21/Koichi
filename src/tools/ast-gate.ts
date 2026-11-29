@@ -1,6 +1,8 @@
 import Parser from "web-tree-sitter";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isCompiled } from "../runtime/compiled.ts";
 
 const GRAMMARS: Record<string, string> = {
   ".ts": "tree-sitter-typescript.wasm",
@@ -27,6 +29,30 @@ const wasmDir = (): string => {
 };
 
 let initPromise: Promise<void> | null = null;
+
+async function ensureInit(): Promise<void> {
+  if (!initPromise) {
+    initPromise = (async () => {
+      if (isCompiled()) {
+        const { EMBEDDED_CORE_WASM } = await import("./ast-embed.ts");
+        await Parser.init({ wasmBinary: EMBEDDED_CORE_WASM });
+      } else {
+        await Parser.init();
+      }
+    })();
+  }
+  await initPromise;
+}
+
+async function wasmBytes(wasmFile: string): Promise<Uint8Array> {
+  if (isCompiled()) {
+    const { EMBEDDED_GRAMMARS } = await import("./ast-embed.ts");
+    const bytes = EMBEDDED_GRAMMARS[wasmFile];
+    if (!bytes) throw new Error(`missing embedded grammar: ${wasmFile}`);
+    return bytes;
+  }
+  return readFileSync(wasmPath(wasmFile));
+}
 const languageCache = new Map<string, Parser.Language>();
 
 const wasmPath = (wasmFile: string): string => join(wasmDir(), wasmFile).replaceAll("\\", "/");
@@ -57,11 +83,10 @@ export function countErrorNodes(source: string, language: Parser.Language): numb
 export async function loadLanguage(argsPath: string): Promise<{ wasmFile: string; language: Parser.Language } | null> {
   const wasmFile = grammarForPath(argsPath);
   if (wasmFile === null) return null;
-  if (!initPromise) initPromise = Parser.init();
-  await initPromise;
+  await ensureInit();
   let language = languageCache.get(wasmFile);
   if (!language) {
-    language = await Parser.Language.load(wasmPath(wasmFile));
+    language = await Parser.Language.load(await wasmBytes(wasmFile));
     languageCache.set(wasmFile, language);
   }
   return { wasmFile, language };

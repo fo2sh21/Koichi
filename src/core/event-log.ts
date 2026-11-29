@@ -7,6 +7,11 @@ import { findOpenEffectApprovals } from "./open-approvals.ts";
 import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag } from "./scrub.ts";
 import { ensureSessionColumns } from "./session-projections.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
+import { isCompiled } from "../runtime/compiled.ts";
+
+const EMBEDDED_SCHEMA_PATH: string | null = isCompiled()
+  ? (await import("./schema-embed.ts")).EMBEDDED_SCHEMA_PATH
+  : null;
 
 const SCHEMA_VERSION = 5;
 const MAX_PAYLOAD_BYTES = 262144;
@@ -264,7 +269,8 @@ export function openLog(path: string): Database {
     }
   }
   db.exec("PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
-  const schema = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "schema.sql"), "utf8");
+  const schemaPath = EMBEDDED_SCHEMA_PATH ?? join(dirname(fileURLToPath(import.meta.url)), "schema.sql");
+  const schema = readFileSync(schemaPath, "utf8");
   // Schema and its version row commit together, so a concurrent probe never sees the table without the row.
   let row: { version: number } | null;
   db.exec("BEGIN IMMEDIATE");

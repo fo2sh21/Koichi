@@ -1,6 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isCompiled } from "../runtime/compiled.ts";
+
+const EMBEDDED_SNAPSHOT_PATH: string | null = isCompiled()
+  ? (await import("./price-embed.ts")).EMBEDDED_SNAPSHOT_PATH
+  : null;
 
 export const DEFAULT_PRICE_CATALOG_URL = "https://models.dev/experimental/v2.0/api.json?type=chat";
 export const DEFAULT_PRICE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -75,7 +80,7 @@ interface CachedPriceFile {
 }
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const SNAPSHOT_PATH = fileURLToPath(new URL("./price-snapshot.json", import.meta.url));
+const SNAPSHOT_PATH = EMBEDDED_SNAPSHOT_PATH ?? fileURLToPath(new URL("./price-snapshot.json", import.meta.url));
 let cachedSnapshot: PriceCatalog | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
