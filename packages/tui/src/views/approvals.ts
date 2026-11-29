@@ -3,7 +3,7 @@ import { clearChildren } from "./clear.ts";
 import type { RenderContext } from "@opentui/core";
 import type { OpenAsk } from "../store.ts";
 import { askChoices, isUserAsk, type AskViewState } from "../asks.ts";
-import { reviewReasonLines } from "../review.ts";
+import { reviewReasonLines, DIFF_PREVIEW_MAX_LINES } from "../review.ts";
 import { sanitizeText } from "../sanitize.ts";
 import { DARK_THEME, type Theme } from "../theme.ts";
 
@@ -47,7 +47,11 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
         box.add(new TextRenderable(ctx, { content: sanitizeText(line), fg: theme.muted }));
       }
     }
-    if (!user && ask.diffPreview) box.add(new DiffRenderable(ctx, { diff: sanitizeText(ask.diffPreview), view: "unified", showLineNumbers: false, height: 10 }));
+    if (!user && ask.diffPreview) {
+      box.add(new DiffRenderable(ctx, { diff: sanitizeText(ask.diffPreview), view: "unified", showLineNumbers: false, height: 10 }));
+      const total = ask.diffPreview.split("\n").length;
+      if (total > DIFF_PREVIEW_MAX_LINES) box.add(new TextRenderable(ctx, { content: `... diff truncated (${total - DIFF_PREVIEW_MAX_LINES} more lines, v to view)`, fg: theme.muted }));
+    }
     if (user) {
       const lines = (ask.choices ?? []).map((c, i) => `${i + 1}. ${sanitizeText(c)}`);
       lines.push(lines.length > 0 ? "press a number, or type an answer and press enter" : "type your answer and press enter");
@@ -63,10 +67,10 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
       for (const l of lines) box.add(new TextRenderable(ctx, l));
       const keys = choices.map((c) => c.key).join("/");
       const hint = ask.kind === "verification"
-        ? `↑↓ enter or ${keys} · press again to confirm · esc interrupt`
+        ? `↑↓ enter or ${keys} · v view full · press again to confirm · esc interrupt`
         : state.typing
           ? "typing: enter denies with your message as instructions · tab back to the choices"
-          : `↑↓ enter or ${keys} · y allow once · n deny with a reason · press again to confirm · tab type instructions · esc interrupt`;
+          : `↑↓ enter or ${keys} · y allow once · n deny with a reason · v view full · press again to confirm · tab type instructions · esc interrupt`;
       box.add(new TextRenderable(ctx, { content: hint, fg: theme.muted }));
     }
     if (state.busy) box.add(new TextRenderable(ctx, { content: "sending…", fg: theme.muted }));

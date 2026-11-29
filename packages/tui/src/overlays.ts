@@ -1,7 +1,7 @@
 import { BoxRenderable } from "@opentui/core";
 import type { KeyEvent, PasteEvent, RenderContext, TextareaRenderable } from "@opentui/core";
 import type { DaemonClient } from "../../../src/client/types.ts";
-import type { Row } from "./rows.ts";
+import type { OpenAsk, Row } from "./rows.ts";
 import { PromptHistory } from "./editor/history.ts";
 import { PasteStore, cleanPastedBytes } from "./editor/pastes.ts";
 import { LOCAL_COMMANDS } from "./palette.ts";
@@ -14,6 +14,7 @@ import { SessionPicker, type PickerSession } from "./views/picker.ts";
 import { createHelp, type HelpView } from "./views/palette.ts";
 import { createPicker, type PickerView } from "./views/picker.ts";
 import { createDiffOverlay, type DiffOverlayView } from "./views/diff.ts";
+import { createAskFullOverlay, AskFullView, type AskFullOverlayView } from "./views/askfull.ts";
 import { createHistorySearch, type HistorySearchView } from "./views/history.ts";
 import { ListPicker } from "./listpicker.ts";
 import { createListPicker, type ListPickerView } from "./views/listpicker.ts";
@@ -53,6 +54,8 @@ export class OverlayHost {
   private helpView: HelpView;
   private pickerView: PickerView;
   private diffView: DiffOverlayView;
+  private askFull = new AskFullView();
+  private askFullView: AskFullOverlayView;
   private hsearchView: HistorySearchView;
 
   constructor(ctx: RenderContext, client: DaemonClient, input: TextareaRenderable, focusInput: () => void, cb: OverlayHostCallbacks, theme: Theme = DARK_THEME) {
@@ -78,18 +81,41 @@ export class OverlayHost {
     this.helpView = createHelp(ctx, theme);
     this.pickerView = createPicker(ctx, theme);
     this.diffView = createDiffOverlay(ctx, theme);
+    this.askFullView = createAskFullOverlay(ctx, theme);
     this.hsearchView = createHistorySearch(ctx, theme);
     this.listView = createListPicker(ctx, theme);
-    for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.listView.node, this.diffView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
+    for (const n of [this.completion.paletteView.node, this.completion.atView.node, this.pickerView.node, this.listView.node, this.diffView.node, this.askFullView.node, this.helpView.node, this.hsearchView.node]) this.node.add(n);
     this.renderAll();
   }
 
   hasOverlay(): boolean {
-    return this.completion.open || this.picker.open || this.list.open || this.diff.open || this.help || this.hsearch.open;
+    return this.completion.open || this.picker.open || this.list.open || this.diff.open || this.askFull.open || this.help || this.hsearch.open;
   }
 
   private ownsKeys(): boolean {
-    return this.picker.open || this.list.open || this.diff.open || this.help || this.hsearch.open;
+    return this.picker.open || this.list.open || this.diff.open || this.askFull.open || this.help || this.hsearch.open;
+  }
+
+  openAskFull(ask: OpenAsk): void {    this.completion.close();
+    this.picker.close();
+    this.list.close();
+    this.diff.close();
+    this.help = false;
+    this.hsearch.open = false;
+    this.input.blur();
+    const parts: string[] = [];
+    if (ask.reviewReason !== undefined) parts.push(ask.reviewReason);
+    if (ask.diffPreview) {
+      if (parts.length > 0) parts.push("");
+      parts.push(ask.diffPreview);
+    }
+    if (parts.length === 0) parts.push(ask.title || ask.tool || ask.kind);
+    this.askFull.show(ask.title || ask.tool || ask.kind, parts.join("\n"));
+    this.renderAll();
+  }
+
+  get askFullOpen(): boolean {
+    return this.askFull.open;
   }
 
   openList(): void {
@@ -111,6 +137,7 @@ export class OverlayHost {
     this.picker.close();
     this.list.close();
     this.diff.close();
+    this.askFull.close();
     this.help = false;
     this.hsearch.open = false;
     this.renderAll();
@@ -175,6 +202,7 @@ export class OverlayHost {
     if (this.picker.open) return this.pickerKey(key);
     if (this.list.open) return this.listKey(key);
     if (this.diff.open) return this.diffKey(key);
+    if (this.askFull.open) return this.askFullKey(key);
     const mode = this.cb.mode();
     if (mode === "blocked") return false;
     if (key.ctrl && key.name === "s" && mode === "prompt") {
@@ -217,6 +245,7 @@ export class OverlayHost {
     this.pickerView.render(this.picker);
     const size = this.cb.size();
     this.diffView.render(this.diff, size.width, size.height);
+    this.askFullView.render(this.askFull, size.width, size.height);
     this.helpView.render(this.help);
     this.listView.render(this.list, Math.max(5, Math.min(14, size.height - 12)));
     this.hsearchView.render({
@@ -285,6 +314,13 @@ export class OverlayHost {
     if (result === "close") this.closeAndRefocus(() => this.diff.close());
     else if (reload !== undefined) void this.diff.load(reload).then(() => this.cb.notify());
     else if (result !== "changed" && result !== "none") this.diffView.scroll(result);
+    this.renderAll();
+    return true;
+  }
+
+  private askFullKey(key: KeyEvent): boolean {
+    key.preventDefault();
+    if (this.askFull.key(key.name) === "close") this.closeAndRefocus(() => this.askFull.close());
     this.renderAll();
     return true;
   }

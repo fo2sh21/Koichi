@@ -1,6 +1,7 @@
 import type { DaemonClient } from "../../../src/client/types.ts";
 import { respond } from "../../../src/client/helpers.ts";
 import type { OpenAsk, TuiStore } from "./store.ts";
+import { isDiffTruncated, isReasonTruncated } from "./review.ts";
 import type { InputView } from "./views/input.ts";
 
 export type Decision = "once" | "run" | "session" | "deny";
@@ -36,6 +37,7 @@ export interface AskHost {
   input: InputView;
   sid(): string;
   paint(): void;
+  showFull?(ask: OpenAsk): void;
 }
 
 export interface AskViewState {
@@ -54,6 +56,7 @@ export class AskController {
   private busy: string | null = null;
   private focusedAsk: string | null = null;
   private enterArmedFor: string | null = null;
+  private viewedFull = new Set<string>();
 
   private h: AskHost;
 
@@ -72,6 +75,11 @@ export class AskController {
     this.busy = null;
     this.focusedAsk = null;
     this.enterArmedFor = null;
+    this.viewedFull.clear();
+  }
+
+  needsFullView(ask: OpenAsk): boolean {
+    return isReasonTruncated(ask.reviewReason) || isDiffTruncated(ask.diffPreview);
   }
 
   denyMode(): boolean {
@@ -173,6 +181,13 @@ export class AskController {
     if (this.h.input.node.focused || key.ctrl || key.meta) return false;
     const choices = askChoices(ask);
     const armed = this.enterArmedFor === ask.askId;
+    if (key.name === "v" && (ask.reviewReason !== undefined || ask.diffPreview)) {
+      key.preventDefault();
+      this.viewedFull.add(ask.askId);
+      this.h.showFull?.(ask);
+      this.h.paint();
+      return true;
+    }
     if (key.name === "up" || key.name === "down") {
       key.preventDefault();
       this.enterArmedFor = ask.askId;
@@ -221,6 +236,11 @@ export class AskController {
 
   async answer(ask: OpenAsk, decision: Decision, reason?: string): Promise<void> {
     if (ask.argHash === undefined || this.busy === ask.askId) return;
+    if (decision !== "deny" && this.needsFullView(ask) && !this.viewedFull.has(ask.askId)) {
+      this.error = { askId: ask.askId, message: "full text not viewed: press v to view before approving" };
+      this.h.paint();
+      return;
+    }
     this.busy = ask.askId;
     this.error = null;
     this.h.paint();

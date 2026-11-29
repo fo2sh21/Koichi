@@ -129,6 +129,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     if (statusExtra && statusExtra.until < lastPaint) statusExtra = null;
     const snap = store.getSnapshot();
     banner.render(snap.mode);
+    approvals.node.visible = !host.askFullOpen;
     renderMainPane(transcript, welcome, isDraftSid(sid), snap, view, renderer.width, welcomeCount);
     approvals.render(snap.asks, asks.viewState());
     status.render(isDraftSid(sid) && snap.title === undefined ? { ...snap, title: NEW_SESSION_TITLE } : snap, renderer.width, asks.denyMode() ? "deny: type a reason" : statusExtra?.text);
@@ -161,7 +162,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     if (text.trim().length === 0) return;
     submitPrompt(text);
   }, theme);
-  asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint() });
+  asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint(), showFull: (ask) => host.openAskFull(ask) });
 
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);

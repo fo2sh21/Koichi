@@ -7,12 +7,21 @@ export function reviewLine(review: ToolReview): string {
 }
 
 export const REVIEW_REASON_MAX_LINES = 8;
+export const DIFF_PREVIEW_MAX_LINES = 10;
+
+export function isReasonTruncated(reason: string | undefined): boolean {
+  return reason !== undefined && reason.split("\n").length > REVIEW_REASON_MAX_LINES;
+}
+
+export function isDiffTruncated(diff: string | undefined): boolean {
+  return diff !== undefined && diff.split("\n").length > DIFF_PREVIEW_MAX_LINES;
+}
 
 export function reviewReasonLines(reason: string, maxLines: number = REVIEW_REASON_MAX_LINES): string[] {
   const raw = reason.split("\n");
   const shown = raw.length > maxLines ? raw.slice(0, maxLines) : raw;
   const lines = [`reviewer asked: ${shown[0] ?? ""}`, ...shown.slice(1)];
-  if (raw.length > maxLines) lines.push(`... reason truncated (${raw.length - maxLines} more lines)`);
+  if (raw.length > maxLines) lines.push(`... reason truncated (${raw.length - maxLines} more lines, v to view)`);
   return lines;
 }
 
