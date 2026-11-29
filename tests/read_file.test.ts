@@ -1,13 +1,13 @@
 import { describe, test, expect } from "bun:test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { readFileTool } from "../src/tools/read_file.ts";
 
 describe("read_file", () => {
   test("large file reports size and truncates to byte cap", () => {
-    const dir = tmpdir();
-    const path = join(dir, `lma-big-${Date.now()}.txt`);
+    const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "lma-read-")));
+    const path = join(dir, "big.txt");
     try {
       writeFileSync(path, "x".repeat(200 * 1024));
       const out = readFileTool.run({ path }, { projectRoot: dir }) as {
@@ -21,7 +21,7 @@ describe("read_file", () => {
       expect(out.truncated).toBe(true);
       expect(Buffer.byteLength(out.content, "utf8")).toBeLessThanOrEqual(65536);
     } finally {
-      rmSync(path, { force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

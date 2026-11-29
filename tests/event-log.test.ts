@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { rmSync } from "node:fs";
+import { rmSync, realpathSync } from "node:fs";
 import {
   openLog,
   startRun,
@@ -75,7 +75,7 @@ describe("event log v1", () => {
   });
 
   test("concurrent writers get distinct seq values", () => {
-    const path = join(tmpdir(), `lma-seq-${Date.now()}.db`);
+    const path = join(realpathSync(tmpdir()), `lma-seq-${Date.now()}.db`);
     const a = openLog(path);
     const b = openLog(path);
     try {
