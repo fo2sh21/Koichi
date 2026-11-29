@@ -381,7 +381,7 @@ describe("daemon session export", () => {
   });
 
   test("disconnect mid-export logs no session.exported", async () => {
-    const big = `payload ${"lorem ipsum dolor sit amet ".repeat(240)}`;
+    const big = `payload ${"lorem ipsum dolor sit amet ".repeat(2000)}`;
     const provider = scripted([{ finalAnswer: big, stopReason: "completed", tokensIn: 1, tokensOut: 1 }]);
     const { daemon, client, root, db } = await setup(() => provider);
     try {
@@ -392,7 +392,7 @@ describe("daemon session export", () => {
       const res = resultOf(await client.reply());
       expect(typeof res["exportId"]).toBe("string");
       client.close();
-      await sleep(750);
+      await sleep(2000);
       const kinds = readRun(db as unknown as Database, sessionId).map((e) => e.kind);
       expect(kinds).not.toContain("session.exported");
     } finally {
