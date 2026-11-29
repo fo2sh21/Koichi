@@ -19,6 +19,10 @@ import { swapExecutable } from "./swap.ts";
 
 export const UPDATE_USAGE = "usage: koichi update [--check] [--manifest-url url] [--yes] [--state-dir dir]";
 
+export function updateTempPath(exePath: string): string {
+  return join(dirname(exePath), `.koichi-update-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
+}
+
 export const UPDATE_EXIT = { SUCCESS: 0, FAILED: 1, USAGE: 2, NOT_COMPILED: 3, AVAILABLE: 10 } as const;
 
 export interface UpdateCheckOutput {
@@ -201,7 +205,7 @@ export async function runUpdateCommand(
   }
 
   const exePath = deps.exePath ?? process.execPath;
-  const destPath = join(dirname(exePath), `.koichi-update-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
+  const destPath = updateTempPath(exePath);
   out(`downloading v${resolved.manifest.version} (${asset.size} bytes)...\n`);
   await downloadAsset({
     url: downloadUrl,
