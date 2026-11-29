@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { DaemonClient } from "../../client/types.ts";
+import { sanitizeText } from "../../client/sanitize.ts";
 import { readCredentialFile, type Credential } from "../../daemon/auth/credential.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { connectDaemon } from "../daemon-connect.ts";
@@ -11,6 +12,13 @@ export const EXIT_CODES = { SUCCESS: 0, FAILED: 1, NEEDS_APPROVAL: 2, ERROR: 3 }
 export interface ExecIO {
   stdout(data: string): void;
   stderr(data: string): void;
+}
+
+function plainIo(io: ExecIO, rawStdout: boolean): ExecIO {
+  return {
+    stdout: (d) => io.stdout(rawStdout ? d : sanitizeText(d)),
+    stderr: (d) => io.stderr(sanitizeText(d)),
+  };
 }
 
 type AskAction = "continue" | "stop";
@@ -55,7 +63,7 @@ async function handleAsk(
 export function deniedStderrLine(item: Record<string, unknown> | null | undefined): string | null {
   if (!item || item["type"] !== "ask.resolved" || item["decision"] !== "denied") return null;
   if (typeof item["reason"] !== "string" || item["reason"].length === 0) return null;
-  return `denied: ${String(item["reason"])}\n`;
+  return `denied: ${sanitizeText(String(item["reason"]))}\n`;
 }
 
 async function finishTurn(
@@ -130,11 +138,14 @@ async function finishHandled(
 }
 
 export async function runExec(args: string[], io: ExecIO): Promise<number> {
+  const raw = io;
+  io = plainIo(raw, false);
   let opts: ExecOptions;
   let schema: OutputSchema | null;
   let credential: Credential | undefined;
   try {
     opts = parseExecArgs(args);
+    io = plainIo(raw, opts.json);
     schema = opts.outputSchema !== undefined ? loadOutputSchema(opts.outputSchema) : null;
     if (opts.credential !== undefined) {
       try {
