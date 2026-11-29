@@ -133,17 +133,22 @@ export async function runExercise(
   const started = Date.now();
   const prep: PreparedExercise = prepareExercise(spec.sourceDir, spec);
   const execExits: number[] = [];
+  const execStderr: string[] = [];
   const doctors: DoctorJson[] = [];
+  const modelCallsSoFar = (): number => doctors.reduce((a, d) => a + (d.totals?.modelCalls ?? 0), 0);
   let toolCalls = 0;
   let testChanged = false;
   let pass1 = false;
   let pass2 = false;
   let lastOutput = "";
   const maxRounds = opts.tries === 2 ? 2 : 1;
-  for (let round = 0; round < maxRounds; round++) {
+  let allowedRounds = maxRounds;
+  let infraRetryUsed = false;
+  for (let round = 0; round < allowedRounds; round++) {
     const prompt = round === 0 ? buildTryPrompt(prep) : buildRetryPrompt(prep, lastOutput);
     const exec = await hooks.spawn(execArgv(opts.harnessRoot, prep.workDir, opts.stateDir, opts.mode, opts.model, prompt), { timeoutMs: 600000 });
     execExits.push(exec.exitCode);
+    execStderr.push(exec.stderr.slice(-2048));
     const events = parseExecEvents(exec.stdout);
     toolCalls += execToolCalls(events);
     const grade = await gradeExercise(prep, hooks);
@@ -164,6 +169,10 @@ export async function runExercise(
     if (grade.pass) {
       pass2 = true;
       break;
+    }
+    if (!infraRetryUsed && exec.exitCode === 3 && modelCallsSoFar() === 0) {
+      infraRetryUsed = true;
+      allowedRounds = Math.max(allowedRounds, round + 2);
     }
   }
   let modelCalls = 0;
@@ -190,6 +199,7 @@ export async function runExercise(
         };
   const wallMs = Date.now() - started;
   const keptDir = pass2 ? null : prep.workDir;
+  const infraError = !pass2 && execExits.length > 0 && execExits[execExits.length - 1] === 3 && modelCalls === 0;
   if (pass2) {
     rmQuiet(prep.workDir);
     rmQuiet(dirname(prep.savedTestPath));
@@ -201,6 +211,7 @@ export async function runExercise(
     pass2,
     testChanged,
     execExits,
+    execStderr,
     toolCalls,
     modelCalls,
     tokensIn,
@@ -210,6 +221,7 @@ export async function runExercise(
     docErrors: findings.filter((f) => f.level === "error").length,
     docWarns: findings.filter((f) => f.level === "warn").length,
     keptDir,
+    infraError,
   };
   return { result, doctor: merged };
 }
@@ -234,7 +246,7 @@ export async function runAll(
     const { result, doctor } = await runExercise(spec, { model: opts.model, tries: opts.tries, mode: opts.mode, stateDir, harnessRoot }, hooks);
     report.results.push(result);
     report.doctorById[polyKey(spec.lang, spec.name)] = doctor;
-    console.log(`--- ${spec.lang}/${spec.name}: ${result.pass2 ? "pass" : "FAIL"} (pass@1 ${result.pass1}, exits ${result.execExits.join(",")})`);
+    console.log(`--- ${spec.lang}/${spec.name}: ${result.pass2 ? "pass" : result.infraError ? "INFRA" : "FAIL"} (pass@1 ${result.pass1}, exits ${result.execExits.join(",")})`);
   }
   const { jsonPath, mdPath } = writeReport(opts.outDir, report);
   return { ...report, jsonPath, mdPath, runRoot };

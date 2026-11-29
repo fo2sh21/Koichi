@@ -48,8 +48,13 @@ const report = await runAll(
 console.log(`run root: ${report.runRoot}`);
 console.log(`results: ${report.jsonPath}`);
 console.log(`summary: ${report.mdPath}`);
-const failed = report.results.filter((r) => !r.pass2);
+const failed = report.results.filter((r) => !r.pass2 && !r.infraError);
+const infra = report.results.filter((r) => r.infraError);
+if (infra.length > 0) {
+  console.log(`infra: ${infra.map((r) => `${r.lang}/${r.name}`).join(", ")}`);
+}
 if (failed.length > 0) {
   console.log(`failed: ${failed.map((r) => `${r.lang}/${r.name}`).join(", ")}`);
   process.exit(1);
 }
+if (infra.length > 0) process.exit(1);

@@ -9,6 +9,7 @@ export interface PolyResult {
   pass2: boolean;
   testChanged: boolean;
   execExits: number[];
+  execStderr?: string[];
   toolCalls: number;
   modelCalls: number;
   tokensIn: number;
@@ -18,6 +19,7 @@ export interface PolyResult {
   docErrors: number;
   docWarns: number;
   keptDir: string | null;
+  infraError?: boolean;
 }
 
 export interface PolyReport {
@@ -76,7 +78,7 @@ export function buildSummary(report: PolyReport): string {
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const r of report.results) {
     lines.push(
-      `| ${r.lang} | ${r.name} | ${r.pass1 ? "pass" : "FAIL"} | ${r.pass2 ? "pass" : "FAIL"} | ${r.testChanged ? "yes" : "no"} | ${r.execExits.join(",")} | ${r.toolCalls} | ${r.modelCalls} | ${r.tokensIn}/${r.tokensOut} | ${money(r.costUsd)} | ${(r.wallMs / 1000).toFixed(1)} | ${r.docErrors}E ${r.docWarns}W |`,
+      `| ${r.lang} | ${r.name} | ${r.pass1 ? "pass" : "FAIL"} | ${r.pass2 ? "pass" : r.infraError ? "INFRA" : "FAIL"} | ${r.testChanged ? "yes" : "no"} | ${r.execExits.join(",")} | ${r.toolCalls} | ${r.modelCalls} | ${r.tokensIn}/${r.tokensOut} | ${money(r.costUsd)} | ${(r.wallMs / 1000).toFixed(1)} | ${r.docErrors}E ${r.docWarns}W |`,
     );
   }
   lines.push("");
@@ -95,10 +97,20 @@ export function buildSummary(report: PolyReport): string {
   );
   for (const r of report.results) {
     if (r.pass2) continue;
+    const infra = r.infraError === true;
     lines.push("");
-    lines.push(`## ${r.lang}/${r.name} (FAIL)`);
+    lines.push(`## ${r.lang}/${r.name} (${infra ? "INFRA" : "FAIL"})`);
     lines.push(`- pass@1: ${r.pass1}, test changed: ${r.testChanged}, exec exits: ${r.execExits.join(",")}`);
     if (r.keptDir !== null) lines.push(`- kept dir: ${r.keptDir}`);
+    r.execExits.forEach((code, i) => {
+      const err = r.execStderr?.[i];
+      if (code === 3 && err !== undefined && err.length > 0) {
+        lines.push(`- exec stderr (try ${i + 1}, exit 3):`);
+        lines.push("```");
+        lines.push(err);
+        lines.push("```");
+      }
+    });
     for (const f of report.doctorById[polyKey(r.lang, r.name)]?.findings ?? []) {
       lines.push(`- doctor [${f.level}] ${f.code}: ${f.message}`);
     }
