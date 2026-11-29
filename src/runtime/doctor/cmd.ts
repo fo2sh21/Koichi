@@ -3,7 +3,7 @@ import { DoctorUsageError, readEventsByRun, readRunStatuses, readSessionMeta, re
 import { runDoctorChecks } from "./checks.ts";
 import { formatJson, formatText, type DoctorReport } from "./format.ts";
 
-export const DOCTOR_USAGE = "usage: cli.ts doctor [<sessionId|runId>] [--json] [--state-dir dir] [--project-root dir]";
+export const DOCTOR_USAGE = "usage: cli.ts doctor [<sessionId|runId>|env] [--json] [--probe] [--state-dir dir] [--project-root dir]";
 
 export interface DoctorCmdOptions {
   db: Database;
@@ -34,6 +34,22 @@ export function runDoctorOnDb(db: Database, projectRoot: string, id: string | un
 }
 
 const GLOBAL_FLAGS = new Set(["--state-dir", "--project-root", "--db", "--harness-root", "--allowed-roots", "--no-outside-reads"]);
+
+export function isEnvDoctorCommand(rawArgs: string[]): boolean {
+  let id: string | undefined;
+  for (let i = 0; i < rawArgs.length; i++) {
+    const a = rawArgs[i]!;
+    if (a === "--json" || a === "--probe") continue;
+    if (GLOBAL_FLAGS.has(a.split("=")[0]!)) {
+      if (!a.includes("=") && a !== "--no-outside-reads") i++;
+      continue;
+    }
+    if (a.startsWith("--")) continue;
+    if (id === undefined) id = a;
+    else break;
+  }
+  return id === "env";
+}
 
 export function runDoctorCommand(rawArgs: string[], opts: DoctorCmdOptions): { exitCode: number; output: unknown } {
   let id: string | undefined;

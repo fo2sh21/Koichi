@@ -26,7 +26,8 @@ import { runQuotaCommand } from "./quota-cmd.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
-import { runDoctorCommand } from "./doctor/cmd.ts";
+import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
+import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
@@ -459,6 +460,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "doctor") {
+      if (isEnvDoctorCommand(args.slice(1))) {
+        return await runDoctorEnvCommand(args.slice(1), { db, projectRoot, stateDir });
+      }
       return runDoctorCommand(args.slice(1), { db, projectRoot });
     }
 
