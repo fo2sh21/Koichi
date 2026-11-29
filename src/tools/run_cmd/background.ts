@@ -17,6 +17,7 @@ import { renderCapturedText, type ChainOpts, type StageSpec } from "./exec.ts";
 import { hardenGitStageSpecs } from "./git-harden.ts";
 import { killProcessTree } from "./kill.ts";
 import { parseCommand, type ChainOp } from "./parse.ts";
+import { checkPolicyWatchAtExit } from "./policy-tamper.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 
 export { BG_PROCESSES_FILE } from "./bg-store.ts";
@@ -211,10 +212,13 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
   entry.pid = lead;
   liveByHandle.set(entry.handle, entry);
   void driveBackground(entry, first).then(
-    () => undefined,
+    () => {
+      checkPolicyWatchAtExit(entry.handle);
+    },
     (err: unknown) => {
       entry.error = err instanceof Error ? err.message : String(err);
       entry.done = true;
+      checkPolicyWatchAtExit(entry.handle);
     },
   );
   if (background === "detached") {
@@ -316,6 +320,11 @@ function lookupBgHandle(handle: string, ctx: ToolContext): BgLive {
   return entry;
 }
 
+export function backgroundHandleDone(handle: string): boolean | null {
+  const entry = liveByHandle.get(handle);
+  return entry ? entry.done : null;
+}
+
 export function readBackground(args: unknown, ctx: ToolContext): BgReadResult {
   const rec = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const handle = rec.readHandle;
@@ -363,6 +372,7 @@ export async function stopBackground(handle: string, reason: string, ctx: ToolCo
     }
   }
   entry.done = true;
+  checkPolicyWatchAtExit(entry.handle);
   liveByHandle.delete(handle);
   if (entry.background === "detached") {
     removeDetachedRecord(ctx.stateDir, handle);
@@ -397,6 +407,7 @@ export async function killRunBackgroundProcesses(runId: string): Promise<BgStopp
       }
     }
     entry.done = true;
+    checkPolicyWatchAtExit(entry.handle);
     liveByHandle.delete(entry.handle);
     stopped.push({ handle: entry.handle, pid: entry.pid, background: entry.background, command: entry.command });
   }

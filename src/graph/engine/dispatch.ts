@@ -32,8 +32,19 @@ import {
   takePreExecCheckpoint,
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
-import { stopBackground } from "../../tools/run_cmd/background.ts";
+import { stopBackground, backgroundHandleDone } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
+import {
+  diffPolicySnapshot,
+  dropBackgroundPolicyWatch,
+  isTamperCheckedRunCmd,
+  pendingBackgroundPolicyWatches,
+  registerBackgroundPolicyWatch,
+  revertPolicyTamper,
+  snapshotPolicyFiles,
+  type PolicySnapshot,
+  type PolicyTamper,
+} from "../../tools/run_cmd/policy-tamper.ts";
 import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 
@@ -49,6 +60,95 @@ function isRunCmdBackgroundEvent(output: unknown): output is {
   if (typeof output !== "object" || output === null) return false;
   const rec = output as Record<string, unknown>;
   return typeof rec.handle === "string" && (rec.background === "run" || rec.background === "detached");
+}
+
+function selfConfigBlockedReason(paths: readonly string[]): string {
+  return `run_cmd modified policy file(s) without human approval: ${paths.join(", ")}`;
+}
+
+function handleRunCmdPolicyTamper(input: {
+  rc: RunContext;
+  nodeId: string;
+  toolName: string;
+  proposalEventId: number | undefined;
+  approvedEventId: number;
+  snap: PolicySnapshot;
+  humanApproved: boolean;
+  handle?: string;
+}): PolicyTamper[] {
+  const { rc, nodeId, toolName, proposalEventId, approvedEventId, snap, humanApproved, handle } = input;
+  if (humanApproved) return [];
+  let tamper: PolicyTamper[] = [];
+  try {
+    tamper = diffPolicySnapshot(snap);
+  } catch {
+    return [];
+  }
+  if (tamper.length === 0) return [];
+  revertPolicyTamper(snap, tamper);
+  const paths = tamper.map((t) => t.path);
+  withLogWriteRetry("self_config_blocked", () =>
+    appendEvent(
+      rc.db,
+      rc.runId,
+      "self_config_blocked",
+      {
+        nodeId,
+        proposalId: proposalEventId,
+        approvedEventId,
+        tool: toolName,
+        ...(handle !== undefined ? { handle, background: true } : {}),
+        paths,
+        restored: true,
+        reason: selfConfigBlockedReason(paths),
+      },
+      { parentId: approvedEventId, actor: "kernel" },
+    ),
+  );
+  return tamper;
+}
+
+function drainBackgroundPolicyTamper(rc: RunContext): void {
+  for (const { handle, watch } of pendingBackgroundPolicyWatches()) {
+    if (watch.runId !== rc.runId) {
+      dropBackgroundPolicyWatch(handle);
+      continue;
+    }
+    if (watch.humanApproved) {
+      if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
+      continue;
+    }
+    let tamper: PolicyTamper[] = [];
+    try {
+      tamper = diffPolicySnapshot(watch.snap);
+    } catch {
+      if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
+      continue;
+    }
+    const toReport = tamper.length > 0 ? tamper : watch.exitTamper;
+    if (tamper.length > 0) revertPolicyTamper(watch.snap, tamper);
+    if (toReport.length > 0 && !watch.eventLogged) {
+      const paths = toReport.map((t) => t.path);
+      withLogWriteRetry("self_config_blocked.bg", () =>
+        appendEvent(
+          rc.db,
+          rc.runId,
+          "self_config_blocked",
+          {
+            tool: "run_cmd",
+            handle,
+            background: true,
+            paths,
+            restored: true,
+            reason: selfConfigBlockedReason(paths),
+          },
+          { actor: "kernel" },
+        ),
+      );
+      watch.eventLogged = true;
+    }
+    if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
+  }
 }
 
 export function declaredConstraints(rc: RunContext): ConstraintSpec[] {
@@ -77,6 +177,7 @@ export async function dispatchSingleTool(
   earlyReturn?: GraphRunOutcome;
 }> {
   const { db, opts, runId, desugared, stateMap, observations, trackedPaths, callHistory, repeatedWarnCap, repeatedPauseCap, maxFailuresCap } = rc;
+  drainBackgroundPolicyTamper(rc);
   const askAnswer = maybeRecordAskUserAnswer(rc, toolName, existingProposalEventId, toolCallId);
   if (askAnswer) return askAnswer;
   const frozenArgs = deepFreeze(structuredClone(rawArgs));
@@ -293,6 +394,21 @@ export async function dispatchSingleTool(
     : verdict.autoRoot
       ? [verdict.autoRoot]
       : opts.outsideRootPolicy?.allowedRoots;
+  const policyTamperChecked = isTamperCheckedRunCmd(toolName, frozenArgs, verdict.classification?.readOnly);
+  const policySnap = policyTamperChecked ? snapshotPolicyFiles(opts.projectRoot) : null;
+  const policyHumanApproved = approvalToUse != null;
+  const checkForegroundPolicyTamper = (): PolicyTamper[] =>
+    policySnap
+      ? handleRunCmdPolicyTamper({
+          rc,
+          nodeId,
+          toolName,
+          proposalEventId,
+          approvedEventId: approvedEv.id,
+          snap: policySnap,
+          humanApproved: policyHumanApproved,
+        })
+      : [];
   try {
     if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
       try {
@@ -333,11 +449,22 @@ export async function dispatchSingleTool(
             }),
           ),
     );
+    const foregroundTamper = checkForegroundPolicyTamper();
+    if (foregroundTamper.length > 0) {
+      throw new Error(
+        `run_cmd wrote policy file(s) without human approval; the write was reverted: ${foregroundTamper.map((t) => t.path).join(", ")}`,
+      );
+    }
   } catch (e) {
     if (e instanceof InterruptedError) {
-      const early = finishInterrupted(rc, e.message, approvedEv.id);
+      const interruptedTamper = checkForegroundPolicyTamper();
+      const interruptedMsg =
+        interruptedTamper.length > 0
+          ? `${e.message} (policy file write reverted: ${interruptedTamper.map((t) => t.path).join(", ")})`
+          : e.message;
+      const early = finishInterrupted(rc, interruptedMsg, approvedEv.id);
       return {
-        result: { ok: false, error: e.message, earlyOutcome: early },
+        result: { ok: false, error: interruptedMsg, earlyOutcome: early },
         earlyReturn: early,
       };
     }
@@ -361,22 +488,33 @@ export async function dispatchSingleTool(
         } catch {}
       }
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
+      const watchdogTamper = checkForegroundPolicyTamper();
+      const watchdogMsg =
+        watchdogTamper.length > 0
+          ? `${e.message} (policy file write reverted: ${watchdogTamper.map((t) => t.path).join(", ")})`
+          : e.message;
       const early = handleBreakerTrigger(
         rc,
         "no_progress",
-        e.message,
-        { nodeId, tool: toolName, reason: e.message },
+        watchdogMsg,
+        { nodeId, tool: toolName, reason: watchdogMsg },
         retryCursor,
         breakerFrames,
         approvedEv.id,
         remainingProposals,
       );
       return {
-        result: { ok: false, error: e.message, earlyOutcome: early },
+        result: { ok: false, error: watchdogMsg, earlyOutcome: early },
         earlyReturn: early,
       };
     }
-    const errMsg = e instanceof Error ? e.message : String(e);
+    let errMsg = e instanceof Error ? e.message : String(e);
+    {
+      const failureTamper = checkForegroundPolicyTamper();
+      if (failureTamper.length > 0) {
+        errMsg = `${errMsg} (policy file write reverted: ${failureTamper.map((t) => t.path).join(", ")})`;
+      }
+    }
     let errItems: TranscriptItem[] = [];
     const errEv = withLogWriteRetry("tool.result.error", () =>
       withEventTransaction(db, () => {
@@ -497,6 +635,16 @@ export async function dispatchSingleTool(
             { parentId: resEv.id, actor: "kernel" },
           ),
         );
+        if (policySnap) {
+          registerBackgroundPolicyWatch(output.handle, {
+            runId,
+            projectRoot: opts.projectRoot,
+            snap: policySnap,
+            humanApproved: policyHumanApproved,
+            eventLogged: false,
+            exitTamper: [],
+          });
+        }
       }
     } catch (e) {
       if (output.stopped !== true) {

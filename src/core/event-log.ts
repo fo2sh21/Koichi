@@ -646,6 +646,7 @@ const KERNEL_ONLY_EVENT_PREFIXES = [
 const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
   "tool.approved",
   "tool.denied",
+  "self_config_blocked",
   "approval.reviewed",
   "node.entered",
   "loop.warn",
