@@ -104,6 +104,16 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
         const { permissions: _perm, ...rest } = cfg;
         cfg = rest;
       }
+      if (cfg.update?.manifestUrl !== undefined) {
+        ruleWarnings.push(`operator config ${f.path}: update.manifestUrl is only read from the user file, ignored`);
+        const { manifestUrl: _ignored, ...restUpdate } = cfg.update;
+        if (Object.keys(restUpdate).length > 0) {
+          cfg = { ...cfg, update: restUpdate };
+        } else {
+          const { update: _dropped, ...rest } = cfg;
+          cfg = rest;
+        }
+      }
       if (f.path !== shared || cfg.approvals === undefined) return cfg;
       ruleWarnings.push(`operator config ${f.path}: approvals is only read from the user file or config.local.json, ignored`);
       const { approvals: _dropped, ...rest } = cfg;
