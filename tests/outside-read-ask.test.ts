@@ -49,11 +49,12 @@ describe("outside-root reads ask instead of being refused", () => {
     expect(v.autoRoot).toBe(ext);
   });
 
-  test("outside writes are still refused outright", () => {
+  test("outside writes ask in build mode", () => {
     const { root, ext } = setup();
     const v = check("write_file", { path: join(ext, "b.txt"), content: "x" }, { mode: "build", projectRoot: root });
-    expect(v.verdict).toBe("deny");
-    expect(v.reason).toContain("escapes project root");
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("outside_root");
+    expect(v.reason).toContain("is outside the project root");
   });
 
   test("the harness state dir stays denied", () => {

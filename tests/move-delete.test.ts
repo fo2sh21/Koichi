@@ -112,7 +112,7 @@ describe("move_path gateway", () => {
     expect(v.classification?.outsideWrite).toBe(true);
   });
 
-  test("denies to outside the allowed roots", () => {
+  test("asks to outside the allowed roots", () => {
     const { root, ext, stateDir } = scratch();
     writeFileSync(join(root, "a.txt"), "nope");
     const v = check("move_path", { from: "a.txt", to: join(ext, "b.txt") }, {
@@ -121,8 +121,9 @@ describe("move_path gateway", () => {
       stateDir,
       registry,
     });
-    expect(v.verdict).toBe("deny");
-    expect(v.reason).toContain("escapes project root");
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("outside_root");
+    expect(v.reason).toContain("is outside the project root");
   });
 
   test("refuses a secret source", () => {

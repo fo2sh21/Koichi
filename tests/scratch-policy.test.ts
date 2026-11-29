@@ -114,7 +114,7 @@ describe("scratch gateway policy", () => {
   test("kernel denies for state dir and system paths are unchanged", () => {
     const { root, other, stateDir, scratch, db, registry } = setup();
     try {
-      const opts = sessionOpts(root, scratch, other, db, registry);
+      const opts = { ...sessionOpts(root, scratch, other, db, registry), stateDir };
       const stateWrite = check("write_file", { path: join(stateDir, "x.txt"), content: "hi" }, opts);
       expect(stateWrite.verdict).toBe("deny");
       const critical = process.platform === "win32" ? "C:\\Windows\\Temp\\koichi-x.txt" : "/etc/koichi-x";

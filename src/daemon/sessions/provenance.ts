@@ -36,9 +36,12 @@ const HUMAN_ONLY_ASK_SCOPES: ReadonlySet<string> = new Set(["always_ask_class", 
 
 const READ_PATH_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_dir", "search_corpus"]);
 
+const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file", "move_path", "delete_path", "run_cmd"]);
+
 export function isHumanOnlyAsk(pend: PendingAsk): boolean {
   if (pend.kind === "ask_node") return true;
   if (pend.kind === "amendment" && pend.tool !== undefined && READ_PATH_TOOLS.has(pend.tool)) return true;
+  if (pend.kind === "amendment" && pend.tool !== undefined && pend.outsideRoot === true && WRITE_PATH_TOOLS.has(pend.tool)) return true;
   if (pend.kind !== "tool") return false;
   return pend.askScope !== undefined && HUMAN_ONLY_ASK_SCOPES.has(pend.askScope);
 }

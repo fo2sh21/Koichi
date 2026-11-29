@@ -77,6 +77,7 @@ export function handleGateVerdict(input: {
         tool: toolName,
         askScope: verdict.askScope,
         reason: verdict.reason,
+        ...(typeof verdict.inProjectRoot === "boolean" ? { inProjectRoot: verdict.inProjectRoot } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),
         ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
       },

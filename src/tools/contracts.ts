@@ -71,6 +71,7 @@ export interface ToolContext {
   approvedBy?: string | null;
   scratchDir?: string;
   extraProjectRoots?: readonly string[];
+  autoTier?: boolean;
   runId?: string;
   editPolicy?: "exact" | "cascade";
   allowedTools?: readonly string[];

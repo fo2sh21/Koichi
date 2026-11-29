@@ -142,6 +142,7 @@ export const deletePathTool: ToolDef = {
       allowedRoots: ctx.allowedRoots,
       stateDir: ctx.stateDir,
       harnessRoot: ctx.harnessRoot,
+      ...(ctx.autoTier !== undefined ? { autoTier: ctx.autoTier } : {}),
     });
     if ("reason" in r) throw new Error(r.reason);
     return {

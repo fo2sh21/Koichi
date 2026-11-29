@@ -23,6 +23,7 @@ export interface PendingAsk {
   kind: string;
   askScope?: string;
   tool?: string;
+  outsideRoot?: boolean;
 }
 
 export interface SessionAllow {

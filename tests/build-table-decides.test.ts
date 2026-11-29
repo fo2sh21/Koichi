@@ -88,7 +88,7 @@ describe("build lets the permissions table decide commands", () => {
     }
   });
 
-  test("a write outside the project root is still not let through", async () => {
+  test("a write outside the project root is not let through when denied", async () => {
     let outside = "";
     const provider = scripted((turn) => (turn === 0 ? propose("write_file", { path: outside, content: "x" }) : done));
     const { daemon, client, base, root } = await setup(() => provider);
@@ -97,7 +97,9 @@ describe("build lets the permissions table decide commands", () => {
       const sessionId = await createSession(client, 2, root, "build");
       client.call("sessions.subscribe", { sessionId }, 3);
       await client.reply();
-      await runTurn(client, sessionId, "write outside", 4, "once");
+      const { asks, ended } = await runTurn(client, sessionId, "write outside", 4, "deny");
+      expect(asks).toHaveLength(1);
+      expect(ended).toMatchObject({ status: "succeeded" });
       expect(existsSync(outside)).toBe(false);
     } finally {
       client.close();

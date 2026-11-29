@@ -165,12 +165,12 @@ describe("batch dispatch: skip after a failed serial call", () => {
   });
 
   test("a denied write followed by a write: the write is skipped", async () => {
-    const { base, root, stateDir, db } = setup("denied-skips");
+    const { root, stateDir, db } = setup("denied-skips");
     const registry = createRegistry([writeFileTool]);
     const provider = createStubProvider([
       stubTurn({
         calls: [
-          { id: "k1", name: "write_file", args: { path: join(base, "outside.txt"), content: "x" } },
+          { id: "k1", name: "write_file", args: { path: join(stateDir, "denied.txt"), content: "x" } },
           { id: "k2", name: "write_file", args: { path: "e.txt", content: "y" } },
         ],
       }),
@@ -178,7 +178,7 @@ describe("batch dispatch: skip after a failed serial call", () => {
     ]);
     const out = await runGraph(db, "denied-skips", loop(), { mode: "build", projectRoot: root, stateDir, provider, registry });
     expectSettled(db, "denied-skips", out.status);
-    expect(existsSync(join(base, "outside.txt"))).toBe(false);
+    expect(existsSync(join(stateDir, "denied.txt"))).toBe(false);
     expect(existsSync(join(root, "e.txt"))).toBe(false);
     expect(evts(db, "denied-skips", "tool.denied")).toHaveLength(1);
     expect(evts(db, "denied-skips", "tool.approved")).toHaveLength(0);
@@ -348,7 +348,7 @@ describe("batch dispatch: skip after a failed serial call", () => {
 
     const second = setup("single-denied");
     const deniedProvider = createStubProvider([
-      stubTurn({ calls: [{ id: "s2", name: "write_file", args: { path: join(second.base, "outside.txt"), content: "x" } }] }),
+      stubTurn({ calls: [{ id: "s2", name: "write_file", args: { path: join(second.stateDir, "denied.txt"), content: "x" } }] }),
       stubTurn({ text: "done" }),
     ]);
     const deniedOut = await runGraph(second.db, "single-denied", loop(), {

@@ -128,12 +128,14 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let reason = "";
   let tool: string | null = null;
   let askScope: string | null = null;
+  let inProjectRoot: boolean | null = null;
   let unverified: number[] = [];
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
     if (typeof rec["tool"] === "string") tool = rec["tool"];
     if (typeof rec["askScope"] === "string") askScope = rec["askScope"];
+    if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
@@ -158,6 +160,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
     ...(askScope !== null ? { askScope } : {}),
     tool: proposal.tool,
+    ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
   };
 }
 

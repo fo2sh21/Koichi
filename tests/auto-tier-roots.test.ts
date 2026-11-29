@@ -48,11 +48,13 @@ describe("auto tier outside roots without allow-list", () => {
     expect(v.matchedRootReal).toBe(outside);
   });
 
-  test("build tier still denies the same outside write without a list", () => {
+  test("build tier asks for the same outside write without a list", () => {
     const { root, outside } = scratch();
     const target = join(outside, "a.txt");
     const v = check("write_file", { path: target, content: "hi" }, { mode: "build", projectRoot: root, registry });
-    expect(v.verdict).toBe("deny");
+    expect(v.verdict).toBe("ask");
+    expect(v.askScope).toBe("outside_root");
+    expect(v.reason).toContain(target);
   });
 
   test("auto approves an outside read with a per-call root", () => {

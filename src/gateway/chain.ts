@@ -84,7 +84,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   const stateDir = planCarve ? undefined : opts.stateDir;
   const allowOutsideReads = opts.outsideRootPolicy?.allowReads ?? false;
   const extraProjectRoots = planCarve ? undefined : opts.outsideRootPolicy?.projectRoots;
-  const resolveOutside = opts.autoTier === true || (def.tier === "read" && !planCarve);
+  const resolveOutside = opts.autoTier === true || ((def.tier === "read" || def.tier === "write" || def.tier === "spawn") && !planCarve);
 
   let resolvedAbs: string | undefined;
   const extraAbs: string[] = [];
@@ -126,7 +126,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots }, r.abs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots, autoTier: resolveOutside }, r.abs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;
@@ -189,7 +189,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
       const out = runClassify(
         def,
         args,
-        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots }, resolvedAbs),
+        classifyContext(opts.projectRoot, { stateDir, harnessRoot: opts.harnessRoot, allowedRoots, extraProjectRoots, autoTier: resolveOutside }, resolvedAbs),
       );
       if ("denyReason" in out) return { verdict: "deny", reason: out.denyReason };
       baseClassification = out.classification;

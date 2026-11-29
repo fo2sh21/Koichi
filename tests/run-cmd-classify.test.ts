@@ -278,7 +278,7 @@ describe("run_cmd through check()", () => {
     }
   });
 
-  test("unresolvable executables, builtins, separators and bad cwds are denied in resolve", () => {
+  test("unresolvable executables, builtins and separators are denied in resolve; an outside cwd asks", () => {
     const { ext, bin, db, opts } = setup();
     try {
       withPath(bin, () => {
@@ -287,8 +287,8 @@ describe("run_cmd through check()", () => {
         );
         expect(check("run_cmd", { command: "echo hi" }, opts).verdict).toBe("deny");
         expect(check("run_cmd", { command: "./run.sh" }, opts).reason).toContain("bun run <script>");
-        expect(check("run_cmd", { command: "git status", cwd: ext }, { ...opts, outsideRootPolicy: { allowedRoots: [] } }).reason).toContain(
-          "cwd escapes allowed roots",
+        expect(check("run_cmd", { command: "git status", cwd: ext }, { ...opts, outsideRootPolicy: { allowedRoots: [] } })).toEqual(
+          expect.objectContaining({ verdict: "ask", askScope: "outside_root" }),
         );
       });
     } finally {

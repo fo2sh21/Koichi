@@ -110,6 +110,15 @@ export function runModeAsks(input: ModeAskInput): AskBranchResult | null {
 export function checkOutsideRoot(input: ModeAskInput): AskBranchResult | null {
   const cls = (): Classification =>
     finalClassification(input.def, input.baseClassification, input.grantInput.effectiveEffectClass);
+  const outsideReason = (classification: Classification): string => {
+    const abs = input.grantInput.abs;
+    const where =
+      !input.inProjectRoot && typeof abs === "string" && abs.length > 0
+        ? `${abs} is outside the project root`
+        : "write target is outside the project root";
+    const readOnly = input.baseClassification?.readOnly === true || classification.readOnly;
+    return readOnly ? `outside-root read requires approval: ${where}` : `outside-root write requires approval: ${where}`;
+  };
   const askBase = (reason: string, classification: Classification): Verdict => ({
     verdict: "ask",
     reason,
@@ -146,7 +155,7 @@ export function checkOutsideRoot(input: ModeAskInput): AskBranchResult | null {
             verdict: grantAllowVerdict(input.grantInput, input.autoApprovedBy, source, classification, "build-tier"),
           };
         }
-        return { verdict: askBase("outside-root write requires approval", classification) };
+        return { verdict: askBase(outsideReason(classification), classification) };
       }
       if (input.autoAllow && !input.humanApprovalId) {
         return { pass: true, autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
@@ -169,7 +178,7 @@ export function checkOutsideRoot(input: ModeAskInput): AskBranchResult | null {
           ),
         };
       }
-      return { verdict: askBase("outside-root write requires approval", writeClassification) };
+      return { verdict: askBase(outsideReason(writeClassification), writeClassification) };
     }
     if (writeClassification.outsideWrite && input.autoAllow && !input.humanApprovalId) {
       return { pass: true, autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
