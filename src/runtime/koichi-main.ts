@@ -1,5 +1,6 @@
 import { runCli } from "./cli.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
+import { cleanupOldExecutable } from "./update/swap.ts";
 import { KOICHI_VERSION } from "./version.ts";
 
 export type KoichiRoute = "tui" | "help" | "version" | "cli";
@@ -21,7 +22,7 @@ function printHelp(): void {
   console.log("  --mode mode      plan, build, smart, or auto");
   console.log("  --help, -h       print this help");
   console.log("  --version, -v    print the version");
-  console.log("other subcommands: koichi exec|tui|serve|run|resume|audit|replay|doctor|... (see cli.ts)");
+  console.log("other subcommands: koichi exec|tui|serve|update|run|resume|audit|replay|doctor|... (see cli.ts)");
 }
 
 function printVersion(): void {
@@ -30,6 +31,7 @@ function printVersion(): void {
 
 export async function koichiMain(argv: string[]): Promise<number> {
   try {
+    await cleanupOldExecutable();
     const route = routeKoichi(argv);
     if (route === "help") {
       printHelp();

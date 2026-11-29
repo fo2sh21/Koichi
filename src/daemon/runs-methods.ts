@@ -32,7 +32,7 @@ function registryFor(db: object): Map<string, GraphRunEntry> {
   return reg;
 }
 
-const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"]);
+export const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"]);
 
 export async function stopAllGraphRuns(db: object, timeoutMs: number): Promise<void> {
   const pending: Promise<unknown>[] = [];

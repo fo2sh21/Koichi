@@ -15,6 +15,7 @@ import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
 import { verifyCompletionIntegrity } from "../graph/verifier.ts";
 import { runCalibrateCommand } from "./calibrate-cmd.ts";
+import { cleanupOldExecutable } from "./update/swap.ts";
 import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
@@ -24,6 +25,7 @@ import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
 import { resolveGraphRunSetup } from "./graph-run.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
+import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
@@ -361,6 +363,7 @@ export function auditRun(
 
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
   const args = [...argv];
+  await cleanupOldExecutable();
   const getFlag = (name: string): string | undefined => {
     const idx = args.indexOf(name);
     if (idx >= 0 && idx + 1 < args.length) return args[idx + 1];
@@ -383,8 +386,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const hasFlag = (name: string): boolean => args.includes(name);
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
-  // Audit and replay are forensic; they must not create or migrate anything.
-  const readOnlyCmd = args[0] === "audit" || args[0] === "replay" || args[0] === "doctor";
+  // Audit, replay, doctor, and update must not create or migrate anything on their own.
+  const readOnlyCmd = args[0] === "audit" || args[0] === "replay" || args[0] === "doctor" || args[0] === "update";
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
   const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
@@ -420,6 +423,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   if (cmd === "tui") {
     const exitCode = await runTuiCommand(args.slice(1));
     return { exitCode, output: undefined };
+  }
+
+  if (cmd === "update") {
+    return await runUpdateCommand(args.slice(1), { stateDir });
   }
 
   let snapshotDir: string | null = null;
@@ -711,7 +718,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected exec | tui | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
+      `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     db.close();
