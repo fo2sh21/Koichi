@@ -9,6 +9,7 @@ import { fileKeyBackend } from "../src/daemon/auth/key-store.ts";
 import type { Credential } from "../src/daemon/auth/credential.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { attach, dial, type RpcClient } from "./daemon-rpc.ts";
+import { scripted } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -79,5 +80,64 @@ describe("au-2b: revoke closes the revoked client's connections at once", () => 
       await daemon.close();
       db.close();
     }
+  });
+});
+
+describe("rt1-au-revoke-turn", () => {
+  function scratch(prefix: string): string {
+    const base = mkdtempSync(join(tmpdir(), prefix));
+    dirs.push(base);
+    mkdirSync(join(base, "proj"), { recursive: true });
+    mkdirSync(join(base, "state"), { recursive: true });
+    return base;
+  }
+
+  async function waitTurnEnd(client: RpcClient, turnId: string): Promise<void> {
+    for (;;) {
+      const n = await client.notif();
+      if (n.method !== "event") continue;
+      const item = n.params["item"] as Record<string, unknown>;
+      if (item["turnId"] !== turnId) continue;
+      if (item["type"] === "turn.ended") return;
+    }
+  }
+
+  describe("au-2: running any turn must not permanently break client revocation", () => {
+    test("clients.revoke still works after a turn has completed", async () => {
+      const base = scratch("lma-au2-");
+      const root = join(base, "proj");
+      const stateDir = join(base, "state");
+      const provider = scripted(() => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 }));
+      const db = openLog(":memory:");
+      const { store } = ClientStore.load(stateDir, db);
+      const victimKp = generateKeyPair();
+      const victim = store.pair(db, { name: "victim", kind: "human", scopes: ["read", "operate", "approve"], publicKey: victimKp.publicKey });
+      const adminKp = generateKeyPair();
+      const admin = store.pair(db, { name: "admin", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: adminKp.publicKey });
+      const daemon = await startDaemon({
+        stateDir,
+        db,
+        providerFactory: () => provider,
+        pollMs: 25,
+        requireAuth: true,
+        keyBackend: fileKeyBackend(join(stateDir, "keys")),
+      });
+      const arpc = await authedClient(stateDir, daemon.endpoint, "admin", "human", admin.clientId, adminKp.privateKey);
+      try {
+        arpc.call("sessions.create", { projectRoot: root, mode: "build" }, 10);
+        const sessionId = ((await arpc.reply())["result"] as { session: { sessionId: string } }).session.sessionId;
+        arpc.call("sessions.subscribe", { sessionId }, 11);
+        await arpc.reply();
+        arpc.call("prompt", { sessionId, text: "hello" }, 12);
+        await waitTurnEnd(arpc, ((await arpc.reply())["result"] as { turnId: string }).turnId);
+        arpc.call("clients.revoke", { client: victim.clientId }, 20);
+        const revoked = await arpc.reply();
+        expect("result" in revoked, `clients.revoke broken after a turn completed: ${JSON.stringify(revoked["error"])}`).toBe(true);
+      } finally {
+        arpc.close();
+        await daemon.close();
+        db.close();
+      }
+    });
   });
 });

@@ -1,6 +1,8 @@
 import { describe, test, expect } from "bun:test";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { appendTranscript } from "../src/core/transcript.ts";
 import { Fanout, MemorySessionResolver, type FanoutSink } from "../src/daemon/fanout.ts";
+import { SessionStore } from "../src/daemon/sessions/store.ts";
 
 function setupDb(): ReturnType<typeof openLog> {
   const db = openLog(":memory:");
@@ -196,5 +198,173 @@ describe("daemon fanout", () => {
     } finally {
       fanout.close();
     }
+  });
+});
+
+describe("daemon-fanout-handover", () => {
+  function sink(): FanoutSink & { events: { method: string; params: { item: { type: string; text?: string } } }[] } {
+    const s = {
+      events: [] as { method: string; params: { item: { type: string; text?: string } } }[],
+      closed: false,
+      bufferedBytes: () => 0,
+      send(method: string, params: unknown): void {
+        s.events.push({ method, params: params as { item: { type: string; text?: string } } });
+      },
+      close(): void {
+        s.closed = true;
+      },
+    };
+    return s;
+  }
+
+  const user = (text: string) => ({ source: "user" as const, item: { kind: "user_text" as const, text } });
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+
+  describe("fanout skips transcript carried into a new turn", () => {
+    test("two turns emit each user message once", async () => {
+      const db = openLog(":memory:");
+      startRun(db, "s1", { tier: "direct" });
+      startRun(db, "s1-t1", { tier: "direct" });
+      appendEvent(db, "s1-t1", "plan.state", { planRef: "p" }, { actor: "kernel" });
+      appendTranscript(db, "s1-t1", [user("hello")]);
+      appendEvent(db, "s1-t1", "run.completed", { summary: "done" }, { actor: "kernel" });
+      startRun(db, "s1-t2", { tier: "direct" });
+      appendTranscript(db, "s1-t2", [user("hello")]);
+      appendEvent(db, "s1-t2", "session.handover", { fromRunId: "s1-t1", runId: "s1-t2", transcriptRefs: [] }, { actor: "kernel" });
+      appendEvent(db, "s1-t2", "plan.state", { planRef: "p" }, { actor: "kernel" });
+      appendTranscript(db, "s1-t2", [user("second")]);
+      const sessions = new MemorySessionResolver();
+      sessions.add("s1", "s1");
+      sessions.add("s1", "s1-t1");
+      sessions.add("s1", "s1-t2");
+      const fanout = new Fanout({ db, sessions, pollMs: 50 });
+      try {
+        const s = sink();
+        const sub = fanout.subscribe("s1", undefined, s, "c1");
+        await tick();
+        const users = s.events.filter((e) => e.params.item.type === "user_message").map((e) => e.params.item.text);
+        expect(users).toEqual(["hello", "second"]);
+        sub.unsubscribe();
+      } finally {
+        fanout.close();
+      }
+    });
+  });
+});
+
+describe("daemon-protocol-fixes", () => {
+  function recordingSink(): FanoutSink & { events: { method: string; params: Record<string, unknown> }[] } {
+    const sink = {
+      events: [] as { method: string; params: Record<string, unknown> }[],
+      closed: false,
+      bufferedBytes: () => 0,
+      send(method: string, params: unknown): void {
+        sink.events.push({ method, params: params as Record<string, unknown> });
+      },
+      close(): void {
+        sink.closed = true;
+      },
+    };
+    return sink;
+  }
+
+  const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
+
+  describe("Fanout turn.started mode and model", () => {
+    test("emits session mode and model from proj_sessions including plan mode", async () => {
+      const db = openLog(":memory:");
+      const sessions = new SessionStore(db);
+      const created = sessions.create({
+        projectRoot: "/repo",
+        mode: "plan",
+        model: "anthropic/claude-sonnet-4-5",
+      });
+      const { runId } = sessions.beginTurn(created.sessionId);
+      startRun(db, runId, { tier: "direct" });
+      appendEvent(db, runId, "run.completed", { summary: "ok" }, { actor: "kernel" });
+
+      const fanout = new Fanout({ db, sessions, pollMs: 50 });
+      try {
+        const sink = recordingSink();
+        const sub = fanout.subscribe(created.sessionId, undefined, sink, "c1");
+        await tick();
+        const started = sink.events
+          .map((e) => e.params["item"] as Record<string, unknown>)
+          .find((item) => item["type"] === "turn.started");
+        expect(started).toEqual({
+          type: "turn.started",
+          turnId: runId,
+          mode: "plan",
+          model: "anthropic/claude-sonnet-4-5",
+        });
+        sub.unsubscribe();
+      } finally {
+        fanout.close();
+      }
+    });
+
+    test("falls back to unknown model when proj_sessions model is empty", async () => {
+      const db = openLog(":memory:");
+      const sessions = new SessionStore(db);
+      const created = sessions.create({ projectRoot: "/repo", mode: "plan" });
+      const { runId } = sessions.beginTurn(created.sessionId);
+      startRun(db, runId, { tier: "direct" });
+      appendEvent(db, runId, "run.completed", { summary: "ok" }, { actor: "kernel" });
+
+      const fanout = new Fanout({ db, sessions, pollMs: 50 });
+      try {
+        const sink = recordingSink();
+        const sub = fanout.subscribe(created.sessionId, undefined, sink, "c1");
+        await tick();
+        const started = sink.events
+          .map((e) => e.params["item"] as Record<string, unknown>)
+          .find((item) => item["type"] === "turn.started");
+        expect(started).toEqual({
+          type: "turn.started",
+          turnId: runId,
+          mode: "plan",
+          model: "unknown",
+        });
+        sub.unsubscribe();
+      } finally {
+        fanout.close();
+      }
+    });
+
+    test("falls back to runs.tier and unknown when proj_sessions row or table is absent", async () => {
+      const db = openLog(":memory:");
+      startRun(db, "r-auto", { tier: "auto" });
+      appendEvent(db, "r-auto", "run.completed", { summary: "done" }, { actor: "kernel" });
+      const sessions = new MemorySessionResolver();
+      sessions.add("s1", "r-auto");
+
+      const fanout = new Fanout({ db, sessions, pollMs: 50 });
+      try {
+        const sink1 = recordingSink();
+        const sub1 = fanout.subscribe("s1", undefined, sink1, "c1");
+        await tick();
+        expect(sink1.events[0]?.params["item"]).toEqual({
+          type: "turn.started",
+          turnId: "r-auto",
+          mode: "auto",
+          model: "unknown",
+        });
+        sub1.unsubscribe();
+
+        db.exec("DROP TABLE proj_sessions");
+        const sink2 = recordingSink();
+        const sub2 = fanout.subscribe("s1", undefined, sink2, "c2");
+        await tick();
+        expect(sink2.events[0]?.params["item"]).toEqual({
+          type: "turn.started",
+          turnId: "r-auto",
+          mode: "auto",
+          model: "unknown",
+        });
+        sub2.unsubscribe();
+      } finally {
+        fanout.close();
+      }
+    });
   });
 });

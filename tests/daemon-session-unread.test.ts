@@ -268,3 +268,64 @@ describe("daemon session unread", () => {
     }
   });
 });
+
+describe("daemon-session-rewind", () => {
+  test("a turn paused on an ask marks the session unread", async () => {
+    const base = mkdtempSync(join(tmpdir(), "lma-rewind-pause-"));
+    dirs.push(base);
+    const root = join(base, "proj");
+    const stateDir = join(base, "state");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    const provider = scripted([
+      {
+        proposals: [{ tool: "ask_user", args: { question: "Pick one?", options: ["A", "B"] } }],
+        stopReason: "continue",
+        tokensIn: 1,
+        tokensOut: 1,
+      },
+      { finalAnswer: "picked", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ] as Parameters<typeof scripted>[0]);
+    const db = openLog(":memory:");
+    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const client = attach(await dial(daemon.endpoint));
+    try {
+      client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
+      await client.reply();
+      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+      const sid = ((await client.reply())["result"] as { session: { sessionId: string } }).session.sessionId;
+      client.call("prompt", { sessionId: sid, text: "decide" }, 3);
+      const turnId = resultOf(await client.reply())["turnId"] as string;
+      let askId = "";
+      for (let i = 0; i < 200 && askId === ""; i++) {
+        const prop = readRun(db, turnId).find((e) => {
+          if (e.kind !== "tool.proposed") return false;
+          try {
+            return (JSON.parse(e.payload) as { tool?: string }).tool === "ask_user";
+          } catch {
+            return false;
+          }
+        });
+        if (prop) askId = `p${prop.id}`;
+        else await Bun.sleep(50);
+      }
+      expect(askId.length).toBeGreaterThan(0);
+      let unread: unknown = null;
+      for (let i = 0; i < 40; i++) {
+        client.call("sessions.get", { sessionId: sid }, 4);
+        const s = (resultOf(await client.reply())["session"] as Record<string, unknown>)["unread"];
+        if (s === true) {
+          unread = s;
+          break;
+        }
+        await Bun.sleep(50);
+      }
+      expect(unread).toBe(true);
+      client.call("askUser.respond", { sessionId: sid, askId, answer: "A" }, 5);
+      await client.reply();
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+});

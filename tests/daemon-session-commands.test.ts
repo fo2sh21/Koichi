@@ -8,6 +8,7 @@ import type { SqlDb as Database } from "../src/core/sqlite.ts";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { createLineDecoder, encodeMessage } from "../src/protocol/framing.ts";
 import { startDaemon } from "../src/daemon/server.ts";
+import { saveDetachedRecords, type BgRecord } from "../src/tools/run_cmd/bg-store.ts";
 import { scripted } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
@@ -349,6 +350,35 @@ describe("daemon session commands", () => {
       client.call("sessions.search", { query: "beta-two" }, 14);
       expect(((await client.reply())["result"] as { hits: unknown[] }).hits.length).toBeGreaterThan(0);
       expect(readFileSync(join(root, "drift.txt"), "utf8")).toContain("external drift");
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+});
+
+describe("daemon-session-rewind", () => {
+  test("/tasks shows this session's process and not another session's", async () => {
+    const { daemon, client, stateDir, sessionId } = await setup([
+      { finalAnswer: "x", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ]);
+    try {
+      client.call("sessions.create", { projectRoot: "/", mode: "build" }, 10);
+      const otherId = ((await client.reply())["result"] as { session: { sessionId: string } }).session.sessionId;
+      const rec = (handle: string, runId: string): BgRecord => ({
+        handle,
+        pid: 424242,
+        runId,
+        background: "detached",
+        command: `sleep-${handle}`,
+        cwd: "/",
+        startedAtMs: Date.now(),
+        image: "img",
+      });
+      saveDetachedRecords(stateDir, [rec("bg-aaa", sessionId), rec("bg-bbb", otherId)]);
+      const out = await runSlash(client, sessionId, 11, "/tasks");
+      expect(out).toContain("bg-aaa");
+      expect(out).not.toContain("bg-bbb");
     } finally {
       client.close();
       await daemon.close();

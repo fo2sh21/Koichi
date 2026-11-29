@@ -10,6 +10,7 @@ import { startDaemon, type Daemon } from "../src/daemon/server.ts";
 import { ERROR_CODES } from "../src/protocol/errors.ts";
 import { scripted, type ScriptedTurn } from "./scripted-provider.ts";
 
+describe("files-write-client-read", () => {
 const INFO = { name: "files-write-client-read", version: "0.0.0", kind: "human" as const };
 
 const dirs: string[] = [];
@@ -117,4 +118,5 @@ describe("files.write after a client files.read", () => {
     expect(denied[0]!.payload).toContain("before writing it");
     expect(readFileSync(join(root, "tracked.txt"), "utf8")).toBe("line1\nline2\n");
   });
+});
 });

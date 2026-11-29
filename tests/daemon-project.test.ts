@@ -1,8 +1,9 @@
 import { describe, test, expect } from "bun:test";
-import { appendEvent, openLog, startRun, type LogEvent } from "../src/core/event-log.ts";
+import { appendEvent, finishRun, openLog, startRun, type LogEvent } from "../src/core/event-log.ts";
 import { readDbBlob } from "../src/core/db-blobs.ts";
 import { decodeTranscriptItem, ingestTranscriptItems } from "../src/core/transcript.ts";
 import { projectEvent, projectEvents } from "../src/daemon/project.ts";
+import { argHash } from "../src/gateway/grants.ts";
 
 function setup(): ReturnType<typeof openLog> {
   const db = openLog(":memory:");
@@ -204,5 +205,163 @@ describe("daemon projectEvent", () => {
     const bad = log(db, "tool.result", { ok: true });
     const broken = { ...bad, payload: "{oops" };
     expect(projectEvent(broken)).toBeNull();
+  });
+});
+
+describe("daemon-protocol-fixes", () => {
+  describe("projectRunTerminal detail and subReason", () => {
+    test("preserves plain reason when detail and subReason are absent or redundant", () => {
+      const db = openLog(":memory:");
+      startRun(db, "r1", { tier: "direct" });
+      expect(projectEvent(appendEvent(db, "r1", "run.failed", { reason: "bad" }, { actor: "kernel" }))).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "bad",
+      });
+      expect(
+        projectEvent(appendEvent(db, "r1", "run.failed", { reason: "bad", detail: "" }, { actor: "kernel" })),
+      ).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "bad",
+      });
+      expect(
+        projectEvent(
+          appendEvent(db, "r1", "run.failed", { reason: "bad", detail: "bad", subReason: "bad" }, { actor: "kernel" }),
+        ),
+      ).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "bad",
+      });
+    });
+
+    test("includes detail and subReason when present and distinct", () => {
+      const db = openLog(":memory:");
+      startRun(db, "r1", { tier: "direct" });
+      expect(
+        projectEvent(
+          appendEvent(
+            db,
+            "r1",
+            "run.failed",
+            { reason: "provider_error", detail: "HTTP 502 upstream down" },
+            { actor: "kernel" },
+          ),
+        ),
+      ).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "provider_error: HTTP 502 upstream down",
+      });
+      expect(
+        projectEvent(
+          appendEvent(
+            db,
+            "r1",
+            "run.failed",
+            { reason: "execution_error", subReason: "lease_conflict", detail: "lease held by another worker" },
+            { actor: "kernel" },
+          ),
+        ),
+      ).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "execution_error (lease_conflict): lease held by another worker",
+      });
+      expect(
+        projectEvent(
+          appendEvent(
+            db,
+            "r1",
+            "run.failed",
+            { reason: "execution_error", subReason: "max_iterations_exceeded" },
+            { actor: "kernel" },
+          ),
+        ),
+      ).toMatchObject({
+        type: "turn.ended",
+        status: "failed",
+        reason: "execution_error (max_iterations_exceeded)",
+      });
+    });
+
+    test("scrubs secrets in detail and clips reason to 4096 chars", () => {
+      const db = openLog(":memory:");
+      startRun(db, "r1", { tier: "direct" });
+      const secret = ["sk", "test9876543210abcdef"].join("-");
+      const item = projectEvent(
+        appendEvent(
+          db,
+          "r1",
+          "run.failed",
+          { reason: "provider_error", detail: `auth failed with ${secret} ${"x".repeat(5000)}` },
+          { actor: "kernel" },
+        ),
+      );
+      expect(item?.type).toBe("turn.ended");
+      if (item?.type !== "turn.ended") throw new Error("unreachable");
+      expect(item.reason).toBeDefined();
+      expect(item.reason).not.toContain(secret);
+      expect(item.reason).toContain("provider_error:");
+      expect(item.reason!.length).toBe(4096);
+    });
+  });
+});
+
+describe("daemon-session-askids", () => {
+  function resolver(db: ReturnType<typeof openLog>): (id: number) => { tool: string; args: unknown } | null {
+    return (id: number) => {
+      const row = db.query("SELECT kind, payload FROM events WHERE id = ?").get(id) as {
+        kind: string;
+        payload: string;
+      } | null;
+      if (!row || row.kind !== "tool.proposed") return null;
+      const rec = JSON.parse(row.payload) as Record<string, unknown>;
+      if (typeof rec["tool"] !== "string") return null;
+      return { tool: rec["tool"], args: "args" in rec ? rec["args"] : {} };
+    };
+  }
+
+  test("ask.opened carries argHash over the proposal tool and args", () => {
+    const db = setup();
+    const args = { path: "src/a.ts", content: "x" };
+    const prop = log(db, "tool.proposed", { nodeId: "n1", tool: "write_file", args });
+    const paused = log(
+      db,
+      "run.paused",
+      { reason: "awaiting-ask", nodeId: "n1", tool: "write_file", askScope: "once" },
+      { parentId: prop.id },
+    );
+    const [item] = projectEvents(paused, { proposalArgs: resolver(db) });
+    expect(item).toMatchObject({ type: "ask.opened", askId: `p${prop.id}`, kind: "tool" });
+    if (item?.type !== "ask.opened") throw new Error("unreachable");
+    expect(item.argHash).toBe(argHash("write_file", args));
+  });
+
+  test("ask.opened omits argHash when the proposal cannot be resolved", () => {
+    const db = setup();
+    const paused = log(db, "run.paused", { reason: "awaiting-ask", nodeId: "n1", tool: "write_file" });
+    const [item] = projectEvents(paused, { proposalArgs: resolver(db) });
+    expect(item?.type).toBe("ask.opened");
+    if (item?.type !== "ask.opened") throw new Error("unreachable");
+    expect("argHash" in item).toBe(false);
+  });
+
+  test("ask.resolved without a parent keeps the event ask id", () => {
+    const db = setup();
+    const prop = log(db, "tool.proposed", { nodeId: "n1", tool: "write_file", args: {} });
+    const approved = projectEvent(
+      log(db, "ask.resolved", { humanApprovalId: "daemon:c1:p1" }, { actor: "user", parentId: prop.id }),
+    );
+    expect(approved).toMatchObject({ type: "ask.resolved", askId: `p${prop.id}`, decision: "approved" });
+    const ev = log(db, "ask.resolved", { answer: "A" }, { actor: "user" });
+    expect(projectEvent(ev)).toMatchObject({ type: "ask.resolved", askId: `e${ev.id}`, decision: "answered" });
+  });
+
+  test("run.interrupted projects turn.ended interrupted", () => {
+    const db = setup();
+    const ev = finishRun(db, "r1", "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
+    expect(projectEvent(ev)).toMatchObject({ type: "turn.ended", turnId: "r1", status: "interrupted" });
   });
 });

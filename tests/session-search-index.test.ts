@@ -261,3 +261,39 @@ describe("projection-maintained session search", () => {
     }
   });
 });
+
+describe("session-search-rewind", () => {
+  function dumpSearch(db: SqlDb): string {
+    return JSON.stringify(db.query("SELECT session_id, event_id, run_id, seq, idx, text FROM proj_search ORDER BY event_id, seq, idx").all());
+  }
+
+  describe("session search follows rewind", () => {
+    test("cut rows leave the index, kept and post-rewind rows stay, replay matches", () => {
+      const db = openLog(":memory:");
+      const sessionId = "s-rewind-search";
+      makeSession(db, sessionId);
+      startTurn(db, sessionId, 1, "t1");
+      appendTranscript(db, "t1", [userText("kept-alpha-marker-xyz")]);
+      startTurn(db, sessionId, 2, "t2");
+      appendTranscript(db, "t2", [userText("cut-beta-marker-xyz")]);
+      appendEvent(
+        db,
+        sessionId,
+        "session.rewound",
+        { checkpointId: 1, runId: "t1", cutSeq: 999, restoredPaths: [] },
+        { actor: "kernel" },
+      );
+      expect(searchSessions(db, "cut-beta-marker-xyz", 10)).toHaveLength(0);
+      expect(searchSessions(db, "kept-alpha-marker-xyz", 10).length).toBeGreaterThan(0);
+      startTurn(db, sessionId, 3, "t3");
+      appendTranscript(db, "t3", [userText("post-gamma-marker-xyz")]);
+      expect(searchSessions(db, "post-gamma-marker-xyz", 10).length).toBeGreaterThan(0);
+      expect(searchSessions(db, "cut-beta-marker-xyz", 10)).toHaveLength(0);
+      const before = dumpSearch(db);
+      for (const runId of [sessionId, "t1", "t2", "t3"]) replayRunProjections(db, runId);
+      expect(dumpSearch(db)).toBe(before);
+      backfillAllProjections(db);
+      expect(dumpSearch(db)).toBe(before);
+    });
+  });
+});

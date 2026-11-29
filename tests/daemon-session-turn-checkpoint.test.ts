@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect, type Socket } from "node:net";
+import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import type { SqlDb as Database } from "../src/core/sqlite.ts";
 import { runGraph } from "../src/graph/executor.ts";
@@ -240,5 +241,145 @@ describe("daemon session turn checkpoints", () => {
       .get() as { n: number };
     expect(one.n).toBe(1);
     dbOpt.close();
+  });
+});
+
+describe("daemon-session-rewind", () => {
+  function errorOf(msg: Record<string, unknown>): { code: number; message: string } {
+    return msg["error"] as { code: number; message: string };
+  }
+
+  test("rewind to a turn-1 checkpoint restores both files and cuts the next handover", async () => {
+    const { daemon, client, root, stateDir, db, provider, sessionId } = await setup(
+      [
+        {
+          proposals: [{ tool: "write_file", args: { path: "a.txt", content: "v1" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "alpha-marker", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        {
+          proposals: [{ tool: "read_file", args: { path: "c.txt" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        {
+          proposals: [{ tool: "write_file", args: { path: "b.txt", content: "v2" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "beta-marker", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        {
+          proposals: [{ tool: "write_file", args: { path: "c.txt", content: "v3-model" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "gamma-done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ] as Parameters<typeof scripted>[0],
+      "auto",
+    );
+    try {
+      writeFileSync(join(root, "c.txt"), "c0");
+      const turn1 = await runTurn(client, sessionId, 11, "write a");
+      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      await runTurn(client, sessionId, 12, "read c and write b");
+      expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("v2");
+      const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
+      expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
+      expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("v1");
+      expect(existsSync(join(root, "b.txt"))).toBe(false);
+      expect(readFileSync(join(root, "c.txt"), "utf8")).toBe("c0");
+      const rewound = readRun(db, sessionId).filter((e) => e.kind === "session.rewound");
+      expect(rewound.length).toBeGreaterThan(0);
+      const cut = JSON.parse(rewound[rewound.length - 1]!.payload) as { runId: string; cutSeq: number };
+      expect(cut.runId).toBe(turn1);
+      const turn3 = await runTurn(client, sessionId, 14, "write c without reading");
+      const handover = readRun(db, turn3).find((e) => e.kind === "session.handover");
+      expect(handover).toBeDefined();
+      const hp = JSON.parse(handover!.payload) as { fromRunId: string; cut?: { seq: number } };
+      expect(hp.fromRunId).toBe(turn1);
+      expect(hp.cut?.seq).toBe(cut.cutSeq);
+      const body = JSON.stringify(provider.requests[provider.requests.length - 2]?.body ?? {});
+      expect(body).toContain("alpha-marker");
+      expect(body).not.toContain("beta-marker");
+      const denied = readRun(db, turn3)
+        .filter((e) => e.kind === "tool.denied")
+        .map((e) => (JSON.parse(e.payload) as { reason: string }).reason);
+      expect(denied.some((r) => r.includes("before writing it"))).toBe(true);
+      for (const runId of [turn1, turn3]) {
+        expect(readRun(db, runId).some((e) => e.kind === "transcript.rewrite")).toBe(false);
+      }
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("a later turn's edit made before its own first checkpoint is restored too", async () => {
+    const { daemon, client, root, stateDir, db, sessionId } = await setup(
+      [
+        {
+          proposals: [{ tool: "write_file", args: { path: "a.txt", content: "v1" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "one", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        {
+          proposals: [{ tool: "write_file", args: { path: "b.txt", content: "v2" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "two", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ] as Parameters<typeof scripted>[0],
+      "auto",
+    );
+    try {
+      const turn1 = await runTurn(client, sessionId, 11, "write a");
+      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const turn2 = await runTurn(client, sessionId, 12, "write b");
+      createCheckpoint(db, turn2, { projectRoot: root, stateDir, label: "t2-late" });
+      const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
+      expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
+      expect(existsSync(join(root, "b.txt"))).toBe(false);
+      expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("v1");
+    } finally {
+      client.close();
+      await daemon.close();
+    }
+  });
+
+  test("blocked rollback makes rewind.apply answer invalid_state", async () => {
+    const { daemon, client, root, stateDir, db, sessionId } = await setup(
+      [
+        {
+          proposals: [{ tool: "write_file", args: { path: "d.txt", content: "v1" } }],
+          stopReason: "continue",
+          tokensIn: 1,
+          tokensOut: 1,
+        },
+        { finalAnswer: "one", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ] as Parameters<typeof scripted>[0],
+      "auto",
+    );
+    try {
+      const turn1 = await runTurn(client, sessionId, 11, "write d");
+      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "apply-ckpt" });
+      writeFileSync(join(root, "d.txt"), "v1\nexternal drift");
+      client.call("rewind.apply", { sessionId, checkpointId: String(ckpt.checkpointId) }, 12);
+      const err = errorOf(await client.reply());
+      expect(err.code).toBe(-32005);
+      expect(err.message.toLowerCase()).toContain("blocked");
+      expect(readRun(db, sessionId).some((e) => e.kind === "session.rewound")).toBe(false);
+      expect(readFileSync(join(root, "d.txt"), "utf8")).toContain("external drift");
+    } finally {
+      client.close();
+      await daemon.close();
+    }
   });
 });

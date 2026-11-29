@@ -6,7 +6,10 @@ import { connectLocal, ClientRpcError } from "../src/client/index.ts";
 import { fingerprint, generateKeyPair } from "../src/daemon/auth/handshake.ts";
 import type { Credential } from "../src/daemon/auth/credential.ts";
 import { startDaemon, type Daemon } from "../src/daemon/server.ts";
-import { openLog, readRun } from "../src/core/event-log.ts";
+import type { ConnectionContext } from "../src/daemon/connection.ts";
+import { assertProjectAccess } from "../src/daemon/project-access.ts";
+import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
+import { openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { verifyProjections } from "../src/core/projections.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../src/graph/nodes.ts";
@@ -279,5 +282,22 @@ describe("runs methods", () => {
     } finally {
       await closeHarness(h);
     }
+  });
+});
+
+describe("runs-access-unrecorded", () => {
+  test("a restricted client cannot cancel a run with no recorded project", () => {
+    const db = openLog(":memory:");
+    startRun(db, "run-unrecorded");
+    const ctx = { connectionId: "k", channel: "pipe", client: { clientId: "c", name: "n", kind: "human", scopes: ["operate"], projects: [process.cwd()] } } as unknown as ConnectionContext;
+    const deps = { db } as unknown as SessionDeps;
+    let code: unknown;
+    try {
+      assertProjectAccess("runs.cancel", { runId: "run-unrecorded" }, ctx, deps);
+    } catch (e) {
+      code = (e as { code?: unknown }).code;
+    }
+    expect(code).toBe(-32003);
+    db.close();
   });
 });

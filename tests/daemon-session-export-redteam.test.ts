@@ -123,44 +123,46 @@ async function exportText(client: Client, sessionId: string, id: number, format:
   return [...parts.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c).join("");
 }
 
-describe("daemon session export follows rewind", () => {
-  test("export after rewind lacks the cut marker and has the rewind line", async () => {
-    const base = mkdtempSync(join(tmpdir(), "lma-export-rewind-"));
-    dirs.push(base);
-    const root = join(base, "proj");
-    const stateDir = join(base, "state");
-    mkdirSync(root, { recursive: true });
-    mkdirSync(stateDir, { recursive: true });
-    const provider = scripted([
-      { finalAnswer: "kept-export-marker-aaa", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-      { finalAnswer: "cut-export-marker-bbb", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
-    ]);
-    const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
-    const client = attach(await dial(daemon.endpoint));
-    try {
-      client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
-      await client.reply();
-      client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
-      const sessionId = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
-      client.call("sessions.subscribe", { sessionId }, 3);
-      await client.reply();
-      const turn1 = await runTurn(client, sessionId, 11, "first kept-export-marker-aaa");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "export-ckpt" });
-      await runTurn(client, sessionId, 12, "second cut-export-marker-bbb");
-      const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
-      expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
-      const md = await exportText(client, sessionId, 14, "markdown");
-      expect(md).toContain("kept-export-marker-aaa");
-      expect(md).not.toContain("cut-export-marker-bbb");
-      expect(md).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
-      const jl = await exportText(client, sessionId, 15, "jsonl");
-      expect(jl).toContain("kept-export-marker-aaa");
-      expect(jl).not.toContain("cut-export-marker-bbb");
-      expect(jl).toContain("command.output");
-    } finally {
-      client.close();
-      await daemon.close();
-    }
+describe("daemon-session-export-rewind", () => {
+  describe("daemon session export follows rewind", () => {
+    test("export after rewind lacks the cut marker and has the rewind line", async () => {
+      const base = mkdtempSync(join(tmpdir(), "lma-export-rewind-"));
+      dirs.push(base);
+      const root = join(base, "proj");
+      const stateDir = join(base, "state");
+      mkdirSync(root, { recursive: true });
+      mkdirSync(stateDir, { recursive: true });
+      const provider = scripted([
+        { finalAnswer: "kept-export-marker-aaa", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+        { finalAnswer: "cut-export-marker-bbb", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ]);
+      const db = openLog(":memory:");
+      const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+      const client = attach(await dial(daemon.endpoint));
+      try {
+        client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
+        await client.reply();
+        client.call("sessions.create", { projectRoot: root, mode: "build" }, 2);
+        const sessionId = (resultOf(await client.reply())["session"] as { sessionId: string }).sessionId;
+        client.call("sessions.subscribe", { sessionId }, 3);
+        await client.reply();
+        const turn1 = await runTurn(client, sessionId, 11, "first kept-export-marker-aaa");
+        const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "export-ckpt" });
+        await runTurn(client, sessionId, 12, "second cut-export-marker-bbb");
+        const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
+        expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
+        const md = await exportText(client, sessionId, 14, "markdown");
+        expect(md).toContain("kept-export-marker-aaa");
+        expect(md).not.toContain("cut-export-marker-bbb");
+        expect(md).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
+        const jl = await exportText(client, sessionId, 15, "jsonl");
+        expect(jl).toContain("kept-export-marker-aaa");
+        expect(jl).not.toContain("cut-export-marker-bbb");
+        expect(jl).toContain("command.output");
+      } finally {
+        client.close();
+        await daemon.close();
+      }
+    });
   });
 });
