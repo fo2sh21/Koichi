@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { appendEvent, finishRun, openLog, setRunStatus, startRun } from "../../src/core/event-log.ts";
 import type { SqlDb } from "../../src/core/sqlite.ts";
 import { isEnvDoctorCommand, runDoctorOnDb } from "../../src/runtime/doctor/cmd.ts";
@@ -241,8 +244,8 @@ describe("doctor env output", () => {
   });
 
   test("existing doctor run analysis still works", () => {
-    const path = `/tmp/lma-doctor-env-smoke-${process.pid}.db`;
-    const db = openLog(path);
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "lma-doctor-env-")));
+    const db = openLog(join(dir, "harness.db"));
     startRun(db, "r1");
     appendEvent(db, "r1", "tool.proposed", { nodeId: "n1", tool: "read_file", args: { path: "a.txt" } }, { actor: "model" });
     setRunStatus(db, "r1", "approved", "kernel");
@@ -252,5 +255,6 @@ describe("doctor env output", () => {
     expect(out.exitCode).toBe(0);
     expect(out.output).toContain("run r1");
     db.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 });
