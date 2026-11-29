@@ -4,6 +4,7 @@ import { isAbsolute } from "node:path";
 import { finishRun } from "../core/event-log.ts";
 import { runGraph } from "../graph/executor.ts";
 import { desugarManifest } from "../graph/desugar.ts";
+import { parseManifest } from "../graph/manifest-schema.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { Mode } from "../protocol/common.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
@@ -84,7 +85,7 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   if (!setup.ok) throw jsonRpcError(ERROR_CODES.invalid_params, setup.output);
   let manifest: GraphManifestSpec;
   try {
-    manifest = p.manifest as GraphManifestSpec;
+    manifest = parseManifest(p.manifest);
     const baseline = desugarManifest(manifest, {
       projectRoot: canonicalRoot,
       ...(setup.execOpts.outsideRootPolicy ? { outsideRootPolicy: setup.execOpts.outsideRootPolicy } : {}),

@@ -648,6 +648,7 @@ export const DEFAULT_GRAPH_CAPS: Readonly<GraphCaps> = Object.freeze({
 export interface GraphManifestSpec {
   id: string;
   version: string;
+  manifestVersion?: 1;
   tier?: "direct" | "plan" | "auto";
   profile?: "coding" | "file-research" | "desktop" | "tester";
   entryNodeId: string;
