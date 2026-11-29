@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SpawnResult } from "../evals/polyglot/grade.ts";
-import { runAll, type PolyHooks } from "../evals/polyglot/runner.ts";
+import { execArgv, runAll, type PolyHooks } from "../evals/polyglot/runner.ts";
 
 function writeSource(root: string): void {
   const js = join(root, "javascript", "exercises", "practice", "demo");
@@ -108,4 +108,12 @@ test("clean exec keeps infraError false and no infra section", async () => {
     rmSync(root, { recursive: true, force: true });
     rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+describe("polyglot-argv", () => {
+  test("polyglot exec refuses asks so network and outside reads stay closed", () => {
+    const argv = execArgv("H", "W", "S", "build", "m/x", "do it");
+    expect(argv[argv.indexOf("--approve") + 1]).toBe("deny");
+    expect(argv[argv.indexOf("--mode") + 1]).toBe("build");
+  });
 });

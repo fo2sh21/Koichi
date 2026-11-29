@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,5 +83,20 @@ describe("build mode follows it", () => {
       expect(v.verdict).toBe("ask");
       expect(v.askScope).toBe("irreversible");
     }
+  });
+});
+
+describe("scenarios-fixes-2", () => {
+  const tmpDirs: string[] = [];
+  afterEach(() => {
+    while (tmpDirs.length > 0) rmSync(tmpDirs.pop()!, { recursive: true, force: true });
+  });
+
+  test("git checkout and git switch both run in auto", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "scn-fix2-git-")));
+    tmpDirs.push(root);
+    const opts = { mode: "build", projectRoot: root, stateDir: join(root, ".st"), registry: defaultRegistry(), autoTier: true } as const;
+    expect(check("run_cmd", { command: "git checkout -b feature/x", cwd: root }, opts as never).verdict).toBe("allow");
+    expect(check("run_cmd", { command: "git switch -c feature/x", cwd: root }, opts as never).verdict).toBe("allow");
   });
 });
