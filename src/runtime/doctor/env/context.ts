@@ -1,0 +1,363 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { release } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { connect } from "node:net";
+import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
+import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
+import { readConfigFile } from "../../../config/operator.ts";
+import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, type DialectProfile } from "../../../providers/profiles.ts";
+import type { SqlDb } from "../../../core/sqlite.ts";
+import type {
+  ClientConsistency,
+  DaemonLockState,
+  DaemonPing,
+  EnvContext,
+  OpenTuiProbe,
+  OperatorConfigView,
+  SpawnResult,
+  StoredClient,
+} from "./types.ts";
+
+const CLIENTS_RUN_ID = "daemon-clients";
+const PING_TIMEOUT_MS = 1500;
+
+const BUILT_IN: Record<string, DialectProfile> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK, anthropic: ANTHROPIC };
+
+export function userConfigPathFor(stateDir: string): string {
+  return process.env[USER_CONFIG_ENV] || join(dirname(resolve(stateDir)), "config.json");
+}
+
+function realSpawn(cmd: string, args: string[], opts: { timeoutMs: number; cwd?: string }): SpawnResult {
+  try {
+    const r = spawnSync(cmd, args, {
+      encoding: "utf8",
+      timeout: opts.timeoutMs,
+      ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
+      windowsHide: true,
+    });
+    return {
+      status: r.status,
+      stdout: typeof r.stdout === "string" ? r.stdout : "",
+      stderr: typeof r.stderr === "string" ? r.stderr : "",
+      timedOut: (r as { error?: NodeJS.ErrnoException }).error?.code === "ETIMEDOUT",
+      error: r.error ? String((r.error as Error).message ?? r.error) : null,
+    };
+  } catch (e) {
+    return { status: null, stdout: "", stderr: "", timedOut: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+function readLock(stateDir: string): DaemonLockState {
+  const locksDir = existingStateSubdir(stateDir, "locks");
+  const lockPath = locksDir ? join(locksDir, "daemon.lock") : join(resolve(stateDir), "locks", "daemon.lock");
+  if (!locksDir) return { present: false, path: lockPath, endpoint: null, pid: null, alive: false, corrupt: false };
+  let raw: string;
+  try {
+    raw = readFileSync(lockPath, "utf8");
+  } catch {
+    return { present: false, path: lockPath, endpoint: null, pid: null, alive: false, corrupt: false };
+  }
+  try {
+    const record = JSON.parse(raw) as { pid?: unknown; endpoint?: unknown; bootId?: unknown; bootEpochMs?: unknown };
+    if (typeof record.pid !== "number" || typeof record.endpoint !== "string") {
+      return { present: true, path: lockPath, endpoint: null, pid: null, alive: false, corrupt: true };
+    }
+    const alive = isLockProcessRecordAlive(record as { pid: number; bootId?: string; bootEpochMs?: number });
+    return { present: true, path: lockPath, endpoint: record.endpoint, pid: record.pid, alive, corrupt: false };
+  } catch {
+    return { present: true, path: lockPath, endpoint: null, pid: null, alive: false, corrupt: true };
+  }
+}
+
+function pingEndpoint(endpoint: string | null): Promise<DaemonPing> {
+  if (!endpoint) return Promise.resolve({ attempted: false, ok: false, latencyMs: null, error: null });
+  return new Promise((resolve) => {
+    const started = Date.now();
+    let done = false;
+    const finish = (ping: DaemonPing): void => {
+      if (done) return;
+      done = true;
+      try {
+        socket.destroy();
+      } catch {}
+      resolve(ping);
+    };
+    const socket = connect(endpoint);
+    const timer = setTimeout(() => {
+      finish({ attempted: true, ok: false, latencyMs: null, error: `no response within ${PING_TIMEOUT_MS} ms` });
+    }, PING_TIMEOUT_MS);
+    timer.unref?.();
+    socket.once("connect", () => {
+      clearTimeout(timer);
+      finish({ attempted: true, ok: true, latencyMs: Date.now() - started, error: null });
+    });
+    socket.once("error", (e) => {
+      clearTimeout(timer);
+      finish({ attempted: true, ok: false, latencyMs: null, error: e instanceof Error ? e.message : String(e) });
+    });
+  });
+}
+
+function readClientConsistency(stateDir: string, db: SqlDb): ClientConsistency {
+  const storePath = join(resolve(stateDir), "clients.json");
+  let store: StoredClient[] = [];
+  let storeError: string | null = null;
+  if (existsSync(storePath)) {
+    try {
+      const raw = JSON.parse(readFileSync(storePath, "utf8")) as unknown;
+      if (!Array.isArray(raw)) throw new Error("client store is not an array");
+      store = raw as StoredClient[];
+    } catch (e) {
+      storeError = e instanceof Error ? e.message : String(e);
+    }
+  }
+  if (storeError !== null) {
+    return { storeError, storePath, store: [], pairedLive: [], pairedIds: new Set(), logError: null, logUnavailable: false };
+  }
+  let rows: { kind: string; payload: string }[];
+  try {
+    rows = db.query(`SELECT kind, payload FROM events WHERE run_id = ? ORDER BY seq ASC`).all(CLIENTS_RUN_ID) as {
+      kind: string;
+      payload: string;
+    }[];
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/no such table/i.test(message)) {
+      return { storeError: null, storePath, store, pairedLive: [], pairedIds: new Set(), logError: null, logUnavailable: true };
+    }
+    return { storeError: null, storePath, store, pairedLive: [], pairedIds: new Set(), logError: message, logUnavailable: false };
+  }
+  const live = new Map<string, StoredClient>();
+  for (const row of rows) {
+    let body: { clientId?: unknown; publicKey?: unknown; name?: unknown };
+    try {
+      body = JSON.parse(row.payload) as { clientId?: unknown; publicKey?: unknown; name?: unknown };
+    } catch {
+      continue;
+    }
+    if (typeof body.clientId !== "string") continue;
+    if (row.kind === "client.paired" && typeof body.publicKey === "string") {
+      live.set(body.clientId, {
+        clientId: body.clientId,
+        name: typeof body.name === "string" ? body.name : body.clientId,
+        publicKey: body.publicKey,
+      });
+    } else if (row.kind === "client.revoked") {
+      live.delete(body.clientId);
+    }
+  }
+  return {
+    storeError: null,
+    storePath,
+    store,
+    pairedLive: [...live.values()],
+    pairedIds: new Set(live.keys()),
+    logError: null,
+    logUnavailable: false,
+  };
+}
+
+function readConfigView(configPath: string): OperatorConfigView {
+  if (!existsSync(configPath)) {
+    return { found: false, path: configPath, parseError: null, providers: [], defaultSpec: null };
+  }
+  try {
+    const file = readConfigFile(configPath);
+    if (!file) return { found: false, path: configPath, parseError: null, providers: [], defaultSpec: null };
+    return {
+      found: true,
+      path: configPath,
+      parseError: null,
+      providers: Object.keys(file.config.providers ?? {}),
+      defaultSpec: file.config.provider ?? null,
+    };
+  } catch (e) {
+    return {
+      found: true,
+      path: configPath,
+      parseError: e instanceof Error ? e.message : String(e),
+      providers: [],
+      defaultSpec: null,
+    };
+  }
+}
+
+function probeStateDir(stateDir: string): Pick<EnvContext, "stateDirExists" | "stateDirMode" | "stateDirWritable" | "stateDirError"> {
+  const resolved = resolve(stateDir);
+  if (!existsSync(resolved)) {
+    return { stateDirExists: false, stateDirMode: null, stateDirWritable: false, stateDirError: "directory does not exist" };
+  }
+  let mode: number | null = null;
+  try {
+    const st = lstatSync(resolved);
+    if (!st.isDirectory()) {
+      return { stateDirExists: true, stateDirMode: null, stateDirWritable: false, stateDirError: "not a directory" };
+    }
+    mode = st.mode;
+  } catch (e) {
+    return {
+      stateDirExists: true,
+      stateDirMode: null,
+      stateDirWritable: false,
+      stateDirError: e instanceof Error ? e.message : String(e),
+    };
+  }
+  const probe = join(resolved, `.doctor-write-${process.pid}-${Date.now()}`);
+  try {
+    writeFileSync(probe, "ok", "utf8");
+    unlinkSync(probe);
+    return { stateDirExists: true, stateDirMode: mode, stateDirWritable: true, stateDirError: null };
+  } catch (e) {
+    try {
+      unlinkSync(probe);
+    } catch {}
+    return {
+      stateDirExists: true,
+      stateDirMode: mode,
+      stateDirWritable: false,
+      stateDirError: e instanceof Error ? e.message : String(e),
+    };
+  }
+}
+
+function readEngines(harnessRoot: string): { bun: string | null; node: string | null } {
+  try {
+    const pkg = JSON.parse(readFileSync(join(harnessRoot, "package.json"), "utf8")) as {
+      engines?: { bun?: unknown; node?: unknown };
+    };
+    return {
+      bun: typeof pkg.engines?.bun === "string" ? pkg.engines.bun : null,
+      node: typeof pkg.engines?.node === "string" ? pkg.engines.node : null,
+    };
+  } catch {
+    return { bun: null, node: null };
+  }
+}
+
+function detectNode(spawn: EnvContext["spawn"]): string | null {
+  const r = spawn("node", ["--version"], { timeoutMs: 5000 });
+  if (r.timedOut || r.status !== 0) return null;
+  const v = r.stdout.trim();
+  return v.length > 0 ? v : null;
+}
+
+function probeUnicodeReal(): Promise<"wide" | "narrow" | "timeout"> {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    const stdout = process.stdout;
+    let settled = false;
+    const finish = (r: "wide" | "narrow" | "timeout"): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        stdin.off("data", onData);
+      } catch {}
+      try {
+        (stdin as unknown as { setRawMode?: (v: boolean) => void }).setRawMode?.(false);
+      } catch {}
+      try {
+        stdin.pause();
+      } catch {}
+      resolve(r);
+    };
+    const timer = setTimeout(() => finish("timeout"), 300);
+    const onData = (d: Buffer): void => {
+      const m = /\[(\d+);(\d+)R/.exec(d.toString("utf8"));
+      if (m) finish(Number(m[2]) >= 2 ? "wide" : "narrow");
+    };
+    try {
+      if (!stdin.isTTY) {
+        finish("timeout");
+        return;
+      }
+      (stdin as unknown as { setRawMode: (v: boolean) => void }).setRawMode(true);
+      stdin.resume();
+      stdin.on("data", onData);
+      stdout.write("Ｈ\x1b[6n");
+    } catch {
+      finish("timeout");
+    }
+  });
+}
+
+export interface RealEnvDeps {
+  stateDir: string;
+  harnessRoot: string;
+  configPath?: string;
+  db: SqlDb;
+}
+
+export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvContext> {
+  const spawn = realSpawn;
+  const now = (): number => Date.now();
+  const env: Record<string, string | undefined> = { ...process.env };
+  const configPath = deps.configPath ?? userConfigPathFor(deps.stateDir);
+  const cfg = readConfigView(configPath);
+  const providersByName: Record<string, { apiKey?: string; model?: string }> = {};
+  if (cfg.found && cfg.parseError === null) {
+    try {
+      const file = readConfigFile(configPath);
+      if (file?.config.providers) {
+        for (const [name, entry] of Object.entries(file.config.providers)) providersByName[name] = entry;
+      }
+    } catch {}
+  }
+  const profileFor = (name: string): DialectProfile | null => {
+    if (Object.hasOwn(BUILT_IN, name)) return BUILT_IN[name]!;
+    const entry = providersByName[name];
+    if (!entry) return null;
+    return { ...OPENCODE_GO, id: name, keyRequired: false };
+  };
+  const keyEnvName = (name: string): string | null => profileFor(name)?.apiKeyEnv ?? null;
+  const keyPresent = (name: string): boolean => {
+    const profile = profileFor(name);
+    if (!profile) return false;
+    const entry = providersByName[name];
+    if (entry?.apiKey) return true;
+    const envName = profile.apiKeyEnv;
+    return envName ? (env[envName] ?? "").length > 0 : false;
+  };
+  const defaultModel = (name: string): string | null => {
+    const entry = providersByName[name];
+    if (entry?.model) return entry.model;
+    return profileFor(name)?.defaultModel ?? null;
+  };
+  const lock = readLock(deps.stateDir);
+  const ping = lock.present && lock.alive ? await pingEndpoint(lock.endpoint) : { attempted: false, ok: false, latencyMs: null as number | null, error: null as string | null };
+  const clients = readClientConsistency(deps.stateDir, deps.db);
+  const tuiDir = join(deps.harnessRoot, "packages", "tui");
+  const openTui: OpenTuiProbe = {
+    cmd: process.execPath,
+    args: ["-e", 'await import("@opentui/core"); console.log("opentui-ok")'],
+    cwd: existsSync(tuiDir) ? tuiDir : deps.harnessRoot,
+  };
+  const bunVersion = typeof (globalThis as { Bun?: { version?: string } }).Bun?.version === "string" ? (globalThis as { Bun: { version: string } }).Bun.version : null;
+  return {
+    env,
+    platform: process.platform,
+    isTTY: process.stdout.isTTY ?? false,
+    osRelease: release(),
+    versions: { bun: bunVersion, node: detectNode(spawn) },
+    engines: readEngines(deps.harnessRoot),
+    stateDir: resolve(deps.stateDir),
+    ...probeStateDir(deps.stateDir),
+    config: cfg,
+    keyPresent,
+    keyEnvName,
+    defaultModel,
+    lock,
+    ping,
+    clients,
+    openTui,
+    spawn,
+    now,
+    probeUnicode: probeUnicodeReal,
+  };
+}
+
+export function tmpStateDirForTests(): string {
+  return join(tmpdir(), `lma-doctor-env-${process.pid}-${Date.now()}`);
+}
