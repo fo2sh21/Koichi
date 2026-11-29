@@ -1,15 +1,23 @@
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { loadOperatorConfig } from "../../config/trust.ts";
-import { EXIT_CODES } from "../exec/exec.ts";
 import { isCompiled } from "../compiled.ts";
 import { KOICHI_VERSION } from "../version.ts";
 import { settleDaemonForUpdate, type DaemonSettleResult } from "./daemon.ts";
 import { downloadAsset, type FetchBytes } from "./download.ts";
-import { compareSemver, currentPlatform, pickAsset, resolveManifest, type FetchJson } from "./manifest.ts";
+import {
+  compareSemver,
+  currentPlatform,
+  pickAsset,
+  resolveGithubToken,
+  resolveManifest,
+  type FetchJson,
+} from "./manifest.ts";
 import { swapExecutable } from "./swap.ts";
 
 export const UPDATE_USAGE = "usage: koichi update [--check] [--manifest-url url] [--yes] [--state-dir dir]";
+
+export const UPDATE_EXIT = { SUCCESS: 0, FAILED: 1, USAGE: 2, NOT_COMPILED: 3, AVAILABLE: 10 } as const;
 
 export interface UpdateCheckOutput {
   mode: "check";
@@ -20,6 +28,7 @@ export interface UpdateCheckOutput {
   manifestUrl: string;
   asset?: { platform: string; file: string; size: number };
   downloadUrl?: string;
+  note?: string;
 }
 
 export interface UpdateDoneOutput {
@@ -29,8 +38,13 @@ export interface UpdateDoneOutput {
   source: string;
   manifestUrl: string;
   asset: { platform: string; file: string; size: number };
-  oldExecutable: string;
+  oldExecutable: string | null;
   daemon: { action: string; message: string };
+}
+
+export interface UpdateErrorOutput {
+  mode: "error";
+  message: string;
 }
 
 export interface UpdateCommandDeps {
@@ -38,10 +52,14 @@ export interface UpdateCommandDeps {
   fetchFn?: FetchBytes;
   configManifestUrl?: string;
   loadConfigManifestUrl?: (stateDir: string) => string | undefined;
+  getToken?: () => Promise<string | undefined>;
+  env?: Record<string, string | undefined>;
+  runGhAuthToken?: () => string;
   compiled?: boolean;
   currentVersion?: string;
   platform?: string;
   exePath?: string;
+  stdinTTY?: boolean;
   confirm?: (message: string) => Promise<boolean>;
   settleDaemon?: (stateDir: string) => Promise<DaemonSettleResult>;
   stdout?: (s: string) => void;
@@ -66,7 +84,7 @@ export async function runUpdateCommand(
   argv: string[],
   opts: { stateDir?: string } = {},
   deps: UpdateCommandDeps = {},
-): Promise<{ exitCode: number; output: UpdateCheckOutput | UpdateDoneOutput }> {
+): Promise<{ exitCode: number; output: UpdateCheckOutput | UpdateDoneOutput | UpdateErrorOutput }> {
   const args = [...argv];
   const getFlag = (name: string): string | undefined => {
     const idx = args.indexOf(name);
@@ -86,21 +104,37 @@ export async function runUpdateCommand(
   if (flagUrl !== undefined && flagUrl.trim().length === 0) throw new Error(UPDATE_USAGE);
   if (stateDir === undefined || stateDir.length === 0) throw new Error(UPDATE_USAGE);
 
+  if ((deps.compiled ?? isCompiled()) !== true && deps.exePath === undefined) {
+    return {
+      exitCode: UPDATE_EXIT.NOT_COMPILED,
+      output: {
+        mode: "error",
+        message: "koichi update needs a compiled binary; a source checkout updates with git",
+      },
+    };
+  }
+
   const current = deps.currentVersion ?? KOICHI_VERSION;
   const configUrl =
     deps.configManifestUrl !== undefined ? deps.configManifestUrl : (deps.loadConfigManifestUrl ?? defaultLoadConfigManifestUrl)(stateDir);
   if (configUrl !== undefined && configUrl.trim().length === 0) throw new Error("update.manifestUrl must be a non-empty string");
+  const getToken = deps.getToken ?? (() => resolveGithubToken({
+    ...(deps.env !== undefined ? { env: deps.env } : {}),
+    ...(deps.runGhAuthToken !== undefined ? { runGhAuthToken: deps.runGhAuthToken } : {}),
+  }));
   const resolved = await resolveManifest({
     ...(flagUrl !== undefined ? { flagUrl } : {}),
     ...(configUrl !== undefined ? { configUrl } : {}),
     ...(deps.fetchJson !== undefined ? { fetchJson: deps.fetchJson } : {}),
+    getToken,
   });
   const cmp = compareSemver(resolved.manifest.version, current);
   const out = deps.stdout ?? ((s: string) => process.stdout.write(s));
 
   if (cmp <= 0) {
+    out(`koichi is up to date (current v${current}, latest v${resolved.manifest.version})\n`);
     return {
-      exitCode: EXIT_CODES.SUCCESS,
+      exitCode: UPDATE_EXIT.SUCCESS,
       output: {
         mode: "check",
         current,
@@ -114,11 +148,15 @@ export async function runUpdateCommand(
 
   const platform = deps.platform ?? currentPlatform();
   const asset = pickAsset(resolved.manifest, platform);
-  const downloadUrl = new URL(asset.file, resolved.assetBaseUrl).href;
+  const apiUrl = resolved.apiDownloadUrls[asset.file];
+  const downloadUrl = resolved.authenticated && apiUrl !== undefined ? apiUrl : new URL(asset.file, resolved.assetBaseUrl).href;
 
-  if (check) {
+  const tty = deps.stdinTTY ?? process.stdin.isTTY ?? false;
+  if (check || (!yes && !tty)) {
+    out(`update available: v${current} -> v${resolved.manifest.version} (${asset.file}, ${asset.size} bytes)\n`);
+    if (!check) out("pass --yes to confirm non-interactively\n");
     return {
-      exitCode: EXIT_CODES.SUCCESS,
+      exitCode: UPDATE_EXIT.AVAILABLE,
       output: {
         mode: "check",
         current,
@@ -128,12 +166,9 @@ export async function runUpdateCommand(
         manifestUrl: resolved.manifestUrl,
         asset: { platform: asset.platform, file: asset.file, size: asset.size },
         downloadUrl,
+        ...(!check ? { note: "non-interactive session: ran the check only; pass --yes to update" } : {}),
       },
     };
-  }
-
-  if ((deps.compiled ?? isCompiled()) !== true) {
-    throw new Error("update requires a compiled binary (KOICHI_COMPILED=1); refusing to replace a dev binary");
   }
 
   const confirm = deps.confirm ?? stdinConfirm;
@@ -152,6 +187,7 @@ export async function runUpdateCommand(
     expectedSize: asset.size,
     sha256: asset.sha256,
     destPath,
+    ...(resolved.authenticated ? { headers: { Accept: "application/octet-stream" } } : {}),
     ...(deps.fetchFn !== undefined ? { fetchFn: deps.fetchFn } : {}),
   });
   out("download verified; installing...\n");
@@ -159,8 +195,9 @@ export async function runUpdateCommand(
 
   const settle = deps.settleDaemon ?? ((dir: string) => settleDaemonForUpdate(dir));
   const daemon = await settle(stateDir);
+  out(`updated to v${resolved.manifest.version}; ${daemon.message}\n`);
   return {
-    exitCode: EXIT_CODES.SUCCESS,
+    exitCode: UPDATE_EXIT.SUCCESS,
     output: {
       mode: "update",
       previous: current,
