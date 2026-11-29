@@ -36,7 +36,6 @@ export interface AskHost {
   input: InputView;
   sid(): string;
   paint(): void;
-  submitEditor?(text: string): void;
 }
 
 export interface AskViewState {
@@ -181,10 +180,9 @@ export class AskController {
     if (key.name === "return") {
       if (this.enterArmedFor !== ask.askId) {
         this.enterArmedFor = ask.askId;
+        key.preventDefault();
         this.h.input.focus();
-        const text = this.h.input.node.plainText;
-        if (text.trim().length > 0) this.h.submitEditor?.(text);
-        else this.h.paint();
+        this.h.paint();
         return true;
       }
       key.preventDefault();

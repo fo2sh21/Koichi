@@ -161,7 +161,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     if (text.trim().length === 0) return;
     submitPrompt(text);
   }, theme);
-  asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint(), submitEditor: (text) => submitPrompt(text) });
+  asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint() });
 
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);
@@ -181,8 +181,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
       return;
     }
     opts?.onActivity?.(sid);
-    const turnState = store.getSnapshot().turnState;
-    const running = turnState === "running" || turnState === "starting";
+    const running = store.getSnapshot().turnState !== "idle";
     if (!running && !text.startsWith("/")) store.addPending(text);
     paint();
     const target = sid;
