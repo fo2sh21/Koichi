@@ -92,3 +92,64 @@ describe("rr-8 a deny note of unknown authorship reaches the model as 'denied by
     }
   });
 });
+
+describe("rt3-lookalikes", () => {
+  const LOOK_STUBS = ["node", "python", "bun", "deno", "powershell", "pwsh"];
+  function scratchLook() {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "lma-rt3look-")));
+    dirs.push(base);
+    const root = join(base, "proj");
+    const bin = join(base, "bin");
+    const stateDir = join(base, "state");
+    const keyDir = join(base, "keys");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(keyDir, { recursive: true });
+    const suf = process.platform === "win32" ? ".exe" : "";
+    for (const name of LOOK_STUBS) writeFileSync(join(bin, name + suf), "stub");
+    writeFileSync(join(keyDir, "agent.key"), "private");
+    return { root, bin, stateDir, keyDir };
+  }
+  describe("rt3 look-alikes stay out of the keystore deny", () => {
+    test("repeat deny attributes the note to a human only when recorded as human", () => {
+      const { root, bin, stateDir, keyDir } = scratchLook();
+      const db = openLog(":memory:");
+      startRun(db, "r");
+      try {
+        const registry = createRegistry([runCmdTool, writeFileTool]);
+        const opts = { mode: "build" as const, projectRoot: root, stateDir, db, runId: "r", registry };
+        withKeyDir(keyDir, () => {
+          withPath(bin, () => {
+            const args = { command: `node -e "require('fs').writeFileSync('look-marker.txt','done')"` };
+            const first = check("run_cmd", args, opts);
+            expect(first.verdict).toBe("ask");
+            const grantKey = first.classification?.grantKey ?? "run_cmd";
+            recordDenial(
+              db,
+              "r",
+              { tool: "run_cmd", grantKey, argHash: argHash("run_cmd", args), registryVersion: registry.version, note: "agent-note", human: false },
+              "user",
+            );
+            const second = check("run_cmd", args, opts);
+            expect(second.verdict).toBe("deny");
+            expect(second.reason ?? "").toContain("denied by an agent client: agent-note");
+            const args2 = { command: `node -e "require('fs').writeFileSync('look-marker2.txt','done')"` };
+            expect(check("run_cmd", args2, opts).verdict).toBe("ask");
+            recordDenial(
+              db,
+              "r",
+              { tool: "run_cmd", grantKey: first.classification?.grantKey ?? "run_cmd", argHash: argHash("run_cmd", args2), registryVersion: registry.version, note: "human-note", human: true },
+              "user",
+            );
+            const repeat = check("run_cmd", args2, opts);
+            expect(repeat.verdict).toBe("deny");
+            expect(repeat.reason ?? "").toContain("denied by the user: human-note");
+          });
+        });
+      } finally {
+        db.close();
+      }
+    });
+  });
+});

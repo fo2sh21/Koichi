@@ -31,3 +31,15 @@ describe("sc-3: trivially transformed secrets bypass the scrubber", () => {
     expect(out).not.toContain(b64);
   });
 });
+
+describe("rt-r1-scrub-encoded", () => {
+  describe("fs-4: encoded loaded secrets do not survive the scrubber", () => {
+    test("base64 of a loaded secret is redacted", () => {
+      const secret = "rtfs-probe-secret-value-9zqx";
+      registerLoadedSecret(secret);
+      const b64 = Buffer.from(secret, "utf8").toString("base64");
+      const out = scrubSecrets(`token blob: ${b64}`) as string;
+      expect(out).not.toContain(b64);
+    });
+  });
+});

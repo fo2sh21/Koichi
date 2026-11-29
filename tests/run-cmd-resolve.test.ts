@@ -188,3 +188,57 @@ describe("childEnv", () => {
     }
   });
 });
+
+describe("run-cmd-resolve-set-shim", () => {
+  function shimScratch(): { root: string; bin: string; npmBin: string } {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "lma-runcmd-setshim-")));
+    dirs.push(base);
+    const root = join(base, "proj");
+    const bin = join(base, "bin");
+    const npmBin = join(bin, "node_modules", "npm", "bin");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(npmBin, { recursive: true });
+    writeFileSync(join(npmBin, "npm-cli.js"), "");
+    writeFileSync(join(npmBin, "npm-prefix.js"), "");
+    return { root, bin, npmBin };
+  }
+
+  const NPM_CMD = [
+    ":: Created by npm, please don't edit manually.",
+    "@ECHO OFF",
+    "SETLOCAL",
+    'SET "NODE_EXE=%~dp0\\node.exe"',
+    'IF NOT EXIST "%NODE_EXE%" (',
+    '  SET "NODE_EXE=node"',
+    ")",
+    'SET "NPM_PREFIX_JS=%~dp0\\node_modules\\npm\\bin\\npm-prefix.js"',
+    'SET "NPM_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npm-cli.js"',
+    "FOR /F \"delims=\" %%F IN ('CALL \"%NODE_EXE%\" \"%NPM_PREFIX_JS\"') DO (",
+    '  SET "NPM_PREFIX_NPM_CLI_JS=%%F\\node_modules\\npm\\bin\\npm-cli.js"',
+    ")",
+    'IF EXIST "%NPM_PREFIX_NPM_CLI_JS%" (',
+    '  SET "NPM_CLI_JS=%NPM_PREFIX_NPM_CLI_JS%"',
+    ")",
+    '"%NODE_EXE%" "%NPM_CLI_JS%" %*',
+  ].join("\r\n");
+
+  describe("npm 10+ style shims that set the script in a variable", () => {
+    test("npm.cmd resolves to npm-cli.js, not npm-prefix.js", () => {
+      const { root, bin, npmBin } = shimScratch();
+      writeFileSync(join(bin, "npm.cmd"), NPM_CMD);
+      expect(resolveExecutable("npm", { projectRoot: root, env: { PATH: bin } })).toEqual({ kind: "node-shim", script: join(npmBin, "npm-cli.js") });
+    });
+
+    test("a variable pointing at a missing script still refuses", () => {
+      const { root, bin } = shimScratch();
+      writeFileSync(join(bin, "ghost.cmd"), 'SET "CLI=%~dp0\\nope\\ghost.js"\r\n"node" "%CLI%" %*');
+      expect(resolveExecutable("ghost", { projectRoot: root, env: { PATH: bin } }).kind).toBe("refused");
+    });
+
+    test("an unknown variable is not expanded", () => {
+      const { root, bin } = shimScratch();
+      writeFileSync(join(bin, "odd.cmd"), '"node" "%UNSET_VAR%\\x.js" %*');
+      expect(resolveExecutable("odd", { projectRoot: root, env: { PATH: bin } }).kind).toBe("refused");
+    });
+  });
+});
