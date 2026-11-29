@@ -1,5 +1,4 @@
-import { homedir } from "node:os";
-import { sep } from "node:path";
+import { unscrubHomeDir } from "../tools/home-path.ts";
 import {
   hashCanonicalPath,
   resolveInAllowedRoots,
@@ -61,13 +60,7 @@ function readDeletedFiles(output: unknown): DeletedFileRecord[] | null {
   return out;
 }
 
-// Event payloads are stored with the home directory rewritten to "~"; expand it
-// back before resolving so multi-path chains hash the same canonical path.
-export function unscrubHomeDir(raw: string): string {
-  if (raw === "~") return homedir();
-  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(1);
-  return raw;
-}
+export { unscrubHomeDir };
 
 export function resolveCreatedDirs(output: { createdDirs?: unknown }, rootReal: string, allowedRoots: readonly string[]): string[] {
   if (!Array.isArray(output.createdDirs)) return [];

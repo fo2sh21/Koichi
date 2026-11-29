@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { unscrubHomeDir } from "../home-path.ts";
 import { isAbsolute, resolve } from "node:path";
 import {
   containedIn,
@@ -290,7 +291,7 @@ function stageOutsideWrite(
 }
 
 export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Classification {
-  const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? ctx.cwd : undefined;
+  const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? unscrubHomeDir(ctx.cwd) : undefined;
   const cwdOutside = cwd !== undefined && isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, undefined, cwd), ctx.extraRoots);
   const parsed = parseCommand(text);
   if (!parsed.ok) {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { unscrubHomeDir } from "./home-path.ts";
 import { isCriticalDeniedPath } from "./path-policy.ts";
 
 const realpath = realpathSync.native;
@@ -278,6 +279,7 @@ export function verifyCanonicalExistingChain(rootReal: string, targetLexical: st
 // Answers where the path points, never what it is: callers must still stat the result.
 export function resolveInRoot(projectRoot: string, p: string): ResolveInRoot {
   if (!isAbsolute(projectRoot)) return { status: "unreadable", detail: "project root must be absolute" };
+  p = unscrubHomeDir(p);
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { status: "unreadable", detail: sanitized.reason };
   const rootReal = rootRealOf(projectRoot);
@@ -339,6 +341,7 @@ export function resolveInAllowedRoots(
   opts?: { autoTier?: boolean },
 ): { status: "ok"; abs: string; inProjectRoot: boolean; matchedRootReal: string; existed: boolean; autoRoot?: string } | { status: "missing"; candidateAbs: string; inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string } | { status: "escape" } | { status: "unreadable"; detail: string } {
   if (!isAbsolute(projectRoot)) return { status: "unreadable", detail: "project root must be absolute" };
+  p = unscrubHomeDir(p);
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { status: "unreadable", detail: sanitized.reason };
   const rootReal = rootRealOf(projectRoot);
