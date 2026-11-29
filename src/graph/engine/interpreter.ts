@@ -505,6 +505,7 @@ export async function executeFromState(
                 const begin = await loopStep("begin");
                 if (begin.kind === "loopExit") break;
                 enterLoopIteration(iter, maxIter);
+                let bodyPauseCursor: { cursorOnPause: string | null; framesOnPause: CursorFrame[] } | null = null;
                 if (begin.kind === "enterBody") {
                   const startBodyNode = resumed;
                   resumed = undefined;
@@ -515,6 +516,7 @@ export async function executeFromState(
                       if (bodyRes.outcome) return { outcome: bodyRes.outcome };
                     }
                   }
+                  bodyPauseCursor = buildInlineLoopPauseCursor(iter + 1, false, iter + 1);
                 } else {
                   const turnIter = iter;
                   const turn = await loopStep("turn", {
@@ -536,6 +538,10 @@ export async function executeFromState(
                 iter++;
                 const after = await loopStep("after");
                 if (after.kind === "loopExit") break;
+                if (bodyPauseCursor !== null && (maxIter === undefined || iter < maxIter)) {
+                  const bodyBudgetOutcome = checkBudgetBeforeTurn(bodyPauseCursor.cursorOnPause, bodyPauseCursor.framesOnPause);
+                  if (bodyBudgetOutcome !== null && bodyBudgetOutcome !== undefined) return { outcome: bodyBudgetOutcome };
+                }
               }
               const finish = await loopStep("finish");
               if (finish.kind === "loopExhausted") {
