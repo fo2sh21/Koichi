@@ -32,19 +32,10 @@ import {
   takePreExecCheckpoint,
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
-import { stopBackground, backgroundHandleDone } from "../../tools/run_cmd/background.ts";
+import { stopBackground } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
-import {
-  diffPolicySnapshot,
-  dropBackgroundPolicyWatch,
-  isTamperCheckedRunCmd,
-  pendingBackgroundPolicyWatches,
-  registerBackgroundPolicyWatch,
-  revertPolicyTamper,
-  snapshotPolicyFiles,
-  type PolicySnapshot,
-  type PolicyTamper,
-} from "../../tools/run_cmd/policy-tamper.ts";
+import { isTamperCheckedRunCmd, registerBackgroundPolicyWatch, snapshotPolicyFiles, type PolicyTamper } from "../../tools/run_cmd/policy-tamper.ts";
+import { drainBackgroundPolicyTamper, handleRunCmdPolicyTamper } from "./dispatch-policy.ts";
 import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 
@@ -60,95 +51,6 @@ function isRunCmdBackgroundEvent(output: unknown): output is {
   if (typeof output !== "object" || output === null) return false;
   const rec = output as Record<string, unknown>;
   return typeof rec.handle === "string" && (rec.background === "run" || rec.background === "detached");
-}
-
-function selfConfigBlockedReason(paths: readonly string[]): string {
-  return `run_cmd modified policy file(s) without human approval: ${paths.join(", ")}`;
-}
-
-function handleRunCmdPolicyTamper(input: {
-  rc: RunContext;
-  nodeId: string;
-  toolName: string;
-  proposalEventId: number | undefined;
-  approvedEventId: number;
-  snap: PolicySnapshot;
-  humanApproved: boolean;
-  handle?: string;
-}): PolicyTamper[] {
-  const { rc, nodeId, toolName, proposalEventId, approvedEventId, snap, humanApproved, handle } = input;
-  if (humanApproved) return [];
-  let tamper: PolicyTamper[] = [];
-  try {
-    tamper = diffPolicySnapshot(snap);
-  } catch {
-    return [];
-  }
-  if (tamper.length === 0) return [];
-  revertPolicyTamper(snap, tamper);
-  const paths = tamper.map((t) => t.path);
-  withLogWriteRetry("self_config_blocked", () =>
-    appendEvent(
-      rc.db,
-      rc.runId,
-      "self_config_blocked",
-      {
-        nodeId,
-        proposalId: proposalEventId,
-        approvedEventId,
-        tool: toolName,
-        ...(handle !== undefined ? { handle, background: true } : {}),
-        paths,
-        restored: true,
-        reason: selfConfigBlockedReason(paths),
-      },
-      { parentId: approvedEventId, actor: "kernel" },
-    ),
-  );
-  return tamper;
-}
-
-function drainBackgroundPolicyTamper(rc: RunContext): void {
-  for (const { handle, watch } of pendingBackgroundPolicyWatches()) {
-    if (watch.runId !== rc.runId) {
-      dropBackgroundPolicyWatch(handle);
-      continue;
-    }
-    if (watch.humanApproved) {
-      if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
-      continue;
-    }
-    let tamper: PolicyTamper[] = [];
-    try {
-      tamper = diffPolicySnapshot(watch.snap);
-    } catch {
-      if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
-      continue;
-    }
-    const toReport = tamper.length > 0 ? tamper : watch.exitTamper;
-    if (tamper.length > 0) revertPolicyTamper(watch.snap, tamper);
-    if (toReport.length > 0 && !watch.eventLogged) {
-      const paths = toReport.map((t) => t.path);
-      withLogWriteRetry("self_config_blocked.bg", () =>
-        appendEvent(
-          rc.db,
-          rc.runId,
-          "self_config_blocked",
-          {
-            tool: "run_cmd",
-            handle,
-            background: true,
-            paths,
-            restored: true,
-            reason: selfConfigBlockedReason(paths),
-          },
-          { actor: "kernel" },
-        ),
-      );
-      watch.eventLogged = true;
-    }
-    if (backgroundHandleDone(handle) !== false) dropBackgroundPolicyWatch(handle);
-  }
 }
 
 export function declaredConstraints(rc: RunContext): ConstraintSpec[] {
