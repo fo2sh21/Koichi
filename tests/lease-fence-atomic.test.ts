@@ -105,15 +105,18 @@ describe("#5 fence loss commits its events in one transaction", () => {
     }
   });
 
-  test("a failed fence-loss write rolls back the whole batch", () => {
+  test("a failed fence-loss batch rolls back and still fails the run", () => {
     const { db, runId, propId, leaseA, leaseB } = supersededSetup();
     try {
-      const before = readRun(db, runId).length;
+      const before = readRun(db, runId);
       const res = verifyWritePathFence(db, runId, leaseA, 9999, propId);
       expect(res.ok).toBe(false);
-      expect(readRun(db, runId).length).toBe(before);
+      const added = readRun(db, runId).slice(before.length).map((e) => e.kind);
+      expect(added).not.toContain("unconfirmed_effect");
+      expect(added).toContain("lease.lost");
+      expect(added).toContain("run.failed");
       const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string };
-      expect(row.status).toBe("running");
+      expect(row.status).toBe("failed");
       releaseWorkspaceLease(db, "run-b", leaseB);
     } finally {
       db.close();

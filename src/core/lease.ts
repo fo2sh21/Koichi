@@ -400,6 +400,20 @@ export function verifyWritePathFence(
   return fence.ok ? fence : recordFenceLost(db, runId, fence.nonce, fence.detail, approvedEventId, proposalId);
 }
 
+const TERMINAL_RUN_STATUSES = ["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"];
+
+function failRunAfterFenceLoss(db: Database, runId: string, leaseNonce: string, detail: string): void {
+  try {
+    appendEvent(db, runId, "lease.lost", { leaseNonce, reason: "lease_superseded", detail }, { actor: "kernel" });
+  } catch {}
+  try {
+    const row = cachedQuery(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
+    if (row && !TERMINAL_RUN_STATUSES.includes(row.status)) {
+      finishRun(db, runId, "run.failed", { reason: "lease_superseded", detail }, "failed", { actor: "kernel" });
+    }
+  } catch {}
+}
+
 export function recordFenceLost(
   db: Database,
   runId: string,
@@ -441,12 +455,14 @@ export function recordFenceLost(
       const row = cachedQuery(db, "SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
       if (
         row &&
-        !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)
+        !TERMINAL_RUN_STATUSES.includes(row.status)
       ) {
         finishRun(db, runId, "run.failed", { reason: "lease_superseded", detail }, "failed", { actor: "kernel" });
       }
     });
-  } catch {}
+  } catch {
+    failRunAfterFenceLoss(db, runId, leaseNonce, detail);
+  }
   return { ok: false, reason: `lease_superseded (${detail})` };
 }
 
