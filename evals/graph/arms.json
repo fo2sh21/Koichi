@@ -1,5 +1,6 @@
 {
   "arms": [
-    { "id": "baseline", "label": "read_file + search only", "config": { "codeGraph": { "enabled": false }, "codeMode": { "enabled": false } } }
+    { "id": "baseline", "label": "read_file + search only", "config": { "codeGraph": { "enabled": false }, "codeMode": { "enabled": false } } },
+    { "id": "m4a", "label": "index + cheap tier: repo map, find_symbol, outline, read_symbol", "config": { "codeGraph": { "enabled": true, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } }
   ]
 }

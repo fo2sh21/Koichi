@@ -46,3 +46,8 @@ test("withTempConfig works when the source file is missing", async () => {
     expect(JSON.parse((await Bun.file(tmp).text()) as string)).toEqual({ a: 1 });
   }, missing);
 });
+
+test("the m4a arm turns the graph on with LSP and code mode off", () => {
+  const m4a = loadArms(import.meta.dir).find((a) => a.id === "m4a");
+  expect(m4a?.config).toEqual({ codeGraph: { enabled: true, lsp: { enabled: false } }, codeMode: { enabled: false } });
+});
