@@ -10,6 +10,7 @@ import { downloadAsset, type FetchBytes } from "./download.ts";
 import {
   compareSemver,
   currentPlatform,
+  isGithubUrl,
   pickAsset,
   resolveGithubToken,
   resolveManifest,
@@ -135,10 +136,12 @@ export async function runUpdateCommand(
       };
     }
   }
-  const getToken = deps.getToken ?? (() => resolveGithubToken({
+  const fetchToken = deps.getToken ?? (() => resolveGithubToken({
     ...(deps.env !== undefined ? { env: deps.env } : {}),
     ...(deps.runGhAuthToken !== undefined ? { runGhAuthToken: deps.runGhAuthToken } : {}),
   }));
+  let tokenPromise: Promise<string | undefined> | undefined;
+  const getToken = (): Promise<string | undefined> => (tokenPromise ??= fetchToken());
   const resolved = await resolveManifest({
     ...(flagUrl !== undefined ? { flagUrl } : {}),
     ...(configUrl !== undefined ? { configUrl } : {}),
@@ -166,7 +169,8 @@ export async function runUpdateCommand(
   const platform = deps.platform ?? currentPlatform();
   const asset = pickAsset(resolved.manifest, platform);
   const apiUrl = resolved.apiDownloadUrls[asset.file];
-  const downloadUrl = resolved.authenticated && apiUrl !== undefined ? apiUrl : new URL(asset.file, resolved.assetBaseUrl).href;
+  const viaApi = resolved.authenticated && apiUrl !== undefined && isGithubUrl(apiUrl);
+  const downloadUrl = viaApi ? apiUrl : new URL(asset.file, resolved.assetBaseUrl).href;
   try {
     assertHttpsOrLoopback(downloadUrl);
   } catch (e) {
@@ -212,7 +216,7 @@ export async function runUpdateCommand(
     expectedSize: asset.size,
     sha256: asset.sha256,
     destPath,
-    ...(resolved.authenticated ? { headers: { Accept: "application/octet-stream" } } : {}),
+    ...(viaApi ? { headers: await apiDownloadHeaders(getToken) } : {}),
     ...(deps.fetchFn !== undefined ? { fetchFn: deps.fetchFn } : {}),
   });
   out("download verified; installing...\n");
@@ -234,4 +238,9 @@ export async function runUpdateCommand(
       daemon: { action: daemon.action, message: daemon.message },
     },
   };
+}
+
+async function apiDownloadHeaders(getToken: () => Promise<string | undefined>): Promise<Record<string, string>> {
+  const token = await getToken();
+  return { Accept: "application/octet-stream", ...(token !== undefined ? { Authorization: `Bearer ${token}` } : {}) };
 }

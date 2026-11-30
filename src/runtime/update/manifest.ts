@@ -137,7 +137,7 @@ export function defaultFetchJson(
 ): FetchJson {
   return async (url: string, headers?: Record<string, string>): Promise<unknown> => {
     const merged: Record<string, string> = { "User-Agent": "koichi-update", ...headers };
-    if (url.startsWith("https://api.github.com/")) merged["Accept"] = "application/vnd.github+json";
+    if (url.startsWith("https://api.github.com/") && !("Accept" in merged)) merged["Accept"] = "application/vnd.github+json";
     let res: Response;
     try {
       res = await fetchImpl(url, { headers: merged, signal: AbortSignal.timeout(timeoutMs) });
@@ -201,7 +201,7 @@ export async function resolveManifest(opts: {
   assertHttpsOrLoopback(GITHUB_RELEASES_URL);
   let token: string | undefined;
   let tokenFetched = false;
-  const authed = async (url: string): Promise<{ data: unknown; authenticated: boolean }> => {
+  const authed = async (url: string, extra?: Record<string, string>): Promise<{ data: unknown; authenticated: boolean }> => {
     let current: string | undefined;
     if (isGithubUrl(url)) {
       if (!tokenFetched) {
@@ -210,7 +210,8 @@ export async function resolveManifest(opts: {
       }
       current = token;
     }
-    const data = await fetchJson(url, current ? { Authorization: `Bearer ${current}` } : undefined);
+    const headers = current ? { ...extra, Authorization: `Bearer ${current}` } : undefined;
+    const data = await fetchJson(url, headers);
     return { data, authenticated: current !== undefined };
   };
   if (opts.flagUrl !== undefined) {
@@ -245,9 +246,13 @@ export async function resolveManifest(opts: {
       `latest github release has no ${GITHUB_MANIFEST_ASSET} asset; pass --manifest-url or set update.manifestUrl`,
     );
   }
-  const manifestAssetUrl = found.browser_download_url;
+  const viaApi = token !== undefined && found.url.length > 0 && isGithubUrl(found.url);
+  const manifestAssetUrl = viaApi ? found.url : found.browser_download_url;
   assertHttpsOrLoopback(manifestAssetUrl);
-  const { data: manifestData, authenticated } = await authed(manifestAssetUrl);
+  const { data: manifestData, authenticated } = await authed(
+    manifestAssetUrl,
+    viaApi ? { Accept: "application/octet-stream" } : undefined,
+  );
   const manifest = parseManifest(manifestData);
   const apiDownloadUrls: Record<string, string> = {};
   for (const a of release.assets) {
