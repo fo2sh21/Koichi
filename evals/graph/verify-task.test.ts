@@ -65,3 +65,33 @@ test("verify checks question gold files exist in the export", async () => {
   const r = await verifyTask({ task: missing, taskDir, baseDir: base.dir, commit: base.commit });
   expect(r.ok).toBe(false);
 });
+
+const SOLUTION = "diff --git a/v.txt b/v.txt\nindex 1111111111..0000000000 100644\n--- a/v.txt\n+++ b/v.txt\n@@ -1 +1 @@\n-v2\n+v1\n";
+const WRONG = "diff --git a/v.txt b/v.txt\nindex 1111111111..2222222222 100644\n--- a/v.txt\n+++ b/v.txt\n@@ -1 +1 @@\n-v2\n+v3\n";
+
+test("verify applies solution.patch on top of setup.patch", async () => {
+  const base = makeBase();
+  const taskDir = makeTaskDir(true, false);
+  writeFileSync(join(taskDir, "solution.patch"), SOLUTION);
+  const r = await verifyTask({ task: TASK, taskDir, baseDir: base.dir, commit: base.commit });
+  expect(r.notes).toEqual([]);
+  expect(r.ok).toBe(true);
+});
+
+test("verify fails when solution.patch does not make the test pass", async () => {
+  const base = makeBase();
+  const taskDir = makeTaskDir(true, false);
+  writeFileSync(join(taskDir, "solution.patch"), WRONG);
+  const r = await verifyTask({ task: TASK, taskDir, baseDir: base.dir, commit: base.commit });
+  expect(r.ok).toBe(false);
+  expect(r.notes.join(" ")).toContain("must pass with solution.patch");
+});
+
+test("verify runs wsSetup in each workspace", async () => {
+  const base = makeBase();
+  const task: GraphTask = { ...TASK, test: { cmd: ["node", "-e", "process.exit(require('fs').existsSync('.venv/made.txt')&&require('fs').readFileSync('v.txt','utf8').trim()==='v1'?0:1)"], timeoutSec: 30 } };
+  const wsSetup = [["node", "-e", "require('fs').mkdirSync('.venv');require('fs').writeFileSync('.venv/made.txt','x')"]];
+  const r = await verifyTask({ task, taskDir: makeTaskDir(true, false), baseDir: base.dir, commit: base.commit, wsSetup });
+  expect(r.notes).toEqual([]);
+  expect(r.ok).toBe(true);
+});

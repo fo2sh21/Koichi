@@ -17,6 +17,7 @@ export interface VerifyOpts {
   baseDir: string;
   commit: string;
   shared?: string[];
+  wsSetup?: string[][];
   spawn?: GraphSpawn;
 }
 
@@ -52,24 +53,35 @@ export async function verifyTask(opts: VerifyOpts): Promise<VerifyResult> {
     }
   }
   if (opts.task.test === undefined) return fail("non-question task needs test");
-  const clean = await createWorkspace(opts.task.id, 0, { baseDir: opts.baseDir, commit: opts.commit, shared, taskDir: opts.taskDir, applyPatch: false });
+  const make = (runIndex: number, applyPatch: boolean) => createWorkspace(opts.task.id, runIndex, {
+    baseDir: opts.baseDir, commit: opts.commit, shared, taskDir: opts.taskDir, applyPatch, wsSetup: opts.wsSetup ?? [],
+  });
+  const setup = await make(0, true);
   try {
-    copyGradeFiles(opts.taskDir, clean.dir);
-    if (!(await runTestCmd(spawn, opts.task, clean.dir))) return fail("test cmd must pass without setup.patch");
-    const setup = await createWorkspace(opts.task.id, 1, { baseDir: opts.baseDir, commit: opts.commit, shared, taskDir: opts.taskDir, applyPatch: true });
-    try {
-      const log = await gitLines(spawn, ["git", "log", "--all", "--oneline"], setup.dir);
-      if (log.trim().split("\n").filter((l) => l.trim().length > 0).length !== 1) return fail("setup workspace must hold exactly one commit");
-      const status = await gitLines(spawn, ["git", "status", "--porcelain"], setup.dir);
-      if (status.trim() !== "") return fail(`setup workspace status not clean: ${status.slice(0, 200)}`);
-      copyGradeFiles(opts.taskDir, setup.dir);
-      if (await runTestCmd(spawn, opts.task, setup.dir)) return fail("test cmd must fail with setup.patch");
-      return { taskId: opts.task.id, ok: true, notes };
-    } finally {
-      notes.push(...await cleanupWorkspace(setup));
-    }
+    const log = await gitLines(spawn, ["git", "log", "--all", "--oneline"], setup.dir);
+    if (log.trim().split("\n").filter((l) => l.trim().length > 0).length !== 1) return fail("setup workspace must hold exactly one commit");
+    const status = await gitLines(spawn, ["git", "status", "--porcelain"], setup.dir);
+    if (status.trim() !== "") return fail(`setup workspace status not clean: ${status.slice(0, 200)}`);
+    copyGradeFiles(opts.taskDir, setup.dir);
+    if (await runTestCmd(spawn, opts.task, setup.dir)) return fail("test cmd must fail with setup.patch");
   } finally {
-    notes.push(...await cleanupWorkspace(clean));
+    notes.push(...await cleanupWorkspace(setup));
+  }
+  const solution = join(opts.taskDir, "solution.patch");
+  const hasSolution = existsSync(solution);
+  const solved = await make(1, hasSolution);
+  try {
+    if (hasSolution) {
+      const applied = await spawn(["git", "apply", "--whitespace=nowarn", solution], { cwd: solved.dir, timeoutMs: 60000 });
+      if (applied.exitCode !== 0) return fail(`solution.patch failed to apply: ${applied.stderr.slice(0, 300)}`);
+    }
+    copyGradeFiles(opts.taskDir, solved.dir);
+    if (!(await runTestCmd(spawn, opts.task, solved.dir))) {
+      return fail(hasSolution ? "test cmd must pass with solution.patch" : "test cmd must pass without setup.patch");
+    }
+    return { taskId: opts.task.id, ok: true, notes };
+  } finally {
+    notes.push(...await cleanupWorkspace(solved));
   }
 }
 
@@ -105,7 +117,7 @@ if (import.meta.main) {
       base = prepared.dir;
       commit = prepared.commit ?? cfg.commit!;
     }
-    const r = await verifyTask({ task, taskDir: taskDirFor(graphDir, task), baseDir: base, commit, shared: cfg.shared ?? [] });
+    const r = await verifyTask({ task, taskDir: taskDirFor(graphDir, task), baseDir: base, commit, shared: cfg.shared ?? [], wsSetup: cfg.wsSetup ?? [] });
     console.log(`${r.ok ? "pass" : "FAIL"} ${task.repo}/${task.id}${r.ok ? "" : ` :: ${r.notes.join("; ")}`}`);
     if (!r.ok) failed += 1;
   }
