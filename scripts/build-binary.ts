@@ -47,6 +47,7 @@ export function buildBinary(): { exePath: string; manifestPath: string } {
       "--outfile",
       exePath,
       join(ROOT, "bin", "koichi.ts"),
+      join(ROOT, "src", "index", "parse-worker.ts"),
     ],
     { cwd: ROOT, stdio: "inherit" },
   );

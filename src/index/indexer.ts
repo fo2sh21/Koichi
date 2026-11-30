@@ -1,7 +1,8 @@
 import { sha256Hex } from "../core/state-dir.ts";
 import type { SqlDb } from "../core/sqlite.ts";
-import { extract } from "./extract.ts";
+import type { Extraction } from "./extract.ts";
 import { indexReader, listIndexable } from "./listing.ts";
+import { createParsePool, type ParsePool } from "./pool.ts";
 import { openIndex } from "./schema.ts";
 import { fileRows, flagParseErrors, inTransaction, removeFile, writeFile, type FileFacts } from "./store.ts";
 
@@ -19,6 +20,8 @@ export interface IndexOpts {
   stateDir: string;
   batch?: number;
   maxBytes?: number;
+  pool?: ParsePool;
+  workers?: number;
 }
 
 function nextGeneration(db: SqlDb): number {
@@ -36,12 +39,18 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
   const gen = inTransaction(db, () => nextGeneration(db));
   const read1 = indexReader(root, { stateDir: opts.stateDir, maxBytes: opts.maxBytes });
   const seen = new Set<string>();
-  type Pending = { facts: FileFacts; x: Awaited<ReturnType<typeof extract>> };
-  let pending: Pending[] = [];
-  const flush = (): void => {
-    if (pending.length === 0) return;
-    const batch = pending;
-    pending = [];
+  const pool = opts.pool ?? createParsePool({ workers: 0 });
+  let queued: { facts: FileFacts; parsed: Promise<Extraction | null> }[] = [];
+  const flush = async (): Promise<void> => {
+    if (queued.length === 0) return;
+    const jobs = queued;
+    queued = [];
+    const parsed = await Promise.all(jobs.map((j) => j.parsed));
+    const batch: { facts: FileFacts; x: Extraction }[] = [];
+    parsed.forEach((x, i) => {
+      if (x) batch.push({ facts: jobs[i]!.facts, x });
+      else stats.refused++;
+    });
     inTransaction(db, () => {
       for (const p of batch) {
         const prior = known.get(p.facts.rel);
@@ -74,10 +83,10 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
       stats.unchanged++;
       continue;
     }
-    pending.push({ facts, x: await extract(f.lang, read.text) });
-    if (pending.length >= (opts.batch ?? 200)) flush();
+    queued.push({ facts, parsed: pool.parse(f.lang, read.text).then((x): Extraction | null => x, () => null) });
+    if (queued.length >= (opts.batch ?? 200)) await flush();
   }
-  flush();
+  await flush();
   const gone = [...known.values()].filter((r) => !seen.has(r.path));
   if (gone.length > 0) inTransaction(db, () => gone.forEach((r) => removeFile(db, r.id)));
   stats.removed = gone.length;
@@ -87,5 +96,10 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
 
 export async function buildIndex(root: string, opts: IndexOpts): Promise<{ db: SqlDb; path: string; stats: IndexStats }> {
   const { db, path } = openIndex(opts.stateDir, root);
-  return { db, path, stats: await indexRepo(db, root, opts) };
+  const pool = opts.pool ?? createParsePool({ workers: opts.workers });
+  try {
+    return { db, path, stats: await indexRepo(db, root, { ...opts, pool }) };
+  } finally {
+    if (!opts.pool) pool.close();
+  }
 }
