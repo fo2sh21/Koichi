@@ -80,16 +80,20 @@ export function countErrorNodes(source: string, language: Parser.Language): numb
   return count;
 }
 
-export async function loadLanguage(argsPath: string): Promise<{ wasmFile: string; language: Parser.Language } | null> {
-  const wasmFile = grammarForPath(argsPath);
-  if (wasmFile === null) return null;
+export async function loadGrammar(wasmFile: string): Promise<Parser.Language> {
   await ensureInit();
   let language = languageCache.get(wasmFile);
   if (!language) {
     language = await Parser.Language.load(await wasmBytes(wasmFile));
     languageCache.set(wasmFile, language);
   }
-  return { wasmFile, language };
+  return language;
+}
+
+export async function loadLanguage(argsPath: string): Promise<{ wasmFile: string; language: Parser.Language } | null> {
+  const wasmFile = grammarForPath(argsPath);
+  if (wasmFile === null) return null;
+  return { wasmFile, language: await loadGrammar(wasmFile) };
 }
 
 export async function astBreaksSyntax(argsPath: string, before: string, after: string): Promise<string | null> {
