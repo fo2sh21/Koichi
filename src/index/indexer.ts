@@ -4,7 +4,7 @@ import type { Extraction } from "./extract.ts";
 import { indexReader, listIndexable } from "./listing.ts";
 import { createParsePool, type ParsePool } from "./pool.ts";
 import { openIndex } from "./schema.ts";
-import { fileRows, flagParseErrors, inTransaction, removeFile, writeFile, type FileFacts } from "./store.ts";
+import { applyExtraction, fileRows, inTransaction, removeFile, type FileFacts } from "./store.ts";
 
 export interface IndexStats {
   listed: number;
@@ -24,7 +24,7 @@ export interface IndexOpts {
   workers?: number;
 }
 
-function nextGeneration(db: SqlDb): number {
+export function nextGeneration(db: SqlDb): number {
   const row = db.query("SELECT value FROM index_meta WHERE key = 'generation'").get() as { value: string } | null;
   const gen = Number(row?.value ?? "0") + 1;
   db.query("INSERT OR REPLACE INTO index_meta(key, value) VALUES ('generation', ?)").run(String(gen));
@@ -52,16 +52,7 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
       else stats.refused++;
     });
     inTransaction(db, () => {
-      for (const p of batch) {
-        const prior = known.get(p.facts.rel);
-        if (p.x.parseErrors > 0 && prior && (prior.parse_errors === 0 || prior.stale === 1)) {
-          flagParseErrors(db, prior.id, p.x.parseErrors, p.facts);
-          stats.flagged++;
-        } else {
-          writeFile(db, p.facts, p.x, gen);
-          stats.indexed++;
-        }
-      }
+      for (const p of batch) stats[applyExtraction(db, known.get(p.facts.rel), p.facts, p.x, gen)]++;
     });
   };
   for (const f of listing.files) {

@@ -113,3 +113,12 @@ export function writeFile(db: SqlDb, f: FileFacts, x: Extraction, gen: number): 
   for (const g of grouped.values()) insRef.run(nameId(db, g.name), fileId, g.kind, packLines(g.lines));
   return fileId;
 }
+
+export function applyExtraction(db: SqlDb, prior: FileRow | undefined, f: FileFacts, x: Extraction, gen: number): "indexed" | "flagged" {
+  if (x.parseErrors > 0 && prior && (prior.parse_errors === 0 || prior.stale === 1)) {
+    flagParseErrors(db, prior.id, x.parseErrors, f);
+    return "flagged";
+  }
+  writeFile(db, f, x, gen);
+  return "indexed";
+}

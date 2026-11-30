@@ -13,7 +13,7 @@ export const LANG_BY_EXT: Readonly<Record<string, string>> = {
 
 export const MAX_FILE_BYTES = 1_000_000;
 export const MAX_AVG_LINE = 300;
-const FLOOR_DIRS = new Set([".git", APP_DIR, ...LEGACY_APP_DIRS].map((d) => d.toLowerCase()));
+export const FLOOR_DIRS = new Set([".git", APP_DIR, ...LEGACY_APP_DIRS].map((d) => d.toLowerCase()));
 
 export interface ListedFile {
   rel: string;
@@ -32,7 +32,7 @@ export interface ListOpts {
   maxBytes?: number;
 }
 
-function canonical(p: string): string {
+export function canonical(p: string): string {
   try {
     return realpathSync(p);
   } catch {
