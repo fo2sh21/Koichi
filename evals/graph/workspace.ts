@@ -19,6 +19,8 @@ export interface CreateWorkspaceOpts {
   extract?: (baseDir: string, commit: string, ws: string) => Promise<void>;
 }
 
+const PRIVATE_CACHES = new Set([".cache", ".vite", ".vite-temp", ".vitest", ".vitest-cache"]);
+
 function isInside(inner: string, outer: string): boolean {
   const rel = relative(outer, inner);
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
@@ -77,6 +79,10 @@ function overlaySharedDir(baseDir: string, wsDir: string, d: string, junctions: 
     const baseEntry = join(src, entry);
     const wsEntry = join(dest, entry);
     if (existsSync(wsEntry)) continue;
+    if (PRIVATE_CACHES.has(entry)) {
+      mkdirSync(wsEntry, { recursive: true });
+      continue;
+    }
     try {
       if (lstatSync(baseEntry).isDirectory() && entry.startsWith("@")) {
         mkdirSync(wsEntry, { recursive: true });
@@ -129,6 +135,7 @@ export function fingerprintShared(baseDir: string, shared: string[]): string {
       continue;
     }
     for (const entry of entries) {
+      if (PRIVATE_CACHES.has(entry)) continue;
       const p = join(src, entry);
       entryLine(p, `${d}/${entry}`);
       try {

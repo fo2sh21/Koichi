@@ -74,6 +74,22 @@ test("fingerprint notices a changed shared dir", async () => {
   expect(fingerprintShared(base.dir, ["node_modules"]) === after).toBe(true);
 });
 
+test("tool caches in shared dirs stay private to the workspace", async () => {
+  const base = makeBase();
+  mkdirSync(join(base.dir, "node_modules", ".vite-temp"), { recursive: true });
+  const before = fingerprintShared(base.dir, ["node_modules"]);
+  const ws = await createWorkspace("t", 2, { baseDir: base.dir, commit: base.commit, shared: ["node_modules"], taskDir: makeTaskDir(null), run: realRun });
+  try {
+    writeFileSync(join(ws.dir, "node_modules", ".vite-temp", "x.mjs"), "x\n");
+    mkdirSync(join(ws.dir, "node_modules", ".vitest-cache"), { recursive: true });
+    expect(existsSync(join(base.dir, "node_modules", ".vite-temp", "x.mjs"))).toBe(false);
+  } finally {
+    expect(await cleanupWorkspace(ws)).toEqual([]);
+  }
+  mkdirSync(join(base.dir, "node_modules", ".vitest-cache"), { recursive: true });
+  expect(fingerprintShared(base.dir, ["node_modules"])).toBe(before);
+});
+
 test("wsSetup and overlays stay out of git status", async () => {
   const base = makeBase();
   const ws = await createWorkspace("t", 1, {
