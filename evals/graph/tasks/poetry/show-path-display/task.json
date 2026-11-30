@@ -1,0 +1,32 @@
+{
+  "id": "show-path-display",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "`poetry show` prints a wrong relative path next to the version of path (file or directory) dependencies; for a dependency in `./libs/foo` it shows something like `../..` instead of `libs/foo`. Fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/poetry/utils/helpers.py"
+    ],
+    "symbols": [
+      "get_package_version_display_string"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/console/commands/test_show.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

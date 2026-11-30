@@ -1,0 +1,12 @@
+diff --git a/src/context/mask.ts b/src/context/mask.ts
+index 3905feb..9b1519d 100644
+--- a/src/context/mask.ts
++++ b/src/context/mask.ts
+@@ -52,6 +52,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
+     if (r.source !== "tool" && r.source !== "external") return false;
+     if (r.item.synthetic) return false;
+     if (r.item.masked) return false;
++    if (keptIds.has(r.item.toolCallId)) return false;
+     if (r.item.content.length < o.minChars) return false;
+     const call = calls.get(r.item.toolCallId);
+     if (!call) return false;

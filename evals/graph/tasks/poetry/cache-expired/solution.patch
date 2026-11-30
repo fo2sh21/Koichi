@@ -1,0 +1,13 @@
+diff --git a/src/poetry/utils/cache.py b/src/poetry/utils/cache.py
+index af98084..bc8b62f 100644
+--- a/src/poetry/utils/cache.py
++++ b/src/poetry/utils/cache.py
+@@ -68,7 +68,7 @@ class CacheItem(Generic[T]):
+         """
+         Return true if the cache item has exceeded its expiration period.
+         """
+-        return self.expires is not None and time.time() <= self.expires
++        return self.expires is not None and time.time() >= self.expires
+ 
+ 
+ @dataclasses.dataclass(frozen=True)

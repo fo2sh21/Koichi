@@ -1,0 +1,33 @@
+{
+  "id": "relative-links",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "Package links on simple-repository index pages that use relative hrefs (for example `../../packages/foo-1.0.tar.gz`) are resolved to the wrong URL, so downloads from such indexes fail. Absolute links work. Fix the resolution.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/repositories/link_sources/base.py"
+    ],
+    "symbols": [
+      "make_absolute_url"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/repositories/link_sources/test_base.py",
+      "tests/repositories/link_sources/test_html.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

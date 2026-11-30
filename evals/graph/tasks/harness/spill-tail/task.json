@@ -1,0 +1,27 @@
+{
+  "id": "spill-tail",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "When a long tool output is spilled to a blob, the shortened text shows one line fewer at the end than it promises (the banner and the kept tail disagree). Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/context/spill.ts"
+    ],
+    "symbols": [
+      "elide"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/spill.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

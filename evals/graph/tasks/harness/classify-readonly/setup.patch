@@ -1,0 +1,13 @@
+diff --git a/src/gateway/classify.ts b/src/gateway/classify.ts
+index 6279d98..6103ef8 100644
+--- a/src/gateway/classify.ts
++++ b/src/gateway/classify.ts
+@@ -43,7 +43,7 @@ export function finalClassification(
+     return {
+       ...base,
+       effectClass: finalClass,
+-      readOnly: finalClass === "read" ? base.readOnly : false,
++      readOnly: base.readOnly,
+     };
+   }
+   return {

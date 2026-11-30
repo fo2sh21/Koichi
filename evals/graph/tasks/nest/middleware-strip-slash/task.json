@@ -1,0 +1,27 @@
+{
+  "id": "middleware-strip-slash",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Middleware bound with `forRoutes('cats/')` and global prefixes ending in `/` stopped matching, and some resolved route paths lose their leading slash. Find the shared helper causing this and fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/common/utils/shared.utils.ts"
+    ],
+    "symbols": [
+      "stripEndSlash"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/shared.utils.spec.ts",
+      "packages/core/test/middleware",
+      "packages/core/test/router/route-path-factory.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

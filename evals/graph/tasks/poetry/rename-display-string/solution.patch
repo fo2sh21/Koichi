@@ -1,0 +1,87 @@
+diff --git a/src/poetry/console/commands/show.py b/src/poetry/console/commands/show.py
+index 0e4ff73..c183f04 100644
+--- a/src/poetry/console/commands/show.py
++++ b/src/poetry/console/commands/show.py
+@@ -295,7 +295,7 @@ lists all packages available."""
+         import shutil
+ 
+         from poetry.repositories.installed_repository import InstalledRepository
+-        from poetry.utils.helpers import get_package_version_display_string
++        from poetry.utils.helpers import format_package_version
+ 
+         locked_packages = locked_repository.packages
+         required_locked_packages = self._required_locked_packages(root, locked_packages)
+@@ -344,7 +344,7 @@ lists all packages available."""
+                     version_length = max(
+                         version_length,
+                         len(
+-                            get_package_version_display_string(
++                            format_package_version(
+                                 locked, root=self.poetry.file.path.parent
+                             )
+                         ),
+@@ -352,7 +352,7 @@ lists all packages available."""
+                     latest_length = max(
+                         latest_length,
+                         len(
+-                            get_package_version_display_string(
++                            format_package_version(
+                                 latest, root=self.poetry.file.path.parent
+                             )
+                         ),
+@@ -369,7 +369,7 @@ lists all packages available."""
+                 version_length = max(
+                     version_length,
+                     len(
+-                        get_package_version_display_string(
++                        format_package_version(
+                             locked, root=self.poetry.file.path.parent
+                         )
+                     ),
+@@ -403,13 +403,13 @@ lists all packages available."""
+                 package["installed_status"] = self.get_installed_status(
+                     locked, installed_repo.packages
+                 )
+-                package["version"] = get_package_version_display_string(
++                package["version"] = format_package_version(
+                     locked, root=self.poetry.file.path.parent
+                 )
+ 
+                 if show_latest:
+                     latest = latest_packages[locked.pretty_name]
+-                    package["latest_version"] = get_package_version_display_string(
++                    package["latest_version"] = format_package_version(
+                         latest, root=self.poetry.file.path.parent
+                     )
+ 
+@@ -471,7 +471,7 @@ lists all packages available."""
+                 f"{name:{name_length - len(install_marker)}}{install_marker}</>"
+             )
+             if write_version:
+-                version = get_package_version_display_string(
++                version = format_package_version(
+                     locked, root=self.poetry.file.path.parent
+                 )
+                 line += f" <b>{version:{version_length}}</b>"
+@@ -486,7 +486,7 @@ lists all packages available."""
+                     elif update_status == "update-possible":
+                         color = "yellow"
+ 
+-                    version = get_package_version_display_string(
++                    version = format_package_version(
+                         latest, root=self.poetry.file.path.parent
+                     )
+                     line += f" <fg={color}>{version:{latest_length}}</>"
+diff --git a/src/poetry/utils/helpers.py b/src/poetry/utils/helpers.py
+index 112649d..2b8fbe2 100644
+--- a/src/poetry/utils/helpers.py
++++ b/src/poetry/utils/helpers.py
+@@ -115,7 +115,7 @@ def merge_dicts(d1: dict[str, Any], d2: dict[str, Any]) -> None:
+             d1[k] = d2[k]
+ 
+ 
+-def get_package_version_display_string(
++def format_package_version(
+     package: Package, root: Path | None = None
+ ) -> str:
+     if package.source_type in ["file", "directory"] and root:

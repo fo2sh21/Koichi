@@ -1,0 +1,27 @@
+{
+  "id": "tilde-slice",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Paths written with a leading `~/` (for example `~/notes/todo.md`) resolve to a wrong location: the separator after the home directory goes missing. Find where `~` is expanded and fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/tools/home-path.ts"
+    ],
+    "symbols": [
+      "unscrubHomeDir"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/tilde-paths.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

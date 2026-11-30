@@ -1,0 +1,33 @@
+{
+  "id": "no-binary-inverted",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "The `installer.no-binary` / `installer.only-binary` package lists behave inverted: a package named in `installer.no-binary` is still installed from a wheel, while packages not named are forced to build from source. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/config/config.py"
+    ],
+    "symbols": [
+      "PackageFilterPolicy.allows"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/config/test_config.py",
+      "tests/installation/test_chooser.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

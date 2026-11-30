@@ -1,0 +1,32 @@
+{
+  "id": "prerelease-phase",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "`poetry version prerelease` on version 1.0.0a1 gives 1.0.0b0 instead of 1.0.0a2, and adding `--next-phase` gives 1.0.0a2 instead of 1.0.0b0. Fix the version bump.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/console/commands/version.py"
+    ],
+    "symbols": [
+      "VersionCommand.increment_version"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/console/commands/test_version.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

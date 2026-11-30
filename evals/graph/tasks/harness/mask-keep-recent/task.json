@@ -1,0 +1,28 @@
+{
+  "id": "mask-keep-recent",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Context masking now also hides the outputs of tool calls made in the most recent turns, which must always stay visible; only older outputs should be replaced by stubs. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/context/mask.ts"
+    ],
+    "symbols": [
+      "planMask"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/mask.test.ts",
+      "tests/rt1-mask-anthropic-strip.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

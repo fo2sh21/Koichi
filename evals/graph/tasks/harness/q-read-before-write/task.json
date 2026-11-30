@@ -1,0 +1,27 @@
+{
+  "id": "q-read-before-write",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "question",
+  "prompt": "Answer without changing any files: where is the read-before-write rule enforced? Name the function that decides it, the file that calls it, and which tools it applies to.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/tools/read-set.ts",
+      "src/gateway/chain.ts"
+    ],
+    "symbols": [
+      "readBeforeWriteReason"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "readBeforeWriteReason",
+      "chain.ts",
+      "write_file",
+      "edit_file",
+      "hashline_edit"
+    ]
+  },
+  "timeoutSec": 600
+}

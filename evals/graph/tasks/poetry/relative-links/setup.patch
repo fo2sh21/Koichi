@@ -1,0 +1,13 @@
+diff --git a/src/poetry/repositories/link_sources/base.py b/src/poetry/repositories/link_sources/base.py
+index 2fd0952..5e2ee9f 100644
+--- a/src/poetry/repositories/link_sources/base.py
++++ b/src/poetry/repositories/link_sources/base.py
+@@ -50,7 +50,7 @@ def make_absolute_url(url: str, base_url: str) -> str:
+     # preserves correct handling for protocol-relative URLs and uncommon schemes.
+     if url.startswith(("http://", "https://", "file://")):
+         return url
+-    return urllib.parse.urljoin(base_url, url)
++    return urllib.parse.urljoin(url, base_url)
+ 
+ 
+ class LinkSource:

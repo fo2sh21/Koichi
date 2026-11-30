@@ -1,0 +1,10 @@
+diff --git a/src/context/markers.ts b/src/context/markers.ts
+index eee159d..0878c0b 100644
+--- a/src/context/markers.ts
++++ b/src/context/markers.ts
+@@ -1,4 +1,4 @@
+-const NOTE_TAG = /<(\/?harness-note)/g;
++const NOTE_TAG = /<(\/?harness-note)/gi;
+ 
+ export function escapeMarkers(text: string): string {
+   return text.replace(NOTE_TAG, "&lt;$1");

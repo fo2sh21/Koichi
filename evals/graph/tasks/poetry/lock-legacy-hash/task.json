@@ -1,0 +1,32 @@
+{
+  "id": "lock-legacy-hash",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "Lock files written by Poetry versions before 2.3.0 are now always reported as out of date (`poetry check --lock` fails) even when pyproject.toml has not changed since locking. Fix the freshness check so those older lock files are still accepted when they match.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/packages/locker.py"
+    ],
+    "symbols": [
+      "Locker.is_fresh"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/packages/test_locker.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

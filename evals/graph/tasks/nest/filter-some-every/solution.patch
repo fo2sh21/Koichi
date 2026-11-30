@@ -1,0 +1,13 @@
+diff --git a/packages/common/utils/select-exception-filter-metadata.util.ts b/packages/common/utils/select-exception-filter-metadata.util.ts
+index c80c2ad..3a6b429 100644
+--- a/packages/common/utils/select-exception-filter-metadata.util.ts
++++ b/packages/common/utils/select-exception-filter-metadata.util.ts
+@@ -7,7 +7,7 @@ export const selectExceptionFilterMetadata = <T = any>(
+   filters.find(
+     ({ exceptionMetatypes }) =>
+       !exceptionMetatypes.length ||
+-      exceptionMetatypes.every(
++      exceptionMetatypes.some(
+         ExceptionMetaType => exception instanceof ExceptionMetaType,
+       ),
+   );

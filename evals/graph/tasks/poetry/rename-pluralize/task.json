@@ -1,0 +1,36 @@
+{
+  "id": "rename-pluralize",
+  "repo": "poetry",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename the helper function `pluralize` in `poetry.utils.helpers` to `plural_suffix`. Update every place in `src/` that uses it; do not keep the old name as an alias. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "src/poetry/utils/helpers.py",
+      "src/poetry/installation/executor.py",
+      "src/poetry/console/commands/self/show/plugins.py"
+    ],
+    "symbols": [
+      "pluralize"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/test_m4_grade_rename.py",
+      "tests/console/commands/self/test_show_plugins.py",
+      "tests/installation/test_executor.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

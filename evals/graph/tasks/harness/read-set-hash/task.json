@@ -1,0 +1,28 @@
+{
+  "id": "read-set-hash",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "`edit_file` and `write_file` now refuse to change a file right after the agent read it, saying it changed since it was read, while a file that really was changed on disk after the read can be overwritten. Fix the read-before-write check.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/tools/read-set.ts"
+    ],
+    "symbols": [
+      "readBeforeWriteReason"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/read-set.test.ts",
+      "tests/edit-file.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

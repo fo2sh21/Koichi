@@ -1,0 +1,16 @@
+diff --git a/src/poetry/utils/helpers.py b/src/poetry/utils/helpers.py
+index 112649d..0e01a1a 100644
+--- a/src/poetry/utils/helpers.py
++++ b/src/poetry/utils/helpers.py
+@@ -264,6 +264,11 @@ def get_highest_priority_hash_type(
+     if not hash_types:
+         return None
+ 
++    if isinstance(hash_types, str):
++        hash_types = hash_types.lower()
++    else:
++        hash_types = {h.lower() for h in hash_types}
++
+     for prioritised_hash_type in prioritised_hash_types:
+         if prioritised_hash_type in hash_types:
+             return prioritised_hash_type

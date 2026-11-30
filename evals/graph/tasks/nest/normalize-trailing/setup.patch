@@ -1,0 +1,13 @@
+diff --git a/packages/common/utils/shared.utils.ts b/packages/common/utils/shared.utils.ts
+index ec44969..33696f0 100644
+--- a/packages/common/utils/shared.utils.ts
++++ b/packages/common/utils/shared.utils.ts
+@@ -32,7 +32,7 @@ export const normalizePath = (path?: string): string => {
+   if (!path) {
+     return '/';
+   }
+-  const normalized = ('/' + path.replace(/\/+$/, '')).replace(/\/+/g, '/');
++  const normalized = ('/' + path.replace(/\/+/, '')).replace(/\/+/g, '/');
+   // An optional group that starts with a slash ("{/:lang}") already holds the
+   // leading slash, and adding one would make it required (see addLeadingSlash)
+   return path.startsWith('{/') ? normalized.slice(1) : normalized;

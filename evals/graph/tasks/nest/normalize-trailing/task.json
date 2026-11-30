@@ -1,0 +1,26 @@
+{
+  "id": "normalize-trailing",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Route paths are normalised wrongly: a controller path with a trailing slash such as `cats/` keeps the trailing slash, and a path with a leading slash loses part of itself. Fix path normalisation so `normalizePath`-style behaviour matches the existing tests.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/common/utils/shared.utils.ts"
+    ],
+    "symbols": [
+      "normalizePath"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/shared.utils.spec.ts",
+      "packages/core/test/router/route-path-factory.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

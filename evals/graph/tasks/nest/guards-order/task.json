@@ -1,0 +1,26 @@
+{
+  "id": "guards-order",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "When guards, interceptors, pipes or filters are added through several stacked decorators on the same class or method, they run in the wrong order: the ones added later run before the earlier ones. Find the shared root cause and fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/common/utils/extend-metadata.util.ts"
+    ],
+    "symbols": [
+      "extendArrayMetadata"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/extend-metadata.util.spec.ts",
+      "packages/common/test/decorators"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

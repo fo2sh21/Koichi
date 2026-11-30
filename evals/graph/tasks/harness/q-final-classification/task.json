@@ -1,0 +1,26 @@
+{
+  "id": "q-final-classification",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "question",
+  "prompt": "Answer without changing any files: if `finalClassification` in `src/gateway/classify.ts` changed behaviour, which other source files call it and would be affected?",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/gateway/chain.ts",
+      "src/gateway/mode-asks.ts",
+      "src/gateway/permissions/apply.ts"
+    ],
+    "symbols": [
+      "finalClassification"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "chain.ts",
+      "mode-asks.ts",
+      "apply.ts"
+    ]
+  },
+  "timeoutSec": 600
+}

@@ -1,0 +1,27 @@
+{
+  "id": "q-filter-callers",
+  "repo": "nest",
+  "kind": "question",
+  "prompt": "Answer without changing any files: which classes, in which files, call `selectExceptionFilterMetadata` to pick an exception filter? List every caller file across all packages.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/core/exceptions/exceptions-handler.ts",
+      "packages/core/exceptions/external-exceptions-handler.ts",
+      "packages/microservices/exceptions/rpc-exceptions-handler.ts",
+      "packages/websockets/exceptions/ws-exceptions-handler.ts"
+    ],
+    "symbols": [
+      "selectExceptionFilterMetadata"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "exceptions-handler.ts",
+      "external-exceptions-handler.ts",
+      "rpc-exceptions-handler.ts",
+      "ws-exceptions-handler.ts"
+    ]
+  },
+  "timeoutSec": 600
+}

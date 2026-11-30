@@ -1,0 +1,9 @@
+diff --git a/packages/common/utils/random-string-generator.util.ts b/packages/common/utils/random-string-generator.util.ts
+index 7e39be7..2aea938 100644
+--- a/packages/common/utils/random-string-generator.util.ts
++++ b/packages/common/utils/random-string-generator.util.ts
+@@ -1,3 +1,3 @@
+ import { uid } from 'uid';
+ 
+-export const randomStringGenerator = () => uid(21);
++export const randomStringGenerator = (length = 21) => uid(length);

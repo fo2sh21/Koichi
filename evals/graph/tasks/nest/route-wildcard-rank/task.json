@@ -1,0 +1,25 @@
+{
+  "id": "route-wildcard-rank",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Routes are registered in the wrong order: a wildcard route like `GET /files/*path` now wins over `GET /files/:id` declared in another controller, so `/files/42` hits the wildcard handler. More specific routes must be registered first. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/core/router/route-specificity-sorter.ts"
+    ],
+    "symbols": [
+      "RouteSpecificitySorter"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/core/test/router/route-specificity-sorter.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

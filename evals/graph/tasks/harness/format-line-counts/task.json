@@ -1,0 +1,28 @@
+{
+  "id": "format-line-counts",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "feature",
+  "refQuestion": false,
+  "prompt": "Add an exported helper `formatLineCounts(counts)` next to the existing line-count logic used by file writes. It takes `{ added, removed }` and returns a short string like `+3 -1`, or `no changes` when both are zero.",
+  "gold": {
+    "files": [
+      "src/tools/line-counts.ts"
+    ],
+    "symbols": [
+      "lineCounts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/m4-grade-format.test.ts",
+      "tests/edit-counts.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

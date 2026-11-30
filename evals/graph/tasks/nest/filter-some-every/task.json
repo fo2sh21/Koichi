@@ -1,0 +1,26 @@
+{
+  "id": "filter-some-every",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "An exception filter declared with several exception types, e.g. `@Catch(NotFoundException, ForbiddenException)`, no longer handles either of them; it only seems to trigger for an exception that is an instance of all listed types. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/common/utils/select-exception-filter-metadata.util.ts"
+    ],
+    "symbols": [
+      "selectExceptionFilterMetadata"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/select-exception-filter-metadata.util.spec.ts",
+      "packages/core/test/exceptions"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

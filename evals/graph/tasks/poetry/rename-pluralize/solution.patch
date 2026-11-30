@@ -1,0 +1,70 @@
+diff --git a/src/poetry/console/commands/self/show/plugins.py b/src/poetry/console/commands/self/show/plugins.py
+index 4d7fede..f29f59e 100644
+--- a/src/poetry/console/commands/self/show/plugins.py
++++ b/src/poetry/console/commands/self/show/plugins.py
+@@ -56,7 +56,7 @@ commands respectively.
+         from poetry.plugins.plugin_manager import PluginManager
+         from poetry.repositories.installed_repository import InstalledRepository
+         from poetry.utils.env import EnvManager
+-        from poetry.utils.helpers import pluralize
++        from poetry.utils.helpers import plural_suffix
+ 
+         plugins: dict[str, PluginPackage] = {}
+ 
+@@ -91,7 +91,7 @@ commands respectively.
+ 
+             if info.plugins:
+                 count = len(info.plugins)
+-                provide_line += f" <info>{count}</info> plugin{pluralize(count)}"
++                provide_line += f" <info>{count}</info> plugin{plural_suffix(count)}"
+ 
+             if info.application_plugins:
+                 if info.plugins:
+@@ -99,7 +99,7 @@ commands respectively.
+ 
+                 count = len(info.application_plugins)
+                 provide_line += (
+-                    f" <info>{count}</info> application plugin{pluralize(count)}"
++                    f" <info>{count}</info> application plugin{plural_suffix(count)}"
+                 )
+ 
+             self.line(provide_line)
+diff --git a/src/poetry/installation/executor.py b/src/poetry/installation/executor.py
+index f49ffe8..3a92f87 100644
+--- a/src/poetry/installation/executor.py
++++ b/src/poetry/installation/executor.py
+@@ -30,7 +30,7 @@ from poetry.utils.download import Downloader
+ from poetry.utils.env import EnvCommandError
+ from poetry.utils.helpers import get_file_hash
+ from poetry.utils.helpers import get_highest_priority_hash_type
+-from poetry.utils.helpers import pluralize
++from poetry.utils.helpers import plural_suffix
+ from poetry.utils.helpers import remove_directory
+ from poetry.utils.isolated_build import IsolatedBuildBackendError
+ from poetry.utils.isolated_build import IsolatedBuildInstallError
+@@ -553,9 +553,9 @@ class Executor:
+ 
+         self._io.write_line("")
+         self._io.write("<b>Package operations</b>: ")
+-        self._io.write(f"<info>{installs}</> install{pluralize(installs)}, ")
+-        self._io.write(f"<info>{updates}</> update{pluralize(updates)}, ")
+-        self._io.write(f"<info>{uninstalls}</> removal{pluralize(uninstalls)}")
++        self._io.write(f"<info>{installs}</> install{plural_suffix(installs)}, ")
++        self._io.write(f"<info>{updates}</> update{plural_suffix(updates)}, ")
++        self._io.write(f"<info>{uninstalls}</> removal{plural_suffix(uninstalls)}")
+         if skipped and self._verbose:
+             self._io.write(f", <info>{skipped}</> skipped")
+         self._io.write_line("")
+diff --git a/src/poetry/utils/helpers.py b/src/poetry/utils/helpers.py
+index 112649d..92cf5b2 100644
+--- a/src/poetry/utils/helpers.py
++++ b/src/poetry/utils/helpers.py
+@@ -158,7 +158,7 @@ def is_dir_writable(path: Path, create: bool = False) -> bool:
+         return True
+ 
+ 
+-def pluralize(count: int, word: str = "") -> str:
++def plural_suffix(count: int, word: str = "") -> str:
+     if count == 1:
+         return word
+     return word + "s"

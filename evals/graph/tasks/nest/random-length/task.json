@@ -1,0 +1,26 @@
+{
+  "id": "random-length",
+  "repo": "nest",
+  "kind": "feature",
+  "refQuestion": false,
+  "prompt": "Let the internal random id helper used for module and provider tokens accept an optional length argument (default stays 21 characters), so callers can ask for shorter or longer ids.",
+  "gold": {
+    "files": [
+      "packages/common/utils/random-string-generator.util.ts"
+    ],
+    "symbols": [
+      "randomStringGenerator"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/m4-grade-random.spec.ts",
+      "packages/common/test/utils/random-string-generator.util.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

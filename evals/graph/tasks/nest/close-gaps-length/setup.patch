@@ -1,0 +1,12 @@
+diff --git a/packages/common/utils/close-array-gaps.util.ts b/packages/common/utils/close-array-gaps.util.ts
+index e837d43..f88d4bd 100644
+--- a/packages/common/utils/close-array-gaps.util.ts
++++ b/packages/common/utils/close-array-gaps.util.ts
+@@ -69,7 +69,6 @@ export function closeArrayGaps(value: unknown): void {
+       const items = withoutArrayGaps(current);
+       if (items !== current && Object.isExtensible(current)) {
+         items.forEach((item, index) => (current[index] = item));
+-        current.length = items.length;
+       }
+       for (const item of items) {
+         stack.push(item);

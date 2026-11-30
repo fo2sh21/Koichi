@@ -1,0 +1,26 @@
+{
+  "id": "class-scope",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Providers declared with `@Injectable({ scope: Scope.REQUEST })` or `Scope.TRANSIENT` are being created as singletons; the scope option is ignored. Find where a provider's scope is read and fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/core/helpers/get-class-scope.ts"
+    ],
+    "symbols": [
+      "getClassScope"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/core/test/injector",
+      "packages/core/test/scanner.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

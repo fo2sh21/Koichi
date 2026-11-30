@@ -1,0 +1,75 @@
+diff --git a/src/daemon/files-read.ts b/src/daemon/files-read.ts
+index 359ff3c..2a1bd26 100644
+--- a/src/daemon/files-read.ts
++++ b/src/daemon/files-read.ts
+@@ -9,7 +9,7 @@ import { checkReadPath } from "../tools/read_file.ts";
+ import { isLinkLike, isSkippedDirName, matchesGlob, relativeForward } from "../tools/search_common.ts";
+ import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
+ import type { DispatcherOptions } from "./dispatch.ts";
+-import { hashFileSync } from "../tools/read-set.ts";
++import { hashFileOrNull } from "../tools/read-set.ts";
+ import { recordClientRead } from "./client-reads.ts";
+ import { jsonRpcError } from "./sessions/errors.ts";
+ import { requireSession, type SessionDeps } from "./sessions/turns.ts";
+@@ -136,7 +136,7 @@ function handleRead(params: unknown, ctx: ConnectionContext, deps: SessionDeps):
+   if ("reason" in checked) mapCheckReason(checked.reason);
+   const read = readBoundedText(checked.abs, p.path);
+   if (!read.truncated && p.range === undefined) {
+-    const hash = hashFileSync(checked.abs);
++    const hash = hashFileOrNull(checked.abs);
+     if (hash !== null) recordClientRead(deps.db, session.sessionId, ctx, checked.abs, hash);
+   }
+   const scrubbed = scrubSecrets(read.content);
+diff --git a/src/graph/engine/model-written.ts b/src/graph/engine/model-written.ts
+index b320456..c0b13b5 100644
+--- a/src/graph/engine/model-written.ts
++++ b/src/graph/engine/model-written.ts
+@@ -6,7 +6,7 @@ import {
+   type Classification,
+   type ToolDef,
+ } from "../../tools/contracts.ts";
+-import { hashFileSync } from "../../tools/read-set.ts";
++import { hashFileOrNull } from "../../tools/read-set.ts";
+ 
+ const MODEL_WRITING_TOOLS = new Set(["write_file", "edit_file", "move_path", "delete_path"]);
+ 
+@@ -95,7 +95,7 @@ export function diffWorkspaceAgainstCheckpoint(opts: {
+       if (!prev || !prev.existed) changed.push(abs);
+       continue;
+     }
+-    const now = hashFileSync(abs);
++    const now = hashFileOrNull(abs);
+     if (now === null || now !== prev.sha256) changed.push(abs);
+   }
+   for (const entry of manifest.entries) {
+diff --git a/src/tools/read-set.ts b/src/tools/read-set.ts
+index 98f8ef0..ae68232 100644
+--- a/src/tools/read-set.ts
++++ b/src/tools/read-set.ts
+@@ -3,7 +3,7 @@ import { sha256Hex } from "../core/state-dir.ts";
+ 
+ export type ReadSet = Record<string, string>;
+ 
+-export function hashFileSync(abs: string): string | null {
++export function hashFileOrNull(abs: string): string | null {
+   try {
+     return sha256Hex(readFileSync(abs));
+   } catch {
+@@ -20,7 +20,7 @@ export function readBeforeWriteReason(
+ ): string | null {
+   if (tool === "write_file" && !existed) return null;
+   if (readSet[abs] === undefined) return `read ${argsPath} before writing it`;
+-  if (hashFileSync(abs) !== readSet[abs]) return `${argsPath} changed since it was read; read it again`;
++  if (hashFileOrNull(abs) !== readSet[abs]) return `${argsPath} changed since it was read; read it again`;
+   return null;
+ }
+ 
+@@ -31,7 +31,7 @@ export function recordToolReadSet(readSet: Record<string, string>, toolName: str
+     return;
+   }
+   if (toolName === "read_file") {
+-    const live = hashFileSync(abs);
++    const live = hashFileOrNull(abs);
+     if (live !== null) readSet[abs] = live;
+   }
+ }

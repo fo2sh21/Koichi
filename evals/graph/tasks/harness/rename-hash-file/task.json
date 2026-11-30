@@ -1,0 +1,32 @@
+{
+  "id": "rename-hash-file",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename `hashFileSync` (in `src/tools/read-set.ts`) to `hashFileOrNull` everywhere it is defined, imported or called. No alias for the old name. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "src/tools/read-set.ts",
+      "src/daemon/files-read.ts",
+      "src/graph/engine/model-written.ts"
+    ],
+    "symbols": [
+      "hashFileSync"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/m4-grade-rename.test.ts",
+      "tests/read-set.test.ts",
+      "tests/edit-file.test.ts",
+      "tests/files-write.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

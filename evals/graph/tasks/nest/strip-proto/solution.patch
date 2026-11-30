@@ -1,0 +1,13 @@
+diff --git a/packages/common/utils/strip-proto-keys.util.ts b/packages/common/utils/strip-proto-keys.util.ts
+index 654d4b7..1408a91 100644
+--- a/packages/common/utils/strip-proto-keys.util.ts
++++ b/packages/common/utils/strip-proto-keys.util.ts
+@@ -58,5 +58,8 @@ export function stripProtoKeys(value: any): void {
+       delete current.constructor;
+     }
+ 
++    for (const key in current) {
++      stack.push(current[key]);
++    }
+   }
+ }

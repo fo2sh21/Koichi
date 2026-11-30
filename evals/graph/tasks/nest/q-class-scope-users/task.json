@@ -1,0 +1,29 @@
+{
+  "id": "q-class-scope-users",
+  "repo": "nest",
+  "kind": "question",
+  "prompt": "Answer without changing any files: what would be affected if `getClassScope` in `packages/core/helpers` changed its return value? List every file outside `test/` that calls it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/core/injector/instance-wrapper.ts",
+      "packages/core/injector/module-ref.ts",
+      "packages/core/injector/module.ts",
+      "packages/core/middleware/container.ts",
+      "packages/core/scanner.ts"
+    ],
+    "symbols": [
+      "getClassScope"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "instance-wrapper.ts",
+      "module-ref.ts",
+      "module.ts",
+      "container.ts",
+      "scanner.ts"
+    ]
+  },
+  "timeoutSec": 600
+}

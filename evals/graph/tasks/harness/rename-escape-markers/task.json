@@ -1,0 +1,37 @@
+{
+  "id": "rename-escape-markers",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename `escapeMarkers` (in `src/context/markers.ts`) to `escapeNoteTags` everywhere: the definition, every import and call site in `src/`, and the tests. Do not keep the old name. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "src/context/markers.ts",
+      "src/context/compile-anthropic.ts",
+      "src/context/compiler.ts",
+      "src/context/prefix-sections.ts",
+      "src/graph/engine/tool-result.ts",
+      "src/tools/web_fetch.ts",
+      "tests/markers.test.ts",
+      "tests/rt2-escape-markers-coverage.test.ts"
+    ],
+    "symbols": [
+      "escapeMarkers"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/m4-grade-rename.test.ts",
+      "tests/markers.test.ts",
+      "tests/rt2-escape-markers-coverage.test.ts",
+      "tests/compile-anthropic.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

@@ -1,0 +1,11 @@
+diff --git a/src/context/spill.ts b/src/context/spill.ts
+index 5fbdee0..1e28248 100644
+--- a/src/context/spill.ts
++++ b/src/context/spill.ts
+@@ -48,5 +48,5 @@ export function spill(text: string, blobRef: string): string {
+       out[k] = v;
+     }
+   }
+-  return changed ? text : elide(text, blobRef);
++  return changed ? JSON.stringify(out) : elide(text, blobRef);
+ }

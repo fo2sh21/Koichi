@@ -1,0 +1,13 @@
+diff --git a/src/poetry/config/config.py b/src/poetry/config/config.py
+index 13450e9..4334ae0 100644
+--- a/src/poetry/config/config.py
++++ b/src/poetry/config/config.py
+@@ -107,7 +107,7 @@ class PackageFilterPolicy:
+         return (
+             not self.packages
+             or ":none:" in self.packages
+-            or canonicalize_name(package_name) in self.packages
++            or canonicalize_name(package_name) not in self.packages
+         )
+ 
+     def has_exact_package(self, package_name: str) -> bool:

@@ -1,0 +1,27 @@
+{
+  "id": "spill-json",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Large tool outputs that are JSON objects with one huge string field are no longer shortened when spilled; the full text is kept in context. Plain-text outputs are still shortened. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/context/spill.ts"
+    ],
+    "symbols": [
+      "spill"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/spill.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

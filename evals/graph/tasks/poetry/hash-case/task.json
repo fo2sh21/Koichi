@@ -1,0 +1,33 @@
+{
+  "id": "hash-case",
+  "repo": "poetry",
+  "kind": "feature",
+  "refQuestion": false,
+  "prompt": "Some package indexes report hash names in upper case (for example `SHA256` or `Sha512`). Make Poetry's choice of the hash type to verify an archive with treat hash type names case-insensitively, returning the lower-case canonical name, while keeping the existing priority order.",
+  "gold": {
+    "files": [
+      "src/poetry/utils/helpers.py"
+    ],
+    "symbols": [
+      "get_highest_priority_hash_type"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/test_m4_grade_hash.py",
+      "tests/utils/test_helpers.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

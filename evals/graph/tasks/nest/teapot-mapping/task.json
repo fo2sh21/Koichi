@@ -1,0 +1,26 @@
+{
+  "id": "teapot-mapping",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Pipes configured with `errorHttpStatusCode: HttpStatus.GONE` throw a 404 Not Found exception instead of a 410 Gone exception. Fix the status-to-exception mapping.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/common/utils/http-error-by-code.util.ts"
+    ],
+    "symbols": [
+      "HttpErrorByCode"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/http-error-by-code.util.spec.ts",
+      "packages/common/test/pipes"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

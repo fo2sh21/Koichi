@@ -1,0 +1,27 @@
+{
+  "id": "line-counts-trailing",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "The added/removed line counts reported after a file write are off by one when the file ends with a newline (for example appending one line reports a change to two lines). Fix the counting.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/tools/line-counts.ts"
+    ],
+    "symbols": [
+      "lineCounts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/edit-counts.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

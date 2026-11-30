@@ -1,0 +1,32 @@
+{
+  "id": "hash-priority",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "When an archive offers several hash types, Poetry should verify it with the strongest available one, but it now picks the weakest of the prioritised hash types. Fix the selection.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/utils/helpers.py"
+    ],
+    "symbols": [
+      "get_highest_priority_hash_type"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/utils/test_helpers.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

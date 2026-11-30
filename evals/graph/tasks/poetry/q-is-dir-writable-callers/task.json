@@ -1,0 +1,25 @@
+{
+  "id": "q-is-dir-writable-callers",
+  "repo": "poetry",
+  "kind": "question",
+  "prompt": "Answer without changing any files: if the signature of `is_dir_writable` in `poetry.utils.helpers` changed, which files in `src/` would need updating? List every call site's file.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/poetry/masonry/builders/editable.py",
+      "src/poetry/utils/env/base_env.py",
+      "src/poetry/utils/env/site_packages.py"
+    ],
+    "symbols": [
+      "is_dir_writable"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "editable.py",
+      "base_env.py",
+      "site_packages.py"
+    ]
+  },
+  "timeoutSec": 600
+}

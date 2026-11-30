@@ -1,0 +1,11 @@
+diff --git a/packages/core/helpers/get-class-scope.ts b/packages/core/helpers/get-class-scope.ts
+index efd0fba..6e11487 100644
+--- a/packages/core/helpers/get-class-scope.ts
++++ b/packages/core/helpers/get-class-scope.ts
+@@ -4,5 +4,5 @@ import type { Type } from '@nestjs/common';
+ 
+ export function getClassScope(provider: Type<unknown>): Scope {
+   const metadata = Reflect.getMetadata(SCOPE_OPTIONS_METADATA, provider);
+-  return metadata && metadata.durable;
++  return metadata && metadata.scope;
+ }

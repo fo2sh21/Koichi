@@ -1,0 +1,13 @@
+diff --git a/packages/common/utils/shared.utils.ts b/packages/common/utils/shared.utils.ts
+index 32965f2..ec44969 100644
+--- a/packages/common/utils/shared.utils.ts
++++ b/packages/common/utils/shared.utils.ts
+@@ -39,7 +39,7 @@ export const normalizePath = (path?: string): string => {
+ };
+ 
+ export const stripEndSlash = (path: string): string =>
+-  path.startsWith('/') ? path.slice(1) : path;
++  path.endsWith('/') ? path.slice(0, -1) : path;
+ 
+ export const isFunction = (val: unknown): val is Function =>
+   typeof val === 'function';

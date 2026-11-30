@@ -1,0 +1,25 @@
+{
+  "id": "strip-proto",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Request payload sanitisation only removes `__proto__`, `prototype` and `constructor` keys at the top level of an object; nested objects inside it keep them, which leaves a prototype pollution hole. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/common/utils/strip-proto-keys.util.ts"
+    ],
+    "symbols": [
+      "stripProtoKeys"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/strip-proto-keys.util.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

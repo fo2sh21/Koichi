@@ -1,0 +1,16 @@
+diff --git a/src/tools/line-counts.ts b/src/tools/line-counts.ts
+index 22f9844..5ce64af 100644
+--- a/src/tools/line-counts.ts
++++ b/src/tools/line-counts.ts
+@@ -33,6 +33,11 @@ function editDistance(a: string[], b: string[]): number | null {
+   return null;
+ }
+ 
++export function formatLineCounts(c: LineCounts): string {
++  if (c.added === 0 && c.removed === 0) return "no changes";
++  return `+${c.added} -${c.removed}`;
++}
++
+ export function lineCounts(before: string, after: string): LineCounts {
+   const a = splitLines(before);
+   const b = splitLines(after);

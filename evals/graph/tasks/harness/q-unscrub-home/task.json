@@ -1,0 +1,40 @@
+{
+  "id": "q-unscrub-home",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "question",
+  "prompt": "Answer without changing any files: which source files call `unscrubHomeDir`? List all of them.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/core/checkpoint-multipath.ts",
+      "src/core/checkpoints.ts",
+      "src/core/handover.ts",
+      "src/daemon/project-access.ts",
+      "src/daemon/sessions/rewind-files.ts",
+      "src/daemon/sessions/store.ts",
+      "src/graph/verifier-effects.ts",
+      "src/runtime/doctor/load.ts",
+      "src/tools/paths.ts",
+      "src/tools/run_cmd/classify.ts"
+    ],
+    "symbols": [
+      "unscrubHomeDir"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "checkpoint-multipath.ts",
+      "checkpoints.ts",
+      "handover.ts",
+      "project-access.ts",
+      "rewind-files.ts",
+      "store.ts",
+      "verifier-effects.ts",
+      "load.ts",
+      "paths.ts",
+      "classify.ts"
+    ]
+  },
+  "timeoutSec": 600
+}

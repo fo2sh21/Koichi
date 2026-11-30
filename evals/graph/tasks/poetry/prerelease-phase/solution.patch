@@ -1,0 +1,13 @@
+diff --git a/src/poetry/console/commands/version.py b/src/poetry/console/commands/version.py
+index 767ce1d..af1186d 100644
+--- a/src/poetry/console/commands/version.py
++++ b/src/poetry/console/commands/version.py
+@@ -110,7 +110,7 @@ patch, minor, major, prepatch, preminor, premajor, prerelease.
+                 new = new.first_prerelease()
+         elif rule == "prerelease":
+             if parsed.pre is not None:
+-                pre = parsed.pre.next() if next_phase else parsed.pre.next_phase()
++                pre = parsed.pre.next_phase() if next_phase else parsed.pre.next()
+                 new = Version(parsed.epoch, parsed.release, pre)
+             else:
+                 new = parsed.next_patch().first_prerelease()

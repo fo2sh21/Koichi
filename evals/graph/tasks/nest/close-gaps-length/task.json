@@ -1,0 +1,25 @@
+{
+  "id": "close-gaps-length",
+  "repo": "nest",
+  "kind": "fix",
+  "prompt": "Sparse arrays in request bodies (e.g. a multipart field named `tags[5]`) are compacted, but the resulting array keeps its old length, so it ends with `undefined` entries. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "packages/common/utils/close-array-gaps.util.ts"
+    ],
+    "symbols": [
+      "closeArrayGaps"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/utils/close-array-gaps.util.spec.ts"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

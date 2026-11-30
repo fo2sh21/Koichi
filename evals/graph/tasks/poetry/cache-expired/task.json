@@ -1,0 +1,32 @@
+{
+  "id": "cache-expired",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "Poetry's on-disk cache misbehaves: entries that were just stored with an expiry come back as missing, while entries whose expiry time has passed are still returned. Fix the bug.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/utils/cache.py"
+    ],
+    "symbols": [
+      "CacheItem.expired"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/utils/test_cache.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

@@ -1,0 +1,24 @@
+{
+  "id": "q-repo-for-url",
+  "repo": "poetry",
+  "kind": "question",
+  "prompt": "Answer without changing any files: when Poetry makes an HTTP request, which method decides which configured package source (and so which credentials) a request URL belongs to, and in which file is it? Name the method that does the matching and the method that ranks path matches.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/poetry/utils/authenticator.py"
+    ],
+    "symbols": [
+      "Authenticator._get_repository_config_for_url",
+      "AuthenticatorRepositoryConfig.path_match_key"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "_get_repository_config_for_url",
+      "path_match_key",
+      "authenticator.py"
+    ]
+  },
+  "timeoutSec": 600
+}

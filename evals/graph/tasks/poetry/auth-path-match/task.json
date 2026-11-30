@@ -1,0 +1,32 @@
+{
+  "id": "auth-path-match",
+  "repo": "poetry",
+  "kind": "fix",
+  "prompt": "When two package sources are configured on the same host under different paths, Poetry sometimes sends the credentials of one source to requests for the other. Credentials should only be used for request URLs that fall within the configured source's path. Find and fix the bug; the existing test suite covers this.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/poetry/utils/authenticator.py"
+    ],
+    "symbols": [
+      "AuthenticatorRepositoryConfig.path_match_key"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/utils/test_authenticator.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

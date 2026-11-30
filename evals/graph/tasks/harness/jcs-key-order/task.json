@@ -1,0 +1,28 @@
+{
+  "id": "jcs-key-order",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Hashes that should be stable now change depending on the order in which object keys were inserted: two equal tool registries built in a different order hash differently, and prompt-cache keys churn. Find the canonical serialisation and fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/core/jcs.ts"
+    ],
+    "symbols": [
+      "canonicalJson"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/registry.test.ts",
+      "tests/compile-cache.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

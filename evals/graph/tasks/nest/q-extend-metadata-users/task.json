@@ -1,0 +1,29 @@
+{
+  "id": "q-extend-metadata-users",
+  "repo": "nest",
+  "kind": "question",
+  "prompt": "Answer without changing any files: which decorators are built on `extendArrayMetadata`? Name each decorator's source file.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "packages/common/decorators/core/exception-filters.decorator.ts",
+      "packages/common/decorators/core/use-guards.decorator.ts",
+      "packages/common/decorators/core/use-interceptors.decorator.ts",
+      "packages/common/decorators/core/use-pipes.decorator.ts",
+      "packages/common/decorators/http/header.decorator.ts"
+    ],
+    "symbols": [
+      "extendArrayMetadata"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "exception-filters.decorator.ts",
+      "use-guards.decorator.ts",
+      "use-interceptors.decorator.ts",
+      "use-pipes.decorator.ts",
+      "header.decorator.ts"
+    ]
+  },
+  "timeoutSec": 600
+}

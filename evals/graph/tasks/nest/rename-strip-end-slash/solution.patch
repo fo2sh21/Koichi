@@ -1,0 +1,204 @@
+diff --git a/packages/common/test/utils/shared.utils.spec.ts b/packages/common/test/utils/shared.utils.spec.ts
+index 3120edd..beba7ce 100644
+--- a/packages/common/test/utils/shared.utils.spec.ts
++++ b/packages/common/test/utils/shared.utils.spec.ts
+@@ -12,7 +12,7 @@ import {
+   isSymbol,
+   isUndefined,
+   normalizePath,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '../../utils/shared.utils.js';
+ 
+ function Foo(a) {
+@@ -265,12 +265,12 @@ describe('Shared utils', () => {
+     });
+   });
+ 
+-  describe('stripEndSlash', () => {
++  describe('removeTrailingSlash', () => {
+     it('should strip end slash if present', () => {
+-      expect(stripEndSlash('/cats/')).toBe('/cats');
++      expect(removeTrailingSlash('/cats/')).toBe('/cats');
+     });
+     it('should return the same path if no trailing slash exists', () => {
+-      expect(stripEndSlash('/cats')).toBe('/cats');
++      expect(removeTrailingSlash('/cats')).toBe('/cats');
+     });
+   });
+ });
+diff --git a/packages/common/utils/shared.utils.ts b/packages/common/utils/shared.utils.ts
+index ec44969..7f39863 100644
+--- a/packages/common/utils/shared.utils.ts
++++ b/packages/common/utils/shared.utils.ts
+@@ -38,7 +38,7 @@ export const normalizePath = (path?: string): string => {
+   return path.startsWith('{/') ? normalized.slice(1) : normalized;
+ };
+ 
+-export const stripEndSlash = (path: string): string =>
++export const removeTrailingSlash = (path: string): string =>
+   path.endsWith('/') ? path.slice(0, -1) : path;
+ 
+ export const isFunction = (val: unknown): val is Function =>
+diff --git a/packages/core/middleware/route-info-path-extractor.ts b/packages/core/middleware/route-info-path-extractor.ts
+index 862df07..fbf4943 100644
+--- a/packages/core/middleware/route-info-path-extractor.ts
++++ b/packages/core/middleware/route-info-path-extractor.ts
+@@ -11,7 +11,7 @@ import {
+   type RouteInfo,
+   type VersionValue,
+   addLeadingSlash,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '@nestjs/common/internal';
+ 
+ // Named so that it does not clash with a parameter of an excluded route
+@@ -47,7 +47,7 @@ export class RouteInfoPathExtractor {
+     private readonly getControllerRoutes?: () => RouteInfo[],
+   ) {
+     this.routePathFactory = new RoutePathFactory(applicationConfig);
+-    this.prefixPath = stripEndSlash(
++    this.prefixPath = removeTrailingSlash(
+       addLeadingSlash(this.applicationConfig.getGlobalPrefix()),
+     );
+     this.excludedGlobalPrefixRoutes =
+@@ -308,7 +308,7 @@ export class RouteInfoPathExtractor {
+         routeRegex.test(toComparedPath(excludedPath))
+           ? excludedPath
+           : this.isExcludedWithTrailingSlash(excludedRoute, path)
+-            ? stripEndSlash(addLeadingSlash(path)) + '/'
++            ? removeTrailingSlash(addLeadingSlash(path)) + '/'
+             : undefined;
+       if (!coveredPath) {
+         return [];
+@@ -397,7 +397,7 @@ export class RouteInfoPathExtractor {
+     { pathRegex }: ExcludeRouteMetadata,
+     path: string,
+   ): boolean {
+-    const pathWithoutSlash = stripEndSlash(addLeadingSlash(path));
++    const pathWithoutSlash = removeTrailingSlash(addLeadingSlash(path));
+     return (
+       pathWithoutSlash !== '' &&
+       pathRegex.test(pathWithoutSlash + '/') &&
+diff --git a/packages/core/middleware/routes-mapper.ts b/packages/core/middleware/routes-mapper.ts
+index 0a03339..e7107d0 100644
+--- a/packages/core/middleware/routes-mapper.ts
++++ b/packages/core/middleware/routes-mapper.ts
+@@ -17,7 +17,7 @@ import {
+   isObject,
+   isString,
+   isUndefined,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '@nestjs/common/internal';
+ import { RequestMethod, type Type } from '@nestjs/common';
+ 
+@@ -118,7 +118,7 @@ export class RoutesMapper {
+       item.path?.flatMap(p => {
+         const endpointPath =
+           modulePath +
+-          stripEndSlash(this.normalizeGlobalPath(prefix)) +
++          removeTrailingSlash(this.normalizeGlobalPath(prefix)) +
+           addLeadingSlash(p);
+ 
+         const routeInfo: RouteInfo = {
+@@ -184,7 +184,7 @@ export class RoutesMapper {
+    */
+   private getModulePathsOfController(metatype: Type<unknown>): string[] {
+     const modulePaths = this.getHostModulesOfController(metatype).map(
+-      moduleRef => stripEndSlash(this.getModulePath(moduleRef.metatype) ?? ''),
++      moduleRef => removeTrailingSlash(this.getModulePath(moduleRef.metatype) ?? ''),
+     );
+     return modulePaths.length > 0 ? [...new Set(modulePaths)] : [''];
+   }
+diff --git a/packages/core/router/route-path-factory.ts b/packages/core/router/route-path-factory.ts
+index 1e3d29a..54d8a23 100644
+--- a/packages/core/router/route-path-factory.ts
++++ b/packages/core/router/route-path-factory.ts
+@@ -14,7 +14,7 @@ import {
+   type VersionValue,
+   addLeadingSlash,
+   isUndefined,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '@nestjs/common/internal';
+ 
+ export class RoutePathFactory {
+@@ -94,13 +94,13 @@ export class RoutePathFactory {
+           );
+           return path;
+         }
+-        return stripEndSlash(metadata.globalPrefix || '') + path;
++        return removeTrailingSlash(metadata.globalPrefix || '') + path;
+       });
+     });
+ 
+     return paths
+       .map(path => addLeadingSlash(path || '/'))
+-      .map(path => (path !== '/' ? stripEndSlash(path) : path));
++      .map(path => (path !== '/' ? removeTrailingSlash(path) : path));
+   }
+ 
+   public getVersion(metadata: RoutePathMetadata) {
+@@ -129,7 +129,7 @@ export class RoutePathFactory {
+       return paths;
+     }
+     const concatPaths = (a: string, b: string) =>
+-      stripEndSlash(a) + addLeadingSlash(b);
++      removeTrailingSlash(a) + addLeadingSlash(b);
+ 
+     if (Array.isArray(fragmentToAppend)) {
+       const paths2dArray = paths.map(path =>
+diff --git a/packages/platform-express/adapters/express-adapter.ts b/packages/platform-express/adapters/express-adapter.ts
+index 968db9e..03444ed 100644
+--- a/packages/platform-express/adapters/express-adapter.ts
++++ b/packages/platform-express/adapters/express-adapter.ts
+@@ -38,7 +38,7 @@ import {
+   isObject,
+   isString,
+   isUndefined,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '@nestjs/common/internal';
+ import type { NestApplicationOptions } from '@nestjs/common';
+ import { AbstractHttpAdapter } from '@nestjs/core';
+@@ -459,7 +459,7 @@ export class ExpressAdapter extends AbstractHttpAdapter<
+           convertedPath.length > 1 &&
+           convertedPath.endsWith('/')
+         ) {
+-          router.call(this.instance, stripEndSlash(convertedPath), callback);
++          router.call(this.instance, removeTrailingSlash(convertedPath), callback);
+         }
+         return router.call(this.instance, convertedPath, callback);
+       } catch (e) {
+@@ -743,7 +743,7 @@ export class ExpressAdapter extends AbstractHttpAdapter<
+   }
+ 
+   private normalizePrefix(prefix?: string): string {
+-    return stripEndSlash(addLeadingSlash(prefix));
++    return removeTrailingSlash(addLeadingSlash(prefix));
+   }
+ 
+   private trackOpenConnections() {
+diff --git a/packages/platform-node/adapters/node-adapter.ts b/packages/platform-node/adapters/node-adapter.ts
+index a757757..e6d03cc 100644
+--- a/packages/platform-node/adapters/node-adapter.ts
++++ b/packages/platform-node/adapters/node-adapter.ts
+@@ -24,7 +24,7 @@ import {
+   isString,
+   isUndefined,
+   loadPackageSync,
+-  stripEndSlash,
++  removeTrailingSlash,
+ } from '@nestjs/common/internal';
+ import { AbstractHttpAdapter } from '@nestjs/core';
+ import { LegacyRouteConverter } from '@nestjs/core/internal';
+@@ -949,7 +949,7 @@ export class NodeAdapter extends AbstractHttpAdapter<
+   }
+ 
+   private normalizePrefix(prefix?: string): string {
+-    return stripEndSlash(addLeadingSlash(prefix));
++    return removeTrailingSlash(addLeadingSlash(prefix));
+   }
+ 
+   // From now on, responses close their connection (see

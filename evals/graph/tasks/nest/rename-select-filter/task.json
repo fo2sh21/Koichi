@@ -1,0 +1,34 @@
+{
+  "id": "rename-select-filter",
+  "repo": "nest",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename the utility `selectExceptionFilterMetadata` (exported from `@nestjs/common` internals) to `findExceptionFilterMetadata` across the whole repository: its definition, every import and call site in every package, and the tests. Do not keep the old name. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "packages/common/utils/select-exception-filter-metadata.util.ts",
+      "packages/core/exceptions/exceptions-handler.ts",
+      "packages/core/exceptions/external-exceptions-handler.ts",
+      "packages/microservices/exceptions/rpc-exceptions-handler.ts",
+      "packages/websockets/exceptions/ws-exceptions-handler.ts",
+      "packages/common/test/utils/select-exception-filter-metadata.util.spec.ts"
+    ],
+    "symbols": [
+      "selectExceptionFilterMetadata"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/m4-grade-rename.spec.ts",
+      "packages/common/test/utils/select-exception-filter-metadata.util.spec.ts",
+      "packages/core/test/exceptions",
+      "packages/microservices/test/exceptions",
+      "packages/websockets/test/exceptions"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

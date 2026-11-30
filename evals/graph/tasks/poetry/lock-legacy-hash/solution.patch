@@ -1,0 +1,13 @@
+diff --git a/src/poetry/packages/locker.py b/src/poetry/packages/locker.py
+index 42bd2a2..3daa5f7 100644
+--- a/src/poetry/packages/locker.py
++++ b/src/poetry/packages/locker.py
+@@ -109,7 +109,7 @@ class Locker:
+                     except InvalidVersionError:
+                         pass
+                     else:
+-                        if version > Version.parse("2.3.0"):
++                        if version < Version.parse("2.3.0"):
+                             # Before Poetry 2.3.0, the content hash did not include
+                             # dependency groups, so we need to recompute it without
+                             # them for comparison.

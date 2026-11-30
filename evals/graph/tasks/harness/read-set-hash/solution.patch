@@ -1,0 +1,13 @@
+diff --git a/src/tools/read-set.ts b/src/tools/read-set.ts
+index b163867..98f8ef0 100644
+--- a/src/tools/read-set.ts
++++ b/src/tools/read-set.ts
+@@ -20,7 +20,7 @@ export function readBeforeWriteReason(
+ ): string | null {
+   if (tool === "write_file" && !existed) return null;
+   if (readSet[abs] === undefined) return `read ${argsPath} before writing it`;
+-  if (hashFileSync(abs) === readSet[abs]) return `${argsPath} changed since it was read; read it again`;
++  if (hashFileSync(abs) !== readSet[abs]) return `${argsPath} changed since it was read; read it again`;
+   return null;
+ }
+ 

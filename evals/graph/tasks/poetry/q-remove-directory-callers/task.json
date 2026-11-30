@@ -1,0 +1,31 @@
+{
+  "id": "q-remove-directory-callers",
+  "repo": "poetry",
+  "kind": "question",
+  "prompt": "Answer without changing any files: which modules in `src/` call `remove_directory` from `poetry.utils.helpers`? List every calling file path.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/poetry/console/commands/build.py",
+      "src/poetry/installation/executor.py",
+      "src/poetry/installation/uninstaller.py",
+      "src/poetry/utils/env/env_manager.py",
+      "src/poetry/utils/env/site_packages.py",
+      "src/poetry/vcs/git/backend.py"
+    ],
+    "symbols": [
+      "remove_directory"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "build.py",
+      "executor.py",
+      "uninstaller.py",
+      "env_manager.py",
+      "site_packages.py",
+      "backend.py"
+    ]
+  },
+  "timeoutSec": 600
+}

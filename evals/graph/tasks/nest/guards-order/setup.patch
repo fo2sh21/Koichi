@@ -1,0 +1,13 @@
+diff --git a/packages/common/utils/extend-metadata.util.ts b/packages/common/utils/extend-metadata.util.ts
+index f337d39..94faada 100644
+--- a/packages/common/utils/extend-metadata.util.ts
++++ b/packages/common/utils/extend-metadata.util.ts
+@@ -4,7 +4,7 @@ export function extendArrayMetadata<T extends Array<unknown>>(
+   target: Function,
+ ) {
+   const previousValue = Reflect.getMetadata(key, target) || [];
+-  const value = [...previousValue, ...metadata];
++  const value = [...metadata, ...previousValue];
+   Reflect.defineMetadata(key, value, target);
+ }
+ 

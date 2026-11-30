@@ -1,0 +1,15 @@
+diff --git a/packages/core/router/route-specificity-sorter.ts b/packages/core/router/route-specificity-sorter.ts
+index 277dfa8..28ca919 100644
+--- a/packages/core/router/route-specificity-sorter.ts
++++ b/packages/core/router/route-specificity-sorter.ts
+@@ -30,8 +30,8 @@ export class RouteSpecificitySorter {
+     literal: 0,
+     end: 1,
+     mixed: 2,
+-    param: 4,
+-    wildcard: 3,
++    param: 3,
++    wildcard: 4,
+     missing: 5,
+   };
+ 

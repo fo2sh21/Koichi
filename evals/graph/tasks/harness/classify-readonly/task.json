@@ -1,0 +1,28 @@
+{
+  "id": "classify-readonly",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "When the permission chain raises a tool call's effect class above `read` (for example a command first classified as read-only that turns out to write), the call is still marked read-only, so it skips asks it should get. Find where the final classification is built and fix it.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/gateway/classify.ts"
+    ],
+    "symbols": [
+      "finalClassification"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/m4-grade-classify.test.ts",
+      "tests/permissions",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

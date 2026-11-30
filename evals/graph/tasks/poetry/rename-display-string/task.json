@@ -1,0 +1,34 @@
+{
+  "id": "rename-display-string",
+  "repo": "poetry",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename `get_package_version_display_string` in `poetry.utils.helpers` to `format_package_version`. Update every caller in `src/`; no alias for the old name. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "src/poetry/utils/helpers.py",
+      "src/poetry/console/commands/show.py"
+    ],
+    "symbols": [
+      "get_package_version_display_string"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "tests/test_m4_grade_rename.py",
+      "tests/console/commands/test_show.py",
+      "-q",
+      "-p",
+      "no:randomly",
+      "-p",
+      "no:cacheprovider",
+      "-n",
+      "0"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

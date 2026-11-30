@@ -1,0 +1,12 @@
+diff --git a/src/tools/home-path.ts b/src/tools/home-path.ts
+index 04e09f7..c871d85 100644
+--- a/src/tools/home-path.ts
++++ b/src/tools/home-path.ts
+@@ -3,6 +3,6 @@ import { sep } from "node:path";
+ 
+ export function unscrubHomeDir(raw: string): string {
+   if (raw === "~") return homedir();
+-  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(1);
++  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(2);
+   return raw;
+ }

@@ -1,0 +1,28 @@
+{
+  "id": "markers-case",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Tool output or file content containing a `<HARNESS-NOTE>` tag in upper or mixed case is not escaped before it reaches the model, so a file can forge a harness note. Lower-case tags are escaped correctly. Fix it.",
+  "refQuestion": false,
+  "gold": {
+    "files": [
+      "src/context/markers.ts"
+    ],
+    "symbols": [
+      "escapeMarkers"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/markers.test.ts",
+      "tests/rt2-escape-markers-coverage.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

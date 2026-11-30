@@ -1,0 +1,13 @@
+diff --git a/src/poetry/utils/authenticator.py b/src/poetry/utils/authenticator.py
+index daa68ce..074a1fb 100644
+--- a/src/poetry/utils/authenticator.py
++++ b/src/poetry/utils/authenticator.py
+@@ -96,7 +96,7 @@ class AuthenticatorRepositoryConfig:
+                 break
+             shared += 1
+ 
+-        return shared, shared == len(self._path_segments)
++        return shared, shared >= 1
+ 
+     def certs(self, config: Config) -> RepositoryCertificateConfig:
+         return RepositoryCertificateConfig.create(self.name, config)

@@ -1,0 +1,36 @@
+{
+  "id": "rename-strip-end-slash",
+  "repo": "nest",
+  "kind": "refactor",
+  "refQuestion": true,
+  "prompt": "Rename the shared helper `stripEndSlash` to `removeTrailingSlash` everywhere in the repository (definition, all imports and call sites in every package, and tests). No alias for the old name. Behaviour must not change.",
+  "gold": {
+    "files": [
+      "packages/common/utils/shared.utils.ts",
+      "packages/core/middleware/route-info-path-extractor.ts",
+      "packages/core/middleware/routes-mapper.ts",
+      "packages/core/router/route-path-factory.ts",
+      "packages/platform-express/adapters/express-adapter.ts",
+      "packages/platform-node/adapters/node-adapter.ts",
+      "packages/common/test/utils/shared.utils.spec.ts"
+    ],
+    "symbols": [
+      "stripEndSlash"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "packages/common/test/m4-grade-rename.spec.ts",
+      "packages/common/test/utils/shared.utils.spec.ts",
+      "packages/core/test/middleware",
+      "packages/core/test/router/route-path-factory.spec.ts",
+      "packages/platform-express/test",
+      "packages/platform-node/test"
+    ],
+    "timeoutSec": 600
+  },
+  "timeoutSec": 900
+}

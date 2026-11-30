@@ -1,0 +1,155 @@
+diff --git a/packages/common/test/utils/select-exception-filter-metadata.util.spec.ts b/packages/common/test/utils/select-exception-filter-metadata.util.spec.ts
+index 9dec1c9..07fc159 100644
+--- a/packages/common/test/utils/select-exception-filter-metadata.util.spec.ts
++++ b/packages/common/test/utils/select-exception-filter-metadata.util.spec.ts
+@@ -1,4 +1,4 @@
+-import { selectExceptionFilterMetadata } from '../../utils/select-exception-filter-metadata.util.js';
++import { findExceptionFilterMetadata } from '../../utils/select-exception-filter-metadata.util.js';
+ 
+ class FirstError {}
+ 
+@@ -8,7 +8,7 @@ class ThirdError {}
+ 
+ class FourthError {}
+ 
+-describe('selectExceptionFilterMetadata', () => {
++describe('findExceptionFilterMetadata', () => {
+   it('should pass error handling to first suitable error handler', () => {
+     const metadataList = [
+       {
+@@ -21,7 +21,7 @@ describe('selectExceptionFilterMetadata', () => {
+       },
+     ];
+ 
+-    expect(selectExceptionFilterMetadata(metadataList, new FourthError())).toBe(
++    expect(findExceptionFilterMetadata(metadataList, new FourthError())).toBe(
+       metadataList[1],
+     );
+   });
+@@ -40,7 +40,7 @@ describe('selectExceptionFilterMetadata', () => {
+       ];
+ 
+       expect(
+-        selectExceptionFilterMetadata(metadataList, new FirstError()),
++        findExceptionFilterMetadata(metadataList, new FirstError()),
+       ).toBe(metadataList[0]);
+     });
+   });
+@@ -58,7 +58,7 @@ describe('selectExceptionFilterMetadata', () => {
+         },
+       ];
+ 
+-      expect(selectExceptionFilterMetadata(metadataList, new ThirdError())).to
++      expect(findExceptionFilterMetadata(metadataList, new ThirdError())).to
+         .be.undefined;
+     });
+   });
+@@ -77,7 +77,7 @@ describe('selectExceptionFilterMetadata', () => {
+       ];
+ 
+       expect(
+-        selectExceptionFilterMetadata(metadataList, new ThirdError()),
++        findExceptionFilterMetadata(metadataList, new ThirdError()),
+       ).toBe(metadataList[1]);
+     });
+   });
+diff --git a/packages/common/utils/select-exception-filter-metadata.util.ts b/packages/common/utils/select-exception-filter-metadata.util.ts
+index 3a6b429..9bcbbf4 100644
+--- a/packages/common/utils/select-exception-filter-metadata.util.ts
++++ b/packages/common/utils/select-exception-filter-metadata.util.ts
+@@ -1,6 +1,6 @@
+ import { ExceptionFilterMetadata } from '../interfaces/exceptions/index.js';
+ 
+-export const selectExceptionFilterMetadata = <T = any>(
++export const findExceptionFilterMetadata = <T = any>(
+   filters: ExceptionFilterMetadata[],
+   exception: T,
+ ): ExceptionFilterMetadata | undefined =>
+diff --git a/packages/core/exceptions/exceptions-handler.ts b/packages/core/exceptions/exceptions-handler.ts
+index f7a940b..d2d148d 100644
+--- a/packages/core/exceptions/exceptions-handler.ts
++++ b/packages/core/exceptions/exceptions-handler.ts
+@@ -5,7 +5,7 @@ import { InvalidExceptionFilterException } from '../errors/exceptions/invalid-ex
+ import { BaseExceptionFilter } from './base-exception-filter.js';
+ import {
+   type ExceptionFilterMetadata,
+-  selectExceptionFilterMetadata,
++  findExceptionFilterMetadata,
+   isEmptyArray,
+ } from '@nestjs/common/internal';
+ import type { ArgumentsHost } from '@nestjs/common';
+@@ -35,7 +35,7 @@ export class ExceptionsHandler extends BaseExceptionFilter {
+       return false;
+     }
+ 
+-    const filter = selectExceptionFilterMetadata(this.filters, exception);
++    const filter = findExceptionFilterMetadata(this.filters, exception);
+     if (!filter) {
+       return false;
+     }
+diff --git a/packages/core/exceptions/external-exceptions-handler.ts b/packages/core/exceptions/external-exceptions-handler.ts
+index 72b949a..79794a6 100644
+--- a/packages/core/exceptions/external-exceptions-handler.ts
++++ b/packages/core/exceptions/external-exceptions-handler.ts
+@@ -2,7 +2,7 @@ import { InvalidExceptionFilterException } from '../errors/exceptions/invalid-ex
+ import { ExternalExceptionFilter } from './external-exception-filter.js';
+ import {
+   type ExceptionFilterMetadata,
+-  selectExceptionFilterMetadata,
++  findExceptionFilterMetadata,
+   isEmptyArray,
+   isUndefined,
+ } from '@nestjs/common/internal';
+@@ -36,7 +36,7 @@ export class ExternalExceptionsHandler extends ExternalExceptionFilter {
+       return;
+     }
+ 
+-    const filter = selectExceptionFilterMetadata(this.filters, exception);
++    const filter = findExceptionFilterMetadata(this.filters, exception);
+     return filter ? filter.func(exception, host) : undefined;
+   }
+ }
+diff --git a/packages/microservices/exceptions/rpc-exceptions-handler.ts b/packages/microservices/exceptions/rpc-exceptions-handler.ts
+index a7ee2d3..2f8b4d9 100644
+--- a/packages/microservices/exceptions/rpc-exceptions-handler.ts
++++ b/packages/microservices/exceptions/rpc-exceptions-handler.ts
+@@ -3,7 +3,7 @@ import { BaseRpcExceptionFilter } from './base-rpc-exception-filter.js';
+ import { RpcException } from './rpc-exception.js';
+ import {
+   type RpcExceptionFilterMetadata,
+-  selectExceptionFilterMetadata,
++  findExceptionFilterMetadata,
+   isEmptyArray,
+   isUndefined,
+ } from '@nestjs/common/internal';
+@@ -53,7 +53,7 @@ export class RpcExceptionsHandler extends BaseRpcExceptionFilter {
+       return;
+     }
+ 
+-    const filter = selectExceptionFilterMetadata(this.filters, exception);
++    const filter = findExceptionFilterMetadata(this.filters, exception);
+     return filter ? filter.func(exception, host) : undefined;
+   }
+ }
+diff --git a/packages/websockets/exceptions/ws-exceptions-handler.ts b/packages/websockets/exceptions/ws-exceptions-handler.ts
+index 024e9ed..0211b16 100644
+--- a/packages/websockets/exceptions/ws-exceptions-handler.ts
++++ b/packages/websockets/exceptions/ws-exceptions-handler.ts
+@@ -3,7 +3,7 @@ import { WsException } from '../errors/ws-exception.js';
+ import { BaseWsExceptionFilter } from './base-ws-exception-filter.js';
+ import {
+   type ExceptionFilterMetadata,
+-  selectExceptionFilterMetadata,
++  findExceptionFilterMetadata,
+   isEmptyArray,
+   isFunction,
+ } from '@nestjs/common/internal';
+@@ -54,7 +54,7 @@ export class WsExceptionsHandler extends BaseWsExceptionFilter {
+   ): boolean {
+     if (isEmptyArray(this.filters)) return false;
+ 
+-    const filter = selectExceptionFilterMetadata(this.filters, exception);
++    const filter = findExceptionFilterMetadata(this.filters, exception);
+     if (!filter) {
+       return false;
+     }
