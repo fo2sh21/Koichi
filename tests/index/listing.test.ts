@@ -103,3 +103,15 @@ describe("listing", () => {
     expect(readIndexable(root, "gone.ts", o)).toEqual({ ok: false, reason: "missing" });
   });
 });
+
+test("the walker's precomputed floor check agrees with the per-path checks", async () => {
+  const { canonicalFloorChecker, isPolicyWritePath, isSecretPath } = await import("../../src/tools/path-policy.ts");
+  const root = tmp("lma-idx-floor-");
+  const state = join(root, "state");
+  const check = canonicalFloorChecker(state, root);
+  const rels = ["src/a.ts", ".env", ".env.local", "x/.ssh/id", "state", "state/i.db", "k.pem", ".koichi/policy.json", ".koichi/config.local.json", "config.json", ".git/config", "docs/readme.md"];
+  for (const rel of rels) {
+    const abs = join(root, rel);
+    expect([rel, check(abs)]).toEqual([rel, isSecretPath(abs, state) || isPolicyWritePath(abs, root)]);
+  }
+});

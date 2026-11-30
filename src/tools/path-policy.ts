@@ -117,6 +117,16 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
 }
 
+export function canonicalFloorChecker(stateDir: string, projectRoot: string): (canonicalAbs: string) => boolean {
+  const keyDirs = [join(homeFallback(), APP_DIR, "keys")];
+  const keyOverride = process.env.KOICHI_KEY_DIR;
+  if (keyOverride && keyOverride.length > 0) keyDirs.push(keyOverride);
+  const dirs = [safeCanonicalDir(stateDir), ...keyDirs.map(safeCanonicalDir)];
+  const policy = policyFilePaths(projectRoot).flatMap((p) => [p, safeCanonicalAbs(p)]);
+  return (abs) =>
+    dirs.some((d) => containedIn(d, abs)) || matchesSecretPathComponents(abs) || policy.some((p) => samePath(abs, p));
+}
+
 export function policyFilePaths(projectRoot: string): string[] {
   const out: string[] = [];
   const userPath = process.env[USER_CONFIG_ENV];

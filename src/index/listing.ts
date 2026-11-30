@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
-import { isPolicyWritePath, isSecretPath } from "../tools/path-policy.ts";
+import { canonicalFloorChecker, isPolicyWritePath, isSecretPath } from "../tools/path-policy.ts";
 import { isIgnored, parseIgnore, type IgnoreLayer } from "./ignore.ts";
 
 export const LANG_BY_EXT: Readonly<Record<string, string>> = {
@@ -50,14 +50,11 @@ export function langOf(rel: string): string | undefined {
   return LANG_BY_EXT[extname(rel).toLowerCase()];
 }
 
-function isFloor(abs: string, name: string, root: string, stateDir: string): boolean {
-  return FLOOR_DIRS.has(name.toLowerCase()) || isSecretPath(abs, stateDir) || isPolicyWritePath(abs, root);
-}
-
 export function listIndexable(rootIn: string, opts: ListOpts): Listing {
   const root = canonical(rootIn);
   const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES;
   const out: Listing = { files: [], skipped: { ignored: 0, floor: 0, link: 0, size: 0 } };
+  const floor = canonicalFloorChecker(opts.stateDir, root);
   const rootLayers: IgnoreLayer[] = [];
   const exclude = join(root, ".git", "info", "exclude");
   if (existsSync(exclude)) rootLayers.push(parseIgnore("", readFileSync(exclude, "utf8")));
@@ -80,7 +77,7 @@ export function listIndexable(rootIn: string, opts: ListOpts): Listing {
       }
       const isDir = e.isDirectory();
       if (!isDir && !e.isFile()) continue;
-      if (isFloor(abs, e.name, root, opts.stateDir)) {
+      if (FLOOR_DIRS.has(e.name.toLowerCase()) || floor(abs)) {
         out.skipped.floor++;
         continue;
       }
