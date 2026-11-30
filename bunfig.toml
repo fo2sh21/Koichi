@@ -1,2 +1,3 @@
 [test]
 preload = ["./tests/setup/state-sandbox.ts"]
+pathIgnorePatterns = ["evals/graph/tasks/**"]

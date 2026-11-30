@@ -10,5 +10,6 @@
     "skipLibCheck": true,
     "types": ["bun"]
   },
-  "include": ["src/**/*", "tests/**/*", "evals/**/*"]
+  "include": ["src/**/*", "tests/**/*", "evals/**/*"],
+  "exclude": ["evals/graph/tasks/**", "evals/graph/out/**", "evals/graph/.repos/**"]
 }
