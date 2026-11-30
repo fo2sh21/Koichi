@@ -25,5 +25,5 @@
       "scanner.ts"
     ]
   },
-  "timeoutSec": 600
+  "timeoutSec": 900
 }

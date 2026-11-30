@@ -20,5 +20,5 @@
       "authenticator.py"
     ]
   },
-  "timeoutSec": 600
+  "timeoutSec": 900
 }

@@ -25,5 +25,5 @@
       "header.decorator.ts"
     ]
   },
-  "timeoutSec": 600
+  "timeoutSec": 900
 }

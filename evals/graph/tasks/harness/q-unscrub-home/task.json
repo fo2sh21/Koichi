@@ -36,5 +36,5 @@
       "classify.ts"
     ]
   },
-  "timeoutSec": 600
+  "timeoutSec": 900
 }

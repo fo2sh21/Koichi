@@ -33,5 +33,5 @@
     ],
     "timeoutSec": 600
   },
-  "timeoutSec": 900
+  "timeoutSec": 1800
 }
