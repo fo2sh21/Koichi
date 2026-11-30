@@ -16,7 +16,7 @@ CREATE TABLE files(
 CREATE TABLE nodes(
   id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL, name_id INTEGER NOT NULL, kind TEXT NOT NULL,
   handle TEXT NOT NULL, parent_id INTEGER, start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
-  start_byte INTEGER NOT NULL, end_byte INTEGER NOT NULL);
+  local INTEGER NOT NULL, start_off INTEGER NOT NULL, end_off INTEGER NOT NULL);
 CREATE INDEX nodes_file ON nodes(file_id);
 CREATE INDEX nodes_name ON nodes(name_id);
 CREATE TABLE refs(
