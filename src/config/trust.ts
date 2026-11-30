@@ -5,6 +5,7 @@ import { sha256Hex, writeTmpThenRename } from "../core/state-dir.ts";
 import { resolveInRoot, statRegular } from "../tools/contracts.ts";
 import { mergeConfigs, localConfigPath, projectConfigPath, readConfigFile, userConfigPath } from "./operator.ts";
 import type { ConfigFile, OperatorConfig } from "./operator.ts";
+import { stripProjectOnlyUnsafe } from "./code-graph-config.ts";
 
 export interface LoadedOperatorConfig {
   config: OperatorConfig;
@@ -114,6 +115,7 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
           cfg = rest;
         }
       }
+      if (cfg.codeGraph !== undefined) cfg = { ...cfg, codeGraph: stripProjectOnlyUnsafe(cfg.codeGraph, f.path, ruleWarnings) };
       if (f.path !== shared || cfg.approvals === undefined) return cfg;
       ruleWarnings.push(`operator config ${f.path}: approvals is only read from the user file or config.local.json, ignored`);
       const { approvals: _dropped, ...rest } = cfg;

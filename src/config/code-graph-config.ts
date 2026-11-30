@@ -1,0 +1,119 @@
+import { UNSAFE_KEYS } from "./pricing-config.ts";
+
+export interface LspServerConfig {
+  enabled?: boolean;
+  command?: string[];
+}
+
+export interface CodeGraphConfig {
+  enabled?: boolean;
+  repoMap?: boolean;
+  outlineFirstRead?: boolean;
+  lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
+}
+
+export interface CodeModeConfig {
+  enabled?: boolean;
+}
+
+export interface EffectiveCodeGraph {
+  enabled: boolean;
+  repoMap: boolean;
+  outlineFirstRead: boolean;
+  lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
+  codeMode: boolean;
+}
+
+function asObject(path: string, key: string, raw: unknown): Record<string, unknown> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`operator config ${path}: ${key} must be an object`);
+  }
+  return raw as Record<string, unknown>;
+}
+
+function asBool(path: string, key: string, raw: unknown): boolean {
+  if (typeof raw !== "boolean") throw new Error(`operator config ${path}: ${key} must be a boolean`);
+  return raw;
+}
+
+function parseServers(path: string, raw: unknown, warnings: string[]): Record<string, LspServerConfig> {
+  const servers: Record<string, LspServerConfig> = {};
+  for (const [name, entry] of Object.entries(asObject(path, "codeGraph.lsp.servers", raw))) {
+    if (UNSAFE_KEYS.has(name)) throw new Error(`operator config ${path}: codeGraph.lsp.servers.${name} is not allowed`);
+    const key = `codeGraph.lsp.servers.${name}`;
+    const stored: LspServerConfig = {};
+    for (const [field, value] of Object.entries(asObject(path, key, entry))) {
+      if (field === "enabled") stored.enabled = asBool(path, `${key}.enabled`, value);
+      else if (field === "command") {
+        if (!Array.isArray(value) || value.length === 0 || !value.every((v) => typeof v === "string" && v.length > 0)) {
+          throw new Error(`operator config ${path}: ${key}.command must be a non-empty array of strings`);
+        }
+        stored.command = [...value];
+      } else warnings.push(`operator config ${path}: unknown key "${key}.${field}" ignored`);
+    }
+    servers[name] = stored;
+  }
+  return servers;
+}
+
+export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
+  const out: CodeGraphConfig = {};
+  for (const [field, value] of Object.entries(asObject(path, "codeGraph", raw))) {
+    if (field === "enabled" || field === "repoMap" || field === "outlineFirstRead") {
+      out[field] = asBool(path, `codeGraph.${field}`, value);
+    } else if (field === "lsp") {
+      const lsp: NonNullable<CodeGraphConfig["lsp"]> = {};
+      for (const [lf, lv] of Object.entries(asObject(path, "codeGraph.lsp", value))) {
+        if (lf === "enabled") lsp.enabled = asBool(path, "codeGraph.lsp.enabled", lv);
+        else if (lf === "servers") lsp.servers = parseServers(path, lv, warnings);
+        else warnings.push(`operator config ${path}: unknown key "codeGraph.lsp.${lf}" ignored`);
+      }
+      out.lsp = lsp;
+    } else warnings.push(`operator config ${path}: unknown key "codeGraph.${field}" ignored`);
+  }
+  return out;
+}
+
+export function parseCodeMode(path: string, raw: unknown, warnings: string[]): CodeModeConfig {
+  const out: CodeModeConfig = {};
+  for (const [field, value] of Object.entries(asObject(path, "codeMode", raw))) {
+    if (field === "enabled") out.enabled = asBool(path, "codeMode.enabled", value);
+    else warnings.push(`operator config ${path}: unknown key "codeMode.${field}" ignored`);
+  }
+  return out;
+}
+
+export function mergeCodeGraph(base: CodeGraphConfig | undefined, layer: CodeGraphConfig): CodeGraphConfig {
+  const out: CodeGraphConfig = { ...base, ...layer };
+  if (base?.lsp !== undefined || layer.lsp !== undefined) {
+    const servers = { ...base?.lsp?.servers };
+    for (const [name, s] of Object.entries(layer.lsp?.servers ?? {})) {
+      if (!UNSAFE_KEYS.has(name)) servers[name] = { ...servers[name], ...s };
+    }
+    out.lsp = { ...base?.lsp, ...layer.lsp, servers };
+  }
+  return out;
+}
+
+export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warnings: string[]): CodeGraphConfig {
+  const servers = cfg.lsp?.servers;
+  if (servers === undefined) return cfg;
+  const kept: Record<string, LspServerConfig> = {};
+  for (const [name, s] of Object.entries(servers)) {
+    const { command, ...rest } = s;
+    if (command !== undefined) warnings.push(`operator config ${path}: codeGraph.lsp.servers.${name}.command is only read from the user file, ignored`);
+    kept[name] = rest;
+  }
+  return { ...cfg, lsp: { ...cfg.lsp, servers: kept } };
+}
+
+export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: CodeModeConfig | undefined): EffectiveCodeGraph {
+  const enabled = graph?.enabled ?? true;
+  return {
+    enabled,
+    repoMap: enabled && (graph?.repoMap ?? true),
+    outlineFirstRead: enabled && (graph?.outlineFirstRead ?? true),
+    lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
+    codeMode: mode?.enabled ?? true,
+  };
+}
