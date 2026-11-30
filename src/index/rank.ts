@@ -1,4 +1,5 @@
 import type { SqlDb } from "../core/sqlite.ts";
+import { fileStem } from "./extract.ts";
 
 export interface FileGraph {
   ids: number[];
@@ -9,10 +10,21 @@ export interface FileGraph {
 }
 
 const MAX_DEFINERS = 20;
+const IMPORTED = 10;
+const NOT_IMPORTED = 0.1;
 
 export function buildFileGraph(db: SqlDb): FileGraph {
-  const ids = (db.query("SELECT id FROM files ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+  const files = db.query("SELECT id, path FROM files ORDER BY id").all() as { id: number; path: string }[];
+  const ids = files.map((r) => r.id);
   const pos = new Map(ids.map((id, i) => [id, i]));
+  const stems = files.map((f) => fileStem(f.path));
+  const imports = new Map<number, Set<string>>();
+  for (const r of db.query("SELECT file_id, stem FROM file_imports").all() as { file_id: number; stem: string }[]) {
+    const p = pos.get(r.file_id)!;
+    const set = imports.get(p) ?? new Set<string>();
+    set.add(r.stem);
+    imports.set(p, set);
+  }
   const definers = new Map<number, number[]>();
   for (const r of db.query("SELECT DISTINCT name_id, file_id FROM nodes WHERE local = 0").all() as { name_id: number; file_id: number }[]) {
     const list = definers.get(r.name_id) ?? [];
@@ -27,8 +39,9 @@ export function buildFileGraph(db: SqlDb): FileGraph {
     const w = Math.sqrt(r.cnt) / defs.length;
     for (const dst of defs) {
       if (dst === src) continue;
+      const wi = w * (imports.get(src)?.has(stems[dst]!) ? IMPORTED : NOT_IMPORTED);
       const row = edges.get(src) ?? new Map<number, number>();
-      row.set(dst, (row.get(dst) ?? 0) + w);
+      row.set(dst, (row.get(dst) ?? 0) + wi);
       edges.set(src, row);
     }
   }

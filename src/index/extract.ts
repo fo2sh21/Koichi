@@ -26,6 +26,7 @@ export interface ExtractedRef {
 export interface Extraction {
   defs: ExtractedDef[];
   refs: ExtractedRef[];
+  imports: string[];
   parseErrors: number;
 }
 
@@ -178,10 +179,31 @@ export async function extract(lang: string, text: string): Promise<Extraction> {
 ${r.kind}
 ${r.line}`, r])).values()];
     uniq.sort((a, b) => a.line - b.line || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.kind < b.kind ? -1 : 1));
-    return { defs: dropScopes(nest(lang, dedup(raw))), refs: uniq, parseErrors: countErrors(tree.rootNode) };
+    return { defs: dropScopes(nest(lang, dedup(raw))), refs: uniq, imports: importStems(lang, text), parseErrors: countErrors(tree.rootNode) };
   } finally {
     tree.delete();
   }
+}
+
+export function fileStem(path: string): string {
+  const parts = path.replaceAll("\\", "/").split("/");
+  const base = (parts.pop() ?? "").replace(/(\.d)?\.[mc]?[jt]sx?$|\.pyi?$/i, "");
+  return (base === "index" || base === "__init__" ? parts.pop() ?? base : base).toLowerCase();
+}
+
+export function importStems(lang: string, text: string): string[] {
+  const out = new Set<string>();
+  if (lang === "python") {
+    for (const m of text.matchAll(/^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ()]+)|import\s+([\w.]+))/gm)) {
+      const mod = m[1] ?? m[3] ?? "";
+      const last = mod.split(".").filter((x) => x !== "").pop();
+      if (last) out.add(last.toLowerCase());
+      if (m[2] && /^\.+$/.test(mod)) for (const n of m[2].split(/[,()\s]+/)) if (n) out.add(n.toLowerCase());
+    }
+  } else {
+    for (const m of text.matchAll(/(?:\bfrom|\bimport|\brequire\(|\bimport\()\s*['"]([^'"]+)['"]/g)) out.add(fileStem(m[1]!));
+  }
+  return [...out].sort();
 }
 
 export function handles(rel: string, defs: readonly ExtractedDef[]): string[] {

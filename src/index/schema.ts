@@ -23,6 +23,7 @@ CREATE TABLE refs(
   name_id INTEGER NOT NULL, file_id INTEGER NOT NULL, kind TEXT NOT NULL, lines BLOB NOT NULL,
   PRIMARY KEY(name_id, file_id, kind)) WITHOUT ROWID;
 CREATE INDEX refs_file ON refs(file_id);
+CREATE TABLE file_imports(file_id INTEGER NOT NULL, stem TEXT NOT NULL, PRIMARY KEY(file_id, stem)) WITHOUT ROWID;
 CREATE VIRTUAL TABLE nodes_fts USING fts5(name, split, path, content='', contentless_delete=1, tokenize='unicode61');
 `;
 

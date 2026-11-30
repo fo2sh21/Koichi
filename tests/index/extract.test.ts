@@ -73,3 +73,10 @@ test("a broken file still yields its intact declarations and counts the error re
   expect(r.defs.some((d) => d.name === "ok")).toBe(true);
   expect(r.parseErrors).toBeGreaterThan(0);
 });
+
+test("import stems name the imported file the way file stems name files", async () => {
+  const { fileStem, importStems } = await import("../../src/index/extract.ts");
+  expect(importStems("typescript", ["import { a } from '../utils/shared.utils';", 'const x = require("./foo/index.js");', "import './side.mjs';", "await import('pkg/bar.ts');", "const transform = 'q';"].join("\n"))).toEqual(["bar", "foo", "shared.utils", "side"]);
+  expect(importStems("python", ["from poetry.core.packages import Package", "import os.path", "from . import config, utils", "from .. import (a, b)"].join("\n"))).toEqual(["a", "b", "config", "packages", "path", "utils"]);
+  expect(["src/utils/shared.utils.ts", "src/foo/index.ts", "types/x.d.ts", "pkg/__init__.py", "a/B.tsx"].map(fileStem)).toEqual(["shared.utils", "foo", "x", "pkg", "b"]);
+});

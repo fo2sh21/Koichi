@@ -61,6 +61,7 @@ export function clearFile(db: SqlDb, fileId: number): void {
   db.query("DELETE FROM nodes_fts WHERE rowid IN (SELECT id FROM nodes WHERE file_id = ?)").run(fileId);
   db.query("DELETE FROM nodes WHERE file_id = ?").run(fileId);
   db.query("DELETE FROM refs WHERE file_id = ?").run(fileId);
+  db.query("DELETE FROM file_imports WHERE file_id = ?").run(fileId);
 }
 
 export function removeFile(db: SqlDb, fileId: number): void {
@@ -111,6 +112,8 @@ export function writeFile(db: SqlDb, f: FileFacts, x: Extraction, gen: number): 
   }
   const insRef = db.query("INSERT INTO refs(name_id, file_id, kind, lines) VALUES (?, ?, ?, ?)");
   for (const g of grouped.values()) insRef.run(nameId(db, g.name), fileId, g.kind, packLines(g.lines));
+  const insImp = db.query("INSERT OR IGNORE INTO file_imports(file_id, stem) VALUES (?, ?)");
+  for (const stem of x.imports) insImp.run(fileId, stem);
   return fileId;
 }
 
