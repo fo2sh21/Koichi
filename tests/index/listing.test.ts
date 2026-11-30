@@ -35,6 +35,18 @@ describe("gitignore matching", () => {
     expect(isIgnored(l, "docs/a/b/gen", true)).toBe(true);
   });
 
+  test("character classes, negated classes and escapes", () => {
+    const l = [parseIgnore("", ["[._]*.sw[a-p]", ".v[0-9]*/", "[!a]x.ts", String.raw`\#lit`].join("\n"))];
+    expect(isIgnored(l, "src/.foo.swp", false)).toBe(true);
+    expect(isIgnored(l, "_x.swq", false)).toBe(false);
+    expect(isIgnored(l, ".v12", true)).toBe(true);
+    expect(isIgnored(l, ".vx", true)).toBe(false);
+    expect(isIgnored(l, "bx.ts", false)).toBe(true);
+    expect(isIgnored(l, "ax.ts", false)).toBe(false);
+    expect(isIgnored(l, "#lit", false)).toBe(true);
+    expect(isIgnored(l, "a.b", false)).toBe(false);
+  });
+
   test("a nested layer only applies under its base and wins over the root", () => {
     const l = [parseIgnore("", "*.gen.ts\n"), parseIgnore("pkg", "!*.gen.ts\nlocal.ts\n")];
     expect(isIgnored(l, "a.gen.ts", false)).toBe(true);

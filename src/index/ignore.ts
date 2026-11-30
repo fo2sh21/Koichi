@@ -1,5 +1,3 @@
-import { globToRegExp } from "../tools/search_common.ts";
-
 interface Rule {
   glob: RegExp;
   negate: boolean;
@@ -15,6 +13,44 @@ const FOLD = process.platform === "win32";
 
 function fold(s: string): string {
   return FOLD ? s.toLowerCase() : s;
+}
+
+function esc(c: string): string {
+  return /[.*+?^${}()|[\]\\/]/.test(c) ? `\\${c}` : c;
+}
+
+function ignoreGlob(glob: string): RegExp {
+  let re = "^";
+  let i = 0;
+  while (i < glob.length) {
+    const c = glob[i]!;
+    if (c === "*") {
+      let j = i;
+      while (glob[j] === "*") j++;
+      const double = j - i >= 2;
+      i = j;
+      if (double && glob[i] === "/") {
+        i++;
+        re += "(?:.*/)?";
+      } else re += double ? ".*" : "[^/]*";
+      continue;
+    }
+    if (c === "?") re += "[^/]";
+    else if (c === "\\" && i + 1 < glob.length) re += esc(glob[++i]!);
+    else if (c === "[") {
+      const end = glob.indexOf("]", i + 2);
+      if (end < 0) re += esc(c);
+      else {
+        let body = glob.slice(i + 1, end);
+        const neg = body.startsWith("!") || body.startsWith("^");
+        if (neg) body = body.slice(1);
+        re += `[${neg ? "^" : ""}${body.replace(/[\\\]^[]/g, "\\$&")}]`;
+        i = end;
+      }
+    } else re += esc(c);
+    i++;
+  }
+  return new RegExp(`${re}$`);
 }
 
 export function parseIgnore(base: string, text: string): IgnoreLayer {
@@ -36,7 +72,7 @@ export function parseIgnore(base: string, text: string): IgnoreLayer {
     if (line.startsWith("/")) line = line.slice(1);
     const pattern = fold(anchored || line.startsWith("**") ? line : `**/${line}`);
     try {
-      rules.push({ glob: globToRegExp(pattern), negate, dirOnly });
+      rules.push({ glob: ignoreGlob(pattern), negate, dirOnly });
     } catch {
       continue;
     }
