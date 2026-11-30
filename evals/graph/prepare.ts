@@ -7,10 +7,12 @@ function arg(name: string): string | undefined {
 }
 
 const graphDir = graphDefaultDir();
-const only = arg("--repo");
-const names = only === undefined ? Object.keys(loadRepos(graphDir)) : [only];
-for (const name of names) {
-  const r = await prepareRepo(name, { graphDir });
-  console.log(`prepared ${name}: ${r.dir}${r.commit === null ? "" : ` @ ${r.commit.slice(0, 12)}`}`);
+if (import.meta.main) {
+  const only = arg("--repo");
+  const names = only === undefined ? Object.keys(loadRepos(graphDir)) : [only];
+  for (const name of names) {
+    const r = await prepareRepo(name, { graphDir });
+    console.log(`prepared ${name}: ${r.dir}${r.commit === null ? "" : ` @ ${r.commit.slice(0, 12)}`}`);
+  }
+  console.log(`cache: ${join(cacheDir(graphDir))}`);
 }
-console.log(`cache: ${join(cacheDir(graphDir))}`);
