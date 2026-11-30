@@ -208,6 +208,10 @@ export async function cleanupWorkspace(handle: WorkspaceHandle): Promise<string[
       notes.push(`junction cleanup ${j} failed: ${String(err).slice(0, 200)}`);
     }
   }
+  if (notes.length > 0) {
+    notes.push(`workspace ${handle.dir} kept: recursive removal would follow a junction into the shared dir`);
+    return notes;
+  }
   try {
     rmSync(handle.dir, { recursive: true, force: true });
   } catch (err) {

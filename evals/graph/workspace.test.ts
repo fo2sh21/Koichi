@@ -59,6 +59,8 @@ test("create exports one commit, applies patch, overlays shared dirs", async () 
   }
   expect(existsSync(ws.dir)).toBe(false);
   expect(existsSync(join(base.dir, "node_modules", "sentinel.txt"))).toBe(true);
+  expect(existsSync(join(base.dir, "node_modules", "plain", "index.js"))).toBe(true);
+  expect(existsSync(join(base.dir, "node_modules", ".bin", "tool"))).toBe(true);
   expect(existsSync(join(base.dir, "packages", "x", "index.js"))).toBe(true);
   expect(await cleanupWorkspace(ws)).toEqual([]);
 });
