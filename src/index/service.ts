@@ -51,6 +51,10 @@ export class IndexService {
     return run;
   }
 
+  get stateDir(): string {
+    return this.opts.stateDir;
+  }
+
   get dirty(): boolean {
     return this.needFull || this.queued.size > 0;
   }
