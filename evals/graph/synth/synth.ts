@@ -38,15 +38,31 @@ function relImport(fromDir: string, target: string): string {
 
 export function planRepo(count: number, seed: number): FilePlan[] {
   const rand = mulberry32(seed);
+  // Shared pool of nested dirs: real repos share directories (~100 files/dir),
+  // and sharing keeps the tree-object count (hence `git commit` time) small.
+  // Pool is built first from the same stream so output stays seed-deterministic.
+  const l1 = 25;
+  const l2per = 6;
+  const l3per = 4;
+  const pool: string[] = [];
+  for (let a = 0; a < l1; a++) {
+    const d1 = `${DIRS[a % DIRS.length]}${a}`;
+    pool.push(d1);
+    for (let b = 0; b < l2per; b++) {
+      const d2 = `${d1}/${DIRS[(a + b) % DIRS.length]}${b}`;
+      pool.push(d2);
+      for (let c = 0; c < l3per; c++) {
+        pool.push(`${d2}/${DIRS[(a + b + c) % DIRS.length]}${c}`);
+      }
+    }
+  }
   const plans: FilePlan[] = [];
   for (let i = 0; i < count; i++) {
-    const depth = 1 + Math.floor(rand() * 3);
-    const segs: string[] = [];
-    for (let d = 0; d < depth; d++) segs.push(`${DIRS[Math.floor(rand() * DIRS.length)]}${Math.floor(rand() * 40)}`);
+    const dir = pool[Math.floor(rand() * pool.length)]!;
     const r = rand();
     const lang = r < 0.85 ? "ts" : r < 0.95 ? "py" : "go";
     const ext = lang === "ts" ? "ts" : lang === "py" ? "py" : "go";
-    const rel = [...segs, `f${pad(i)}.${ext}`].join("/");
+    const rel = `${dir}/f${pad(i)}.${ext}`;
     const ndefs = 3 + Math.floor(rand() * 6);
     const defs: { name: string; kind: string }[] = [];
     for (let j = 0; j < ndefs; j++) {
@@ -66,16 +82,17 @@ function callFor(kind: string, name: string): string {
   return `${name}(x)`;
 }
 
-export function genTs(plan: FilePlan, idx: number, plans: FilePlan[], rand: () => number): Gen {
+export function genTs(plan: FilePlan, idx: number, plans: FilePlan[], rand: () => number, tsIdx?: number[]): Gen {
   const lines: string[] = [];
   const defs: GoldDef[] = [];
   const calls: CallSite[] = [];
-  const tsIdx = plans.map((p, i) => (p.lang === "ts" && i !== idx ? i : -1)).filter((i) => i >= 0);
+  const peers = tsIdx ?? plans.map((p, i) => (p.lang === "ts" && i !== idx ? i : -1)).filter((i) => i >= 0);
   const usages: string[] = [];
   const seen = new Set<string>();
   const nimp = 1 + Math.floor(rand() * 5);
-  for (let k = 0; k < nimp && tsIdx.length > 0; k++) {
-    const t = tsIdx[Math.floor(rand() * tsIdx.length)]!;
+  for (let k = 0; k < nimp && peers.length > 0; k++) {
+    const t = peers[Math.floor(rand() * peers.length)]!;
+    if (t === idx) continue;
     const names = plans[t]!.defs.filter((d) => !seen.has(d.name)).slice(0, 2);
     if (names.length === 0) continue;
     for (const d of names) {
@@ -116,16 +133,17 @@ function exprName(expr: string): string {
   return m?.[1] ?? expr;
 }
 
-export function genPy(plan: FilePlan, idx: number, plans: FilePlan[], rand: () => number): Gen {
+export function genPy(plan: FilePlan, idx: number, plans: FilePlan[], rand: () => number, pyIdx?: number[]): Gen {
   const lines: string[] = [];
   const defs: GoldDef[] = [];
   const calls: CallSite[] = [];
-  const pyIdx = plans.map((p, i) => (p.lang === "py" && i !== idx ? i : -1)).filter((i) => i >= 0);
+  const peers = pyIdx ?? plans.map((p, i) => (p.lang === "py" && i !== idx ? i : -1)).filter((i) => i >= 0);
   const usages: string[] = [];
   const seen = new Set<string>();
   const nimp = 1 + Math.floor(rand() * 5);
-  for (let k = 0; k < nimp && pyIdx.length > 0; k++) {
-    const t = pyIdx[Math.floor(rand() * pyIdx.length)]!;
+  for (let k = 0; k < nimp && peers.length > 0; k++) {
+    const t = peers[Math.floor(rand() * peers.length)]!;
+    if (t === idx) continue;
     const names = plans[t]!.defs.filter((d) => !seen.has(d.name)).slice(0, 2);
     if (names.length === 0) continue;
     for (const d of names) {
@@ -177,8 +195,16 @@ export function genGo(plan: FilePlan, idx: number): Gen {
 }
 
 function git(cwd: string, args: string[]): void {
-  const p = spawnSync("git", args, { cwd, encoding: "utf8" });
-  if (p.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${String(p.stderr ?? p.stdout).slice(0, 300)}`);
+  // fsyncObjectFiles=false: durability does not matter for a throwaway fixture repo,
+  // and fsyncing 20k loose objects costs minutes on Windows. Does not affect hashes.
+  // gc.auto=0: the 20k blobs exceed gc.auto's threshold and commit would otherwise
+  // trigger a full repack+prune inline. Also hash-neutral.
+  const full = ["-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.fsyncObjectFiles=false", "-c", "gc.auto=0", ...args];
+  const p = spawnSync("git", full, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (p.status !== 0) {
+    const err = String(p.stderr ?? p.stdout ?? p.error ?? "unknown");
+    throw new Error(`git ${args.join(" ")} failed: ${err.trim().slice(-300)}`);
+  }
 }
 
 function writeRel(out: string, rel: string, text: string): void {
@@ -199,7 +225,7 @@ function extendToLines(text: string, rel: string, idx: number, defs: GoldDef[], 
   return `${lines.join("\n")}\n`;
 }
 
-export function buildSynth(out: string, count: number, seed: number): { set: GoldSet; ms: number } {
+export function buildSynth(out: string, count: number, seed: number): { set: GoldSet; ms: number; msGen: number; msGit: number } {
   const started = Date.now();
   const rand = mulberry32(seed ^ 0x9e3779b9);
   const plans = planRepo(count, seed);
@@ -207,8 +233,10 @@ export function buildSynth(out: string, count: number, seed: number): { set: Gol
   const callsByTarget = new Map<string, GoldRef[]>();
   const pending: { plan: FilePlan; gen: Gen }[] = [];
   const bigIdx = new Set(plans.map((p, i) => (p.lang === "ts" ? i : -1)).filter((i) => i >= 0).slice(0, 3));
+  const tsIdx = plans.map((p, i) => (p.lang === "ts" ? i : -1)).filter((i) => i >= 0);
+  const pyIdx = plans.map((p, i) => (p.lang === "py" ? i : -1)).filter((i) => i >= 0);
   plans.forEach((plan, i) => {
-    const gen = plan.lang === "ts" ? genTs(plan, i, plans, rand) : plan.lang === "py" ? genPy(plan, i, plans, rand) : genGo(plan, i);
+    const gen = plan.lang === "ts" ? genTs(plan, i, plans, rand, tsIdx) : plan.lang === "py" ? genPy(plan, i, plans, rand, pyIdx) : genGo(plan, i);
     if (bigIdx.has(i)) gen.text = extendToLines(gen.text, plan.rel, i, gen.defs, 5000);
     pending.push({ plan, gen });
   });
@@ -229,6 +257,8 @@ export function buildSynth(out: string, count: number, seed: number): { set: Gol
   writeRel(out, ".gitignore", "node_modules/\ndist/\n");
   writeRel(out, "node_modules/fake/index.js", "export function fake() {\n  return 1;\n}\n");
   writeRel(out, "dist/bundle.js", "export const bundled = 1;\n");
+  const msGen = Date.now() - started;
+  const gitStarted = Date.now();
   git(out, ["init", "-b", "main"]);
   git(out, ["config", "user.email", "synth@example.com"]);
   git(out, ["config", "user.name", "synth"]);
@@ -250,16 +280,17 @@ export function buildSynth(out: string, count: number, seed: number): { set: Gol
     sampled,
   };
   writeFileSync(join(out, "synth-gold.json"), `${JSON.stringify(set, null, 2)}\n`);
-  return { set, ms: Date.now() - started };
+  const ms = Date.now() - started;
+  return { set, ms, msGen, msGit: Date.now() - gitStarted };
 }
 
 if (import.meta.main) {
   try {
     const args = parseArgs(process.argv.slice(2));
     const out = resolve(need(args, "out"));
-    const { set, ms } = buildSynth(out, Number(args["files"] ?? "20000"), Number(args["seed"] ?? "1"));
+    const { set, ms, msGen, msGit } = buildSynth(out, Number(args["files"] ?? "20000"), Number(args["seed"] ?? "1"));
     const size = set.defs.length;
-    console.log(`files=${set.files.length} defs=${size} refs=${set.sampled.reduce((n, s) => n + s.refs.length, 0)} ms=${ms} out=${out}`);
+    console.log(`files=${set.files.length} defs=${size} refs=${set.sampled.reduce((n, s) => n + s.refs.length, 0)} ms=${ms} msGen=${msGen} msGit=${msGit} out=${out}`);
   } catch (e) {
     console.error(`synth failed: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
