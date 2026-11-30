@@ -1,0 +1,5 @@
+{
+  "nest": { "url": "https://github.com/nestjs/nest.git", "commit": "48cae9f4515923fd06bf9e95f4108aec08c5dbc6", "setup": [["npm", "ci", "--ignore-scripts", "--legacy-peer-deps"]], "shared": ["node_modules", "packages/platform-node/node_modules"], "wsSetup": [] },
+  "poetry": { "url": "https://github.com/python-poetry/poetry.git", "commit": "3cc663a738522c90dc2b50fcadc74e39ada4b73a", "setup": [], "shared": [], "wsSetup": [["uv", "venv", "-q"], ["uv", "pip", "install", "-q", "-e", ".", "pytest", "pytest-mock", "pytest-xdist", "deepdiff", "httpretty", "jaraco.classes", "dulwich", "responses", "pytest-randomly", "coverage"]] },
+  "harness": { "self": true, "shared": ["node_modules"], "wsSetup": [] }
+}

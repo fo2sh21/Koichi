@@ -7,6 +7,8 @@ node_modules/
 evals/baseline.json
 evals/v0/out/
 evals/scenarios/out/
+evals/graph/out/
+evals/graph/.repos/
 evals/polyglot/out/
 dist/
 build/

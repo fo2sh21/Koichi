@@ -1,0 +1,11 @@
+{
+  "id": "fix-tiny",
+  "repo": "harness",
+  "commit": "0000000000000000000000000000000000000000",
+  "kind": "fix",
+  "prompt": "Delete the stray BROKEN marker file from the workspace root.",
+  "refQuestion": false,
+  "gold": { "files": ["BROKEN"] },
+  "test": { "cmd": ["node", "-e", "process.exit(require(\"fs\").existsSync(\"BROKEN\") ? 1 : 0)"], "timeoutSec": 30 },
+  "timeoutSec": 60
+}

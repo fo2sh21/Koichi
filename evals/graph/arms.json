@@ -1,0 +1,5 @@
+{
+  "arms": [
+    { "id": "baseline", "label": "read_file + search only", "config": { "codeGraph": { "enabled": false }, "codeMode": { "enabled": false } } }
+  ]
+}

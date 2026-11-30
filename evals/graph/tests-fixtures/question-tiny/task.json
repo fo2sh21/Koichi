@@ -1,0 +1,11 @@
+{
+  "id": "question-tiny",
+  "repo": "harness",
+  "commit": "0000000000000000000000000000000000000000",
+  "kind": "question",
+  "prompt": "Which file loads and validates graph tasks?",
+  "refQuestion": true,
+  "gold": { "files": ["evals/graph/tasks.ts"], "symbols": ["loadTaskDir"] },
+  "answer": { "mustInclude": ["tasks.ts", "loadTaskDir"] },
+  "timeoutSec": 60
+}
