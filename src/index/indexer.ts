@@ -1,7 +1,7 @@
 import { sha256Hex } from "../core/state-dir.ts";
 import type { SqlDb } from "../core/sqlite.ts";
 import { extract } from "./extract.ts";
-import { listIndexable, readIndexable } from "./listing.ts";
+import { indexReader, listIndexable } from "./listing.ts";
 import { openIndex } from "./schema.ts";
 import { fileRows, flagParseErrors, inTransaction, removeFile, writeFile, type FileFacts } from "./store.ts";
 
@@ -34,6 +34,7 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
   const known = fileRows(db);
   const stats: IndexStats = { listed: listing.files.length, unchanged: 0, indexed: 0, removed: 0, refused: 0, flagged: 0, ms: 0 };
   const gen = inTransaction(db, () => nextGeneration(db));
+  const read1 = indexReader(root, { stateDir: opts.stateDir, maxBytes: opts.maxBytes });
   const seen = new Set<string>();
   type Pending = { facts: FileFacts; x: Awaited<ReturnType<typeof extract>> };
   let pending: Pending[] = [];
@@ -61,7 +62,7 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
       stats.unchanged++;
       continue;
     }
-    const read = readIndexable(root, f.rel, { stateDir: opts.stateDir, maxBytes: opts.maxBytes });
+    const read = read1(f.rel);
     if (!read.ok) {
       stats.refused++;
       continue;

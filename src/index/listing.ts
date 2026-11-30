@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
-import { canonicalFloorChecker, isPolicyWritePath, isSecretPath } from "../tools/path-policy.ts";
+import { canonicalFloorChecker } from "../tools/path-policy.ts";
 import { isIgnored, parseIgnore, type IgnoreLayer } from "./ignore.ts";
 
 export const LANG_BY_EXT: Readonly<Record<string, string>> = {
@@ -110,8 +110,17 @@ export function listIndexable(rootIn: string, opts: ListOpts): Listing {
 
 export type ReadResult = { ok: true; text: string; size: number; mtimeMs: number } | { ok: false; reason: "missing" | "floor" | "outside" | "size" | "binary" | "minified" };
 
-export function readIndexable(rootIn: string, rel: string, opts: ListOpts): ReadResult {
+export function indexReader(rootIn: string, opts: ListOpts): (rel: string) => ReadResult {
   const root = canonical(rootIn);
+  const floor = canonicalFloorChecker(opts.stateDir, root);
+  return (rel) => readOne(root, rel, floor, opts.maxBytes ?? MAX_FILE_BYTES);
+}
+
+export function readIndexable(rootIn: string, rel: string, opts: ListOpts): ReadResult {
+  return indexReader(rootIn, opts)(rel);
+}
+
+function readOne(root: string, rel: string, floor: (abs: string) => boolean, maxBytes: number): ReadResult {
   const abs = resolve(root, rel);
   if (!inside(abs, root)) return { ok: false, reason: "outside" };
   let fd: number;
@@ -132,8 +141,8 @@ export function readIndexable(rootIn: string, rel: string, opts: ListOpts): Read
     const st2 = statSync(real);
     if (!st.isFile() || st.ino !== st2.ino || st.dev !== st2.dev) return { ok: false, reason: "outside" };
     const parts = relative(root, real).split(sep);
-    if (parts.some((p) => FLOOR_DIRS.has(p.toLowerCase())) || isSecretPath(real, opts.stateDir) || isPolicyWritePath(real, root)) return { ok: false, reason: "floor" };
-    if (st.size > (opts.maxBytes ?? MAX_FILE_BYTES)) return { ok: false, reason: "size" };
+    if (parts.some((p) => FLOOR_DIRS.has(p.toLowerCase())) || floor(real)) return { ok: false, reason: "floor" };
+    if (st.size > maxBytes) return { ok: false, reason: "size" };
     const buf = Buffer.alloc(st.size);
     let off = 0;
     while (off < st.size) {
