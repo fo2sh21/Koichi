@@ -1,0 +1,1751 @@
+{
+  "repo": "ts-small",
+  "commit": "hand",
+  "language": "typescript",
+  "source": "hand",
+  "generatedAt": "2026-11-30T14:02:06.412Z",
+  "files": [
+    "consts.ts",
+    "types.ts",
+    "util.ts",
+    "shapes.ts",
+    "main.ts",
+    "account.ts",
+    "store.ts"
+  ],
+  "defs": [
+    {
+      "file": "consts.ts",
+      "name": "MAX_RETRIES",
+      "kind": "variable",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "consts.ts",
+      "name": "DEFAULT_TIMEOUT",
+      "kind": "variable",
+      "line": 3,
+      "endLine": 3,
+      "local": false
+    },
+    {
+      "file": "consts.ts",
+      "name": "INTERNAL_SEED",
+      "kind": "variable",
+      "line": 5,
+      "endLine": 5,
+      "local": false
+    },
+    {
+      "file": "consts.ts",
+      "name": "makeId",
+      "kind": "variable",
+      "line": 7,
+      "endLine": 7,
+      "local": false
+    },
+    {
+      "file": "types.ts",
+      "name": "UserId",
+      "kind": "type",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "types.ts",
+      "name": "User",
+      "kind": "interface",
+      "line": 3,
+      "endLine": 6,
+      "local": false
+    },
+    {
+      "file": "types.ts",
+      "name": "id",
+      "kind": "property",
+      "line": 4,
+      "endLine": 4,
+      "local": false,
+      "container": "User"
+    },
+    {
+      "file": "types.ts",
+      "name": "name",
+      "kind": "property",
+      "line": 5,
+      "endLine": 5,
+      "local": false,
+      "container": "User"
+    },
+    {
+      "file": "types.ts",
+      "name": "Role",
+      "kind": "enum",
+      "line": 9,
+      "endLine": 13,
+      "local": false
+    },
+    {
+      "file": "types.ts",
+      "name": "Admin",
+      "kind": "constant",
+      "line": 10,
+      "endLine": 10,
+      "local": false,
+      "container": "Role"
+    },
+    {
+      "file": "types.ts",
+      "name": "Member",
+      "kind": "constant",
+      "line": 11,
+      "endLine": 11,
+      "local": false,
+      "container": "Role"
+    },
+    {
+      "file": "types.ts",
+      "name": "Guest",
+      "kind": "constant",
+      "line": 12,
+      "endLine": 12,
+      "local": false,
+      "container": "Role"
+    },
+    {
+      "file": "types.ts",
+      "name": "Status",
+      "kind": "type",
+      "line": 15,
+      "endLine": 15,
+      "local": false
+    },
+    {
+      "file": "util.ts",
+      "name": "formatId",
+      "kind": "function",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "util.ts",
+      "name": "formatId",
+      "kind": "function",
+      "line": 2,
+      "endLine": 2,
+      "local": false
+    },
+    {
+      "file": "util.ts",
+      "name": "formatId",
+      "kind": "function",
+      "line": 3,
+      "endLine": 5,
+      "local": false
+    },
+    {
+      "file": "util.ts",
+      "name": "fetchName",
+      "kind": "function",
+      "line": 7,
+      "endLine": 9,
+      "local": false
+    },
+    {
+      "file": "shapes.ts",
+      "name": "Shapes",
+      "kind": "namespace",
+      "line": 2,
+      "endLine": 21,
+      "local": false
+    },
+    {
+      "file": "shapes.ts",
+      "name": "Box",
+      "kind": "interface",
+      "line": 3,
+      "endLine": 6,
+      "local": false,
+      "container": "Shapes"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "w",
+      "kind": "property",
+      "line": 4,
+      "endLine": 4,
+      "local": false,
+      "container": "Box"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "h",
+      "kind": "property",
+      "line": 5,
+      "endLine": 5,
+      "local": false,
+      "container": "Box"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "area",
+      "kind": "function",
+      "line": 8,
+      "endLine": 10,
+      "local": false,
+      "container": "Shapes"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "Square",
+      "kind": "class",
+      "line": 12,
+      "endLine": 20,
+      "local": false,
+      "container": "Shapes"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "w",
+      "kind": "property",
+      "line": 13,
+      "endLine": 13,
+      "local": false,
+      "container": "Square"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "h",
+      "kind": "property",
+      "line": 14,
+      "endLine": 14,
+      "local": false,
+      "container": "Square"
+    },
+    {
+      "file": "shapes.ts",
+      "name": "constructor",
+      "kind": "constructor",
+      "line": 16,
+      "endLine": 19,
+      "local": false,
+      "container": "Square"
+    },
+    {
+      "file": "main.ts",
+      "name": "Account",
+      "kind": "variable",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "DEFAULT_TIMEOUT",
+      "kind": "variable",
+      "line": 2,
+      "endLine": 2,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "makeId",
+      "kind": "variable",
+      "line": 2,
+      "endLine": 2,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "Shapes",
+      "kind": "variable",
+      "line": 3,
+      "endLine": 3,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "Registry",
+      "kind": "variable",
+      "line": 4,
+      "endLine": 4,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "UserAccount",
+      "kind": "variable",
+      "line": 4,
+      "endLine": 4,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "fetchName",
+      "kind": "variable",
+      "line": 5,
+      "endLine": 5,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "formatId",
+      "kind": "variable",
+      "line": 5,
+      "endLine": 5,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "run",
+      "kind": "function",
+      "line": 7,
+      "endLine": 17,
+      "local": false
+    },
+    {
+      "file": "main.ts",
+      "name": "a",
+      "kind": "variable",
+      "line": 8,
+      "endLine": 8,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "main.ts",
+      "name": "b",
+      "kind": "variable",
+      "line": 10,
+      "endLine": 10,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "main.ts",
+      "name": "reg",
+      "kind": "variable",
+      "line": 11,
+      "endLine": 11,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "main.ts",
+      "name": "label",
+      "kind": "variable",
+      "line": 13,
+      "endLine": 13,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "main.ts",
+      "name": "box",
+      "kind": "variable",
+      "line": 14,
+      "endLine": 14,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "main.ts",
+      "name": "total",
+      "kind": "variable",
+      "line": 15,
+      "endLine": 15,
+      "local": true,
+      "container": "run"
+    },
+    {
+      "file": "account.ts",
+      "name": "User",
+      "kind": "variable",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "account.ts",
+      "name": "UserId",
+      "kind": "variable",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "account.ts",
+      "name": "Role",
+      "kind": "variable",
+      "line": 2,
+      "endLine": 2,
+      "local": false
+    },
+    {
+      "file": "account.ts",
+      "name": "Account",
+      "kind": "class",
+      "line": 4,
+      "endLine": 25,
+      "local": false
+    },
+    {
+      "file": "account.ts",
+      "name": "id",
+      "kind": "property",
+      "line": 5,
+      "endLine": 5,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "name",
+      "kind": "property",
+      "line": 6,
+      "endLine": 6,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "role",
+      "kind": "property",
+      "line": 7,
+      "endLine": 7,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "createdAt",
+      "kind": "property",
+      "line": 8,
+      "endLine": 8,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "constructor",
+      "kind": "constructor",
+      "line": 10,
+      "endLine": 13,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "promote",
+      "kind": "method",
+      "line": 15,
+      "endLine": 17,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "describe",
+      "kind": "method",
+      "line": 19,
+      "endLine": 19,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "describe",
+      "kind": "method",
+      "line": 20,
+      "endLine": 20,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "describe",
+      "kind": "method",
+      "line": 21,
+      "endLine": 24,
+      "local": false,
+      "container": "Account"
+    },
+    {
+      "file": "account.ts",
+      "name": "label",
+      "kind": "variable",
+      "line": 22,
+      "endLine": 22,
+      "local": true,
+      "container": "describe"
+    },
+    {
+      "file": "store.ts",
+      "name": "UserAccount",
+      "kind": "variable",
+      "line": 1,
+      "endLine": 1,
+      "local": false
+    },
+    {
+      "file": "store.ts",
+      "name": "Registry",
+      "kind": "class",
+      "line": 3,
+      "endLine": 13,
+      "local": false
+    },
+    {
+      "file": "store.ts",
+      "name": "ids",
+      "kind": "property",
+      "line": 4,
+      "endLine": 4,
+      "local": false,
+      "container": "Registry"
+    },
+    {
+      "file": "store.ts",
+      "name": "add",
+      "kind": "method",
+      "line": 6,
+      "endLine": 8,
+      "local": false,
+      "container": "Registry"
+    },
+    {
+      "file": "store.ts",
+      "name": "count",
+      "kind": "method",
+      "line": 10,
+      "endLine": 12,
+      "local": false,
+      "container": "Registry"
+    }
+  ],
+  "sampled": [
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "Account",
+        "kind": "class",
+        "line": 4,
+        "endLine": 25,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 8,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 17
+        },
+        {
+          "file": "store.ts",
+          "line": 1,
+          "col": 10
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "util.ts",
+        "name": "formatId",
+        "kind": "function",
+        "line": 3,
+        "endLine": 5,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 34
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "store.ts",
+        "name": "add",
+        "kind": "method",
+        "line": 6,
+        "endLine": 8,
+        "local": false,
+        "container": "Registry"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 12,
+          "col": 7
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "Square",
+        "kind": "class",
+        "line": 12,
+        "endLine": 20,
+        "local": false,
+        "container": "Shapes"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 38
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "area",
+        "kind": "function",
+        "line": 8,
+        "endLine": 10,
+        "local": false,
+        "container": "Shapes"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 24
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "run",
+        "kind": "function",
+        "line": 7,
+        "endLine": 17,
+        "local": false
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "Admin",
+        "kind": "constant",
+        "line": 10,
+        "endLine": 10,
+        "local": false,
+        "container": "Role"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 16,
+          "col": 22
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "util.ts",
+        "name": "formatId",
+        "kind": "function",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 34
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "store.ts",
+        "name": "count",
+        "kind": "method",
+        "line": 10,
+        "endLine": 12,
+        "local": false,
+        "container": "Registry"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 58
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "Guest",
+        "kind": "constant",
+        "line": 12,
+        "endLine": 12,
+        "local": false,
+        "container": "Role"
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "util.ts",
+        "name": "formatId",
+        "kind": "function",
+        "line": 2,
+        "endLine": 2,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 34
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "Member",
+        "kind": "constant",
+        "line": 11,
+        "endLine": 11,
+        "local": false,
+        "container": "Role"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 7,
+          "col": 21
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "describe",
+        "kind": "method",
+        "line": 20,
+        "endLine": 20,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "store.ts",
+        "name": "Registry",
+        "kind": "class",
+        "line": 3,
+        "endLine": 13,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 11,
+          "col": 19
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "describe",
+        "kind": "method",
+        "line": 21,
+        "endLine": 24,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "util.ts",
+        "name": "fetchName",
+        "kind": "function",
+        "line": 7,
+        "endLine": 9,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 16,
+          "col": 37
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "describe",
+        "kind": "method",
+        "line": 19,
+        "endLine": 19,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "promote",
+        "kind": "method",
+        "line": 15,
+        "endLine": 17,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 9,
+          "col": 5
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "consts.ts",
+        "name": "DEFAULT_TIMEOUT",
+        "kind": "variable",
+        "line": 3,
+        "endLine": 3,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 36
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "name",
+        "kind": "property",
+        "line": 6,
+        "endLine": 6,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 12,
+          "col": 10
+        },
+        {
+          "file": "account.ts",
+          "line": 22,
+          "col": 37
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "store.ts",
+        "name": "ids",
+        "kind": "property",
+        "line": 4,
+        "endLine": 4,
+        "local": false,
+        "container": "Registry"
+      },
+      "refs": [
+        {
+          "file": "store.ts",
+          "line": 7,
+          "col": 10
+        },
+        {
+          "file": "store.ts",
+          "line": 11,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "constructor",
+        "kind": "constructor",
+        "line": 16,
+        "endLine": 19,
+        "local": false,
+        "container": "Square"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 38
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "Shapes",
+        "kind": "variable",
+        "line": 3,
+        "endLine": 3,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 14
+        },
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 31
+        },
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "DEFAULT_TIMEOUT",
+        "kind": "variable",
+        "line": 2,
+        "endLine": 2,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 36
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "constructor",
+        "kind": "constructor",
+        "line": 10,
+        "endLine": 13,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 8,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 17
+        },
+        {
+          "file": "store.ts",
+          "line": 1,
+          "col": 10
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "createdAt",
+        "kind": "property",
+        "line": 8,
+        "endLine": 8,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "a",
+        "kind": "variable",
+        "line": 8,
+        "endLine": 8,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 9,
+          "col": 3
+        },
+        {
+          "file": "main.ts",
+          "line": 12,
+          "col": 11
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 26
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "label",
+        "kind": "variable",
+        "line": 13,
+        "endLine": 13,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 16,
+          "col": 13
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "label",
+        "kind": "variable",
+        "line": 22,
+        "endLine": 22,
+        "local": true,
+        "container": "describe"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 23,
+          "col": 28
+        },
+        {
+          "file": "account.ts",
+          "line": 23,
+          "col": 50
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "id",
+        "kind": "property",
+        "line": 5,
+        "endLine": 5,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 11,
+          "col": 10
+        },
+        {
+          "file": "main.ts",
+          "line": 12,
+          "col": 13
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 28
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 45
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "Status",
+        "kind": "type",
+        "line": 15,
+        "endLine": 15,
+        "local": false
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "reg",
+        "kind": "variable",
+        "line": 11,
+        "endLine": 11,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 12,
+          "col": 3
+        },
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 54
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "UserAccount",
+        "kind": "variable",
+        "line": 4,
+        "endLine": 4,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "h",
+        "kind": "property",
+        "line": 5,
+        "endLine": 5,
+        "local": false,
+        "container": "Box"
+      },
+      "refs": [
+        {
+          "file": "shapes.ts",
+          "line": 9,
+          "col": 20
+        },
+        {
+          "file": "shapes.ts",
+          "line": 18,
+          "col": 12
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "role",
+        "kind": "property",
+        "line": 7,
+        "endLine": 7,
+        "local": false,
+        "container": "Account"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 16,
+          "col": 10
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "consts.ts",
+        "name": "MAX_RETRIES",
+        "kind": "variable",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": []
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "total",
+        "kind": "variable",
+        "line": 15,
+        "endLine": 15,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 16,
+          "col": 22
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "consts.ts",
+        "name": "INTERNAL_SEED",
+        "kind": "variable",
+        "line": 5,
+        "endLine": 5,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "consts.ts",
+          "line": 7,
+          "col": 64
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "w",
+        "kind": "property",
+        "line": 4,
+        "endLine": 4,
+        "local": false,
+        "container": "Box"
+      },
+      "refs": [
+        {
+          "file": "shapes.ts",
+          "line": 9,
+          "col": 14
+        },
+        {
+          "file": "shapes.ts",
+          "line": 17,
+          "col": 12
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "h",
+        "kind": "property",
+        "line": 14,
+        "endLine": 14,
+        "local": false,
+        "container": "Square"
+      },
+      "refs": [
+        {
+          "file": "shapes.ts",
+          "line": 9,
+          "col": 20
+        },
+        {
+          "file": "shapes.ts",
+          "line": 18,
+          "col": 12
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "consts.ts",
+        "name": "makeId",
+        "kind": "variable",
+        "line": 7,
+        "endLine": 7,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 8,
+          "col": 25
+        },
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 29
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "User",
+        "kind": "interface",
+        "line": 3,
+        "endLine": 6,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 4,
+          "col": 33
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "Shapes",
+        "kind": "namespace",
+        "line": 2,
+        "endLine": 21,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 14
+        },
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 31
+        },
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "Role",
+        "kind": "enum",
+        "line": 9,
+        "endLine": 13,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 7,
+          "col": 9
+        },
+        {
+          "file": "account.ts",
+          "line": 7,
+          "col": 16
+        },
+        {
+          "file": "account.ts",
+          "line": 16,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "UserId",
+        "kind": "type",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 5,
+          "col": 7
+        },
+        {
+          "file": "account.ts",
+          "line": 10,
+          "col": 19
+        },
+        {
+          "file": "types.ts",
+          "line": 4,
+          "col": 7
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "Registry",
+        "kind": "variable",
+        "line": 4,
+        "endLine": 4,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 11,
+          "col": 19
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "Role",
+        "kind": "variable",
+        "line": 2,
+        "endLine": 2,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 7,
+          "col": 9
+        },
+        {
+          "file": "account.ts",
+          "line": 7,
+          "col": 16
+        },
+        {
+          "file": "account.ts",
+          "line": 16,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "box",
+        "kind": "variable",
+        "line": 14,
+        "endLine": 14,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 15,
+          "col": 29
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "UserId",
+        "kind": "variable",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 5,
+          "col": 7
+        },
+        {
+          "file": "account.ts",
+          "line": 10,
+          "col": 19
+        },
+        {
+          "file": "types.ts",
+          "line": 4,
+          "col": 7
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "w",
+        "kind": "property",
+        "line": 13,
+        "endLine": 13,
+        "local": false,
+        "container": "Square"
+      },
+      "refs": [
+        {
+          "file": "shapes.ts",
+          "line": 9,
+          "col": 14
+        },
+        {
+          "file": "shapes.ts",
+          "line": 17,
+          "col": 12
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "fetchName",
+        "kind": "variable",
+        "line": 5,
+        "endLine": 5,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 16,
+          "col": 37
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "id",
+        "kind": "property",
+        "line": 4,
+        "endLine": 4,
+        "local": false,
+        "container": "User"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 11,
+          "col": 10
+        },
+        {
+          "file": "main.ts",
+          "line": 12,
+          "col": 13
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 28
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 45
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "b",
+        "kind": "variable",
+        "line": 10,
+        "endLine": 10,
+        "local": true,
+        "container": "run"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 43
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "makeId",
+        "kind": "variable",
+        "line": 2,
+        "endLine": 2,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 8,
+          "col": 25
+        },
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 29
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "store.ts",
+        "name": "UserAccount",
+        "kind": "variable",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 17
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "types.ts",
+        "name": "name",
+        "kind": "property",
+        "line": 5,
+        "endLine": 5,
+        "local": false,
+        "container": "User"
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 12,
+          "col": 10
+        },
+        {
+          "file": "account.ts",
+          "line": 22,
+          "col": 37
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "shapes.ts",
+        "name": "Box",
+        "kind": "interface",
+        "line": 3,
+        "endLine": 6,
+        "local": false,
+        "container": "Shapes"
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 14,
+          "col": 21
+        },
+        {
+          "file": "shapes.ts",
+          "line": 8,
+          "col": 27
+        },
+        {
+          "file": "shapes.ts",
+          "line": 12,
+          "col": 34
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "account.ts",
+        "name": "User",
+        "kind": "variable",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "account.ts",
+          "line": 4,
+          "col": 33
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "formatId",
+        "kind": "variable",
+        "line": 5,
+        "endLine": 5,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 13,
+          "col": 34
+        }
+      ]
+    },
+    {
+      "def": {
+        "file": "main.ts",
+        "name": "Account",
+        "kind": "variable",
+        "line": 1,
+        "endLine": 1,
+        "local": false
+      },
+      "refs": [
+        {
+          "file": "main.ts",
+          "line": 8,
+          "col": 17
+        },
+        {
+          "file": "main.ts",
+          "line": 10,
+          "col": 17
+        },
+        {
+          "file": "store.ts",
+          "line": 1,
+          "col": 10
+        }
+      ]
+    }
+  ]
+}
