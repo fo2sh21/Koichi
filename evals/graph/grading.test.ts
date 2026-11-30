@@ -130,3 +130,22 @@ test("runTask marks endedOnAsk and falls back when doctor fails", async () => {
   expect(result.doctorOk).toBe(false);
   expect(result.toolCalls).toBe(1);
 });
+
+test("runTask keeps the exec stderr tail when exec fails", async () => {
+  const spawn: GraphSpawn = async (argv) => {
+    if (argv.includes("exec")) return { exitCode: 3, stdout: "", stderr: "provider error: 503\n", timedOut: false };
+    if (argv[0] === "git") return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+    return { exitCode: 1, stdout: "", stderr: "", timedOut: false };
+  };
+  const root = mkdtempSync(join(tmpdir(), "rt3-"));
+  const result = await runTask({
+    task: { id: "q1", repo: "r", kind: "question", prompt: "q?", refQuestion: true, gold: { files: ["a"] }, answer: { mustInclude: ["x"] }, timeoutSec: 10 },
+    arm: { id: "baseline", label: "b", config: {} },
+    runIndex: 0, baseDir: root, commit: "c", taskDir: root, stateDir: root,
+    harnessRoot: root, shared: [], wsSetup: [], spawn, harnessCommit: "h0",
+    makeWorkspace: async () => ({ dir: mkdtempSync(join(root, "ws-")), junctions: [], notes: [] }),
+    now: () => "2026-01-01T00:00:00.000Z",
+  });
+  expect(result.exitCode).toBe(3);
+  expect(result.notes.join(" ")).toContain("exec exit 3: provider error: 503");
+});

@@ -259,6 +259,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       execArgv.push(opts.task.prompt);
       const exec = await spawn(execArgv, { timeoutMs: opts.task.timeoutSec * 1000, env });
       const events = parseEvents(exec.stdout);
+      if (exec.exitCode !== 0 && exec.stderr.trim() !== "") notes.push(`exec exit ${exec.exitCode}: ${exec.stderr.trim().slice(-500)}`);
       const finalText = finalAssistantText(events);
       const asks = countAsks(events);
       const endedOnAsk = asks > 0;
