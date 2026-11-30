@@ -1,0 +1,21 @@
+import { canonical } from "./listing.ts";
+import { IndexService } from "./service.ts";
+
+const open = new Map<string, IndexService>();
+
+export function indexServiceFor(projectRoot: string, stateDir: string, opts: { watch?: boolean; workers?: number } = {}): IndexService {
+  const key = `${canonical(projectRoot)}\n${canonical(stateDir)}`;
+  let svc = open.get(key);
+  if (!svc) {
+    svc = IndexService.open(projectRoot, { stateDir, workers: opts.workers });
+    if (opts.watch !== false) svc.startWatcher();
+    open.set(key, svc);
+  }
+  return svc;
+}
+
+export async function closeIndexServices(): Promise<void> {
+  const all = [...open.values()];
+  open.clear();
+  await Promise.all(all.map((s) => s.close()));
+}
