@@ -149,3 +149,23 @@ test("runTask keeps the exec stderr tail when exec fails", async () => {
   expect(result.exitCode).toBe(3);
   expect(result.notes.join(" ")).toContain("exec exit 3: provider error: 503");
 });
+
+test("runTask keeps the test output tail when the grade fails", async () => {
+  const spawn: GraphSpawn = async (argv) => {
+    if (argv.includes("exec")) return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+    if (argv[0] === "git") return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+    if (argv.includes("grade-cmd")) return { exitCode: 1, stdout: "FAIL m4-grade.spec.ts\n", stderr: "", timedOut: false };
+    return { exitCode: 1, stdout: "", stderr: "", timedOut: false };
+  };
+  const root = mkdtempSync(join(tmpdir(), "rt4-"));
+  const result = await runTask({
+    task: { id: "f1", repo: "r", kind: "fix", prompt: "fix", refQuestion: false, gold: { files: ["a"] }, test: { cmd: ["node", "grade-cmd"], timeoutSec: 5 }, timeoutSec: 10 },
+    arm: { id: "baseline", label: "b", config: {} },
+    runIndex: 0, baseDir: root, commit: "c", taskDir: root, stateDir: root,
+    harnessRoot: root, shared: [], wsSetup: [], spawn, harnessCommit: "h0",
+    makeWorkspace: async () => ({ dir: mkdtempSync(join(root, "ws-")), junctions: [], notes: [] }),
+    now: () => "2026-01-01T00:00:00.000Z",
+  });
+  expect(result.success).toBe(false);
+  expect(result.notes.join(" ")).toContain("test exit 1: FAIL m4-grade.spec.ts");
+});

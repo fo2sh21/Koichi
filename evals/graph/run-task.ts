@@ -293,6 +293,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
         const t = await spawn(cmd, { cwd: wsDir, timeoutMs: (opts.task.test?.timeoutSec ?? 60) * 1000 });
         success = t.exitCode === 0 && !t.timedOut;
         if (t.timedOut) notes.push("test cmd timed out");
+        if (!success) notes.push(`test exit ${t.exitCode}: ${(t.stdout + t.stderr).trim().slice(-800)}`);
       }
       const fpAfter = fingerprintShared(opts.baseDir, opts.shared);
       const sharedDirty = fpAfter !== fpBefore;
