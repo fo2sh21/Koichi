@@ -23,7 +23,7 @@
       "node_modules/vitest/vitest.mjs",
       "run",
       "packages/common/test/m4-grade-rename.spec.ts",
-      "packages/common/test/utils/select-exception-filter-metadata.util.spec.ts",
+      "packages/common/test/utils/",
       "packages/core/test/exceptions",
       "packages/microservices/test/exceptions",
       "packages/websockets/test/exceptions"
