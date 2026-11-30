@@ -1,8 +1,5 @@
-import { runCli } from "./cli.ts";
-import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { isCompiled } from "./compiled.ts";
-import { cleanupOldExecutable } from "./update/swap.ts";
 import { KOICHI_VERSION } from "./version.ts";
 
 export type KoichiRoute = "tui" | "help" | "version" | "cli";
@@ -33,7 +30,10 @@ function printVersion(): void {
 
 export async function koichiMain(argv: string[]): Promise<number> {
   try {
-    if (isCompiled()) await cleanupOldExecutable(process.execPath);
+    if (isCompiled()) {
+      const { cleanupOldExecutable } = await import("./update/swap.ts");
+      await cleanupOldExecutable(process.execPath);
+    }
     const route = routeKoichi(argv);
     if (route === "help") {
       printHelp();
@@ -46,6 +46,8 @@ export async function koichiMain(argv: string[]): Promise<number> {
     if (route === "tui") {
       return await runTuiCommand(argv.map((a) => (a === "-c" ? "--continue" : a)));
     }
+    if (argv[0] === "tui") return await runTuiCommand(argv.slice(1));
+    const [{ runCli }, { sanitizeCliText }] = await Promise.all([import("./cli.ts"), import("./cli-sanitize.ts")]);
     const { exitCode, output } = await runCli(argv);
     if (output !== undefined) console.log(typeof output === "string" ? sanitizeCliText(output) : JSON.stringify(output, null, 2));
     return exitCode;
