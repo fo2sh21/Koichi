@@ -3,6 +3,8 @@
     { "id": "baseline", "label": "read_file + search only", "config": { "codeGraph": { "enabled": false }, "codeMode": { "enabled": false } } },
     { "id": "m4a", "label": "index + cheap tier: repo map, find_symbol, outline, read_symbol", "config": { "codeGraph": { "enabled": true, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
     { "id": "ranges", "label": "read_file with line ranges, no graph", "config": { "codeGraph": { "enabled": true, "tools": false, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
-    { "id": "m4a2", "label": "ranges + graph tools, task-focused 500-token map, symbols in search and range reads, folded imports", "config": { "codeGraph": { "enabled": true, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } }
+    { "id": "m4a2", "label": "ranges + graph tools, task-focused 500-token map, symbols in search and range reads, folded imports", "config": { "codeGraph": { "enabled": true, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
+    { "id": "ranges2", "label": "ranges with re-read stub and compact list_dir off (same as ranges before G2)", "config": { "codeGraph": { "enabled": true, "tools": false, "seenReads": false, "compactListDir": false, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
+    { "id": "g12", "label": "ranges + references in search and range reads, re-read stub, compact list_dir, no repo map", "config": { "codeGraph": { "enabled": true, "repoMap": false, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } }
   ]
 }
