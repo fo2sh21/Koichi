@@ -51,3 +51,5 @@ export function renderOperatorContext(instructions: string, profile?: NodeProfil
   const body = extra ? (instructions ? `${instructions}\n${extra}` : extra) : instructions;
   return ["## Operator instructions", escapeMarkers(body)].join("\n");
 }
+
+export const CODE_GRAPH_GUIDANCE = "## Code navigation\nLocate code with find_symbol or outline, then read it with read_symbol; read whole files only when you need all of them.";

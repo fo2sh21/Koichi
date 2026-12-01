@@ -53,7 +53,7 @@ function trimCharBoundary(buf: Buffer, end: number, total: number): number {
   return end;
 }
 
-function fitJson(content: string, cap: number): string {
+export function fitJson(content: string, cap: number): string {
   if (Buffer.byteLength(JSON.stringify(content), "utf8") <= cap) return content;
   let lo = 0;
   let hi = content.length;
@@ -69,10 +69,11 @@ function fitJson(content: string, cap: number): string {
   return clean(content.slice(0, lo));
 }
 
-function readBounded(
+export function readBounded(
   abs: string,
   expectedSize: number,
   expectedMtimeMs: number,
+  cap: number = MAX_BYTES,
 ): { content: string; bytesRead: number; truncated: boolean } {
   const fd = openSync(abs, "r");
   try {
@@ -80,11 +81,11 @@ function readBounded(
     if (!fst.isFile() || fst.nlink > 1 || fst.size !== expectedSize || fst.mtimeMs !== expectedMtimeMs) {
       throw new Error("file changed between check and read");
     }
-    const buf = Buffer.alloc(MAX_BYTES + 1);
-    const n = readSync(fd, buf, 0, MAX_BYTES + 1, 0);
+    const buf = Buffer.alloc(cap + 1);
+    const n = readSync(fd, buf, 0, cap + 1, 0);
     if (buf.subarray(0, n).includes(0)) throw new Error("binary file refused: NUL byte detected");
-    const truncated = n > MAX_BYTES;
-    const end = truncated ? trimCharBoundary(buf, MAX_BYTES, n) : n;
+    const truncated = n > cap;
+    const end = truncated ? trimCharBoundary(buf, cap, n) : n;
     return { content: fitJson(buf.subarray(0, end).toString("utf8"), 262144), bytesRead: end, truncated };
   } finally {
     closeSync(fd);

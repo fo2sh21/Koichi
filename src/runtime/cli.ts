@@ -33,6 +33,9 @@ import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
+import { effectiveCodeGraph } from "../config/code-graph-config.ts";
+import { resumeCodeGraphOpts } from "./resume-code-graph.ts";
+import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
@@ -594,6 +597,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+        ...resumeCodeGraphOpts(db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode)),
         permissions: mergePermissions(
           DEFAULT_TABLE,
           op.permissions,
@@ -720,6 +724,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
     );
   } finally {
+    await closeIndexServices().catch(() => undefined);
     db.close();
     if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
   }

@@ -9,6 +9,7 @@ import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gatewa
 import type { ProjectGrants } from "../../gateway/policy.ts";
 import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import type { ReviewerConfig } from "../../gateway/review/index.ts";
+import type { EffectiveCodeGraph } from "../../config/code-graph-config.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
@@ -168,6 +169,8 @@ export interface GraphExecutorOptions {
   envelopeDefersToTable?: boolean;
   sessionId?: string;
   reviewer?: ReviewerConfig;
+  /** Absent means off: no index is opened, no repo map, read_file unchanged. */
+  codeGraph?: EffectiveCodeGraph;
 }
 
 export interface ModelDelta {

@@ -4,6 +4,7 @@ import { pairToolResults, type TranscriptItem } from "../core/transcript.ts";
 import { compileAnthropic } from "./compile-anthropic.ts";
 import { escapeMarkers, harnessNote } from "./markers.ts";
 import {
+  CODE_GRAPH_GUIDANCE,
   profileOperatorInstruction,
   renderOperatorContext,
   renderTaskContract,
@@ -40,6 +41,7 @@ export function compilePrefix(
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((d) => ({ type: "function", function: { name: d.name, description: d.description, parameters: wireSchema(d) } }));
   const sections = [KERNEL_INSTRUCTIONS];
+  if (registry.tools.has("find_symbol")) sections.push(CODE_GRAPH_GUIDANCE);
   if (extra.contract) sections.push(renderTaskContract(extra.contract));
   if (extra.operatorInstructions || profileOperatorInstruction(extra.nodeProfile)) {
     sections.push(renderOperatorContext(extra.operatorInstructions ?? "", extra.nodeProfile));

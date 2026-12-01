@@ -10,6 +10,7 @@ import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, runWithInactivityTimeout } from "./guards.ts";
 import { recordToolReadSet } from "../../tools/read-set.ts";
+import { afterCodeGraphTool } from "./code-graph-hooks.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended, pinnedSession } from "./provider-turn.ts";
@@ -496,6 +497,7 @@ export async function dispatchSingleTool(
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
+  afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {
     try {

@@ -17,6 +17,7 @@ import {
 import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
+import { repoMapEntries } from "./repo-map-entries.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
@@ -293,11 +294,16 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const inputs = newInputs(rc, transcript, prompt);
   let hfileEntries: TranscriptEntry[] = [];
   let needsInstructionRewrite = false;
-  if (opts.profile?.instructionFiles !== "off") {
-    hfileEntries = instructionFileEntries(
-      [...transcript, ...inputs.map((e) => e.item)],
-      readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
-    );
+  const mapEntries = await repoMapEntries(opts, [...transcript, ...inputs.map((e) => e.item)]);
+  if (opts.profile?.instructionFiles === "off") inputs.push(...mapEntries);
+  else {
+    hfileEntries = [
+      ...instructionFileEntries(
+        [...transcript, ...inputs.map((e) => e.item)],
+        readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
+      ),
+      ...mapEntries,
+    ];
     const hasThinking = transcript
       .slice(rc.stripThinkingBefore ?? 0)
       .some((i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")));

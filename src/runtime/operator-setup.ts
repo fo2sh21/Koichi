@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig } from "../config/operator.ts";
+import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
@@ -18,6 +19,8 @@ export interface CliOperatorConfig {
   quota?: QuotaConfig;
   pricing?: PricingConfig;
   reviewer?: ReviewerConfig;
+  codeGraph?: CodeGraphConfig;
+  codeMode?: CodeModeConfig;
   warnings: string[];
 }
 
@@ -59,6 +62,8 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
     ...(loaded.config.quota ? { quota: loaded.config.quota } : {}),
     ...(loaded.config.pricing ? { pricing: loaded.config.pricing } : {}),
     ...(loaded.config.reviewer ? { reviewer: loaded.config.reviewer } : {}),
+    ...(loaded.config.codeGraph ? { codeGraph: loaded.config.codeGraph } : {}),
+    ...(loaded.config.codeMode ? { codeMode: loaded.config.codeMode } : {}),
     warnings,
   };
 }

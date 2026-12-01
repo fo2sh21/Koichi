@@ -10,6 +10,8 @@ import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
+import { effectiveCodeGraph } from "../../config/code-graph-config.ts";
+import { codeGraphExecOpts } from "../../tools/code-graph-registry.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
@@ -85,6 +87,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
     ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
     ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
+    ...codeGraphExecOpts(effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
   };
 }
