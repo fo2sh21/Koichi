@@ -1,0 +1,32 @@
+{
+  "id": "clock-format",
+  "repo": "umami",
+  "commit": "d0307440804b104ff66f6b3d256745c19dde227b",
+  "kind": "feature",
+  "prompt": "Add a 12/24-hour clock preference. Add `TIME_FORMATS` (with `h24`) and `DEFAULT_TIME_FORMAT` to `@/lib/constants`, `setTimeFormat` to `@/store/app`, `setHour12(value | undefined)` to `src/lib/lang.ts`, return `timeFormat` from `useLocale`, and make `formatDate` time patterns (p, pp, ppp, pppp and combined ones like PPpp) follow the forced setting while leaving date-only patterns alone. Add the setting to preferences and use it in the weekly traffic chart.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/app/(main)/settings/preferences/PreferenceSettings.tsx",
+      "src/app/(main)/settings/preferences/TimeFormatSetting.tsx",
+      "src/components/hooks/useLocale.ts",
+      "src/components/input/PreferencesButton.tsx",
+      "src/components/messages.ts",
+      "src/components/metrics/WeeklyTraffic.tsx",
+      "src/lib/constants.ts",
+      "src/lib/lang.ts",
+      "src/store/app.ts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/components/hooks/useLocale.test.ts",
+      "src/lib/date.test.ts"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

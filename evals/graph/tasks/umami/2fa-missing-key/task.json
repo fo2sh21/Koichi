@@ -1,0 +1,30 @@
+{
+  "id": "2fa-missing-key",
+  "repo": "umami",
+  "commit": "5ca2be75981e6907e763d789b0f0a7138b15cf20",
+  "kind": "fix",
+  "prompt": "Two-factor auth breaks when the encryption key is not configured. Add `isTwoFactorConfigured()` to `src/lib/two-factor/crypto.ts`; `/api/2fa/status` must report it as not required when unconfigured, and `/api/2fa/setup/initiate` must return a 503 configuration error (add the response helper in `src/lib/response.ts`) without writing anything. Show the error in the setup modal.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/app/api/2fa/setup/initiate/route.ts",
+      "src/app/api/2fa/status/route.ts",
+      "src/components/messages.ts",
+      "src/components/modals/TwoFactorSetupModal.tsx",
+      "src/lib/response.ts",
+      "src/lib/two-factor/crypto.ts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/app/api/2fa/setup/initiate/route.test.ts",
+      "src/app/api/2fa/status/route.test.ts",
+      "src/lib/two-factor/crypto.test.ts"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

@@ -1,0 +1,25 @@
+{
+  "id": "schedule-length",
+  "repo": "healthchecks",
+  "commit": "930f239ca6559e79e1c0c79c881f39766dc519e4",
+  "kind": "fix",
+  "prompt": "Very long OnCalendar schedules are expensive to parse. Reject schedules over 100 characters: the OnCalendar preview must show \"Invalid OnCalendar expression\" (use a form for its input, also validating the timezone and showing \"Invalid timezone\"), and validate_schedule must return `{\"result\": false}`.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "hc/front/forms.py",
+      "hc/front/views.py"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "manage.py",
+      "test",
+      "hc.front.tests.test_oncalendar_preview",
+      "hc.front.tests.test_validate_schedule"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

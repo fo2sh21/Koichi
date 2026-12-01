@@ -1,0 +1,23 @@
+{
+  "id": "update-timeout-never",
+  "repo": "healthchecks",
+  "commit": "c1039ad23395162c5e2f17d324d8ccdaa60a1d14",
+  "kind": "fix",
+  "prompt": "Saving a cron or OnCalendar schedule that never fires (for example Feb 30) crashes the update_timeout view because the next alert time is None. Handle it: the check must still be saved, and its `alert_after` stays None.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "hc/front/views.py"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "manage.py",
+      "test",
+      "hc.front.tests.test_update_timeout"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

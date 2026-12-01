@@ -124,8 +124,8 @@ export async function runBatch(opts: BatchOpts, deps: BatchDeps = {}): Promise<B
     if (done.has(`${p.task.id} ${p.armId} ${p.runIndex}`)) continue;
     const base = bases.get(p.task.repo)!;
     const cfg = repos[p.task.repo];
-    const commit = base.commit ?? p.task.commit;
-    if (commit === undefined) throw new Error(`no commit for self task ${p.task.repo}/${p.task.id}`);
+    const commit = p.task.commit ?? base.commit;
+    if (!commit) throw new Error(`no commit for self task ${p.task.repo}/${p.task.id}`);
     let result: RunResult;
     if (deps.runOne !== undefined) {
       result = await deps.runOne(p, ctx);

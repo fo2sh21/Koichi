@@ -1,0 +1,23 @@
+{
+  "id": "api-nul-chars",
+  "repo": "healthchecks",
+  "commit": "ff4fba48c035d799de9bc843084eddb418bbb37f",
+  "kind": "fix",
+  "prompt": "The Management API accepts NUL characters in check text fields, which the database rejects later. Reject them with a 400 and the error `null characters in {field} are not allowed` for name, desc, failure_kw, success_kw, start_kw, subject, subject_fail and tags.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "hc/api/views.py"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "manage.py",
+      "test",
+      "hc.api.tests.test_create_check"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

@@ -1,0 +1,35 @@
+{
+  "id": "bundle-state-filters",
+  "repo": "linkding",
+  "commit": "460b435110ac98dba42548f84f3bb3798fe108a6",
+  "kind": "feature",
+  "prompt": "Bundles should be able to filter by read state and shared state. Add `filter_unread` and `filter_shared` to `BookmarkBundle`, each a choice of `BookmarkBundle.FILTER_STATE_OFF`/`FILTER_STATE_YES`/`FILTER_STATE_NO` (values \"off\", \"yes\", \"no\"; default off; labels \"All\"/\"Unread\"/\"Read\" and \"All\"/\"Shared\"/\"Unshared\"), with a migration. Expose them in the bundle API serializer, the admin, and the bundle form (template help texts with ids `filter_unread_help` and `filter_shared_help`), and apply them wherever bundle queries are built: yes means only unread (or shared) bookmarks, no means only read (or unshared).",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "bookmarks/admin.py",
+      "bookmarks/api/serializers.py",
+      "bookmarks/forms.py",
+      "bookmarks/models.py",
+      "bookmarks/queries.py",
+      "bookmarks/templates/bundles/form.html"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "bookmarks/tests/test_bundles_api.py",
+      "bookmarks/tests/test_bundles_edit_view.py",
+      "bookmarks/tests/test_bundles_new_view.py",
+      "bookmarks/tests/test_bundles_preview_view.py",
+      "bookmarks/tests/test_queries.py",
+      "-q",
+      "-p",
+      "no:cacheprovider"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

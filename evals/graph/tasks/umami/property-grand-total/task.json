@@ -1,0 +1,25 @@
+{
+  "id": "property-grand-total",
+  "repo": "umami",
+  "commit": "feb20a9da325a28890f84b7bd8fac92a4a158348",
+  "kind": "fix",
+  "prompt": "Event property tables compute percentages from only the rows they fetched, so an \"Other\" row and shares are wrong when values are capped. Have the event-data values query return a `grandTotal` (count over all values) on each row, and change `getOtherTotal(totals, limit?, grandTotal?)` and `getPropertyTableData(totals, limit, grandTotal?)` in `src/components/property-data/getPropertyTableData.ts` to use it when given. Update the board that calls them.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx",
+      "src/components/property-data/getPropertyTableData.ts",
+      "src/queries/sql/events/getEventDataValues.ts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/components/property-data/getPropertyTableData.test.ts"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

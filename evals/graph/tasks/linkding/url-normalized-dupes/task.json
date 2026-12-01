@@ -1,0 +1,35 @@
+{
+  "id": "url-normalized-dupes",
+  "repo": "linkding",
+  "commit": "96176ba50e3f07e3bf6fef6091337a53b7dd1d39",
+  "kind": "feature",
+  "prompt": "Duplicate detection only matches exact URLs. Add `normalize_url(url)` to `bookmarks/utils.py` (lowercase scheme and host, keep port and credentials, strip trailing slashes from the path, sort query parameters, keep the fragment; return the input unchanged when it cannot be parsed, and \"\" for empty input), store the result in a new indexed `Bookmark.url_normalized` field set on save (migration plus a data migration for existing rows), and use it for every \"does this URL already exist\" check: the bookmark form, the API check route and the bookmark create service.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "bookmarks/api/routes.py",
+      "bookmarks/forms.py",
+      "bookmarks/models.py",
+      "bookmarks/services/bookmarks.py",
+      "bookmarks/utils.py"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "bookmarks/tests/test_bookmark_edit_view.py",
+      "bookmarks/tests/test_bookmarks_api.py",
+      "bookmarks/tests/test_bookmarks_service.py",
+      "bookmarks/tests/test_utils.py",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "-k",
+      "not parse_timestamp"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

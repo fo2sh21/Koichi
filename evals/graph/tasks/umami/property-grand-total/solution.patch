@@ -1,0 +1,168 @@
+diff --git a/packages/api-client/src/generated/types.ts b/packages/api-client/src/generated/types.ts
+index 78aac94e3..f1411aac3 100644
+--- a/packages/api-client/src/generated/types.ts
++++ b/packages/api-client/src/generated/types.ts
+@@ -16212,6 +16212,7 @@ export interface operations {
+         };
+         content: {
+           'application/json': {
++            grandTotal: number;
+             total: number;
+             value: string;
+           }[];
+diff --git a/src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx b/src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx
+index 37779746f..94236f46b 100644
+--- a/src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx
++++ b/src/app/(main)/websites/[websiteId]/events/BoardEventProperties.tsx
+@@ -5,7 +5,10 @@ import { Empty } from '@/components/common/Empty';
+ import { LoadingPanel } from '@/components/common/LoadingPanel';
+ import { useMessages, usePropertyValuesQuery } from '@/components/hooks';
+ import { ListTable } from '@/components/metrics/ListTable';
+-import { getPropertyTableData } from '@/components/property-data/getPropertyTableData';
++import {
++  getOtherTotal,
++  getPropertyTableData,
++} from '@/components/property-data/getPropertyTableData';
+ import { CHART_COLORS, DATA_TYPE } from '@/lib/constants';
+ 
+ const STACKED_LAYOUT_WIDTH = 900;
+@@ -38,14 +41,17 @@ export function BoardEventProperties({
+   );
+ 
+   // The values endpoint covers every data type; the series endpoint only returns strings and booleans.
+-  const totals = ((data ?? []) as { value: string; total: number }[])
++  const rows = (data ?? []) as { value: string; total: number; grandTotal?: number }[];
++  const totals = rows
+     .map(({ value, total }) => ({ value: String(value), total: Number(total) }))
+     .sort((a, b) => b.total - a.total);
++  // The server returns its top 100 values; grandTotal also counts the ones past that limit.
++  const grandTotal = rows.length ? Number(rows[0].grandTotal) || undefined : undefined;
+   const itemLimit = Number(limit) || 10;
+-  const items = getPropertyTableData(totals, itemLimit);
++  const items = getPropertyTableData(totals, itemLimit, grandTotal);
+ 
+-  // The pie gets an "Other" slice for the values past the limit, so its shares match the table's.
+-  const otherTotal = totals.slice(itemLimit).reduce((sum, { total }) => sum + total, 0);
++  // The pie gets an "Other" slice for everything not shown, so its shares match the table's.
++  const otherTotal = getOtherTotal(totals, itemLimit, grandTotal);
+   const chartData = {
+     labels: [...items.map(({ label }) => label), ...(otherTotal ? [t(labels.other)] : [])],
+     datasets: [
+diff --git a/src/app/api/websites/[websiteId]/event-data/values/contract.generated.ts b/src/app/api/websites/[websiteId]/event-data/values/contract.generated.ts
+index 49368c9de..83728e362 100644
+--- a/src/app/api/websites/[websiteId]/event-data/values/contract.generated.ts
++++ b/src/app/api/websites/[websiteId]/event-data/values/contract.generated.ts
+@@ -341,8 +341,11 @@ const operation1 = defineOperation({
+                   total: {
+                     type: 'number',
+                   },
++                  grandTotal: {
++                    type: 'number',
++                  },
+                 },
+-                required: ['value', 'total'],
++                required: ['value', 'total', 'grandTotal'],
+               },
+             },
+           },
+diff --git a/src/components/property-data/getPropertyTableData.ts b/src/components/property-data/getPropertyTableData.ts
+index 9d6659632..b6ac974ba 100644
+--- a/src/components/property-data/getPropertyTableData.ts
++++ b/src/components/property-data/getPropertyTableData.ts
+@@ -3,10 +3,12 @@ export interface PropertyTotal {
+   total: number;
+ }
+ 
+-// Percentages are taken against the total of every value, then the rows are cut to the limit,
+-// so a top 10 out of many values shows each value's real share.
+-export function getPropertyTableData(totals: PropertyTotal[], limit?: number) {
+-  const sum = totals.reduce((acc, { total }) => acc + total, 0);
++// Percentages are taken against grandTotal (the server's total for every value, including those
++// past its top-100 limit) when given, otherwise against the sum of the rows. The rows are then cut
++// to the limit, so a top 10 out of many values shows each value's real share.
++export function getPropertyTableData(totals: PropertyTotal[], limit?: number, grandTotal?: number) {
++  const rowsSum = totals.reduce((acc, { total }) => acc + total, 0);
++  const sum = grandTotal && grandTotal >= rowsSum ? grandTotal : rowsSum;
+ 
+   if (!totals.length || sum === 0) {
+     return [];
+@@ -18,3 +20,17 @@ export function getPropertyTableData(totals: PropertyTotal[], limit?: number) {
+     percent: 100 * (total / sum),
+   }));
+ }
++
++// What the pie's "Other" slice holds: everything not in the displayed rows, including values the
++// server left out past its top-100 limit when grandTotal is given. Like getPropertyTableData, a
++// limit of 0 or undefined shows every row.
++export function getOtherTotal(totals: PropertyTotal[], limit?: number, grandTotal?: number) {
++  const rowsSum = totals.reduce((acc, { total }) => acc + total, 0);
++  const sum = grandTotal && grandTotal >= rowsSum ? grandTotal : rowsSum;
++  const shown = (limit ? totals.slice(0, limit) : totals).reduce(
++    (acc, { total }) => acc + total,
++    0,
++  );
++
++  return sum - shown;
++}
+diff --git a/src/queries/sql/events/getEventDataValues.ts b/src/queries/sql/events/getEventDataValues.ts
+index bc95a3bb1..190d7c3e7 100644
+--- a/src/queries/sql/events/getEventDataValues.ts
++++ b/src/queries/sql/events/getEventDataValues.ts
+@@ -9,6 +9,8 @@ const FUNCTION_NAME = 'getEventDataValues';
+ interface WebsiteEventData {
+   value: string;
+   total: number;
++  // Sum of every value's total, taken before the top-100 limit, so callers can compute real shares.
++  grandTotal: number;
+ }
+ 
+ export async function getEventDataValues(
+@@ -42,7 +44,8 @@ async function relationalQuery(
+       `
+       select
+         array_item.value as "value",
+-        count(*) as "total"
++        count(*) as "total",
++        (sum(count(*)) over ())::bigint as "grandTotal"
+       from event_data
+       join website_event on website_event.event_id = event_data.website_event_id
+         and website_event.website_id = {{websiteId::uuid}}
+@@ -74,7 +77,8 @@ async function relationalQuery(
+         when data_type = 4 then ${getDateSQL('date_value', 'hour')}
+         else string_value
+       end as "value",
+-      count(*) as "total"
++      count(*) as "total",
++      (sum(count(*)) over ())::bigint as "grandTotal"
+     from event_data
+     join website_event on website_event.event_id = event_data.website_event_id
+       and website_event.website_id = {{websiteId::uuid}}
+@@ -101,7 +105,7 @@ async function clickhouseQuery(
+   websiteId: string,
+   eventName: string | undefined,
+   filters: QueryFilters & { propertyName?: string; dataType?: number },
+-): Promise<{ value: string; total: number }[]> {
++): Promise<WebsiteEventData[]> {
+   const { rawQuery, parseFilters } = clickhouse;
+   const { dataType } = filters;
+   const { filterQuery, cohortQuery, queryParams } = parseFilters({ ...filters, websiteId });
+@@ -113,7 +117,8 @@ async function clickhouseQuery(
+       `
+       select
+         arrayJoin(JSONExtract(ifNull(event_data.string_value, '[]'), 'Array(String)')) as "value",
+-        count(*) as "total"
++        count(*) as "total",
++        sum(count(*)) over () as "grandTotal"
+       from event_data
+       any left join (
+             select *
+@@ -147,7 +152,8 @@ async function clickhouseQuery(
+       multiIf(data_type = 2, replaceAll(string_value, '.0000', ''),
+               data_type = 4, toString(date_trunc('hour', date_value)),
+               string_value) as "value",
+-      count(*) as "total"
++      count(*) as "total",
++      sum(count(*)) over () as "grandTotal"
+     from event_data
+     any left join (
+           select *

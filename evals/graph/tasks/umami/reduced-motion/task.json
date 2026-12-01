@@ -1,0 +1,27 @@
+{
+  "id": "reduced-motion",
+  "repo": "umami",
+  "commit": "2b6ac5a35cfab7a23c3e472817c844a4e3a3dd99",
+  "kind": "feature",
+  "prompt": "Respect the reduced-motion OS setting. Add a `useReducedMotion()` hook in `src/components/hooks/useReducedMotion.ts` (subscribes to `(prefers-reduced-motion: reduce)` via matchMedia, false on the server, unsubscribes on unmount) and make `MetricCard`, `PerformanceCard` and `ListTable` skip their animations when it is true.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/components/hooks/useReducedMotion.ts",
+      "src/components/metrics/ListTable.tsx",
+      "src/components/metrics/MetricCard.tsx",
+      "src/components/metrics/PerformanceCard.tsx"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/components/hooks/useReducedMotion.test.tsx",
+      "src/components/metrics/reducedMotion.test.tsx"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

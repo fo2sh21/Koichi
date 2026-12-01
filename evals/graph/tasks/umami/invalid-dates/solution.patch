@@ -1,0 +1,213 @@
+diff --git a/src/components/common/DateDisplay.tsx b/src/components/common/DateDisplay.tsx
+index 0bece8aed..785d92f52 100644
+--- a/src/components/common/DateDisplay.tsx
++++ b/src/components/common/DateDisplay.tsx
+@@ -1,11 +1,16 @@
+ import { Icon, Row, Text } from '@umami/react-zen';
+-import { differenceInDays, isSameDay } from 'date-fns';
++import { differenceInDays, isSameDay, isValid } from 'date-fns';
+ import { useLocale } from '@/components/hooks';
+ import { Calendar } from '@/components/icons';
+ import { formatDate } from '@/lib/date';
+ 
+ export function DateDisplay({ startDate, endDate }) {
+   const { locale } = useLocale();
++
++  if (!startDate || !endDate || !isValid(startDate) || !isValid(endDate)) {
++    return null;
++  }
++
+   const isSingleDate = differenceInDays(endDate, startDate) === 0;
+ 
+   return (
+diff --git a/src/components/hooks/useDateRange.ts b/src/components/hooks/useDateRange.ts
+index f47cb6542..b30e7ec40 100644
+--- a/src/components/hooks/useDateRange.ts
++++ b/src/components/hooks/useDateRange.ts
+@@ -12,17 +12,21 @@ export function useDateRange(options: { ignoreOffset?: boolean; timezone?: strin
+   } = useNavigation();
+   const { locale } = useLocale();
+   const dateRange = useMemo(() => {
+-    const dateRangeObject = parseDateRange(
++    let dateRangeObject = parseDateRange(
+       date || getItem(DATE_RANGE_CONFIG) || DEFAULT_DATE_RANGE_VALUE,
+       unit,
+       locale,
+       options.timezone,
+     );
+ 
++    if (!dateRangeObject) {
++      dateRangeObject = parseDateRange(DEFAULT_DATE_RANGE_VALUE, unit, locale, options.timezone);
++    }
++
+     return !options.ignoreOffset && offset
+       ? getOffsetDateRange(dateRangeObject, +offset)
+       : dateRangeObject;
+-  }, [date, unit, offset, options]);
++  }, [date, unit, offset, options, locale]);
+ 
+   const now = new Date();
+   const dateCompare = getCompareDate(
+diff --git a/src/components/input/DateFilter.tsx b/src/components/input/DateFilter.tsx
+index be8af8e96..7b627e101 100644
+--- a/src/components/input/DateFilter.tsx
++++ b/src/components/input/DateFilter.tsx
+@@ -93,7 +93,7 @@ export function DateFilter({
+   };
+ 
+   const renderValue = ({ defaultChildren }) => {
+-    return value?.startsWith('range') || renderDate ? (
++    return (value?.startsWith('range') || renderDate) && startDate && endDate ? (
+       <DateDisplay startDate={startDate} endDate={endDate} />
+     ) : (
+       defaultChildren
+diff --git a/src/components/metrics/DatePickerForm.tsx b/src/components/metrics/DatePickerForm.tsx
+index 134acbbe1..88b8e3d9e 100644
+--- a/src/components/metrics/DatePickerForm.tsx
++++ b/src/components/metrics/DatePickerForm.tsx
+@@ -1,5 +1,5 @@
+ import { Button, Calendar, Column, Row, ToggleGroup, ToggleGroupItem } from '@umami/react-zen';
+-import { endOfDay, isAfter, isBefore, isSameDay, startOfDay } from 'date-fns';
++import { endOfDay, isAfter, isBefore, isSameDay, isValid, startOfDay } from 'date-fns';
+ import { useState } from 'react';
+ import { useMessages } from '@/components/hooks';
+ 
+@@ -15,21 +15,49 @@ export function DatePickerForm({
+   onClose,
+ }) {
+   const [selected, setSelected] = useState<any>([
+-    isSameDay(defaultStartDate, defaultEndDate) ? FILTER_DAY : FILTER_RANGE,
++    isValid(defaultStartDate) &&
++    isValid(defaultEndDate) &&
++    isSameDay(defaultStartDate, defaultEndDate)
++      ? FILTER_DAY
++      : FILTER_RANGE,
+   ]);
+-  const [date, setDate] = useState(defaultStartDate || new Date());
+-  const [startDate, setStartDate] = useState(defaultStartDate || new Date());
+-  const [endDate, setEndDate] = useState(defaultEndDate || new Date());
++  const [date, setDate] = useState(isValid(defaultStartDate) ? defaultStartDate : new Date());
++  const [startDate, setStartDate] = useState(
++    isValid(defaultStartDate) ? defaultStartDate : new Date(),
++  );
++  const [endDate, setEndDate] = useState(isValid(defaultEndDate) ? defaultEndDate : new Date());
+   const { t, labels } = useMessages();
+ 
++  const isInvalidDate = !date || !isValid(date);
++  const isInvalidRange =
++    !startDate ||
++    !endDate ||
++    !isValid(startDate) ||
++    !isValid(endDate) ||
++    isAfter(startDate, endDate);
++
+   const disabled = selected.includes(FILTER_DAY)
+-    ? isAfter(minDate, date) && isBefore(maxDate, date)
+-    : isAfter(startDate, endDate);
++    ? isInvalidDate ||
++      Boolean(minDate && isBefore(startOfDay(date), startOfDay(minDate))) ||
++      Boolean(maxDate && isAfter(startOfDay(date), startOfDay(maxDate)))
++    : isInvalidRange ||
++      Boolean(minDate && isBefore(startOfDay(startDate), startOfDay(minDate))) ||
++      Boolean(maxDate && isAfter(startOfDay(endDate), startOfDay(maxDate)));
+ 
+   const handleSave = () => {
++    if (disabled) {
++      return;
++    }
++
+     if (selected.includes(FILTER_DAY)) {
++      if (!isValid(date)) {
++        return;
++      }
+       onChange(`range:${startOfDay(date).getTime()}:${endOfDay(date).getTime()}`);
+     } else {
++      if (!isValid(startDate) || !isValid(endDate)) {
++        return;
++      }
+       onChange(`range:${startOfDay(startDate).getTime()}:${endOfDay(endDate).getTime()}`);
+     }
+   };
+@@ -51,21 +79,29 @@ export function DatePickerForm({
+       </Row>
+       <Column>
+         {selected.includes(FILTER_DAY) && (
+-          <Calendar value={date} minValue={minDate} maxValue={maxDate} onChange={setDate} />
++          <Calendar
++            value={date}
++            minValue={minDate}
++            maxValue={maxDate}
++            onChange={setDate}
++            required
++          />
+         )}
+         {selected.includes(FILTER_RANGE) && (
+           <Row gap wrap="wrap" style={{ margin: '0 auto' }}>
+             <Calendar
+               value={startDate}
+               minValue={minDate}
+-              maxValue={endDate}
++              maxValue={endDate || maxDate}
+               onChange={setStartDate}
++              required
+             />
+             <Calendar
+               value={endDate}
+-              minValue={startDate}
++              minValue={startDate || minDate}
+               maxValue={maxDate}
+               onChange={setEndDate}
++              required
+             />
+           </Row>
+         )}
+diff --git a/src/lib/date.ts b/src/lib/date.ts
+index 6e8e215b7..3ed519817 100644
+--- a/src/lib/date.ts
++++ b/src/lib/date.ts
+@@ -23,6 +23,7 @@ import {
+   isDate,
+   isEqual,
+   isSameDay,
++  isValid,
+   max,
+   min,
+   startOfDay,
+@@ -201,8 +202,20 @@ export function parseDateRange(
+   if (value.startsWith('range')) {
+     const [, startTime, endTime] = value.split(':');
+ 
+-    const startDate = new Date(+startTime);
+-    const endDate = new Date(+endTime);
++    const startTimestamp = Number(startTime);
++    const endTimestamp = Number(endTime);
++
++    if (!startTime || !endTime || Number.isNaN(startTimestamp) || Number.isNaN(endTimestamp)) {
++      return null;
++    }
++
++    const startDate = new Date(startTimestamp);
++    const endDate = new Date(endTimestamp);
++
++    if (!isValid(startDate) || !isValid(endDate)) {
++      return null;
++    }
++
+     const unit = getMinimumUnit(startDate, endDate, true);
+ 
+     return {
+@@ -217,7 +230,13 @@ export function parseDateRange(
+   const date = nowValue;
+   const now = timezone ? toZonedTime(date, timezone) : date;
+   const dateLocale = getDateLocale(locale);
+-  const { num = 1, unit } = parseDateValue(value);
++  const dateValue = parseDateValue(value);
++
++  if (!dateValue) {
++    return null;
++  }
++
++  const { num = 1, unit } = dateValue;
+ 
+   switch (unit) {
+     case 'hour':

@@ -1,0 +1,30 @@
+{
+  "id": "invalid-dates",
+  "repo": "umami",
+  "commit": "dedfcb252490f62ddd28ed7ebacd45164e7203db",
+  "kind": "fix",
+  "prompt": "Invalid or missing dates crash or show NaN in several places. `DateDisplay` must render nothing for a missing or invalid date, `useDateRange` must fall back to the default range for an invalid or unknown saved date value, and `DatePickerForm` must disable Apply when the start is after the end and never emit NaN dates. Put shared date checks in `src/lib/date.ts`.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/components/common/DateDisplay.tsx",
+      "src/components/hooks/useDateRange.ts",
+      "src/components/input/DateFilter.tsx",
+      "src/components/metrics/DatePickerForm.tsx",
+      "src/lib/date.ts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "node",
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "src/components/common/DateDisplay.test.tsx",
+      "src/components/hooks/useDateRange.test.ts",
+      "src/components/metrics/DatePickerForm.test.tsx",
+      "src/lib/date.test.ts"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

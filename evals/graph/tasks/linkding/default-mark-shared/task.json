@@ -1,0 +1,29 @@
+{
+  "id": "default-mark-shared",
+  "repo": "linkding",
+  "commit": "723b843c1360f29bb5908a4a501af756e736f843",
+  "kind": "feature",
+  "prompt": "Add a user setting that makes new bookmarks start as shared. Store it as a boolean field `default_mark_shared` on `UserProfile` (default False, with a migration), show it on the general settings page next to the other bookmark defaults, accept it in the profile form, and when it is on, the new-bookmark form must start with \"shared\" checked.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "bookmarks/forms.py",
+      "bookmarks/models.py",
+      "bookmarks/templates/settings/general.html"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "-m",
+      "pytest",
+      "bookmarks/tests/test_bookmark_new_view.py",
+      "bookmarks/tests/test_settings_general_view.py",
+      "-q",
+      "-p",
+      "no:cacheprovider"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}

@@ -115,7 +115,7 @@ if (import.meta.main) {
     } else {
       const prepared = await prepareRepo(task.repo, { graphDir, harnessRoot });
       base = prepared.dir;
-      commit = prepared.commit ?? cfg.commit!;
+      commit = task.commit ?? prepared.commit ?? cfg.commit!;
     }
     const r = await verifyTask({ task, taskDir: taskDirFor(graphDir, task), baseDir: base, commit, shared: cfg.shared ?? [], wsSetup: cfg.wsSetup ?? [] });
     console.log(`${r.ok ? "pass" : "FAIL"} ${task.repo}/${task.id}${r.ok ? "" : ` :: ${r.notes.join("; ")}`}`);

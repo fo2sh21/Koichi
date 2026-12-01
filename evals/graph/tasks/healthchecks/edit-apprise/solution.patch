@@ -1,0 +1,144 @@
+diff --git a/hc/api/models.py b/hc/api/models.py
+index cfa434d7..7fe79764 100644
+--- a/hc/api/models.py
++++ b/hc/api/models.py
+@@ -1053,6 +1053,7 @@ class Channel(models.Model):
+ 
+     def is_editable(self) -> bool:
+         return self.kind in (
++            "apprise",
+             "email",
+             "gotify",
+             "group",
+diff --git a/hc/front/views.py b/hc/front/views.py
+index a1da2170..d0c1e889 100644
+--- a/hc/front/views.py
++++ b/hc/front/views.py
+@@ -1393,6 +1393,10 @@ def edit_channel(request: AuthenticatedHttpRequest, code: UUID) -> HttpResponse:
+         from hc.integrations.shell.views import shell_form
+ 
+         return shell_form(request, channel)
++    elif channel.kind == "apprise":
++        from hc.integrations.apprise.views import apprise_form
++
++        return apprise_form(request, channel)
+ 
+     return HttpResponseBadRequest()
+ 
+diff --git a/hc/integrations/apprise/forms.py b/hc/integrations/apprise/forms.py
+index f5806372..8de4a39f 100644
+--- a/hc/integrations/apprise/forms.py
++++ b/hc/integrations/apprise/forms.py
+@@ -3,6 +3,6 @@ from __future__ import annotations
+ from django import forms
+ 
+ 
+-class AddAppriseForm(forms.Form):
++class AppriseForm(forms.Form):
+     error_css_class = "has-error"
+     url = forms.CharField(max_length=512)
+diff --git a/hc/integrations/apprise/templates/apprise_form.html b/hc/integrations/apprise/templates/apprise_form.html
+new file mode 100644
+index 00000000..d8450358
+--- /dev/null
++++ b/hc/integrations/apprise/templates/apprise_form.html
+@@ -0,0 +1,49 @@
++{% extends "base_project.html" %}
++{% load humanize static hc_extras %}
++
++{% block title %}Apprise Integration for {{ site_name }}{% endblock %}
++
++{% block content %}
++<div class="row">
++<div class="col-sm-12">
++    <h1>Apprise</h1>
++
++    <p>
++    Identify as many Apprise URLs as you wish. You can use a comma (,) to identify
++		more than on URL if you wish to.
++
++		For a detailed list of all supported Apprise Notification URLs simply
++		<a href="https://github.com/caronc/apprise#popular-notification-services" >click here</a>.
++    </p>
++
++    <h2>Integration Settings</h2>
++
++    <form method="post" class="form-horizontal">
++        {% csrf_token %}
++
++        <div class="form-group {{ form.room_id.css_classes }}">
++            <label for="url" class="col-sm-2 control-label">Apprise URL</label>
++            <div class="col-sm-6">
++                <input
++                    id="url"
++                    type="text"
++                    class="form-control"
++                    name="url"
++                    value="{{ form.url.value|default:"" }}">
++
++                {% if form.url.errors %}
++                <div class="help-block">
++                    {{ form.url.errors|join:"" }}
++                </div>
++                {% endif %}
++            </div>
++        </div>
++        <div class="form-group">
++            <div class="col-sm-offset-2 col-sm-10">
++                <button type="submit" class="btn btn-primary">Save Integration</button>
++            </div>
++        </div>
++    </form>
++</div>
++</div>
++{% endblock %}
+diff --git a/hc/integrations/apprise/views.py b/hc/integrations/apprise/views.py
+index 33a875ed..efae9a86 100644
+--- a/hc/integrations/apprise/views.py
++++ b/hc/integrations/apprise/views.py
+@@ -11,26 +11,32 @@ from hc.accounts.http import AuthenticatedHttpRequest
+ from hc.api.models import Channel
+ from hc.front.decorators import require_setting
+ from hc.front.views import _get_rw_project_for_user
+-from hc.integrations.apprise.forms import AddAppriseForm
++from hc.integrations.apprise.forms import AppriseForm
+ 
+ 
+-@require_setting("APPRISE_ENABLED")
+ @login_required
+-def add(request: AuthenticatedHttpRequest, code: UUID) -> HttpResponse:
+-    project = _get_rw_project_for_user(request, code)
+-
++def apprise_form(request: AuthenticatedHttpRequest, channel: Channel) -> HttpResponse:
++    adding = channel._state.adding
+     if request.method == "POST":
+-        form = AddAppriseForm(request.POST)
++        form = AppriseForm(request.POST)
+         if form.is_valid():
+-            channel = Channel(project=project, kind="apprise")
+             channel.value = form.cleaned_data["url"]
+             channel.save()
+ 
+-            channel.assign_all_checks()
+-            messages.success(request, "The Apprise integration has been added!")
+-            return redirect("hc-channels", project.code)
++            if adding:
++                channel.assign_all_checks()
++                messages.success(request, "The Apprise integration has been added!")
++            return redirect("hc-channels", channel.project.code)
+     else:
+-        form = AddAppriseForm()
++        form = AppriseForm({"url": channel.value})
++
++    ctx = {"page": "channels", "project": channel.project, "form": form}
++    return render(request, "apprise_form.html", ctx)
+ 
+-    ctx = {"page": "channels", "project": project, "form": form}
+-    return render(request, "add_apprise.html", ctx)
++
++@require_setting("APPRISE_ENABLED")
++@login_required
++def add(request: AuthenticatedHttpRequest, code: UUID) -> HttpResponse:
++    project = _get_rw_project_for_user(request, code)
++    channel = Channel(project=project, kind="apprise")
++    return apprise_form(request, channel)

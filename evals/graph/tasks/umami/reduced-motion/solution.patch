@@ -1,0 +1,173 @@
+diff --git a/src/components/hooks/useReducedMotion.ts b/src/components/hooks/useReducedMotion.ts
+new file mode 100644
+index 000000000..4d8077938
+--- /dev/null
++++ b/src/components/hooks/useReducedMotion.ts
+@@ -0,0 +1,22 @@
++import { useSyncExternalStore } from 'react';
++
++const QUERY = '(prefers-reduced-motion: reduce)';
++
++function subscribe(onChange: () => void) {
++  const media = window.matchMedia?.(QUERY);
++  media?.addEventListener('change', onChange);
++  return () => media?.removeEventListener('change', onChange);
++}
++
++function getSnapshot() {
++  return window.matchMedia?.(QUERY).matches ?? false;
++}
++
++// Match the server render during hydration before reading the browser setting.
++function getServerSnapshot() {
++  return false;
++}
++
++export function useReducedMotion() {
++  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
++}
+diff --git a/src/components/metrics/ListTable.tsx b/src/components/metrics/ListTable.tsx
+index f06b7cec0..055b75051 100644
+--- a/src/components/metrics/ListTable.tsx
++++ b/src/components/metrics/ListTable.tsx
+@@ -5,6 +5,7 @@ import { List, type RowComponentProps } from 'react-window';
+ import { AnimatedDiv } from '@/components/common/AnimatedDiv';
+ import { Empty } from '@/components/common/Empty';
+ import { useMessages, useMobile } from '@/components/hooks';
++import { useReducedMotion } from '@/components/hooks/useReducedMotion';
+ import { formatLongNumber } from '@/lib/format';
+ 
+ const ITEM_SIZE = 30;
+@@ -43,6 +44,7 @@ export function ListTable({
+ }: ListTableProps) {
+   const { t, labels } = useMessages();
+   const { isPhone } = useMobile();
++  const reducedMotion = useReducedMotion();
+ 
+   const getRow = (row: ListData, index: number) => {
+     const { label, count, percent } = row;
+@@ -53,7 +55,7 @@ export function ListTable({
+         label={renderLabel ? renderLabel(row, index) : (label ?? t(labels.unknown))}
+         value={count}
+         percent={percent}
+-        animate={animate && !virtualize}
++        animate={animate && !virtualize && !reducedMotion}
+         showPercentage={showPercentage}
+         change={renderChange ? renderChange(row, index) : null}
+         formatCount={formatCount}
+@@ -145,7 +147,9 @@ const AnimatedRow = ({
+       >
+         {change}
+         <Text weight="bold">
+-          <AnimatedDiv title={String(value)}>{yText}</AnimatedDiv>
++          <AnimatedDiv title={String(value)}>
++            {animate ? yText : formatCount ? formatCount(y) : formatLongNumber(y)}
++          </AnimatedDiv>
+         </Text>
+       </Row>
+       {showPercentage && (
+@@ -158,7 +162,7 @@ const AnimatedRow = ({
+           color="muted"
+           paddingLeft="3"
+         >
+-          <AnimatedDiv>{widthText}</AnimatedDiv>
++          <AnimatedDiv>{animate ? widthText : `${percent?.toFixed?.(0)}%`}</AnimatedDiv>
+         </Row>
+       )}
+     </Grid>
+diff --git a/src/components/metrics/MetricCard.tsx b/src/components/metrics/MetricCard.tsx
+index b926453be..47bbb11e1 100644
+--- a/src/components/metrics/MetricCard.tsx
++++ b/src/components/metrics/MetricCard.tsx
+@@ -2,6 +2,7 @@ import { Button, Column, Icon, Row, Text, Tooltip, TooltipTrigger } from '@umami
+ import { useSpring, useTransform } from 'motion/react';
+ import { type ReactNode, useEffect } from 'react';
+ import { AnimatedDiv } from '@/components/common/AnimatedDiv';
++import { useReducedMotion } from '@/components/hooks/useReducedMotion';
+ import { Info } from '@/components/icons';
+ import { ChangeLabel } from '@/components/metrics/ChangeLabel';
+ import { formatNumber } from '@/lib/format';
+@@ -28,6 +29,7 @@ export const MetricCard = ({
+   showLabel = true,
+   showChange = false,
+ }: MetricCardProps) => {
++  const reducedMotion = useReducedMotion();
+   const diff = value - change;
+   const pct = diff !== 0 ? ((value - diff) / diff) * 100 : value !== 0 ? 100 : 0;
+   const x = Number(value) || 0;
+@@ -38,12 +40,14 @@ export const MetricCard = ({
+   const pctText = useTransform(pctSpring, n => `${Math.abs(~~n)}%`);
+ 
+   useEffect(() => {
+-    xSpring.set(x);
+-  }, [x, xSpring]);
++    if (reducedMotion) xSpring.jump(x);
++    else xSpring.set(x);
++  }, [x, xSpring, reducedMotion]);
+ 
+   useEffect(() => {
+-    pctSpring.set(p);
+-  }, [p, pctSpring]);
++    if (reducedMotion) pctSpring.jump(p);
++    else pctSpring.set(p);
++  }, [p, pctSpring, reducedMotion]);
+ 
+   return (
+     <Column
+@@ -73,11 +77,13 @@ export const MetricCard = ({
+         </Row>
+       )}
+       <Text size="4xl" weight="bold" wrap="nowrap">
+-        <AnimatedDiv title={value?.toString()}>{valueText}</AnimatedDiv>
++        <AnimatedDiv title={value?.toString()}>
++          {reducedMotion ? formatValue(x) : valueText}
++        </AnimatedDiv>
+       </Text>
+       {showChange && (
+         <ChangeLabel value={change} title={formatValue(change)} reverseColors={reverseColors}>
+-          <AnimatedDiv>{pctText}</AnimatedDiv>
++          <AnimatedDiv>{reducedMotion ? `${Math.abs(~~p)}%` : pctText}</AnimatedDiv>
+         </ChangeLabel>
+       )}
+     </Column>
+diff --git a/src/components/metrics/PerformanceCard.tsx b/src/components/metrics/PerformanceCard.tsx
+index 5422dd35b..acab696ab 100644
+--- a/src/components/metrics/PerformanceCard.tsx
++++ b/src/components/metrics/PerformanceCard.tsx
+@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
+ import { AnimatedDiv } from '@/components/common/AnimatedDiv';
+ import { Badge } from '@/components/common/Badge';
+ import { useMessages } from '@/components/hooks';
++import { useReducedMotion } from '@/components/hooks/useReducedMotion';
+ import { WEB_VITALS_THRESHOLDS } from '@/lib/constants';
+ import { formatNumber } from '@/lib/format';
+ import styles from './PerformanceCard.module.css';
+@@ -40,6 +41,7 @@ export const PerformanceCard = ({
+   selected = false,
+ }: PerformanceCardProps) => {
+   const { t, labels } = useMessages();
++  const reducedMotion = useReducedMotion();
+   const rating = getRating(metric, value);
+   const prevMetricRef = useRef(metric);
+   const metricChanged = prevMetricRef.current !== metric;
+@@ -50,9 +52,9 @@ export const PerformanceCard = ({
+   const display = useTransform(spring, n => formatValue(n));
+ 
+   useEffect(() => {
+-    if (metricChanged) spring.jump(target);
++    if (metricChanged || reducedMotion) spring.jump(target);
+     else spring.set(target);
+-  }, [target, metricChanged, spring]);
++  }, [target, metricChanged, spring, reducedMotion]);
+ 
+   return (
+     <Column
+@@ -71,7 +73,7 @@ export const PerformanceCard = ({
+         {label}
+       </Text>
+       <Text size="4xl" weight="bold" wrap="nowrap">
+-        <AnimatedDiv>{display}</AnimatedDiv>
++        <AnimatedDiv>{reducedMotion ? formatValue(target) : display}</AnimatedDiv>
+       </Text>
+       <Badge variant={RATING_VARIANTS[rating]}>
+         {t(labels[rating === 'needs-improvement' ? 'needsImprovement' : rating])}

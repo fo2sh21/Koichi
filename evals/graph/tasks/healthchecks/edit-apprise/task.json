@@ -1,0 +1,27 @@
+{
+  "id": "edit-apprise",
+  "repo": "healthchecks",
+  "commit": "ac706bacea62bc0cf8ba69c4633046df91377d9d",
+  "kind": "feature",
+  "prompt": "Existing Apprise integrations cannot be edited. Make them editable like the other editable kinds: GET `/integrations/<code>/edit/` shows a form with a \"Save Integration\" button and the current URL, POST with `url` saves it and redirects to the integrations page, and it needs read-write project access. Reuse one form (rename `AddAppriseForm` to `AppriseForm`) and one template for add and edit.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "hc/api/models.py",
+      "hc/front/views.py",
+      "hc/integrations/apprise/forms.py",
+      "hc/integrations/apprise/templates/apprise_form.html",
+      "hc/integrations/apprise/views.py"
+    ]
+  },
+  "test": {
+    "cmd": [
+      ".venv/bin/python",
+      "manage.py",
+      "test",
+      "hc.integrations.apprise.tests.test_edit"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 1800
+}
