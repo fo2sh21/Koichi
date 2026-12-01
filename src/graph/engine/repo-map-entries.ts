@@ -1,9 +1,11 @@
 import { collectToolCallIds, scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../../core/transcript.ts";
+import { taskFocusFiles } from "../../index/focus.ts";
 import { indexServiceFor } from "../../index/services.ts";
 import { repoMapView } from "../../index/views.ts";
 import type { GraphExecutorOptions } from "./types.ts";
 
 const MAP_ID = /^hmap\d+_0$/;
+export const REPO_MAP_BUDGET = 500;
 
 function delivered(transcript: readonly TranscriptItem[]): boolean {
   const ids = new Set<string>();
@@ -15,9 +17,15 @@ function delivered(transcript: readonly TranscriptItem[]): boolean {
 
 export async function repoMapEntries(opts: GraphExecutorOptions, transcript: readonly TranscriptItem[]): Promise<TranscriptEntry[]> {
   if (!opts.codeGraph?.repoMap || !opts.stateDir || delivered(transcript)) return [];
+  const task = transcript.find((i) => i.kind === "user_text");
+  if (!task || task.kind !== "user_text") return [];
   let map: string;
+  let focus: string[];
   try {
-    map = await repoMapView(indexServiceFor(opts.projectRoot, opts.stateDir));
+    const svc = indexServiceFor(opts.projectRoot, opts.stateDir);
+    if (svc.dirty) await svc.refresh();
+    focus = taskFocusFiles(svc, task.text);
+    map = await repoMapView(svc, focus, REPO_MAP_BUDGET);
   } catch {
     return [];
   }
@@ -28,7 +36,7 @@ export async function repoMapEntries(opts: GraphExecutorOptions, transcript: rea
   const id = `hmap${n}_0`;
   const result = scrubTranscriptItem({ kind: "tool_result", toolCallId: id, ok: true, content: map }).item;
   return [
-    { source: "harness", item: { kind: "assistant", text: "", reasoning: [], toolCalls: [{ id, idGenerated: false, name: "repo_map", args: {} }] } },
+    { source: "harness", item: { kind: "assistant", text: "", reasoning: [], toolCalls: [{ id, idGenerated: false, name: "repo_map", args: focus.length > 0 ? { focus } : {} }] } },
     { source: "project_file", item: result },
   ];
 }

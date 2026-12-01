@@ -7,6 +7,7 @@ export interface LspServerConfig {
 
 export interface CodeGraphConfig {
   enabled?: boolean;
+  tools?: boolean;
   repoMap?: boolean;
   outlineFirstRead?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
@@ -18,6 +19,7 @@ export interface CodeModeConfig {
 
 export interface EffectiveCodeGraph {
   enabled: boolean;
+  tools?: false;
   repoMap: boolean;
   outlineFirstRead: boolean;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
@@ -59,7 +61,7 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
   for (const [field, value] of Object.entries(asObject(path, "codeGraph", raw))) {
-    if (field === "enabled" || field === "repoMap" || field === "outlineFirstRead") {
+    if (field === "enabled" || field === "tools" || field === "repoMap" || field === "outlineFirstRead") {
       out[field] = asBool(path, `codeGraph.${field}`, value);
     } else if (field === "lsp") {
       const lsp: NonNullable<CodeGraphConfig["lsp"]> = {};
@@ -109,10 +111,12 @@ export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warni
 
 export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: CodeModeConfig | undefined): EffectiveCodeGraph {
   const enabled = graph?.enabled ?? true;
+  const tools = enabled && (graph?.tools ?? true);
   return {
     enabled,
-    repoMap: enabled && (graph?.repoMap ?? true),
-    outlineFirstRead: enabled && (graph?.outlineFirstRead ?? true),
+    ...(tools || !enabled ? {} : { tools: false as const }),
+    repoMap: tools && (graph?.repoMap ?? true),
+    outlineFirstRead: tools && (graph?.outlineFirstRead ?? true),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };

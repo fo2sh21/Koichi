@@ -64,9 +64,34 @@ export async function findSymbolView(svc: IndexService, query: string, kind?: st
   return out.join("\n") + partial(svc);
 }
 
+const IMPORT_START = /^\s*(import\b|from\s+\S+\s+import\b|export\s+(\*|\{[^}]*\}?|type\s+\{)[^;]*\bfrom\b|(const|let|var)\s+\S+\s*=\s*require\()/;
+const SKIPPABLE = /^\s*($|\/\/|#|\/\*|\*)/;
+
+function importBlock(lines: readonly string[]): [number, number] | null {
+  let first = 0;
+  let last = 0;
+  let depth = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!;
+    if (depth === 0 && !IMPORT_START.test(l)) {
+      if (SKIPPABLE.test(l) || /^\s*["']use \w+["'];?\s*$/.test(l)) continue;
+      break;
+    }
+    if (first === 0) first = i + 1;
+    depth += (l.match(/[({[]/g)?.length ?? 0) - (l.match(/[)}\]]/g)?.length ?? 0);
+    if (depth <= 0) {
+      depth = 0;
+      last = i + 1;
+    }
+  }
+  return first > 0 && last - first >= 2 ? [first, last] : null;
+}
+
 function elide(lines: readonly string[], nodes: readonly NodeRow[], from: number, to: number, depth: number): string[] {
   const cut = new Map<number, number>();
-  let coveredTo = 0;
+  const imports = from === 1 ? importBlock(lines) : null;
+  if (imports) cut.set(imports[0], -imports[1]);
+  let coveredTo = imports?.[1] ?? 0;
   for (const n of nodes) {
     if (n.local || n.line < from || n.endLine > to || n.line <= coveredTo) continue;
     const body = BODY_KINDS.has(n.kind) || (depth <= 0 && CONTAINER_KINDS.has(n.kind) && n.line > from);
@@ -80,6 +105,11 @@ function elide(lines: readonly string[], nodes: readonly NodeRow[], from: number
     const end = cut.get(l);
     if (end === undefined) {
       out.push(lines[l - 1] ?? "");
+      continue;
+    }
+    if (end < 0) {
+      out.push(`⋯ L${l}-${-end} imports (${-end - l + 1} lines)`);
+      l = -end;
       continue;
     }
     const indent = /^\s*/.exec(lines[l - 1] ?? "")![0];
@@ -178,4 +208,18 @@ export async function repoMapView(svc: IndexService, focus: readonly string[] = 
   for (const dir of [...byDir.keys()].sort()) out.push(dir, ...byDir.get(dir)!);
   if (shown < files.length) out.push(`⋯ +${files.length - shown} more files (outline a directory to see them)`);
   return out.join("\n") + partial(svc);
+}
+
+export async function symbolsAt(svc: IndexService, hits: readonly { path: string; line: number }[]): Promise<(string | null)[]> {
+  await ready(svc);
+  const q = svc.db.query(`SELECT n.handle FROM nodes n JOIN files f ON f.id = n.file_id WHERE f.path = ? AND n.local = 0 AND f.stale = 0 AND n.start_line <= ? AND n.end_line >= ? ORDER BY n.end_line - n.start_line LIMIT 1`);
+  return hits.map((h) => (q.get(h.path, h.line, h.line) as { handle: string } | null)?.handle ?? null);
+}
+
+export async function symbolsInRange(svc: IndexService, path: string, from: number, to: number, max = 8): Promise<string[]> {
+  await ready(svc);
+  const rows = svc.db
+    .query(`SELECT n.handle FROM nodes n JOIN files f ON f.id = n.file_id WHERE f.path = ? AND n.local = 0 AND f.stale = 0 AND n.start_line <= ? AND n.end_line >= ? ORDER BY n.start_line, n.end_line DESC LIMIT ?`)
+    .all(path, to, from, max) as { handle: string }[];
+  return rows.map((r) => r.handle);
 }

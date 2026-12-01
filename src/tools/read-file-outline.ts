@@ -2,7 +2,7 @@ import { z } from "zod";
 import { relOf } from "../index/eligible.ts";
 import { langOf } from "../index/listing.ts";
 import { indexServiceFor } from "../index/services.ts";
-import { outlineView } from "../index/views.ts";
+import { outlineView, symbolsInRange } from "../index/views.ts";
 import { deriveValidate, statRegular, type ToolContext, type ToolDef } from "./contracts.ts";
 import { checkReadPath, fitJson, readBounded, readFileTool } from "./read_file.ts";
 
@@ -42,7 +42,14 @@ function rangeRead(args: Args, t: { abs: string; size: number; mtimeMs: number }
   if (to < from) throw new Error(`end_line ${to} is before start_line ${from}`);
   const body = lines.slice(from - 1, to).join("\n");
   const fitted = fitJson(body, RESULT_CAP);
-  return { path: args.path, abs: t.abs, size_at_check: t.size, lines: `${from}-${to} of ${total}${truncated ? "+" : ""}`, truncated: fitted.length < body.length, content: fitted };
+  return { from, to, out: { path: args.path, abs: t.abs, size_at_check: t.size, lines: `${from}-${to} of ${total}${truncated ? "+" : ""}`, truncated: fitted.length < body.length, content: fitted } };
+}
+
+async function rangeSymbols(abs: string, ctx: ToolContext, from: number, to: number): Promise<string[]> {
+  if (!ctx.stateDir) return [];
+  const rel = relOf(ctx.projectRoot, abs);
+  if (rel === null || langOf(rel) === undefined) return [];
+  return symbolsInRange(indexServiceFor(ctx.projectRoot, ctx.stateDir), rel, from, to);
 }
 
 async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> {
@@ -53,25 +60,37 @@ async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> 
   return text.startsWith(`${rel}  `) ? text : null;
 }
 
-export const readFileOutlineTool: ToolDef = {
-  ...readFileTool,
-  version: "1.1.0",
-  description: `Read a UTF-8 text file. Source files over ${OUTLINE_MIN_LINES} lines return an outline: pass start_line/end_line for a range, or full: true for the raw file.`,
-  inputSchema: readFileOutlineInputSchema,
-  validate: deriveValidate(readFileOutlineInputSchema, (args, projectRoot) => {
-    const r = checkReadPath(args, projectRoot);
-    return "reason" in r ? r.reason : null;
-  }),
-  run: async (raw, ctx) => {
-    const args = raw as Args;
-    const t = target(args, ctx);
-    if (args.start_line !== undefined || args.end_line !== undefined) return rangeRead(args, t);
-    const { content, bytesRead, truncated } = readBounded(t.abs, t.size, t.mtimeMs);
-    const plain = { path: args.path, abs: t.abs, size_at_check: t.size, bytes_read: bytesRead, truncated, content };
-    if (args.full === true || (!truncated && content.split("\n").length <= OUTLINE_MIN_LINES)) return plain;
-    const outline = await outlineOf(t.abs, ctx).catch(() => null);
-    if (outline === null) return plain;
-    const note = "Outline only. Read a symbol with read_symbol path#Name (or path#Class.method), a range with start_line/end_line, or the whole file with full: true.";
-    return { path: args.path, abs: t.abs, size_at_check: t.size, outline: true, content: `${outline}\n${note}` };
-  },
-};
+const OUTLINE_NOTE = "Outline only. Read a symbol with read_symbol path#Name (or path#Class.method), a range with start_line/end_line, or the whole file with full: true.";
+
+export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean }): ToolDef {
+  return {
+    ...readFileTool,
+    version: "1.1.0",
+    description: o.outline
+      ? `Read a UTF-8 text file. Source files over ${OUTLINE_MIN_LINES} lines return an outline: pass start_line/end_line for a range, or full: true for the raw file.`
+      : "Read a UTF-8 text file, or only lines start_line to end_line of it.",
+    inputSchema: readFileOutlineInputSchema,
+    validate: deriveValidate(readFileOutlineInputSchema, (args, projectRoot) => {
+      const r = checkReadPath(args, projectRoot);
+      return "reason" in r ? r.reason : null;
+    }),
+    run: async (raw, ctx) => {
+      const args = raw as Args;
+      const t = target(args, ctx);
+      if (args.start_line !== undefined || args.end_line !== undefined) {
+        const r = rangeRead(args, t);
+        if (!o.symbols) return r.out;
+        const symbols = await rangeSymbols(t.abs, ctx, r.from, r.to).catch(() => []);
+        return symbols.length > 0 ? { ...r.out, symbols } : r.out;
+      }
+      const { content, bytesRead, truncated } = readBounded(t.abs, t.size, t.mtimeMs);
+      const plain = { path: args.path, abs: t.abs, size_at_check: t.size, bytes_read: bytesRead, truncated, content };
+      if (!o.outline || args.full === true || (!truncated && content.split("\n").length <= OUTLINE_MIN_LINES)) return plain;
+      const outline = await outlineOf(t.abs, ctx).catch(() => null);
+      if (outline === null) return plain;
+      return { path: args.path, abs: t.abs, size_at_check: t.size, outline: true, content: `${outline}\n${OUTLINE_NOTE}` };
+    },
+  };
+}
+
+export const readFileOutlineTool = makeReadFileRangeTool({ outline: true, symbols: true });

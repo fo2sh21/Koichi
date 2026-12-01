@@ -1,17 +1,23 @@
 import type { EffectiveCodeGraph } from "../config/code-graph-config.ts";
 import { CODE_GRAPH_TOOLS } from "./code_graph.ts";
-import { readFileOutlineTool } from "./read-file-outline.ts";
+import { makeReadFileRangeTool } from "./read-file-outline.ts";
 import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.ts";
+import { searchCorpusSymbolsTool } from "./search-corpus-symbols.ts";
 
 const built = new Map<string, ToolRegistry>();
 
-export function codeGraphRegistry(cg: Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> | undefined): ToolRegistry {
+type Shape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & { tools?: boolean };
+
+export function codeGraphRegistry(cg: Shape | undefined): ToolRegistry {
   if (!cg?.enabled) return defaultRegistry();
-  const key = cg.outlineFirstRead ? "outline" : "plain";
+  const tools = cg.tools ?? true;
+  const outline = tools && cg.outlineFirstRead;
+  const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}`;
   let reg = built.get(key);
   if (!reg) {
-    const base = [...defaultRegistry().tools.values()].map((d) => (d.name === "read_file" && cg.outlineFirstRead ? readFileOutlineTool : d));
-    reg = createRegistry([...base, ...CODE_GRAPH_TOOLS]);
+    const readFile = makeReadFileRangeTool({ outline, symbols: tools });
+    const base = [...defaultRegistry().tools.values()].map((d) => (d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? searchCorpusSymbolsTool : d));
+    reg = createRegistry(tools ? [...base, ...CODE_GRAPH_TOOLS] : base);
     built.set(key, reg);
   }
   return reg;
