@@ -10,6 +10,9 @@ export interface CodeGraphConfig {
   tools?: boolean;
   repoMap?: boolean;
   outlineFirstRead?: boolean;
+  relations?: boolean;
+  seenReads?: boolean;
+  compactListDir?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
 }
 
@@ -22,6 +25,9 @@ export interface EffectiveCodeGraph {
   tools?: false;
   repoMap: boolean;
   outlineFirstRead: boolean;
+  relations?: false;
+  seenReads?: false;
+  compactListDir?: false;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
@@ -58,11 +64,14 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "seenReads" | "compactListDir";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "seenReads", "compactListDir"]);
+
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
   for (const [field, value] of Object.entries(asObject(path, "codeGraph", raw))) {
-    if (field === "enabled" || field === "tools" || field === "repoMap" || field === "outlineFirstRead") {
-      out[field] = asBool(path, `codeGraph.${field}`, value);
+    if (BOOL_FIELDS.has(field)) {
+      out[field as BoolField] = asBool(path, `codeGraph.${field}`, value);
     } else if (field === "lsp") {
       const lsp: NonNullable<CodeGraphConfig["lsp"]> = {};
       for (const [lf, lv] of Object.entries(asObject(path, "codeGraph.lsp", value))) {
@@ -117,6 +126,9 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(tools || !enabled ? {} : { tools: false as const }),
     repoMap: tools && (graph?.repoMap ?? true),
     outlineFirstRead: tools && (graph?.outlineFirstRead ?? true),
+    ...(tools && graph?.relations === false ? { relations: false as const } : {}),
+    ...(enabled && graph?.seenReads === false ? { seenReads: false as const } : {}),
+    ...(enabled && graph?.compactListDir === false ? { compactListDir: false as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };

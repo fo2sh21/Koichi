@@ -12,6 +12,7 @@ import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
+import type { SeenReads } from "../../tools/seen-reads.ts";
 
 export const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
 
@@ -124,6 +125,7 @@ export class RunContext {
   readonly observations: unknown[];
   readonly trackedPaths: Set<string>;
   readonly readSet: Record<string, string>;
+  readonly seenReads: SeenReads = new Map();
   readonly modelWritten: Set<string>;
   todo: TodoItem[];
   pendingToolsets: string[];

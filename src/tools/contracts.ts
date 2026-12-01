@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { SeenSpan } from "./seen-reads.ts";
 
 export type ToolTier = "read" | "write" | "spawn" | "network" | "gui" | "opaque" | "config" | "persistent";
 export type EffectClass =
@@ -77,6 +78,7 @@ export interface ToolContext {
   allowedTools?: readonly string[];
   knownTools?: readonly string[];
   signal?: AbortSignal;
+  seen?: ReadonlyMap<string, readonly SeenSpan[]>;
 }
 
 export interface ResolvedTarget {

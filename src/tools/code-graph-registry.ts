@@ -1,22 +1,29 @@
 import type { EffectiveCodeGraph } from "../config/code-graph-config.ts";
 import { CODE_GRAPH_TOOLS } from "./code_graph.ts";
+import { listDirCompactTool } from "./list-dir-compact.ts";
 import { makeReadFileRangeTool } from "./read-file-outline.ts";
 import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.ts";
-import { searchCorpusSymbolsTool } from "./search-corpus-symbols.ts";
+import type { ToolDef } from "./contracts.ts";
+import { searchCorpusSymbolsPlainTool, searchCorpusSymbolsTool } from "./search-corpus-symbols.ts";
 
 const built = new Map<string, ToolRegistry>();
 
-type Shape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & { tools?: boolean };
+type Shape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & { tools?: boolean; relations?: boolean; compactListDir?: boolean };
 
 export function codeGraphRegistry(cg: Shape | undefined): ToolRegistry {
   if (!cg?.enabled) return defaultRegistry();
   const tools = cg.tools ?? true;
   const outline = tools && cg.outlineFirstRead;
-  const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}`;
+  const relations = tools && cg.relations !== false;
+  const compact = cg.compactListDir !== false;
+  const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${compact ? "compact" : "list"}`;
   let reg = built.get(key);
   if (!reg) {
-    const readFile = makeReadFileRangeTool({ outline, symbols: tools });
-    const base = [...defaultRegistry().tools.values()].map((d) => (d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? searchCorpusSymbolsTool : d));
+    const readFile = makeReadFileRangeTool({ outline, symbols: tools, relations });
+    const search = relations ? searchCorpusSymbolsTool : searchCorpusSymbolsPlainTool;
+    const swap = (d: ToolDef): ToolDef =>
+      d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
+    const base = [...defaultRegistry().tools.values()].map(swap);
     reg = createRegistry(tools ? [...base, ...CODE_GRAPH_TOOLS] : base);
     built.set(key, reg);
   }

@@ -458,5 +458,6 @@ export function applyRewrite(rc: RunContext, r: Parameters<typeof rewriteTranscr
   rewriteTranscript(rc.db, rc.runId, r);
   rc.transcript = null;
   rc.stripThinkingBefore = null;
+  rc.seenReads.clear();
   rc.usageMark = null;
 }

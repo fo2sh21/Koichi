@@ -2,9 +2,12 @@ import { z } from "zod";
 import { relOf } from "../index/eligible.ts";
 import { langOf } from "../index/listing.ts";
 import { indexServiceFor } from "../index/services.ts";
+import { rangeRelations } from "../index/relations.ts";
 import { outlineView, symbolsInRange } from "../index/views.ts";
 import { deriveValidate, statRegular, type ToolContext, type ToolDef } from "./contracts.ts";
 import { checkReadPath, fitJson, readBounded, readFileTool } from "./read_file.ts";
+import { hashFileSync } from "./read-set.ts";
+import { seenCovers } from "./seen-reads.ts";
 
 export const OUTLINE_MIN_LINES = 300;
 const RANGE_CAP = 4 * 1024 * 1024;
@@ -17,6 +20,7 @@ export const readFileOutlineInputSchema = z.strictObject({
   start_line: line.optional(),
   end_line: line.optional(),
   full: z.boolean().optional(),
+  reread: z.boolean().optional(),
 });
 
 type Args = z.infer<typeof readFileOutlineInputSchema>;
@@ -52,6 +56,22 @@ async function rangeSymbols(abs: string, ctx: ToolContext, from: number, to: num
   return symbolsInRange(indexServiceFor(ctx.projectRoot, ctx.stateDir), rel, from, to);
 }
 
+async function rangeFooter(abs: string, ctx: ToolContext, from: number, to: number): Promise<string[]> {
+  if (!ctx.stateDir) return [];
+  const rel = relOf(ctx.projectRoot, abs);
+  if (rel === null || langOf(rel) === undefined) return [];
+  return rangeRelations(indexServiceFor(ctx.projectRoot, ctx.stateDir), rel, from, to);
+}
+
+const UNCHANGED_NOTE = "You already have these lines from an earlier read_file in this conversation and the file has not changed since. Use that output, or pass reread: true to get them again.";
+
+function unchanged(args: Args, abs: string, ctx: ToolContext, from: number, to: number, total: string): Record<string, unknown> | null {
+  if (!ctx.seen || args.reread === true) return null;
+  const hash = hashFileSync(abs);
+  if (hash === null || !seenCovers(ctx.seen, abs, hash, from, to)) return null;
+  return { path: args.path, unchanged: true, lines: `${from}-${to} of ${total}`, note: UNCHANGED_NOTE };
+}
+
 async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> {
   if (!ctx.stateDir) return null;
   const rel = relOf(ctx.projectRoot, abs);
@@ -62,7 +82,7 @@ async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> 
 
 const OUTLINE_NOTE = "Outline only. Read a symbol with read_symbol path#Name (or path#Class.method), a range with start_line/end_line, or the whole file with full: true.";
 
-export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean }): ToolDef {
+export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; relations?: boolean }): ToolDef {
   return {
     ...readFileTool,
     version: "1.1.0",
@@ -79,11 +99,19 @@ export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean })
       const t = target(args, ctx);
       if (args.start_line !== undefined || args.end_line !== undefined) {
         const r = rangeRead(args, t);
+        const stub = r.out.truncated ? null : unchanged(args, t.abs, ctx, r.from, r.to, r.out.lines.split(" of ")[1]!);
+        if (stub) return stub;
         if (!o.symbols) return r.out;
         const symbols = await rangeSymbols(t.abs, ctx, r.from, r.to).catch(() => []);
-        return symbols.length > 0 ? { ...r.out, symbols } : r.out;
+        const relations = o.relations ? await rangeFooter(t.abs, ctx, r.from, r.to).catch(() => []) : [];
+        return { ...r.out, ...(symbols.length > 0 && { symbols }), ...(relations.length > 0 && { relations }) };
       }
       const { content, bytesRead, truncated } = readBounded(t.abs, t.size, t.mtimeMs);
+      if (!truncated) {
+        const n = Math.max(1, content.split("\n").length);
+        const stub = unchanged(args, t.abs, ctx, 1, n, String(n));
+        if (stub) return stub;
+      }
       const plain = { path: args.path, abs: t.abs, size_at_check: t.size, bytes_read: bytesRead, truncated, content };
       if (!o.outline || args.full === true || (!truncated && content.split("\n").length <= OUTLINE_MIN_LINES)) return plain;
       const outline = await outlineOf(t.abs, ctx).catch(() => null);

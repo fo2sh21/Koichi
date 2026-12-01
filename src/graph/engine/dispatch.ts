@@ -349,6 +349,7 @@ export async function dispatchSingleTool(
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
               signal: rc.opts.signal,
+              ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false ? { seen: rc.seenReads } : {}),
             }),
           ),
     );
