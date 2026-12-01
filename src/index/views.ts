@@ -83,7 +83,7 @@ function elide(lines: readonly string[], nodes: readonly NodeRow[], from: number
       continue;
     }
     const indent = /^\s*/.exec(lines[l - 1] ?? "")![0];
-    out.push(`${indent}⋯ ${end - l + 1} lines`);
+    out.push(`${indent}⋯ L${l}-${end} (${end - l + 1} lines)`);
     l = end;
   }
   return out;

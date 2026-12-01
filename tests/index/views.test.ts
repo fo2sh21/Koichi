@@ -54,10 +54,10 @@ test("find_symbol lists handle, kind, span and signature", async () => {
 test("outline shows the file with bodies elided, and a class at depth 0 folds", async () => {
   const { s } = svc({ "src/store.ts": STORE });
   expect(await outlineView(s, "src/store.ts")).toBe(
-    ["src/store.ts  14 lines", 'import { load } from "./load";', "", "export class UserStore {", "  private cache = new Map<string, string>();", "", "  getUserName(id: string): string {", "    ⋯ 3 lines", "  }", "}", "", "export function helper() { return 1; }", ""].join("\n"),
+    ["src/store.ts  14 lines", 'import { load } from "./load";', "", "export class UserStore {", "  private cache = new Map<string, string>();", "", "  getUserName(id: string): string {", "    ⋯ L7-9 (3 lines)", "  }", "}", "", "export function helper() { return 1; }", ""].join("\n"),
   );
-  expect(await outlineView(s, "src/store.ts", 0)).toContain("export class UserStore {\n  ⋯ 7 lines\n}");
-  expect(await outlineView(s, "src/store.ts#UserStore.getUserName")).toBe("src/store.ts#UserStore.getUserName  method  L6-10\n  getUserName(id: string): string {\n    ⋯ 3 lines\n  }");
+  expect(await outlineView(s, "src/store.ts", 0)).toContain("export class UserStore {\n  ⋯ L4-10 (7 lines)\n}");
+  expect(await outlineView(s, "src/store.ts#UserStore.getUserName")).toBe("src/store.ts#UserStore.getUserName  method  L6-10\n  getUserName(id: string): string {\n    ⋯ L7-9 (3 lines)\n  }");
   expect(await outlineView(s, "src")).toBe("src/\n  store.ts: UserStore, helper");
 });
 
