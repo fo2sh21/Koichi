@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
-import { base64PatternSpans } from "./scrub-base64.ts";
+import { encodedSecretSpans } from "./scrub-encoded.ts";
 
 const MAX_JSON_SCRUB_BYTES = 1_048_576;
 const MIN_LOADED_SECRET_LENGTH = 8;
@@ -204,7 +204,7 @@ function findSecretSpans(text: string, prevIsWord: boolean): Span[] {
       pos += secret.length;
     }
   }
-  spans.push(...base64PatternSpans(text, SECRET_VALUE_PATTERNS, MAX_DECODE_BYTES));
+  spans.push(...encodedSecretSpans(text, SECRET_VALUE_PATTERNS, loadedSecrets, MAX_DECODE_BYTES));
   const view = percentDecodeMapped(text);
   if (view !== null) {
     for (const re of SECRET_VALUE_PATTERNS) {
