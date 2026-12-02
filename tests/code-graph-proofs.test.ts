@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
@@ -9,6 +9,7 @@ import { mergePermissions } from "../src/gateway/permissions/config.ts";
 import { DEFAULT_TABLE } from "../src/gateway/permissions/table.ts";
 import { repoMapEntries } from "../src/graph/engine/repo-map-entries.ts";
 import type { GraphExecutorOptions } from "../src/graph/engine/types.ts";
+import { pruneIndexes, removeProjectIndex } from "../src/index/prune.ts";
 import { closeIndexServices, indexServiceFor } from "../src/index/services.ts";
 import { codeGraphRegistry } from "../src/tools/code-graph-registry.ts";
 import { findSymbolTool, outlineTool, readSymbolTool } from "../src/tools/code_graph.ts";
@@ -96,6 +97,30 @@ describe("doc 37 §27.7 proofs for the code graph", () => {
       expect(await repoMapEntries(exec(mode, { [mode]: { readProject: "deny" } }), transcript)).toEqual([]);
       expect(await repoMapEntries(exec(mode, { [mode]: { readProject: "ask" } }), transcript)).toEqual([]);
     }
+  });
+
+  test("removing a project deletes its index, and a prune drops indexes of projects that no longer exist", async () => {
+    const { base, root, stateDir } = setup();
+    const gone = join(base, "gone");
+    mkdirSync(gone);
+    writeFileSync(join(gone, "g.ts"), "export function gammaOnly() {}\n");
+    const a = indexServiceFor(root, stateDir, { watch: false });
+    await a.refresh();
+    const g = indexServiceFor(gone, stateDir, { watch: false });
+    await g.refresh();
+    const aPath = a.path;
+    const gPath = g.path;
+    expect(await removeProjectIndex(stateDir, root)).toBe(true);
+    expect(existsSync(aPath)).toBe(false);
+    expect(await removeProjectIndex(stateDir, root)).toBe(false);
+    await closeIndexServices();
+    rmSync(gone, { recursive: true, force: true });
+    const kept = indexServiceFor(root, stateDir, { watch: false });
+    await kept.refresh();
+    await closeIndexServices();
+    expect(await pruneIndexes(stateDir)).toEqual([gone]);
+    expect(existsSync(gPath)).toBe(false);
+    expect(existsSync(kept.path)).toBe(true);
   });
 
   test("read_file and run_cmd operands naming the index database are denied", async () => {

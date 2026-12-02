@@ -18,6 +18,7 @@ import { runCalibrateCommand } from "./calibrate-cmd.ts";
 import { auditCache, type CacheAuditReport } from "./audit-cache.ts";
 import { trustCliProject } from "./operator-setup.ts";
 import { runPricingRefreshCommand, runPricingShowCommand } from "./pricing-cmd.ts";
+import { pruneIndexes, removeProjectIndex } from "../index/prune.ts";
 import { runPolicyCommand } from "./cli-policy.ts";
 import { runProcsCommand } from "./cli-procs.ts";
 import { resolveCliLiveOptions, warnIfProviderSwitched } from "./cli-live.ts";
@@ -633,6 +634,13 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return runClientsCommand(args.slice(1), { stateDir });
     }
 
+    if (cmd === "index") {
+      const sub = args[1];
+      if (sub === "remove") return { exitCode: 0, output: { removed: await removeProjectIndex(stateDir, projectRoot), projectRoot } };
+      if (sub === "prune") return { exitCode: 0, output: { removed: await pruneIndexes(stateDir) } };
+      throw new Error("usage: cli.ts index <remove [--project-root dir]|prune>");
+    }
+
     if (cmd === "pricing") {
       const sub = args[1];
       if (sub === "refresh") {
@@ -721,7 +729,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | procs | calibrate | slice | serve | grants`,
+      `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | index | procs | calibrate | slice | serve | grants`,
     );
   } finally {
     await closeIndexServices().catch(() => undefined);

@@ -20,6 +20,14 @@ export async function closeIndexServices(): Promise<void> {
   await Promise.all(all.map((s) => s.close()));
 }
 
+export async function closeIndexService(projectRoot: string, stateDir: string): Promise<void> {
+  const key = `${canonical(projectRoot)}\n${canonical(stateDir)}`;
+  const svc = open.get(key);
+  if (!svc) return;
+  open.delete(key);
+  await svc.close();
+}
+
 export function existingIndexService(projectRoot: string, stateDir: string): IndexService | undefined {
   return open.get(`${canonical(projectRoot)}\n${canonical(stateDir)}`);
 }
