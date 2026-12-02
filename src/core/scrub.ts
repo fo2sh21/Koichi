@@ -205,6 +205,17 @@ function findSecretSpans(text: string, prevIsWord: boolean): Span[] {
   }
   const view = percentDecodeMapped(text);
   if (view !== null) {
+    for (const re of SECRET_VALUE_PATTERNS) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(view.decoded)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex++;
+          continue;
+        }
+        spans.push({ start: view.startOf[m.index]!, end: view.endOf[m.index + m[0].length - 1]! });
+      }
+    }
     for (const secret of loadedSecrets) {
       let pos = 0;
       while ((pos = view.decoded.indexOf(secret, pos)) !== -1) {
