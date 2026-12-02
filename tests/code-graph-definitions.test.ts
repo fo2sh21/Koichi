@@ -79,11 +79,11 @@ test("range reads carry uses, minus definitions already seen", async () => {
   expect(((await off.run({ path: "src/checkout.ts", start_line: 4, end_line: 9 }, ctx)) as { uses?: string[] }).uses).toBeUndefined();
 });
 
-test("definitions is on by default and switches off on its own", () => {
-  const on = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
-  expect(on.tools.get("read_file")!.description).toContain("under uses");
-  const cg = effectiveCodeGraph({ definitions: false }, undefined);
-  expect(cg.definitions).toBe(false);
-  expect(codeGraphRegistry(cg).tools.get("read_file")!.description).not.toContain("under uses");
-  expect("definitions" in effectiveCodeGraph({ tools: false }, undefined)).toBe(false);
+test("definitions is off by default and switches on on its own", () => {
+  const off = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
+  expect(off.tools.get("read_file")!.description).not.toContain("under uses");
+  const cg = effectiveCodeGraph({ definitions: true }, undefined);
+  expect(cg.definitions).toBe(true);
+  expect(codeGraphRegistry(cg).tools.get("read_file")!.description).toContain("under uses");
+  expect("definitions" in effectiveCodeGraph({ tools: false, definitions: true }, undefined)).toBe(false);
 });

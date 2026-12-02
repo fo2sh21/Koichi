@@ -15,7 +15,7 @@ export function codeGraphRegistry(cg: Shape | undefined): ToolRegistry {
   const tools = cg.tools ?? true;
   const outline = tools && cg.outlineFirstRead;
   const relations = tools && cg.relations !== false;
-  const definitions = tools && cg.definitions !== false;
+  const definitions = tools && cg.definitions === true;
   const compact = cg.compactListDir !== false;
   const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}`;
   let reg = built.get(key);

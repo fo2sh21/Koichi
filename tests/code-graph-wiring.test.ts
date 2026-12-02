@@ -72,7 +72,7 @@ test("with the code graph on, the model gets the map, the tools, outline-first r
       stateDir,
       provider,
       alwaysAllow: true,
-      ...codeGraphExecOpts(effectiveCodeGraph(undefined, undefined)),
+      ...codeGraphExecOpts(effectiveCodeGraph({ repoMap: true }, undefined)),
     });
     expect({ status: out.status, reason: out.reason, n: provider.requests.length }).toEqual({ status: "succeeded", reason: undefined, n: 6 });
     const first = JSON.stringify(provider.requests[0]);

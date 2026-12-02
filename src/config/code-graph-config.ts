@@ -27,7 +27,7 @@ export interface EffectiveCodeGraph {
   repoMap: boolean;
   outlineFirstRead: boolean;
   relations?: false;
-  definitions?: false;
+  definitions?: true;
   seenReads?: false;
   compactListDir?: false;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
@@ -126,10 +126,10 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
   return {
     enabled,
     ...(tools || !enabled ? {} : { tools: false as const }),
-    repoMap: tools && (graph?.repoMap ?? true),
+    repoMap: tools && (graph?.repoMap ?? false),
     outlineFirstRead: tools && (graph?.outlineFirstRead ?? true),
     ...(tools && graph?.relations === false ? { relations: false as const } : {}),
-    ...(tools && graph?.definitions === false ? { definitions: false as const } : {}),
+    ...(tools && graph?.definitions === true ? { definitions: true as const } : {}),
     ...(enabled && graph?.seenReads === false ? { seenReads: false as const } : {}),
     ...(enabled && graph?.compactListDir === false ? { compactListDir: false as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
