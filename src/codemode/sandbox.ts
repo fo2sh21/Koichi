@@ -1,4 +1,5 @@
 import type { ScriptHost } from "../tools/contracts.ts";
+import { workerUrl } from "../runtime/compiled.ts";
 import { CODE_MODE_CAPS } from "./profile.ts";
 
 let active = 0;
@@ -73,7 +74,7 @@ export async function runScript(code: string, host: ScriptHost, signal?: AbortSi
   const sandbox = new CodemodeSandbox({
     tools,
     wasm: loadQuickJSWasm(QUICKJS_WASM_PATH),
-    workerUrl: new URL("./worker.ts", import.meta.url),
+    workerUrl: workerUrl("src/codemode/worker.ts", new URL("./worker.ts", import.meta.url)),
     timeoutMs: CODE_MODE_CAPS.timeoutMs,
     memoryLimitBytes: CODE_MODE_CAPS.memoryBytes,
     acquireWorker: () => {
