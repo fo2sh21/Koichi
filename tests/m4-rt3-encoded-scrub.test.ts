@@ -12,6 +12,7 @@ import { codeGraphExecOpts } from "../src/tools/code-graph-registry.ts";
 import { scripted } from "./scripted-provider.ts";
 
 const RAW = ["sk", "TESTSECRET0123456789abcdef"].join("-");
+const B64 = Buffer.from(RAW, "utf8").toString("base64");
 const PCT = Array.from(Buffer.from(RAW, "utf8"), (b) => `%${b.toString(16).padStart(2, "0")}`).join("");
 const decodePct = (text: string): string =>
   text.replace(/(?:%[0-9a-fA-F]{2})+/g, (m) => {
@@ -71,5 +72,24 @@ describe("encoded pattern-shaped secrets are scrubbed (#162)", () => {
       expect(out.status).toBe("succeeded");
       expect(decodePct(seen)).not.toContain(RAW);
     }
+  });
+
+  test("a base64-encoded key is redacted, and base64 without a key is left alone", () => {
+    for (const encoded of [B64, Buffer.from(`token=${RAW}`).toString("base64url")]) {
+      const { out, matchedSecretValue } = scrubStringWithFlag(`data: ${encoded}
+`);
+      expect(matchedSecretValue).toBe(true);
+      expect(out).not.toContain(encoded);
+      expect(out.startsWith("data: ")).toBe(true);
+    }
+    const plain = Buffer.from("just an ordinary sentence, nothing secret here").toString("base64");
+    expect(scrubStringWithFlag(`data: ${plain}`).out).toBe(`data: ${plain}`);
+  });
+
+  test("a base64-encoded key read directly never reaches the transcript or log", async () => {
+    const { out, seen } = await run({ tool: "read_file", args: { path: "src/f.txt" } }, `data: ${B64}
+`);
+    expect(out.status).toBe("succeeded");
+    expect(seen).not.toContain(B64);
   });
 });
