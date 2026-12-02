@@ -1,15 +1,27 @@
 import { scriptToolNames } from "./profile.ts";
-import { scrubSecrets } from "../core/event-log.ts";
+import { appendEvent, scrubSecrets } from "../core/event-log.ts";
 import type { ScriptHost } from "../tools/contracts.ts";
 import { wireSchema } from "../tools/registry.ts";
+import { formatProposalArgsForLog } from "../tools/write_file.ts";
 import { checkProposal } from "../graph/engine/batch-plan.ts";
 import { dispatchScriptCall } from "../graph/engine/dispatch-seam.ts";
+import { withLogWriteRetry } from "../graph/engine/log-retry.ts";
 import { rcRegistry, type RunContext } from "../graph/engine/run-context.ts";
 import type { GraphRunOutcome } from "../graph/engine/types.ts";
 
 export interface ScriptCaller extends ScriptHost {
   stopped(): GraphRunOutcome | undefined;
   close(): void;
+  drain(): Promise<void>;
+}
+
+function logRefusal(rc: RunContext, nodeId: string, callId: string, tool: string, args: unknown, reason: string): Error {
+  const caller = { kind: "script" as const, callId };
+  withLogWriteRetry("tool.denied.script", () => {
+    const proposed = appendEvent(rc.db, rc.runId, "tool.proposed", { nodeId, tool, args: formatProposalArgsForLog(tool, args).logArgs, caller }, { actor: "model" });
+    appendEvent(rc.db, rc.runId, "tool.denied", { nodeId, tool, reason, caller }, { parentId: proposed.id, actor: "kernel" });
+  });
+  return new Error(reason);
 }
 
 export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string): ScriptCaller {
@@ -22,12 +34,13 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
   const one = async (tool: string, args: unknown): Promise<unknown> => {
     if (early) throw new Error("the run was paused; the script was stopped");
     if (closed) throw new Error("run_script has finished; no more tool calls");
-    if (!tools.includes(tool)) throw new Error(`${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
     const frozen = structuredClone(args ?? {});
+    if (!tools.includes(tool)) throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
     const verdict = checkProposal(rc, tool, frozen);
-    if (verdict.verdict === "ask") throw new Error(`${tool} needs approval here; call it directly instead of from run_script`);
-    if (verdict.verdict !== "allow") throw new Error(`denied: ${verdict.reason ?? tool}`);
-    if ((verdict.effectiveEffectClass ?? "read") !== "read") throw new Error(`${tool} with these arguments is not read-only; call it directly`);
+    if (verdict.verdict === "ask") throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} needs approval here; call it directly instead of from run_script`);
+    if (verdict.verdict === "allow" && (verdict.effectiveEffectClass ?? "read") !== "read") {
+      throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} with these arguments is not read-only; call it directly`);
+    }
     const failures = rc.consecutiveFailures;
     const history = rc.callHistory.length;
     rc.consecutiveFailures = 0;
@@ -63,6 +76,9 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
     stopped: () => early,
     close: () => {
       closed = true;
+    },
+    drain: async () => {
+      await queue;
     },
   };
 }

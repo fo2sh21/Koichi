@@ -60,6 +60,6 @@ export function codeModeGuidance(tools: readonly string[]): string {
     "run_script runs the body of a JavaScript async function in a sandbox. Its only capability is `await tools.<name>(args)`, with the same arguments the tool takes directly. Print with `text(...)` or `return` a value: only that comes back to you, not the tool results themselves.",
     "Use it only when you can confidently plan several independent calls up front, for example reading or searching many known files at once. When you need one result before choosing the next call, or you are not sure, call the tools one at a time instead.",
     `Script tools: ${tools.join(", ")}. \`await tools.help("name")\` returns a tool's arguments. A call that would need approval or would change anything fails inside the script.`,
-    "Limits: 30 s, 200 tool calls, output folded after 16,000 characters.",
+    "Limits: 30 s and 200 tool calls; long output is cut, so print only what you need.",
   ].join("\n");
 }

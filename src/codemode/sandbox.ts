@@ -4,10 +4,32 @@ import { CODE_MODE_CAPS } from "./profile.ts";
 let active = 0;
 const waiters: (() => void)[] = [];
 
+const SLOT_WAIT_MS = 10_000;
+
+function waitForSlot(signal?: AbortSignal): Promise<boolean> {
+  return new Promise((resolve) => {
+    const wake = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", give);
+      resolve(true);
+    };
+    const give = (): void => {
+      clearTimeout(timer);
+      const i = waiters.indexOf(wake);
+      if (i >= 0) waiters.splice(i, 1);
+      resolve(false);
+    };
+    const timer = setTimeout(give, SLOT_WAIT_MS);
+    signal?.addEventListener("abort", give, { once: true });
+    waiters.push(wake);
+  });
+}
+
 async function takeSlot(signal?: AbortSignal): Promise<() => void> {
   while (active >= CODE_MODE_CAPS.workers) {
-    if (signal?.aborted) throw new Error("run_script: interrupted while waiting for a script worker");
-    await new Promise<void>((resolve) => waiters.push(resolve));
+    if (signal?.aborted || !(await waitForSlot(signal))) {
+      throw new Error(`run_script: ${CODE_MODE_CAPS.workers} scripts are already running; try again or call the tools directly`);
+    }
   }
   active++;
   let released = false;
@@ -29,7 +51,7 @@ function render(value: unknown): string {
   }
 }
 
-export function foldOutput(text: string, max = CODE_MODE_CAPS.outputChars): string {
+export function foldOutput(text: string, max: number = CODE_MODE_CAPS.outputChars): string {
   if (text.length <= max) return text;
   return `${text.slice(0, max)}\n[output folded: ${text.length - max} more characters not shown; print less]`;
 }

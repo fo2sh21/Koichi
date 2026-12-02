@@ -366,6 +366,7 @@ export async function dispatchSingleTool(
     }
   } catch (e) {
     scriptCaller?.close();
+    await scriptCaller?.drain();
     const stopped = scriptCaller?.stopped();
     if (stopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: stopped }, earlyReturn: stopped };
     if (e instanceof InterruptedError) {
@@ -480,6 +481,7 @@ export async function dispatchSingleTool(
   }
 
   scriptCaller?.close();
+  await scriptCaller?.drain();
   const scriptStopped = scriptCaller?.stopped();
   if (scriptStopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: scriptStopped }, earlyReturn: scriptStopped };
 
@@ -509,7 +511,7 @@ export async function dispatchSingleTool(
   const resEv = committed.resEv;
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
-  if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
+  if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {

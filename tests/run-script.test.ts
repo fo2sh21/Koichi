@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { z } from "zod";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptToolNames } from "../src/codemode/profile.ts";
@@ -7,6 +8,7 @@ import { foldOutput } from "../src/codemode/sandbox.ts";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { compilePrefix } from "../src/context/compiler.ts";
 import { openLog, readRun } from "../src/core/event-log.ts";
+import { verifyProjections } from "../src/core/projections.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphExecutorOptions } from "../src/graph/engine/types.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
@@ -14,6 +16,8 @@ import { mergePermissions } from "../src/gateway/permissions/config.ts";
 import { DEFAULT_TABLE } from "../src/gateway/permissions/table.ts";
 import { closeIndexServices } from "../src/index/services.ts";
 import { codeGraphExecOpts, codeGraphRegistry } from "../src/tools/code-graph-registry.ts";
+import type { ToolDef } from "../src/tools/contracts.ts";
+import { createRegistry } from "../src/tools/registry.ts";
 import { scripted } from "./scripted-provider.ts";
 
 const dirs: string[] = [];
@@ -110,7 +114,11 @@ text(out.join("\\n"));`;
       expect(after).not.toContain("SECRET_CANARY");
       const result = after;
       expect(result.match(/err:/g)?.length).toBe(3);
-      expect(payloads(db, id, "tool.proposed").filter((p) => p.tool === "write_file" || p.tool === "run_cmd")).toHaveLength(0);
+      const denied = payloads(db, id, "tool.denied");
+      expect(denied.map((p) => p.tool)).toEqual(["read_file"]);
+      for (const p of denied) expect((p.caller as Payload | undefined)?.kind ?? "script").toBe("script");
+      expect(payloads(db, id, "tool.approved").filter((p) => p.tool !== "run_script")).toHaveLength(0);
+      expect(verifyProjections(db, id).ok).toBe(true);
     } finally {
       db.close();
     }
@@ -119,10 +127,12 @@ text(out.join("\\n"));`;
   test("an inner call that would need approval fails in the script instead of pausing the run", async () => {
     const permissions = mergePermissions(DEFAULT_TABLE, { build: { readProject: "ask" } }, undefined);
     const code = `try { await tools.read_file({ path: "src/a.ts" }); text("read it"); } catch (e) { text("refused: " + e.message); }`;
-    const { out, db, after } = await runWith(code, { alwaysAllow: false, approvalsAllow: ["run_script"], permissions });
+    const { out, db, id, after } = await runWith(code, { alwaysAllow: false, approvalsAllow: ["run_script"], permissions });
     try {
       expect(out.status).toBe("succeeded");
       expect(after).toContain("refused: read_file needs approval");
+      expect(payloads(db, id, "tool.denied")).toMatchObject([{ tool: "read_file", caller: { kind: "script" } }]);
+      expect(verifyProjections(db, id).ok).toBe(true);
     } finally {
       db.close();
     }
@@ -153,7 +163,6 @@ text("failed " + n);`;
     }
   });
 
-
   test("inner results are scrubbed before the script sees them, so a script cannot reshape a secret past the scrubber", async () => {
     const key = "sk-ant-" + "a1b2c3d4e5f6g7h8i9j0";
     const code = `const t = await tools.read_file({ path: "src/k.ts" }); text(t.split("").reverse().join(""));`;
@@ -167,28 +176,79 @@ text("failed " + n);`;
     }
   });
 
-  test("interrupting the run mid-script stops the script and no inner call runs after the run ends", async () => {
-    const ac = new AbortController();
-    setTimeout(() => ac.abort(), 400);
-    const code = `for (let i = 0; i < 200; i++) await tools.read_file({ path: "src/" + "abc"[i % 3] + ".ts", start_line: 1, end_line: 1 + (i % 2) });`;
-    const { out, db, id } = await runWith(code, { signal: ac.signal });
+  test("a file read only by a script does not count as read before a write", async () => {
+    const { root, stateDir } = project();
+    const db = openLog(":memory:");
     try {
-      expect(out.status).toBe("interrupted");
-      expect(payloads(db, id, "tool.proposed").filter((p) => p.tool === "read_file").length).toBeGreaterThan(2);
-      const events = readRun(db, id);
-      const end = events.findIndex((e) => ["run.paused", "run.interrupted", "run.failed", "run.succeeded"].includes(e.kind));
-      expect(end).toBeGreaterThan(-1);
-      await new Promise((r) => setTimeout(r, 300));
-      const later = readRun(db, id).slice(end + 1).filter((e) => e.kind === "tool.proposed");
-      expect(later).toHaveLength(0);
-      expect(payloads(db, id, "tool.result").filter((p) => p.tool === "run_script" && p.ok === true)).toHaveLength(0);
+      const provider = scripted([
+        { proposals: [{ tool: "run_script", args: { code: `await tools.read_file({ path: "src/a.ts" });` } }] },
+        { proposals: [{ tool: "edit_file", args: { path: "src/a.ts", old_string: "a-body", new_string: "changed" } }] },
+        { finalAnswer: "done", stopReason: "completed" },
+      ]);
+      await runGraph(db, "rs-readset", buildReActGraph({ id: "rs-readset", tier: "direct", prompt: "x", verify: { verifierKind: "effects_hash" } }), {
+        mode: "build",
+        projectRoot: root,
+        stateDir,
+        provider,
+        alwaysAllow: true,
+        ...codeGraphExecOpts(effectiveCodeGraph(undefined, undefined)),
+      });
+      expect(readFileSync(join(root, "src", "a.ts"), "utf8")).toContain("a-body");
+      expect(JSON.stringify(provider.requests[2])).toContain("read src/a.ts before writing it");
     } finally {
       db.close();
     }
   });
+
+  test("an interrupt during a slow inner call ends the run once, with nothing logged after it", async () => {
+    const ac = new AbortController();
+    let n = 0;
+    const slow: ToolDef = {
+      name: "slow_read",
+      description: "Slow read for tests.",
+      inputSchema: z.object({}).strict(),
+      schemaVersion: 1,
+      tier: "read",
+      validate: () => null,
+      run: async () => {
+        if (++n === 3) ac.abort();
+        await new Promise((r) => setTimeout(r, 150));
+        return `slow ${n}`;
+      },
+    };
+    const cg = effectiveCodeGraph(undefined, undefined);
+    const registry = createRegistry([...codeGraphRegistry(cg).tools.values(), slow]);
+    const code = `for (let i = 0; i < 20; i++) await tools.slow_read({});`;
+    const { out, db, id } = await runWith(code, { codeGraph: cg, registry, signal: ac.signal });
+    try {
+      expect(out.status).toBe("interrupted");
+      await new Promise((r) => setTimeout(r, 400));
+      const events = readRun(db, id);
+      const ends = events.filter((e) => ["run.paused", "run.interrupted", "run.failed", "run.succeeded"].includes(e.kind));
+      expect(ends).toHaveLength(1);
+      const end = events.indexOf(ends[0]!);
+      expect(events.slice(end + 1).filter((e) => e.kind.startsWith("tool."))).toHaveLength(0);
+      expect(payloads(db, id, "tool.proposed").filter((p) => p.tool === "slow_read")).toHaveLength(3);
+      expect(payloads(db, id, "tool.result").filter((p) => p.tool === "run_script" && p.ok !== false)).toHaveLength(0);
+      expect(verifyProjections(db, id).ok).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   test("large output is folded", () => {
     const folded = foldOutput("x".repeat(20_000));
     expect(folded.length).toBeLessThan(16_200);
     expect(folded).toContain("output folded");
+  });
+
+  test("output over the transcript budget is folded with a note instead of spilled", async () => {
+    const { out, db, after } = await runWith(`text("y".repeat(12000));`);
+    try {
+      expect(out.status).toBe("succeeded");
+      expect(after).toContain("output folded");
+    } finally {
+      db.close();
+    }
   });
 });
