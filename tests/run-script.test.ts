@@ -116,7 +116,7 @@ text(out.join("\\n"));`;
       expect(result.match(/err:/g)?.length).toBe(3);
       const denied = payloads(db, id, "tool.denied");
       expect(denied.map((p) => p.tool)).toEqual(["read_file"]);
-      for (const p of denied) expect((p.caller as Payload | undefined)?.kind ?? "script").toBe("script");
+      for (const p of denied) expect((p.caller as Payload | undefined)?.kind).toBe("script");
       expect(payloads(db, id, "tool.approved").filter((p) => p.tool !== "run_script")).toHaveLength(0);
       expect(verifyProjections(db, id).ok).toBe(true);
     } finally {

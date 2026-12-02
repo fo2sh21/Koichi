@@ -381,7 +381,7 @@ export async function dispatchSingleTool(
         earlyReturn: early,
       };
     }
-    if (e instanceof WatchdogTimeoutError) {
+    if (e instanceof WatchdogTimeoutError && !byScript) {
       if (def.tier !== "read") {
         try {
           withLogWriteRetry("unconfirmed_effect.watchdog", () =>
@@ -453,14 +453,14 @@ export async function dispatchSingleTool(
     noteAppended(rc, errItems);
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, error: errMsg });
-    const directFail = failSingleToolDirect(rc, nodeId, errMsg, errEv.id);
+    const directFail = byScript ? null : failSingleToolDirect(rc, nodeId, errMsg, errEv.id);
     if (directFail) {
       return {
         result: { ok: false, error: errMsg, eventId: errEv.id, earlyOutcome: directFail },
         earlyReturn: directFail,
       };
     }
-    if (rc.consecutiveFailures >= maxFailuresCap) {
+    if (!byScript && rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
         rc,

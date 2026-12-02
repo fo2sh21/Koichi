@@ -70,6 +70,10 @@ export function trackRepeatCall(input: {
   rc.consecutiveFailures = 0;
   pushObservation(observations, { tool: toolName, ok: true, output });
   stateMap.set("lastToolOutput", output);
+  if (rc.currentCaller?.kind === "script") {
+    markDistinctProgress(rc);
+    return null;
+  }
 
   const sig = `${toolName}:${canonicalJson(formatted.logArgs)}`;
   const resultHash = sha256Hex(canonicalJson(stripEphemeralFields(output)));

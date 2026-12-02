@@ -75,10 +75,16 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
     return await Promise.race([
       p,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
+        const fire = (): void => {
+          const left = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
+          if (left > 0) {
+            timer = setTimeout(fire, left);
+            return;
+          }
           abort.abort();
           reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
-        }, remainingMs);
+        };
+        timer = setTimeout(fire, remainingMs);
       }),
       ...(external ? [externalGate] : []),
     ]);

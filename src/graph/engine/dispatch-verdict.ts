@@ -31,6 +31,8 @@ export function handleGateVerdict(input: {
 }): { result: ToolDispatchResult; earlyReturn?: GraphRunOutcome } | null {
   const { rc, verdict, nodeId, toolName, proposalEventId, isDeferred, deferredProposalId, nextNodeAfterPending, retryCursorNodeId, frames, breakerFrames, remainingProposals, stageDeferredIfNeeded, buildPendingState, toolCallId } = input;
   const { db, opts, runId, desugared, observations, maxFailuresCap } = rc;
+  const scriptCaller = rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {};
+  const byScript = "caller" in scriptCaller;
   if (verdict.verdict === "ask") {
     if (desugared.tier === "auto") {
       if (isDeferred && opts.stateDir && deferredProposalId !== undefined) {
@@ -55,6 +57,7 @@ export function handleGateVerdict(input: {
             reason: verdict.reason,
             autoReason,
             ...(verdict.permission ? { permission: verdict.permission } : {}),
+            ...scriptCaller,
           },
           { parentId: proposalEventId, actor: "kernel" },
         ),
@@ -106,6 +109,7 @@ export function handleGateVerdict(input: {
           tool: toolName,
           reason: verdict.reason,
           ...(verdict.permission ? { permission: verdict.permission } : {}),
+          ...scriptCaller,
         },
         { parentId: proposalEventId, actor: "kernel" },
       ),
@@ -122,14 +126,14 @@ export function handleGateVerdict(input: {
     }
     rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });
-    const directFail = failSingleToolDirect(rc, nodeId, verdict.reason, deniedEv.id);
+    const directFail = byScript ? null : failSingleToolDirect(rc, nodeId, verdict.reason, deniedEv.id);
     if (directFail) {
       return {
         result: { ok: false, denied: true, error: verdict.reason, eventId: deniedEv.id, earlyOutcome: directFail },
         earlyReturn: directFail,
       };
     }
-    if (rc.consecutiveFailures >= maxFailuresCap) {
+    if (!byScript && rc.consecutiveFailures >= maxFailuresCap) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
         rc,
