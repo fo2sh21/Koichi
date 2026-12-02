@@ -2,6 +2,7 @@ import { collectToolCallIds, scrubTranscriptItem, type TranscriptEntry, type Tra
 import { taskFocusFiles } from "../../index/focus.ts";
 import { indexServiceFor } from "../../index/services.ts";
 import { repoMapView } from "../../index/views.ts";
+import { check } from "../../gateway/gateway.ts";
 import type { GraphExecutorOptions } from "./types.ts";
 
 const MAP_ID = /^hmap\d+_0$/;
@@ -15,8 +16,25 @@ function delivered(transcript: readonly TranscriptItem[]): boolean {
   return transcript.some((i) => i.kind === "tool_result" && i.ok && ids.has(i.toolCallId));
 }
 
+function mapAllowed(opts: GraphExecutorOptions): boolean {
+  if (!opts.registry) return false;
+  const v = check("repo_map", {}, {
+    registry: opts.registry,
+    mode: opts.mode,
+    projectRoot: opts.projectRoot,
+    outsideRootPolicy: opts.outsideRootPolicy,
+    stateDir: opts.stateDir,
+    harnessRoot: opts.harnessRoot,
+    approvalsAllow: opts.approvalsAllow,
+    ...(opts.projectGrants ? { projectGrants: opts.projectGrants } : {}),
+    ...(opts.permissions ? { permissions: opts.permissions } : {}),
+  });
+  return v.verdict === "allow";
+}
+
 export async function repoMapEntries(opts: GraphExecutorOptions, transcript: readonly TranscriptItem[]): Promise<TranscriptEntry[]> {
   if (!opts.codeGraph?.repoMap || !opts.stateDir || delivered(transcript)) return [];
+  if (!mapAllowed(opts)) return [];
   const task = transcript.find((i) => i.kind === "user_text");
   if (!task || task.kind !== "user_text") return [];
   let map: string;
