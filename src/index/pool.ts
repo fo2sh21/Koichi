@@ -1,4 +1,5 @@
 import { availableParallelism } from "node:os";
+import { workerUrl } from "../runtime/compiled.ts";
 import { type Extraction, extract } from "./extract.ts";
 
 export interface ParsePool {
@@ -30,7 +31,7 @@ export function createParsePool(opts: { workers?: number; timeoutMs?: number } =
   const n = opts.workers ?? defaultWorkers();
   if (n <= 0 || typeof Worker === "undefined") return inProcess();
   const timeoutMs = opts.timeoutMs ?? 20_000;
-  const url = new URL("./parse-worker.ts", import.meta.url);
+  const url = workerUrl("src/index/parse-worker.ts", new URL("./parse-worker.ts", import.meta.url));
   const slots: (Slot | undefined)[] = new Array(n).fill(undefined);
   let nextId = 0;
   let turn = 0;

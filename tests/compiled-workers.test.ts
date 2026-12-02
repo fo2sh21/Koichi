@@ -25,7 +25,14 @@ function buildAndRun(entry: string): string {
 }
 
 describe("workers in the compiled binary", () => {
+  const out = (): string => (cached ??= buildAndRun("tests/fixtures/compiled-workers-entry.ts"));
+  let cached: string | undefined;
+
   test("run_script finds its sandbox worker when the entry is in another folder, as in the real build", () => {
-    expect(buildAndRun("tests/fixtures/compiled-workers-entry.ts")).toContain("SCRIPT:script-ok");
+    expect(out()).toContain("SCRIPT:script-ok");
+  }, 90_000);
+
+  test("index parse workers load and parse in the compiled binary", () => {
+    expect(out()).toContain("PARSE:compiledProbe");
   }, 90_000);
 });

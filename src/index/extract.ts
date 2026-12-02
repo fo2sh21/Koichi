@@ -1,4 +1,4 @@
-import type Parser from "web-tree-sitter";
+import Parser from "web-tree-sitter";
 import { loadGrammar } from "../tools/ast-gate.ts";
 import { JS_TAGS } from "./queries/javascript.ts";
 import { JS_PATCH, JS_SCOPES, PY_PATCH, PY_SCOPES, TS_PATCH } from "./queries/patches.ts";
@@ -57,8 +57,7 @@ async function load(lang: string): Promise<Loaded> {
   if (!p) {
     p = (async () => {
       const language = await loadGrammar(spec.wasm);
-      const { default: ParserCtor } = await import("web-tree-sitter");
-      const parser = new ParserCtor();
+      const parser = new Parser();
       parser.setLanguage(language);
       return { parser, queries: spec.queries.map((q) => language.query(q)) };
     })();
