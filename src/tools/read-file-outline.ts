@@ -1,7 +1,9 @@
+import { join } from "node:path";
 import { z } from "zod";
 import { relOf } from "../index/eligible.ts";
 import { langOf } from "../index/listing.ts";
 import { indexServiceFor } from "../index/services.ts";
+import { rangeDefinitions, renderDefinition } from "../index/definitions.ts";
 import { rangeRelations } from "../index/relations.ts";
 import { outlineView, symbolsInRange } from "../index/views.ts";
 import { deriveValidate, statRegular, type ToolContext, type ToolDef } from "./contracts.ts";
@@ -63,6 +65,21 @@ async function rangeFooter(abs: string, ctx: ToolContext, from: number, to: numb
   return rangeRelations(indexServiceFor(ctx.projectRoot, ctx.stateDir), rel, from, to);
 }
 
+async function rangeDefs(abs: string, ctx: ToolContext, from: number, to: number): Promise<string[]> {
+  if (!ctx.stateDir) return [];
+  const rel = relOf(ctx.projectRoot, abs);
+  if (rel === null || langOf(rel) === undefined) return [];
+  const svc = indexServiceFor(ctx.projectRoot, ctx.stateDir);
+  const defs = await rangeDefinitions(svc, rel, from, to);
+  const fresh = defs.filter((d) => {
+    if (!ctx.seen) return true;
+    const defAbs = join(svc.root, d.path);
+    const hash = hashFileSync(defAbs);
+    return hash === null || !seenCovers(ctx.seen, defAbs, hash, d.line, d.endLine);
+  });
+  return fresh.map(renderDefinition);
+}
+
 const UNCHANGED_NOTE = "You already have these lines from an earlier read_file in this conversation and the file has not changed since. Use that output, or pass reread: true to get them again.";
 
 function unchanged(args: Args, abs: string, ctx: ToolContext, from: number, to: number, total: string): Record<string, unknown> | null {
@@ -82,12 +99,12 @@ async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> 
 
 const OUTLINE_NOTE = "Outline only. Read a symbol with read_symbol path#Name (or path#Class.method), a range with start_line/end_line, or the whole file with full: true.";
 
-export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; relations?: boolean }): ToolDef {
+export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; relations?: boolean; definitions?: boolean }): ToolDef {
   return {
     ...readFileTool,
     version: "1.1.0",
     description: o.outline
-      ? `Read a UTF-8 text file. Source files over ${OUTLINE_MIN_LINES} lines return an outline: pass start_line/end_line for a range, or full: true for the raw file.`
+      ? `Read a UTF-8 text file. Source files over ${OUTLINE_MIN_LINES} lines return an outline: pass start_line/end_line for a range, or full: true for the raw file.${o.definitions ? " Outside definitions used are listed under uses." : ""}`
       : "Read a UTF-8 text file, or only lines start_line to end_line of it.",
     inputSchema: readFileOutlineInputSchema,
     validate: deriveValidate(readFileOutlineInputSchema, (args, projectRoot) => {
@@ -104,7 +121,8 @@ export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; r
         if (!o.symbols) return r.out;
         const symbols = await rangeSymbols(t.abs, ctx, r.from, r.to).catch(() => []);
         const relations = o.relations ? await rangeFooter(t.abs, ctx, r.from, r.to).catch(() => []) : [];
-        return { ...r.out, ...(symbols.length > 0 && { symbols }), ...(relations.length > 0 && { relations }) };
+        const uses = o.definitions ? await rangeDefs(t.abs, ctx, r.from, r.to).catch(() => []) : [];
+        return { ...r.out, ...(symbols.length > 0 && { symbols }), ...(uses.length > 0 && { uses }), ...(relations.length > 0 && { relations }) };
       }
       const { content, bytesRead, truncated } = readBounded(t.abs, t.size, t.mtimeMs);
       if (!truncated) {
@@ -113,7 +131,10 @@ export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; r
         if (stub) return stub;
       }
       const plain = { path: args.path, abs: t.abs, size_at_check: t.size, bytes_read: bytesRead, truncated, content };
-      if (!o.outline || args.full === true || (!truncated && content.split("\n").length <= OUTLINE_MIN_LINES)) return plain;
+      if (!o.outline || args.full === true || (!truncated && content.split("\n").length <= OUTLINE_MIN_LINES)) {
+        const uses = o.definitions && !truncated ? await rangeDefs(t.abs, ctx, 1, content.split("\n").length).catch(() => []) : [];
+        return uses.length > 0 ? { ...plain, uses } : plain;
+      }
       const outline = await outlineOf(t.abs, ctx).catch(() => null);
       if (outline === null) return plain;
       return { path: args.path, abs: t.abs, size_at_check: t.size, outline: true, content: `${outline}\n${OUTLINE_NOTE}` };

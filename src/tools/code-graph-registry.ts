@@ -8,18 +8,19 @@ import { searchCorpusSymbolsPlainTool, searchCorpusSymbolsTool } from "./search-
 
 const built = new Map<string, ToolRegistry>();
 
-type Shape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & { tools?: boolean; relations?: boolean; compactListDir?: boolean };
+type Shape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & { tools?: boolean; relations?: boolean; definitions?: boolean; compactListDir?: boolean };
 
 export function codeGraphRegistry(cg: Shape | undefined): ToolRegistry {
   if (!cg?.enabled) return defaultRegistry();
   const tools = cg.tools ?? true;
   const outline = tools && cg.outlineFirstRead;
   const relations = tools && cg.relations !== false;
+  const definitions = tools && cg.definitions !== false;
   const compact = cg.compactListDir !== false;
-  const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${compact ? "compact" : "list"}`;
+  const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}`;
   let reg = built.get(key);
   if (!reg) {
-    const readFile = makeReadFileRangeTool({ outline, symbols: tools, relations });
+    const readFile = makeReadFileRangeTool({ outline, symbols: tools, relations, definitions });
     const search = relations ? searchCorpusSymbolsTool : searchCorpusSymbolsPlainTool;
     const swap = (d: ToolDef): ToolDef =>
       d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
