@@ -1,4 +1,4 @@
-import { scriptToolNames } from "./profile.ts";
+import { CODE_MODE_CAPS, scriptToolNames } from "./profile.ts";
 import { appendEvent, scrubSecrets } from "../core/event-log.ts";
 import type { PermissionVerdictInfo } from "../gateway/permissions/apply.ts";
 import type { ScriptHost } from "../tools/contracts.ts";
@@ -31,11 +31,13 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
   let early: GraphRunOutcome | undefined;
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
+  let calls = 0;
 
   const one = async (tool: string, args: unknown): Promise<unknown> => {
     if (early) throw new Error("the run was paused; the script was stopped");
     if (closed) throw new Error("run_script has finished; no more tool calls");
     const frozen = structuredClone(args ?? {});
+    if (++calls > CODE_MODE_CAPS.maxCalls) throw logRefusal(rc, nodeId, callId, tool, frozen, `run_script: more than ${CODE_MODE_CAPS.maxCalls} tool calls`);
     if (!tools.includes(tool)) throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
     const verdict = checkProposal(rc, tool, frozen);
     if (verdict.verdict === "ask") throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} needs approval here; call it directly instead of from run_script`, verdict.permission);

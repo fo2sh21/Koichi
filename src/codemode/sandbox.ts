@@ -60,13 +60,8 @@ export function foldOutput(text: string, max: number = CODE_MODE_CAPS.outputChar
 export async function runScript(code: string, host: ScriptHost, signal?: AbortSignal): Promise<string> {
   const { CodemodeSandbox, loadQuickJSWasm } = await import("@earendil-works/pi-codemode");
   const { QUICKJS_WASM_PATH } = await import("./wasm-embed.ts");
-  let calls = 0;
-  const budgeted = async (name: string, args: unknown): Promise<unknown> => {
-    if (++calls > CODE_MODE_CAPS.maxCalls) throw new Error(`run_script: more than ${CODE_MODE_CAPS.maxCalls} tool calls`);
-    return host.call(name, args);
-  };
   const tools = [
-    ...host.tools.map((name) => ({ name, execute: (args: unknown) => budgeted(name, args) })),
+    ...host.tools.map((name) => ({ name, execute: (args: unknown) => host.call(name, args) })),
     { name: "help", description: "Arguments of a tool", execute: (name: unknown) => host.help(String(name)) },
   ];
   const release = await takeSlot(signal);
