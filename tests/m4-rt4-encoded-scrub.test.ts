@@ -75,3 +75,29 @@ describe("split and misaligned base64 keys are scrubbed (#168)", () => {
     }
   });
 });
+
+describe("hex-encoded keys are scrubbed (#166)", () => {
+  const HEX = Buffer.from(KEY, "utf8").toString("hex");
+
+  test("contiguous, spaced and colon-separated hex keys are redacted", () => {
+    for (const text of [`export const h = "${HEX}";`, `dump: ${HEX.replace(/(..)/g, "$1 ")}`, `mac ${HEX.replace(/(..)(?!$)/g, "$1:")}`, `id f${HEX}`]) {
+      const { out, matchedSecretValue } = scrubStringWithFlag(text);
+      expect(matchedSecretValue).toBe(true);
+      expect(Buffer.from(out.replace(/[^0-9a-fA-F]/g, ""), "hex").toString("latin1")).not.toContain(KEY);
+    }
+  });
+
+  test("a hex key read directly or decoded by a script never reaches the transcript", async () => {
+    const file = `export const h = "${HEX}";\n`;
+    const { out, seen } = await run({ tool: "read_file", args: { path: "src/f.txt" } }, file);
+    expect(out.status).toBe("succeeded");
+    expect(seen).not.toContain(HEX);
+    await expectNoReshape(file, `const m = t.match(/[0-9a-fA-F]{32,}/); let s = ""; if (m) { for (let i = 0; i + 1 < m[0].length; i += 2) s += String.fromCharCode(parseInt(m[0].slice(i, i + 2), 16)); }`);
+  });
+
+  test("git hashes and sha256 digests are left alone", () => {
+    for (const text of ["3f786850e387550fdab836ed7e6dc881de23001b", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "aa:bb:cc:dd:ee:ff 00:11:22:33:44:55 66:77:88:99:aa:bb"]) {
+      expect(scrubStringWithFlag(text).out).toBe(text);
+    }
+  });
+});

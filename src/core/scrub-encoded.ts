@@ -2,6 +2,8 @@ type Span = { start: number; end: number };
 
 const B64_RUN = /[A-Za-z0-9+/_-]{4,}(?:\s{1,4}[A-Za-z0-9+/_-]{4,})*={0,2}/g;
 const B64_MIN = 16;
+const HEX_RUN = /[0-9a-fA-F]{2,}(?:[\s:]{1,2}[0-9a-fA-F]{2,})*/g;
+const HEX_MIN = 32;
 
 // Leading \b is dropped: bytes decoded before an embedded key are arbitrary and may be word chars.
 const derived = new WeakMap<readonly RegExp[], RegExp[]>();
@@ -68,8 +70,27 @@ function base64Spans(text: string, match: (decoded: string) => Span[]): Span[] {
   return out;
 }
 
+function hexSpans(text: string, match: (decoded: string) => Span[]): Span[] {
+  const out: Span[] = [];
+  HEX_RUN.lastIndex = 0;
+  let run: RegExpExecArray | null;
+  while ((run = HEX_RUN.exec(text)) !== null) {
+    const { chars, pos } = compact(run[0].replaceAll(":", " "), run.index);
+    if (chars.length < HEX_MIN) continue;
+    for (let a = 0; a < 2; a++) {
+      const body = chars.slice(a);
+      const decoded = Buffer.from(body.slice(0, body.length - (body.length % 2)), "hex").toString("latin1");
+      for (const hit of match(decoded)) {
+        out.push({ start: pos[a + hit.start * 2]!, end: pos[a + hit.end * 2 - 1]! + 1 });
+      }
+    }
+  }
+  return out;
+}
+
 export function encodedSecretSpans(text: string, patterns: readonly RegExp[], loaded: ReadonlySet<string>, maxChars: number): Span[] {
   if (text.length > maxChars) return [];
   const res = decodedPatterns(patterns);
-  return base64Spans(text, (decoded) => matchSpans(decoded, res, loaded));
+  const match = (decoded: string) => matchSpans(decoded, res, loaded);
+  return [...base64Spans(text, match), ...hexSpans(text, match)];
 }
