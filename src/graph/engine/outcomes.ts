@@ -321,6 +321,7 @@ export function closeOpenToolCalls(db: Database, runId: string): void {
           tool: open.tool,
           effectClass: open.effectClass,
           reason: "interrupted_in_flight_mutation",
+          ...(p.caller ? { caller: p.caller } : {}),
         },
         { parentId: open.id, actor: "kernel" },
       );
@@ -336,6 +337,7 @@ export function closeOpenToolCalls(db: Database, runId: string): void {
         tool: typeof p.tool === "string" ? p.tool : "unknown",
         ok: false,
         reason: "interrupted",
+        ...(p.caller ? { caller: p.caller } : {}),
       },
       { parentId: approvedFor.get(id) ?? id, actor: "kernel" },
     );
