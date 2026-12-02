@@ -39,6 +39,7 @@ import { isTamperCheckedRunCmd, registerBackgroundPolicyWatch, snapshotPolicyFil
 import { drainBackgroundPolicyTamper, handleRunCmdPolicyTamper } from "./dispatch-policy.ts";
 import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
+import { makeScriptCaller, type ScriptCaller } from "../../codemode/caller.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -312,6 +313,9 @@ export async function dispatchSingleTool(
           humanApproved: policyHumanApproved,
         })
       : [];
+  const scriptCaller: ScriptCaller | undefined =
+    toolName === "run_script" ? makeScriptCaller(rc, nodeId, toolCallId ?? `proposal-${proposalEventId}`) : undefined;
+  const byScript = rc.currentCaller?.kind === "script";
   try {
     if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
       try {
@@ -328,7 +332,7 @@ export async function dispatchSingleTool(
       }
     }
     const editPolicy = opts.profile ? editPolicyOf(opts.profile) : undefined;
-    output = await runWithInactivityTimeout(rc, `tool(${toolName})`, () =>
+    output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
         : Promise.resolve(
@@ -348,8 +352,9 @@ export async function dispatchSingleTool(
                 verdict.autoApprovedBy ??
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
-              signal: rc.opts.signal,
-              ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false ? { seen: rc.seenReads } : {}),
+              signal: scriptCaller ? AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]) : rc.opts.signal,
+              ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false && !byScript ? { seen: rc.seenReads } : {}),
+              ...(scriptCaller ? { script: scriptCaller } : {}),
             }),
           ),
     );
@@ -360,6 +365,9 @@ export async function dispatchSingleTool(
       );
     }
   } catch (e) {
+    scriptCaller?.close();
+    const stopped = scriptCaller?.stopped();
+    if (stopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: stopped }, earlyReturn: stopped };
     if (e instanceof InterruptedError) {
       const interruptedTamper = checkForegroundPolicyTamper();
       const interruptedMsg =
@@ -471,6 +479,10 @@ export async function dispatchSingleTool(
     return { result: { ok: false, error: errMsg, eventId: errEv.id } };
   }
 
+  scriptCaller?.close();
+  const scriptStopped = scriptCaller?.stopped();
+  if (scriptStopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: scriptStopped }, earlyReturn: scriptStopped };
+
   if (opts.beforeToolResultCommit) {
     await opts.beforeToolResultCommit({
       tool: toolName,
@@ -498,7 +510,7 @@ export async function dispatchSingleTool(
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
-  afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
+  if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {
     try {

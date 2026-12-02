@@ -79,6 +79,13 @@ export interface ToolContext {
   knownTools?: readonly string[];
   signal?: AbortSignal;
   seen?: ReadonlyMap<string, readonly SeenSpan[]>;
+  script?: ScriptHost;
+}
+
+export interface ScriptHost {
+  readonly tools: readonly string[];
+  call(tool: string, args: unknown): Promise<unknown>;
+  help(tool: string): string;
 }
 
 export interface ResolvedTarget {

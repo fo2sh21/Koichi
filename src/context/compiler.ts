@@ -5,6 +5,7 @@ import { compileAnthropic } from "./compile-anthropic.ts";
 import { escapeMarkers, harnessNote } from "./markers.ts";
 import {
   CODE_GRAPH_GUIDANCE,
+  codeModeGuidance,
   profileOperatorInstruction,
   renderOperatorContext,
   renderTaskContract,
@@ -14,6 +15,7 @@ import {
 import type { DialectProfile } from "../providers/profiles.ts";
 import type { CompiledRequest, PassBackRule } from "../providers/types.ts";
 import { wireSchema, type ToolRegistry } from "../tools/registry.ts";
+import { scriptToolNames } from "../codemode/profile.ts";
 
 export const KERNEL_INSTRUCTIONS = [
   "You are a coding agent working inside a harness that checks every tool call. Use the offered tools to do the task, one step at a time. When the task is done, answer in plain text without calling a tool.",
@@ -42,6 +44,7 @@ export function compilePrefix(
     .map((d) => ({ type: "function", function: { name: d.name, description: d.description, parameters: wireSchema(d) } }));
   const sections = [KERNEL_INSTRUCTIONS];
   if (registry.tools.has("find_symbol")) sections.push(CODE_GRAPH_GUIDANCE);
+  if (registry.tools.has("run_script")) sections.push(codeModeGuidance(scriptToolNames(registry)));
   if (extra.contract) sections.push(renderTaskContract(extra.contract));
   if (extra.operatorInstructions || profileOperatorInstruction(extra.nodeProfile)) {
     sections.push(renderOperatorContext(extra.operatorInstructions ?? "", extra.nodeProfile));
