@@ -282,6 +282,7 @@ export async function dispatchSingleTool(
         ...(verdict.grantEventId !== undefined ? { grantEventId: verdict.grantEventId } : {}),
         ...(verdict.policyGrant ? { policyGrant: verdict.policyGrant } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),
+        ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
       },
       { parentId: proposalEventId, actor: "kernel" },
     ),
