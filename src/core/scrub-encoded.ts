@@ -4,6 +4,7 @@ const B64_RUN = /[A-Za-z0-9+/_-]{4,}(?:\s{1,4}[A-Za-z0-9+/_-]{4,})*={0,2}/g;
 const B64_MIN = 16;
 const HEX_RUN = /[0-9a-fA-F]{2,}(?:[\s:]{1,2}[0-9a-fA-F]{2,})*/g;
 const HEX_MIN = 32;
+const NESTED_LAYERS = 1;
 
 // Leading \b is dropped: bytes decoded before an embedded key are arbitrary and may be word chars.
 const derived = new WeakMap<readonly RegExp[], RegExp[]>();
@@ -53,10 +54,8 @@ function compact(run: string, at: number): { chars: string; pos: number[] } {
 
 function base64Spans(text: string, match: (decoded: string) => Span[]): Span[] {
   const out: Span[] = [];
-  B64_RUN.lastIndex = 0;
-  let run: RegExpExecArray | null;
-  while ((run = B64_RUN.exec(text)) !== null) {
-    const { chars, pos } = compact(run[0], run.index);
+  for (const run of text.matchAll(B64_RUN)) {
+    const { chars, pos } = compact(run[0], run.index!);
     if (chars.length < B64_MIN) continue;
     for (let a = 0; a < 4; a++) {
       const decoded = Buffer.from(chars.slice(a), "base64").toString("latin1");
@@ -72,10 +71,8 @@ function base64Spans(text: string, match: (decoded: string) => Span[]): Span[] {
 
 function hexSpans(text: string, match: (decoded: string) => Span[]): Span[] {
   const out: Span[] = [];
-  HEX_RUN.lastIndex = 0;
-  let run: RegExpExecArray | null;
-  while ((run = HEX_RUN.exec(text)) !== null) {
-    const { chars, pos } = compact(run[0].replaceAll(":", " "), run.index);
+  for (const run of text.matchAll(HEX_RUN)) {
+    const { chars, pos } = compact(run[0].replaceAll(":", " "), run.index!);
     if (chars.length < HEX_MIN) continue;
     for (let a = 0; a < 2; a++) {
       const body = chars.slice(a);
@@ -91,6 +88,12 @@ function hexSpans(text: string, match: (decoded: string) => Span[]): Span[] {
 export function encodedSecretSpans(text: string, patterns: readonly RegExp[], loaded: ReadonlySet<string>, maxChars: number): Span[] {
   if (text.length > maxChars) return [];
   const res = decodedPatterns(patterns);
-  const match = (decoded: string) => matchSpans(decoded, res, loaded);
+  const layer = (depth: number) => (decoded: string): Span[] => {
+    const hits = matchSpans(decoded, res, loaded);
+    if (depth === 0) return hits;
+    const inner = layer(depth - 1);
+    return [...hits, ...base64Spans(decoded, inner), ...hexSpans(decoded, inner)];
+  };
+  const match = layer(NESTED_LAYERS);
   return [...base64Spans(text, match), ...hexSpans(text, match)];
 }

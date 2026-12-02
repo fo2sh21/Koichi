@@ -101,3 +101,26 @@ describe("hex-encoded keys are scrubbed (#166)", () => {
     }
   });
 });
+
+describe("doubly encoded keys are scrubbed (#167)", () => {
+  const TWICE = Buffer.from(B64, "utf8").toString("base64");
+
+  test("base64 of base64 and hex of base64 keys are redacted", () => {
+    for (const text of [`blob ${TWICE}`, `blob ${Buffer.from(B64, "utf8").toString("hex")}`]) {
+      const { out, matchedSecretValue } = scrubStringWithFlag(text);
+      expect(matchedSecretValue).toBe(true);
+      expect(out).not.toContain(text.slice(5));
+    }
+  });
+
+  test("a script cannot double-decode a key past the scrubber", async () => {
+    await expectNoReshape(`blob ${TWICE}\n`, `const m = t.match(/[A-Za-z0-9+/]{40,}={0,2}/); const s = m ? atob(atob(m[0])) : "";`);
+  });
+
+  test("a megabyte of encoded text scrubs in bounded time", () => {
+    const prose = "lorem ipsum dolor sitamet consectetur adipiscing elit sed eiusmod tempor ".repeat(10000).slice(0, 740_000);
+    const started = performance.now();
+    for (const text of [prose, Buffer.from(prose).toString("base64")]) expect(scrubStringWithFlag(text).out).toBe(text);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+});
