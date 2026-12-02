@@ -1,5 +1,6 @@
 import { scriptToolNames } from "./profile.ts";
 import { appendEvent, scrubSecrets } from "../core/event-log.ts";
+import type { PermissionVerdictInfo } from "../gateway/permissions/apply.ts";
 import type { ScriptHost } from "../tools/contracts.ts";
 import { wireSchema } from "../tools/registry.ts";
 import { formatProposalArgsForLog } from "../tools/write_file.ts";
@@ -15,11 +16,11 @@ export interface ScriptCaller extends ScriptHost {
   drain(): Promise<void>;
 }
 
-function logRefusal(rc: RunContext, nodeId: string, callId: string, tool: string, args: unknown, reason: string): Error {
+function logRefusal(rc: RunContext, nodeId: string, callId: string, tool: string, args: unknown, reason: string, permission?: PermissionVerdictInfo): Error {
   const caller = { kind: "script" as const, callId };
   withLogWriteRetry("tool.denied.script", () => {
     const proposed = appendEvent(rc.db, rc.runId, "tool.proposed", { nodeId, tool, args: formatProposalArgsForLog(tool, args).logArgs, caller }, { actor: "model" });
-    appendEvent(rc.db, rc.runId, "tool.denied", { nodeId, tool, reason, caller }, { parentId: proposed.id, actor: "kernel" });
+    appendEvent(rc.db, rc.runId, "tool.denied", { nodeId, tool, reason, ...(permission ? { permission } : {}), caller }, { parentId: proposed.id, actor: "kernel" });
   });
   return new Error(reason);
 }
@@ -37,9 +38,9 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
     const frozen = structuredClone(args ?? {});
     if (!tools.includes(tool)) throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
     const verdict = checkProposal(rc, tool, frozen);
-    if (verdict.verdict === "ask") throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} needs approval here; call it directly instead of from run_script`);
+    if (verdict.verdict === "ask") throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} needs approval here; call it directly instead of from run_script`, verdict.permission);
     if (verdict.verdict === "allow" && (verdict.effectiveEffectClass ?? "read") !== "read") {
-      throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} with these arguments is not read-only; call it directly`);
+      throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} with these arguments is not read-only; call it directly`, verdict.permission);
     }
     const failures = rc.consecutiveFailures;
     const history = rc.callHistory.length;
