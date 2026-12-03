@@ -2,9 +2,9 @@ import { existsSync, lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
-import type { CheckpointManifest } from "../../core/checkpoints.ts";
 import { readRun } from "../../core/event-log.ts";
-import { readBlob, readManifest, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts";
+import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts";
+import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { hashCanonicalPath } from "../../tools/paths.ts";
 import { defaultRegistry } from "../../tools/registry.ts";
@@ -54,7 +54,7 @@ export function restoreLaterRunWrites(opts: {
     }
   }
   if (first.size === 0 && fromPaths.size === 0) return [];
-  const manifest = readManifest<CheckpointManifest>(opts.stateDir, opts.manifestRef);
+  const manifest = loadCheckpointManifest(opts.stateDir, opts.manifestRef);
   const byHash = new Map(manifest.entries.map((entry) => [entry.absHash, entry]));
   const restored: string[] = [];
   const diskSha = (abs: string): string | null => {

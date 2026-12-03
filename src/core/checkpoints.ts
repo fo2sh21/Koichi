@@ -19,6 +19,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
+import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
+import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
 import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
@@ -52,6 +54,12 @@ export interface CheckpointFileEntry {
   excludedReason?: "secret_value_pattern";
 }
 
+export interface CheckpointSkipped {
+  large: string[];
+  secret: string[];
+  counts: { large: number; secret: number; ignored: number };
+}
+
 export interface CheckpointManifest {
   runId: string;
   label: string;
@@ -60,6 +68,9 @@ export interface CheckpointManifest {
   entries: CheckpointFileEntry[];
   worldFingerprint: string;
   createdAtMs: number;
+  treeRef?: string;
+  harnessRoot?: string | null;
+  skipped?: CheckpointSkipped;
 }
 
 export interface CreateCheckpointOptions {
@@ -120,6 +131,70 @@ export function walkWorkspaceRegularFiles(
   }
 }
 
+export function createTreeCheckpoint(
+  db: Database,
+  runId: string,
+  opts: {
+    label: string;
+    rootReal: string;
+    trigger?: CheckpointTrigger;
+    reversible?: boolean;
+    stateDir?: string;
+    harnessRoot?: string;
+  },
+): CreatedCheckpoint {
+  const draft = buildTreeCheckpoint({
+    runId,
+    label: opts.label,
+    rootReal: opts.rootReal,
+    stateDir: opts.stateDir,
+    harnessRoot: opts.harnessRoot,
+  });
+  const { manifest, fileCount, worldFingerprint, treeRef, skipped } = draft;
+  const manifestRef = writeManifest(opts.stateDir, manifest);
+  const reversibleInt = opts.reversible === false ? 0 : 1;
+  const { ev, row } = withEventTransaction(db, () => {
+    const ev = appendEvent(
+      db,
+      runId,
+      "checkpoint.created",
+      {
+        label: opts.label,
+        manifestRef,
+        worldFingerprint,
+        fileCount,
+        scopedToPaths: false,
+        reversible: reversibleInt === 1,
+        treeRef,
+      },
+      { actor: "kernel" },
+    );
+    db.query(
+      "INSERT INTO checkpoints (run_id, label, event_id, reversible, trigger, tree_ref, skipped) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      runId,
+      opts.label,
+      ev.id,
+      reversibleInt,
+      opts.trigger ?? triggerForLabel(opts.label),
+      treeRef,
+      JSON.stringify(skipped),
+    );
+    const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
+      id: number;
+    };
+    return { ev, row };
+  });
+  return {
+    checkpointId: row.id,
+    eventId: ev.id,
+    seq: ev.seq,
+    manifestRef,
+    worldFingerprint,
+    fileCount,
+  };
+}
+
 export function createCheckpoint(
   db: Database,
   runId: string,
@@ -134,6 +209,16 @@ export function createCheckpoint(
   const label = opts.preRestoreFor !== undefined ? `PRE_RESTORE_${opts.preRestoreFor}` : (opts.label ?? `ckpt-${Date.now()}`);
   const inherited = new Map((opts.inheritEntries ?? []).map((e) => [e.absHash, e]));
   const scopedToPaths = Boolean(opts.paths && (opts.explicitScope || opts.paths.length > 0));
+  if (!scopedToPaths && opts.inheritEntries === undefined) {
+    return createTreeCheckpoint(db, runId, {
+      label,
+      rootReal,
+      trigger: opts.trigger,
+      reversible: opts.reversible,
+      stateDir: opts.stateDir,
+      harnessRoot: opts.harnessRoot,
+    });
+  }
   const candidateFiles: string[] = [];
 
   if (scopedToPaths && opts.paths) {
@@ -396,7 +481,7 @@ export async function rollbackToCheckpoint(
     throw new Error(`checkpoint ${checkpointId} has no manifestRef`);
   }
 
-  const manifest = readManifest<CheckpointManifest>(opts.stateDir, ckptPayload.manifestRef);
+  const manifest = loadCheckpointManifest(opts.stateDir, ckptPayload.manifestRef);
   const ckptByHash = new Map<string, CheckpointFileEntry>(manifest.entries.map((e) => [e.absHash, e]));
 
   const emitBlocked = (reason: string): RollbackResult => {
@@ -864,7 +949,7 @@ export async function rollbackToCheckpoint(
       }
     }
     const priorEntries = interruptedPreRestore
-      ? readManifest<CheckpointManifest>(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries.filter(
+      ? loadCheckpointManifest(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries.filter(
           (e) => !writtenSincePrior.has(e.absHash),
         )
       : [];

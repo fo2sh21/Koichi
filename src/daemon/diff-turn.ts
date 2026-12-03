@@ -2,7 +2,10 @@ import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { CheckpointManifest } from "../core/checkpoints.ts";
 import { sessionTurnRuns } from "../core/session-projections.ts";
-import { MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex } from "../core/state-dir.ts";
+import { MAX_BLOB_BYTES, readBlob, sha256Hex } from "../core/state-dir.ts";
+import { diffTrees } from "../core/store/diff.ts";
+import { isTreeManifest, loadCheckpointManifest } from "../core/store/manifest-v2.ts";
+import { snapshotWorkspace } from "../core/store/snapshot.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { containedIn, isSecretPath, isSelfConfigPath, rootRealOf } from "../tools/contracts.ts";
 import { isLinkLike, isSkippedDirName, relativeForward } from "../tools/search_common.ts";
@@ -101,7 +104,60 @@ export function diffTurnSource(
 ): DiffFileValue[] {
   const manifestRef = resolveTurnManifestRef(deps, sessionId, turnId);
   if (!manifestRef) return [];
-  const manifest = readManifest<CheckpointManifest>(deps.stateDir, manifestRef);
+  const manifest = loadCheckpointManifest(deps.stateDir, manifestRef);
+  if (isTreeManifest(manifest)) {
+    return diffTurnSourceTree(rootReal, deps, manifest.treeRef, manifest.harnessRoot ?? undefined, helpers);
+  }
+  return diffTurnSourceFiles(rootReal, deps, manifest, helpers);
+}
+
+function diffTurnSourceTree(
+  rootReal: string,
+  deps: SessionDeps,
+  treeRef: string,
+  harnessRoot: string | undefined,
+  helpers: TurnDiffHelpers,
+): DiffFileValue[] {
+  const snap = snapshotWorkspace({ rootReal, stateDir: deps.stateDir, harnessRoot });
+  const out: DiffFileValue[] = [];
+  for (const change of diffTrees(deps.stateDir, treeRef, snap.treeRef)) {
+    if (change.before?.kind === "s" || change.after?.kind === "s") continue;
+    if (!helpers.isSafeRepoRelPath(change.rel, rootReal, deps.stateDir)) continue;
+    const abs = resolve(rootReal, change.rel);
+    if (!change.before) {
+      if (!change.after || change.after.kind !== "f") continue;
+      const curBuf = helpers.readBoundedTextBuffer(abs);
+      if (!curBuf) continue;
+      out.push(buildAddedFile(change.rel, curBuf.toString("utf8")));
+      continue;
+    }
+    if (!change.after) {
+      if (change.before.kind !== "f" || change.before.hash === null) continue;
+      const oldBuf = readBlob(deps.stateDir, change.before.hash);
+      if (oldBuf.includes(0)) continue;
+      out.push(buildDeletedFile(change.rel, oldBuf.toString("utf8")));
+      continue;
+    }
+    if (change.before.kind !== "f" || change.after.kind !== "f") continue;
+    if (change.before.hash === null || change.after.hash === null) continue;
+    const curBuf = helpers.readBoundedTextBuffer(abs);
+    if (!curBuf) continue;
+    if (sha256Hex(curBuf) === change.before.hash) continue;
+    const oldBuf = readBlob(deps.stateDir, change.before.hash);
+    if (oldBuf.includes(0)) continue;
+    const mod = buildModifiedFile(change.rel, oldBuf.toString("utf8"), curBuf.toString("utf8"));
+    if (mod) out.push(mod);
+  }
+  out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return out;
+}
+
+function diffTurnSourceFiles(
+  rootReal: string,
+  deps: SessionDeps,
+  manifest: CheckpointManifest,
+  helpers: TurnDiffHelpers,
+): DiffFileValue[] {
   const ckptRootReal = rootRealOf(manifest.projectRootReal) ?? manifest.projectRootReal;
   const diskByRel = new Map<string, string>();
   walkWorkspaceFiles(rootReal, rootReal, deps.stateDir, diskByRel);

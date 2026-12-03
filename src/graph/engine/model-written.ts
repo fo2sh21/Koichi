@@ -1,12 +1,12 @@
 import { createCheckpoint, walkWorkspaceRegularFiles, type CheckpointManifest } from "../../core/checkpoints.ts";
-import { readManifest } from "../../core/state-dir.ts";
+import { defaultStateDir } from "../../core/state-dir.ts";
+import { diffTrees } from "../../core/store/diff.ts";
+import { isTreeManifest, loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
+import { snapshotWorkspace } from "../../core/store/snapshot.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import {
-  hashCanonicalPath,
-  type Classification,
-  type ToolDef,
-} from "../../tools/contracts.ts";
+import { hashCanonicalPath, type Classification, type ToolDef } from "../../tools/contracts.ts";
 import { hashFileSync } from "../../tools/read-set.ts";
+import { join } from "node:path";
 
 const MODEL_WRITING_TOOLS = new Set(["write_file", "edit_file", "move_path", "delete_path"]);
 
@@ -80,13 +80,31 @@ export function diffWorkspaceAgainstCheckpoint(opts: {
   manifestRef: string;
   harnessRoot: string | undefined;
 }): string[] {
-  const manifest = readManifest<CheckpointManifest>(opts.stateDir, opts.manifestRef);
+  const manifest = loadCheckpointManifest(opts.stateDir, opts.manifestRef);
+  if (isTreeManifest(manifest)) {
+    const snap = snapshotWorkspace({
+      rootReal: manifest.projectRootReal,
+      stateDir: opts.stateDir ?? defaultStateDir(),
+      harnessRoot: manifest.harnessRoot ?? undefined,
+    });
+    return diffTrees(opts.stateDir, manifest.treeRef, snap.treeRef).map((c) =>
+      join(manifest.projectRootReal, ...c.rel.split("/")),
+    );
+  }
+  return diffWorkspaceAgainstFileManifest(opts.stateDir, opts.harnessRoot, manifest);
+}
+
+function diffWorkspaceAgainstFileManifest(
+  stateDir: string | undefined,
+  harnessRoot: string | undefined,
+  manifest: CheckpointManifest,
+): string[] {
   const previous = new Map(manifest.entries.map((e) => [e.absHash, e]));
   const seen = new Set<string>();
   const changed: string[] = [];
   const rootReal = manifest.projectRootReal;
   const files: string[] = [];
-  walkWorkspaceRegularFiles(rootReal, rootReal, opts.stateDir, opts.harnessRoot, files);
+  walkWorkspaceRegularFiles(rootReal, rootReal, stateDir, harnessRoot, files);
   for (const abs of files) {
     const absHash = hashCanonicalPath(abs);
     seen.add(absHash);
