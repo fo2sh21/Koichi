@@ -5,6 +5,7 @@ import {
   lstatSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   realpathSync,
   renameSync,
@@ -48,6 +49,7 @@ interface TrailerObject {
 
 const indexes = new Map<string, Map<string, IndexEntry>>();
 const builtDirs = new Set<string>();
+const indexGenerations = new Map<string, number>();
 
 function indexKey(stateDir: string | undefined): string {
   const raw = resolve(stateDir ?? defaultStateDir());
@@ -158,6 +160,7 @@ function ensureIndex(stateDir: string | undefined): Map<string, IndexEntry> {
   const packsDir = existingStateSubdir(stateDir, "objects", "packs");
   if (packsDir !== null) scanInto(packsDir, map, null);
   builtDirs.add(key);
+  indexGenerations.set(key, readStoreGeneration(stateDir));
   return map;
 }
 
@@ -256,7 +259,45 @@ export function rebuildPackIndex(stateDir: string | undefined): void {
   const packsDir = existingStateSubdir(stateDir, "objects", "packs");
   if (packsDir !== null) scanInto(packsDir, map, bad);
   builtDirs.add(key);
+  indexGenerations.set(key, readStoreGeneration(stateDir));
   if (bad.length > 0) {
     throw new Error(`bad pack files: ${bad.join(", ")}`);
+  }
+}
+
+function readStoreGeneration(stateDir: string | undefined): number {
+  try {
+    const objectsDir = existingStateSubdir(stateDir, "objects");
+    if (objectsDir === null) return 0;
+    let raw: string;
+    try {
+      raw = readFileSync(join(objectsDir, "gc-generation"), "utf8");
+    } catch {
+      return 0;
+    }
+    const n = Number(raw.trim());
+    if (!Number.isSafeInteger(n) || n < 0) return 0;
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
+export function bumpStoreGeneration(stateDir: string | undefined): number {
+  const root = ensureSafeDir(resolve(stateDir ?? defaultStateDir()));
+  const objectsDir = ensureSafeDir(join(root, "objects"));
+  const next = readStoreGeneration(stateDir) + 1;
+  const tmp = join(objectsDir, `.tmp-generation-${randomBytes(6).toString("hex")}`);
+  writeTmpThenRename(tmp, join(objectsDir, "gc-generation"), Buffer.from(String(next), "utf8"), 0o600);
+  return next;
+}
+
+export function refreshPackIndexIfStale(stateDir: string | undefined): void {
+  const key = indexKey(stateDir);
+  if (!builtDirs.has(key)) return;
+  if (indexGenerations.get(key) !== readStoreGeneration(stateDir)) {
+    indexes.delete(key);
+    builtDirs.delete(key);
+    indexGenerations.delete(key);
   }
 }

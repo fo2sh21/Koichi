@@ -1,9 +1,10 @@
 import { lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
 import { join } from "node:path";
 import { containsSecretValue, sha256Hex } from "../state-dir.ts";
-import { hasObject, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
+import { hasObject, refreshPackIndexIfStale, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
 import { encodeTree, type TreeEntry } from "./tree.ts";
 import { snapshotScope, SKIP_DIRS } from "./scope.ts";
+import { acquireStoreShared } from "./store-lease.ts";
 import { openStatCache, type CachedFile } from "./stat-cache.ts";
 import type { IgnoreLayer } from "../../index/ignore.ts";
 
@@ -30,6 +31,21 @@ const BLOB_FLUSH_BYTES = 64 * 1024 * 1024;
 const SKIPPED_CAP = 200;
 
 export function snapshotWorkspace(opts: {
+  rootReal: string;
+  stateDir: string;
+  harnessRoot?: string;
+  dirty?: ReadonlySet<string>;
+}): SnapshotResult {
+  const lease = acquireStoreShared(opts.stateDir);
+  try {
+    refreshPackIndexIfStale(opts.stateDir);
+    return snapshotWorkspaceInner(opts);
+  } finally {
+    lease.release();
+  }
+}
+
+function snapshotWorkspaceInner(opts: {
   rootReal: string;
   stateDir: string;
   harnessRoot?: string;
