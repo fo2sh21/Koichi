@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   label TEXT NOT NULL,
   event_id INTEGER NOT NULL REFERENCES events(id),
   reversible INTEGER NOT NULL DEFAULT 1,
+  tree_ref TEXT,
+  parent_checkpoint_id INTEGER,
+  branch_id TEXT,
+  trigger TEXT,
+  irreversible TEXT,
+  verifier TEXT,
+  skipped TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  expired_at TEXT,
+  card TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 

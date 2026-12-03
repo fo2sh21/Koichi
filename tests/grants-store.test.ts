@@ -173,7 +173,7 @@ describe("grants store migration v3 to v4", () => {
     const db = openLog(path);
     expect(
       (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map((r) => r.version),
-    ).toEqual([1, 2, 3, 4, 5]);
+    ).toEqual([1, 2, 3, 4, 5, 6]);
     expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'proj_grants'").get()).not.toBeNull();
     const migrated = db.query("PRAGMA table_info(proj_grants)").all();
     const fresh = openLog(":memory:");

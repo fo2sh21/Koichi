@@ -132,12 +132,12 @@ describe("session events and projections", () => {
     appendEvent(db, "old-run", "transcript.append", { items: [] }, { actor: "kernel" });
     db.close();
 
-    // Downgrade to the v5 shape: drop the session tables (version stays 5).
+    // Downgrade to the v5 shape: drop the session tables (version stays 6).
     const raw = openDatabase(path, { create: true });
     try {
       raw.exec("DROP TABLE IF EXISTS proj_sessions; DROP TABLE IF EXISTS proj_session_runs;");
       const v = raw.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number };
-      expect(v.v).toBe(5);
+      expect(v.v).toBe(6);
     } finally {
       raw.close();
     }
@@ -146,7 +146,7 @@ describe("session events and projections", () => {
     const migrated = openLog(path);
     try {
       const v = migrated.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number };
-      expect(v.v).toBe(5);
+      expect(v.v).toBe(6);
       expect(
         migrated.query("SELECT count(*) AS c FROM sqlite_master WHERE name = 'proj_sessions'").get(),
       ).toMatchObject({ c: 1 });
@@ -176,7 +176,7 @@ describe("session-columns", () => {
     expect(cols).toContain("last_read");
     expect(cols).toContain("last_turn_end");
     const versions = (db.query("SELECT version FROM schema_version ORDER BY version").all() as { version: number }[]).map((r) => r.version);
-    expect(versions).toEqual([1, 2, 3, 4, 5]);
+    expect(versions).toEqual([1, 2, 3, 4, 5, 6]);
     db.close();
   });
 });

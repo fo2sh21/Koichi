@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
+import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
 import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
@@ -63,6 +64,7 @@ export interface CheckpointManifest {
 
 export interface CreateCheckpointOptions {
   label?: string;
+  trigger?: CheckpointTrigger;
   projectRoot: string;
   allowedRoots?: readonly string[];
   paths?: readonly string[];
@@ -247,11 +249,12 @@ export function createCheckpoint(
       },
       { actor: "kernel" },
     );
-    db.query("INSERT INTO checkpoints (run_id, label, event_id, reversible) VALUES (?, ?, ?, ?)").run(
+    db.query("INSERT INTO checkpoints (run_id, label, event_id, reversible, trigger) VALUES (?, ?, ?, ?, ?)").run(
       runId,
       label,
       ev.id,
       reversibleInt,
+      opts.trigger ?? triggerForLabel(label),
     );
     const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
       id: number;

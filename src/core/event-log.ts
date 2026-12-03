@@ -6,6 +6,7 @@ import { applyProjections, backfillAllProjections, projectedBudgetWindow } from 
 import { findOpenEffectApprovals } from "./open-approvals.ts";
 import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag } from "./scrub.ts";
 import { ensureSessionColumns } from "./session-projections.ts";
+import { ensureCheckpointColumns } from "./checkpoint-columns.ts";
 import { isRunProcessLockAlive, isLockProcessRecordAlive, existingStateSubdir, initStateDir, type BootProcessIdentity } from "./state-dir.ts";
 import { isCompiled } from "../runtime/compiled.ts";
 
@@ -13,7 +14,7 @@ const EMBEDDED_SCHEMA_PATH: string | null = isCompiled()
   ? (await import("./schema-embed.ts")).EMBEDDED_SCHEMA_PATH
   : null;
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const MAX_PAYLOAD_BYTES = 262144;
 const SEQ_RETRIES = 8;
 
@@ -277,6 +278,7 @@ export function openLog(path: string): Database {
   try {
     db.exec(schema);
     ensureSessionColumns(db);
+    ensureCheckpointColumns(db);
     row = q(db, "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").get() as { version: number } | null;
     if (row && typeof row.version !== "number") throw new Error("schema_version row is corrupt: refusing to open");
     if (!row) q(db, "INSERT INTO schema_version (version) VALUES (?)").run(1);

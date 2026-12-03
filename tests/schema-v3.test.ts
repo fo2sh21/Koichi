@@ -34,7 +34,7 @@ describe("schema v3 migration", () => {
     makeV2Db(path);
     const db = openLog(path);
     try {
-      expect(versions(db)).toEqual([1, 2, 3, 4, 5]);
+      expect(versions(db)).toEqual([1, 2, 3, 4, 5, 6]);
       expect(maxStepsNotNull(db)).toBe(0);
       expect(db.query("SELECT run_id, max_steps, max_tokens, steps_used, tokens_used FROM budgets").all()).toEqual([
         { run_id: "r", max_steps: 7, max_tokens: 900, steps_used: 5, tokens_used: 120 },
@@ -75,7 +75,7 @@ describe("schema v3 migration", () => {
       cpSync(join(fixtureDir, name), copy, { recursive: true });
       const db = openLog(join(copy, "runs.db"));
       try {
-        expect(versions(db)).toEqual([1, 2, 3, 4, 5]);
+        expect(versions(db)).toEqual([1, 2, 3, 4, 5, 6]);
         expect(maxStepsNotNull(db)).toBe(0);
         for (const r of db.query("SELECT id FROM runs").all() as { id: string }[]) {
           expect(verifyProjections(db, r.id)).toEqual({ ok: true, diffs: [] });
@@ -114,7 +114,7 @@ describe("schema v3 migration", () => {
     expect(errors.filter((_, i) => codes[i] !== 0)).toEqual([]);
     const db = openLog(path);
     try {
-      expect(versions(db)).toEqual([1, 2, 3, 4, 5]);
+      expect(versions(db)).toEqual([1, 2, 3, 4, 5, 6]);
       expect((db.query("SELECT COUNT(*) AS n FROM budgets").get() as { n: number }).n).toBe(1);
     } finally {
       db.close();
