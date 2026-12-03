@@ -30,6 +30,7 @@ import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
+import { runStoreCommand } from "./store-cmd.ts";
 import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
@@ -390,7 +391,12 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
   // Audit, replay, doctor, and update must not create or migrate anything on their own.
-  const readOnlyCmd = args[0] === "audit" || args[0] === "replay" || args[0] === "doctor" || args[0] === "update";
+  const readOnlyCmd =
+    args[0] === "audit" ||
+    args[0] === "replay" ||
+    args[0] === "doctor" ||
+    args[0] === "update" ||
+    (args[0] === "store" && args[1] === "verify" && !args.includes("--repair"));
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
   const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
@@ -474,6 +480,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         return await runDoctorEnvCommand(args.slice(1), { db, projectRoot, stateDir });
       }
       return runDoctorCommand(args.slice(1), { db, projectRoot });
+    }
+
+    if (cmd === "store") {
+      return runStoreCommand(args.slice(1), { db, stateDir, projectRoot });
     }
 
     if (cmd === "checkpoint") {
