@@ -48,8 +48,8 @@ export function createApprovals(ctx: RenderContext, theme: Theme = DARK_THEME): 
       }
     }
     if (!user && ask.diffPreview) {
-      box.add(new DiffRenderable(ctx, { diff: sanitizeText(ask.diffPreview), view: "unified", showLineNumbers: false, height: 10 }));
       const total = ask.diffPreview.split("\n").length;
+      box.add(new DiffRenderable(ctx, { diff: sanitizeText(ask.diffPreview), view: "unified", showLineNumbers: false, height: Math.min(DIFF_PREVIEW_MAX_LINES, total) }));
       if (total > DIFF_PREVIEW_MAX_LINES) box.add(new TextRenderable(ctx, { content: `... diff truncated (${total - DIFF_PREVIEW_MAX_LINES} more lines, v to view)`, fg: theme.muted }));
     }
     if (user) {
