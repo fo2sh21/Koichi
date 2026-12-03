@@ -29,7 +29,19 @@ export function statCachePath(stateDir: string, rootReal: string): string {
 export function openStatCache(stateDir: string, rootReal: string): StatCache {
   ensureSafeDir(join(resolve(stateDir), "statcache"));
   const db: SqlDb = openDatabase(statCachePath(stateDir, rootReal));
-  db.exec("PRAGMA journal_mode=WAL");
+  db.exec("PRAGMA busy_timeout = 5000");
+  for (const deadline = Date.now() + 5000; ; ) {
+    try {
+      db.exec("PRAGMA journal_mode=WAL");
+      break;
+    } catch (e) {
+      if (Date.now() >= deadline || !/SQLITE_BUSY|database is locked/i.test(String((e as Error).message))) {
+        db.close();
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
   db.exec("PRAGMA synchronous=NORMAL");
   db.exec(
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
