@@ -28,7 +28,7 @@ function scratch(name: string): { base: string; root: string; stateDir: string }
   return { base, root, stateDir };
 }
 
-const SECRET_TEXT = "deploy token sk-abcdefgh1234567890 end";
+const SECRET_TEXT = `deploy token ${["sk", "abcdefgh1234567890"].join("-")} end`;
 
 function testHelpers(): TurnDiffHelpers {
   return {

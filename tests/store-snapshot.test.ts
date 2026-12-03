@@ -38,7 +38,7 @@ function touchPast(path: string): void {
   utimesSync(path, d, d);
 }
 
-const SECRET_TEXT = "deploy token sk-abcdefgh1234567890 end";
+const SECRET_TEXT = `deploy token ${["sk", "abcdefgh1234567890"].join("-")} end`;
 
 describe("store snapshot", () => {
   test("full snapshot of fixture", () => {

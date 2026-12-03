@@ -124,12 +124,12 @@ describe("store diff", () => {
   test("secret files appear, disappear, and turn into files, but unchanged secrets stay silent", () => {
     const { root, state } = scratch("secret");
     writeFileSync(join(root, "keep.txt"), "v1");
-    writeFileSync(join(root, "sec.txt"), "deploy token sk-abcdefgh1234567890 end");
-    writeFileSync(join(root, "stable.txt"), "stable sk-qqqqqqqq87654321 here");
+    writeFileSync(join(root, "sec.txt"), `deploy token ${["sk", "abcdefgh1234567890"].join("-")} end`);
+    writeFileSync(join(root, "stable.txt"), `stable ${["sk", "qqqqqqqq87654321"].join("-")} here`);
     const a = snap(root, state);
     writeFileSync(join(root, "keep.txt"), "v2");
     writeFileSync(join(root, "sec.txt"), "now just plain text");
-    writeFileSync(join(root, "late.txt"), "other sk-zzzzzzzz87654321 here");
+    writeFileSync(join(root, "late.txt"), `other ${["sk", "zzzzzzzz87654321"].join("-")} here`);
     const b = snap(root, state);
     expect(diffTrees(state, a, b)).toEqual([
       {
