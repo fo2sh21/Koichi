@@ -456,13 +456,14 @@ export async function rollbackToCheckpoint(
 ): Promise<RollbackResult> {
   const registry = opts.registry ?? defaultRegistry();
   const ckptRow = db
-    .query("SELECT id, run_id, label, event_id, reversible FROM checkpoints WHERE id = ? AND run_id = ?")
+    .query("SELECT id, run_id, label, event_id, reversible, expired_at FROM checkpoints WHERE id = ? AND run_id = ?")
     .get(checkpointId, runId) as {
     id: number;
     run_id: string;
     label: string;
     event_id: number;
     reversible: number;
+    expired_at: string | null;
   } | null;
 
   if (!ckptRow) {
@@ -481,7 +482,9 @@ export async function rollbackToCheckpoint(
     throw new Error(`checkpoint ${checkpointId} has no manifestRef`);
   }
 
-  const manifest = loadCheckpointManifest(opts.stateDir, ckptPayload.manifestRef);
+  const manifest = ckptRow.expired_at
+    ? readManifest<CheckpointManifest>(opts.stateDir, ckptPayload.manifestRef)
+    : loadCheckpointManifest(opts.stateDir, ckptPayload.manifestRef);
   const ckptByHash = new Map<string, CheckpointFileEntry>(manifest.entries.map((e) => [e.absHash, e]));
 
   const emitBlocked = (reason: string): RollbackResult => {
@@ -514,6 +517,10 @@ export async function rollbackToCheckpoint(
 
   if (ckptRow.reversible === 0) {
     return emitBlocked(`checkpoint ${checkpointId} is marked irreversible`);
+  }
+
+  if (ckptRow.expired_at !== null && ckptRow.expired_at !== undefined) {
+    return emitBlocked(`checkpoint ${checkpointId} expired`);
   }
 
   const allRootReals = [
