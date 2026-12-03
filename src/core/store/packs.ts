@@ -1,0 +1,262 @@
+import {
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  renameSync,
+} from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join, resolve } from "node:path";
+import {
+  defaultStateDir,
+  ensureSafeDir,
+  existingStateSubdir,
+  sha256Hex,
+  writeTmpThenRename,
+} from "../state-dir.ts";
+
+export type ObjectKind = "blob" | "tree";
+
+export interface PackObject {
+  hash: string;
+  kind: ObjectKind;
+  data: Buffer;
+}
+
+export const SNAPSHOT_MAX_BYTES = 10 * 1024 * 1024;
+
+const MAGIC = "KPACK001";
+const FOOTER_BYTES = 16;
+const HASH_RE = /^[0-9a-f]{64}$/;
+
+interface IndexEntry {
+  packFile: string;
+  offset: number;
+  length: number;
+  kind: ObjectKind;
+}
+
+interface TrailerObject {
+  hash: string;
+  offset: number;
+  length: number;
+}
+
+const indexes = new Map<string, Map<string, IndexEntry>>();
+const builtDirs = new Set<string>();
+
+function indexKey(stateDir: string | undefined): string {
+  const raw = resolve(stateDir ?? defaultStateDir());
+  try {
+    return realpathSync(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function isTrailerObject(value: unknown, dataLength: number): value is TrailerObject {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as { hash: unknown; offset: unknown; length: unknown };
+  return (
+    typeof v.hash === "string" &&
+    HASH_RE.test(v.hash) &&
+    typeof v.offset === "number" &&
+    Number.isSafeInteger(v.offset) &&
+    v.offset >= 0 &&
+    typeof v.length === "number" &&
+    Number.isSafeInteger(v.length) &&
+    v.length >= 0 &&
+    v.offset + v.length <= dataLength
+  );
+}
+
+function readTrailer(packFile: string): { kind: ObjectKind; objects: TrailerObject[] } {
+  const st = lstatSync(packFile);
+  if (st.isSymbolicLink() || !st.isFile() || st.size < FOOTER_BYTES) {
+    throw new Error(`bad pack file: ${packFile}`);
+  }
+  const fd = openSync(packFile, constants.O_RDONLY);
+  try {
+    const foot = Buffer.alloc(FOOTER_BYTES);
+    readSync(fd, foot, 0, FOOTER_BYTES, st.size - FOOTER_BYTES);
+    const trailerLength = Number(foot.readBigUInt64BE(0));
+    if (foot.subarray(8, 16).toString("ascii") !== MAGIC) {
+      throw new Error(`bad pack magic: ${packFile}`);
+    }
+    if (!Number.isSafeInteger(trailerLength) || trailerLength <= 0 || trailerLength > st.size - FOOTER_BYTES) {
+      throw new Error(`bad pack trailer length: ${packFile}`);
+    }
+    const dataLength = st.size - FOOTER_BYTES - trailerLength;
+    const raw = Buffer.alloc(trailerLength);
+    readSync(fd, raw, 0, trailerLength, dataLength);
+    const parsed = JSON.parse(raw.toString("utf8")) as {
+      v: unknown;
+      kind: unknown;
+      objects: unknown;
+    };
+    if (typeof parsed !== "object" || parsed === null || parsed.v !== 1) {
+      throw new Error(`bad pack trailer: ${packFile}`);
+    }
+    if (parsed.kind !== "blob" && parsed.kind !== "tree") {
+      throw new Error(`bad pack trailer: ${packFile}`);
+    }
+    if (!Array.isArray(parsed.objects)) {
+      throw new Error(`bad pack trailer: ${packFile}`);
+    }
+    const objects: TrailerObject[] = [];
+    for (const item of parsed.objects) {
+      if (!Array.isArray(item) || item.length !== 3) {
+        throw new Error(`bad pack trailer: ${packFile}`);
+      }
+      const candidate: unknown = { hash: item[0], offset: item[1], length: item[2] };
+      if (!isTrailerObject(candidate, dataLength)) {
+        throw new Error(`bad pack trailer: ${packFile}`);
+      }
+      objects.push(candidate);
+    }
+    return { kind: parsed.kind, objects };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function listPackFiles(packsDir: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(packsDir).filter((f) => f.endsWith(".pack")).sort();
+  } catch {
+    return [];
+  }
+  return names.map((f) => join(packsDir, f));
+}
+
+function scanInto(packsDir: string, map: Map<string, IndexEntry>, bad: string[] | null): void {
+  for (const packFile of listPackFiles(packsDir)) {
+    try {
+      const trailer = readTrailer(packFile);
+      for (const o of trailer.objects) {
+        if (!map.has(o.hash)) {
+          map.set(o.hash, { packFile, offset: o.offset, length: o.length, kind: trailer.kind });
+        }
+      }
+    } catch {
+      if (bad !== null) bad.push(packFile);
+    }
+  }
+}
+
+function ensureIndex(stateDir: string | undefined): Map<string, IndexEntry> {
+  const key = indexKey(stateDir);
+  const cached = indexes.get(key);
+  if (cached && builtDirs.has(key)) return cached;
+  const map = new Map<string, IndexEntry>();
+  indexes.set(key, map);
+  const packsDir = existingStateSubdir(stateDir, "objects", "packs");
+  if (packsDir !== null) scanInto(packsDir, map, null);
+  builtDirs.add(key);
+  return map;
+}
+
+export function hasObject(stateDir: string | undefined, hash: string): boolean {
+  if (!HASH_RE.test(hash)) return false;
+  return ensureIndex(stateDir).has(hash);
+}
+
+export function readObject(stateDir: string | undefined, hash: string): { kind: ObjectKind; data: Buffer } {
+  if (!HASH_RE.test(hash)) {
+    throw new Error(`invalid object hash: ${hash}`);
+  }
+  let entry = ensureIndex(stateDir).get(hash);
+  if (!entry) {
+    builtDirs.delete(indexKey(stateDir));
+    entry = ensureIndex(stateDir).get(hash);
+  }
+  if (!entry) {
+    throw new Error(`object not found: ${hash}`);
+  }
+  if (!existsSync(entry.packFile)) {
+    throw new Error(`object pack missing for ${hash}`);
+  }
+  const fd = openSync(entry.packFile, constants.O_RDONLY);
+  try {
+    const data = Buffer.alloc(entry.length);
+    let filled = 0;
+    while (filled < entry.length) {
+      const n = readSync(fd, data, filled, entry.length - filled, entry.offset + filled);
+      if (n === 0) break;
+      filled += n;
+    }
+    if (filled !== entry.length || sha256Hex(data) !== hash) {
+      throw new Error(`object hash mismatch for ${hash}`);
+    }
+    return { kind: entry.kind, data };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function writePack(
+  stateDir: string | undefined,
+  kind: ObjectKind,
+  objects: readonly PackObject[],
+): string | null {
+  if (kind !== "blob" && kind !== "tree") {
+    throw new Error(`invalid pack kind: ${String(kind)}`);
+  }
+  for (const o of objects) {
+    if (o.kind !== kind) {
+      throw new Error(`mixed pack kinds: expected ${kind}, got ${o.kind} for ${o.hash}`);
+    }
+    if (o.data.length > SNAPSHOT_MAX_BYTES) {
+      throw new Error(`pack object ${o.hash} size ${o.data.length}B exceeds cap ${SNAPSHOT_MAX_BYTES}B`);
+    }
+    if (!HASH_RE.test(o.hash) || sha256Hex(o.data) !== o.hash) {
+      throw new Error(`pack object hash mismatch for ${o.hash}`);
+    }
+  }
+  const index = ensureIndex(stateDir);
+  const fresh: PackObject[] = [];
+  const seen = new Set<string>();
+  for (const o of objects) {
+    if (seen.has(o.hash) || index.has(o.hash)) continue;
+    seen.add(o.hash);
+    fresh.push(o);
+  }
+  if (fresh.length === 0) return null;
+  const root = ensureSafeDir(resolve(stateDir ?? defaultStateDir()));
+  const packsDir = ensureSafeDir(join(ensureSafeDir(join(root, "objects")), "packs"));
+  const packId = randomBytes(16).toString("hex");
+  let offset = 0;
+  const trailerObjects: Array<[string, number, number]> = [];
+  for (const o of fresh) {
+    trailerObjects.push([o.hash, offset, o.data.length]);
+    offset += o.data.length;
+  }
+  const trailerBuf = Buffer.from(JSON.stringify({ v: 1, kind, objects: trailerObjects }), "utf8");
+  const lengthBuf = Buffer.alloc(8);
+  lengthBuf.writeBigUInt64BE(BigInt(trailerBuf.length));
+  const payload = Buffer.concat([...fresh.map((o) => o.data), trailerBuf, lengthBuf, Buffer.from(MAGIC, "ascii")]);
+  const target = join(packsDir, `${packId}.pack`);
+  writeTmpThenRename(join(packsDir, `${packId}.pack.tmp`), target, payload, 0o600);
+  for (const [hash, off, length] of trailerObjects) {
+    if (!index.has(hash)) index.set(hash, { packFile: target, offset: off, length, kind });
+  }
+  return packId;
+}
+
+export function rebuildPackIndex(stateDir: string | undefined): void {
+  const key = indexKey(stateDir);
+  const map = new Map<string, IndexEntry>();
+  indexes.set(key, map);
+  const bad: string[] = [];
+  const packsDir = existingStateSubdir(stateDir, "objects", "packs");
+  if (packsDir !== null) scanInto(packsDir, map, bad);
+  builtDirs.add(key);
+  if (bad.length > 0) {
+    throw new Error(`bad pack files: ${bad.join(", ")}`);
+  }
+}

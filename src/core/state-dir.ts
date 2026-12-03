@@ -17,6 +17,7 @@ import {
 import { homedir, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
+import { hasObject as hasPackObject, readObject as readPackObject } from "./store/packs.ts";
 import { containsLoadedSecret } from "./scrub.ts";
 import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
@@ -276,20 +277,33 @@ export function readBlob(stateDirInput: string | undefined, ref: string): Buffer
     throw new Error(`invalid blobRef: ${ref}`);
   }
   const blobsDir = existingStateSubdir(stateDirInput, "blobs");
-  if (!blobsDir) throw new Error(`blob not found: ${ref}`);
-  const target = join(blobsDir, ref);
-  const st = lstatSync(target);
-  if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
-    throw new Error(`blob is symlinked or hardlinked: ${target}`);
+  if (blobsDir) {
+    const target = join(blobsDir, ref);
+    let st: ReturnType<typeof lstatSync> | null = null;
+    try {
+      st = lstatSync(target);
+    } catch {
+      st = null;
+    }
+    if (st !== null) {
+      if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
+        throw new Error(`blob is symlinked or hardlinked: ${target}`);
+      }
+      const buf = readFileSync(target);
+      if (buf.byteLength > MAX_BLOB_BYTES) {
+        throw new Error(`blob exceeds size cap: ${buf.byteLength}`);
+      }
+      if (sha256Hex(buf) !== ref) {
+        throw new Error(`blob hash mismatch for ${ref}`);
+      }
+      return buf;
+    }
   }
-  const buf = readFileSync(target);
-  if (buf.byteLength > MAX_BLOB_BYTES) {
-    throw new Error(`blob exceeds size cap: ${buf.byteLength}`);
+  if (hasPackObject(stateDirInput, ref)) {
+    const obj = readPackObject(stateDirInput, ref);
+    if (obj.kind === "blob") return obj.data;
   }
-  if (sha256Hex(buf) !== ref) {
-    throw new Error(`blob hash mismatch for ${ref}`);
-  }
-  return buf;
+  throw new Error(`blob not found: ${ref}`);
 }
 
 export interface StagedWritePayload {
