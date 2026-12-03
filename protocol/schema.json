@@ -41,6 +41,7 @@
               "once",
               "run",
               "session",
+              "session_grant",
               "project",
               "deny"
             ],

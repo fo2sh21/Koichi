@@ -64,11 +64,11 @@ test("an answered ask_user marks its tool row answered", () => {
 test("verification asks offer accept or reject only", () => {
   const choices = askChoices({ askId: "a", turnId: "t", kind: "verification", title: "x", argHash: "h" });
   expect(choices.map((c) => c.decision)).toEqual(["once", "deny"]);
-  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h" }).map((c) => c.decision)).toEqual(["once", "run", "session", "deny"]);
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h" }).map((c) => c.decision)).toEqual(["once", "run", "session_grant", "session", "deny"]);
 });
 
 test("asks that can't be granted for the session hide that choice", () => {
-  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", grantable: false }).map((c) => c.decision)).toEqual(["once", "session", "deny"]);
+  expect(askChoices({ askId: "a", turnId: "t", kind: "tool", title: "x", argHash: "h", grantable: false }).map((c) => c.decision)).toEqual(["once", "session_grant", "session", "deny"]);
 });
 
 test("a rejected approval keeps the card open with the error", async () => {

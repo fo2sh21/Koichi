@@ -18,6 +18,7 @@ import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
 import { ensureScratchDir } from "./scratch.ts";
+import { carriedEnvelope } from "./session-grants.ts";
 import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
 
 export interface SessionDeps {
@@ -202,9 +203,11 @@ async function runTurn(
 ): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
+  const planEnvelope = session.mode === "build" && session.envelopeRun ? carriedEnvelope(deps.db, session.envelopeRun) : undefined;
   const manifest = buildReActGraph({
     id: runId,
     tier: session.mode === "auto" ? "auto" : "direct",
+    ...(planEnvelope ? { planEnvelope } : {}),
     prompt: text,
     verify: { verifierKind: "effects_hash" },
   });
@@ -247,7 +250,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   session.pendingCompact = false;
   const begun = deps.sessions.beginTurn(sessionId);
   const runId = begun.runId;
-  const execBase = { ...turnExecBase(deps, session), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
+  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;

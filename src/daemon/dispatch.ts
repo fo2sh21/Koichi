@@ -156,7 +156,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "approvals.respond") {
         return respondApproval(
           deps,
-          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "project" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
+          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
           ctx,
         );
       }

@@ -11,6 +11,7 @@ import {
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
+import type { GrantRecord } from "../../gateway/grants.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
 
@@ -59,6 +60,8 @@ export interface SessionRecord {
   turnSeq: number;
   answeredAsks: Set<string>;
   sessionAllows: Map<string, SessionAllow>;
+  sessionGrants: GrantRecord[];
+  envelopeRun?: string;
   pendingCompact: boolean;
   lastRead: number;
   lastTurnEnd: number;
@@ -100,6 +103,7 @@ function blankRecord(sessionId: string): SessionRecord {
     turnSeq: 0,
     answeredAsks: new Set(),
     sessionAllows: new Map(),
+    sessionGrants: [],
     pendingCompact: false,
     lastRead: 0,
     lastTurnEnd: 0,

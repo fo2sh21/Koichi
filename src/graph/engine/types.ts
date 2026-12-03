@@ -7,6 +7,7 @@ import type { Provider } from "../../providers/types.ts";
 import type { ResetBudgetWindowOptions, LogEvent } from "../../core/event-log.ts";
 import type { Mode, OutsideRootPolicy, PlanEnvelope } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
+import type { GrantRecord } from "../../gateway/grants.ts";
 import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { EffectiveCodeGraph } from "../../config/code-graph-config.ts";
@@ -124,6 +125,7 @@ export interface GraphExecutorOptions {
   projectRoot: string;
   outsideRootPolicy?: OutsideRootPolicy;
   alwaysAllow?: boolean;
+  seedGrants?: readonly GrantRecord[];
   approvePlan?: boolean;
   maxSteps?: number;
   maxTokens?: number;
@@ -194,6 +196,7 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   denyHuman?: boolean;
   /** Persist a run-scoped grant for the pending call before resuming with the approval. */
   grantScope?: "run";
+  onRunGrant?: (grant: GrantRecord) => void;
 }
 
 export interface GraphRunOutcome {

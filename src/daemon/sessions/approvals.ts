@@ -1,4 +1,5 @@
 import { appendEvent } from "../../core/event-log.ts";
+import type { GrantRecord } from "../../gateway/grants.ts";
 import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
@@ -12,7 +13,7 @@ export interface ApprovalAnswer {
   sessionId: string;
   askId: string;
   argHash: string;
-  decision: "once" | "run" | "session" | "project" | "deny";
+  decision: "once" | "run" | "session" | "session_grant" | "project" | "deny";
   reason?: string;
   via?: string;
   autoApprovedBy?: "exec-policy";
@@ -29,6 +30,7 @@ type ResumeOpts = {
   humanApprovalId?: string;
   approveAmendment?: true;
   grantScope?: "run";
+  onRunGrant?: (grant: GrantRecord) => void;
   denyAsk?: true;
   denyReason?: string;
   denyHuman?: boolean;
@@ -145,7 +147,7 @@ export async function respondApproval(
     } catch {}
     refuseNonHuman(params, provenance);
   }
-  if (params.decision === "session") {
+  if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
     if (!proposal || alwaysAsks(pend.askScope, proposal)) {
       throttleRejection(deps, session, params.askId, provenance, ctx);
@@ -154,7 +156,8 @@ export async function respondApproval(
       } catch {}
       throw jsonRpcError(ERROR_CODES.invalid_state, "this call always asks; it cannot be allowed for the session");
     }
-    session.sessionAllows.set(pend.argHash, { askId: params.askId, clientId: provenance.clientId, kind: provenance.kind, channel: provenance.channel, human: provenance.human });
+    if (params.decision === "session_grant" && pend.kind === "amendment") session.envelopeRun = turn.runId;
+    if (params.decision === "session") session.sessionAllows.set(pend.argHash, { askId: params.askId, clientId: provenance.clientId, kind: provenance.kind, channel: provenance.channel, human: provenance.human });
   }
   logAnswer(deps, turn.runId, params.askId, params.decision, provenance);
   session.answeredAsks.add(params.askId);
@@ -170,6 +173,7 @@ export async function respondApproval(
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
         }),
     ...(params.decision === "run" ? { grantScope: "run" as const } : {}),
+    ...(params.decision === "session_grant" ? { grantScope: "run" as const, onRunGrant: (g: GrantRecord) => session.sessionGrants.push(g) } : {}),
   });
   return { accepted: true };
 }

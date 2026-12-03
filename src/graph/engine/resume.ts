@@ -31,7 +31,7 @@ import {
   withLogWriteRetry,
 } from "./log-retry.ts";
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
-import { denyPendingAsk, grantPendingRunScope, resumeGrantContext, validateResumeGrantOptions } from "./resume-grants.ts";
+import { denyPendingAsk, grantForResume, resumeGrantContext, validateResumeGrantOptions } from "./resume-grants.ts";
 import { boundObservations } from "./observations.ts";
 
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
@@ -451,6 +451,8 @@ export async function resumeGraph(
           { actor: "user" },
         ),
       );
+      const amended = persisted.cursor.pendingProposal;
+      if (opts.grantScope === "run" && amended) grantForResume(db, runId, amended, opts, persisted.planEnvelope, persisted.activeToolsets);
     } else if (lastPauseReason === "budget_threshold") {
       withLogWriteRetry("recordBudgetReset", () => recordBudgetReset(db, runId, opts.budgetGrant ?? {}));
     } else if (
@@ -515,11 +517,7 @@ export async function resumeGraph(
             if (!opts.humanApprovalId) {
               throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
             }
-            if (opts.grantScope === "run") {
-              withLogWriteRetry("grant.recorded", () =>
-                grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets)),
-              );
-            }
+            if (opts.grantScope === "run") grantForResume(db, runId, pending, opts, persisted.planEnvelope, persisted.activeToolsets);
             withLogWriteRetry("ask.resolved.tool", () =>
               appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
             );
