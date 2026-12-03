@@ -20,12 +20,13 @@ import {
 import { dirname, join } from "node:path";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
 import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
+import { acquireStoreShared } from "./store/store-lease.ts";
 import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
 import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, withEventTransaction } from "./event-log.ts";
 import { acquireWorkspaceLease, capturePauseSnapshot, releaseWorkspaceLease, type AcquiredWorkspaceLease } from "./lease.ts";
-import { containsSecretValue, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest, writeTmpThenRename } from "./state-dir.ts";
+import { containsSecretValue, defaultStateDir, MAX_BLOB_BYTES, readBlob, readManifest, sha256Hex, storeBlob, writeManifest, writeTmpThenRename } from "./state-dir.ts";
 import {
   containedIn,
   hashCanonicalPath,
@@ -142,6 +143,19 @@ export function createTreeCheckpoint(
     stateDir?: string;
     harnessRoot?: string;
   },
+): CreatedCheckpoint {
+  const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
+  try {
+    return commitTreeCheckpoint(db, runId, opts);
+  } finally {
+    storeLease.release();
+  }
+}
+
+function commitTreeCheckpoint(
+  db: Database,
+  runId: string,
+  opts: Parameters<typeof createTreeCheckpoint>[2],
 ): CreatedCheckpoint {
   const draft = buildTreeCheckpoint({
     runId,
@@ -482,11 +496,6 @@ export async function rollbackToCheckpoint(
     throw new Error(`checkpoint ${checkpointId} has no manifestRef`);
   }
 
-  const manifest = ckptRow.expired_at
-    ? readManifest<CheckpointManifest>(opts.stateDir, ckptPayload.manifestRef)
-    : loadCheckpointManifest(opts.stateDir, ckptPayload.manifestRef);
-  const ckptByHash = new Map<string, CheckpointFileEntry>(manifest.entries.map((e) => [e.absHash, e]));
-
   const emitBlocked = (reason: string): RollbackResult => {
     appendEvent(db, runId, "rollback.blocked", { checkpointId, reason }, { actor: "kernel" });
     const runRow = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
@@ -495,10 +504,16 @@ export async function rollbackToCheckpoint(
       !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "paused", "done_unverified"].includes(runRow.status)
     ) {
       if (opts.stateDir) {
+        let pausePaths: string[] = [];
+        try {
+          pausePaths = manifest.entries.map((e) => e.abs);
+        } catch {
+          pausePaths = [];
+        }
         capturePauseSnapshot(
           db,
           runId,
-          manifest.entries.map((e) => e.abs),
+          pausePaths,
           opts.stateDir,
           opts.harnessRoot,
         );
@@ -514,6 +529,18 @@ export async function rollbackToCheckpoint(
     }
     return { ok: false, blocked: true, reason };
   };
+
+  let manifest: CheckpointManifest;
+  try {
+    manifest = ckptRow.expired_at
+      ? readManifest<CheckpointManifest>(opts.stateDir, ckptPayload.manifestRef)
+      : loadCheckpointManifest(opts.stateDir, ckptPayload.manifestRef);
+  } catch (e) {
+    return emitBlocked(
+      `checkpoint ${checkpointId} manifest/tree unavailable: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+  const ckptByHash = new Map<string, CheckpointFileEntry>(manifest.entries.map((e) => [e.absHash, e]));
 
   if (ckptRow.reversible === 0) {
     return emitBlocked(`checkpoint ${checkpointId} is marked irreversible`);
@@ -955,6 +982,14 @@ export async function rollbackToCheckpoint(
         } catch {}
       }
     }
+    for (const item of restorePlan) {
+      if (item.action !== "restore_bytes") continue;
+      try {
+        readBlob(opts.stateDir, item.blobRef!);
+      } catch (e) {
+        return emitBlocked(`checkpoint baseline blob missing for ${item.abs}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     const priorEntries = interruptedPreRestore
       ? loadCheckpointManifest(opts.stateDir, (JSON.parse(interruptedPreRestore.payload) as { manifestRef: string }).manifestRef).entries.filter(
           (e) => !writtenSincePrior.has(e.absHash),
@@ -989,7 +1024,14 @@ export async function rollbackToCheckpoint(
         }
         restoredPaths.push(item.abs);
       } else {
-        const buf = readBlob(opts.stateDir, item.blobRef!);
+        let buf: Buffer;
+        try {
+          buf = readBlob(opts.stateDir, item.blobRef!);
+        } catch (e) {
+          return emitBlocked(
+            `checkpoint baseline blob missing for ${item.abs}: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
         restoreSingleFileSafe(manifest.projectRootReal, opts.allowedRoots ?? [], item.abs, buf);
         restoredPaths.push(item.abs);
       }
