@@ -1,0 +1,248 @@
+import { lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
+import { join } from "node:path";
+import { containsSecretValue, sha256Hex } from "../state-dir.ts";
+import { hasObject, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
+import { encodeTree, type TreeEntry } from "./tree.ts";
+import { snapshotScope, SKIP_DIRS } from "./scope.ts";
+import { openStatCache, type CachedFile } from "./stat-cache.ts";
+import type { IgnoreLayer } from "../../index/ignore.ts";
+
+export interface SnapshotStats {
+  files: number;
+  dirsWalked: number;
+  hashed: number;
+  newBlobs: number;
+  newTrees: number;
+  secret: number;
+  large: number;
+  ignored: number;
+  links: number;
+}
+
+export interface SnapshotResult {
+  treeRef: string;
+  stats: SnapshotStats;
+  skipped: { large: string[]; secret: string[] };
+}
+
+const BLOB_FLUSH_BYTES = 64 * 1024 * 1024;
+const SKIPPED_CAP = 200;
+
+export function snapshotWorkspace(opts: {
+  rootReal: string;
+  stateDir: string;
+  harnessRoot?: string;
+  dirty?: ReadonlySet<string>;
+}): SnapshotResult {
+  const { rootReal, stateDir, harnessRoot, dirty } = opts;
+  const scope = snapshotScope(rootReal, stateDir, harnessRoot);
+  const cache = openStatCache(stateDir, rootReal);
+  try {
+    const startMs = Date.now();
+    const prevLast = cache.lastStartMs();
+    const ignoreEdited = [...(dirty ?? [])].some((p) => /(^|[\\/])(\.gitignore|\.git[\\/]info[\\/]exclude)$/i.test(p));
+    const useWatched = dirty !== undefined && prevLast > 0 && !ignoreEdited;
+    let dirtyFolders: Set<string> | undefined;
+    if (useWatched) {
+      dirtyFolders = new Set<string>([""]);
+      for (const p of dirty!) {
+        const norm = p.replace(/\\/g, "/");
+        const trimmed = norm.replace(/^\/+/, "");
+        if (trimmed === "" || trimmed === ".") continue;
+        dirtyFolders.add(trimmed);
+        const parts = trimmed.split("/");
+        for (let i = 0; i < parts.length; i++) {
+          dirtyFolders.add(parts.slice(0, i).join("/"));
+        }
+      }
+    }
+
+    const stats: SnapshotStats = {
+      files: 0,
+      dirsWalked: 0,
+      hashed: 0,
+      newBlobs: 0,
+      newTrees: 0,
+      secret: 0,
+      large: 0,
+      ignored: 0,
+      links: 0,
+    };
+    const skippedLarge: string[] = [];
+    const skippedSecret: string[] = [];
+    const visited = new Set<string>();
+    const pending = new Map<string, { files: Map<string, CachedFile>; tree: string }>();
+    const blobQueue: PackObject[] = [];
+    let queuedBytes = 0;
+    const blobSeen = new Set<string>();
+    const treeQueue = new Map<string, Buffer>();
+    const treeSeen = new Set<string>();
+
+    const flushBlobs = (): void => {
+      if (blobQueue.length === 0) return;
+      writePack(stateDir, "blob", blobQueue);
+      blobQueue.length = 0;
+      queuedBytes = 0;
+    };
+
+    const walk = (dirAbs: string, dirRel: string, parentLayers: readonly IgnoreLayer[]): string => {
+      stats.dirsWalked++;
+      visited.add(dirRel);
+      const cachedFiles = cache.dirFiles(dirRel);
+      const layers = scope.layersFor(dirRel, parentLayers, dirAbs);
+      const entries: TreeEntry[] = [];
+      const fileMap = new Map<string, CachedFile>();
+      let dirents: Dirent[];
+      try {
+        dirents = readdirSync(dirAbs, { withFileTypes: true });
+      } catch {
+        dirents = [];
+      }
+      dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const ent of dirents) {
+        const abs = join(dirAbs, ent.name);
+        const rel = dirRel === "" ? ent.name : `${dirRel}/${ent.name}`;
+        let isLink = false;
+        try {
+          if (ent.isSymbolicLink()) isLink = true;
+        } catch {
+          continue;
+        }
+        if (!isLink) {
+          try {
+            if (lstatSync(abs).isSymbolicLink()) isLink = true;
+          } catch {
+            continue;
+          }
+        }
+        if (isLink) {
+          stats.links++;
+          continue;
+        }
+        let isDir = false;
+        try {
+          isDir = ent.isDirectory();
+        } catch {
+          continue;
+        }
+        if (isDir) {
+          if (SKIP_DIRS.has(ent.name.toLowerCase())) continue;
+          if (scope.ignored(layers, rel, true)) {
+            entries.push({ kind: "x", name: ent.name, hash: null, size: null });
+            stats.ignored++;
+            continue;
+          }
+          if (useWatched && !dirtyFolders!.has(rel)) {
+            const cachedTree = cache.dirTree(rel);
+            if (cachedTree !== undefined && hasObject(stateDir, cachedTree)) {
+              entries.push({ kind: "t", name: ent.name, hash: cachedTree, size: null });
+              continue;
+            }
+          }
+          const childHash = walk(abs, rel, layers);
+          entries.push({ kind: "t", name: ent.name, hash: childHash, size: null });
+          continue;
+        }
+        let isFile = false;
+        try {
+          isFile = ent.isFile();
+        } catch {
+          continue;
+        }
+        if (!isFile) continue;
+        if (scope.ignored(layers, rel, false)) {
+          entries.push({ kind: "x", name: ent.name, hash: null, size: null });
+          stats.ignored++;
+          continue;
+        }
+        if (scope.isFloor(abs)) {
+          entries.push({ kind: "x", name: ent.name, hash: null, size: null });
+          continue;
+        }
+        let st;
+        try {
+          st = statSync(abs);
+        } catch {
+          continue;
+        }
+        if (!st.isFile()) continue;
+        if (st.nlink > 1) {
+          entries.push({ kind: "x", name: ent.name, hash: null, size: null });
+          continue;
+        }
+        if (st.size > SNAPSHOT_MAX_BYTES) {
+          entries.push({ kind: "x", name: ent.name, hash: null, size: null });
+          stats.large++;
+          if (skippedLarge.length < SKIPPED_CAP) skippedLarge.push(rel);
+          continue;
+        }
+        stats.files++;
+        const inoStr = String(st.ino);
+        const cached = cachedFiles.get(ent.name);
+        let hash: string;
+        let secret = false;
+        if (
+          cached !== undefined &&
+          cached.size === st.size &&
+          cached.mtimeMs === st.mtimeMs &&
+          cached.ino === inoStr &&
+          st.mtimeMs < prevLast &&
+          (cached.secret || hasObject(stateDir, cached.hash))
+        ) {
+          hash = cached.hash;
+          secret = cached.secret;
+        } else {
+          let buf: Buffer;
+          try {
+            buf = readFileSync(abs);
+          } catch {
+            stats.files--;
+            continue;
+          }
+          stats.hashed++;
+          hash = sha256Hex(buf);
+          secret = containsSecretValue(buf.toString("utf8"));
+          if (!secret && !blobSeen.has(hash) && !hasObject(stateDir, hash)) {
+            blobSeen.add(hash);
+            blobQueue.push({ hash, kind: "blob", data: buf });
+            queuedBytes += buf.length;
+            stats.newBlobs++;
+            if (queuedBytes > BLOB_FLUSH_BYTES) flushBlobs();
+          }
+        }
+        if (secret) {
+          stats.secret++;
+          if (skippedSecret.length < SKIPPED_CAP) skippedSecret.push(rel);
+          entries.push({ kind: "s", name: ent.name, hash: null, size: null });
+          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ino: inoStr, hash: "", secret: true });
+        } else {
+          entries.push({ kind: "f", name: ent.name, hash, size: st.size });
+          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ino: inoStr, hash, secret: false });
+        }
+      }
+      const data = encodeTree(entries);
+      const treeHash = sha256Hex(data);
+      if (!treeSeen.has(treeHash) && !hasObject(stateDir, treeHash)) {
+        treeSeen.add(treeHash);
+        treeQueue.set(treeHash, data);
+        stats.newTrees++;
+      }
+      pending.set(dirRel, { files: fileMap, tree: treeHash });
+      return treeHash;
+    };
+
+    const treeRef = walk(rootReal, "", []);
+    flushBlobs();
+    if (treeQueue.size > 0) {
+      const objs: PackObject[] = [];
+      for (const [hash, data] of treeQueue) objs.push({ hash, kind: "tree", data });
+      writePack(stateDir, "tree", objs);
+    }
+    for (const [dirRel, v] of pending) cache.commitDir(dirRel, v.files, v.tree);
+    if (!useWatched) cache.dropDirsNotIn(visited);
+    cache.finish(startMs);
+    return { treeRef, stats, skipped: { large: skippedLarge, secret: skippedSecret } };
+  } finally {
+    cache.close();
+  }
+}
