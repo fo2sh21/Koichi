@@ -1,0 +1,129 @@
+import { join, resolve } from "node:path";
+import { ensureSafeDir, sha256Hex } from "../state-dir.ts";
+import { openDatabase, type SqlDb } from "../sqlite.ts";
+
+export interface CachedFile {
+  size: number;
+  mtimeMs: number;
+  ino: string;
+  hash: string;
+  secret: boolean;
+}
+
+export interface StatCache {
+  lastStartMs(): number;
+  dirFiles(dirRel: string): Map<string, CachedFile>;
+  dirTree(dirRel: string): string | undefined;
+  commitDir(dirRel: string, files: ReadonlyMap<string, CachedFile>, tree: string): void;
+  dropDirsNotIn(visited: ReadonlySet<string>): void;
+  finish(startMs: number): void;
+  close(): void;
+}
+
+export function statCachePath(stateDir: string, rootReal: string): string {
+  const norm = process.platform === "win32" ? rootReal.toLowerCase() : rootReal;
+  const id = sha256Hex(norm).slice(0, 16);
+  return join(resolve(stateDir), "statcache", `${id}.db`);
+}
+
+export function openStatCache(stateDir: string, rootReal: string): StatCache {
+  ensureSafeDir(join(resolve(stateDir), "statcache"));
+  const db: SqlDb = openDatabase(statCachePath(stateDir, rootReal));
+  db.exec("PRAGMA journal_mode=WAL");
+  db.exec("PRAGMA synchronous=NORMAL");
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+  );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS files (dir TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, ino TEXT NOT NULL, hash TEXT NOT NULL, secret INTEGER NOT NULL, PRIMARY KEY (dir, name))",
+  );
+  db.exec("CREATE TABLE IF NOT EXISTS dirs (rel TEXT PRIMARY KEY, tree TEXT NOT NULL)");
+
+  const getMeta = db.query("SELECT v FROM meta WHERE k = 'lastStartMs'");
+  const getFiles = db.query(
+    "SELECT name, size, mtime_ms, ino, hash, secret FROM files WHERE dir = ?",
+  );
+  const getTree = db.query("SELECT tree FROM dirs WHERE rel = ?");
+  const delFiles = db.query("DELETE FROM files WHERE dir = ?");
+  const insFile = db.query(
+    "INSERT INTO files (dir, name, size, mtime_ms, ino, hash, secret) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const putTree = db.query("INSERT OR REPLACE INTO dirs (rel, tree) VALUES (?, ?)");
+  const putMeta = db.query("INSERT OR REPLACE INTO meta (k, v) VALUES ('lastStartMs', ?)");
+  const listDirs = db.query("SELECT rel FROM dirs");
+  const listFileDirs = db.query("SELECT DISTINCT dir FROM files");
+  const delDir = db.query("DELETE FROM dirs WHERE rel = ?");
+
+  const commitTx = db.transaction(
+    (dirRel: string, entries: Array<[string, CachedFile]>, tree: string) => {
+      delFiles.run(dirRel);
+      for (const [name, f] of entries) {
+        insFile.run(dirRel, name, f.size, f.mtimeMs, f.ino, f.hash, f.secret ? 1 : 0);
+      }
+      putTree.run(dirRel, tree);
+    },
+  );
+
+  const dropTx = db.transaction((rels: string[]) => {
+    for (const r of rels) {
+      delDir.run(r);
+      delFiles.run(r);
+    }
+  });
+
+  return {
+    lastStartMs(): number {
+      const row = getMeta.get() as { v: string } | null;
+      if (!row) return 0;
+      const n = Number(row.v);
+      return Number.isFinite(n) ? n : 0;
+    },
+    dirFiles(dirRel: string): Map<string, CachedFile> {
+      const out = new Map<string, CachedFile>();
+      const rows = getFiles.all(dirRel) as Array<{
+        name: string;
+        size: number;
+        mtime_ms: number;
+        ino: string;
+        hash: string;
+        secret: number;
+      }>;
+      for (const r of rows) {
+        out.set(r.name, {
+          size: r.size,
+          mtimeMs: r.mtime_ms,
+          ino: String(r.ino),
+          hash: r.hash,
+          secret: r.secret === 1,
+        });
+      }
+      return out;
+    },
+    dirTree(dirRel: string): string | undefined {
+      const row = getTree.get(dirRel) as { tree: string } | null;
+      return row ? row.tree : undefined;
+    },
+    commitDir(dirRel: string, files: ReadonlyMap<string, CachedFile>, tree: string): void {
+      commitTx(dirRel, [...files.entries()], tree);
+    },
+    dropDirsNotIn(visited: ReadonlySet<string>): void {
+      const dirRows = listDirs.all() as Array<{ rel: string }>;
+      const fileDirRows = listFileDirs.all() as Array<{ dir: string }>;
+      const missing = new Set<string>();
+      for (const r of dirRows) {
+        if (!visited.has(r.rel)) missing.add(r.rel);
+      }
+      for (const r of fileDirRows) {
+        if (!visited.has(r.dir)) missing.add(r.dir);
+      }
+      if (missing.size === 0) return;
+      dropTx([...missing]);
+    },
+    finish(startMs: number): void {
+      putMeta.run(String(startMs));
+    },
+    close(): void {
+      db.close();
+    },
+  };
+}

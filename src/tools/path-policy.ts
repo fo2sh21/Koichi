@@ -148,7 +148,7 @@ export function isPolicyWritePath(absPath: string, projectRoot: string): boolean
   });
 }
 
-function matchesSelfConfigPathSuffix(targetPath: string): boolean {
+export function matchesSelfConfigPathSuffix(targetPath: string): boolean {
   const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
   const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
   return (
