@@ -76,7 +76,7 @@ function isTrailerObject(value: unknown, dataLength: number): value is TrailerOb
   );
 }
 
-function readTrailer(packFile: string): { kind: ObjectKind; objects: TrailerObject[] } {
+export function readPackTrailer(packFile: string): { kind: ObjectKind; objects: TrailerObject[] } {
   const st = lstatSync(packFile);
   if (st.isSymbolicLink() || !st.isFile() || st.size < FOOTER_BYTES) {
     throw new Error(`bad pack file: ${packFile}`);
@@ -139,7 +139,7 @@ function listPackFiles(packsDir: string): string[] {
 function scanInto(packsDir: string, map: Map<string, IndexEntry>, bad: string[] | null): void {
   for (const packFile of listPackFiles(packsDir)) {
     try {
-      const trailer = readTrailer(packFile);
+      const trailer = readPackTrailer(packFile);
       for (const o of trailer.objects) {
         if (!map.has(o.hash)) {
           map.set(o.hash, { packFile, offset: o.offset, length: o.length, kind: trailer.kind });
@@ -206,6 +206,7 @@ export function writePack(
   stateDir: string | undefined,
   kind: ObjectKind,
   objects: readonly PackObject[],
+  opts?: { allowExisting?: boolean },
 ): string | null {
   if (kind !== "blob" && kind !== "tree") {
     throw new Error(`invalid pack kind: ${String(kind)}`);
@@ -225,8 +226,9 @@ export function writePack(
   const fresh: PackObject[] = [];
   const seen = new Set<string>();
   for (const o of objects) {
-    if (seen.has(o.hash) || index.has(o.hash)) continue;
+    if (seen.has(o.hash)) continue;
     seen.add(o.hash);
+    if (!opts?.allowExisting && index.has(o.hash)) continue;
     fresh.push(o);
   }
   if (fresh.length === 0) return null;
@@ -246,7 +248,7 @@ export function writePack(
   const target = join(packsDir, `${packId}.pack`);
   writeTmpThenRename(join(packsDir, `${packId}.pack.tmp`), target, payload, 0o600);
   for (const [hash, off, length] of trailerObjects) {
-    if (!index.has(hash)) index.set(hash, { packFile: target, offset: off, length, kind });
+    if (opts?.allowExisting || !index.has(hash)) index.set(hash, { packFile: target, offset: off, length, kind });
   }
   return packId;
 }
@@ -299,5 +301,22 @@ export function refreshPackIndexIfStale(stateDir: string | undefined): void {
     indexes.delete(key);
     builtDirs.delete(key);
     indexGenerations.delete(key);
+  }
+}
+
+export function readPackSlice(packFile: string, offset: number, length: number): Buffer {
+  const fd = openSync(packFile, constants.O_RDONLY);
+  try {
+    const data = Buffer.alloc(length);
+    let filled = 0;
+    while (filled < length) {
+      const n = readSync(fd, data, filled, length - filled, offset + filled);
+      if (n === 0) break;
+      filled += n;
+    }
+    if (filled !== length) throw new Error(`short read in ${packFile}`);
+    return data;
+  } finally {
+    closeSync(fd);
   }
 }
