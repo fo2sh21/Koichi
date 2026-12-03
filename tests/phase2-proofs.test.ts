@@ -20,8 +20,9 @@ import {
   verifyWritePathFence,
   WorkspaceLeaseConflictError,
 } from "../src/core/lease.ts";
-import { createCheckpoint, rollbackToCheckpoint, type CheckpointManifest, type NodeCompensatorFn } from "../src/core/checkpoints.ts";
-import { acquireRunProcessLock, readManifest, writeManifest } from "../src/core/state-dir.ts";
+import { createCheckpoint, rollbackToCheckpoint, type NodeCompensatorFn } from "../src/core/checkpoints.ts";
+import { acquireRunProcessLock, writeManifest } from "../src/core/state-dir.ts";
+import { loadCheckpointManifest } from "../src/core/store/manifest-v2.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { evaluatePlanGate, verifyStaticMaxSurface } from "../src/graph/gate.ts";
@@ -1306,12 +1307,11 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const ckptQ4 = createCheckpoint(db, "q4-run", { label: "base", projectRoot: root, stateDir });
     const evC = readRun(db, "q4-run").findLast((e) => e.kind === "checkpoint.created");
     const manifestRef = (JSON.parse(evC!.payload) as { manifestRef: string }).manifestRef;
-    const cm = readManifest<CheckpointManifest>(stateDir, manifestRef);
+    const cm = loadCheckpointManifest(stateDir, manifestRef);
     const secEntry = cm.entries.find((e) => e.abs.endsWith("preexisting-secret.env"));
     const normEntry = cm.entries.find((e) => e.abs.endsWith("normal.txt"));
-    expect(secEntry?.existed).toBe(true);
-    expect(secEntry?.blobRef).toBeNull();
-    expect(secEntry?.excludedReason).toBe("secret_value_pattern");
+    expect(secEntry).toBeUndefined();
+    expect(cm.skipped?.secret).toContain("preexisting-secret.env");
     expect(normEntry?.blobRef).toBeTruthy();
 
     const wRes = (await tools.write_file.run(
