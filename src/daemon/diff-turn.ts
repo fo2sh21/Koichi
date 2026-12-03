@@ -121,11 +121,11 @@ function diffTurnSourceTree(
   const snap = snapshotWorkspace({ rootReal, stateDir: deps.stateDir, harnessRoot });
   const out: DiffFileValue[] = [];
   for (const change of diffTrees(deps.stateDir, treeRef, snap.treeRef)) {
-    if (change.before?.kind === "s" || change.after?.kind === "s") continue;
+    if (change.before?.kind === "s") continue;
     if (!helpers.isSafeRepoRelPath(change.rel, rootReal, deps.stateDir)) continue;
     const abs = resolve(rootReal, change.rel);
     if (!change.before) {
-      if (!change.after || change.after.kind !== "f") continue;
+      if (!change.after) continue;
       const curBuf = helpers.readBoundedTextBuffer(abs);
       if (!curBuf) continue;
       out.push(buildAddedFile(change.rel, curBuf.toString("utf8")));
@@ -138,8 +138,7 @@ function diffTurnSourceTree(
       out.push(buildDeletedFile(change.rel, oldBuf.toString("utf8")));
       continue;
     }
-    if (change.before.kind !== "f" || change.after.kind !== "f") continue;
-    if (change.before.hash === null || change.after.hash === null) continue;
+    if (change.before.kind !== "f" || change.before.hash === null) continue;
     const curBuf = helpers.readBoundedTextBuffer(abs);
     if (!curBuf) continue;
     if (sha256Hex(curBuf) === change.before.hash) continue;
