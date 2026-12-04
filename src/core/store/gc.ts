@@ -27,9 +27,10 @@ import {
 import { tryAcquireStoreExclusive } from "./store-lease.ts";
 import { expireCheckpoints } from "./retention.ts";
 import { collectRoots } from "./gc-roots.ts";
+import { listJournalsLenient } from "./restore-journal.ts";
 
 export interface GcReport {
-  skipped?: "lease_busy";
+  skipped?: "lease_busy" | "journal_live";
   marked: number;
   swept: number;
   packsDeleted: number;
@@ -133,6 +134,23 @@ export function runStoreGc(db: Database, stateDir: string, opts?: RunStoreGcOpti
   const nowMs = opts?.nowMs ?? Date.now();
   const graceMs = opts?.graceMs ?? DEFAULT_GRACE_MS;
   const dryRun = opts?.dryRun ?? false;
+  let journalsLive = false;
+  try {
+    journalsLive = listJournalsLenient(stateDir).journals.length > 0;
+  } catch {
+    journalsLive = true;
+  }
+  if (journalsLive) {
+    return {
+      skipped: "journal_live",
+      marked: 0,
+      swept: 0,
+      packsDeleted: 0,
+      packsRewritten: 0,
+      bytesFreed: 0,
+      generation: readGeneration(resolve(stateDir)),
+    };
+  }
   expireCheckpoints(db, nowMs);
   const lease = tryAcquireStoreExclusive(stateDir);
   if (!lease) {

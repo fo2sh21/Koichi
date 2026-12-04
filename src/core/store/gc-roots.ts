@@ -1,5 +1,6 @@
 import type { SqlDb as Database } from "../sqlite.ts";
 import { readManifest } from "../state-dir.ts";
+import { listJournalsLenient } from "./restore-journal.ts";
 import { readObject } from "./packs.ts";
 import { parseTree } from "./tree.ts";
 
@@ -65,6 +66,24 @@ export function collectRoots(db: Database, stateDir: string): Set<string> {
       treeQueue.push(row.tree_ref);
     }
   }
+  try {
+    for (const j of listJournalsLenient(stateDir).journals) {
+      roots.add(j.preRestoreTree);
+      roots.add(j.targetTree);
+      treeQueue.push(j.preRestoreTree, j.targetTree);
+      for (const op of j.ops) {
+        if (op.kind === "write") {
+          if (op.before !== null) roots.add(op.before);
+          roots.add(op.after);
+        } else if (op.kind === "delete") {
+          roots.add(op.before);
+        } else {
+          roots.add(op.before);
+          roots.add(op.after);
+        }
+      }
+    }
+  } catch {}
   for (const ref of manifestRefs) {
     if (roots.has(ref)) {
       try {
