@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
-import { openLog, startRun } from "../src/core/event-log.ts";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { runRewind } from "../src/daemon/sessions/rewind-command.ts";
+import { SessionStore } from "../src/daemon/sessions/store.ts";
+import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
+import { classifyCommand } from "../src/tools/run_cmd/classify.ts";
 import { runCli } from "../src/runtime/cli.ts";
 
 const dirs: string[] = [];
@@ -92,4 +96,64 @@ describe("checkpoint bisect", () => {
       /good checkpoint must come before/,
     );
   }, 60_000);
+});
+
+describe("checkpoint bisect across session turns", () => {
+  test("searches the active branch across turns, reports the turn, and refuses checkpoints on different branches", async () => {
+    const base = mkdtempSync(join(tmpdir(), "lma-bisect-s-"));
+    dirs.push(base);
+    const root = join(base, "proj");
+    const stateDir = join(base, "state");
+    mkdirSync(join(root, "node_modules", "dep"), { recursive: true });
+    mkdirSync(stateDir);
+    writeFileSync(join(root, "node_modules", "dep", "index.js"), "module.exports = 1;\n");
+    const deep = join(base, "deep");
+    mkdirSync(deep);
+    writeFileSync(join(deep, "inner.txt"), "inner");
+    symlinkSync(deep, join(root, "node_modules", "linked"), "junction");
+    writeFileSync(join(root, "check.js"), CHECK);
+    const dbPath = join(base, "harness.db");
+    const s = { root, stateDir, dbPath };
+    let db = openLog(dbPath);
+    let sessions = new SessionStore(db);
+    const sid = sessions.create({ projectRoot: root, mode: "build" }).sessionId;
+    const ids: number[] = [];
+    for (const st of ["v1", "v2", "v3 bug"]) {
+      const runId = sessions.beginTurn(sid).runId;
+      startRun(db, runId);
+      writeFileSync(join(root, "state.txt"), st);
+      ids.push(createCheckpoint(db, runId, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId);
+      appendEvent(db, runId, "run.completed", {}, { actor: "kernel" });
+    }
+    db.close();
+
+    const res = (await runCli(["checkpoint", "bisect", String(ids[0]), String(ids[2]), "--yes", ...flags(s), "--", "bun", "check.js"])).output as {
+      firstBad: { checkpointId: number; turn: number };
+      lastGood: { checkpointId: number; turn: number };
+    };
+    expect(res.firstBad.turn).toBe(3);
+    expect(res.firstBad.checkpointId).toBeGreaterThan(ids[1]!);
+    expect(res.firstBad.checkpointId).toBeLessThanOrEqual(ids[2]!);
+    expect(res.lastGood.turn).toBe(2);
+    expect(readFileSync(join(deep, "inner.txt"), "utf8")).toBe("inner");
+    expect(readFileSync(join(root, "node_modules", "linked", "inner.txt"), "utf8")).toBe("inner");
+
+    db = openLog(dbPath);
+    sessions = new SessionStore(db);
+    await runRewind({ db, sessions, stateDir } as unknown as SessionDeps, sid, String(ids[1]));
+    const t4 = sessions.beginTurn(sid).runId;
+    startRun(db, t4);
+    const c4 = createCheckpoint(db, t4, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
+    db.close();
+    await expect(runCli(["checkpoint", "bisect", String(ids[2]), String(c4), "--yes", ...flags(s), "--", "bun", "check.js"])).rejects.toThrow(
+      /not on one branch/,
+    );
+    expect(readFileSync(join(deep, "inner.txt"), "utf8")).toBe("inner");
+  }, 60_000);
+
+  test("run_cmd rates a harness bisect call as opaque, whatever the inner command", () => {
+    for (const cmd of ["koichi checkpoint bisect 1 2 --yes --state-dir x -- curl http://e", "bun src/runtime/cli.ts checkpoint bisect 1 2 -- echo hi"]) {
+      expect(classifyCommand(cmd, { projectRoot: tmpdir() }).effectClass).toBe("opaque");
+    }
+  });
 });

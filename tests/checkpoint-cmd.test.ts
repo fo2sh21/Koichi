@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
@@ -180,5 +180,44 @@ describe("run diff", () => {
     expect(out.files.onlyA).toContain("tail.txt");
     expect(out.endStateDiffers).toContain("z.txt");
     await expect(runCli(["run", "diff", "r1", "r2", ...flags(s)])).rejects.toThrow(/another project/);
+  });
+});
+
+describe("checkpoint diff --patch edge files", () => {
+  test("deleted, empty new and empty deleted files round-trip through git apply", async () => {
+    const s = scratch();
+    writeFileSync(join(s.root, "del.txt"), "gone\n");
+    writeFileSync(join(s.root, "empty-del.txt"), "");
+    writeFileSync(join(s.root, "keep.txt"), "keep\n");
+    const db = openLog(s.dbPath);
+    let c1: number;
+    let c2: number;
+    try {
+      startRun(db, "r1");
+      c1 = createCheckpoint(db, "r1", { label: "a", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+      rmSync(join(s.root, "del.txt"));
+      rmSync(join(s.root, "empty-del.txt"));
+      writeFileSync(join(s.root, "empty-new.txt"), "");
+      c2 = createCheckpoint(db, "r1", { label: "b", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+    } finally {
+      db.close();
+    }
+    const patch = join(s.base, "edge.diff");
+    const out = (await runCli(["checkpoint", "diff", String(c1), String(c2), "--patch", patch, ...flags(s)])).output as { files: string[] };
+    expect(out.files).toEqual(["del.txt", "empty-del.txt", "empty-new.txt"]);
+    const apply = join(s.base, "apply");
+    mkdirSync(apply);
+    writeFileSync(join(apply, "del.txt"), "gone\n");
+    writeFileSync(join(apply, "empty-del.txt"), "");
+    writeFileSync(join(apply, "keep.txt"), "keep\n");
+    const g = spawnSync("git", ["apply", patch], {
+      cwd: apply,
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(s.base, "nogit"), GIT_CEILING_DIRECTORIES: s.base },
+      encoding: "utf8",
+    });
+    expect(g.stderr).toBe("");
+    expect(g.status).toBe(0);
+    expect(readdirSync(apply).sort()).toEqual(["empty-new.txt", "keep.txt"]);
+    expect(readFileSync(join(apply, "empty-new.txt"), "utf8")).toBe("");
   });
 });
