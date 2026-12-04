@@ -22,6 +22,7 @@ import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoin
 import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
 import { acquireStoreShared } from "./store/store-lease.ts";
 import { applyRollbackPlan } from "./store/rollback-journal-run.ts";
+import { checkpointFlagsJson } from "./irreversible-flags.ts";
 import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
@@ -185,6 +186,7 @@ function commitTreeCheckpoint(
   const manifestRef = writeManifest(opts.stateDir, manifest);
   const reversibleInt = opts.reversible === false ? 0 : 1;
   const { ev, row } = withEventTransaction(db, () => {
+    const flagsJson = checkpointFlagsJson(db, runId, opts.label);
     const ev = appendEvent(
       db,
       runId,
@@ -216,6 +218,7 @@ function commitTreeCheckpoint(
     const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
       id: number;
     };
+    if (flagsJson !== null) db.query("UPDATE checkpoints SET irreversible = ? WHERE id = ?").run(flagsJson, row.id);
     return { ev, row };
   });
   return {
@@ -397,6 +400,7 @@ export function createCheckpoint(
   const reversibleInt = opts.reversible === false ? 0 : 1;
 
   const { ev, row } = withEventTransaction(db, () => {
+    const flagsJson = checkpointFlagsJson(db, runId, label);
     const ev = appendEvent(
       db,
       runId,
@@ -422,6 +426,7 @@ export function createCheckpoint(
     const row = db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, ev.id) as {
       id: number;
     };
+    if (flagsJson !== null) db.query("UPDATE checkpoints SET irreversible = ? WHERE id = ?").run(flagsJson, row.id);
     return { ev, row };
   });
 
