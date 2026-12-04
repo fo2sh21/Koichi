@@ -3207,6 +3207,160 @@
         "type": "object"
       }
     },
+    "sessions.fork": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpointId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "both",
+              "conversation"
+            ],
+            "type": "string"
+          },
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "checkpointId"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "carriedTokens": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "flags": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "network_call",
+                    "external_service",
+                    "opaque",
+                    "persistent_effect",
+                    "process_running",
+                    "package_install",
+                    "git_push",
+                    "irreversible"
+                  ],
+                  "type": "string"
+                },
+                "runId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "seq": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "tool": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "tool",
+                "seq",
+                "runId"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "honesty": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "session": {
+            "additionalProperties": false,
+            "properties": {
+              "archived": {
+                "type": "boolean"
+              },
+              "costUsd": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "effort": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ],
+                "type": "string"
+              },
+              "mode": {
+                "enum": [
+                  "plan",
+                  "build",
+                  "smart",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              "model": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "projectRoot": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionId": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "turnCount": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "unread": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId",
+              "projectRoot",
+              "mode"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "session",
+          "carriedTokens"
+        ],
+        "type": "object"
+      }
+    },
     "sessions.get": {
       "direction": "request",
       "params": {

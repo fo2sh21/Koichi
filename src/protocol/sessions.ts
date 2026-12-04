@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ClientId, ClientKind, Cursor, Effort, Mode, Scope, Session, SessionId } from "./common.ts";
+import { RewindFlag } from "./files.ts";
 
 export const ProtocolVersionRange = z.strictObject({
   min: z.number().int().min(0),
@@ -46,6 +47,18 @@ export const SessionsCreateParams = z.strictObject({
   effort: Effort.optional(),
 });
 export const SessionsCreateResult = z.strictObject({ session: Session });
+
+export const SessionsForkParams = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1).max(256),
+  mode: z.enum(["both", "conversation"]).optional(),
+});
+export const SessionsForkResult = z.strictObject({
+  session: Session,
+  carriedTokens: z.number().int().nonnegative(),
+  flags: z.array(RewindFlag).optional(),
+  honesty: z.string().max(512).optional(),
+});
 
 export const SessionsListParams = z.strictObject({
   archived: z.boolean().optional(),

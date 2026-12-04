@@ -17,6 +17,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "sessions.unsubscribe": "read",
   "sessions.setMode": "operate",
   "sessions.setModel": "operate",
+  "sessions.fork": "operate",
   "session.read": "read",
   "prompt": "operate",
   "turn.interrupt": "operate",

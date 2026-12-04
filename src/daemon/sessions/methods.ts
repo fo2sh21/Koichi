@@ -15,6 +15,7 @@ import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
 import { listModels } from "../models-list.ts";
+import type { ForkParams } from "./fork.ts";
 
 export function requireApproveScope(ctx: ConnectionContext): void {
   if (ctx.client && !ctx.client.scopes.includes("approve")) {
@@ -63,6 +64,7 @@ const SESSION_METHODS = new Set([
   "rewind.apply",
   "sessions.setMode",
   "sessions.setModel",
+  "sessions.fork",
 ]);
 
 export function isSessionMethod(method: string): boolean {
@@ -240,6 +242,10 @@ export async function handleSessionMethod(
       ...(report.honesty !== undefined ? { honesty: report.honesty } : {}),
       ...(report.prompt !== undefined ? { prompt: report.prompt } : {}),
     };
+  }
+  if (method === "sessions.fork") {
+    const { forkSession } = await import("./fork.ts");
+    return forkSession(deps, ctx, params as ForkParams);
   }
   if (method === "sessions.setMode") {
     const p = params as { sessionId: string; mode: "plan" | "build" | "smart" | "auto" };
