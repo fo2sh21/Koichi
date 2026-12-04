@@ -137,14 +137,18 @@ async function landCommit(
 
     const inHead = headEntries(git, landable.map((x) => repoRel(x.rel)));
     const conflicts: string[] = [];
+    const rawBytes = new Set<string>();
     for (const x of landable) {
       const h = inHead.get(repoRel(x.rel));
       if (h && h.mode !== "100644" && h.mode !== "100755") throw new Error(`${x.rel} is not a regular file in HEAD (mode ${h.mode})`);
-      const baseOid =
-        x.before === null || x.before.hash === null
-          ? null
-          : git.ok(["hash-object", "--stdin", `--path=${repoRel(x.rel)}`], readBlob(ctx.stateDir, x.before.hash));
-      if ((h?.oid ?? null) !== baseOid) conflicts.push(x.rel);
+      if (x.before === null || x.before.hash === null) {
+        if (h) conflicts.push(x.rel);
+        continue;
+      }
+      const bytes = readBlob(ctx.stateDir, x.before.hash);
+      if (h?.oid === git.ok(["hash-object", "--stdin", `--path=${repoRel(x.rel)}`], bytes)) continue;
+      if (h?.oid === git.ok(["hash-object", "--stdin", "--no-filters"], bytes)) rawBytes.add(x.rel);
+      else conflicts.push(x.rel);
     }
     if (conflicts.length > 0 && !opts.force) {
       throw new Error(`HEAD differs from the run's base for: ${conflicts.slice(0, 10).join(", ")}; pass --force to overwrite them in the new branch`);
@@ -158,7 +162,8 @@ async function landCommit(
         lines.push(`0 ${zero}\t${path}`);
         continue;
       }
-      const oid = git.ok(["hash-object", "-w", "--stdin", `--path=${path}`], readBlob(ctx.stateDir, x.after.hash));
+      const how = rawBytes.has(x.rel) ? "--no-filters" : `--path=${path}`;
+      const oid = git.ok(["hash-object", "-w", "--stdin", how], readBlob(ctx.stateDir, x.after.hash));
       lines.push(`${inHead.get(path)?.mode ?? "100644"} ${oid}\t${path}`);
     }
     git.ok(["update-index", "-z", "--index-info"], `${lines.join("\0")}\0`);

@@ -24,7 +24,7 @@ function isHarnessCliScript(token: string): boolean {
   return norm.endsWith("src/runtime/cli.ts");
 }
 
-function isHarnessCli(argv: readonly string[]): boolean {
+export function isHarnessCli(argv: readonly string[]): boolean {
   if (argv.length === 0) return false;
   const exe = exeBaseOf(argv[0]!);
   if (exe === "koichi") return true;

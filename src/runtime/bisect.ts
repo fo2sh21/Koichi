@@ -27,7 +27,7 @@ export interface BisectContext {
   confirm?: (question: string) => Promise<boolean>;
 }
 
-const USAGE = "usage: cli.ts checkpoint bisect <good> <bad> [--yes] [--timeout seconds] -- <command>";
+const USAGE = "usage: cli.ts checkpoint bisect <good> <bad> [--yes] [--no-cache] [--timeout seconds] -- <command>";
 const RESULTS_FILE = "bisect-results.json";
 const RESULTS_CAP = 2000;
 
@@ -83,19 +83,21 @@ function where(db: Database, c: CheckpointRecord) {
   return { checkpointId: c.id, runId: c.runId, ...(s ? { turn: s.turn } : {}), label: c.label, trigger: c.trigger };
 }
 
-function parseArgs(rawArgs: string[]): { good: number; bad: number; command: string; yes: boolean; timeout: number } {
+function parseArgs(rawArgs: string[]): { good: number; bad: number; command: string; yes: boolean; noCache: boolean; timeout: number } {
   const dash = rawArgs.indexOf("--");
   if (dash === -1 || dash === rawArgs.length - 1) throw new Error(USAGE);
-  const command = rawArgs.slice(dash + 1).join(" ");
+  const tail = rawArgs.slice(dash + 1);
+  const command = tail.length === 1 ? tail[0]! : tail.map((t) => (/\s/.test(t) ? `"${t}"` : t)).join(" ");
   const head = stripGlobalFlags(rawArgs.slice(0, dash));
   const yes = head.includes("--yes");
+  const noCache = head.includes("--no-cache");
   const ti = head.indexOf("--timeout");
   const timeout = ti === -1 ? 600 : Number(head[ti + 1]);
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600) throw new Error(USAGE);
   const valueAt = ti === -1 ? -1 : ti + 1;
-  const pos = head.filter((a, i) => a !== "--yes" && i !== ti && i !== valueAt);
+  const pos = head.filter((a, i) => a !== "--yes" && a !== "--no-cache" && i !== ti && i !== valueAt);
   if (pos.length !== 2) throw new Error(USAGE);
-  return { good: parseCheckpointId(pos[0], USAGE), bad: parseCheckpointId(pos[1], USAGE), command, yes, timeout };
+  return { good: parseCheckpointId(pos[0], USAGE), bad: parseCheckpointId(pos[1], USAGE), command, yes, noCache, timeout };
 }
 
 export async function runBisect(rawArgs: string[], ctx: BisectContext): Promise<CommandResult> {
@@ -107,6 +109,7 @@ export async function runBisect(rawArgs: string[], ctx: BisectContext): Promise<
   requireTree(bad);
   if (good.id >= bad.id) throw new Error("the good checkpoint must come before the bad one");
   const list = distinctTrees(between(ctx.db, good, bad));
+  if (list.length < 2) throw new Error("good and bad have the same files; nothing to search");
   if (list[0]?.treeRef !== good.treeRef || list[list.length - 1]?.treeRef !== bad.treeRef) {
     throw new Error("good or bad is not a searchable checkpoint (pre-restore or expired)");
   }
@@ -130,7 +133,7 @@ export async function runBisect(rawArgs: string[], ctx: BisectContext): Promise<
   const test = async (c: CheckpointRecord): Promise<boolean> => {
     const fp = testSuiteFingerprint(ctx.stateDir, c.treeRef!).fingerprint;
     const key = createHash("sha256").update(`${c.treeRef}\0${fp}\0${a.command}`).digest("hex");
-    const hit = results[key];
+    const hit = a.noCache ? undefined : results[key];
     if (hit && typeof hit.ok === "boolean") {
       tested.push({ checkpointId: c.id, ok: hit.ok, exitCode: hit.exitCode, cached: true });
       return hit.ok;

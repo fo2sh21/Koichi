@@ -47,10 +47,6 @@ function isText(buf: Buffer): boolean {
 function renderFile(f: PatchInput): string | null {
   const a = f.before === null ? [] : keepEolLines(f.before);
   const b = f.after === null ? [] : keepEolLines(f.after);
-  const head = [`diff --git a/${f.rel} b/${f.rel}`];
-  if (f.before === null) head.push("new file mode 100644", "--- /dev/null", `+++ b/${f.rel}`);
-  else if (f.after === null) head.push("deleted file mode 100644", `--- a/${f.rel}`, "+++ /dev/null");
-  else head.push(`--- a/${f.rel}`, `+++ b/${f.rel}`);
   const hunks =
     f.before === null
       ? b.length === 0
@@ -62,6 +58,10 @@ function renderFile(f: PatchInput): string | null {
           : [{ header: `@@ -1,${a.length} +0,0 @@`, lines: a.map((text) => ({ op: "-", text })) }]
         : computeUnifiedHunks(a, b);
   if (hunks.length === 0 && f.before !== null && f.after !== null) return null;
+  const head = [`diff --git a/${f.rel} b/${f.rel}`];
+  if (f.before === null) head.push("new file mode 100644");
+  else if (f.after === null) head.push("deleted file mode 100644");
+  if (hunks.length > 0) head.push(f.before === null ? "--- /dev/null" : `--- a/${f.rel}`, f.after === null ? "+++ /dev/null" : `+++ b/${f.rel}`);
   let out = `${head.join("\n")}\n`;
   for (const h of hunks) {
     out += `${h.header}\n`;

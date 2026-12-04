@@ -31,7 +31,7 @@ export interface CheckpointCommandContext {
 export type CommandResult = { exitCode: number; output: unknown };
 
 const USAGE =
-  "usage: cli.ts checkpoint <list [--session id|--run id] | show <id> | diff <a> [b] [--path p] [--patch file] | log <path> [--session id] [--patch <id> --out file] | pin <id> | unpin <id> | gc [--dry-run]>";
+  "usage: cli.ts checkpoint <list [--session id|--run id] | show <id> | diff <a> [b] [--path p] [--patch file] | log <path> [--session id] [--patch <id> --out file] | pin <id> | unpin <id> | gc [--dry-run] | land <id> ... | bisect <good> <bad> ... -- <cmd>>";
 
 const SUBCOMMANDS = new Set(["list", "show", "diff", "log", "pin", "unpin", "gc"]);
 

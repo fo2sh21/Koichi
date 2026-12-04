@@ -10,6 +10,7 @@ import {
 } from "../contracts.ts";
 import { inExtraRoot } from "../paths.ts";
 import { parseCommand } from "./parse.ts";
+import { isHarnessCli } from "./channel-deny.ts";
 import { classifyStage, exeBaseOf, gitSubcommand, grantArity, writesOutput } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
 
@@ -290,6 +291,8 @@ function stageOutsideWrite(
   return false;
 }
 
+const HARNESS_BISECT = { effectClass: "opaque" as EffectClass, readOnly: false, runsProjectCode: true };
+
 export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Classification {
   const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? unscrubHomeDir(ctx.cwd) : undefined;
   const cwdOutside = cwd !== undefined && isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, undefined, cwd), ctx.extraRoots);
@@ -310,7 +313,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   let runsProjectCode = false;
   let strictest = parsed.chain.stages[0]!.argv;
   for (const stage of parsed.chain.stages) {
-    const sc = classifyStage(stage.argv);
+    const sc = isHarnessCli(stage.argv) && stage.argv.includes("bisect") ? HARNESS_BISECT : classifyStage(stage.argv);
     if (EFFECT_CLASS_RANK[sc.effectClass] > EFFECT_CLASS_RANK[effectClass]) {
       effectClass = sc.effectClass;
       strictest = stage.argv;
