@@ -7,10 +7,10 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
-import { rewindRow, rowFlags, rowVerifier } from "./rewind-rows.ts";
+import { rewindList } from "./checkpoint-methods.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
 import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
-import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
+import { sessionUsage } from "../../core/session-projections.ts";
 import type { SessionRecord } from "./store.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
@@ -200,23 +200,7 @@ export async function handleSessionMethod(
       cost: { amount: u.cost, currency: "USD" },
     };
   }
-  if (method === "rewind.list") {
-    const p = params as { sessionId: string };
-    requireSession(deps, p.sessionId);
-    const runs = opts.sessions.runIds(p.sessionId);
-    if (runs.length === 0) return { sessionId: p.sessionId, checkpoints: [] };
-    const turnByRun = new Map(sessionTurnRuns(deps.db, p.sessionId).map((t) => [t.runId, t.turn] as const));
-    const placeholders = runs.map(() => "?").join(",");
-    const rows = deps.db
-      .query(
-        `SELECT c.id, c.run_id, c.label, c.irreversible, c.verifier, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
-      )
-      .all(...runs) as { id: number; run_id: string; label: string | null; irreversible: string | null; verifier: string | null; ts: string; seq: number }[];
-    const checkpoints = rows
-      .filter((r) => !(r.label ?? "").startsWith("PRE_RESTORE_"))
-      .map((r) => ({ ...rewindRow(deps.db, turnByRun, r), flags: rowFlags(r.irreversible), verifier: rowVerifier(r.verifier) }));
-    return { sessionId: p.sessionId, checkpoints };
-  }
+  if (method === "rewind.list") return rewindList(deps, params as { sessionId: string });
   if (method === "rewind.apply") {
     const p = params as {
       sessionId: string;
