@@ -31,6 +31,7 @@ import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
 import { isCheckpointSubcommand, runCheckpointCommand } from "./checkpoint-cmd.ts";
+import { runSessionCommand } from "./session-cmd.ts";
 import { runBisect } from "./bisect.ts";
 import { runLand } from "./land.ts";
 import { runRunDiff } from "./run-diff.ts";
@@ -497,6 +498,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "store") {
       return runStoreCommand(args.slice(1), { db, stateDir, projectRoot });
+    }
+
+    if (cmd === "session" && (args[1] === "export" || args[1] === "import")) {
+      return runSessionCommand(args.slice(1), { db, stateDir });
     }
 
     if (cmd === "checkpoint" && args[1] === "bisect") {
