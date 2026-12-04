@@ -1,5 +1,5 @@
 import { describe, expect, test, afterAll } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
@@ -381,6 +381,41 @@ describe("b4 journaled user restore", () => {
       expect(completed.length).toBe(1);
       expect((JSON.parse(completed[0]!.payload) as { journalId?: string }).journalId).toBe(res!.journalId);
       expect(listJournals(stateDir)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+  test("an unsafe path found mid-apply abandons cleanly: blocked, journal gone, nothing written outside", async () => {
+    const { base, root, stateDir } = scratch("pathswap");
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "ses");
+      startRun(db, "t1");
+      linkTurns(db, "ses", ["t1"]);
+      writeFileSync(join(root, "a.txt"), "a0");
+      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      await loggedWrite(db, "t1", root, stateDir, "a.txt", "a1");
+      mkdirSync(join(root, "sub"), { recursive: true });
+      await loggedWrite(db, "t1", root, stateDir, "sub/new.txt", "n1");
+      const outside = join(base, "outside");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "new.txt"), "outside bytes");
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, {
+        projectRoot: root,
+        stateDir,
+        crashAt: (step, i) => {
+          if (step !== "before-op" || i !== 0) return;
+          rmSync(join(root, "sub"), { recursive: true, force: true });
+          symlinkSync(outside, join(root, "sub"), "junction");
+        },
+      });
+      expect(res!.ok).toBe(false);
+      expect(res!.reason).toContain("unsafe restore path");
+      expect(readFileSync(join(outside, "new.txt"), "utf8")).toBe("outside bytes");
+      expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("a1");
+      expect(listJournals(stateDir)).toEqual([]);
+      expect(readRun(db, "t1").filter((e) => e.kind === "restore.abandoned").length).toBe(1);
+      expect(readRun(db, "t1").filter((e) => e.kind === "rollback.completed").length).toBe(0);
     } finally {
       db.close();
     }

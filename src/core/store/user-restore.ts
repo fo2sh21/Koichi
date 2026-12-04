@@ -25,7 +25,14 @@ import { findExternalEdits, recordExternalEditCheckpoint } from "./external-edit
 import { planRestore } from "./restore-plan.ts";
 import { deleteJournal, newJournalId, writeJournal, type RestoreJournal } from "./restore-journal.ts";
 import { appendRestoreClosingEvents } from "./restore-close.ts";
-import { applyJournal, preflightOps, RestoreConflictError, RestoreLockedError } from "./restore-apply.ts";
+import {
+  applyJournal,
+  preflightOps,
+  RestoreConflictError,
+  RestoreLockedError,
+  RestorePathError,
+  type RestoreApplyOpts,
+} from "./restore-apply.ts";
 import { isCaseInsensitiveRoot } from "./restore-paths.ts";
 
 export interface UserRestoreOptions {
@@ -38,6 +45,7 @@ export interface UserRestoreOptions {
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
   registry?: ToolRegistry;
+  crashAt?: RestoreApplyOpts["crashAt"];
 }
 
 export interface UserRestoreResult {
@@ -260,15 +268,18 @@ export async function restoreSessionToCheckpoint(
     };
     writeJournal(stateDir, journal);
     try {
-      applyJournal(
-        stateDir,
-        journal,
-        opts.harnessRoot === undefined ? {} : { harnessRoot: opts.harnessRoot },
-      );
+      applyJournal(stateDir, journal, { harnessRoot: opts.harnessRoot, crashAt: opts.crashAt });
     } catch (e) {
-      if (!(e instanceof RestoreConflictError) && !(e instanceof RestoreLockedError)) throw e;
+      if (!(e instanceof RestoreConflictError) && !(e instanceof RestoreLockedError) && !(e instanceof RestorePathError)) {
+        throw e;
+      }
       deleteJournal(stateDir, journalId);
-      const reason = e instanceof RestoreConflictError ? `restore conflict at ${e.paths.join(", ")}` : `restore file locked: ${e.path}`;
+      const reason =
+        e instanceof RestoreConflictError
+          ? `restore conflict at ${e.paths.join(", ")}`
+          : e instanceof RestoreLockedError
+            ? `restore file locked: ${e.path}`
+            : `unsafe restore path ${e.paths.join(", ")}: ${e.message}`;
       appendEvent(db, target.runId, "restore.abandoned", { journalId, touched: true, reason }, { actor: "kernel" });
       return emitBlocked(reason);
     }

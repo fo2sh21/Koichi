@@ -33,6 +33,15 @@ export class RestoreLockedError extends Error {
   }
 }
 
+export class RestorePathError extends Error {
+  paths: string[];
+  constructor(paths: string[], message: string) {
+    super(message);
+    this.name = "RestorePathError";
+    this.paths = paths;
+  }
+}
+
 export interface RestoreApplyOpts {
   harnessRoot?: string;
   crashAt?: (step: "applying" | "before-op" | "after-ops" | "applied", opIndex?: number) => void;
@@ -304,14 +313,14 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
       checkOpPath(j.rootReal, op.path, { stateDir, harnessRoot: opts.harnessRoot });
     } catch (e) {
       undoApplied();
-      throw e;
+      throw new RestorePathError(conflictPaths(op), (e as Error).message);
     }
     let status: OpDiskStatus;
     try {
       status = opDiskStatus(j.rootReal, op, j.caseInsensitive);
     } catch (e) {
       undoApplied();
-      throw e;
+      throw new RestorePathError(conflictPaths(op), (e as Error).message);
     }
     if (status === "after") continue;
     if (status === "neither") {
