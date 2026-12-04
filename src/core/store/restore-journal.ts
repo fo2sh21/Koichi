@@ -10,8 +10,8 @@ export interface RestoreJournal {
   runId: string;
   rootReal: string;
   caseInsensitive: boolean;
-  preRestoreTree: string;
-  targetTree: string;
+  preRestoreTree: string | null;
+  targetTree: string | null;
   ops: RestoreOp[];
   state: "prepared" | "applying" | "applied";
   createdAtMs: number;
@@ -75,7 +75,8 @@ function validateJournal(source: string, value: unknown): RestoreJournal {
   if (typeof v.runId !== "string" || v.runId.length === 0) fail();
   if (typeof v.rootReal !== "string" || v.rootReal.length === 0) fail();
   if (typeof v.caseInsensitive !== "boolean") fail();
-  if (!hashOk(v.preRestoreTree) || !hashOk(v.targetTree)) fail();
+  if (v.preRestoreTree !== null && !hashOk(v.preRestoreTree)) fail();
+  if (v.targetTree !== null && !hashOk(v.targetTree)) fail();
   if (!Array.isArray(v.ops) || !v.ops.every(opOk)) fail();
   if (v.state !== "prepared" && v.state !== "applying" && v.state !== "applied") fail();
   if (typeof v.createdAtMs !== "number" || !Number.isFinite(v.createdAtMs)) fail();
@@ -129,4 +130,13 @@ export function deleteJournal(stateDir: string, id: string): void {
     if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
     throw e;
   }
+}
+
+export type RestoreJournalKind = "rollback" | "rewind";
+
+export function journalKind(meta: unknown): RestoreJournalKind {
+  if (typeof meta === "object" && meta !== null && (meta as Record<string, unknown>).kind === "rollback") {
+    return "rollback";
+  }
+  return "rewind";
 }

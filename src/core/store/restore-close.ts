@@ -29,6 +29,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 export function parseClosingMeta(meta: unknown): RestoreClosingMeta | null {
   if (!isRecord(meta)) return null;
+  if (meta.kind !== undefined && meta.kind !== "rewind") return null;
   if (typeof meta.sessionId !== "string") return null;
   if (typeof meta.checkpointId !== "number" || !Number.isInteger(meta.checkpointId)) return null;
   if (typeof meta.preRestoreCheckpointId !== "number" || !Number.isInteger(meta.preRestoreCheckpointId)) return null;

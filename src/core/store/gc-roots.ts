@@ -68,9 +68,14 @@ export function collectRoots(db: Database, stateDir: string): Set<string> {
   }
   try {
     for (const j of listJournalsLenient(stateDir).journals) {
-      roots.add(j.preRestoreTree);
-      roots.add(j.targetTree);
-      treeQueue.push(j.preRestoreTree, j.targetTree);
+      if (j.preRestoreTree !== null) {
+        roots.add(j.preRestoreTree);
+        treeQueue.push(j.preRestoreTree);
+      }
+      if (j.targetTree !== null) {
+        roots.add(j.targetTree);
+        treeQueue.push(j.targetTree);
+      }
       for (const op of j.ops) {
         if (op.kind === "write") {
           if (op.before !== null) roots.add(op.before);

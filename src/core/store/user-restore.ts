@@ -258,6 +258,7 @@ export async function restoreSessionToCheckpoint(
       state: "prepared",
       createdAtMs: Date.now(),
       meta: {
+        kind: "rewind",
         sessionId,
         checkpointId,
         preRestoreCheckpointId: preRestore.checkpointId,
