@@ -148,11 +148,43 @@ export const RewindCheckpoint = z.strictObject({
     .strictObject({ ok: z.boolean(), label: z.string().max(64), kind: z.string().max(64) })
     .nullable()
     .optional(),
+  trigger: z.string().max(64).optional(),
+  card: z.string().max(1024).optional(),
+  branchId: z.number().int().nonnegative().optional(),
+});
+export const RewindBranch = z.strictObject({
+  branchId: z.number().int().nonnegative(),
+  active: z.boolean(),
+  forkCheckpointId: z.string().min(1).max(256).optional(),
+  tokensIn: z.number().int().nonnegative(),
+  tokensOut: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  prompt: z.string().max(4000).optional(),
+  verdict: z.strictObject({ ok: z.boolean(), label: z.string().max(64) }).optional(),
+});
+export const RewindRestore = z.strictObject({
+  at: z.string().min(1).max(128),
+  checkpointId: z.string().min(1).max(256),
+  mode: z.enum(["both", "conversation", "files"]),
+  fileCount: z.number().int().nonnegative(),
+  undoCheckpointId: z.string().min(1).max(256).optional(),
 });
 export const RewindListParams = z.strictObject({ sessionId: SessionId });
 export const RewindListResult = z.strictObject({
   sessionId: SessionId,
   checkpoints: z.array(RewindCheckpoint),
+  branches: z.array(RewindBranch).optional(),
+  restores: z.array(RewindRestore).optional(),
+});
+export const CheckpointsDiffParams = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1).max(256),
+});
+export const CheckpointsDiffResult = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1).max(256),
+  files: z.array(z.strictObject({ path: z.string().min(1).max(4096), change: z.enum(["restore", "recreate", "delete"]) })).max(500),
+  truncated: z.boolean(),
 });
 export const RewindApplyParams = z.strictObject({
   sessionId: SessionId,

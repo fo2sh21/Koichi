@@ -108,6 +108,7 @@ export function appendRestoreClosingEvents(db: Database, j: RestoreJournal): str
         cutSeq: row.seq,
         restoredPaths,
         journalId: j.id,
+        preRestoreCheckpointId: meta.preRestoreCheckpointId,
         ...(meta.flags.length > 0 ? { flags: meta.flags } : {}),
       },
       { actor: "kernel" },

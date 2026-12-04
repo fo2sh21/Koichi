@@ -7,7 +7,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
-import { rewindList } from "./checkpoint-methods.ts";
+import { checkpointDiff, rewindList } from "./checkpoint-methods.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
 import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
 import { sessionUsage } from "../../core/session-projections.ts";
@@ -62,6 +62,7 @@ const SESSION_METHODS = new Set([
   "usage.get",
   "rewind.list",
   "rewind.apply",
+  "checkpoints.diff",
   "sessions.setMode",
   "sessions.setModel",
   "sessions.fork",
@@ -201,6 +202,7 @@ export async function handleSessionMethod(
     };
   }
   if (method === "rewind.list") return rewindList(deps, params as { sessionId: string });
+  if (method === "checkpoints.diff") return checkpointDiff(deps, params as { sessionId: string; checkpointId: string });
   if (method === "rewind.apply") {
     const p = params as {
       sessionId: string;

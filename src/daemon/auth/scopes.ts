@@ -40,6 +40,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "diff.get": "read",
   "rewind.list": "read",
   "rewind.apply": "operate",
+  "checkpoints.diff": "read",
   "runs.start": "operate",
   "runs.list": "read",
   "runs.cancel": "operate",

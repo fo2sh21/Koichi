@@ -52,7 +52,7 @@ function parseObj(payload: string): Record<string, unknown> | null {
   }
 }
 
-function inSpan(seq: number, s: BranchSpan): boolean {
+export function inSpan(seq: number, s: BranchSpan): boolean {
   return (s.afterSeq === undefined || seq > s.afterSeq) && (s.untilSeq === undefined || seq <= s.untilSeq);
 }
 
