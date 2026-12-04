@@ -17,6 +17,7 @@ export const LOCAL_COMMANDS: PaletteCommand[] = [
   { name: "/rename", description: "Rename this session: /rename <title>", takesArgs: true, local: true },
   { name: "/folder", description: "Start a session in another folder: /folder <path>", takesArgs: true, local: true },
   { name: "/diff", description: "Show the working-tree diff", takesArgs: false, local: true },
+  { name: "/fork", description: "Fork this session from a checkpoint into a new session", takesArgs: false, local: true },
   { name: "/quit", description: "Exit the TUI", takesArgs: false, local: true },
 ];
 

@@ -199,6 +199,10 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
 
   let draft!: DraftController;
 
+  const setComposer = (text: string): void => {
+    input.node.setText(text);
+    host.onInputChanged();
+  };
   const actions = new Actions({
     client,
     store,
@@ -213,6 +217,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     fail: (what, e) => report(what, e),
     paint: () => paint(),
     remember: opts?.remember,
+    setComposer,
   });
 
   draft = createDraftController({
@@ -227,10 +232,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
       input.clear();
     },
     focusComposer: () => input.focus(),
-    setComposer: (text) => {
-      input.node.setText(text);
-      host.onInputChanged();
-    },
+    setComposer,
     clearComposer: () => input.clear(),
     refresh: () => actions.refresh(),
     report,

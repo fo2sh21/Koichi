@@ -3,6 +3,7 @@ import { draftNoteFor, noKeyHint } from "./draft.ts";
 import type { TuiPrefs } from "./prefs.ts";
 import type { TuiStore } from "./store.ts";
 import type { ListItem, ListPicker } from "./listpicker.ts";
+import { RewindFlow } from "./rewind-flow.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 export const MODES = ["plan", "build", "smart", "auto"] as const;
@@ -39,13 +40,16 @@ export interface ActionHost {
   fail(what: string, e: unknown): void;
   paint(): void;
   remember?: (p: Partial<TuiPrefs>) => void;
+  setComposer?: (text: string) => void;
 }
 
 export class Actions {
   private h: ActionHost;
+  private rewinds: RewindFlow;
 
   constructor(h: ActionHost) {
     this.h = h;
+    this.rewinds = new RewindFlow(h);
   }
 
   async refresh(): Promise<SessionInfo | null> {
@@ -71,6 +75,7 @@ export class Actions {
       else if (name === "/mode") await (arg ? this.setMode(arg) : this.pickMode());
       else if (name === "/rename") await this.rename(arg);
       else if (name === "/folder") await this.folder(arg);
+      else if (name === "/rewind" || name === "/fork") await this.rewinds.pick(name === "/rewind" ? "rewind" : "fork");
     } catch (e) {
       this.h.fail(name.slice(1), e);
     }
