@@ -21,6 +21,9 @@ import { dirname, join } from "node:path";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
 import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
 import { acquireStoreShared } from "./store/store-lease.ts";
+import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
+import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
+import { sessionTurnRuns } from "./session-projections.ts";
 import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
 import { APP_DIR, LEGACY_APP_DIRS } from "./app-name.ts";
@@ -142,6 +145,7 @@ export function createTreeCheckpoint(
     reversible?: boolean;
     stateDir?: string;
     harnessRoot?: string;
+    snapshot?: SnapshotResult;
   },
 ): CreatedCheckpoint {
   const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
@@ -163,6 +167,7 @@ function commitTreeCheckpoint(
     rootReal: opts.rootReal,
     stateDir: opts.stateDir,
     harnessRoot: opts.harnessRoot,
+    snapshot: opts.snapshot,
   });
   const { manifest, fileCount, worldFingerprint, treeRef, skipped } = draft;
   const manifestRef = writeManifest(opts.stateDir, manifest);
@@ -224,6 +229,51 @@ export function createCheckpoint(
   const inherited = new Map((opts.inheritEntries ?? []).map((e) => [e.absHash, e]));
   const scopedToPaths = Boolean(opts.paths && (opts.explicitScope || opts.paths.length > 0));
   if (!scopedToPaths && opts.inheritEntries === undefined) {
+    if (label === "PRE_TURN") {
+      const turnLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
+      try {
+        const snap = snapshotWorkspace({
+          rootReal,
+          stateDir: opts.stateDir ?? defaultStateDir(),
+          harnessRoot: opts.harnessRoot,
+        });
+        try {
+          const sess = db
+            .query("SELECT run_id FROM proj_session_runs WHERE turn_run_id = ?")
+            .get(runId) as { run_id: string } | null;
+          const runIds = sess ? sessionTurnRuns(db, sess.run_id).map((t) => t.runId) : [runId];
+          const found = findExternalEdits(db, {
+            runIds,
+            projectRoot: opts.projectRoot,
+            stateDir: opts.stateDir ?? defaultStateDir(),
+            nowTree: snap.treeRef,
+          });
+          if (found.paths.length > 0) {
+            try {
+              recordExternalEditCheckpoint(db, runId, {
+                rootReal,
+                stateDir: opts.stateDir,
+                harnessRoot: opts.harnessRoot,
+                snapshot: snap,
+                paths: found.paths,
+              });
+            } catch {}
+          }
+        } catch {}
+        return createTreeCheckpoint(db, runId, {
+          label,
+          rootReal,
+          trigger: opts.trigger,
+          reversible: opts.reversible,
+          stateDir: opts.stateDir,
+          harnessRoot: opts.harnessRoot,
+          snapshot: snap,
+        });
+      } catch {
+      } finally {
+        turnLease.release();
+      }
+    }
     return createTreeCheckpoint(db, runId, {
       label,
       rootReal,
