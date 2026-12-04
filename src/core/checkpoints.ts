@@ -21,6 +21,8 @@ import { dirname, join } from "node:path";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "./checkpoint-multipath.ts";
 import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
 import { acquireStoreShared } from "./store/store-lease.ts";
+import { applyRollbackPlan } from "./store/rollback-journal-run.ts";
+import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
 import { sessionTurnRuns } from "./session-projections.ts";
@@ -444,6 +446,7 @@ export interface RollbackOptions {
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
   registry?: ToolRegistry;
+  crashAt?: RestoreApplyOpts["crashAt"];
 }
 
 export interface RollbackResult {
@@ -1023,27 +1026,53 @@ export async function rollbackToCheckpoint(
     });
 
     const restoredPaths: string[] = [];
-    for (const item of restorePlan) {
-      if (item.action === "unlink") {
-        if (pathPresent(item.abs)) {
-          const lst = lstatSync(item.abs);
-          if (lst.isSymbolicLink() || lst.isDirectory()) {
-            throw new Error(`refusing to unlink symlink or directory during rollback: ${item.abs}`);
+    const journaled = applyRollbackPlan({
+      stateDir: opts.stateDir,
+      harnessRoot: opts.harnessRoot,
+      crashAt: opts.crashAt,
+      rootReal: manifest.projectRootReal,
+      runId,
+      plan: restorePlan,
+      meta: {
+        kind: "rollback",
+        runId,
+        checkpointId,
+        label: ckptRow.label,
+        rolledBackAfterSeq: ckptEvent.seq,
+        preRestoreCheckpointId: preRestore.checkpointId,
+        preRestoreEventSeq: preRestore.seq,
+        plannedThroughSeq,
+        restoredPathHashes: restorePlan.map((r) => hashCanonicalPath(r.abs)),
+        compensations: compensableEvents.map((c) => ({ runId, seq: c.seq })),
+      },
+    });
+    if (journaled.kind === "blocked") return emitBlocked(journaled.reason);
+    const journalRun = journaled.kind === "applied" ? journaled.run : null;
+    if (journalRun) {
+      restoredPaths.push(...restorePlan.map((r) => r.abs));
+    } else {
+      for (const item of restorePlan) {
+        if (item.action === "unlink") {
+          if (pathPresent(item.abs)) {
+            const lst = lstatSync(item.abs);
+            if (lst.isSymbolicLink() || lst.isDirectory()) {
+              throw new Error(`refusing to unlink symlink or directory during rollback: ${item.abs}`);
+            }
+            unlinkSync(item.abs);
           }
-          unlinkSync(item.abs);
+          restoredPaths.push(item.abs);
+        } else {
+          let buf: Buffer;
+          try {
+            buf = readBlob(opts.stateDir, item.blobRef!);
+          } catch (e) {
+            return emitBlocked(
+              `checkpoint baseline blob missing for ${item.abs}: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+          restoreSingleFileSafe(manifest.projectRootReal, opts.allowedRoots ?? [], item.abs, buf);
+          restoredPaths.push(item.abs);
         }
-        restoredPaths.push(item.abs);
-      } else {
-        let buf: Buffer;
-        try {
-          buf = readBlob(opts.stateDir, item.blobRef!);
-        } catch (e) {
-          return emitBlocked(
-            `checkpoint baseline blob missing for ${item.abs}: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
-        restoreSingleFileSafe(manifest.projectRootReal, opts.allowedRoots ?? [], item.abs, buf);
-        restoredPaths.push(item.abs);
       }
     }
 
@@ -1075,49 +1104,65 @@ export async function rollbackToCheckpoint(
         nodeCompensators: opts.nodeCompensators,
       },
       compensatedSeqs,
+      journalRun ? { journalId: journalRun.id } : {},
     );
     if (!compResult.ok) {
+      journalRun?.drop();
       return emitBlocked(compResult.reason);
     }
 
     // rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
     // plan was read was never restored, so completing would hide a live write; leave the attempt unclaimed instead.
     const late: { seq: number | null; kind: string | null } = { seq: null, kind: null };
-    withEventTransaction(db, () => {
-      const row = db
-        .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect') ORDER BY seq ASC LIMIT 1")
-        .get(runId, plannedThroughSeq) as { seq: number; kind: string } | null;
-      if (row) {
-        late.seq = row.seq;
-        late.kind = row.kind;
-        return;
-      }
-      appendEvent(
-        db,
-        runId,
-        "checkpoint.restored",
-        { checkpointId, label: ckptRow.label, restoredCount: restoredPaths.length },
-        { actor: "kernel" },
-      );
-      appendEvent(
-        db,
-        runId,
-        "rollback.completed",
-        {
-          checkpointId,
-          rolledBackAfterSeq: ckptEvent.seq,
-          preRestoreCheckpointId: preRestore.checkpointId,
-          preRestoreEventSeq: preRestore.seq,
-          restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
-        },
-        { actor: "kernel" },
-      );
-    });
+    const rollbackJournalId = journalRun ? journalRun.id : null;
+    try {
+      withEventTransaction(db, () => {
+        const row = db
+          .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect') ORDER BY seq ASC LIMIT 1")
+          .get(runId, plannedThroughSeq) as { seq: number; kind: string } | null;
+        if (row) {
+          late.seq = row.seq;
+          late.kind = row.kind;
+          return;
+        }
+        appendEvent(
+          db,
+          runId,
+          "checkpoint.restored",
+          {
+            checkpointId,
+            label: ckptRow.label,
+            restoredCount: restoredPaths.length,
+            ...(rollbackJournalId ? { journalId: rollbackJournalId } : {}),
+          },
+          { actor: "kernel" },
+        );
+        appendEvent(
+          db,
+          runId,
+          "rollback.completed",
+          {
+            checkpointId,
+            rolledBackAfterSeq: ckptEvent.seq,
+            preRestoreCheckpointId: preRestore.checkpointId,
+            preRestoreEventSeq: preRestore.seq,
+            restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
+            ...(rollbackJournalId ? { journalId: rollbackJournalId } : {}),
+          },
+          { actor: "kernel" },
+        );
+      });
+    } catch (e) {
+      journalRun?.release();
+      throw e;
+    }
     if (late.seq !== null) {
       const what = late.kind === "unconfirmed_effect" ? "an unconfirmed_effect" : "a tool result";
+      journalRun?.drop();
       return emitBlocked(`${what} (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
     }
 
+    journalRun?.drop();
     return {
       ok: true,
       rolledBackAfterSeq: ckptEvent.seq,
