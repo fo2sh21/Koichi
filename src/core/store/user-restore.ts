@@ -1,16 +1,14 @@
-import { join } from "node:path";
 import type { SqlDb as Database } from "../sqlite.ts";
 import {
   appendEvent,
   getRollbackIntervals,
   isSeqRolledBack,
   readRun,
-  withEventTransaction,
   type LogEvent,
 } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
 import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
-import { hashCanonicalPath, rootRealOf } from "../../tools/contracts.ts";
+import { rootRealOf } from "../../tools/contracts.ts";
 import type { ConstraintSpec } from "../../gateway/gateway.ts";
 import { sessionTurnRuns } from "../session-projections.ts";
 import { defaultStateDir } from "../state-dir.ts";
@@ -26,6 +24,7 @@ import { snapshotWorkspace } from "./snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./external-edits.ts";
 import { planRestore } from "./restore-plan.ts";
 import { deleteJournal, newJournalId, writeJournal, type RestoreJournal } from "./restore-journal.ts";
+import { appendRestoreClosingEvents } from "./restore-close.ts";
 import { applyJournal, preflightOps, RestoreConflictError, RestoreLockedError } from "./restore-apply.ts";
 import { isCaseInsensitiveRoot } from "./restore-paths.ts";
 
@@ -305,43 +304,7 @@ export async function restoreSessionToCheckpoint(
       }
     }
 
-    const restoredPaths = journal.ops.flatMap((op) =>
-      (op.kind === "rename" ? [op.from, op.path] : [op.path]).map((rel) => join(rootReal, ...rel.split("/"))),
-    );
-    const restoredPathHashes = restoredPaths.map((p) => hashCanonicalPath(p));
-    withEventTransaction(db, () => {
-      for (const t of affected) {
-        appendEvent(
-          db,
-          t.runId,
-          "checkpoint.restored",
-          { checkpointId, label: target.label, restoredCount: restoredPaths.length },
-          { actor: "kernel" },
-        );
-        appendEvent(
-          db,
-          t.runId,
-          "rollback.completed",
-          {
-            checkpointId,
-            rolledBackAfterSeq: cutSeqs.get(t.runId) ?? -1,
-            preRestoreCheckpointId: preRestore.checkpointId,
-            ...(t.runId === target.runId ? { preRestoreEventSeq: preRestore.seq } : {}),
-            restoredPathHashes,
-            targetTreeRef: target.treeRef,
-            journalId,
-          },
-          { actor: "kernel" },
-        );
-      }
-      appendEvent(
-        db,
-        sessionId,
-        "session.rewound",
-        { checkpointId, runId: target.runId, cutSeq: target.seq, restoredPaths, journalId },
-        { actor: "kernel" },
-      );
-    });
+    const restoredPaths = appendRestoreClosingEvents(db, journal);
     deleteJournal(stateDir, journalId);
     return {
       ok: true,
