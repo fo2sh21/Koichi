@@ -54,7 +54,7 @@ function diskSha(abs: string): string | null {
   }
 }
 
-async function ttyConfirm(question: string): Promise<boolean> {
+export async function ttyConfirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
