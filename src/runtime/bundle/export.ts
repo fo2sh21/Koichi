@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readDbBlob } from "../../core/db-blobs.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
@@ -7,7 +7,7 @@ import type { SqlDb } from "../../core/sqlite.ts";
 import { existingStateSubdir, readBlob, readManifest, sha256Hex } from "../../core/state-dir.ts";
 import { hasObject, readObject, type ObjectKind } from "../../core/store/packs.ts";
 import { parseTree } from "../../core/store/tree.ts";
-import { collectRefs, identityRemap, rewriteValue } from "./rewrite.ts";
+import { collectRefs, identityRemap, replaceHashes, rewriteValue } from "./rewrite.ts";
 import { writeZip } from "./zip.ts";
 
 export const BUNDLE_FORMAT = "koichi-session-bundle";
@@ -69,6 +69,42 @@ function looseBlob(stateDir: string, ref: string): Buffer | null {
   return readBlob(stateDir, ref);
 }
 
+export function isText(buf: Buffer): boolean {
+  return !buf.includes(0) && Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
+}
+
+// Binary blobs (images) pass through untouched; a scrubbed text blob gets a new hash, and so does every text blob naming it.
+function scrubDbBlobs(raw: ReadonlyMap<string, Buffer>): { blobs: Map<string, Buffer>; rehashed: Map<string, string> } {
+  const blobs = new Map<string, Buffer>();
+  const texts = new Map<string, string>();
+  for (const [h, buf] of raw) {
+    if (isText(buf)) texts.set(h, String(scrubSecrets(buf.toString("utf8"))));
+    else blobs.set(h, buf);
+  }
+  const rehashed = new Map<string, string>();
+  for (let pass = 0; pass <= texts.size; pass++) {
+    let moved = false;
+    for (const [h, text] of texts) {
+      let out = text;
+      if (rehashed.size > 0) {
+        try {
+          const r = replaceHashes(JSON.parse(text), rehashed);
+          if (r.changed) out = JSON.stringify(r.value);
+        } catch {}
+      }
+      texts.set(h, out);
+      const nh = sha256Hex(out);
+      if (nh !== h && rehashed.get(h) !== nh) {
+        rehashed.set(h, nh);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  for (const text of texts.values()) blobs.set(sha256Hex(text), Buffer.from(text, "utf8"));
+  return { blobs, rehashed };
+}
+
 export function danglingRefs(rows: SessionRows): string[] {
   const r = identityRemap(new Set(rows.events.map((e) => Number(e["id"]))), new Set(rows.checkpoints.map((c) => Number(c["id"]))));
   const runIds = new Set(rows.runs.map((x) => String(x["id"])));
@@ -95,8 +131,7 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
   const refs = new Set<string>();
   for (const p of payloads) collectRefs(p, refs);
   const manifests: Record<string, string> = {};
-  const dbBlobs: Record<string, string> = {};
-  const rehashed = new Map<string, string>();
+  const dbRaw = new Map<string, Buffer>();
   const objects = new Map<string, { kind: ObjectKind; data: Buffer }>();
   for (const c of rows.checkpoints) {
     if (c["expired_at"] !== null || typeof c["tree_ref"] !== "string") continue;
@@ -119,13 +154,12 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
       collectRefs(value, more);
       enqueue(more);
     } else if (db.query("SELECT 1 FROM blob_store WHERE hash = ?").get(h)) {
-      const text = String(scrubSecrets(readDbBlob(db, h).toString("utf8")));
-      const nh = sha256Hex(text);
-      if (nh !== h) rehashed.set(h, nh);
-      dbBlobs[nh] = Buffer.from(text, "utf8").toString("base64");
+      const buf = readDbBlob(db, h);
+      dbRaw.set(h, buf);
+      if (!isText(buf)) continue;
       const more = new Set<string>();
       try {
-        collectRefs(JSON.parse(text), more);
+        collectRefs(JSON.parse(buf.toString("utf8")), more);
       } catch {}
       enqueue(more);
     } else if (hasObject(stateDir, h)) {
@@ -140,8 +174,8 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
     }
   }
 
-  const remap = identityRemap(new Set(), new Set(), rehashed);
-  const events = rows.events.map((e, i) => ({ ...e, payload: JSON.stringify(rewriteValue(payloads[i], remap)) }));
+  const { blobs: dbBlobs, rehashed } = scrubDbBlobs(dbRaw);
+  const events = rows.events.map((e, i) => ({ ...e, payload: JSON.stringify(replaceHashes(payloads[i], rehashed).value) }));
   const index: BundleManifest["objects"] = [];
   const parts: Buffer[] = [];
   let offset = 0;
@@ -155,7 +189,7 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
     "session.json": Buffer.from(JSON.stringify({ ...rows, events }), "utf8"),
     "objects.bin": Buffer.concat(parts),
     "manifests.json": Buffer.from(JSON.stringify(manifests), "utf8"),
-    "dbblobs.json": Buffer.from(JSON.stringify(dbBlobs), "utf8"),
+    "dbblobs.json": Buffer.from(JSON.stringify(Object.fromEntries([...dbBlobs].map(([h, b]) => [h, b.toString("base64")]))), "utf8"),
   };
   const manifest: BundleManifest = {
     format: BUNDLE_FORMAT,
@@ -174,7 +208,8 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
 }
 
 export function readBundleFile(file: string): Buffer {
-  const buf = readFileSync(file);
-  if (buf.length > BUNDLE_MAX_BYTES * 2) throw new Error(`bundle is larger than ${BUNDLE_MAX_BYTES * 2} bytes`);
-  return buf;
+  const st = statSync(file);
+  if (!st.isFile()) throw new Error(`not a file: ${file}`);
+  if (st.size > BUNDLE_MAX_BYTES * 2) throw new Error(`bundle is larger than ${BUNDLE_MAX_BYTES * 2} bytes`);
+  return readFileSync(file);
 }

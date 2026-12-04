@@ -6,9 +6,10 @@ import type { SqlDb } from "../../core/sqlite.ts";
 import { sha256Hex, writeManifest } from "../../core/state-dir.ts";
 import { hasObject, writePack, type ObjectKind, type PackObject } from "../../core/store/packs.ts";
 import { parseTree } from "../../core/store/tree.ts";
+import { acquireStoreShared } from "../../core/store/store-lease.ts";
 import { revokeGrant } from "../../gateway/grants.ts";
-import { BUNDLE_FILES, BUNDLE_FORMAT, BUNDLE_VERSION, danglingRefs, type BundleManifest, type Row, type SessionRows } from "./export.ts";
-import { HEX64, PRE_RESTORE, rewriteValue, type Remap } from "./rewrite.ts";
+import { BUNDLE_FILES, BUNDLE_FORMAT, BUNDLE_VERSION, danglingRefs, isText, type BundleManifest, type Row, type SessionRows } from "./export.ts";
+import { collectRefs, HEX64, PRE_RESTORE, rewriteValue, type Remap } from "./rewrite.ts";
 import { readZip } from "./zip.ts";
 
 export interface ImportResult {
@@ -72,11 +73,21 @@ function verifyClosure(objects: Map<string, PackObject>, rows: SessionRows, stat
   }
 }
 
+const LIVE_STATUSES = new Set(["approved", "running", "paused"]);
+
 function verifyRows(rows: SessionRows, sessionId: string): void {
   for (const k of ["runs", "budgets", "events", "checkpoints"] as const) if (!Array.isArray(rows[k])) throw new Error(`session.json has no ${k}`);
   if (!rows.runs.some((r) => r["id"] === sessionId)) throw new Error("session.json does not contain the session run");
+  const runIds = new Set(rows.runs.map((r) => String(r["id"])));
+  for (const r of rows.runs) if (r["id"] !== sessionId && LIVE_STATUSES.has(String(r["status"]))) throw new Error(`bundle has a run that is still ${String(r["status"])}: ${String(r["id"])}`);
+  for (const x of [...rows.budgets, ...rows.events, ...rows.checkpoints]) {
+    if (!runIds.has(String(x["run_id"]))) throw new Error(`bundle row belongs to a run outside the session: ${String(x["run_id"])}`);
+  }
   for (const e of rows.events) {
-    if (!Number.isSafeInteger(e["id"]) || typeof e["run_id"] !== "string" || typeof e["payload"] !== "string") throw new Error("session.json has a malformed event");
+    if (!Number.isSafeInteger(e["id"]) || typeof e["kind"] !== "string" || typeof e["payload"] !== "string") throw new Error("session.json has a malformed event");
+    if (e["kind"].startsWith("client.")) throw new Error(`bundle has a ${e["kind"]} event, which no session carries`);
+    const sid = (JSON.parse(e["payload"]) as { sessionId?: unknown }).sessionId;
+    if (sid !== undefined && sid !== sessionId) throw new Error(`bundle event ${String(e["id"])} names another session`);
   }
   for (const c of rows.checkpoints) if (!Number.isSafeInteger(c["id"]) || !Number.isSafeInteger(c["event_id"])) throw new Error("session.json has a malformed checkpoint");
   const dangling = danglingRefs(rows);
@@ -96,6 +107,42 @@ function insertRow(db: SqlDb, table: string, row: Row, cols: readonly string[]):
 
 function columns(db: SqlDb, table: string): string[] {
   return (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+}
+
+function minOf(xs: readonly number[]): number {
+  let m = Infinity;
+  for (const x of xs) if (x < m) m = x;
+  return m;
+}
+
+function checkDbBlobClosure(db: SqlDb, stateDir: string, ids: readonly string[], dbBlobs: ReadonlyMap<string, Buffer>): void {
+  const known = (h: string) => db.query("SELECT 1 FROM blob_store WHERE hash = ?").get(h) !== null || hasObject(stateDir, h);
+  const rows = db.query(`SELECT blob_ref FROM proj_transcript WHERE run_id IN (${ids.map(() => "?").join(", ")})`).all(...ids) as { blob_ref: string }[];
+  for (const r of rows) if (!known(r.blob_ref)) throw new Error(`bundle transcript names a missing blob ${r.blob_ref}`);
+  for (const [h, buf] of dbBlobs) {
+    if (!isText(buf)) continue;
+    const refs = new Set<string>();
+    try {
+      collectRefs(JSON.parse(buf.toString("utf8")), refs);
+    } catch {}
+    for (const ref of refs) if (!known(ref)) throw new Error(`bundle blob ${h} names a missing blob ${ref}`);
+  }
+}
+
+// Reviewer verdicts cached on another machine must not approve calls here.
+function voidCachedReviews(db: SqlDb, rows: SessionRows, sessionId: string): void {
+  for (const e of rows.events) {
+    if (e["kind"] !== "approval.reviewed") continue;
+    const p = JSON.parse(String(e["payload"])) as { verdict?: unknown; callHash?: unknown };
+    if (p.verdict !== "allow" || typeof p.callHash !== "string") continue;
+    appendEvent(
+      db as never,
+      String(e["run_id"]),
+      "approval.reviewed",
+      { sessionId, callHash: p.callHash, verdict: "ask", reason: "imported from a session bundle", reviewerModel: "none" },
+      { actor: "kernel" },
+    );
+  }
 }
 
 function sortRuns(runs: Row[]): Row[] {
@@ -145,8 +192,8 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
   const ckptIds = rows.checkpoints.map((c) => Number(c["id"]));
   const hashes = new Map<string, string>();
   const remap: Remap = {
-    eventDelta: eventIds.length === 0 ? 0 : nextId(db, "events") - Math.min(...eventIds),
-    ckptDelta: ckptIds.length === 0 ? 0 : nextId(db, "checkpoints") - Math.min(...ckptIds),
+    eventDelta: eventIds.length === 0 ? 0 : nextId(db, "events") - minOf(eventIds),
+    ckptDelta: ckptIds.length === 0 ? 0 : nextId(db, "checkpoints") - minOf(ckptIds),
     events: new Set(eventIds),
     ckpts: new Set(ckptIds),
     hashes,
@@ -155,6 +202,14 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     dangling: [],
   };
 
+  const lease = acquireStoreShared(stateDir);
+  try {
+    return commit();
+  } finally {
+    lease.release();
+  }
+
+  function commit(): ImportResult {
   for (const kind of ["blob", "tree"] as const) writePack(stateDir, kind, [...objects.values()].filter((o) => o.kind === kind));
   for (const [h, text] of Object.entries(manifests)) hashes.set(h, writeManifest(stateDir, rewriteValue(JSON.parse(text), remap)));
 
@@ -188,6 +243,8 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
       );
     }
     for (const id of ids) rebuildRunProjections(db as never, id);
+    checkDbBlobClosure(db, stateDir, ids, dbBlobs);
+    voidCachedReviews(db, rows, m.sessionId);
     const grants = db
       .query(`SELECT event_id, run_id FROM proj_grants WHERE kind = 'grant' AND revoked = 0 AND used = 0 AND run_id IN (${ids.map(() => "?").join(", ")})`)
       .all(...ids) as { event_id: number; run_id: string }[];
@@ -206,4 +263,5 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     objects: objects.size,
     grantsRevoked,
   };
+  }
 }

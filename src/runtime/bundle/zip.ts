@@ -1,4 +1,4 @@
-import { crc32, inflateRawSync } from "node:zlib";
+import { crc32 } from "node:zlib";
 
 export interface ZipEntry {
   name: string;
@@ -89,10 +89,8 @@ export function readZip(buf: Buffer, maxEntries: number): Map<string, Buffer> {
     const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
     if (start + csize > buf.length) throw new Error(`zip entry out of bounds: ${name}`);
     const raw = buf.subarray(start, start + csize);
-    let data: Buffer;
-    if (method === 0) data = raw;
-    else if (method === 8) data = inflateRawSync(raw, { maxOutputLength: usize });
-    else throw new Error(`unsupported zip method ${method}: ${name}`);
+    if (method !== 0) throw new Error(`zip entry is compressed, bundles store entries as-is: ${name}`);
+    const data = raw;
     if (data.length !== usize || crc32(data) >>> 0 !== crc) throw new Error(`zip entry is corrupt: ${name}`);
     if (out.has(name)) throw new Error(`duplicate zip entry: ${name}`);
     out.set(name, data);
