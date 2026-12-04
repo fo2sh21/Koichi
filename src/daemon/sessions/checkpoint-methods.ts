@@ -5,6 +5,7 @@ import { diffTrees } from "../../core/store/diff.ts";
 import { snapshotWorkspace } from "../../core/store/snapshot.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
+import { scrubSecrets } from "../../core/event-log.ts";
 import { jsonRpcError } from "./errors.ts";
 import { rewindRow, rowFlags, rowVerifier } from "./rewind-rows.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
@@ -37,9 +38,14 @@ function branchView(b: SessionBranch) {
     tokensIn: b.tokens.input,
     tokensOut: b.tokens.output,
     costUsd: b.costUsd,
-    ...(b.prompt !== null ? { prompt: b.prompt.slice(0, 4000) } : {}),
+    ...(b.prompt !== null ? { prompt: String(scrubSecrets(b.prompt) ?? "").slice(0, 4000) } : {}),
     ...(b.verdict !== null ? { verdict: { ok: b.verdict.ok, label: b.verdict.label.slice(0, 64) } } : {}),
   };
+}
+
+function liveCheckpoint(deps: SessionDeps, id: number): boolean {
+  const row = deps.db.query("SELECT expired_at FROM checkpoints WHERE id = ?").get(id) as { expired_at: string | null } | null;
+  return row !== null && row.expired_at === null;
 }
 
 function restoreEntries(deps: SessionDeps, sessionId: string) {
@@ -57,7 +63,9 @@ function restoreEntries(deps: SessionDeps, sessionId: string) {
           checkpointId: String(p.checkpointId),
           mode,
           fileCount: Array.isArray(p.restoredPaths) ? p.restoredPaths.length : 0,
-          ...(typeof p.preRestoreCheckpointId === "number" ? { undoCheckpointId: String(p.preRestoreCheckpointId) } : {}),
+          ...(typeof p.preRestoreCheckpointId === "number" && liveCheckpoint(deps, p.preRestoreCheckpointId)
+            ? { undoCheckpointId: String(p.preRestoreCheckpointId) }
+            : {}),
         },
       ];
     } catch {

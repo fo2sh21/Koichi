@@ -99,4 +99,19 @@ describe("checkpoint timeline", () => {
       s.db.close();
     }
   });
+
+  test("a card built after a rewind lists only that turn's files, not the restore snapshot", async () => {
+    const s = await setup();
+    try {
+      const t2 = s.deps.sessions.beginTurn(s.src).runId;
+      startRun(s.db, t2);
+      await write(s.db, t2, s.root, s.deps.stateDir, "b.txt", "new");
+      await runRewind(s.deps, s.src, s.id);
+      const row = rewindList(s.deps, { sessionId: s.src }).checkpoints.find((c) => c.checkpointId === s.id)!;
+      expect(row.card).toContain("Files: a.txt.");
+      expect(row.card).not.toContain("b.txt");
+    } finally {
+      s.db.close();
+    }
+  });
 });

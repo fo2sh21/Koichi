@@ -1,4 +1,5 @@
 import { draftNoteFor } from "./draft.ts";
+import { sanitizeText } from "./sanitize.ts";
 import type { ActionHost } from "./actions.ts";
 import type { ListItem } from "./listpicker.ts";
 
@@ -49,7 +50,7 @@ const MODE_TEXT: Record<string, string> = {
 };
 
 function clip(text: string, max: number): string {
-  const one = text.replace(/\s+/g, " ").trim();
+  const one = sanitizeText(text).replace(/\s+/g, " ").trim();
   return one.length <= max ? one : `${one.slice(0, max - 1)}…`;
 }
 
@@ -194,7 +195,7 @@ export class RewindFlow {
       throw e;
     }
     this.h.note(this.summary(`rewound to #${checkpointId} (${MODE_TEXT[mode] ?? mode})`, res));
-    if (res.prompt !== undefined) this.h.setComposer?.(res.prompt);
+    if (res.prompt !== undefined) this.h.setComposer?.(sanitizeText(res.prompt));
   }
 
   private async fork(checkpointId: string, mode: string): Promise<void> {
@@ -209,7 +210,7 @@ export class RewindFlow {
 
   private summary(head: string, res: { flags?: Flag[]; honesty?: string }): string {
     const flags = res.flags ?? [];
-    if (flags.length === 0) return head;
-    return `${head} · not undone: ${flags.map((f) => `${f.tool} (${f.kind})`).join(", ")}. ${res.honesty ?? ""}`.trim();
+    if (flags.length === 0) return sanitizeText(head);
+    return sanitizeText(`${head} · not undone: ${flags.map((f) => `${f.tool} (${f.kind})`).join(", ")}. ${res.honesty ?? ""}`.trim());
   }
 }

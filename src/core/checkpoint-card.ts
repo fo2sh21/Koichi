@@ -1,8 +1,10 @@
 import { readDbBlob } from "./db-blobs.ts";
+import { scrubSecrets } from "./event-log.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
 import { diffTrees } from "./store/diff.ts";
 
 export const CARD_MAX_WORDS = 60;
+export const CARD_MAX_CHARS = 1000;
 
 const TERMINAL = ["run.completed", "run.failed", "run.done_unverified", "run.interrupted"];
 
@@ -47,7 +49,7 @@ function finalMessage(db: Database, runId: string, afterSeq: number): string | n
 function changedFiles(db: Database, stateDir: string, c: CardSource): string[] | null {
   if (c.tree_ref === null) return null;
   const next = db
-    .query("SELECT tree_ref FROM checkpoints WHERE run_id = ? AND id > ? AND tree_ref IS NOT NULL ORDER BY id DESC LIMIT 1")
+    .query("SELECT tree_ref FROM checkpoints WHERE run_id = ? AND id > ? AND tree_ref IS NOT NULL AND COALESCE(trigger, '') NOT IN ('PRE_RESTORE', 'EXTERNAL_USER_EDIT') ORDER BY id DESC LIMIT 1")
     .get(c.run_id, c.id) as { tree_ref: string } | null;
   if (!next) return null;
   try {
@@ -96,12 +98,15 @@ export function buildCard(db: Database, stateDir: string, c: CardSource): string
   const f = flagText(c.irreversible);
   if (f !== null) parts.push(`${f}.`);
   if (parts.length === 0) return null;
-  return words(parts.join(" "), CARD_MAX_WORDS);
+  return String(scrubSecrets(words(parts.join(" "), CARD_MAX_WORDS)) ?? "").slice(0, CARD_MAX_CHARS);
 }
 
 export function checkpointCard(db: Database, stateDir: string, c: CardSource & { card: string | null }): string | null {
   if (c.card !== null) return c.card;
   const card = buildCard(db, stateDir, c);
-  if (card !== null) db.query("UPDATE checkpoints SET card = ? WHERE id = ? AND card IS NULL").run(card, c.id);
+  if (card === null) return null;
+  try {
+    db.query("UPDATE checkpoints SET card = ? WHERE id = ? AND card IS NULL").run(card, c.id);
+  } catch {}
   return card;
 }

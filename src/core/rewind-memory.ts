@@ -1,3 +1,4 @@
+import { scrubSecrets } from "./event-log.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
 import { inSpan, sessionBranches, type SessionBranch } from "./session-branches.ts";
 
@@ -28,10 +29,14 @@ function attemptsFrom(branches: readonly SessionBranch[], runId: string, cutSeq:
   return picked.sort((a, b) => (a.abandonedAtSeq ?? 0) - (b.abandonedAtSeq ?? 0));
 }
 
+function neutral(text: string, words: number): string {
+  return clip(text.replace(/[<>\s]+/g, " "), words);
+}
+
 function line(n: number, b: SessionBranch): string {
-  const tried = b.prompt !== null ? `"${clip(b.prompt, 20)}"` : "(no prompt recorded)";
+  const tried = b.prompt !== null ? `"${neutral(b.prompt, 20)}"` : "(no prompt recorded)";
   const v = b.verdict;
-  const result = v === null ? "no verifier result" : `${v.ok ? "passed" : "failed"} (${v.label})${v.summary ? `: ${clip(v.summary, 20)}` : ""}`;
+  const result = v === null ? "no verifier result" : `${v.ok ? "passed" : "failed"} (${v.label})${v.summary ? `: ${neutral(v.summary, 20)}` : ""}`;
   return `${n}. Tried ${tried}; ${result}.`;
 }
 
@@ -45,5 +50,5 @@ export function rewindMemory(db: Database, sessionId: string, runId: string, cut
     lines = lines.slice(1);
     text = [head, `(${attempts.length - lines.length} older attempt(s) omitted)`, ...lines].join("\n");
   }
-  return { text: text.slice(0, REWIND_MEMORY_MAX_CHARS), attempts: attempts.length };
+  return { text: String(scrubSecrets(text) ?? "").slice(0, REWIND_MEMORY_MAX_CHARS), attempts: attempts.length };
 }

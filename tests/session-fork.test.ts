@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { appendTranscript } from "../src/core/transcript.ts";
+import { buildHandoverSeed } from "../src/core/handover.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
 import { forkSession } from "../src/daemon/sessions/fork.ts";
 import { runRewind } from "../src/daemon/sessions/rewind-command.ts";
@@ -133,6 +134,48 @@ describe("sessions.fork", () => {
         mode: "conversation",
       })) as { session: { mode: string } };
       expect(out.session.mode).toBe("auto");
+    } finally {
+      s.db.close();
+    }
+  });
+
+  test("C5: a write by the fork trips the source's rewind as an external edit, and the reverse", async () => {
+    const s = await setup("c5");
+    try {
+      const out = (await forkSession(s.deps, ctx(["read", "operate"]), { sessionId: s.src, checkpointId: s.id, mode: "conversation" })) as {
+        session: { sessionId: string };
+      };
+      const fork = out.session.sessionId;
+      const f1 = s.sessions.beginTurn(fork).runId;
+      startRun(s.db, f1);
+      const fc = createCheckpoint(s.db, f1, { label: "PRE_TURN", projectRoot: s.root, stateDir: s.deps.stateDir });
+      await write(s.db, f1, s.root, s.deps.stateDir, "a.txt", "fork bytes");
+      await expect(runRewind(s.deps, s.src, s.id)).rejects.toThrow(/changed outside the agent/);
+      expect(readFileSync(join(s.root, "a.txt"), "utf8")).toBe("fork bytes");
+      const t3 = s.sessions.beginTurn(s.src).runId;
+      startRun(s.db, t3);
+      await write(s.db, t3, s.root, s.deps.stateDir, "a.txt", "source bytes");
+      await expect(runRewind(s.deps, fork, String(fc.checkpointId))).rejects.toThrow(/changed outside the agent/);
+      expect(readFileSync(join(s.root, "a.txt"), "utf8")).toBe("source bytes");
+    } finally {
+      s.db.close();
+    }
+  });
+
+  test("toolsets approved before the cut are carried into the fork's handover", async () => {
+    const s = await setup("toolsets");
+    try {
+      appendEvent(s.db, s.t2, "toolset.swapped", { toolsets: ["web"] }, { actor: "kernel" });
+      const c = createCheckpoint(s.db, s.t2, { label: "mid", projectRoot: s.root, stateDir: s.deps.stateDir });
+      appendEvent(s.db, s.t2, "toolset.swapped", { toolsets: ["late"] }, { actor: "kernel" });
+      const out = (await forkSession(s.deps, ctx(["read", "operate"]), {
+        sessionId: s.src,
+        checkpointId: String(c.checkpointId),
+        mode: "conversation",
+      })) as { session: { sessionId: string } };
+      const next = s.sessions.beginTurn(out.session.sessionId);
+      const seed = buildHandoverSeed(s.db, next.previousRunId!, next.handoverUntilSeq);
+      expect(seed.activeToolsets).toEqual(["web"]);
     } finally {
       s.db.close();
     }
