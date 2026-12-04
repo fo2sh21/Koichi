@@ -154,6 +154,8 @@ export function createTreeCheckpoint(
     stateDir?: string;
     harnessRoot?: string;
     snapshot?: SnapshotResult;
+    preRestoreFor?: number;
+    journalId?: string;
   },
 ): CreatedCheckpoint {
   const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
@@ -193,6 +195,8 @@ function commitTreeCheckpoint(
         scopedToPaths: false,
         reversible: reversibleInt === 1,
         treeRef,
+        ...(opts.preRestoreFor !== undefined ? { preRestoreFor: opts.preRestoreFor } : {}),
+        ...(opts.journalId !== undefined ? { journalId: opts.journalId } : {}),
       },
       { actor: "kernel" },
     );
@@ -621,7 +625,8 @@ export async function rollbackToCheckpoint(
     if (e.kind !== "checkpoint.created" || e.actor !== "kernel" || completedPreRestoreSeqs.has(e.seq)) return false;
     try {
       // Match the internal marker, never the label: a user can set the label.
-      return (JSON.parse(e.payload) as { preRestoreFor?: number }).preRestoreFor === checkpointId;
+      const parsed = JSON.parse(e.payload) as { preRestoreFor?: number; journalId?: string };
+      return parsed.journalId === undefined && parsed.preRestoreFor === checkpointId;
     } catch {
       return false;
     }
