@@ -19,7 +19,7 @@ const GLOBAL_FLAGS_WITH_VALUE = new Set([
   "--allowed-roots",
 ]);
 
-function stripGlobalFlags(rawArgs: string[]): string[] {
+export function stripGlobalFlags(rawArgs: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < rawArgs.length; i++) {
     const a = rawArgs[i]!;

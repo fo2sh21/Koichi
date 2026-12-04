@@ -30,6 +30,7 @@ import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
+import { isCheckpointSubcommand, runCheckpointCommand } from "./checkpoint-cmd.ts";
 import { runStoreCommand } from "./store-cmd.ts";
 import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
@@ -493,6 +494,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "store") {
       return runStoreCommand(args.slice(1), { db, stateDir, projectRoot });
+    }
+
+    if (cmd === "checkpoint" && isCheckpointSubcommand(args[1])) {
+      return runCheckpointCommand(args.slice(1), { db, stateDir, projectRoot, ...(harnessRoot ? { harnessRoot } : {}) });
     }
 
     if (cmd === "checkpoint") {
