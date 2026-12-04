@@ -34,6 +34,7 @@ import {
   type RestoreApplyOpts,
 } from "./restore-apply.ts";
 import { isCaseInsensitiveRoot } from "./restore-paths.ts";
+import { collectIrreversibleFlags, HONESTY_SENTENCE, type IrreversibleFlag } from "../irreversible-flags.ts";
 
 export interface UserRestoreOptions {
   projectRoot: string;
@@ -57,6 +58,8 @@ export interface UserRestoreResult {
   restoredPaths?: string[];
   notRestored?: string[];
   compensationLines?: string[];
+  flags?: IrreversibleFlag[];
+  honesty?: string;
 }
 
 interface TargetCheckpoint {
@@ -90,7 +93,6 @@ function targetBlockReason(db: Database, checkpointId: number): string | null {
     expired_at: string | null;
   } | null;
   if (!row) return `checkpoint ${checkpointId} not found`;
-  if (row.reversible === 0) return `checkpoint ${checkpointId} is marked irreversible`;
   if (row.expired_at !== null && row.expired_at !== undefined) return `checkpoint ${checkpointId} expired`;
   return null;
 }
@@ -161,9 +163,6 @@ export async function restoreSessionToCheckpoint(
       const def = registry.tools.get(toolName);
       if (def?.tier === "read" || toolName === "read_file") continue;
       const rev = (typeof p.reversibility === "string" ? p.reversibility : def?.reversibility ?? "reversible") as string;
-      if (rev === "irreversible") {
-        return emitBlocked(`post-checkpoint irreversible effect (${toolName} at seq=${e.seq}) blocks rewind`);
-      }
       if (rev === "compensable") {
         comps.push({
           tool: toolName,
@@ -227,6 +226,12 @@ export async function restoreSessionToCheckpoint(
       );
     }
 
+    const flags = affected.flatMap((t) => collectIrreversibleFlags(db, t.runId, cutSeqs.get(t.runId) ?? -1));
+    const targetRow = db.query("SELECT reversible FROM checkpoints WHERE id = ?").get(checkpointId) as { reversible: number };
+    if (targetRow.reversible === 0) {
+      flags.unshift({ kind: "irreversible", tool: "checkpoint", seq: target.seq, runId: target.runId, detail: "checkpoint marked irreversible" });
+    }
+
     const journalId = newJournalId();
     const preRestore = createTreeCheckpoint(db, target.runId, {
       label: `PRE_RESTORE_${checkpointId}`,
@@ -265,6 +270,7 @@ export async function restoreSessionToCheckpoint(
         preRestoreEventSeq: preRestore.seq,
         runs: affected.map((t) => ({ runId: t.runId, rolledBackAfterSeq: cutSeqs.get(t.runId) ?? -1 })),
         compensations: affected.flatMap((t) => (runComps.get(t.runId) ?? []).map((c) => ({ runId: t.runId, seq: c.seq }))),
+        flags: flags.map((f) => ({ kind: f.kind, tool: f.tool, seq: f.seq, runId: f.runId })),
       },
     };
     writeJournal(stateDir, journal);
@@ -324,6 +330,8 @@ export async function restoreSessionToCheckpoint(
       restoredPaths,
       notRestored: plan.notRestored,
       compensationLines,
+      flags,
+      honesty: HONESTY_SENTENCE,
     };
   } finally {
     storeLease?.release();

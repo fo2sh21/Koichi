@@ -21,6 +21,7 @@ export interface RestoreClosingMeta {
   preRestoreEventSeq: number;
   runs: RestoreClosingRun[];
   compensations: RestoreClosingComp[];
+  flags: unknown[];
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -53,6 +54,7 @@ export function parseClosingMeta(meta: unknown): RestoreClosingMeta | null {
     preRestoreEventSeq: meta.preRestoreEventSeq,
     runs,
     compensations,
+    flags: Array.isArray(meta.flags) ? meta.flags : [],
   };
 }
 
@@ -98,7 +100,14 @@ export function appendRestoreClosingEvents(db: Database, j: RestoreJournal): str
       db,
       meta.sessionId,
       "session.rewound",
-      { checkpointId: meta.checkpointId, runId: row.run_id, cutSeq: row.seq, restoredPaths, journalId: j.id },
+      {
+        checkpointId: meta.checkpointId,
+        runId: row.run_id,
+        cutSeq: row.seq,
+        restoredPaths,
+        journalId: j.id,
+        ...(meta.flags.length > 0 ? { flags: meta.flags } : {}),
+      },
       { actor: "kernel" },
     );
   });

@@ -7,6 +7,7 @@ import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { snapshotWorkspace } from "../src/core/store/snapshot.ts";
 import { listJournals } from "../src/core/store/restore-journal.ts";
 import { restoreSessionToCheckpoint } from "../src/core/store/user-restore.ts";
+import { HONESTY_SENTENCE } from "../src/core/irreversible-flags.ts";
 import { runRewind } from "../src/daemon/sessions/commands.ts";
 import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
 import { ERROR_CODES } from "../src/protocol/errors.ts";
@@ -185,7 +186,7 @@ describe("b4 journaled user restore", () => {
     }
   });
 
-  test("irreversible and unconfirmed effects block the rewind", async () => {
+  test("irreversible effects are listed, unconfirmed effects block the rewind", async () => {
     const { root, stateDir } = scratch("blocks");
     const db = openLog(":memory:");
     try {
@@ -213,10 +214,10 @@ describe("b4 journaled user restore", () => {
       );
       const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { projectRoot: root, stateDir });
       expect(res).not.toBeNull();
-      expect(res!.ok).toBe(false);
-      expect(res!.blocked).toBe(true);
-      expect(res!.reason).toContain("irreversible");
-      expect(readRun(db, "t1").some((e) => e.kind === "rollback.blocked")).toBe(true);
+      expect(res!.ok).toBe(true);
+      expect(res!.flags!.some((f) => f.kind === "irreversible")).toBe(true);
+      expect(res!.honesty).toBe(HONESTY_SENTENCE);
+      expect(readRun(db, "t1").some((e) => e.kind === "rollback.blocked")).toBe(false);
 
       const db2 = openLog(":memory:");
       try {
