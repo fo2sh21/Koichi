@@ -2483,6 +2483,14 @@
             "minLength": 1,
             "type": "string"
           },
+          "force": {
+            "type": "boolean"
+          },
+          "humanApprovalId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
