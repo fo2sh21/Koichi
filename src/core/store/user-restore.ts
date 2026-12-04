@@ -22,7 +22,7 @@ import {
 import { acquireStoreShared } from "./store-lease.ts";
 import { snapshotWorkspace } from "./snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./external-edits.ts";
-import { planRestore } from "./restore-plan.ts";
+import { planRestore, withoutPaths } from "./restore-plan.ts";
 import { deleteJournal, newJournalId, writeJournal, type RestoreJournal } from "./restore-journal.ts";
 import { appendRestoreClosingEvents } from "./restore-close.ts";
 import {
@@ -47,6 +47,8 @@ export interface UserRestoreOptions {
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
   registry?: ToolRegistry;
   crashAt?: RestoreApplyOpts["crashAt"];
+  filesOnly?: boolean;
+  keepExternal?: boolean;
 }
 
 export interface UserRestoreResult {
@@ -188,6 +190,7 @@ export async function restoreSessionToCheckpoint(
       noCache: true,
     });
 
+    let keptExternal: readonly string[] = [];
     const external = findExternalEdits(db, {
       runIds: [sessionId, ...turns.map((t) => t.runId)],
       projectRoot: opts.projectRoot,
@@ -204,7 +207,9 @@ export async function restoreSessionToCheckpoint(
         paths: external.paths,
       });
       const forced = opts.force === true && typeof opts.humanApprovalId === "string" && opts.humanApprovalId.length > 0;
-      if (!forced) {
+      if (opts.keepExternal === true) {
+        keptExternal = external.paths;
+      } else if (!forced) {
         const shown = external.paths.slice(0, 20).join(", ");
         const more = external.paths.length > 20 ? `, and ${external.paths.length - 20} more` : "";
         const reason = `files changed outside the agent: ${shown}${more} (saved as checkpoint ${saved.checkpointId}; the rewind can be forced)`;
@@ -216,14 +221,15 @@ export async function restoreSessionToCheckpoint(
           { actor: "kernel" },
         );
         return { ok: false, blocked: true, reason, externalEdit: { checkpointId: saved.checkpointId, paths: external.paths } };
+      } else {
+        appendEvent(
+          db,
+          target.runId,
+          "ask.resolved",
+          { rollbackForce: true, checkpointId, humanApprovalId: opts.humanApprovalId },
+          { actor: "user" },
+        );
       }
-      appendEvent(
-        db,
-        target.runId,
-        "ask.resolved",
-        { rollbackForce: true, checkpointId, humanApprovalId: opts.humanApprovalId },
-        { actor: "user" },
-      );
     }
 
     const flags = affected.flatMap((t) => collectIrreversibleFlags(db, t.runId, cutSeqs.get(t.runId) ?? -1));
@@ -246,7 +252,7 @@ export async function restoreSessionToCheckpoint(
     const caseInsensitive = isCaseInsensitiveRoot(rootReal);
     let plan: ReturnType<typeof planRestore>;
     try {
-      plan = planRestore(stateDir, now.treeRef, target.treeRef, { caseInsensitive });
+      plan = withoutPaths(planRestore(stateDir, now.treeRef, target.treeRef, { caseInsensitive }), keptExternal);
       preflightOps(stateDir, plan.ops);
     } catch (e) {
       return emitBlocked(`rewind plan failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -271,6 +277,7 @@ export async function restoreSessionToCheckpoint(
         runs: affected.map((t) => ({ runId: t.runId, rolledBackAfterSeq: cutSeqs.get(t.runId) ?? -1 })),
         compensations: affected.flatMap((t) => (runComps.get(t.runId) ?? []).map((c) => ({ runId: t.runId, seq: c.seq }))),
         flags: flags.map((f) => ({ kind: f.kind, tool: f.tool, seq: f.seq, runId: f.runId })),
+        ...(opts.filesOnly === true ? { mode: "files" } : {}),
       },
     };
     writeJournal(stateDir, journal);

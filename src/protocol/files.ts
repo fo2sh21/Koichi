@@ -159,12 +159,15 @@ export const RewindApplyParams = z.strictObject({
   checkpointId: z.string().min(1).max(256),
   force: z.boolean().optional(),
   humanApprovalId: z.string().min(1).max(256).optional(),
+  mode: z.enum(["both", "conversation", "files"]).optional(),
+  keepExternal: z.boolean().optional(),
 });
 export const RewindApplyResult = z.strictObject({
   sessionId: SessionId,
   checkpointId: z.string().min(1),
   flags: z.array(RewindFlag).optional(),
   honesty: z.string().max(512).optional(),
+  prompt: z.string().optional(),
 });
 
 export const PlanEnvelope = z.strictObject({

@@ -12,7 +12,7 @@ import { runPermissions } from "./permissions-view.ts";
 
 export const SLASH_COMMANDS = [
   { name: "/compact", description: "Compact context at the start of the next turn", source: "builtin" as const },
-  { name: "/rewind", description: "Restore files and cut transcript to a checkpoint: /rewind <checkpointId>", args: "<checkpointId>", source: "builtin" as const },
+  { name: "/rewind", description: "Restore files and cut transcript to a checkpoint: /rewind <checkpointId> [both|conversation|files]", args: "<checkpointId> [both|conversation|files]", source: "builtin" as const },
   { name: "/tasks", description: "List background tasks", source: "builtin" as const },
   { name: "/cost", description: "Show token and cost usage for this session", source: "builtin" as const },
   { name: "/permissions", description: "Show the effective permissions table for this session", source: "builtin" as const },
@@ -131,7 +131,11 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
     }
     case "rewind": {
       if (args.length === 0) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
-      out = await runRewind(deps, sessionId, args.split(/\s+/)[0]!);
+      const [id, how] = args.split(/\s+/);
+      if (how !== undefined && how !== "conversation" && how !== "files" && how !== "both") {
+        throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind <checkpointId> [both|conversation|files]");
+      }
+      out = await runRewind(deps, sessionId, id ?? "", how ? { mode: how } : {});
       break;
     }
     case "tasks": {

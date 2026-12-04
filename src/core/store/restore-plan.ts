@@ -179,3 +179,11 @@ export function planRestore(
     notRestored: cleanNotRestored.slice(0, 200),
   };
 }
+
+export function withoutPaths(plan: RestorePlan, keep: readonly string[]): RestorePlan {
+  if (keep.length === 0) return plan;
+  const skip = new Set(keep);
+  const ops = plan.ops.filter((op) => !skip.has(op.path) && !(op.kind === "rename" && skip.has(op.from)));
+  const notRestored = [...new Set([...plan.notRestored, ...keep])].sort(comparePath).slice(0, 200);
+  return { ops, notRestored };
+}

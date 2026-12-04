@@ -711,6 +711,7 @@ const SESSION_EVENT_KINDS: ReadonlySet<string> = new Set([
   "session.exported",
   "session.compact_requested",
   "session.rewound",
+  "session.files_restored",
   "session.handover",
   "command.output",
 ]);

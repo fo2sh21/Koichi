@@ -2491,6 +2491,17 @@
             "minLength": 1,
             "type": "string"
           },
+          "keepExternal": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "both",
+              "conversation",
+              "files"
+            ],
+            "type": "string"
+          },
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
@@ -2555,6 +2566,9 @@
           },
           "honesty": {
             "maxLength": 512,
+            "type": "string"
+          },
+          "prompt": {
             "type": "string"
           },
           "sessionId": {

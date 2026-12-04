@@ -216,12 +216,21 @@ export async function handleSessionMethod(
     return { sessionId: p.sessionId, checkpoints };
   }
   if (method === "rewind.apply") {
-    const p = params as { sessionId: string; checkpointId: string; force?: boolean; humanApprovalId?: string };
+    const p = params as {
+      sessionId: string;
+      checkpointId: string;
+      force?: boolean;
+      humanApprovalId?: string;
+      mode?: "both" | "conversation" | "files";
+      keepExternal?: boolean;
+    };
     if (p.force === true) requireApproveScope(ctx);
     const report: RewindReport = {};
     await runRewind(deps, p.sessionId, p.checkpointId, {
       ...(p.force !== undefined ? { force: p.force } : {}),
       ...(p.humanApprovalId !== undefined ? { humanApprovalId: p.humanApprovalId } : {}),
+      ...(p.mode !== undefined ? { mode: p.mode } : {}),
+      ...(p.keepExternal !== undefined ? { keepExternal: p.keepExternal } : {}),
       report,
     });
     return {
@@ -229,6 +238,7 @@ export async function handleSessionMethod(
       checkpointId: p.checkpointId,
       ...(report.flags !== undefined ? { flags: report.flags } : {}),
       ...(report.honesty !== undefined ? { honesty: report.honesty } : {}),
+      ...(report.prompt !== undefined ? { prompt: report.prompt } : {}),
     };
   }
   if (method === "sessions.setMode") {

@@ -22,6 +22,7 @@ export interface RestoreClosingMeta {
   runs: RestoreClosingRun[];
   compensations: RestoreClosingComp[];
   flags: unknown[];
+  mode?: "files";
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -55,6 +56,7 @@ export function parseClosingMeta(meta: unknown): RestoreClosingMeta | null {
     runs,
     compensations,
     flags: Array.isArray(meta.flags) ? meta.flags : [],
+    ...(meta.mode === "files" ? { mode: "files" as const } : {}),
   };
 }
 
@@ -99,7 +101,7 @@ export function appendRestoreClosingEvents(db: Database, j: RestoreJournal): str
     appendEvent(
       db,
       meta.sessionId,
-      "session.rewound",
+      meta.mode === "files" ? "session.files_restored" : "session.rewound",
       {
         checkpointId: meta.checkpointId,
         runId: row.run_id,
