@@ -49,6 +49,7 @@ export function findExternalEdits(
       continue;
     }
     if (typeof p.treeRef !== "string" || p.treeRef.length === 0) continue;
+    if (Array.isArray(p.externalEditPaths)) continue;
     try {
       const row = db
         .query("SELECT expired_at FROM checkpoints WHERE run_id = ? AND event_id = ?")
