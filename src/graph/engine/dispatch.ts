@@ -29,6 +29,7 @@ import {
   diffPrePostTrees,
   diffWorkspaceAgainstCheckpoint,
   isForegroundRunCmdArgs,
+  testCommandVerifier,
   recordModelWrittenPaths,
   shouldCheckpointWorkspace,
   takePostExecCheckpoint,
@@ -369,6 +370,7 @@ export async function dispatchSingleTool(
     }
   } catch (e) {
     if (preExecManifestRef !== null) {
+      const failedVerifier = testCommandVerifier(toolName, frozenArgs, undefined, true);
       try {
         takePostExecCheckpoint({
           db,
@@ -377,6 +379,7 @@ export async function dispatchSingleTool(
           allowedRoots: effectiveAllowedRoots,
           stateDir: opts.stateDir,
           harnessRoot: opts.harnessRoot,
+          ...(failedVerifier ? { verifier: failedVerifier } : {}),
         });
       } catch (postErr) {
         try {
@@ -384,7 +387,7 @@ export async function dispatchSingleTool(
             db,
             runId,
             "checkpoint.failed",
-            { label: "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
+            { label: failedVerifier ? "POST_VERIFIER" : "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
             { actor: "kernel" },
           );
         } catch {}
@@ -541,6 +544,7 @@ export async function dispatchSingleTool(
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;
+    const verifier = testCommandVerifier(toolName, frozenArgs, output, false);
     try {
       postTree = takePostExecCheckpoint({
         db,
@@ -549,6 +553,7 @@ export async function dispatchSingleTool(
         allowedRoots: effectiveAllowedRoots,
         stateDir: opts.stateDir,
         harnessRoot: opts.harnessRoot,
+        ...(verifier ? { verifier } : {}),
       }).worldFingerprint;
     } catch (postErr) {
       try {
@@ -556,7 +561,7 @@ export async function dispatchSingleTool(
           db,
           runId,
           "checkpoint.failed",
-          { label: "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
+          { label: verifier ? "POST_VERIFIER" : "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
           { actor: "kernel" },
         );
       } catch {}

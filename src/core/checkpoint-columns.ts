@@ -13,6 +13,7 @@ export function triggerForLabel(label: string): CheckpointTrigger {
   if (label === "PRE_TURN") return "PRE_TURN";
   if (label === "PRE_EXEC") return "PRE_EXEC";
   if (label === "POST_EXEC") return "POST_EXEC";
+  if (label === "POST_VERIFIER") return "POST_VERIFIER";
   if (label === "EXTERNAL_USER_EDIT") return "EXTERNAL_USER_EDIT";
   if (label.startsWith("PRE_RESTORE_")) return "PRE_RESTORE";
   return "NAMED";
@@ -42,7 +43,7 @@ export function ensureCheckpointColumns(db: Database): void {
     }
   }
   db.exec(
-    "UPDATE checkpoints SET trigger = CASE WHEN label = 'PRE_TURN' THEN 'PRE_TURN' WHEN label = 'PRE_EXEC' THEN 'PRE_EXEC' WHEN substr(label, 1, 12) = 'PRE_RESTORE_' THEN 'PRE_RESTORE' ELSE 'NAMED' END WHERE trigger IS NULL",
+    "UPDATE checkpoints SET trigger = CASE WHEN label = 'PRE_TURN' THEN 'PRE_TURN' WHEN label = 'PRE_EXEC' THEN 'PRE_EXEC' WHEN label = 'POST_EXEC' THEN 'POST_EXEC' WHEN label = 'POST_VERIFIER' THEN 'POST_VERIFIER' WHEN label = 'EXTERNAL_USER_EDIT' THEN 'EXTERNAL_USER_EDIT' WHEN substr(label, 1, 12) = 'PRE_RESTORE_' THEN 'PRE_RESTORE' ELSE 'NAMED' END WHERE trigger IS NULL",
   );
   db.exec("CREATE INDEX IF NOT EXISTS idx_checkpoints_run ON checkpoints(run_id, id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_checkpoints_tree ON checkpoints(tree_ref) WHERE tree_ref IS NOT NULL");

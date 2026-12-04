@@ -23,6 +23,7 @@ import { buildTreeCheckpoint } from "./store/checkpoint-v2.ts";
 import { acquireStoreShared } from "./store/store-lease.ts";
 import { applyRollbackPlan } from "./store/rollback-journal-run.ts";
 import { checkpointFlagsJson } from "./irreversible-flags.ts";
+import { buildVerifierRecord, type VerifierInput } from "./verifier-record/record.ts";
 import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
@@ -102,6 +103,7 @@ export interface CreateCheckpointOptions {
   /** Internal (rollback only): marks this as the PRE_RESTORE of that checkpoint. Users can't set the label. */
   preRestoreFor?: number;
   inheritEntries?: readonly CheckpointFileEntry[];
+  verifier?: VerifierInput;
 }
 
 export interface CreatedCheckpoint {
@@ -159,6 +161,7 @@ export function createTreeCheckpoint(
     snapshot?: SnapshotResult;
     preRestoreFor?: number;
     journalId?: string;
+    verifier?: VerifierInput;
   },
 ): CreatedCheckpoint {
   const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
@@ -184,6 +187,9 @@ function commitTreeCheckpoint(
   });
   const { manifest, fileCount, worldFingerprint, treeRef, skipped } = draft;
   const manifestRef = writeManifest(opts.stateDir, manifest);
+  const verifier = opts.verifier
+    ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier })
+    : null;
   const reversibleInt = opts.reversible === false ? 0 : 1;
   const { ev, row } = withEventTransaction(db, () => {
     const flagsJson = checkpointFlagsJson(db, runId, opts.label);
@@ -201,6 +207,7 @@ function commitTreeCheckpoint(
         treeRef,
         ...(opts.preRestoreFor !== undefined ? { preRestoreFor: opts.preRestoreFor } : {}),
         ...(opts.journalId !== undefined ? { journalId: opts.journalId } : {}),
+        ...(verifier ? { verifier: { ok: verifier.ok, kind: verifier.kind, label: verifier.label } } : {}),
       },
       { actor: "kernel" },
     );
@@ -219,6 +226,7 @@ function commitTreeCheckpoint(
       id: number;
     };
     if (flagsJson !== null) db.query("UPDATE checkpoints SET irreversible = ? WHERE id = ?").run(flagsJson, row.id);
+    if (verifier) db.query("UPDATE checkpoints SET verifier = ? WHERE id = ?").run(JSON.stringify(verifier), row.id);
     return { ev, row };
   });
   return {
@@ -298,6 +306,7 @@ export function createCheckpoint(
       reversible: opts.reversible,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
+      ...(opts.verifier ? { verifier: opts.verifier } : {}),
     });
   }
   const candidateFiles: string[] = [];

@@ -1,3 +1,5 @@
+import type { VerifierInput } from "../../core/verifier-record/record.ts";
+import { isTestCommand, parseTestCounts } from "../../core/verifier-record/test-command.ts";
 import {
   createCheckpoint,
   walkWorkspaceRegularFiles,
@@ -87,9 +89,11 @@ export function takePostExecCheckpoint(opts: {
   allowedRoots: readonly string[] | undefined;
   stateDir?: string;
   harnessRoot?: string;
+  verifier?: VerifierInput;
 }): CreatedCheckpoint {
   return createCheckpoint(opts.db, opts.runId, {
-    label: "POST_EXEC",
+    label: opts.verifier ? "POST_VERIFIER" : "POST_EXEC",
+    ...(opts.verifier ? { verifier: opts.verifier } : {}),
     projectRoot: opts.projectRoot,
     allowedRoots: opts.allowedRoots,
     stateDir: opts.stateDir,
@@ -175,4 +179,18 @@ export function takePreExecCheckpoint(opts: {
     harnessRoot: opts.harnessRoot,
   });
   return created.manifestRef;
+}
+
+export function testCommandVerifier(toolName: string, args: unknown, output: unknown, failed: boolean): VerifierInput | undefined {
+  if (toolName !== "run_cmd" || !isForegroundRunCmdArgs(args)) return undefined;
+  const command = (args as { command?: unknown }).command;
+  if (typeof command !== "string" || !isTestCommand(command)) return undefined;
+  const out = (typeof output === "object" && output !== null ? output : {}) as { exitCode?: unknown; output?: unknown };
+  const text = typeof out.output === "string" ? out.output : "";
+  return {
+    ok: !failed && out.exitCode === 0,
+    kind: "test_command",
+    command,
+    counts: text ? parseTestCounts(text) : null,
+  };
 }
