@@ -12,6 +12,7 @@ import type { Provider } from "../providers/types.ts";
 import { acquireDaemonLock, type DaemonLock } from "./lock.ts";
 import { createStdioChannel, listenDaemon, type Channel, type DaemonListener } from "./transport.ts";
 import { SessionStore } from "./sessions/store.ts";
+import { recoverRestoreJournals } from "../core/store/restore-startup.ts";
 import { recoverSessions } from "./sessions/recovery.ts";
 import { stopAllTurns } from "./sessions/turns.ts";
 import { stopAllGraphRuns } from "./runs-methods.ts";
@@ -56,6 +57,11 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
 
   const sessions = new SessionStore(db);
   const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
+  try {
+    recoverRestoreJournals(db, stateDir);
+  } catch (e) {
+    console.error(`restore recovery failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
   recoverSessions({
     db,
     sessions,

@@ -91,25 +91,34 @@ export function writeJournal(stateDir: string, j: RestoreJournal): void {
 }
 
 export function listJournals(stateDir: string): RestoreJournal[] {
+  const { journals, invalid } = listJournalsLenient(stateDir);
+  if (invalid.length > 0) {
+    const name = invalid[0] as string;
+    throw new Error(`invalid restore journal ${name}: failed to parse or validate`);
+  }
+  return journals;
+}
+
+export function listJournalsLenient(stateDir: string): { journals: RestoreJournal[]; invalid: string[] } {
   const dir = journalDir(stateDir);
   let names: string[];
   try {
     names = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   } catch (e) {
-    if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return [];
+    if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return { journals: [], invalid: [] };
     throw e;
   }
-  const out: RestoreJournal[] = [];
+  const journals: RestoreJournal[] = [];
+  const invalid: string[] = [];
   for (const name of names) {
-    let parsed: RestoreJournal;
     try {
-      parsed = validateJournal(name, JSON.parse(readFileSync(join(dir, name), "utf8")));
-    } catch (e) {
-      throw new Error(`invalid restore journal ${name}: ${(e as Error).message}`);
+      const parsed = validateJournal(name, JSON.parse(readFileSync(join(dir, name), "utf8")));
+      journals.push(parsed);
+    } catch {
+      invalid.push(name);
     }
-    out.push(parsed);
   }
-  return out;
+  return { journals, invalid };
 }
 
 export function deleteJournal(stateDir: string, id: string): void {

@@ -33,6 +33,7 @@ import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
 import { runStoreCommand } from "./store-cmd.ts";
 import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
+import { recoverRestoreJournals, recoverRestoreJournalsForPath } from "../core/store/restore-startup.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { effectiveCodeGraph } from "../config/code-graph-config.ts";
@@ -422,6 +423,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const cmd = args[0];
 
   if (cmd === "exec") {
+    recoverRestoreJournalsForPath(dbPath, stateDir);
     const exitCode = await runExec(args.slice(1), {
       stdout: (s) => process.stdout.write(s),
       stderr: (s) => process.stderr.write(s),
@@ -461,6 +463,13 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     db = openLog(dbPath);
   }
   try {
+    if (!readOnlyCmd) {
+      try {
+        recoverRestoreJournals(db, stateDir);
+      } catch (e) {
+        console.error(`restore recovery failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     if (cmd === "replay") {
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts replay <runId> [--db path]");
