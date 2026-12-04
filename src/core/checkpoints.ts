@@ -42,7 +42,15 @@ import {
   type Reversibility,
 } from "../tools/contracts.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
-import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
+import { type ConstraintSpec } from "../gateway/gateway.ts";
+import {
+  loadCompensationContext,
+  runCompensations,
+  type CompensableEvent,
+  type NodeCompensatorFn,
+} from "./compensations.ts";
+
+export type { NodeCompensateSpec, NodeCompensatorFn } from "./compensations.ts";
 
 const realpath = realpathSync.native;
 const IGNORED_DIRS = new Set([".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS]);
@@ -421,14 +429,6 @@ export function createCheckpoint(
   };
 }
 
-export interface NodeCompensateSpec {
-  description: string;
-  tool?: string;
-  args?: Record<string, unknown>;
-}
-
-export type NodeCompensatorFn = (comp: NodeCompensateSpec, payload: unknown) => Promise<void> | void;
-
 export interface RollbackOptions {
   projectRoot: string;
   allowedRoots?: readonly string[];
@@ -640,59 +640,14 @@ export async function rollbackToCheckpoint(
     }
   }
 
-  const nodeCompensateMap = new Map<string, NodeCompensateSpec>();
-  interface RawManifestNodeLike {
-    id?: string;
-    compensate?: NodeCompensateSpec;
-    bodyNodes?: readonly RawManifestNodeLike[];
-  }
-  const collectNodeCompensates = (nodes: readonly RawManifestNodeLike[] | undefined) => {
-    if (!Array.isArray(nodes)) return;
-    for (const n of nodes) {
-      if (n.id && n.compensate) nodeCompensateMap.set(n.id, n.compensate);
-      if (Array.isArray(n.bodyNodes)) collectNodeCompensates(n.bodyNodes);
-    }
-  };
-  let initialConstraints: readonly ConstraintSpec[] | undefined = opts.constraints;
-  let compPlanEnvelope: PlanEnvelope | undefined;
-  const runRow = db.query("SELECT tier FROM runs WHERE id = ?").get(runId) as { tier: string } | null;
-  const runTier = runRow?.tier ?? "direct";
-
-  if (opts.stateDir) {
-    for (let i = events.length - 1; i >= 0; i--) {
-      if (events[i].kind === "plan.state" && events[i].actor === "kernel") {
-        try {
-          const ps = JSON.parse(events[i].payload) as { planRef?: string };
-          if (typeof ps.planRef === "string") {
-            const loaded = readManifest<{
-              manifest?: { nodes?: readonly RawManifestNodeLike[]; constraints?: readonly ConstraintSpec[] };
-              planEnvelope?: PlanEnvelope;
-            }>(opts.stateDir, ps.planRef);
-            collectNodeCompensates(loaded.manifest?.nodes);
-            if (!initialConstraints && Array.isArray(loaded.manifest?.constraints)) {
-              initialConstraints = loaded.manifest.constraints;
-            }
-            if (loaded.planEnvelope) compPlanEnvelope = loaded.planEnvelope;
-            break;
-          }
-        } catch {}
-      }
-    }
-    for (const e of events) {
-      if (e.kind === "subgraph.emitted" && e.actor === "kernel" && !isSeqRolledBack(e.seq, intervals)) {
-        try {
-          const ps = JSON.parse(e.payload) as { manifestRef?: string };
-          if (typeof ps.manifestRef === "string") {
-            const subManifest = readManifest<{ nodes?: readonly RawManifestNodeLike[] }>(opts.stateDir, ps.manifestRef);
-            collectNodeCompensates(subManifest.nodes);
-          }
-        } catch {}
-      }
-    }
-  }
+  const compCtx = loadCompensationContext(db, runId, events, intervals, {
+    stateDir: opts.stateDir,
+    constraints: opts.constraints,
+  });
+  const nodeCompensateMap = compCtx.nodeCompensateMap;
 
   const postWrites: PostCheckpointWrite[] = [];
-  const compensableEvents: { tool: string; nodeId: string | null; payload: unknown; seq: number }[] = [];
+  const compensableEvents: CompensableEvent[] = [];
 
   for (const e of postEvents) {
     if (e.kind === "tool.result") {
@@ -1100,111 +1055,24 @@ export async function rollbackToCheckpoint(
       }
     }
 
-    for (let i = compensableEvents.length - 1; i >= 0; i--) {
-      const comp = compensableEvents[i];
-      if (compensatedSeqs.has(comp.seq)) continue;
-      const def = registry.tools.get(comp.tool);
-      const nodeComp = comp.nodeId ? nodeCompensateMap.get(comp.nodeId) : undefined;
-      const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
-      try {
-        let ranComp = false;
-        let compMeta: Record<string, unknown> = {};
-        if (def?.compensate) {
-          await def.compensate.run(comp.payload, {
-            projectRoot: opts.projectRoot,
-            allowedRoots: opts.allowedRoots,
-            stateDir: opts.stateDir,
-            harnessRoot: opts.harnessRoot,
-          });
-          ranComp = true;
-        }
-        if (customComp && nodeComp) {
-          await customComp(nodeComp, comp.payload);
-          ranComp = true;
-        } else if (nodeComp?.tool) {
-          const compTool = registry.tools.get(nodeComp.tool);
-          if (!compTool) {
-            throw new Error(`node compensate tool '${nodeComp.tool}' is not registered`);
-          }
-          const compVerdict = check(nodeComp.tool, nodeComp.args ?? {}, {
-            registry,
-            mode: "build",
-            projectRoot: opts.projectRoot,
-            outsideRootPolicy: opts.allowedRoots
-              ? { allowedRoots: opts.allowedRoots, allowReads: true }
-              : undefined,
-            db,
-            runId,
-            planEnvelope: compPlanEnvelope,
-            constraints: initialConstraints,
-            humanApprovalId: opts.humanApprovalId,
-            stateDir: opts.stateDir,
-            harnessRoot: opts.harnessRoot,
-          });
-          if (compVerdict.verdict === "deny") {
-            throw new Error(`node compensate tool '${nodeComp.tool}' denied by gateway: ${compVerdict.reason}`);
-          }
-          if (
-            runTier === "auto" &&
-            (compVerdict.effectiveEffectClass === "self_config" ||
-              compVerdict.effectiveEffectClass === "persistent_effect")
-          ) {
-            throw new Error(
-              `auto tier forbids '${compVerdict.effectiveEffectClass}' in compensate tool '${nodeComp.tool}'`,
-            );
-          }
-          if (compVerdict.verdict === "ask" && !opts.humanApprovalId) {
-            throw new Error(
-              `node compensate tool '${nodeComp.tool}' requires explicit humanApprovalId (${compVerdict.reason})`,
-            );
-          }
-          await compTool.run(nodeComp.args ?? {}, {
-            projectRoot: opts.projectRoot,
-            abs: compVerdict.abs,
-            allowedRoots: opts.allowedRoots,
-            stateDir: opts.stateDir,
-            harnessRoot: opts.harnessRoot,
-          });
-          compMeta = {
-            compensationTool: nodeComp.tool,
-            effectClass: compVerdict.effectiveEffectClass ?? compTool.effectClass ?? "file_write",
-            absHash: compVerdict.abs ? hashCanonicalPath(compVerdict.abs) : null,
-            targetManifestRef:
-              compVerdict.abs && opts.stateDir ? writeManifest(opts.stateDir, { abs: compVerdict.abs }) : null,
-            humanApprovalId: opts.humanApprovalId ?? null,
-          };
-          ranComp = true;
-        }
-        if (!ranComp) {
-          throw new Error(
-            `no executable compensator registered for compensable ${comp.tool}${comp.nodeId ? ` (node=${comp.nodeId})` : ""}`,
-          );
-        }
-        appendEvent(
-          db,
-          runId,
-          "compensation.succeeded",
-          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, ...compMeta },
-          { actor: "kernel" },
-        );
-      } catch (e) {
-        const errMsg = e instanceof Error ? e.message : String(e);
-        appendEvent(
-          db,
-          runId,
-          "compensation.failed",
-          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, error: errMsg },
-          { actor: "kernel" },
-        );
-        appendEvent(
-          db,
-          runId,
-          "unconfirmed_effect",
-          { tool: comp.tool, nodeId: comp.nodeId, targetSeq: comp.seq, reason: "compensation_failed", error: errMsg },
-          { actor: "kernel" },
-        );
-        return emitBlocked(`compensation failed for ${comp.tool} (seq=${comp.seq}): ${errMsg}`);
-      }
+    const compResult = await runCompensations(
+      db,
+      runId,
+      compensableEvents,
+      compCtx,
+      {
+        projectRoot: opts.projectRoot,
+        allowedRoots: opts.allowedRoots,
+        stateDir: opts.stateDir,
+        harnessRoot: opts.harnessRoot,
+        humanApprovalId: opts.humanApprovalId,
+        registry,
+        nodeCompensators: opts.nodeCompensators,
+      },
+      compensatedSeqs,
+    );
+    if (!compResult.ok) {
+      return emitBlocked(compResult.reason);
     }
 
     // rollback.completed marks everything up to its own seq as rolled back. A tool result logged after the
