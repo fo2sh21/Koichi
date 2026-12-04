@@ -144,6 +144,10 @@ export const RewindCheckpoint = z.strictObject({
   at: z.string().min(1).max(128),
   label: z.string().max(512).optional(),
   flags: z.array(RewindFlag).optional(),
+  verifier: z
+    .strictObject({ ok: z.boolean(), label: z.string().max(64), kind: z.string().max(64) })
+    .nullable()
+    .optional(),
 });
 export const RewindListParams = z.strictObject({ sessionId: SessionId });
 export const RewindListResult = z.strictObject({

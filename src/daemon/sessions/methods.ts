@@ -7,7 +7,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
-import { rewindRow, rowFlags } from "./rewind-rows.ts";
+import { rewindRow, rowFlags, rowVerifier } from "./rewind-rows.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
 import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
 import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
@@ -207,12 +207,12 @@ export async function handleSessionMethod(
     const placeholders = runs.map(() => "?").join(",");
     const rows = deps.db
       .query(
-        `SELECT c.id, c.run_id, c.label, c.irreversible, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
+        `SELECT c.id, c.run_id, c.label, c.irreversible, c.verifier, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
       )
-      .all(...runs) as { id: number; run_id: string; label: string | null; irreversible: string | null; ts: string; seq: number }[];
+      .all(...runs) as { id: number; run_id: string; label: string | null; irreversible: string | null; verifier: string | null; ts: string; seq: number }[];
     const checkpoints = rows
       .filter((r) => !(r.label ?? "").startsWith("PRE_RESTORE_"))
-      .map((r) => ({ ...rewindRow(deps.db, turnByRun, r), flags: rowFlags(r.irreversible) }));
+      .map((r) => ({ ...rewindRow(deps.db, turnByRun, r), flags: rowFlags(r.irreversible), verifier: rowVerifier(r.verifier) }));
     return { sessionId: p.sessionId, checkpoints };
   }
   if (method === "rewind.apply") {

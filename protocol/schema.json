@@ -2654,6 +2654,35 @@
                   "maxLength": 256,
                   "minLength": 1,
                   "type": "string"
+                },
+                "verifier": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "label": {
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "ok": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "ok",
+                        "label",
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [

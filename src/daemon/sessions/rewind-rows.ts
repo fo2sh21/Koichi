@@ -59,3 +59,14 @@ export function rowFlags(json: string | null): Pick<IrreversibleFlag, "kind" | "
     return [];
   }
 }
+
+export function rowVerifier(json: string | null): { ok: boolean; label: string; kind: string } | null {
+  if (json === null) return null;
+  try {
+    const v = JSON.parse(json) as { ok?: unknown; label?: unknown; kind?: unknown };
+    if (typeof v.ok !== "boolean" || typeof v.label !== "string" || typeof v.kind !== "string") return null;
+    return { ok: v.ok, label: v.label, kind: v.kind };
+  } catch {
+    return null;
+  }
+}
