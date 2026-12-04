@@ -1,6 +1,6 @@
 import type { CheckpointManifest, CheckpointSkipped } from "../checkpoints.ts";
 import { defaultStateDir } from "../state-dir.ts";
-import { snapshotWorkspace } from "./snapshot.ts";
+import { snapshotWorkspace, type SnapshotResult } from "./snapshot.ts";
 
 export interface TreeCheckpointInput {
   runId: string;
@@ -9,6 +9,7 @@ export interface TreeCheckpointInput {
   stateDir?: string;
   harnessRoot?: string;
   createdAtMs?: number;
+  snapshot?: SnapshotResult;
 }
 
 export interface TreeCheckpointDraft {
@@ -20,11 +21,13 @@ export interface TreeCheckpointDraft {
 }
 
 export function buildTreeCheckpoint(input: TreeCheckpointInput): TreeCheckpointDraft {
-  const snap = snapshotWorkspace({
-    rootReal: input.rootReal,
-    stateDir: input.stateDir ?? defaultStateDir(),
-    harnessRoot: input.harnessRoot,
-  });
+  const snap =
+    input.snapshot ??
+    snapshotWorkspace({
+      rootReal: input.rootReal,
+      stateDir: input.stateDir ?? defaultStateDir(),
+      harnessRoot: input.harnessRoot,
+    });
   const skipped: CheckpointSkipped = {
     large: snap.skipped.large,
     secret: snap.skipped.secret,

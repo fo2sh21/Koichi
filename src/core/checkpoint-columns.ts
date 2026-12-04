@@ -1,10 +1,19 @@
 import type { SqlDb as Database } from "./sqlite.ts";
 
-export type CheckpointTrigger = "PRE_TURN" | "PRE_EXEC" | "POST_EXEC" | "POST_VERIFIER" | "PRE_RESTORE" | "NAMED";
+export type CheckpointTrigger =
+  | "PRE_TURN"
+  | "PRE_EXEC"
+  | "POST_EXEC"
+  | "POST_VERIFIER"
+  | "PRE_RESTORE"
+  | "EXTERNAL_USER_EDIT"
+  | "NAMED";
 
 export function triggerForLabel(label: string): CheckpointTrigger {
   if (label === "PRE_TURN") return "PRE_TURN";
   if (label === "PRE_EXEC") return "PRE_EXEC";
+  if (label === "POST_EXEC") return "POST_EXEC";
+  if (label === "EXTERNAL_USER_EDIT") return "EXTERNAL_USER_EDIT";
   if (label.startsWith("PRE_RESTORE_")) return "PRE_RESTORE";
   return "NAMED";
 }
