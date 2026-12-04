@@ -19,6 +19,7 @@ import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
+import { rewindMemory } from "../../core/rewind-memory.ts";
 import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
 
 export interface SessionDeps {
@@ -200,6 +201,7 @@ async function runTurn(
   text: string,
   previousRunId: string | null,
   handoverUntilSeq?: number,
+  note?: string,
 ): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
@@ -216,7 +218,13 @@ async function runTurn(
     const outcome = await runGraph(deps.db, runId, manifest, {
       ...turn.execBase,
       ...(previousRunId
-        ? { handover: { fromRunId: previousRunId, ...(handoverUntilSeq === undefined ? {} : { untilSeq: handoverUntilSeq }) } }
+        ? {
+            handover: {
+              fromRunId: previousRunId,
+              ...(handoverUntilSeq === undefined ? {} : { untilSeq: handoverUntilSeq }),
+              ...(note === undefined ? {} : { note }),
+            },
+          }
         : {}),
       signal: turn.controller.signal,
       onDelta: (d) => {
@@ -240,6 +248,24 @@ async function runTurn(
   }
 }
 
+function turnRewindMemory(
+  deps: SessionDeps,
+  sessionId: string,
+  runId: string,
+  begun: { previousRunId: string | null; handoverUntilSeq?: number },
+): string | undefined {
+  if (begun.previousRunId === null || begun.handoverUntilSeq === undefined) return undefined;
+  try {
+    const owner = deps.db.query("SELECT run_id FROM proj_session_runs WHERE turn_run_id = ?").get(begun.previousRunId) as { run_id: string } | null;
+    const memory = rewindMemory(deps.db, owner?.run_id ?? sessionId, begun.previousRunId, begun.handoverUntilSeq);
+    if (memory === null) return undefined;
+    appendEvent(deps.db, sessionId, "session.rewind_memory", { runId, attempts: memory.attempts, text: memory.text }, { actor: "kernel" });
+    return memory.text;
+  } catch {
+    return undefined;
+  }
+}
+
 export function startTurn(deps: SessionDeps, sessionId: string, extraText: string): string | null {
   const session = requireSession(deps, sessionId);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
@@ -254,7 +280,8 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
-  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq);
+  const memory = turnRewindMemory(deps, sessionId, runId, begun);
+  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq, memory);
   return runId;
 }
 

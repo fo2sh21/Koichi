@@ -75,7 +75,11 @@ function spanUsage(db: Database, s: BranchSpan): { input: number; output: number
 }
 
 function spanPrompt(db: Database, s: BranchSpan): string | null {
+  const handover = db
+    .query("SELECT seq FROM events WHERE run_id = ? AND kind = 'session.handover' ORDER BY seq ASC LIMIT 1")
+    .get(s.runId) as { seq: number } | null;
   for (const e of spanEvents(db, s, ["transcript.append"])) {
+    if (handover !== null && e.seq < handover.seq) continue;
     const items = parseObj(e.payload)?.items;
     if (!Array.isArray(items)) continue;
     for (const m of items) {

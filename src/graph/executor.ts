@@ -74,6 +74,7 @@ export async function runGraph(
       ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId, opts.handover!.untilSeq))
       : null;
     if (handoverSeed && opts.handover) {
+      if (opts.handover.note) handoverSeed.items.push({ source: "harness", item: { kind: "note", text: opts.handover.note } });
       const cut = opts.handover.untilSeq === undefined ? undefined : { seq: opts.handover.untilSeq };
       withLogWriteRetry("session.handover", () =>
         appendHandover(db, runId, opts.handover!.fromRunId, handoverSeed, {
