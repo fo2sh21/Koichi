@@ -35,6 +35,7 @@ export function snapshotWorkspace(opts: {
   stateDir: string;
   harnessRoot?: string;
   dirty?: ReadonlySet<string>;
+  noCache?: boolean;
 }): SnapshotResult {
   const lease = acquireStoreShared(opts.stateDir);
   try {
@@ -50,8 +51,9 @@ function snapshotWorkspaceInner(opts: {
   stateDir: string;
   harnessRoot?: string;
   dirty?: ReadonlySet<string>;
+  noCache?: boolean;
 }): SnapshotResult {
-  const { rootReal, stateDir, harnessRoot, dirty } = opts;
+  const { rootReal, stateDir, harnessRoot, dirty, noCache } = opts;
   const scope = snapshotScope(rootReal, stateDir, harnessRoot);
   const cache = openStatCache(stateDir, rootReal);
   try {
@@ -157,7 +159,7 @@ function snapshotWorkspaceInner(opts: {
             stats.ignored++;
             continue;
           }
-          if (useWatched && !dirtyFolders!.has(rel)) {
+          if (!noCache && useWatched && !dirtyFolders!.has(rel)) {
             const cachedTree = cache.dirTree(rel);
             if (cachedTree !== undefined && hasObject(stateDir, cachedTree)) {
               entries.push({ kind: "t", name: ent.name, hash: cachedTree, size: null });
@@ -210,6 +212,7 @@ function snapshotWorkspaceInner(opts: {
         let size = st.size;
         let secret = false;
         if (
+          !noCache &&
           cached !== undefined &&
           cached.size === st.size &&
           cached.mtimeMs === st.mtimeMs &&
