@@ -173,7 +173,10 @@ export async function respondApproval(
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
         }),
     ...(params.decision === "run" ? { grantScope: "run" as const } : {}),
-    ...(params.decision === "session_grant" ? { grantScope: "run" as const, onRunGrant: (g: GrantRecord) => session.sessionGrants.push(g) } : {}),
+    ...(params.decision === "session_grant" ? { grantScope: "run" as const, onRunGrant: (g: GrantRecord) => {
+          session.sessionGrants.push(g);
+          session.grantAsks.set(g, params.askId);
+        } } : {}),
   });
   return { accepted: true };
 }

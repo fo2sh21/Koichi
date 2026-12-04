@@ -9,6 +9,7 @@ export interface RewindReport {
   honesty?: string;
 }
 import { restoreLaterRunWrites } from "./rewind-files.ts";
+import { dropAuthorityOffPath } from "./rewind-authority.ts";
 import { sessionMaxTurn, sessionReviews, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
@@ -82,6 +83,7 @@ export async function runRewind(
       opts.report.flags = flags.map((f) => ({ kind: f.kind, tool: f.tool, seq: f.seq, runId: f.runId }));
       opts.report.honesty = journaled.honesty ?? HONESTY_SENTENCE;
     }
+    dropAuthorityOffPath(deps.db, sessionId, session);
     return clean(lines.join("\n"));
   }
   const turns = sessionTurnRuns(deps.db, sessionId);
@@ -150,6 +152,7 @@ export async function runRewind(
     { checkpointId, runId: ckpt.run_id, cutSeq, restoredPaths: restored },
     { actor: "kernel" },
   );
+  dropAuthorityOffPath(deps.db, sessionId, session);
   return clean(`Rewound to checkpoint ${checkpointId}: restored ${restored.length} file(s).`);
 }
 

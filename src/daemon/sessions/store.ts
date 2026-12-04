@@ -61,6 +61,7 @@ export interface SessionRecord {
   answeredAsks: Set<string>;
   sessionAllows: Map<string, SessionAllow>;
   sessionGrants: GrantRecord[];
+  grantAsks: Map<GrantRecord, string>;
   envelopeRun?: string;
   pendingCompact: boolean;
   lastRead: number;
@@ -104,6 +105,7 @@ function blankRecord(sessionId: string): SessionRecord {
     answeredAsks: new Set(),
     sessionAllows: new Map(),
     sessionGrants: [],
+    grantAsks: new Map(),
     pendingCompact: false,
     lastRead: 0,
     lastTurnEnd: 0,
