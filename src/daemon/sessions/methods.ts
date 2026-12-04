@@ -6,7 +6,8 @@ import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
-import { handleSlashCommand, runRewind, SLASH_COMMANDS } from "./commands.ts";
+import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
+import { rewindRow, rowFlags } from "./rewind-rows.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
 import { searchSessions, validateSearchQuery } from "../../core/session-search.ts";
 import { sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
@@ -206,60 +207,29 @@ export async function handleSessionMethod(
     const placeholders = runs.map(() => "?").join(",");
     const rows = deps.db
       .query(
-        `SELECT c.id, c.run_id, c.label, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
+        `SELECT c.id, c.run_id, c.label, c.irreversible, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
       )
-      .all(...runs) as { id: number; run_id: string; label: string | null; ts: string; seq: number }[];
+      .all(...runs) as { id: number; run_id: string; label: string | null; irreversible: string | null; ts: string; seq: number }[];
     const checkpoints = rows
       .filter((r) => !(r.label ?? "").startsWith("PRE_RESTORE_"))
-      .map((r) => {
-        if (r.label === "PRE_TURN") {
-          const turn = turnByRun.get(r.run_id);
-          return {
-            checkpointId: String(r.id),
-            turnId: r.run_id,
-            at: r.ts,
-            label: turn !== undefined ? `turn ${turn} start` : "turn start",
-          };
-        }
-        if (r.label === "PRE_EXEC") {
-          try {
-            const toolRow = deps.db
-              .query(
-                "SELECT payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('tool.approved', 'tool.proposed') ORDER BY seq DESC LIMIT 1",
-              )
-              .get(r.run_id, r.seq) as { payload: string } | null;
-            if (toolRow) {
-              const rec = JSON.parse(toolRow.payload) as { tool?: unknown; args?: unknown };
-              if (typeof rec.tool === "string") {
-                const args = (rec.args ?? {}) as Record<string, unknown>;
-                const path = typeof args["path"] === "string" ? (args["path"] as string) : null;
-                return {
-                  checkpointId: String(r.id),
-                  turnId: r.run_id,
-                  at: r.ts,
-                  label: path ? `${rec.tool} ${path}` : rec.tool,
-                };
-              }
-            }
-          } catch {}
-        }
-        return {
-          checkpointId: String(r.id),
-          turnId: r.run_id,
-          at: r.ts,
-          ...(r.label ? { label: r.label } : {}),
-        };
-      });
+      .map((r) => ({ ...rewindRow(deps.db, turnByRun, r), flags: rowFlags(r.irreversible) }));
     return { sessionId: p.sessionId, checkpoints };
   }
   if (method === "rewind.apply") {
     const p = params as { sessionId: string; checkpointId: string; force?: boolean; humanApprovalId?: string };
     if (p.force === true) requireApproveScope(ctx);
+    const report: RewindReport = {};
     await runRewind(deps, p.sessionId, p.checkpointId, {
       ...(p.force !== undefined ? { force: p.force } : {}),
       ...(p.humanApprovalId !== undefined ? { humanApprovalId: p.humanApprovalId } : {}),
+      report,
     });
-    return { sessionId: p.sessionId, checkpointId: p.checkpointId };
+    return {
+      sessionId: p.sessionId,
+      checkpointId: p.checkpointId,
+      ...(report.flags !== undefined ? { flags: report.flags } : {}),
+      ...(report.honesty !== undefined ? { honesty: report.honesty } : {}),
+    };
   }
   if (method === "sessions.setMode") {
     const p = params as { sessionId: string; mode: "plan" | "build" | "smart" | "auto" };

@@ -2,6 +2,12 @@ import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
 import { projectEvents } from "../project.ts";
 import { rollbackToCheckpoint } from "../../core/checkpoints.ts";
 import { restoreSessionToCheckpoint } from "../../core/store/user-restore.ts";
+import { formatFlags, HONESTY_SENTENCE, type IrreversibleFlag } from "../../core/irreversible-flags.ts";
+
+export interface RewindReport {
+  flags?: Pick<IrreversibleFlag, "kind" | "tool" | "seq" | "runId">[];
+  honesty?: string;
+}
 import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { sessionMaxTurn, sessionReviews, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -40,7 +46,7 @@ export async function runRewind(
   deps: SessionDeps,
   sessionId: string,
   args: string,
-  opts: { force?: boolean; humanApprovalId?: string } = {},
+  opts: { force?: boolean; humanApprovalId?: string; report?: RewindReport } = {},
 ): Promise<string> {
   const session = requireSession(deps, sessionId);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "/rewind refused while a turn is running");
@@ -66,6 +72,16 @@ export async function runRewind(
     const lines = [`Rewound to checkpoint ${checkpointId}: restored ${journaled.restoredPaths?.length ?? 0} file(s).`];
     if ((journaled.notRestored ?? []).length > 0) lines.push(`Not restored: ${journaled.notRestored!.join(", ")}`);
     for (const line of journaled.compensationLines ?? []) lines.push(line);
+    const flags = journaled.flags ?? [];
+    if (flags.length > 0) {
+      lines.push("Not undone:");
+      for (const f of formatFlags(flags)) lines.push(`  ${f}`);
+      lines.push(journaled.honesty ?? HONESTY_SENTENCE);
+    }
+    if (opts.report) {
+      opts.report.flags = flags.map((f) => ({ kind: f.kind, tool: f.tool, seq: f.seq, runId: f.runId }));
+      opts.report.honesty = journaled.honesty ?? HONESTY_SENTENCE;
+    }
     return clean(lines.join("\n"));
   }
   const turns = sessionTurnRuns(deps.db, sessionId);

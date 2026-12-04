@@ -123,11 +123,27 @@ export const DiffGetResult = z.strictObject({
   files: z.array(DiffFile),
 });
 
+export const RewindFlag = z.strictObject({
+  kind: z.enum([
+    "network_call",
+    "external_service",
+    "opaque",
+    "persistent_effect",
+    "process_running",
+    "package_install",
+    "git_push",
+    "irreversible",
+  ]),
+  tool: z.string().min(1).max(256),
+  seq: z.number().int(),
+  runId: z.string().min(1).max(256),
+});
 export const RewindCheckpoint = z.strictObject({
   checkpointId: z.string().min(1).max(256),
   turnId: TurnId.optional(),
   at: z.string().min(1).max(128),
   label: z.string().max(512).optional(),
+  flags: z.array(RewindFlag).optional(),
 });
 export const RewindListParams = z.strictObject({ sessionId: SessionId });
 export const RewindListResult = z.strictObject({
@@ -140,7 +156,12 @@ export const RewindApplyParams = z.strictObject({
   force: z.boolean().optional(),
   humanApprovalId: z.string().min(1).max(256).optional(),
 });
-export const RewindApplyResult = z.strictObject({ sessionId: SessionId, checkpointId: z.string().min(1) });
+export const RewindApplyResult = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1),
+  flags: z.array(RewindFlag).optional(),
+  honesty: z.string().max(512).optional(),
+});
 
 export const PlanEnvelope = z.strictObject({
   allowedTools: z.array(z.string().min(1).max(256)).max(256),

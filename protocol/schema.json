@@ -2510,6 +2510,53 @@
             "minLength": 1,
             "type": "string"
           },
+          "flags": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "network_call",
+                    "external_service",
+                    "opaque",
+                    "persistent_effect",
+                    "process_running",
+                    "package_install",
+                    "git_push",
+                    "irreversible"
+                  ],
+                  "type": "string"
+                },
+                "runId": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "seq": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "tool": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "tool",
+                "seq",
+                "runId"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "honesty": {
+            "maxLength": 512,
+            "type": "string"
+          },
           "sessionId": {
             "maxLength": 256,
             "minLength": 1,
@@ -2555,6 +2602,49 @@
                   "maxLength": 256,
                   "minLength": 1,
                   "type": "string"
+                },
+                "flags": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "network_call",
+                          "external_service",
+                          "opaque",
+                          "persistent_effect",
+                          "process_running",
+                          "package_install",
+                          "git_push",
+                          "irreversible"
+                        ],
+                        "type": "string"
+                      },
+                      "runId": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "seq": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "tool": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "tool",
+                      "seq",
+                      "runId"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
                 },
                 "label": {
                   "maxLength": 512,
