@@ -31,6 +31,7 @@ import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
 import { runDoctorCommand, isEnvDoctorCommand } from "./doctor/cmd.ts";
 import { isCheckpointSubcommand, runCheckpointCommand } from "./checkpoint-cmd.ts";
+import { runRunDiff } from "./run-diff.ts";
 import { runStoreCommand } from "./store-cmd.ts";
 import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
@@ -541,6 +542,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       }
       const ev = setAlwaysAllow(db, runId, valStr === "true", "user", getFlag("--scope") ?? "outside_root");
       return { exitCode: 0, output: ev };
+    }
+
+    if (cmd === "run" && args[1] === "diff") {
+      return runRunDiff(args.slice(2), { db, stateDir, projectRoot });
     }
 
     if (cmd === "run") {

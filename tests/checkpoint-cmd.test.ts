@@ -154,3 +154,31 @@ describe("checkpoint command", () => {
     expect(text).not.toContain("tail.txt");
   });
 });
+
+describe("run diff", () => {
+  test("compares files, tools, cost and verifier of two runs", async () => {
+    const { s } = await seed();
+    const db = openLog(s.dbPath);
+    try {
+      startRun(db, "r3");
+      createCheckpoint(db, "r3", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
+      await agentWrite(db, "r3", s.root, s.stateDir, "new.txt", "other\n");
+      await agentWrite(db, "r3", s.root, s.stateDir, "z.txt", "z\n");
+      appendEvent(db, "r3", "model.turn", { text: "x" }, { actor: "model", tokensIn: 10, tokensOut: 2, costUsd: 0.5 });
+      createCheckpoint(db, "r3", { label: "end", projectRoot: s.root, stateDir: s.stateDir, verifier: { ok: false, kind: "test", command: "bun test" } });
+    } finally {
+      db.close();
+    }
+    const out = (await runCli(["run", "diff", "r1", "r3", ...flags(s)])).output as Record<string, any>;
+    expect(out.a.tools).toEqual({ write_file: 3 });
+    expect(out.b.tools).toEqual({ write_file: 2 });
+    expect(out.a.verifier).toMatchObject({ ok: true });
+    expect(out.b.verifier).toMatchObject({ ok: false });
+    expect(out.b.costUsd).toBeCloseTo(0.5);
+    expect(out.files.both).toEqual(["new.txt"]);
+    expect(out.files.onlyB).toEqual(["z.txt"]);
+    expect(out.files.onlyA).toContain("tail.txt");
+    expect(out.endStateDiffers).toContain("z.txt");
+    await expect(runCli(["run", "diff", "r1", "r2", ...flags(s)])).rejects.toThrow(/another project/);
+  });
+});
