@@ -6,7 +6,7 @@ import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { appendTranscript } from "../src/core/transcript.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
-import { checkpointDiff, rewindList } from "../src/daemon/sessions/checkpoint-methods.ts";
+import { checkpointDiff, checkpointPin, rewindList } from "../src/daemon/sessions/checkpoint-methods.ts";
 import { runRewind } from "../src/daemon/sessions/rewind-command.ts";
 import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
 import { RewindListResult } from "../src/protocol/files.ts";
@@ -95,6 +95,19 @@ describe("checkpoint timeline", () => {
       expect(typeof undo).toBe("string");
       await runRewind(s.deps, s.src, undo, { mode: "files" });
       expect(readFileSync(join(s.root, "a.txt"), "utf8")).toBe("v1");
+    } finally {
+      s.db.close();
+    }
+  });
+
+  test("checkpoints.pin pins only checkpoints of the given session", async () => {
+    const s = await setup();
+    try {
+      expect(checkpointPin(s.deps, { sessionId: s.src, checkpointId: s.id, pinned: true })).toEqual({ sessionId: s.src, checkpointId: s.id, pinned: true });
+      expect((s.db.query("SELECT pinned FROM checkpoints WHERE id = ?").get(Number(s.id)) as { pinned: number }).pinned).toBe(1);
+      const other = s.deps.sessions.create({ projectRoot: s.root, mode: "build" }).sessionId;
+      expect(() => checkpointPin(s.deps, { sessionId: other, checkpointId: s.id, pinned: false })).toThrow(/not in session/);
+      expect((s.db.query("SELECT pinned FROM checkpoints WHERE id = ?").get(Number(s.id)) as { pinned: number }).pinned).toBe(1);
     } finally {
       s.db.close();
     }

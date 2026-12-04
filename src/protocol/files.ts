@@ -186,6 +186,16 @@ export const CheckpointsDiffResult = z.strictObject({
   files: z.array(z.strictObject({ path: z.string().min(1).max(4096), change: z.enum(["restore", "recreate", "delete"]) })).max(500),
   truncated: z.boolean(),
 });
+export const CheckpointsPinParams = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1).max(256),
+  pinned: z.boolean(),
+});
+export const CheckpointsPinResult = z.strictObject({
+  sessionId: SessionId,
+  checkpointId: z.string().min(1).max(256),
+  pinned: z.boolean(),
+});
 export const RewindApplyParams = z.strictObject({
   sessionId: SessionId,
   checkpointId: z.string().min(1).max(256),

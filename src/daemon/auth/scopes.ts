@@ -41,6 +41,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "rewind.list": "read",
   "rewind.apply": "operate",
   "checkpoints.diff": "read",
+  "checkpoints.pin": "operate",
   "runs.start": "operate",
   "runs.list": "read",
   "runs.cancel": "operate",

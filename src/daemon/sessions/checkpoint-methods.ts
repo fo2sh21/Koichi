@@ -2,6 +2,7 @@ import { sessionTurnRuns } from "../../core/session-projections.ts";
 import { inSpan, sessionBranches, type SessionBranch } from "../../core/session-branches.ts";
 import { checkpointCard } from "../../core/checkpoint-card.ts";
 import { diffTrees } from "../../core/store/diff.ts";
+import { setCheckpointPinned } from "../../core/store/retention.ts";
 import { snapshotWorkspace } from "../../core/store/snapshot.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -106,6 +107,22 @@ export function rewindList(deps: SessionDeps, p: { sessionId: string }) {
     branches: branches.map(branchView),
     restores: restoreEntries(deps, p.sessionId),
   };
+}
+
+export function checkpointPin(deps: SessionDeps, p: { sessionId: string; checkpointId: string; pinned: boolean }) {
+  requireSession(deps, p.sessionId);
+  const row = /^\d+$/.test(p.checkpointId)
+    ? (deps.db.query("SELECT run_id FROM checkpoints WHERE id = ?").get(Number(p.checkpointId)) as { run_id: string } | null)
+    : null;
+  if (!row || !deps.sessions.runIds(p.sessionId).includes(row.run_id)) {
+    throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${p.checkpointId} is not in session ${p.sessionId}`);
+  }
+  try {
+    setCheckpointPinned(deps.db, Number(p.checkpointId), p.pinned);
+  } catch (e) {
+    throw jsonRpcError(ERROR_CODES.invalid_state, e instanceof Error ? e.message : String(e));
+  }
+  return { sessionId: p.sessionId, checkpointId: p.checkpointId, pinned: p.pinned };
 }
 
 export function checkpointDiff(deps: SessionDeps, p: { sessionId: string; checkpointId: string }) {

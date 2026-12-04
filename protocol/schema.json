@@ -277,6 +277,57 @@
         "type": "object"
       }
     },
+    "checkpoints.pin": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpointId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "checkpointId",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpointId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "checkpointId",
+          "pinned"
+        ],
+        "type": "object"
+      }
+    },
     "client.attached": {
       "direction": "notification",
       "params": {
