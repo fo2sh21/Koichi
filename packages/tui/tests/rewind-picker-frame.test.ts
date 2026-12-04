@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lastCall, mount, waitFor, waitForFrame } from "./tui-harness.ts";
+import { lastCall, mount, waitForFrame } from "./tui-harness.ts";
 
 test("/rewind with no id opens the timeline overlay with branch groups, cards and restores", async () => {
   const { setup, fake, attached } = await mount(
@@ -24,8 +24,11 @@ test("/rewind with no id opens the timeline overlay with branch groups, cards an
     await setup.waitForVisualIdle();
     await setup.mockInput.typeText("/rewind");
     setup.mockInput.pressEnter();
-    await waitForFrame(setup, (f) => f.includes("current branch") && f.includes("card-marker text"));
-    const frame = setup.captureCharFrame();
+    let frame = "";
+    await waitForFrame(setup, (f) => {
+      frame = f;
+      return f.includes("current branch") && f.includes("card-marker text");
+    });
     expect(frame).toContain("#5 turn 2 start");
     expect(frame).toContain("abandoned #1");
     expect(frame).toContain("old-attempt");
@@ -34,7 +37,7 @@ test("/rewind with no id opens the timeline overlay with branch groups, cards an
     setup.mockInput.pressEnter();
     await waitForFrame(setup, (f) => f.includes("1 file(s): ~a.txt") && f.includes("conversation only"));
     setup.mockInput.pressEscape();
-    await waitFor(() => !setup.captureCharFrame().includes("conversation only"));
+    await waitForFrame(setup, (f) => !f.includes("conversation only"));
   } finally {
     await attached.close();
     await setup.dispose();
