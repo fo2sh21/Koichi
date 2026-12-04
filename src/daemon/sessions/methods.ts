@@ -253,8 +253,12 @@ export async function handleSessionMethod(
     return { sessionId: p.sessionId, checkpoints };
   }
   if (method === "rewind.apply") {
-    const p = params as { sessionId: string; checkpointId: string };
-    await runRewind(deps, p.sessionId, p.checkpointId);
+    const p = params as { sessionId: string; checkpointId: string; force?: boolean; humanApprovalId?: string };
+    if (p.force === true) requireApproveScope(ctx);
+    await runRewind(deps, p.sessionId, p.checkpointId, {
+      ...(p.force !== undefined ? { force: p.force } : {}),
+      ...(p.humanApprovalId !== undefined ? { humanApprovalId: p.humanApprovalId } : {}),
+    });
     return { sessionId: p.sessionId, checkpointId: p.checkpointId };
   }
   if (method === "sessions.setMode") {

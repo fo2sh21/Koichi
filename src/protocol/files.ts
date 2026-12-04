@@ -137,6 +137,8 @@ export const RewindListResult = z.strictObject({
 export const RewindApplyParams = z.strictObject({
   sessionId: SessionId,
   checkpointId: z.string().min(1).max(256),
+  force: z.boolean().optional(),
+  humanApprovalId: z.string().min(1).max(256).optional(),
 });
 export const RewindApplyResult = z.strictObject({ sessionId: SessionId, checkpointId: z.string().min(1) });
 

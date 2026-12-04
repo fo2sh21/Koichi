@@ -1,6 +1,7 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
 import { projectEvents } from "../project.ts";
 import { rollbackToCheckpoint } from "../../core/checkpoints.ts";
+import { restoreSessionToCheckpoint } from "../../core/store/user-restore.ts";
 import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { sessionMaxTurn, sessionReviews, sessionTurnRuns, sessionUsage } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -35,7 +36,12 @@ function clean(text: string): string {
   return String(scrubSecrets(text) ?? "");
 }
 
-export async function runRewind(deps: SessionDeps, sessionId: string, args: string): Promise<string> {
+export async function runRewind(
+  deps: SessionDeps,
+  sessionId: string,
+  args: string,
+  opts: { force?: boolean; humanApprovalId?: string } = {},
+): Promise<string> {
   const session = requireSession(deps, sessionId);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "/rewind refused while a turn is running");
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
@@ -46,6 +52,21 @@ export async function runRewind(deps: SessionDeps, sessionId: string, args: stri
   if (!ckpt) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown checkpoint: ${args}`);
   if (!deps.sessions.runIds(sessionId).includes(ckpt.run_id)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${args} is not in session ${sessionId}`);
+  }
+  const journaled = await restoreSessionToCheckpoint(deps.db, sessionId, checkpointId, {
+    projectRoot: session.projectRoot,
+    stateDir: deps.stateDir,
+    ...(opts.force !== undefined ? { force: opts.force } : {}),
+    ...(opts.humanApprovalId !== undefined ? { humanApprovalId: opts.humanApprovalId } : {}),
+  });
+  if (journaled !== null) {
+    if (!journaled.ok) {
+      throw jsonRpcError(ERROR_CODES.invalid_state, `Rewind blocked: ${journaled.reason ?? "unknown reason"}`);
+    }
+    const lines = [`Rewound to checkpoint ${checkpointId}: restored ${journaled.restoredPaths?.length ?? 0} file(s).`];
+    if ((journaled.notRestored ?? []).length > 0) lines.push(`Not restored: ${journaled.notRestored!.join(", ")}`);
+    for (const line of journaled.compensationLines ?? []) lines.push(line);
+    return clean(lines.join("\n"));
   }
   const turns = sessionTurnRuns(deps.db, sessionId);
   const ckptTurn = turns.find((t) => t.runId === ckpt.run_id)?.turn ?? 0;
