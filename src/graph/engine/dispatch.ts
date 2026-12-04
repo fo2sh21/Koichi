@@ -26,10 +26,12 @@ import { reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import {
+  diffPrePostTrees,
   diffWorkspaceAgainstCheckpoint,
   isForegroundRunCmdArgs,
   recordModelWrittenPaths,
   shouldCheckpointWorkspace,
+  takePostExecCheckpoint,
   takePreExecCheckpoint,
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
@@ -366,6 +368,28 @@ export async function dispatchSingleTool(
       );
     }
   } catch (e) {
+    if (preExecManifestRef !== null) {
+      try {
+        takePostExecCheckpoint({
+          db,
+          runId,
+          projectRoot: opts.projectRoot,
+          allowedRoots: effectiveAllowedRoots,
+          stateDir: opts.stateDir,
+          harnessRoot: opts.harnessRoot,
+        });
+      } catch (postErr) {
+        try {
+          appendEvent(
+            db,
+            runId,
+            "checkpoint.failed",
+            { label: "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
+            { actor: "kernel" },
+          );
+        } catch {}
+      }
+    }
     scriptCaller?.close();
     await scriptCaller?.drain();
     const stopped = scriptCaller?.stopped();
@@ -515,16 +539,44 @@ export async function dispatchSingleTool(
   if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
-  if (toolName === "run_cmd" && preExecManifestRef !== null && isForegroundRunCmdArgs(frozenArgs)) {
+  if (preExecManifestRef !== null) {
+    let postTree: string | null = null;
     try {
-      for (const abs of diffWorkspaceAgainstCheckpoint({
+      postTree = takePostExecCheckpoint({
+        db,
+        runId,
+        projectRoot: opts.projectRoot,
+        allowedRoots: effectiveAllowedRoots,
         stateDir: opts.stateDir,
-        manifestRef: preExecManifestRef,
         harnessRoot: opts.harnessRoot,
-      })) {
-        rc.modelWritten.add(abs);
-      }
-    } catch {}
+      }).worldFingerprint;
+    } catch (postErr) {
+      try {
+        appendEvent(
+          db,
+          runId,
+          "checkpoint.failed",
+          { label: "POST_EXEC", error: postErr instanceof Error ? postErr.message : String(postErr) },
+          { actor: "kernel" },
+        );
+      } catch {}
+    }
+    if (toolName === "run_cmd" && isForegroundRunCmdArgs(frozenArgs)) {
+      try {
+        const viaTrees =
+          postTree === null
+            ? null
+            : diffPrePostTrees({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+        for (const abs of viaTrees ??
+          diffWorkspaceAgainstCheckpoint({
+            stateDir: opts.stateDir,
+            manifestRef: preExecManifestRef,
+            harnessRoot: opts.harnessRoot,
+          })) {
+          rc.modelWritten.add(abs);
+        }
+      } catch {}
+    }
   }
 
   if (toolName === "run_cmd" && isRunCmdBackgroundEvent(output)) {

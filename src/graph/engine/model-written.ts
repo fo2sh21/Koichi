@@ -1,4 +1,9 @@
-import { createCheckpoint, walkWorkspaceRegularFiles, type CheckpointManifest } from "../../core/checkpoints.ts";
+import {
+  createCheckpoint,
+  walkWorkspaceRegularFiles,
+  type CheckpointManifest,
+  type CreatedCheckpoint,
+} from "../../core/checkpoints.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { diffTrees } from "../../core/store/diff.ts";
 import { isTreeManifest, loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
@@ -75,6 +80,38 @@ export function recordModelWrittenPaths(
   addAbs(target, verdictAbs ?? out.abs);
 }
 
+export function takePostExecCheckpoint(opts: {
+  db: Database;
+  runId: string;
+  projectRoot: string;
+  allowedRoots: readonly string[] | undefined;
+  stateDir?: string;
+  harnessRoot?: string;
+}): CreatedCheckpoint {
+  return createCheckpoint(opts.db, opts.runId, {
+    label: "POST_EXEC",
+    projectRoot: opts.projectRoot,
+    allowedRoots: opts.allowedRoots,
+    stateDir: opts.stateDir,
+    harnessRoot: opts.harnessRoot,
+  });
+}
+
+export function diffPrePostTrees(opts: {
+  stateDir: string | undefined;
+  preManifestRef: string;
+  postTree: string;
+}): string[] | null {
+  try {
+    const pre = loadCheckpointManifest(opts.stateDir, opts.preManifestRef);
+    if (!isTreeManifest(pre)) return null;
+    return diffTrees(opts.stateDir, pre.treeRef, opts.postTree).map((c) =>
+      join(pre.projectRootReal, ...c.rel.split("/")),
+    );
+  } catch {
+    return null;
+  }
+}
 export function diffWorkspaceAgainstCheckpoint(opts: {
   stateDir: string | undefined;
   manifestRef: string;
