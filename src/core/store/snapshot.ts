@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, statSync, type Dirent, type Stats } from "node:fs";
 import { join } from "node:path";
 import { containsSecretValue, sha256Hex } from "../state-dir.ts";
 import { hasObject, refreshPackIndexIfStale, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
@@ -138,9 +138,11 @@ function snapshotWorkspaceInner(opts: {
         } catch {
           continue;
         }
+        let lst: Stats | undefined;
         if (!isLink) {
           try {
-            if (lstatSync(abs).isSymbolicLink()) isLink = true;
+            lst = lstatSync(abs);
+            if (lst.isSymbolicLink()) isLink = true;
           } catch {
             continue;
           }
@@ -191,7 +193,7 @@ function snapshotWorkspaceInner(opts: {
         }
         let st;
         try {
-          st = statSync(abs);
+          st = lst ?? statSync(abs);
         } catch {
           entries.push({ kind: "x", name: ent.name, hash: null, size: null });
           unreadable(rel);
