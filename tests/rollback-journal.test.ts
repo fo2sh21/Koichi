@@ -145,7 +145,7 @@ describe("model rollback through the restore journal", () => {
     });
   }
 
-  test("a user edit in the crash window stops as a conflict and keeps the user's bytes", async () => {
+  test("a user edit in the crash window stops as a conflict, keeps the user's bytes and drops the journal", async () => {
     const { db, root, stateDir, ckpt } = await setup("conflict");
     try {
       const crashAt = (step: string, op?: number) => {
@@ -158,7 +158,7 @@ describe("model rollback through the restore journal", () => {
       writeFileSync(join(root, "a.txt"), "USER-A");
       recoverRestoreJournals(db, stateDir);
       expect(kinds(db, "restore.conflict").length).toBe(1);
-      expect(listJournals(stateDir).length).toBe(1);
+      expect(listJournals(stateDir).length).toBe(0);
       expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("USER-A");
       expect(readFileSync(join(root, "sub", "c.txt"), "utf8")).toBe("USER");
       expect(kinds(db, "rollback.completed").length).toBe(0);

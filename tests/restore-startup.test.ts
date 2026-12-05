@@ -215,7 +215,7 @@ describe("restore startup recovery", () => {
     }
   });
 
-  test("a user edit in the crash window is a conflict once, journal kept, bytes kept", () => {
+  test("a user edit in the crash window is a conflict once: applied ops undone, user bytes kept, journal dropped", () => {
     const s = buildScenario("conflict");
     try {
       const boom = new Error("boom");
@@ -232,10 +232,11 @@ describe("restore startup recovery", () => {
       const first = recoverRestoreJournals(s.db, s.stateDir);
       expect(first).toEqual([{ journalId: s.journalId, outcome: "conflict" }]);
       expect(countJournalEvents(s.db, "t1", "restore.conflict", s.journalId)).toBe(1);
-      expect(listJournals(s.stateDir).some((x) => x.id === s.journalId)).toBe(true);
+      expect(listJournals(s.stateDir).some((x) => x.id === s.journalId)).toBe(false);
+      expect(readFileSync(join(s.root, "f1.txt"), "utf8")).toBe("v-now");
       expect(readFileSync(join(s.root, "f2.txt"), "utf8")).toBe("user bytes");
       const second = recoverRestoreJournals(s.db, s.stateDir);
-      expect(second).toEqual([{ journalId: s.journalId, outcome: "conflict" }]);
+      expect(second).toEqual([]);
       expect(countJournalEvents(s.db, "t1", "restore.conflict", s.journalId)).toBe(1);
     } finally {
       s.db.close();

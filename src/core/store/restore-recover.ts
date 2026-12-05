@@ -29,11 +29,16 @@ export function recoverJournal(stateDir: string, j: RestoreJournal, opts: { harn
     if (op.kind === "rename" && !neither.includes(op.from)) neither.push(op.from);
     if (!neither.includes(op.path)) neither.push(op.path);
   });
-  if (neither.length > 0) return { action: "conflict", paths: neither };
   const afterIdx: number[] = [];
   statuses.forEach((s, i) => {
     if (s === "after") afterIdx.push(i);
   });
+  if (neither.length > 0) {
+    for (let k = afterIdx.length - 1; k >= 0; k--) {
+      revertRestoreOp(stateDir, j.rootReal, j.ops[afterIdx[k] as number] as (typeof j.ops)[number], j.caseInsensitive);
+    }
+    return { action: "conflict", paths: neither };
+  }
   if (afterIdx.length === j.ops.length) {
     j.state = "applied";
     writeJournal(stateDir, j);

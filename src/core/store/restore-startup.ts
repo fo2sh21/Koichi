@@ -141,10 +141,11 @@ function closeAbandoned(
   deleteJournal(stateDir, j.id);
 }
 
-function closeConflict(db: Database, j: RestoreJournal, outcome: { action: "conflict"; paths: string[] }): void {
+function closeConflict(db: Database, stateDir: string, j: RestoreJournal, outcome: { action: "conflict"; paths: string[] }): void {
   if (!hasJournalEvent(db, "restore.conflict", j.id)) {
     appendEvent(db, j.runId, "restore.conflict", { journalId: j.id, paths: outcome.paths }, { actor: "kernel" });
   }
+  deleteJournal(stateDir, j.id);
 }
 
 export function recoverRestoreJournals(
@@ -190,7 +191,7 @@ export function recoverRestoreJournals(
       } else if (outcome.action === "abandoned") {
         closeAbandoned(db, stateDir, j, outcome);
       } else {
-        closeConflict(db, j, outcome);
+        closeConflict(db, stateDir, j, outcome);
       }
       out.push({ journalId: j.id, outcome: outcome.action });
     } catch (e) {
