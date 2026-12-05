@@ -31,7 +31,7 @@ function abandonedPrompt(deps: SessionDeps, sessionId: string, before: number, r
   const branches = sessionBranches(deps.db, sessionId);
   if (branches.length <= before) return;
   const prompt = branches[branches.length - 1]!.prompt;
-  if (prompt !== null) report.prompt = prompt;
+  if (prompt !== null) report.prompt = String(scrubSecrets(prompt) ?? "").slice(0, 4000);
 }
 
 function rewindConversation(
