@@ -322,10 +322,17 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
   writeJournal(stateDir, j);
   crashAt?.("applying");
   const applied: RestoreOp[] = [];
-  const undoApplied = (): void => {
+  const undoApplied = (): string[] => {
+    const changedSince: string[] = [];
     for (let k = applied.length - 1; k >= 0; k--) {
-      undoAppliedOp(stateDir, j.rootReal, applied[k] as RestoreOp, fs, j.caseInsensitive);
+      const done = applied[k] as RestoreOp;
+      if (opDiskStatus(j.rootReal, done, j.caseInsensitive) !== "after") {
+        changedSince.push(...conflictPaths(done));
+        continue;
+      }
+      undoAppliedOp(stateDir, j.rootReal, done, fs, j.caseInsensitive);
     }
+    return changedSince;
   };
   for (let i = 0; i < j.ops.length; i++) {
     const op = j.ops[i] as RestoreOp;
@@ -348,8 +355,8 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
     }
     if (status === "after") continue;
     if (status === "neither") {
-      undoApplied();
-      throw new RestoreConflictError(conflictPaths(op));
+      const changedSince = undoApplied();
+      throw new RestoreConflictError([...conflictPaths(op), ...changedSince]);
     }
     try {
       doRestoreOp(stateDir, j.rootReal, op, fs, j.caseInsensitive);
