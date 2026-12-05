@@ -16,6 +16,12 @@ export interface ExternalEditCheck {
   paths: string[];
 }
 
+export function unreadableChanges(stateDir: string, now: SnapshotResult, targetTree: string): string[] {
+  if (now.unreadablePaths.length === 0) return [];
+  const changed = diffTrees(stateDir, targetTree, now.treeRef).map((c) => c.rel);
+  return now.unreadablePaths.filter((u) => changed.some((r) => r === u || r.startsWith(`${u}/`)));
+}
+
 function placeholders(n: number): string {
   return n === 0 ? "" : n === 1 ? "?" : new Array<string>(n).fill("?").join(",");
 }

@@ -21,7 +21,7 @@ import {
 } from "../compensations.ts";
 import { acquireStoreShared } from "./store-lease.ts";
 import { snapshotWorkspace } from "./snapshot.ts";
-import { findExternalEdits, recordExternalEditCheckpoint } from "./external-edits.ts";
+import { findExternalEdits, recordExternalEditCheckpoint, unreadableChanges } from "./external-edits.ts";
 import { planRestore, withoutPaths } from "./restore-plan.ts";
 import { deleteJournal, newJournalId, writeJournal, type RestoreJournal } from "./restore-journal.ts";
 import { appendRestoreClosingEvents } from "./restore-close.ts";
@@ -189,6 +189,10 @@ export async function restoreSessionToCheckpoint(
       harnessRoot: opts.harnessRoot,
       noCache: true,
     });
+    const unreadable = unreadableChanges(stateDir, now, target.treeRef);
+    if (unreadable.length > 0) {
+      return emitBlocked(`cannot read ${unreadable.slice(0, 20).join(", ")}: open in another program or no permission; close it and retry`);
+    }
 
     let keptExternal: readonly string[] = [];
     const external = findExternalEdits(db, {

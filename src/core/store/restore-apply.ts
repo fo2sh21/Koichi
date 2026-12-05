@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+  chmodSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -216,15 +217,26 @@ function retryRenameSync(fs: ResolvedFs): typeof fsRenameSync {
   };
 }
 
+// Windows refuses to replace or delete a read-only file; the restore owns these bytes.
+function clearReadOnly(abs: string): void {
+  if (process.platform !== "win32") return;
+  try {
+    const st = lstatSync(abs);
+    if (st.isFile() && (st.mode & 0o200) === 0) chmodSync(abs, st.mode | 0o200);
+  } catch {}
+}
+
 function writeFileRestored(stateDir: string, rootReal: string, rel: string, hash: string, fs: ResolvedFs): void {
   ensureParents(rootReal, rel);
   const data = readBlob(stateDir, hash);
   const target = absFor(rootReal, rel);
+  clearReadOnly(target);
   const tmp = join(dirname(target), `.tmp-restore-${randomBytes(6).toString("hex")}`);
   writeTmpThenRename(tmp, target, data, 0o644, { renameSync: retryRenameSync(fs), unlinkSync: fs.unlink });
 }
 
 function unlinkRestored(rootReal: string, rel: string, fs: ResolvedFs): void {
+  clearReadOnly(absFor(rootReal, rel));
   withRetry(fs, () => fs.unlink(absFor(rootReal, rel)));
 }
 

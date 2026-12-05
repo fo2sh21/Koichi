@@ -25,6 +25,7 @@ export interface SnapshotResult {
   treeRef: string;
   stats: SnapshotStats;
   skipped: { large: string[]; secret: string[] };
+  unreadablePaths: string[];
 }
 
 const BLOB_FLUSH_BYTES = 64 * 1024 * 1024;
@@ -106,7 +107,9 @@ function snapshotWorkspaceInner(opts: {
     };
 
     let tainted = false;
-    const unreadable = (): void => {
+    const unreadablePaths: string[] = [];
+    const unreadable = (rel: string): void => {
+      if (unreadablePaths.length < SKIPPED_CAP) unreadablePaths.push(rel);
       stats.unreadable++;
       tainted = true;
     };
@@ -122,7 +125,7 @@ function snapshotWorkspaceInner(opts: {
         dirents = readdirSync(dirAbs, { withFileTypes: true });
       } catch (e) {
         if (dirRel === "") throw e;
-        unreadable();
+        unreadable(dirRel);
         return null;
       }
       dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -191,7 +194,7 @@ function snapshotWorkspaceInner(opts: {
           st = statSync(abs);
         } catch {
           entries.push({ kind: "x", name: ent.name, hash: null, size: null });
-          unreadable();
+          unreadable(rel);
           continue;
         }
         if (!st.isFile()) continue;
@@ -229,7 +232,7 @@ function snapshotWorkspaceInner(opts: {
           } catch {
             stats.files--;
             entries.push({ kind: "x", name: ent.name, hash: null, size: null });
-            unreadable();
+            unreadable(rel);
             continue;
           }
           if (buf.length > SNAPSHOT_MAX_BYTES) {
@@ -284,7 +287,7 @@ function snapshotWorkspaceInner(opts: {
       if (!useWatched) cache.dropDirsNotIn(visited);
       cache.finish(startMs);
     }
-    return { treeRef, stats, skipped: { large: skippedLarge, secret: skippedSecret } };
+    return { treeRef, stats, skipped: { large: skippedLarge, secret: skippedSecret }, unreadablePaths };
   } finally {
     cache.close();
   }
