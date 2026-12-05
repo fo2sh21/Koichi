@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { parse } from "node:path";
 import type { SqlDb as Database } from "../sqlite.ts";
 import { appendEvent, openLog, withEventTransaction } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
@@ -156,7 +156,7 @@ export function recoverRestoreJournals(
   }
   const out: Array<{ journalId: string; outcome: RecoveryOutcome["action"] }> = [];
   for (const j of journals) {
-    if (!existsSync(j.rootReal) && existsSync(dirname(j.rootReal))) {
+    if (!existsSync(j.rootReal) && existsSync(parse(j.rootReal).root)) {
       console.error(`restore journal ${j.id}: project folder ${j.rootReal} was deleted, journal dropped`);
       try {
         closeAbandoned(db, stateDir, j, { action: "abandoned", touched: j.state !== "prepared" });

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
 import { runStoreGc } from "../src/core/store/gc.ts";
@@ -28,9 +28,11 @@ test("#180: a journal whose project folder was deleted is dropped so GC can run 
   }
 });
 
-test("#180: a journal whose root sits on a missing parent (an offline drive) stays in place", () => {
+const freeDrive = process.platform === "win32" ? "QRSTUVWXYZ".split("").find((d) => !existsSync(`${d}:\\`)) : undefined;
+
+test.skipIf(freeDrive === undefined)("#180: a journal whose root sits on a missing drive (offline) stays in place", () => {
   const s = scratch("rt2-180-offline");
-  writeJournal(s.stateDir, journal("0123456789abcdef", join(s.base, "no-drive", "proj")));
+  writeJournal(s.stateDir, journal("0123456789abcdef", `${freeDrive}:\\proj`));
   mkdirSync(join(s.base, "unrelated"));
   const db = openLog(s.dbPath);
   try {
