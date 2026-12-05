@@ -134,7 +134,7 @@ export function collectLoggedWrites(
         typeof p.targetHash === "string" ? (p.targetHash as string) : hashCanonicalPath(realAbs);
       writes.set(key, { abs: realAbs, postSha256: output.postSha256 });
     } else if (r.kind === "rollback.completed") {
-      let q: { targetTreeRef?: unknown; restoredPathHashes?: unknown };
+      let q: { targetTreeRef?: unknown; restoredPathHashes?: unknown; restoredPosts?: unknown };
       try {
         q = JSON.parse(r.payload) as typeof q;
       } catch {
@@ -142,8 +142,16 @@ export function collectLoggedWrites(
       }
       if (typeof q.targetTreeRef === "string" && q.targetTreeRef.length > 0) continue;
       if (!Array.isArray(q.restoredPathHashes)) continue;
-      for (const h of q.restoredPathHashes) {
+      const posts = Array.isArray(q.restoredPosts) && q.restoredPosts.length === q.restoredPathHashes.length ? q.restoredPosts : null;
+      for (const [i, h] of q.restoredPathHashes.entries()) {
         if (typeof h !== "string") continue;
+        const post = posts?.[i];
+        if (post === null || typeof post === "string") {
+          const abs = writes.get(h)?.abs ?? treeHashToAbs.get(h);
+          if (abs !== undefined) unknown.delete(abs);
+          writes.set(h, { abs: abs ?? "", postSha256: post });
+          continue;
+        }
         const hit = writes.get(h);
         if (hit) unknown.add(hit.abs);
         else {

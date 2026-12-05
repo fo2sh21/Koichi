@@ -1161,6 +1161,7 @@ export async function rollbackToCheckpoint(
             preRestoreCheckpointId: preRestore.checkpointId,
             preRestoreEventSeq: preRestore.seq,
             restoredPathHashes: restoredPaths.map((p) => hashCanonicalPath(p)),
+            restoredPosts: restorePlan.map((r) => (r.action === "unlink" ? null : (r.blobRef ?? null))),
             ...(rollbackJournalId ? { journalId: rollbackJournalId } : {}),
           },
           { actor: "kernel" },
