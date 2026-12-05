@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, statSync, type Dirent, type Stats } from "node:fs";
 import { join } from "node:path";
-import { containsSecretValue, sha256Hex } from "../state-dir.ts";
+import { sha256Hex } from "../state-dir.ts";
+import { bytesContainSecret } from "./credential-bytes.ts";
 import { hasObject, refreshPackIndexIfStale, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
 import { encodeTree, type TreeEntry } from "./tree.ts";
 import { snapshotScope, SKIP_DIRS } from "./scope.ts";
@@ -249,7 +250,7 @@ function snapshotWorkspaceInner(opts: {
           size = buf.length;
           stats.hashed++;
           hash = sha256Hex(buf);
-          secret = containsSecretValue(buf.toString("utf8"));
+          secret = bytesContainSecret(buf);
           if (!secret && !blobSeen.has(hash) && !hasObject(stateDir, hash)) {
             blobSeen.add(hash);
             blobQueue.push({ hash, kind: "blob", data: buf });
