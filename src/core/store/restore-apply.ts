@@ -371,6 +371,15 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
     }
     applied.push(op);
   }
+  const norm = (p: string): string => (j.caseInsensitive ? p.toLowerCase() : p);
+  const nests = (a: string, b: string): boolean => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const superseded = (k: number): boolean =>
+    applied.slice(k + 1).some((later) => conflictPaths(later).some((p) => conflictPaths(applied[k]!).some((q) => nests(norm(p), norm(q)))));
+  const drifted = applied.filter((op, k) => !superseded(k) && opDiskStatus(j.rootReal, op, j.caseInsensitive) !== "after");
+  if (drifted.length > 0) {
+    const changedSince = undoApplied();
+    throw new RestoreConflictError([...new Set(changedSince)]);
+  }
   crashAt?.("after-ops");
   j.state = "applied";
   writeJournal(stateDir, j);
