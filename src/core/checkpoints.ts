@@ -1057,6 +1057,7 @@ export async function rollbackToCheckpoint(
         preRestoreEventSeq: preRestore.seq,
         plannedThroughSeq,
         restoredPathHashes: restorePlan.map((r) => hashCanonicalPath(r.abs)),
+        restoredPosts: restorePlan.map((r) => (r.action === "unlink" ? null : (r.blobRef ?? null))),
         compensations: compensableEvents.map((c) => ({ runId, seq: c.seq })),
       },
     });

@@ -81,6 +81,7 @@ function closeRollbackCompleted(db: Database, stateDir: string, j: RestoreJourna
           preRestoreCheckpointId: meta.preRestoreCheckpointId,
           preRestoreEventSeq: meta.preRestoreEventSeq,
           restoredPathHashes: meta.restoredPathHashes,
+          ...(meta.restoredPosts ? { restoredPosts: meta.restoredPosts } : {}),
           journalId: j.id,
         },
         { actor: "kernel" },

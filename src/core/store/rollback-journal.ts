@@ -21,6 +21,7 @@ export interface RollbackJournalMeta {
   preRestoreEventSeq: number;
   plannedThroughSeq: number;
   restoredPathHashes: string[];
+  restoredPosts?: (string | null)[];
   compensations: { runId: string; seq: number }[];
 }
 
@@ -45,6 +46,11 @@ export function parseRollbackMeta(meta: unknown): RollbackJournalMeta | null {
     if (!isRecord(c) || typeof c.runId !== "string" || typeof c.seq !== "number" || !Number.isInteger(c.seq)) return null;
     compensations.push({ runId: c.runId, seq: c.seq });
   }
+  const posts = meta.restoredPosts;
+  const restoredPosts =
+    Array.isArray(posts) && posts.length === meta.restoredPathHashes.length && posts.every((p) => p === null || typeof p === "string")
+      ? (posts as (string | null)[])
+      : undefined;
   return {
     kind: "rollback",
     runId: meta.runId,
@@ -55,6 +61,7 @@ export function parseRollbackMeta(meta: unknown): RollbackJournalMeta | null {
     preRestoreEventSeq: meta.preRestoreEventSeq,
     plannedThroughSeq: meta.plannedThroughSeq,
     restoredPathHashes: meta.restoredPathHashes as string[],
+    ...(restoredPosts ? { restoredPosts } : {}),
     compensations,
   };
 }
