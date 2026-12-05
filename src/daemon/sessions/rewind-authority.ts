@@ -10,19 +10,20 @@ function onPath(spans: readonly BranchSpan[], runId: string, seq: number): boole
   );
 }
 
-function answeredAt(db: Database, askId: string): { run_id: string; seq: number } | null {
-  return db
-    .query(
-      "SELECT run_id, seq FROM events WHERE kind = 'approval.answered' AND json_extract(payload, '$.askId') = ? ORDER BY id DESC LIMIT 1",
-    )
-    .get(askId) as { run_id: string; seq: number } | null;
+function answeredAt(db: Database, askId: string, runs: ReadonlySet<string>): { run_id: string; seq: number } | null {
+  const rows = db
+    .query("SELECT run_id, seq FROM events WHERE kind = 'approval.answered' AND json_extract(payload, '$.askId') = ? ORDER BY id DESC")
+    .all(askId) as { run_id: string; seq: number }[];
+  return rows.find((r) => runs.has(r.run_id)) ?? null;
 }
 
 export function dropAuthorityOffPath(db: Database, sessionId: string, session: Authority): void {
-  const spans = sessionBranches(db, sessionId)[0]?.spans ?? [];
+  const branches = sessionBranches(db, sessionId);
+  const spans = branches[0]?.spans ?? [];
+  const runs = new Set(branches.flatMap((b) => b.spans.map((s) => s.runId)));
   const kept = (askId: string | undefined): boolean => {
     if (askId === undefined) return false;
-    const at = answeredAt(db, askId);
+    const at = answeredAt(db, askId, runs);
     return at !== null && onPath(spans, at.run_id, at.seq);
   };
   if (session.sessionAllows) {
