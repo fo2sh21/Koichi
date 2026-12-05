@@ -1,10 +1,10 @@
-import { existsSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, realpathSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { rebuildRunProjections } from "../../core/projections.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { sha256Hex, writeManifest } from "../../core/state-dir.ts";
-import { hasObject, writePack, type ObjectKind, type PackObject } from "../../core/store/packs.ts";
+import { hasObject, rebuildPackIndex, writePack, type ObjectKind, type PackObject } from "../../core/store/packs.ts";
 import { parseTree } from "../../core/store/tree.ts";
 import { acquireStoreShared } from "../../core/store/store-lease.ts";
 import { revokeGrant } from "../../gateway/grants.ts";
@@ -203,15 +203,34 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
   };
 
   const lease = acquireStoreShared(stateDir);
+  const written: string[] = [];
   try {
     return commit();
+  } catch (e) {
+    for (const f of written) rmSync(f, { force: true });
+    if (written.length > 0) {
+      try {
+        rebuildPackIndex(stateDir);
+      } catch {}
+    }
+    throw e;
   } finally {
     lease.release();
   }
 
   function commit(): ImportResult {
-  for (const kind of ["blob", "tree"] as const) writePack(stateDir, kind, [...objects.values()].filter((o) => o.kind === kind));
-  for (const [h, text] of Object.entries(manifests)) hashes.set(h, writeManifest(stateDir, rewriteValue(JSON.parse(text), remap)));
+  const stateRoot = resolve(stateDir);
+  for (const kind of ["blob", "tree"] as const) {
+    const id = writePack(stateDir, kind, [...objects.values()].filter((o) => o.kind === kind));
+    if (id !== null) written.push(join(stateRoot, "objects", "packs", `${id}.pack`));
+  }
+  for (const [h, text] of Object.entries(manifests)) {
+    const value = rewriteValue(JSON.parse(text), remap);
+    const file = join(stateRoot, "manifests", sha256Hex(Buffer.from(JSON.stringify(value), "utf8")));
+    const existed = existsSync(file);
+    hashes.set(h, writeManifest(stateDir, value));
+    if (!existed) written.push(file);
+  }
 
   const shift = (v: unknown, d: number) => (v === null || v === undefined ? null : Number(v) + d);
   let grantsRevoked = 0;
