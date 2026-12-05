@@ -187,7 +187,14 @@ export function readObject(stateDir: string | undefined, hash: string): { kind: 
     throw new Error(`object not found: ${hash}`);
   }
   if (!existsSync(entry.packFile)) {
-    throw new Error(`object pack missing for ${hash}`);
+    const fresh = new Map<string, IndexEntry>();
+    const packsDir = existingStateSubdir(stateDir, "objects", "packs");
+    if (packsDir !== null) scanInto(packsDir, fresh, null);
+    const found = fresh.get(hash);
+    if (!found || !existsSync(found.packFile)) throw new Error(`object pack missing for ${hash}`);
+    indexes.set(indexKey(stateDir), fresh);
+    indexGenerations.set(indexKey(stateDir), readStoreGeneration(stateDir));
+    entry = found;
   }
   const fd = openSync(entry.packFile, constants.O_RDONLY);
   try {
