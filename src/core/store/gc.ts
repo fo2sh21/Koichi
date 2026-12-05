@@ -131,6 +131,17 @@ function readMarks(marksPath: string): Record<string, number> {
 
 
 export function runStoreGc(db: Database, stateDir: string, opts?: RunStoreGcOptions): GcReport {
+  if (!opts?.dryRun) return runGc(db, stateDir, opts);
+  db.exec("SAVEPOINT gc_dry_run");
+  try {
+    return runGc(db, stateDir, opts);
+  } finally {
+    db.exec("ROLLBACK TO gc_dry_run");
+    db.exec("RELEASE gc_dry_run");
+  }
+}
+
+function runGc(db: Database, stateDir: string, opts?: RunStoreGcOptions): GcReport {
   const nowMs = opts?.nowMs ?? Date.now();
   const graceMs = opts?.graceMs ?? DEFAULT_GRACE_MS;
   const dryRun = opts?.dryRun ?? false;
