@@ -18,6 +18,7 @@ import { homedir, uptime } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
 import { hasObject as hasPackObject, readObject as readPackObject } from "./store/packs.ts";
+import { isZombiePid } from "./pid-zombie.ts";
 import { containsLoadedSecret } from "./scrub.ts";
 import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
@@ -455,11 +456,11 @@ export function isPidAlive(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException | null)?.code;
     return code === "EPERM";
   }
+  return !isZombiePid(pid);
 }
 
 export function isRunProcessLockAlive(stateDirInput: string | undefined, runId: string): boolean {
