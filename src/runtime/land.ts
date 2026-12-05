@@ -64,10 +64,10 @@ export async function ttyConfirm(question: string): Promise<boolean> {
   }
 }
 
-function headEntries(git: LandGit, repoRels: string[]): Map<string, { mode: string; oid: string }> {
+function headEntries(git: LandGit, repoRels: string[], treeish = "HEAD"): Map<string, { mode: string; oid: string }> {
   const out = new Map<string, { mode: string; oid: string }>();
   for (let i = 0; i < repoRels.length; i += 200) {
-    const raw = git.ok(["--literal-pathspecs", "ls-tree", "-z", "--full-tree", "HEAD", "--", ...repoRels.slice(i, i + 200)]);
+    const raw = git.ok(["--literal-pathspecs", "ls-tree", "-z", "--full-tree", treeish, "--", ...repoRels.slice(i, i + 200)]);
     for (const rec of raw.split("\0")) {
       const m = /^(\d{6}) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(rec);
       if (m) out.set(m[4]!, { mode: m[1]!, oid: m[3]! });
@@ -93,8 +93,12 @@ async function landCommit(
 ): Promise<CommandResult> {
   const changes = diffTrees(ctx.stateDir, base.treeRef!, requireTree(c));
   const stored = (x: TreeChange) => x.before?.kind !== "s" && x.after?.kind !== "s";
-  const landable = changes.filter(stored);
-  const notLanded = changes.filter((x) => !stored(x)).map((x) => ({ path: x.rel, reason: "not stored in the checkpoint" }));
+  const unsafe = (rel: string): string | null =>
+    /[\u0000-\u001f\u007f]/.test(rel) ? "control character in path" : rel.split("/").some((seg) => [".git", "git~1"].includes(seg.toLowerCase())) ? "git metadata path" : null;
+  const landable = changes.filter((x) => stored(x) && unsafe(x.rel) === null);
+  const notLanded = changes
+    .filter((x) => !landable.includes(x))
+    .map((x) => ({ path: x.rel, reason: stored(x) ? unsafe(x.rel)! : "not stored in the checkpoint" }));
   if (landable.length === 0) throw new Error(`checkpoint ${c.id} has no stored file changes since the run's base`);
   const top = repoTopLevelSync(ctx.projectRoot, rootReal);
   if (top === null) throw new Error("the project is not inside a git repository");
@@ -168,6 +172,9 @@ async function landCommit(
     }
     git.ok(["update-index", "-z", "--index-info"], `${lines.join("\0")}\0`);
     const tree = git.ok(["write-tree"]);
+    const landed = headEntries(git, landable.map((x) => repoRel(x.rel)), tree);
+    const missing = landable.filter((x) => landed.has(repoRel(x.rel)) !== (x.after !== null && x.after.hash !== null)).map((x) => x.rel);
+    if (missing.length > 0) throw new Error(`git did not take these paths: ${missing.slice(0, 10).join(", ")}`);
     if (tree === git.ok(["rev-parse", "HEAD^{tree}"])) throw new Error("HEAD already has these files; nothing to land");
     const message = [
       opts.message.replace(/\0/g, "").trim(),
