@@ -270,6 +270,10 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     // Permissions granted on another machine confer nothing here.
     for (const g of grants) revokeGrant(db as never, g.run_id, g.event_id, "user");
     grantsRevoked = grants.length;
+    const allowAll = db
+      .query(`SELECT run_id FROM proj_policy WHERE always_allow = 1 AND run_id IN (${ids.map(() => "?").join(", ")})`)
+      .all(...ids) as { run_id: string }[];
+    for (const a of allowAll) appendEvent(db as never, a.run_id, "policy.always_allow_changed", { enabled: false, reason: "imported from a session bundle" }, { actor: "kernel" });
     const mode = db.query("SELECT mode FROM proj_sessions WHERE run_id = ?").get(m.sessionId) as { mode: string } | null;
     if (mode && mode.mode !== "build") appendEvent(db as never, m.sessionId, "session.mode_changed", { mode: "build" }, { actor: "kernel" });
   });
