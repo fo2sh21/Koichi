@@ -221,8 +221,10 @@ function snapshotWorkspaceInner(opts: {
           cached !== undefined &&
           cached.size === st.size &&
           cached.mtimeMs === st.mtimeMs &&
+          cached.ctimeMs === st.ctimeMs &&
           cached.ino === inoStr &&
           st.mtimeMs < prevLast &&
+          st.ctimeMs < prevLast &&
           (cached.secret || hasObject(stateDir, cached.hash))
         ) {
           hash = cached.hash;
@@ -260,10 +262,10 @@ function snapshotWorkspaceInner(opts: {
           stats.secret++;
           if (skippedSecret.length < SKIPPED_CAP) skippedSecret.push(rel);
           entries.push({ kind: "s", name: ent.name, hash: null, size: null });
-          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ino: inoStr, hash: "", secret: true });
+          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: inoStr, hash: "", secret: true });
         } else {
           entries.push({ kind: "f", name: ent.name, hash, size });
-          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ino: inoStr, hash, secret: false });
+          fileMap.set(ent.name, { size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: inoStr, hash, secret: false });
         }
       }
       const data = encodeTree(entries);

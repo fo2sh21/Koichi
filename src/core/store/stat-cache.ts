@@ -5,6 +5,7 @@ import { openDatabase, type SqlDb } from "../sqlite.ts";
 export interface CachedFile {
   size: number;
   mtimeMs: number;
+  ctimeMs?: number;
   ino: string;
   hash: string;
   secret: boolean;
@@ -46,19 +47,23 @@ export function openStatCache(stateDir: string, rootReal: string): StatCache {
   db.exec(
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
   );
+  const cols = db.query("PRAGMA table_info(files)").all() as { name: string }[];
+  if (cols.length > 0 && !cols.some((c) => c.name === "ctime_ms")) {
+    db.exec("DROP TABLE files; DROP TABLE IF EXISTS dirs; DELETE FROM meta");
+  }
   db.exec(
-    "CREATE TABLE IF NOT EXISTS files (dir TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, ino TEXT NOT NULL, hash TEXT NOT NULL, secret INTEGER NOT NULL, PRIMARY KEY (dir, name))",
+    "CREATE TABLE IF NOT EXISTS files (dir TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms REAL NOT NULL, ctime_ms REAL, ino TEXT NOT NULL, hash TEXT NOT NULL, secret INTEGER NOT NULL, PRIMARY KEY (dir, name))",
   );
   db.exec("CREATE TABLE IF NOT EXISTS dirs (rel TEXT PRIMARY KEY, tree TEXT NOT NULL)");
 
   const getMeta = db.query("SELECT v FROM meta WHERE k = 'lastStartMs'");
   const getFiles = db.query(
-    "SELECT name, size, mtime_ms, ino, hash, secret FROM files WHERE dir = ?",
+    "SELECT name, size, mtime_ms, ctime_ms, ino, hash, secret FROM files WHERE dir = ?",
   );
   const getTree = db.query("SELECT tree FROM dirs WHERE rel = ?");
   const delFiles = db.query("DELETE FROM files WHERE dir = ?");
   const insFile = db.query(
-    "INSERT INTO files (dir, name, size, mtime_ms, ino, hash, secret) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO files (dir, name, size, mtime_ms, ctime_ms, ino, hash, secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const putTree = db.query("INSERT OR REPLACE INTO dirs (rel, tree) VALUES (?, ?)");
   const putMeta = db.query("INSERT OR REPLACE INTO meta (k, v) VALUES ('lastStartMs', ?)");
@@ -70,7 +75,7 @@ export function openStatCache(stateDir: string, rootReal: string): StatCache {
     (dirRel: string, entries: Array<[string, CachedFile]>, tree: string) => {
       delFiles.run(dirRel);
       for (const [name, f] of entries) {
-        insFile.run(dirRel, name, f.size, f.mtimeMs, f.ino, f.hash, f.secret ? 1 : 0);
+        insFile.run(dirRel, name, f.size, f.mtimeMs, f.ctimeMs ?? null, f.ino, f.hash, f.secret ? 1 : 0);
       }
       putTree.run(dirRel, tree);
     },
@@ -96,6 +101,7 @@ export function openStatCache(stateDir: string, rootReal: string): StatCache {
         name: string;
         size: number;
         mtime_ms: number;
+        ctime_ms: number | null;
         ino: string;
         hash: string;
         secret: number;
@@ -104,6 +110,7 @@ export function openStatCache(stateDir: string, rootReal: string): StatCache {
         out.set(r.name, {
           size: r.size,
           mtimeMs: r.mtime_ms,
+          ctimeMs: r.ctime_ms ?? undefined,
           ino: String(r.ino),
           hash: r.hash,
           secret: r.secret === 1,

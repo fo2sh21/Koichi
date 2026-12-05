@@ -12,7 +12,7 @@ function past(): Date {
 }
 
 describe("store snapshot nocache", () => {
-  test("a same-length rewrite with a reset mtime is seen only with noCache", () => {
+  test("a same-length rewrite with a reset mtime is seen with or without noCache", () => {
     const root = mkdtempSync(join(tmpdir(), "lma-snapnocache-root-"));
     const state = mkdtempSync(join(tmpdir(), "lma-snapnocache-state-"));
     try {
@@ -24,7 +24,7 @@ describe("store snapshot nocache", () => {
       writeFileSync(join(root, "f.txt"), "efgh");
       utimesSync(join(root, "f.txt"), st.atime, st.mtime);
       const r2 = snapshotWorkspace({ rootReal: root, stateDir: state });
-      expect(r2.treeRef).toBe(r1.treeRef);
+      expect(r2.treeRef).not.toBe(r1.treeRef);
       const r3 = snapshotWorkspace({ rootReal: root, stateDir: state, noCache: true });
       expect(r3.treeRef).not.toBe(r1.treeRef);
       const entries = parseTree(readObject(state, r3.treeRef).data);
