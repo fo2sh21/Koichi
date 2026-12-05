@@ -215,6 +215,20 @@ describe("session bundle", () => {
     await tamper("session.json", (b) => Buffer.concat([b, Buffer.from(" ")]), /hash mismatch for session\.json/);
   }, 60_000);
 
+  test("a zip-slip entry rejects the whole bundle before anything is written", async () => {
+    const s = await seed();
+    const file = await exportBundle(s);
+    const entries = [...readZip(readFileSync(file), 16)].map(([name, data]) => ({ name, data }));
+    for (const name of ["../evil.txt", "..\\evil.txt", "/abs/evil.txt"]) {
+      const bad = join(s.base, "slip.koichi.zip");
+      writeFileSync(bad, writeZip([...entries, { name, data: Buffer.from("x") }]));
+      const t = target(mkdtempSync(join(s.base, "t-")));
+      await expect(runCli(["session", "import", bad, "--db", t.dbPath, "--state-dir", t.stateDir])).rejects.toThrow(/unexpected bundle entry/);
+      expect(readdirSync(t.stateDir)).toEqual([]);
+      expect(readdirSync(join(t.stateDir, ".."))).not.toContain("evil.txt");
+    }
+  }, 60_000);
+
   test("export refuses a session with a turn still running", async () => {
     const s = await seed();
     const db = openLog(s.dbPath);
