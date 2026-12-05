@@ -50,11 +50,16 @@ interface TrailerObject {
 const indexes = new Map<string, Map<string, IndexEntry>>();
 const builtDirs = new Set<string>();
 const indexGenerations = new Map<string, number>();
+const realKeys = new Map<string, string>();
 
 function indexKey(stateDir: string | undefined): string {
   const raw = resolve(stateDir ?? defaultStateDir());
+  const known = realKeys.get(raw);
+  if (known !== undefined) return known;
   try {
-    return realpathSync(raw);
+    const real = realpathSync(raw);
+    realKeys.set(raw, real);
+    return real;
   } catch {
     return raw;
   }
