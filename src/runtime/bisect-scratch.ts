@@ -85,8 +85,9 @@ export function materializeTree(stateDir: string, treeRef: string, dir: string, 
   const links: string[] = [];
   const notMaterialized: string[] = [];
   mkdirSync(dir, { recursive: true });
-  const linkDeps = (rel: string, target: string): void => {
+  const linkDeps = (rel: string, target: string, taken: ReadonlySet<string>): void => {
     for (const dep of DEPENDENCY_DIRS) {
+      if (taken.has(dep.toLowerCase())) continue;
       const src = join(projectRootReal, ...(rel === "" ? [] : rel.split("/")), dep);
       try {
         const st = lstatSync(src);
@@ -100,8 +101,9 @@ export function materializeTree(stateDir: string, treeRef: string, dir: string, 
     }
   };
   const walk = (hash: string, rel: string, target: string): void => {
-    linkDeps(rel, target);
-    for (const e of read(hash)) {
+    const entries = read(hash);
+    linkDeps(rel, target, new Set(entries.map((e) => e.name.toLowerCase())));
+    for (const e of entries) {
       const childRel = rel === "" ? e.name : `${rel}/${e.name}`;
       const at = join(target, e.name);
       if (e.kind === "t" && e.hash !== null) {
