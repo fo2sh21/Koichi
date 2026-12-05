@@ -41,8 +41,8 @@ jobs:
           bun-version: 1.4.4
       - name: Install
         run: bun install --frozen-lockfile
-      - name: Torture tests
-        run: bun test --timeout 20000 tests/torture
+      - name: Store, restore and torture tests
+        run: bun test --timeout 20000 tests/torture tests/store- tests/user-restore tests/restore-startup tests/checkpoint- tests/session-bundle
   # Node leg: the kernel on node:sqlite (src/core/sqlite.ts). Runs every golden scenario and
   # pre-M0 paused-run fixture plus the SqlDb contract and the registry bytes. zod (the one runtime
   # dependency) is installed from the committed bun.lock; Node then runs the tests itself.
