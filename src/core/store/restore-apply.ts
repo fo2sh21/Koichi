@@ -322,6 +322,7 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
   writeJournal(stateDir, j);
   crashAt?.("applying");
   const applied: RestoreOp[] = [];
+  const reached: RestoreOp[] = [];
   const undoApplied = (): string[] => {
     const changedSince: string[] = [];
     for (let k = applied.length - 1; k >= 0; k--) {
@@ -353,7 +354,10 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
       undoApplied();
       throw new RestorePathError(conflictPaths(op), (e as Error).message);
     }
-    if (status === "after") continue;
+    if (status === "after") {
+      reached.push(op);
+      continue;
+    }
     if (status === "neither") {
       const changedSince = undoApplied();
       throw new RestoreConflictError([...conflictPaths(op), ...changedSince]);
@@ -370,15 +374,16 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
       throw e;
     }
     applied.push(op);
+    reached.push(op);
   }
   const norm = (p: string): string => (j.caseInsensitive ? p.toLowerCase() : p);
   const nests = (a: string, b: string): boolean => a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
   const superseded = (k: number): boolean =>
-    applied.slice(k + 1).some((later) => conflictPaths(later).some((p) => conflictPaths(applied[k]!).some((q) => nests(norm(p), norm(q)))));
-  const drifted = applied.filter((op, k) => !superseded(k) && opDiskStatus(j.rootReal, op, j.caseInsensitive) !== "after");
+    reached.slice(k + 1).some((later) => conflictPaths(later).some((p) => conflictPaths(reached[k]!).some((q) => nests(norm(p), norm(q)))));
+  const drifted = reached.filter((op, k) => !superseded(k) && opDiskStatus(j.rootReal, op, j.caseInsensitive) !== "after");
   if (drifted.length > 0) {
     const changedSince = undoApplied();
-    throw new RestoreConflictError([...new Set(changedSince)]);
+    throw new RestoreConflictError([...new Set([...drifted.flatMap(conflictPaths), ...changedSince])]);
   }
   crashAt?.("after-ops");
   j.state = "applied";
