@@ -240,7 +240,7 @@ function unlinkRestored(rootReal: string, rel: string, fs: ResolvedFs): void {
   withRetry(fs, () => fs.unlink(absFor(rootReal, rel)));
 }
 
-function doRestoreOp(stateDir: string, rootReal: string, op: RestoreOp, fs: ResolvedFs): void {
+function doRestoreOp(stateDir: string, rootReal: string, op: RestoreOp, fs: ResolvedFs, caseInsensitive: boolean): void {
   if (op.kind === "write") {
     writeFileRestored(stateDir, rootReal, op.path, op.after, fs);
     return;
@@ -254,8 +254,16 @@ function doRestoreOp(stateDir: string, rootReal: string, op: RestoreOp, fs: Reso
     withRetry(fs, () => fs.rename(absFor(rootReal, op.from), absFor(rootReal, op.path)));
     return;
   }
+  if (caseInsensitive && sameFileName(op)) {
+    writeFileRestored(stateDir, rootReal, op.path, op.after, fs);
+    return;
+  }
   unlinkRestored(rootReal, op.from, fs);
   writeFileRestored(stateDir, rootReal, op.path, op.after, fs);
+}
+
+function sameFileName(op: { from: string; path: string }): boolean {
+  return op.from.toLowerCase() === op.path.toLowerCase();
 }
 
 function conflictPaths(op: RestoreOp): string[] {
@@ -263,7 +271,7 @@ function conflictPaths(op: RestoreOp): string[] {
   return [op.path];
 }
 
-function undoAppliedOp(stateDir: string, rootReal: string, op: RestoreOp, fs: ResolvedFs): void {
+function undoAppliedOp(stateDir: string, rootReal: string, op: RestoreOp, fs: ResolvedFs, caseInsensitive: boolean): void {
   if (op.kind === "write" && op.before === null) {
     try {
       unlinkRestored(rootReal, op.path, fs);
@@ -286,6 +294,10 @@ function undoAppliedOp(stateDir: string, rootReal: string, op: RestoreOp, fs: Re
     withRetry(fs, () => fs.rename(absFor(rootReal, op.path), absFor(rootReal, op.from)));
     return;
   }
+  if (caseInsensitive && sameFileName(op)) {
+    writeFileRestored(stateDir, rootReal, op.from, op.before, fs);
+    return;
+  }
   try {
     unlinkRestored(rootReal, op.path, fs);
   } catch (e) {
@@ -294,8 +306,8 @@ function undoAppliedOp(stateDir: string, rootReal: string, op: RestoreOp, fs: Re
   writeFileRestored(stateDir, rootReal, op.from, op.before, fs);
 }
 
-export function revertRestoreOp(stateDir: string, rootReal: string, op: RestoreOp): void {
-  undoAppliedOp(stateDir, rootReal, op, defaultFs());
+export function revertRestoreOp(stateDir: string, rootReal: string, op: RestoreOp, caseInsensitive: boolean): void {
+  undoAppliedOp(stateDir, rootReal, op, defaultFs(), caseInsensitive);
 }
 
 export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreApplyOpts = {}): void {
@@ -312,7 +324,7 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
   const applied: RestoreOp[] = [];
   const undoApplied = (): void => {
     for (let k = applied.length - 1; k >= 0; k--) {
-      undoAppliedOp(stateDir, j.rootReal, applied[k] as RestoreOp, fs);
+      undoAppliedOp(stateDir, j.rootReal, applied[k] as RestoreOp, fs, j.caseInsensitive);
     }
   };
   for (let i = 0; i < j.ops.length; i++) {
@@ -340,7 +352,7 @@ export function applyJournal(stateDir: string, j: RestoreJournal, opts: RestoreA
       throw new RestoreConflictError(conflictPaths(op));
     }
     try {
-      doRestoreOp(stateDir, j.rootReal, op, fs);
+      doRestoreOp(stateDir, j.rootReal, op, fs, j.caseInsensitive);
     } catch (e) {
       try {
         undoApplied();

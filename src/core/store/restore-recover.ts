@@ -40,7 +40,7 @@ export function recoverJournal(stateDir: string, j: RestoreJournal, opts: { harn
     return { action: "completed" };
   }
   for (let k = afterIdx.length - 1; k >= 0; k--) {
-    revertRestoreOp(stateDir, j.rootReal, j.ops[afterIdx[k] as number] as (typeof j.ops)[number]);
+    revertRestoreOp(stateDir, j.rootReal, j.ops[afterIdx[k] as number] as (typeof j.ops)[number], j.caseInsensitive);
   }
   return { action: "abandoned", touched: afterIdx.length > 0 };
 }
