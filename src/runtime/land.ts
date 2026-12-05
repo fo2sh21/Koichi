@@ -114,11 +114,11 @@ async function landCommit(
   }
 
   const rels = landable.map((x) => x.rel);
-  const v = check("git_commit", { message: opts.message, ...(rels.length <= 500 ? { paths: rels } : {}) }, {
-    mode: "build",
-    projectRoot: ctx.projectRoot,
-    stateDir: ctx.stateDir,
-  });
+  const verdicts = [];
+  for (let i = 0; i < rels.length; i += 500) {
+    verdicts.push(check("git_commit", { message: opts.message, paths: rels.slice(i, i + 500) }, { mode: "build", projectRoot: ctx.projectRoot, stateDir: ctx.stateDir }));
+  }
+  const v = verdicts.find((x) => x.verdict === "deny") ?? verdicts.find((x) => x.verdict === "ask") ?? verdicts[0]!;
   if (v.verdict === "deny") throw new Error(`land refused: ${v.reason}`);
   if (v.verdict === "ask" && !opts.yes) {
     const confirm = ctx.confirm ?? ttyConfirm;
