@@ -158,7 +158,9 @@ function extractRelativeSegmentsForRoot(baseInput: string, baseReal: string, p: 
   }
   const pSegs = p.replace(/^\\\\\?\\(UNC\\)?/, (_m, unc) => (unc ? "\\\\" : "")).split(/[/\\]/).filter((s) => s.length > 0);
   const tryPrefix = (prefixPath: string, segs: string[] = pSegs): string[] | null => {
-    if (!containedIn(prefixPath, resolve(segs.join(sep)))) return null;
+    // POSIX segments lose the leading "/"; rejoined bare they resolve against the cwd.
+    const joined = process.platform === "win32" ? segs.join(sep) : sep + segs.join(sep);
+    if (!containedIn(prefixPath, resolve(joined))) return null;
     const baseSegs = prefixPath
       .replace(/^\\\\\?\\(UNC\\)?/, (_m, unc) => (unc ? "\\\\" : ""))
       .split(/[/\\]/)
