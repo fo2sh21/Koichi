@@ -1,5 +1,5 @@
 import { readObject } from "./packs.ts";
-import { windowsUnsafeName } from "./restore-paths.ts";
+import { gitDirName, windowsUnsafeName } from "./restore-paths.ts";
 import { parseTree, type TreeEntry } from "./tree.ts";
 
 export type RestoreOp =
@@ -47,7 +47,7 @@ export function planRestore(
     const out = new Set<string>();
     const byLower = new Map<string, string>();
     for (const e of entries) {
-      if (windowsNames && windowsUnsafeName(e.name)) out.add(e.name);
+      if (gitDirName(e.name) || (windowsNames && windowsUnsafeName(e.name))) out.add(e.name);
       if (!opts.caseInsensitive) continue;
       const k = e.name.toLowerCase();
       const prev = byLower.get(k);

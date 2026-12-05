@@ -15,6 +15,11 @@ export function windowsUnsafeName(name: string): boolean {
   return WINDOWS_RESERVED.test(name.split(".")[0]!.trimEnd());
 }
 
+export function gitDirName(name: string): boolean {
+  const n = name.toLowerCase();
+  return n === ".git" || n === "git~1";
+}
+
 export function isCaseInsensitiveRoot(rootReal: string): boolean {
   const base = lstatSync(rootReal);
   const flipped = rootReal.replace(/[A-Za-z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
@@ -97,5 +102,6 @@ export function checkOpPath(
   }
   const scope = opts.scope ?? snapshotScope(rootReal, opts.stateDir, opts.harnessRoot);
   if (scope.isFloor(abs) || matchesSelfConfigPathSuffix(abs)) fail("fixed floor path");
+  if (segs.some(gitDirName)) fail("git metadata folder");
   return abs;
 }
