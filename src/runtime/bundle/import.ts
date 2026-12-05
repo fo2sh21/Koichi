@@ -10,6 +10,7 @@ import { acquireStoreShared } from "../../core/store/store-lease.ts";
 import { revokeGrant } from "../../gateway/grants.ts";
 import { BUNDLE_FILES, BUNDLE_FORMAT, BUNDLE_VERSION, danglingRefs, isText, type BundleManifest, type Row, type SessionRows } from "./export.ts";
 import { collectRefs, HEX64, PRE_RESTORE, rewriteValue, type Remap } from "./rewrite.ts";
+import { assertTreeDepth } from "./tree-depth.ts";
 import { readZip } from "./zip.ts";
 
 export interface ImportResult {
@@ -71,6 +72,7 @@ function verifyClosure(objects: Map<string, PackObject>, rows: SessionRows, stat
       if ((e.kind === "f" || e.kind === "t") && e.hash !== null && !have(e.hash)) throw new Error(`bundle tree ${o.hash} refers to a missing object ${e.hash}`);
     }
   }
+  assertTreeDepth(objects);
 }
 
 const LIVE_STATUSES = new Set(["approved", "running", "paused"]);
