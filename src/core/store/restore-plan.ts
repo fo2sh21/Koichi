@@ -1,4 +1,5 @@
 import { readObject } from "./packs.ts";
+import { windowsUnsafeName } from "./restore-paths.ts";
 import { parseTree, type TreeEntry } from "./tree.ts";
 
 export type RestoreOp =
@@ -31,8 +32,9 @@ export function planRestore(
   stateDir: string,
   nowTree: string,
   targetTree: string,
-  opts: { caseInsensitive: boolean },
+  opts: { caseInsensitive: boolean; windowsNames?: boolean },
 ): RestorePlan {
+  const windowsNames = opts.windowsNames ?? process.platform === "win32";
   const deletes: { kind: "delete"; path: string; before: string }[] = [];
   const writes: { kind: "write"; path: string; before: string | null; after: string }[] = [];
   const renames: { kind: "rename"; from: string; path: string; before: string; after: string }[] = [];
@@ -41,12 +43,29 @@ export function planRestore(
     return { ops: [], notRestored: [] };
   }
 
+  const blockedNames = (entries: readonly TreeEntry[], prefix: string): Set<string> => {
+    const out = new Set<string>();
+    const byLower = new Map<string, string>();
+    for (const e of entries) {
+      if (windowsNames && windowsUnsafeName(e.name)) out.add(e.name);
+      if (!opts.caseInsensitive) continue;
+      const k = e.name.toLowerCase();
+      const prev = byLower.get(k);
+      if (prev === undefined) byLower.set(k, e.name);
+      else out.add(prev).add(e.name);
+    }
+    for (const n of out) notRestored.push(prefix === "" ? n : `${prefix}/${n}`);
+    return out;
+  };
+
   const collectSide = (treeHash: string, base: string, side: "now" | "target"): void => {
     const stack: { hash: string; prefix: string }[] = [{ hash: treeHash, prefix: base }];
     while (stack.length > 0) {
       const cur = stack.pop()!;
       const entries = readEntries(stateDir, cur.hash);
+      const blocked = side === "target" ? blockedNames(entries, cur.prefix) : new Set<string>();
       for (const e of entries) {
+        if (blocked.has(e.name)) continue;
         const rel = cur.prefix === "" ? e.name : `${cur.prefix}/${e.name}`;
         if (e.kind === "f") {
           if (side === "now") {
@@ -66,7 +85,10 @@ export function planRestore(
   const compareLevel = (nowEntries: readonly TreeEntry[], targetEntries: readonly TreeEntry[], prefix: string): void => {
     const targetByName = new Map(targetEntries.map((e) => [e.name, e]));
     const nowNames = new Set(nowEntries.map((e) => e.name));
+    const blocked = blockedNames(targetEntries, prefix);
+    const blockedLower = new Set([...blocked].map((n) => n.toLowerCase()));
     for (const n of nowEntries) {
+      if (blocked.has(n.name) || (opts.caseInsensitive && blockedLower.has(n.name.toLowerCase()))) continue;
       const t = targetByName.get(n.name);
       const rel = prefix === "" ? n.name : `${prefix}/${n.name}`;
       if (t === undefined) {
@@ -106,7 +128,7 @@ export function planRestore(
       collectSide(t.hash!, rel, "target");
     }
     for (const t of targetEntries) {
-      if (nowNames.has(t.name)) continue;
+      if (nowNames.has(t.name) || blocked.has(t.name)) continue;
       const rel = prefix === "" ? t.name : `${prefix}/${t.name}`;
       if (t.kind === "f") {
         writes.push({ kind: "write", path: rel, before: null, after: t.hash! });

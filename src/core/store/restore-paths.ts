@@ -8,6 +8,13 @@ const NUL = String.fromCharCode(0);
 const CR = String.fromCharCode(13);
 const LF = String.fromCharCode(10);
 
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
+
+export function windowsUnsafeName(name: string): boolean {
+  if (/[<>:"|?*\u0000-\u001f]/.test(name) || /[. ]$/.test(name)) return true;
+  return WINDOWS_RESERVED.test(name.split(".")[0]!.trimEnd());
+}
+
 export function isCaseInsensitiveRoot(rootReal: string): boolean {
   const base = lstatSync(rootReal);
   const flipped = rootReal.replace(/[A-Za-z]/g, (c) => (c === c.toLowerCase() ? c.toUpperCase() : c.toLowerCase()));
@@ -37,6 +44,7 @@ export function checkOpPath(
   const segs = rel.split("/");
   for (const s of segs) {
     if (s === "" || s === "." || s === "..") fail("rejected segment");
+    if (process.platform === "win32" && windowsUnsafeName(s)) fail("name not allowed on Windows");
   }
   const abs = join(rootReal, ...segs);
   if (!containedIn(rootReal, abs)) fail("outside root");
