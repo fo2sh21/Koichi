@@ -72,7 +72,7 @@ describe("m3a proof: two clients on one stream", () => {
     writeFileSync(join(root, "f.txt"), "file-bytes");
     const provider = scripted([
       {
-        proposals: [{ tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('two-client-marker.txt','done')"` } }],
+        proposals: [{ tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath 'two-client-marker.txt' -Value done -NoNewline"` } }],
         stopReason: "continue",
         tokensIn: 1,
         tokensOut: 1,

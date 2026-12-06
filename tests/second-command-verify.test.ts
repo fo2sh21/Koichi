@@ -20,7 +20,7 @@ const cmd = (command: string) => ({ proposals: [{ tool: "run_cmd", args: { comma
 const done = { finalAnswer: "done", stopReason: "completed" as const, tokensIn: 1, tokensOut: 1 };
 
 test("a second command after an approval does not end on the unverified-result card", async () => {
-  const provider = scripted((t) => (t === 0 ? cmd(`node -e "require('fs').writeFileSync('m1','x')"`) : t === 1 ? cmd("git status") : done));
+  const provider = scripted((t) => (t === 0 ? cmd(`powershell -NoProfile -c "Set-Content -LiteralPath 'm1' -Value x -NoNewline"`) : t === 1 ? cmd("git status") : done));
   const base = mkdtempSync(join(tmpdir(), "lma-second-cmd-"));
   dirs.push(base);
   const root = join(base, "proj");

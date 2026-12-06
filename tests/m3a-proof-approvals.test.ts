@@ -33,13 +33,13 @@ describe("m3a proof: approvals surface", () => {
     const { root, stateDir } = makeDirs("lma-m3a-deny-");
     const provider = scripted([
       {
-        proposals: [{ tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('marker-yes.txt','done')"` } }],
+        proposals: [{ tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath 'marker-yes.txt' -Value done -NoNewline"` } }],
         stopReason: "continue",
         tokensIn: 1,
         tokensOut: 1,
       },
       {
-        proposals: [{ tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('marker-no.txt','done')"` } }],
+        proposals: [{ tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath 'marker-no.txt' -Value done -NoNewline"` } }],
         stopReason: "continue",
         tokensIn: 1,
         tokensOut: 1,

@@ -112,11 +112,11 @@ const BUILD_ALLOWED = [
   "node scripts/app.js",
   "secret-tool --help",
   "timeout /t 5",
+  'python -c "print(1)"',
 ];
 
 const BUILD_ASK_NOT_DENY = [
   "rundll32 foo.dll,Bar",
-  'python -c "print(1)"',
   'powershell -c "Get-Process"',
   'sh -c "echo hello"',
 ];

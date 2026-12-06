@@ -121,7 +121,7 @@ describe("exec", () => {
     const marker = join(root, "marker.txt");
     const provider = scripted([
       {
-        proposals: [{ tool: "run_cmd", args: { command: "node -e \"void 0\"" } }],
+        proposals: [{ tool: "run_cmd", args: { command: "powershell -NoProfile -c \"exit 0\"" } }],
         stopReason: "continue",
         tokensIn: 1,
         tokensOut: 1,
@@ -180,7 +180,7 @@ describe("exec", () => {
     const marker = join(root, "marker.txt");
     const provider = scripted([
       {
-        proposals: [{ tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('${marker.replace(/\\/g, "\\\\")}', 'x')"` } }],
+        proposals: [{ tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath '${marker}' -Value x -NoNewline"` } }],
         stopReason: "continue",
         tokensIn: 1,
         tokensOut: 1,
@@ -312,7 +312,7 @@ describe("exec-schema-approve", () => {
       const { root, stateDir } = makeDirs("lma-exec-tools-");
       const provider = scripted([
         {
-          proposals: [{ tool: "run_cmd", args: { command: "node -e \"require('fs').writeFileSync('marker.txt','x')\"" } }],
+          proposals: [{ tool: "run_cmd", args: { command: "powershell -NoProfile -c \"Set-Content -LiteralPath 'marker.txt' -Value x -NoNewline\"" } }],
           stopReason: "continue",
           tokensIn: 1,
           tokensOut: 1,

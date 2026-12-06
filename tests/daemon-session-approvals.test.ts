@@ -65,7 +65,7 @@ async function collectTurn(client: RpcClient, turnId: string): Promise<Record<st
 }
 
 function runProposal(marker: string): { tool: string; args: unknown } {
-  return { tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('${marker}','done')"` } };
+  return { tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath '${marker}' -Value done -NoNewline"` } };
 }
 
 async function driveTurn(
@@ -330,7 +330,7 @@ describe("daemon-session-answers", () => {
   }
 
   function runProposal(marker: string): { tool: string; args: unknown } {
-    return { tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('${marker}','done')"` } };
+    return { tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath '${marker}' -Value done -NoNewline"` } };
   }
 
   async function driveTurn(

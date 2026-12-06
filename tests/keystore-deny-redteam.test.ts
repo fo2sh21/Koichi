@@ -407,6 +407,13 @@ describe("rt3-lookalikes", () => {
             writeFileSync(join(root, "clean.ps1"), "Get-Process\n");
             writeFileSync(join(root, "bom-clean.ps1"), Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("Get-Process\n", "utf8")]));
             for (const cmd of [
+              "powershell -Version 2.0 -File clean.ps1",
+              "powershell -File bom-clean.ps1",
+            ]) {
+              const v = check("run_cmd", { command: cmd }, opts);
+              expect([cmd, v.verdict]).toEqual([cmd, "ask"]);
+            }
+            for (const cmd of [
               `node -e "console.log(1)"`,
               `node -e "console.log('security')"`,
               `python -c "print(1)"`,
@@ -415,11 +422,9 @@ describe("rt3-lookalikes", () => {
               `deno eval "console.log(1)"`,
               `node -e "require('child_process').execSync('certutil -hashfile f')"`,
               `node -e "require('child_process').execSync('cmdkey')"`,
-              "powershell -Version 2.0 -File clean.ps1",
-              "powershell -File bom-clean.ps1",
             ]) {
               const v = check("run_cmd", { command: cmd }, opts);
-              expect([cmd, v.verdict]).toEqual([cmd, "ask"]);
+              expect([cmd, v.verdict]).toEqual([cmd, "allow"]);
             }
             for (const cmd of ["python build.py", "node script.js"]) {
               const v = check("run_cmd", { command: cmd }, opts);

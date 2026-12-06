@@ -246,7 +246,7 @@ describe("run_cmd execution", () => {
   });
 
   test("an opaque command without approval is refused like the gateway would", async () => {
-    await expect(run(`node -e 1`)).rejects.toThrow("requires approval");
+    await expect(run(`powershell -c Get-Date`)).rejects.toThrow("requires approval");
   });
 
   test("an opaque command the user approved does run", async () => {

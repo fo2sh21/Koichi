@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { classifyCommand } from "../src/tools/run_cmd/classify.ts";
 import { setup, verdictOf } from "./rt-r2-cmd-helpers.ts";
 
-// node -e and python -c are opaque, but the same eval-shaped invocations of other
-// script hosts stay DEFAULT process_spawn and run with no approval in build mode.
+// node -e and python -c classify like script runs, but the same eval-shaped
+// invocations of other script hosts stay opaque.
 describe("rt2-cmd cmd2-3: script interpreters are not opaque", () => {
   for (const cmd of [
     "perl -e 1",

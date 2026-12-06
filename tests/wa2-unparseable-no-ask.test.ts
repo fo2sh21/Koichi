@@ -23,7 +23,7 @@ function setup() {
   const bin = join(base, "bin");
   mkdirSync(root, { recursive: true });
   mkdirSync(bin, { recursive: true });
-  for (const name of ["node", "python", "head"]) {
+  for (const name of ["node", "python", "head", "npx"]) {
     writeFileSync(join(bin, process.platform === "win32" ? `${name}.exe` : name), "stub");
   }
   const saved = process.env.PATH;
@@ -59,7 +59,7 @@ describe("wa2 k3: unparseable run_cmd denies without asking", () => {
   test("a parseable opaque command still asks", () => {
     const h = setup();
     try {
-      const v = check("run_cmd", { command: "node -e 1" }, h.opts);
+      const v = check("run_cmd", { command: "npx foo" }, h.opts);
       expect(v.verdict).toBe("ask");
       expect(v.askScope).toBe("always_ask_class");
     } finally {

@@ -19,7 +19,7 @@ describe("ask titles", () => {
   test("cards offer allow-for-the-turn only where it differs from allow once", () => {
     const at = (command: string, askScope: string | undefined, reason: string) =>
       projectEvent(row(2, "run.paused", { tool: "run_cmd", ...(askScope ? { askScope } : {}), reason }, 1), { proposalArgs: () => ({ tool: "run_cmd", args: { command } }) });
-    expect(at("node -e 1", undefined, "awaiting-ask")).toMatchObject({ grantable: false });
+    expect(at("powershell -c Get-Date", undefined, "awaiting-ask")).toMatchObject({ grantable: false });
     expect(at("git status", "always_ask_class", "awaiting-ask")).toMatchObject({ grantable: false });
     expect(at("git status", "amendment", "awaiting-amendment")).toMatchObject({ grantable: false });
     expect(at("git status", undefined, "awaiting-ask")).not.toHaveProperty("grantable");

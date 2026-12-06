@@ -80,7 +80,7 @@ describe("daemon session recovery", () => {
     const provider = scripted((turn) =>
       turn === 0
         ? {
-            proposals: [{ tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('marker-rec.txt','done')"` } }],
+            proposals: [{ tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath 'marker-rec.txt' -Value done -NoNewline"` } }],
             stopReason: "continue",
           }
         : { finalAnswer: "all done", stopReason: "completed" },

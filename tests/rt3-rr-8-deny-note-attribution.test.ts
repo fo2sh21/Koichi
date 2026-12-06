@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 const savedKeyDir = process.env.KOICHI_KEY_DIR;
-const STUBS = ["node"];
+const STUBS = ["node", "powershell"];
 
 function scratch() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "lma-rr8-")));
@@ -72,7 +72,7 @@ describe("rr-8 a deny note of unknown authorship reaches the model as 'denied by
       const opts = { mode: "build" as const, projectRoot: root, stateDir, db, runId: "r", registry };
       withKeyDir(keyDir, () => {
         withPath(bin, () => {
-          const args = { command: `node -e "require('fs').writeFileSync('rr8-marker.txt','done')"` };
+          const args = { command: `powershell -c "echo rr8-marker"` };
           const first = check("run_cmd", args, opts);
           expect(first.verdict).toBe("ask");
           const grantKey = first.classification?.grantKey ?? "run_cmd";
@@ -121,7 +121,7 @@ describe("rt3-lookalikes", () => {
         const opts = { mode: "build" as const, projectRoot: root, stateDir, db, runId: "r", registry };
         withKeyDir(keyDir, () => {
           withPath(bin, () => {
-            const args = { command: `node -e "require('fs').writeFileSync('look-marker.txt','done')"` };
+            const args = { command: `powershell -c "echo look-marker"` };
             const first = check("run_cmd", args, opts);
             expect(first.verdict).toBe("ask");
             const grantKey = first.classification?.grantKey ?? "run_cmd";
@@ -134,7 +134,7 @@ describe("rt3-lookalikes", () => {
             const second = check("run_cmd", args, opts);
             expect(second.verdict).toBe("deny");
             expect(second.reason ?? "").toContain("denied by an agent client: agent-note");
-            const args2 = { command: `node -e "require('fs').writeFileSync('look-marker2.txt','done')"` };
+            const args2 = { command: `powershell -c "echo look-marker2"` };
             expect(check("run_cmd", args2, opts).verdict).toBe("ask");
             recordDenial(
               db,

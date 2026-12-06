@@ -243,9 +243,9 @@ export function classifyStage(argv: string[]): StageClass {
   if ((exe === "pypy" || exe === "pypy3") && rest.some((a) => a.startsWith("-c"))) return OPAQUE;
   if (exe === "git" && gitRunsUploadPack(rest)) return OPAQUE;
   if ((exe === "node" || exe === "bun" || exe === "deno") && inlineCodeOf(exe, rest) !== null) {
-    return OPAQUE;
+    return RUNS_CODE;
   }
-  if (isPython(exe) && inlineCodeOf(exe, rest) !== null) return OPAQUE;
+  if (isPython(exe) && inlineCodeOf(exe, rest) !== null) return RUNS_CODE;
   if (rest.length === 1 && VERSION_FLAGS.has(rest[0]!)) return READONLY;
   if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-")) return OPAQUE;
   if (exe === "git" && gitHasConfigOverride(rest)) return OPAQUE;

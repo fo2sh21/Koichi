@@ -265,7 +265,7 @@ describe("daemon session export", () => {
       turn === 0
         ? {
             proposals: [
-              { tool: "run_cmd", args: { command: `node -e "require('fs').writeFileSync('${marker}','done')"` } },
+              { tool: "run_cmd", args: { command: `powershell -NoProfile -c "Set-Content -LiteralPath '${marker}' -Value done -NoNewline"` } },
               { tool: "read_file", args: { path: "target.txt" } },
               { tool: "edit_file", args: { path: "target.txt", old_string: "hello", new_string: "hi" } },
             ],
@@ -305,7 +305,7 @@ describe("daemon session export", () => {
       await client.reply();
       const out = await collectExport(client);
       expect(out.text).toContain("run_cmd");
-      expect(out.text).toContain("writeFileSync");
+      expect(out.text).toContain("Set-Content");
       expect(out.text).toMatch(/target\.txt \+\d+ -\d+/);
       expect(out.text).toContain("verifier passed");
       expect(out.text).toContain("resolved:");
