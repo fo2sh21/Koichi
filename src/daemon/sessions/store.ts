@@ -14,6 +14,7 @@ import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
+import { removeScratchDir } from "./scratch.ts";
 
 export type SessionMode = "plan" | "build" | "smart" | "auto";
 
@@ -274,6 +275,7 @@ export class SessionStore implements SessionResolver {
     if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
     appendEvent(this.db, sessionId, "session.deleted", {}, { actor: "user" });
     this.live.delete(sessionId);
+    removeScratchDir(sessionId);
     return sessionId;
   }
 

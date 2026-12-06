@@ -22,6 +22,13 @@ export function ensureScratchDir(sessionId: string, baseDir: string = scratchBas
   return dir;
 }
 
+export function removeScratchDir(sessionId: string, baseDir: string = scratchBaseDir()): void {
+  if (!/^[\w-]+$/.test(sessionId)) return;
+  try {
+    rmSync(scratchDirFor(sessionId, baseDir), { recursive: true, force: true });
+  } catch {}
+}
+
 export function cleanupOldScratchDirs(
   nowMs: number = Date.now(),
   baseDir: string = scratchBaseDir(),
