@@ -75,8 +75,12 @@ function homeFallback(): string {
 }
 
 function matchesSecretPathComponents(targetPath: string): boolean {
-  const normalized = targetPath.replace(/\\/g, "/");
-  const lower = normalized.toLowerCase();
+  const lower = targetPath
+    .replace(/\\/g, "/")
+    .toLowerCase()
+    .split("/")
+    .map((s) => s.replace(/[ .]+$/, ""))
+    .join("/");
   if (lower.endsWith("/.git/config") || lower === ".git/config") return true;
   if (lower.endsWith("/gh/hosts.yml") || lower === "gh/hosts.yml") return true;
   if (lower.endsWith("/.docker/config.json") || lower === ".docker/config.json") return true;
