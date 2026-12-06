@@ -1,3 +1,5 @@
+import { unscrubHomeDir } from "../home-path.ts";
+
 export type ChainOp = "|" | "&&" | "||" | ";";
 
 export interface ParsedStage {
@@ -32,7 +34,7 @@ export function parseCommand(text: string): ParseResult {
   const pushStage = (): string | null => {
     pushWord();
     if (current.length === 0) return "empty stage";
-    stages.push({ argv: current });
+    stages.push({ argv: current.map(unscrubHomeDir) });
     current = [];
     return null;
   };
@@ -125,6 +127,6 @@ export function parseCommand(text: string): ParseResult {
   if (single || double) return fail("unclosed quote");
   pushWord();
   if (current.length === 0) return fail(stages.length === 0 ? "empty command" : "empty stage");
-  stages.push({ argv: current });
+  stages.push({ argv: current.map(unscrubHomeDir) });
   return { ok: true, chain: { stages, ops } };
 }
