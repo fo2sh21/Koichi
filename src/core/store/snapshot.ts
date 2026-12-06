@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, statSync, type Dirent, type Stats } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
 import { join } from "node:path";
 import { sha256Hex } from "../state-dir.ts";
 import { bytesContainSecret } from "./credential-bytes.ts";
@@ -8,6 +8,8 @@ import { encodeTree, type TreeEntry } from "./tree.ts";
 import { snapshotScope, SKIP_DIRS } from "./scope.ts";
 import { acquireStoreShared } from "./store-lease.ts";
 import { openKeptStatCache, openStatCache, type CachedFile } from "./stat-cache.ts";
+import { prefetchTree } from "./prefetch.ts";
+import type { FileStat } from "./stat-batch.ts";
 import type { IgnoreLayer } from "../../index/ignore.ts";
 
 export interface SnapshotStats {
@@ -38,6 +40,7 @@ export interface SnapshotOptions {
   dirty?: ReadonlySet<string>;
   noCache?: boolean;
   watched?: boolean;
+  onPrefetched?: () => void;
 }
 
 const BLOB_FLUSH_BYTES = 64 * 1024 * 1024;
@@ -83,6 +86,14 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
     }
 
     if (!useWatched && !noCache) cache.preloadAll();
+    const pre = useWatched ? undefined : prefetchTree(rootReal, scope);
+    opts.onPrefetched?.();
+    const lstatOf = (abs: string): FileStat => {
+      if (pre === undefined || !pre.stats.has(abs)) return lstatSync(abs);
+      const st = pre.stats.get(abs);
+      if (st === null || st === undefined) throw new Error(`lstat failed: ${abs}`);
+      return st;
+    };
     const stats: SnapshotStats = {
       files: 0,
       dirsWalked: 0,
@@ -123,13 +134,13 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
       stats.dirsWalked++;
       visited.add(dirRel);
       const cachedFiles = cache.dirFiles(dirRel);
-      const layers = scope.layersFor(dirRel, parentLayers, dirAbs);
+      const layers = pre?.layers.get(dirRel) ?? scope.layersFor(dirRel, parentLayers, dirAbs);
       const entries: TreeEntry[] = [];
       const fileMap = new Map<string, CachedFile>();
       let changed = false;
       let dirents: Dirent[];
       try {
-        dirents = readdirSync(dirAbs, { withFileTypes: true });
+        dirents = pre?.dirents.get(dirAbs) ?? readdirSync(dirAbs, { withFileTypes: true });
       } catch (e) {
         if (dirRel === "") throw e;
         unreadable(dirRel);
@@ -145,10 +156,10 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
         } catch {
           continue;
         }
-        let lst: Stats | undefined;
+        let lst: FileStat | undefined;
         if (!isLink) {
           try {
-            lst = lstatSync(abs);
+            lst = lstatOf(abs);
             if (lst.isSymbolicLink()) isLink = true;
           } catch {
             continue;
@@ -243,6 +254,7 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
             buf = readFileSync(abs);
           } catch {
             stats.files--;
+            if (pre?.stats.has(abs) && !existsSync(abs)) continue;
             entries.push({ kind: "x", name: ent.name, hash: null, size: null });
             unreadable(rel);
             continue;

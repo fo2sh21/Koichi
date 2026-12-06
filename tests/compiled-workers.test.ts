@@ -35,4 +35,8 @@ describe("workers in the compiled binary", () => {
   test("index parse workers load and parse in the compiled binary", () => {
     expect(out()).toContain("PARSE:compiledProbe");
   }, 90_000);
+
+  test("the batched lstat worker runs in the compiled binary", () => {
+    expect(out()).toContain("STAT:stat-ok");
+  }, 90_000);
 });
