@@ -4,7 +4,7 @@ import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { rebuildRunProjections } from "../../core/projections.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { sha256Hex, writeManifest } from "../../core/state-dir.ts";
-import { hasObject, rebuildPackIndex, writePack, type ObjectKind, type PackObject } from "../../core/store/packs.ts";
+import { hasObject, readObject, rebuildPackIndex, writePack, type ObjectKind, type PackObject } from "../../core/store/packs.ts";
 import { parseTree } from "../../core/store/tree.ts";
 import { acquireStoreShared } from "../../core/store/store-lease.ts";
 import { revokeGrant } from "../../gateway/grants.ts";
@@ -62,14 +62,17 @@ function verifyObjects(m: BundleManifest, bin: Buffer): Map<string, PackObject> 
 
 function verifyClosure(objects: Map<string, PackObject>, rows: SessionRows, stateDir: string): void {
   const have = (h: string) => objects.has(h) || hasObject(stateDir, h);
+  const isTree = (h: string) => (objects.get(h)?.kind ?? (hasObject(stateDir, h) ? readObject(stateDir, h).kind : null)) === "tree";
   for (const c of rows.checkpoints) {
     if (c["expired_at"] !== null || typeof c["tree_ref"] !== "string") continue;
     if (!have(c["tree_ref"])) throw new Error(`bundle is missing the tree of checkpoint ${String(c["id"])}`);
+    if (!isTree(c["tree_ref"])) throw new Error(`the tree of checkpoint ${String(c["id"])} is not a tree object`);
   }
   for (const o of objects.values()) {
     if (o.kind !== "tree") continue;
     for (const e of parseTree(o.data)) {
       if ((e.kind === "f" || e.kind === "t") && e.hash !== null && !have(e.hash)) throw new Error(`bundle tree ${o.hash} refers to a missing object ${e.hash}`);
+      if (e.kind === "t" && e.hash !== null && !isTree(e.hash)) throw new Error(`bundle tree ${o.hash} has a folder that is not a tree object`);
     }
   }
   assertTreeDepth(objects);
