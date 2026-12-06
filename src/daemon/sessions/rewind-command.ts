@@ -71,12 +71,13 @@ export async function runRewind(
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
   const checkpointId = Number(args);
   const ckpt = deps.db
-    .query("SELECT run_id, event_id FROM checkpoints WHERE id = ?")
-    .get(checkpointId) as { run_id: string; event_id: number } | null;
+    .query("SELECT run_id, event_id, expired_at FROM checkpoints WHERE id = ?")
+    .get(checkpointId) as { run_id: string; event_id: number; expired_at: string | null } | null;
   if (!ckpt) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown checkpoint: ${args}`);
   if (!deps.sessions.runIds(sessionId).includes(ckpt.run_id)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${args} is not in session ${sessionId}`);
   }
+  if (ckpt.expired_at !== null) throw jsonRpcError(ERROR_CODES.invalid_state, `Rewind blocked: checkpoint ${args} expired`);
   const mode = opts.mode ?? "both";
   if (mode === "conversation") return rewindConversation(deps, sessionId, checkpointId, ckpt, opts.report);
   const before = sessionBranches(deps.db, sessionId).length;

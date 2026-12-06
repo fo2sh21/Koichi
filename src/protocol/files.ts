@@ -151,6 +151,7 @@ export const RewindCheckpoint = z.strictObject({
   trigger: z.string().max(64).optional(),
   card: z.string().max(1024).optional(),
   branchId: z.number().int().nonnegative().optional(),
+  expired: z.literal(true).optional(),
 });
 export const RewindBranch = z.strictObject({
   branchId: z.number().int().nonnegative(),

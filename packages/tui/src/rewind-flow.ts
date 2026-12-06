@@ -14,6 +14,7 @@ export interface TimelineCheckpoint {
   trigger?: string;
   card?: string;
   branchId?: number;
+  expired?: boolean;
   flags?: Flag[];
   verifier?: { ok: boolean; label: string } | null;
 }
@@ -71,9 +72,10 @@ export function timelineItems(t: Timeline, kind: FlowKind): ListItem[] {
     const trigger = c.trigger && c.trigger !== c.label ? ` · ${c.trigger}` : "";
     items.push({
       value: c.checkpointId,
-      label: `#${c.checkpointId} ${c.label ?? "checkpoint"}${trigger}${badge}${flags}`,
+      label: `#${c.checkpointId} ${c.label ?? "checkpoint"}${trigger}${badge}${flags}${c.expired ? " · expired" : ""}`,
       ...(c.card ? { detail: clip(c.card, 120) } : {}),
       group: branchGroup(byId.get(c.branchId ?? 0), c.branchId),
+      ...(c.expired && kind === "rewind" ? { disabled: true } : {}),
     });
   }
   if (kind === "rewind") {

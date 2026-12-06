@@ -20,6 +20,7 @@ interface Row {
   trigger: string | null;
   tree_ref: string | null;
   card: string | null;
+  expired_at: string | null;
   ts: string;
   seq: number;
 }
@@ -83,7 +84,7 @@ export function rewindList(deps: SessionDeps, p: { sessionId: string }) {
   const placeholders = runs.map(() => "?").join(",");
   const rows = deps.db
     .query(
-      `SELECT c.id, c.run_id, c.label, c.irreversible, c.verifier, c.trigger, c.tree_ref, c.card, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
+      `SELECT c.id, c.run_id, c.label, c.irreversible, c.verifier, c.trigger, c.tree_ref, c.card, c.expired_at, e.ts, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id IN (${placeholders}) ORDER BY c.id DESC`,
     )
     .all(...runs) as Row[];
   const branches = sessionBranches(deps.db, p.sessionId);
@@ -99,6 +100,7 @@ export function rewindList(deps: SessionDeps, p: { sessionId: string }) {
         ...(r.trigger !== null ? { trigger: r.trigger } : {}),
         ...(card !== null ? { card } : {}),
         ...(branch !== undefined ? { branchId: branch } : {}),
+        ...(r.expired_at !== null ? { expired: true } : {}),
       };
     });
   return {

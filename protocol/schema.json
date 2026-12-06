@@ -2816,6 +2816,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "expired": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "flags": {
                   "items": {
                     "additionalProperties": false,
