@@ -1,5 +1,5 @@
 {
- "capturedFrom": "7867c6b",
+ "capturedFrom": "48fb53b",
  "note": "see tests/golden/deep.ts",
  "scenarios": {
   "direct-read": {
@@ -812,32 +812,6 @@
       "effectClass": "read"
      },
      {},
-     {
-      "nodeId": "loop-1"
-     },
-     {
-      "nodeId": "loop-1"
-     },
-     {
-      "nodeId": "loop-1",
-      "stopReason": "continue"
-     },
-     {},
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "effectClass": "read"
-     },
-     {
-      "nodeId": "loop-1",
-      "tool": "read_file",
-      "ok": true,
-      "effectClass": "read"
-     },
      {},
      {
       "nodeId": "loop-1"
@@ -865,6 +839,35 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
+     {},
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1"
+     },
+     {
+      "nodeId": "loop-1",
+      "stopReason": "continue"
+     },
+     {},
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "effectClass": "read"
+     },
+     {
+      "nodeId": "loop-1",
+      "tool": "read_file",
+      "ok": true,
+      "effectClass": "read"
+     },
+     {},
      {},
      {},
      {
@@ -1061,6 +1064,7 @@
       "effectClass": "read"
      },
      {},
+     {},
      {
       "nodeId": "loop-1"
      },
@@ -1092,6 +1096,7 @@
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
+     {},
      {
       "nodeId": "loop-1"
      },
@@ -1118,6 +1123,7 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {},
      {
       "nodeId": "loop-1"
@@ -1279,6 +1285,7 @@
       "effectClass": "read"
      },
      {},
+     {},
      {
       "nodeId": "loop-1"
      },
@@ -1310,6 +1317,7 @@
       "tool": "read_file",
       "reason": "repeated_call_warning"
      },
+     {},
      {
       "nodeId": "loop-1"
      },
@@ -1336,6 +1344,7 @@
       "ok": true,
       "effectClass": "read"
      },
+     {},
      {},
      {
       "nodeId": "loop-1"

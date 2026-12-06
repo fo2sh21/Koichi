@@ -1,5 +1,5 @@
 {
- "capturedFrom": "1174e5d",
+ "capturedFrom": "48fb53b",
  "note": "normalized [kind, actor, parentKind]; see tests/golden/scenarios.ts",
  "scenarios": {
   "direct-read": {
@@ -860,6 +860,11 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "model.request",
       "kernel",
       null
@@ -893,6 +898,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "transcript.append",
@@ -941,6 +951,11 @@
      ],
      [
       "budget.watch",
+      "kernel",
+      null
+     ],
+     [
+      "transcript.append",
       "kernel",
       null
      ],
@@ -1224,6 +1239,11 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "model.request",
       "kernel",
       null
@@ -1269,6 +1289,11 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "model.request",
       "kernel",
       null
@@ -1302,6 +1327,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "transcript.append",
@@ -1513,6 +1543,11 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "model.request",
       "kernel",
       null
@@ -1558,6 +1593,11 @@
       null
      ],
      [
+      "transcript.append",
+      "kernel",
+      null
+     ],
+     [
       "model.request",
       "kernel",
       null
@@ -1591,6 +1631,11 @@
       "tool.result",
       "tool",
       "tool.approved"
+     ],
+     [
+      "transcript.append",
+      "kernel",
+      null
      ],
      [
       "transcript.append",

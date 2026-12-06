@@ -3,6 +3,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, markDistinctProgress } from "./guards.ts";
+import { maybeNoteDuplicateRead } from "./duplicate-read-note.ts";
 import { canonicalJson, stripEphemeralFields, withLogWriteRetry } from "./log-retry.ts";
 import { pushObservation } from "./observations.ts";
 import type { formatProposalArgsForLog } from "../../tools/write_file.ts";
@@ -78,6 +79,7 @@ export function trackRepeatCall(input: {
   const sig = `${toolName}:${canonicalJson(formatted.logArgs)}`;
   const resultHash = sha256Hex(canonicalJson(stripEphemeralFields(output)));
   callHistory.push({ sig, resultHash });
+  maybeNoteDuplicateRead(rc, toolName, sig, resultHash);
 
   const effectiveRepeat = repeatCountFor(callHistory);
   const prevRepeat = repeatCountFor(callHistory.slice(0, -1));
