@@ -175,7 +175,7 @@ function checkRunCmd(
   if (!parsed.ok) {
     const rawKeystoreDeny = keystoreRawDenyReason(rec.command as string);
     if (rawKeystoreDeny) return { reason: rawKeystoreDeny };
-    return { abs: cwdAbs, size: 0, exists: false, ...base };
+    return { reason: `cannot run an unparseable command: ${parsed.reason}` };
   }
   let selfConfig = false;
   let irreversible = false;
