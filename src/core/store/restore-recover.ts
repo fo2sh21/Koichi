@@ -12,16 +12,27 @@ export function recoverJournal(stateDir: string, j: RestoreJournal, opts: { harn
   if (j.state === "prepared") return { action: "abandoned", touched: false };
   if (j.state === "applied") return { action: "completed" };
   const unsafe: string[] = [];
-  for (const op of j.ops) {
+  const safe = j.ops.map((op) => {
+    let ok = true;
     for (const rel of op.kind === "rename" ? [op.from, op.path] : [op.path]) {
       try {
         checkOpPath(j.rootReal, rel, { stateDir, harnessRoot: opts.harnessRoot });
       } catch {
+        ok = false;
         if (!unsafe.includes(rel)) unsafe.push(rel);
       }
     }
+    return ok;
+  });
+  if (unsafe.length > 0) {
+    for (let k = j.ops.length - 1; k >= 0; k--) {
+      const op = j.ops[k] as (typeof j.ops)[number];
+      if (safe[k] && opDiskStatus(j.rootReal, op, j.caseInsensitive) === "after") {
+        revertRestoreOp(stateDir, j.rootReal, op, j.caseInsensitive);
+      }
+    }
+    return { action: "conflict", paths: unsafe };
   }
-  if (unsafe.length > 0) return { action: "conflict", paths: unsafe };
   const statuses = j.ops.map((op) => opDiskStatus(j.rootReal, op, j.caseInsensitive));
   const neither: string[] = [];
   j.ops.forEach((op, i) => {
