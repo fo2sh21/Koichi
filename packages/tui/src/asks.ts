@@ -32,6 +32,15 @@ export function isUserAsk(ask: OpenAsk): boolean {
   return ask.kind === "ask_user" || ask.argHash === undefined;
 }
 
+function choiceForText(ask: OpenAsk, text: string): AskChoice | undefined {
+  if (ask.kind === "verification" || isUserAsk(ask)) return undefined;
+  const choices = askChoices(ask);
+  const direct = choices.find((c) => c.key === text);
+  if (direct !== undefined) return direct;
+  if (text === "y") return choices[0];
+  return undefined;
+}
+
 export interface AskHost {
   client: DaemonClient;
   store: TuiStore;
@@ -139,9 +148,11 @@ export class AskController {
     const ask = this.current();
     if (!ask) return false;
     if (this.denyMode()) {
+      const match = choiceForText(ask, trimmed);
       this.denyFor = null;
       this.h.input.clear();
-      void this.answer(ask, "deny", trimmed);
+      if (match !== undefined) void this.answer(ask, "deny");
+      else void this.answer(ask, "deny", trimmed);
       return true;
     }
     if (isUserAsk(ask)) {
@@ -151,8 +162,10 @@ export class AskController {
       return true;
     }
     if (trimmed.length === 0 || ask.kind === "verification") return true;
+    const match = choiceForText(ask, trimmed);
     this.h.input.clear();
-    void this.answer(ask, "deny", trimmed);
+    if (match !== undefined) void this.answer(ask, match.decision);
+    else void this.answer(ask, "deny", trimmed);
     return true;
   }
 
