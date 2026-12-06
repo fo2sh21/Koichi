@@ -32,6 +32,7 @@ import {
   testCommandVerifier,
   recordModelWrittenPaths,
   shouldCheckpointWorkspace,
+  settleWorkspace,
   takePostExecCheckpoint,
   takePreExecCheckpoint,
 } from "./model-written.ts";
@@ -322,6 +323,7 @@ export async function dispatchSingleTool(
   const byScript = rc.currentCaller?.kind === "script";
   try {
     if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
+      await settleWorkspace(opts.projectRoot, opts.stateDir);
       try {
         preExecManifestRef = takePreExecCheckpoint({
           db,
@@ -371,6 +373,7 @@ export async function dispatchSingleTool(
   } catch (e) {
     if (preExecManifestRef !== null) {
       const failedVerifier = testCommandVerifier(toolName, frozenArgs, undefined, true);
+      await settleWorkspace(opts.projectRoot, opts.stateDir);
       try {
         takePostExecCheckpoint({
           db,
@@ -545,6 +548,7 @@ export async function dispatchSingleTool(
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;
     const verifier = testCommandVerifier(toolName, frozenArgs, output, false);
+    await settleWorkspace(opts.projectRoot, opts.stateDir);
     try {
       postTree = takePostExecCheckpoint({
         db,

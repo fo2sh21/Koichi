@@ -10,6 +10,7 @@ export interface TreeCheckpointInput {
   harnessRoot?: string;
   createdAtMs?: number;
   snapshot?: SnapshotResult;
+  watched?: boolean;
 }
 
 export interface TreeCheckpointDraft {
@@ -18,6 +19,7 @@ export interface TreeCheckpointDraft {
   worldFingerprint: string;
   treeRef: string;
   skipped: CheckpointSkipped;
+  watchMismatch: boolean;
 }
 
 export function buildTreeCheckpoint(input: TreeCheckpointInput): TreeCheckpointDraft {
@@ -27,6 +29,7 @@ export function buildTreeCheckpoint(input: TreeCheckpointInput): TreeCheckpointD
       rootReal: input.rootReal,
       stateDir: input.stateDir ?? defaultStateDir(),
       harnessRoot: input.harnessRoot,
+      watched: input.watched,
     });
   const skipped: CheckpointSkipped = {
     large: snap.skipped.large,
@@ -51,5 +54,6 @@ export function buildTreeCheckpoint(input: TreeCheckpointInput): TreeCheckpointD
     worldFingerprint: snap.treeRef,
     treeRef: snap.treeRef,
     skipped,
+    watchMismatch: snap.watchMismatch === true,
   };
 }

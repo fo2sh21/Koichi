@@ -159,6 +159,7 @@ export function createTreeCheckpoint(
     stateDir?: string;
     harnessRoot?: string;
     snapshot?: SnapshotResult;
+    watched?: boolean;
     preRestoreFor?: number;
     journalId?: string;
     verifier?: VerifierInput;
@@ -184,8 +185,9 @@ function commitTreeCheckpoint(
     stateDir: opts.stateDir,
     harnessRoot: opts.harnessRoot,
     snapshot: opts.snapshot,
+    watched: opts.watched,
   });
-  const { manifest, fileCount, worldFingerprint, treeRef, skipped } = draft;
+  const { manifest, fileCount, worldFingerprint, treeRef, skipped, watchMismatch } = draft;
   const manifestRef = writeManifest(opts.stateDir, manifest);
   const verifier = opts.verifier
     ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier })
@@ -208,6 +210,7 @@ function commitTreeCheckpoint(
         ...(opts.preRestoreFor !== undefined ? { preRestoreFor: opts.preRestoreFor } : {}),
         ...(opts.journalId !== undefined ? { journalId: opts.journalId } : {}),
         ...(verifier ? { verifier: { ok: verifier.ok, kind: verifier.kind, label: verifier.label } } : {}),
+        ...(watchMismatch ? { watchMismatch: true } : {}),
       },
       { actor: "kernel" },
     );
@@ -261,6 +264,7 @@ export function createCheckpoint(
           rootReal,
           stateDir: opts.stateDir ?? defaultStateDir(),
           harnessRoot: opts.harnessRoot,
+          watched: true,
         });
         try {
           const sess = db
@@ -306,6 +310,7 @@ export function createCheckpoint(
       reversible: opts.reversible,
       stateDir: opts.stateDir,
       harnessRoot: opts.harnessRoot,
+      watched: label === "PRE_EXEC" || label === "POST_EXEC" || label === "POST_VERIFIER",
       ...(opts.verifier ? { verifier: opts.verifier } : {}),
     });
   }

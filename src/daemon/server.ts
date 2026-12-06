@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { closeIndexServices } from "../index/services.ts";
+import { closeWorkspaceWatchers } from "../core/store/watcher.ts";
 import { openLog } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
@@ -197,6 +198,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
     await stopAllTurns(sessions, 5000);
     await stopAllGraphRuns(db, 5000);
     await closeIndexServices().catch(() => undefined);
+    closeWorkspaceWatchers();
     fanout.close();
     for (const ch of [...channels]) {
       try {

@@ -26,6 +26,7 @@ export const SKIP_DIRS: ReadonlySet<string> = new Set(
 
 export interface SnapshotScope {
   rootReal: string;
+  cacheVariant: string;
   isFloor(abs: string): boolean;
   layersFor(dirRel: string, parent: readonly IgnoreLayer[], dirAbs: string): IgnoreLayer[];
   ignored(layers: readonly IgnoreLayer[], rel: string, isDir: boolean): boolean;
@@ -65,6 +66,7 @@ export function snapshotScope(
 
   return {
     rootReal,
+    cacheVariant: harnessRootReal !== undefined && containedIn(rootReal, harnessRootReal) ? harnessRootReal : "",
     isFloor(abs: string): boolean {
       if (floor(abs)) return true;
       if (harnessRootReal !== undefined && containedIn(harnessRootReal, abs)) return true;

@@ -33,15 +33,46 @@ export interface StatCache {
   close(): void;
 }
 
-export function statCachePath(stateDir: string, rootReal: string): string {
-  const norm = process.platform === "win32" ? rootReal.toLowerCase() : rootReal;
+interface OwnedStatCache extends StatCache {
+  forget(): void;
+}
+
+const kept = new Map<string, OwnedStatCache>();
+
+export function openKeptStatCache(stateDir: string, rootReal: string, variant = ""): StatCache {
+  const path = statCachePath(stateDir, rootReal, variant);
+  let c = kept.get(path);
+  if (c === undefined) {
+    c = openOwnedStatCache(stateDir, rootReal, variant);
+    kept.set(path, c);
+  }
+  const owned = c;
+  return { ...owned, close: () => owned.forget() };
+}
+
+export function closeKeptStatCaches(): void {
+  for (const c of kept.values()) {
+    try {
+      c.close();
+    } catch {}
+  }
+  kept.clear();
+}
+
+export function statCachePath(stateDir: string, rootReal: string, variant = ""): string {
+  const key = variant === "" ? rootReal : `${rootReal}\u0000${variant}`;
+  const norm = process.platform === "win32" ? key.toLowerCase() : key;
   const id = sha256Hex(norm).slice(0, 16);
   return join(resolve(stateDir), "statcache", `${id}.db`);
 }
 
-export function openStatCache(stateDir: string, rootReal: string): StatCache {
+export function openStatCache(stateDir: string, rootReal: string, variant = ""): StatCache {
+  return openOwnedStatCache(stateDir, rootReal, variant);
+}
+
+function openOwnedStatCache(stateDir: string, rootReal: string, variant: string): OwnedStatCache {
   ensureSafeDir(join(resolve(stateDir), "statcache"));
-  const db: SqlDb = openDatabase(statCachePath(stateDir, rootReal));
+  const db: SqlDb = openDatabase(statCachePath(stateDir, rootReal, variant));
   db.exec("PRAGMA busy_timeout = 5000");
   for (const deadline = Date.now() + 5000; ; ) {
     try {
@@ -184,6 +215,10 @@ export function openStatCache(stateDir: string, rootReal: string): StatCache {
     },
     finish(startMs: number): void {
       putMeta.run(String(startMs));
+    },
+    forget(): void {
+      filesByDir = undefined;
+      treesByDir = undefined;
     },
     close(): void {
       db.close();

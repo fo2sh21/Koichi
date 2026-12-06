@@ -10,6 +10,8 @@ import { defaultStateDir } from "../../core/state-dir.ts";
 import { diffTrees } from "../../core/store/diff.ts";
 import { isTreeManifest, loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import { snapshotWorkspace } from "../../core/store/snapshot.ts";
+import { noteWorkspaceWrite, settleWorkspaceWatcher } from "../../core/store/watcher.ts";
+import { rootRealOf } from "../../tools/paths.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { hashCanonicalPath, type Classification, type ToolDef } from "../../tools/contracts.ts";
 import { hashFileSync } from "../../tools/read-set.ts";
@@ -46,7 +48,10 @@ export function shouldCheckpointWorkspace(
 }
 
 function addAbs(target: Set<string>, value: unknown): void {
-  if (typeof value === "string" && value.length > 0) target.add(value);
+  if (typeof value === "string" && value.length > 0) {
+    target.add(value);
+    noteWorkspaceWrite(value);
+  }
 }
 
 function addMovedRecords(target: Set<string>, records: unknown, fromKey: string, toKey: string): void {
@@ -80,6 +85,10 @@ export function recordModelWrittenPaths(
     return;
   }
   addAbs(target, verdictAbs ?? out.abs);
+}
+
+export async function settleWorkspace(projectRoot: string, stateDir: string | undefined): Promise<void> {
+  await settleWorkspaceWatcher(rootRealOf(projectRoot), stateDir ?? defaultStateDir());
 }
 
 export function takePostExecCheckpoint(opts: {

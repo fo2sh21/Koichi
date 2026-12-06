@@ -2,11 +2,12 @@ import { lstatSync, readdirSync, readFileSync, statSync, type Dirent, type Stats
 import { join } from "node:path";
 import { sha256Hex } from "../state-dir.ts";
 import { bytesContainSecret } from "./credential-bytes.ts";
+import { watchedSnapshot, workspaceWatchingEnabled } from "./watcher.ts";
 import { hasObject, refreshPackIndexIfStale, writePack, SNAPSHOT_MAX_BYTES, type PackObject } from "./packs.ts";
 import { encodeTree, type TreeEntry } from "./tree.ts";
 import { snapshotScope, SKIP_DIRS } from "./scope.ts";
 import { acquireStoreShared } from "./store-lease.ts";
-import { openStatCache, type CachedFile } from "./stat-cache.ts";
+import { openKeptStatCache, openStatCache, type CachedFile } from "./stat-cache.ts";
 import type { IgnoreLayer } from "../../index/ignore.ts";
 
 export interface SnapshotStats {
@@ -27,43 +28,45 @@ export interface SnapshotResult {
   stats: SnapshotStats;
   skipped: { large: string[]; secret: string[] };
   unreadablePaths: string[];
+  watchMismatch?: boolean;
+}
+
+export interface SnapshotOptions {
+  rootReal: string;
+  stateDir: string;
+  harnessRoot?: string;
+  dirty?: ReadonlySet<string>;
+  noCache?: boolean;
+  watched?: boolean;
 }
 
 const BLOB_FLUSH_BYTES = 64 * 1024 * 1024;
 const SKIPPED_CAP = 200;
 
-export function snapshotWorkspace(opts: {
-  rootReal: string;
-  stateDir: string;
-  harnessRoot?: string;
-  dirty?: ReadonlySet<string>;
-  noCache?: boolean;
-}): SnapshotResult {
+export function snapshotWorkspace(opts: SnapshotOptions): SnapshotResult {
   const lease = acquireStoreShared(opts.stateDir);
   try {
     refreshPackIndexIfStale(opts.stateDir);
-    return snapshotWorkspaceInner(opts);
+    if (!opts.watched || opts.dirty !== undefined || opts.noCache) return snapshotWorkspaceInner(opts);
+    return watchedSnapshot(opts, snapshotWorkspaceInner);
   } finally {
     lease.release();
   }
 }
 
-function snapshotWorkspaceInner(opts: {
-  rootReal: string;
-  stateDir: string;
-  harnessRoot?: string;
-  dirty?: ReadonlySet<string>;
-  noCache?: boolean;
-}): SnapshotResult {
+function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
   const { rootReal, stateDir, harnessRoot, dirty, noCache } = opts;
   const scope = snapshotScope(rootReal, stateDir, harnessRoot);
-  const cache = openStatCache(stateDir, rootReal);
+  const cache = workspaceWatchingEnabled()
+    ? openKeptStatCache(stateDir, rootReal, scope.cacheVariant)
+    : openStatCache(stateDir, rootReal, scope.cacheVariant);
   try {
     const startMs = Date.now();
     const prevLast = cache.lastStartMs();
     const ignoreEdited = [...(dirty ?? [])].some((p) => /(^|[\\/])(\.gitignore|\.git[\\/]info[\\/]exclude)$/i.test(p));
     const useWatched = dirty !== undefined && prevLast > 0 && !ignoreEdited;
     let dirtyFolders: Set<string> | undefined;
+    const exactDirty = new Set<string>();
     if (useWatched) {
       dirtyFolders = new Set<string>([""]);
       for (const p of dirty!) {
@@ -71,6 +74,7 @@ function snapshotWorkspaceInner(opts: {
         const trimmed = norm.replace(/^\/+/, "");
         if (trimmed === "" || trimmed === ".") continue;
         dirtyFolders.add(trimmed);
+        exactDirty.add(trimmed);
         const parts = trimmed.split("/");
         for (let i = 0; i < parts.length; i++) {
           dirtyFolders.add(parts.slice(0, i).join("/"));
@@ -115,7 +119,7 @@ function snapshotWorkspaceInner(opts: {
       stats.unreadable++;
       tainted = true;
     };
-    const walk = (dirAbs: string, dirRel: string, parentLayers: readonly IgnoreLayer[]): string | null => {
+    const walk = (dirAbs: string, dirRel: string, parentLayers: readonly IgnoreLayer[], deep = false): string | null => {
       stats.dirsWalked++;
       visited.add(dirRel);
       const cachedFiles = cache.dirFiles(dirRel);
@@ -167,14 +171,14 @@ function snapshotWorkspaceInner(opts: {
             stats.ignored++;
             continue;
           }
-          if (!noCache && useWatched && !dirtyFolders!.has(rel)) {
+          if (!noCache && useWatched && !deep && !dirtyFolders!.has(rel)) {
             const cachedTree = cache.dirTree(rel);
             if (cachedTree !== undefined && hasObject(stateDir, cachedTree)) {
               entries.push({ kind: "t", name: ent.name, hash: cachedTree, size: null });
               continue;
             }
           }
-          const childHash = walk(abs, rel, layers);
+          const childHash = walk(abs, rel, layers, deep || exactDirty.has(rel));
           entries.push(childHash === null ? { kind: "x", name: ent.name, hash: null, size: null } : { kind: "t", name: ent.name, hash: childHash, size: null });
           continue;
         }

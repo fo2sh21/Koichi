@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
+import { settleWorkspace } from "./engine/model-written.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, recordGrant } from "../gateway/grants.ts";
 import { ensurePlanDir } from "../gateway/plan-carve.ts";
 import { defaultRegistry } from "../tools/registry.ts";
@@ -174,6 +175,7 @@ export async function runGraph(
 
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "kernel"));
     if (opts.turnCheckpoint === true) {
+      await settleWorkspace(opts.projectRoot, opts.stateDir);
       withLogWriteRetry("createCheckpoint.PRE_TURN", () =>
         createCheckpoint(db, runId, {
           label: "PRE_TURN",

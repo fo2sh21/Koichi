@@ -3,6 +3,7 @@ import { openLog } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { pruneIndexes } from "../index/prune.ts";
+import { enableWorkspaceWatching } from "../core/store/watcher.ts";
 import { startDaemon } from "./server.ts";
 import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
 
@@ -38,6 +39,7 @@ export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCo
     }
     throw e;
   }
+  enableWorkspaceWatching();
   const stop = (): void => {
     void daemon.close();
   };
@@ -46,6 +48,7 @@ export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCo
   try {
     await daemon.waitClosed();
   } finally {
+    enableWorkspaceWatching(false);
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
     if (ownedDb) {
