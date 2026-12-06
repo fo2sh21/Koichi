@@ -67,7 +67,7 @@ describe("todo tool and tail", () => {
         : stubTurn({ text: "done" }),
     );
     const out = await runGraph(db, "todo-tail", loop(), { mode: "build", projectRoot: root, stateDir, provider, profile, registry });
-    expect(out.status).toBe("succeeded");
+    expect(out.status).toBe("done_unverified");
     expect(provider.requests.length).toBe(2);
     const tail = lastText(provider.requests[1]!);
     expect(tail).toContain("Todo:");

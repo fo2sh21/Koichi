@@ -246,6 +246,12 @@ export function completeRunOrAwaitUnverified(
     );
   }
 
+  const openTodos = rc.todo.filter((t) => t.status !== "done");
+  if (openTodos.length > 0) {
+    const detail = `open todos: ${openTodos.map((t) => `[${t.status}] ${t.content}`).join("; ")}`;
+    return finishDoneUnverified(rc, "open_todos", [], detail);
+  }
+
   releaseActiveLeaseSafe(rc);
   withLogWriteRetry("finishRun.completed", () =>
     finishRun(
