@@ -85,7 +85,7 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
   try {
     const startMs = Date.now();
     const prevLast = cache.lastStartMs();
-    const ignoreEdited = [...(dirty ?? [])].some((p) => /(^|[\\/])(\.gitignore|\.git[\\/]info[\\/]exclude)$/i.test(p));
+    const ignoreEdited = [...(dirty ?? [])].some((p) => /(^|[\\/])(\.gitignore|\.git[\\/]info[\\/]exclude)$|^[\\/]*\.git$/i.test(p));
     const useWatched = dirty !== undefined && prevLast > 0 && !ignoreEdited;
     let dirtyFolders: Set<string> | undefined;
     const exactDirty = new Set<string>();
