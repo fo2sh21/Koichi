@@ -21,6 +21,7 @@ import {
 } from "../state-dir.ts";
 
 export type ObjectKind = "blob" | "tree";
+export type PackKind = ObjectKind | "mixed";
 
 export interface PackObject {
   hash: string;
@@ -45,6 +46,7 @@ interface TrailerObject {
   hash: string;
   offset: number;
   length: number;
+  kind: ObjectKind;
 }
 
 const indexes = new Map<string, Map<string, IndexEntry>>();
@@ -81,7 +83,7 @@ function isTrailerObject(value: unknown, dataLength: number): value is TrailerOb
   );
 }
 
-export function readPackTrailer(packFile: string): { kind: ObjectKind; objects: TrailerObject[] } {
+export function readPackTrailer(packFile: string): { kind: PackKind; objects: TrailerObject[] } {
   const st = lstatSync(packFile);
   if (st.isSymbolicLink() || !st.isFile() || st.size < FOOTER_BYTES) {
     throw new Error(`bad pack file: ${packFile}`);
@@ -105,27 +107,33 @@ export function readPackTrailer(packFile: string): { kind: ObjectKind; objects: 
       kind: unknown;
       objects: unknown;
     };
-    if (typeof parsed !== "object" || parsed === null || parsed.v !== 1) {
+    if (typeof parsed !== "object" || parsed === null || (parsed.v !== 1 && parsed.v !== 2)) {
       throw new Error(`bad pack trailer: ${packFile}`);
     }
-    if (parsed.kind !== "blob" && parsed.kind !== "tree") {
+    const mixed = parsed.v === 2;
+    if (mixed ? parsed.kind !== "mixed" : parsed.kind !== "blob" && parsed.kind !== "tree") {
       throw new Error(`bad pack trailer: ${packFile}`);
     }
+    const packKind = parsed.kind as PackKind;
     if (!Array.isArray(parsed.objects)) {
       throw new Error(`bad pack trailer: ${packFile}`);
     }
     const objects: TrailerObject[] = [];
     for (const item of parsed.objects) {
-      if (!Array.isArray(item) || item.length !== 3) {
+      if (!Array.isArray(item) || item.length !== (mixed ? 4 : 3)) {
         throw new Error(`bad pack trailer: ${packFile}`);
       }
-      const candidate: unknown = { hash: item[0], offset: item[1], length: item[2] };
+      const kind: unknown = mixed ? item[3] : packKind;
+      if (kind !== "blob" && kind !== "tree") {
+        throw new Error(`bad pack trailer: ${packFile}`);
+      }
+      const candidate: unknown = { hash: item[0], offset: item[1], length: item[2], kind };
       if (!isTrailerObject(candidate, dataLength)) {
         throw new Error(`bad pack trailer: ${packFile}`);
       }
       objects.push(candidate);
     }
-    return { kind: parsed.kind, objects };
+    return { kind: packKind, objects };
   } finally {
     closeSync(fd);
   }
@@ -147,7 +155,7 @@ function scanInto(packsDir: string, map: Map<string, IndexEntry>, bad: string[] 
       const trailer = readPackTrailer(packFile);
       for (const o of trailer.objects) {
         if (!map.has(o.hash)) {
-          map.set(o.hash, { packFile, offset: o.offset, length: o.length, kind: trailer.kind });
+          map.set(o.hash, { packFile, offset: o.offset, length: o.length, kind: o.kind });
         }
       }
     } catch {
@@ -216,15 +224,18 @@ export function readObject(stateDir: string | undefined, hash: string): { kind: 
 
 export function writePack(
   stateDir: string | undefined,
-  kind: ObjectKind,
+  kind: PackKind,
   objects: readonly PackObject[],
   opts?: { allowExisting?: boolean },
 ): string | null {
-  if (kind !== "blob" && kind !== "tree") {
+  if (kind !== "blob" && kind !== "tree" && kind !== "mixed") {
     throw new Error(`invalid pack kind: ${String(kind)}`);
   }
   for (const o of objects) {
-    if (o.kind !== kind) {
+    if (o.kind !== "blob" && o.kind !== "tree") {
+      throw new Error(`invalid object kind: ${String(o.kind)} for ${o.hash}`);
+    }
+    if (kind !== "mixed" && o.kind !== kind) {
       throw new Error(`mixed pack kinds: expected ${kind}, got ${o.kind} for ${o.hash}`);
     }
     if (o.data.length > SNAPSHOT_MAX_BYTES) {
@@ -248,19 +259,20 @@ export function writePack(
   const packsDir = ensureSafeDir(join(ensureSafeDir(join(root, "objects")), "packs"));
   const packId = randomBytes(16).toString("hex");
   let offset = 0;
-  const trailerObjects: Array<[string, number, number]> = [];
+  const trailerObjects: Array<[string, number, number, ObjectKind]> = [];
   for (const o of fresh) {
-    trailerObjects.push([o.hash, offset, o.data.length]);
+    trailerObjects.push([o.hash, offset, o.data.length, o.kind]);
     offset += o.data.length;
   }
-  const trailerBuf = Buffer.from(JSON.stringify({ v: 1, kind, objects: trailerObjects }), "utf8");
+  const listed = kind === "mixed" ? trailerObjects : trailerObjects.map(([h, off, len]) => [h, off, len]);
+  const trailerBuf = Buffer.from(JSON.stringify({ v: kind === "mixed" ? 2 : 1, kind, objects: listed }), "utf8");
   const lengthBuf = Buffer.alloc(8);
   lengthBuf.writeBigUInt64BE(BigInt(trailerBuf.length));
   const payload = Buffer.concat([...fresh.map((o) => o.data), trailerBuf, lengthBuf, Buffer.from(MAGIC, "ascii")]);
   const target = join(packsDir, `${packId}.pack`);
   writeTmpThenRename(join(packsDir, `${packId}.pack.tmp`), target, payload, 0o600);
-  for (const [hash, off, length] of trailerObjects) {
-    if (opts?.allowExisting || !index.has(hash)) index.set(hash, { packFile: target, offset: off, length, kind });
+  for (const [hash, off, length, objKind] of trailerObjects) {
+    if (opts?.allowExisting || !index.has(hash)) index.set(hash, { packFile: target, offset: off, length, kind: objKind });
   }
   return packId;
 }

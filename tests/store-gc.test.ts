@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { createCheckpoint } from "../src/core/checkpoints.ts";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import { sha256Hex } from "../src/core/state-dir.ts";
-import { hasObject, readObject, writePack } from "../src/core/store/packs.ts";
+import { hasObject, readObject, rebuildPackIndex, writePack } from "../src/core/store/packs.ts";
+import { encodeTree } from "../src/core/store/tree.ts";
 import { runStoreGc } from "../src/core/store/gc.ts";
 import { setCheckpointPinned } from "../src/core/store/retention.ts";
 import { tryAcquireStoreExclusive } from "../src/core/store/store-lease.ts";
@@ -251,6 +252,36 @@ describe("store gc", () => {
       expect(hasObject(stateDir, bigHash)).toBe(false);
       expect(hasObject(stateDir, smallHash)).toBe(true);
       expect(after.filter((f) => before.includes(f))).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("rewriting a mixed pack keeps each object's kind", () => {
+    const { stateDir } = scratch("rewrite-mixed");
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r1");
+      const big = Buffer.alloc(400, "x");
+      const live = Buffer.from("live-blob");
+      const liveHash = sha256Hex(live);
+      const tree = encodeTree([{ kind: "f", name: "a.txt", hash: liveHash, size: live.length }]);
+      const treeHash = sha256Hex(tree);
+      writePack(stateDir, "mixed", [
+        { hash: sha256Hex(big), kind: "blob", data: big },
+        { hash: liveHash, kind: "blob", data: live },
+        { hash: treeHash, kind: "tree", data: tree },
+      ]);
+      appendEvent(db, "r1", "tool.result", { tool: "probe", ok: true, ref: treeHash }, { actor: "tool" });
+      const t0 = Date.now();
+      oldify(stateDir, t0 - 60_000);
+      runStoreGc(db, stateDir, { nowMs: t0, graceMs: 1_000 });
+      const r2 = runStoreGc(db, stateDir, { nowMs: t0 + 2_000, graceMs: 1_000 });
+      expect(r2.packsRewritten).toBe(1);
+      rebuildPackIndex(stateDir);
+      expect(hasObject(stateDir, sha256Hex(big))).toBe(false);
+      expect(readObject(stateDir, liveHash)).toEqual({ kind: "blob", data: live });
+      expect(readObject(stateDir, treeHash)).toEqual({ kind: "tree", data: tree });
     } finally {
       db.close();
     }

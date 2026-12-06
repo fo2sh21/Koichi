@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { createCheckpoint, rollbackToCheckpoint } from "../src/core/checkpoints.ts";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import { readBlob, sha256Hex, writeManifest } from "../src/core/state-dir.ts";
+import { readObject, writePack } from "../src/core/store/packs.ts";
 import { verifyStore } from "../src/core/store/verify.ts";
 import { hashCanonicalPath } from "../src/tools/contracts.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
@@ -95,6 +96,8 @@ describe("store verify", () => {
     const db = openLog(":memory:");
     try {
       seedRun(root, stateDir, db, "r1");
+      writeFileSync(join(root, "b.txt"), "second pack");
+      createCheckpoint(db, "r1", { label: "c1", projectRoot: root, stateDir });
       const files = packFilesFull(stateDir);
       expect(files.length).toBeGreaterThanOrEqual(2);
       const [badTrailer, badObject] = files;
@@ -144,6 +147,8 @@ describe("store verify", () => {
       startRun(db, "r1");
       const a = join(root, "a.txt");
       const ck = createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      const treeRef = (db.query("SELECT tree_ref FROM checkpoints WHERE id = ?").get(ck.checkpointId) as { tree_ref: string }).tree_ref;
+      writePack(stateDir, "tree", [{ hash: treeRef, kind: "tree", data: readObject(stateDir, treeRef).data }], { allowExisting: true });
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs: a, stateDir });
       appendEvent(
         db,

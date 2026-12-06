@@ -288,12 +288,9 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
     };
 
     const treeRef = walk(rootReal, "", [])!;
-    flushBlobs();
-    if (treeQueue.size > 0) {
-      const objs: PackObject[] = [];
-      for (const [hash, data] of treeQueue) objs.push({ hash, kind: "tree", data });
-      writePack(stateDir, "tree", objs);
-    }
+    const last: PackObject[] = [...blobQueue];
+    for (const [hash, data] of treeQueue) last.push({ hash, kind: "tree", data });
+    if (last.length > 0) writePack(stateDir, "mixed", last);
     if (!tainted) {
       cache.commitDirs(pending);
       const dropped = !useWatched && cache.dropDirsNotIn(visited);

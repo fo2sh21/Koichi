@@ -6,6 +6,7 @@ import {
   SNAPSHOT_MAX_BYTES,
   hasObject,
   readObject,
+  readPackTrailer,
   rebuildPackIndex,
   writePack,
   type PackObject,
@@ -122,6 +123,24 @@ describe("pack object store", () => {
       expect(readObject(dir, b1.hash).data.toString("utf8")).toBe("one");
       expect(readObject(dir, b2.hash).data.toString("utf8")).toBe("two");
       expect(readObject(dir, t1.hash).kind).toBe("tree");
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test("a mixed pack holds blobs and trees in one file and keeps each kind", () => {
+    const dir = tempDir();
+    try {
+      const b1 = blob("mixed-a");
+      const t1 = treePack();
+      expect(writePack(dir, "mixed", [b1, t1])).toMatch(/^[0-9a-f]{32}$/);
+      const file = packFileIn(dir);
+      const trailer = readPackTrailer(file);
+      expect(trailer.kind).toBe("mixed");
+      expect(trailer.objects.map((o) => o.kind)).toEqual(["blob", "tree"]);
+      rebuildPackIndex(dir);
+      expect(readObject(dir, b1.hash)).toEqual({ kind: "blob", data: b1.data });
+      expect(readObject(dir, t1.hash)).toEqual({ kind: "tree", data: t1.data });
     } finally {
       cleanup(dir);
     }

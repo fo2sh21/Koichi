@@ -23,6 +23,7 @@ import {
   rebuildPackIndex,
   writePack,
   type ObjectKind,
+  type PackKind,
 } from "./packs.ts";
 import { tryAcquireStoreExclusive } from "./store-lease.ts";
 import { expireCheckpoints } from "./retention.ts";
@@ -55,11 +56,12 @@ interface ScannedObject {
   hash: string;
   offset: number;
   length: number;
+  kind: ObjectKind;
 }
 
 interface ScannedPack {
   file: string;
-  kind: ObjectKind;
+  kind: PackKind;
   mtimeMs: number;
   size: number;
   objects: ScannedObject[];
@@ -237,7 +239,7 @@ function runGc(db: Database, stateDir: string, opts?: RunStoreGcOptions): GcRepo
           if (sweptBytes * 2 > totalBytes) {
             const liveObjects = live.map((o) => ({
               hash: o.hash,
-              kind: pack.kind,
+              kind: o.kind,
               data: readPackSlice(pack.file, o.offset, o.length),
             }));
             const packId = writePack(stateDir, pack.kind, liveObjects, { allowExisting: true });
