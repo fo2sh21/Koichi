@@ -78,6 +78,7 @@ function snapshotWorkspaceInner(opts: {
       }
     }
 
+    if (!useWatched && !noCache) cache.preloadAll();
     const stats: SnapshotStats = {
       files: 0,
       dirsWalked: 0,
@@ -93,7 +94,7 @@ function snapshotWorkspaceInner(opts: {
     const skippedLarge: string[] = [];
     const skippedSecret: string[] = [];
     const visited = new Set<string>();
-    const pending = new Map<string, { files: Map<string, CachedFile>; tree: string }>();
+    const pending: Array<{ dirRel: string; files: Map<string, CachedFile>; tree: string }> = [];
     const blobQueue: PackObject[] = [];
     let queuedBytes = 0;
     const blobSeen = new Set<string>();
@@ -121,6 +122,7 @@ function snapshotWorkspaceInner(opts: {
       const layers = scope.layersFor(dirRel, parentLayers, dirAbs);
       const entries: TreeEntry[] = [];
       const fileMap = new Map<string, CachedFile>();
+      let changed = false;
       let dirents: Dirent[];
       try {
         dirents = readdirSync(dirAbs, { withFileTypes: true });
@@ -231,6 +233,7 @@ function snapshotWorkspaceInner(opts: {
           hash = cached.hash;
           secret = cached.secret;
         } else {
+          changed = true;
           let buf: Buffer;
           try {
             buf = readFileSync(abs);
@@ -276,7 +279,7 @@ function snapshotWorkspaceInner(opts: {
         treeQueue.set(treeHash, data);
         stats.newTrees++;
       }
-      pending.set(dirRel, { files: fileMap, tree: treeHash });
+      if (changed || fileMap.size !== cachedFiles.size || cache.dirTree(dirRel) !== treeHash) pending.push({ dirRel, files: fileMap, tree: treeHash });
       return treeHash;
     };
 
@@ -288,9 +291,9 @@ function snapshotWorkspaceInner(opts: {
       writePack(stateDir, "tree", objs);
     }
     if (!tainted) {
-      for (const [dirRel, v] of pending) cache.commitDir(dirRel, v.files, v.tree);
-      if (!useWatched) cache.dropDirsNotIn(visited);
-      cache.finish(startMs);
+      cache.commitDirs(pending);
+      const dropped = !useWatched && cache.dropDirsNotIn(visited);
+      if (pending.length > 0 || dropped) cache.finish(startMs);
     }
     return { treeRef, stats, skipped: { large: skippedLarge, secret: skippedSecret }, unreadablePaths };
   } finally {
