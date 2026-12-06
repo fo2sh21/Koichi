@@ -9,7 +9,7 @@ import { snapshotScope, SKIP_DIRS } from "./scope.ts";
 import { acquireStoreShared } from "./store-lease.ts";
 import { openKeptStatCache, openStatCache, type CachedFile } from "./stat-cache.ts";
 import { prefetchTree } from "./prefetch.ts";
-import type { FileStat } from "./stat-batch.ts";
+import { lstatMany, type FileStat } from "./stat-batch.ts";
 import type { IgnoreLayer } from "../../index/ignore.ts";
 
 export interface SnapshotStats {
@@ -57,6 +57,25 @@ export function snapshotWorkspace(opts: SnapshotOptions): SnapshotResult {
   }
 }
 
+class StaleListing extends Error {}
+
+function lstatOrNull(abs: string): FileStat | null {
+  try {
+    return lstatSync(abs);
+  } catch {
+    return null;
+  }
+}
+
+function statFolders(paths: string[]): Map<string, FileStat | null> {
+  const rows = lstatMany(paths) ?? paths.map(lstatOrNull);
+  return new Map(paths.map((p, i) => [p, rows[i] ?? null] as const));
+}
+
+function sameStat(a: FileStat | null | undefined, b: FileStat | null | undefined): boolean {
+  return a != null && b != null && a.mtimeMs === b.mtimeMs && a.size === b.size && a.ino === b.ino;
+}
+
 function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
   const { rootReal, stateDir, harnessRoot, dirty, noCache } = opts;
   const scope = snapshotScope(rootReal, stateDir, harnessRoot);
@@ -88,11 +107,14 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
     if (!useWatched && !noCache) cache.preloadAll();
     const pre = useWatched ? undefined : prefetchTree(rootReal, scope);
     opts.onPrefetched?.();
+    const dirsNow = pre === undefined ? undefined : statFolders([...pre.dirents.keys()]);
     const lstatOf = (abs: string): FileStat => {
-      if (pre === undefined || !pre.stats.has(abs)) return lstatSync(abs);
-      const st = pre.stats.get(abs);
-      if (st === null || st === undefined) throw new Error(`lstat failed: ${abs}`);
-      return st;
+      const st = pre?.stats.get(abs);
+      if (st?.isFile() === true) return st;
+      const d = dirsNow?.get(abs);
+      if (d === undefined) return lstatSync(abs);
+      if (d === null) throw new Error(`lstat failed: ${abs}`);
+      return d;
     };
     const stats: SnapshotStats = {
       files: 0,
@@ -130,22 +152,57 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
       stats.unreadable++;
       tainted = true;
     };
-    const walk = (dirAbs: string, dirRel: string, parentLayers: readonly IgnoreLayer[], deep = false): string | null => {
+    const walk = (
+      dirAbs: string,
+      dirRel: string,
+      parentLayers: readonly IgnoreLayer[],
+      deep = false,
+      parentStale = false,
+      dirStat?: FileStat,
+    ): string | null => {
+      if (pre === undefined) return walkOnce(dirAbs, dirRel, parentLayers, deep, true, true);
+      const listStale = !sameStat(pre.stats.get(dirAbs), dirStat ?? dirsNow?.get(dirAbs) ?? lstatOrNull(dirAbs));
+      const saved = { stats: { ...stats }, unreadable: unreadablePaths.length, large: skippedLarge.length, secret: skippedSecret.length, tainted };
+      try {
+        return walkOnce(dirAbs, dirRel, parentLayers, deep, listStale, parentStale || listStale);
+      } catch (e) {
+        if (!(e instanceof StaleListing)) throw e;
+        Object.assign(stats, saved.stats);
+        unreadablePaths.length = saved.unreadable;
+        skippedLarge.length = saved.large;
+        skippedSecret.length = saved.secret;
+        tainted = saved.tainted;
+        return walkOnce(dirAbs, dirRel, parentLayers, deep, true, true);
+      }
+    };
+    const walkOnce = (
+      dirAbs: string,
+      dirRel: string,
+      parentLayers: readonly IgnoreLayer[],
+      deep: boolean,
+      fresh: boolean,
+      layersStale: boolean,
+    ): string | null => {
       stats.dirsWalked++;
       visited.add(dirRel);
       const cachedFiles = cache.dirFiles(dirRel);
-      const layers = pre?.layers.get(dirRel) ?? scope.layersFor(dirRel, parentLayers, dirAbs);
       const entries: TreeEntry[] = [];
       const fileMap = new Map<string, CachedFile>();
       let changed = false;
       let dirents: Dirent[];
       try {
-        dirents = pre?.dirents.get(dirAbs) ?? readdirSync(dirAbs, { withFileTypes: true });
+        dirents = (fresh ? undefined : pre?.dirents.get(dirAbs)) ?? readdirSync(dirAbs, { withFileTypes: true });
       } catch (e) {
         if (dirRel === "") throw e;
         unreadable(dirRel);
         return null;
       }
+      if (!layersStale && dirents.some((d) => d.name === ".gitignore")) {
+        const gi = join(dirAbs, ".gitignore");
+        layersStale = !sameStat(pre?.stats.get(gi), lstatOrNull(gi));
+      }
+      const prior = layersStale ? undefined : pre?.layers.get(dirRel);
+      const layers = prior ?? scope.layersFor(dirRel, parentLayers, dirAbs);
       dirents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       for (const ent of dirents) {
         const abs = join(dirAbs, ent.name);
@@ -164,6 +221,7 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
           } catch {
             continue;
           }
+          if (!fresh && !isLink && lst.isDirectory() !== ent.isDirectory()) throw new StaleListing();
         }
         if (isLink) {
           stats.links++;
@@ -189,7 +247,7 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
               continue;
             }
           }
-          const childHash = walk(abs, rel, layers, deep || exactDirty.has(rel));
+          const childHash = walk(abs, rel, layers, deep || exactDirty.has(rel), layersStale, lst);
           entries.push(childHash === null ? { kind: "x", name: ent.name, hash: null, size: null } : { kind: "t", name: ent.name, hash: childHash, size: null });
           continue;
         }
@@ -253,8 +311,9 @@ function snapshotWorkspaceInner(opts: SnapshotOptions): SnapshotResult {
           try {
             buf = readFileSync(abs);
           } catch {
+            if (!fresh) throw new StaleListing();
             stats.files--;
-            if (pre?.stats.has(abs) && !existsSync(abs)) continue;
+            if (pre !== undefined && !existsSync(abs)) continue;
             entries.push({ kind: "x", name: ent.name, hash: null, size: null });
             unreadable(rel);
             continue;

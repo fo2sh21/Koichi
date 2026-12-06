@@ -25,7 +25,7 @@ function lstatOrNull(abs: string): FileStat | null {
 }
 
 export function prefetchTree(rootReal: string, scope: SnapshotScope): Prefetch {
-  const pre: Prefetch = { dirents: new Map(), layers: new Map(), stats: new Map() };
+  const pre: Prefetch = { dirents: new Map(), layers: new Map(), stats: new Map([[rootReal, lstatOrNull(rootReal)]]) };
   let level: Pending[] = [{ abs: rootReal, rel: "", parent: [] }];
   while (level.length > 0) {
     const listed: Array<{ dir: Pending; layers: IgnoreLayer[]; ents: Dirent[] }> = [];
