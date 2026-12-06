@@ -92,8 +92,8 @@ export function collectRoots(db: Database, stateDir: string): Set<string> {
   for (const ref of manifestRefs) {
     if (roots.has(ref)) {
       try {
-        const obj = readObject(stateDir, ref);
-        if (obj.kind === "tree") treeQueue.push(ref);
+        parseTree(readObject(stateDir, ref).data);
+        treeQueue.push(ref);
       } catch {
       }
     }
@@ -105,9 +105,7 @@ export function collectRoots(db: Database, stateDir: string): Set<string> {
     visitedTrees.add(hash);
     let entries;
     try {
-      const obj = readObject(stateDir, hash);
-      if (obj.kind !== "tree") continue;
-      entries = parseTree(obj.data);
+      entries = parseTree(readObject(stateDir, hash).data);
     } catch {
       continue;
     }
