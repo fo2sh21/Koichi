@@ -9,8 +9,10 @@ import {
   type ToolDef,
   type ResolvedTarget,
 } from "./contracts.ts";
+import { extractPdfPages, formatPdfPages, isPdfMagic } from "./pdf-text.ts";
 
 const MAX_BYTES = 65536;
+const PDF_MAX_RAW = 8 * 1024 * 1024;
 
 export const readFileInputSchema = z.strictObject({
   path: z.string().min(1),
@@ -69,6 +71,27 @@ export function fitJson(content: string, cap: number): string {
   return clean(content.slice(0, lo));
 }
 
+function readPdfBounded(fd: number, totalSize: number, cap: number): { content: string; bytesRead: number; truncated: boolean } {
+  const toRead = Math.min(totalSize, PDF_MAX_RAW);
+  const raw = Buffer.allocUnsafe(toRead);
+  let offset = 0;
+  while (offset < toRead) {
+    const n = readSync(fd, raw, offset, toRead - offset, offset);
+    if (n === 0) break;
+    offset += n;
+  }
+  const full = formatPdfPages(extractPdfPages(raw.subarray(0, offset)));
+  const buf = Buffer.from(full, "utf8");
+  const rawTruncated = totalSize > toRead;
+  if (buf.length <= cap && !rawTruncated) {
+    return { content: fitJson(full, 262144), bytesRead: buf.length, truncated: false };
+  }
+  let end = Math.min(cap, buf.length);
+  while (end > 0 && end < buf.length && (buf[end]! & 0xc0) === 0x80) end--;
+  if (end < buf.length && end > 0 && (buf[end - 1]! & 0xc0) === 0xc0) end--;
+  return { content: fitJson(buf.subarray(0, end).toString("utf8"), 262144), bytesRead: end, truncated: true };
+}
+
 export function readBounded(
   abs: string,
   expectedSize: number,
@@ -81,6 +104,9 @@ export function readBounded(
     if (!fst.isFile() || fst.nlink > 1 || fst.size !== expectedSize || fst.mtimeMs !== expectedMtimeMs) {
       throw new Error("file changed between check and read");
     }
+    const magic = Buffer.alloc(5);
+    const mn = readSync(fd, magic, 0, 5, 0);
+    if (mn === 5 && isPdfMagic(magic)) return readPdfBounded(fd, fst.size, cap);
     const buf = Buffer.alloc(cap + 1);
     const n = readSync(fd, buf, 0, cap + 1, 0);
     if (buf.subarray(0, n).includes(0)) throw new Error("binary file refused: NUL byte detected");
@@ -111,7 +137,7 @@ export function readProjectFile(
 export const readFileTool: ToolDef = {
   name: "read_file",
   version: "1.0.0",
-  description: "Read a UTF-8 text file inside the project workspace.",
+  description: "Read a UTF-8 text file inside the project workspace. PDF files are text-extracted per page.",
   inputSchema: readFileInputSchema,
   schemaVersion: 1,
   tier: "read",
