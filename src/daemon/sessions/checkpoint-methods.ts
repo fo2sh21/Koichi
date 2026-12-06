@@ -130,14 +130,16 @@ export function checkpointPin(deps: SessionDeps, p: { sessionId: string; checkpo
 export function checkpointDiff(deps: SessionDeps, p: { sessionId: string; checkpointId: string }) {
   const session = requireSession(deps, p.sessionId);
   const row = /^\d+$/.test(p.checkpointId)
-    ? (deps.db.query("SELECT run_id, tree_ref FROM checkpoints WHERE id = ?").get(Number(p.checkpointId)) as {
+    ? (deps.db.query("SELECT run_id, tree_ref, expired_at FROM checkpoints WHERE id = ?").get(Number(p.checkpointId)) as {
         run_id: string;
         tree_ref: string | null;
+        expired_at: string | null;
       } | null)
     : null;
   if (!row || !deps.sessions.runIds(p.sessionId).includes(row.run_id)) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${p.checkpointId} is not in session ${p.sessionId}`);
   }
+  if (row.expired_at !== null) throw jsonRpcError(ERROR_CODES.invalid_state, `checkpoint ${p.checkpointId} expired`);
   if (row.tree_ref === null) throw jsonRpcError(ERROR_CODES.invalid_state, "file preview needs a checkpoint taken by store v2");
   const rootReal = rootRealOf(session.projectRoot) ?? session.projectRoot;
   const now = snapshotWorkspace({ rootReal, stateDir: deps.stateDir });
