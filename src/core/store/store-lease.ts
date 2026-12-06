@@ -55,7 +55,7 @@ function makeRecord(): StoreLeaseRecord {
   };
 }
 
-function writeExclusiveJson(path: string, record: StoreLeaseRecord): boolean {
+function writeExclusiveJson(path: string, record: StoreLeaseRecord, durable = true): boolean {
   let fd: number;
   try {
     fd = openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
@@ -65,7 +65,7 @@ function writeExclusiveJson(path: string, record: StoreLeaseRecord): boolean {
   }
   try {
     writeSync(fd, Buffer.from(JSON.stringify(record), "utf8"));
-    fsyncSync(fd);
+    if (durable) fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
@@ -106,7 +106,7 @@ export function acquireStoreShared(stateDir: string, opts?: { timeoutMs?: number
   for (;;) {
     const name = `shared-${randomBytes(8).toString("hex")}.json`;
     const path = join(dir, name);
-    if (!writeExclusiveJson(path, makeRecord())) continue;
+    if (!writeExclusiveJson(path, makeRecord(), false)) continue;
     if (!isLiveLeaseFile(join(dir, "exclusive.json"))) {
       let released = false;
       return {
