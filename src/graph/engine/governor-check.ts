@@ -1,4 +1,4 @@
-import { decideLevel, resolveGovernor, type GovernorAction, type GovernorConfig, type GovernorLevel } from "../../context/governor.ts";
+import { decideLevel, levelAfterCompaction, resolveGovernor, type GovernorAction, type GovernorConfig, type GovernorLevel } from "../../context/governor.ts";
 import { measureContext, usageBaseline } from "../../context/measure.ts";
 import { projectedTranscript } from "../../core/projections.ts";
 import { appendEvent } from "../../core/event-log.ts";
@@ -85,7 +85,7 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
       p = JSON.parse(row.payload) as Record<string, unknown>;
     } catch {}
     if (row.kind === "governor.compacted") {
-      fired = typeof p.tokens === "number" && Number.isFinite(p.tokens) && p.tokens >= 0 ? decideLevel(cfg, p.tokens, 0).level : 0;
+      fired = typeof p.tokens === "number" && Number.isFinite(p.tokens) && p.tokens >= 0 ? levelAfterCompaction(cfg, p.tokens) : 0;
       pending = 0;
       stepEnded = false;
     } else if (row.kind === "governor.level") {

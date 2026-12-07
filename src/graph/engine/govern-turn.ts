@@ -1,5 +1,5 @@
-import { budgetWindowStatus } from "../../core/event-log.ts";
-import { decideLevel } from "../../context/governor.ts";
+import { appendEvent, budgetWindowStatus } from "../../core/event-log.ts";
+import { decideLevel, isWindowTight, levelAfterCompaction } from "../../context/governor.ts";
 import type { Provider } from "../../providers/types.ts";
 import { runCompaction, type CompactionRun } from "./compact-run.ts";
 import { checkGovernor, governorConfig, resetGovernorStretch } from "./governor-check.ts";
@@ -16,6 +16,12 @@ function stop(rc: RunContext, reason: string, summary: string, detail: Record<st
 }
 
 const forcedCompaction = new WeakSet<RunContext>();
+
+function warnWindowTight(rc: RunContext, nodeId: string, tokens: number, soonTokens: number): void {
+  const seen = rc.db.query("SELECT 1 FROM events WHERE run_id = ? AND kind = 'governor.window_tight' LIMIT 1").get(rc.runId);
+  if (seen) return;
+  appendEvent(rc.db, rc.runId, "governor.window_tight", { nodeId, tokens, soonTokens }, { actor: "kernel" });
+}
 
 export async function governBeforeTurn(
   rc: RunContext,
@@ -60,7 +66,8 @@ export async function governBeforeTurn(
   if (after === 3) {
     return stop(rc, "context_overflow", `context still at ${run.result.tokens} tokens after compaction`, { nodeId, tokens: run.result.tokens }, cursor, frames);
   }
+  if (isWindowTight(cfg, run.result.tokens)) warnWindowTight(rc, nodeId, run.result.tokens, cfg.soonTokens!);
   // Levels still exceeded after a compaction must not refire every turn.
-  rc.governorFired = after;
+  rc.governorFired = levelAfterCompaction(cfg, run.result.tokens);
   return null;
 }

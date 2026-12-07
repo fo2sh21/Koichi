@@ -93,14 +93,19 @@ function checkUnverifiedCard(input: DoctorCheckInput): Finding[] {
 function checkCompaction(input: DoctorCheckInput): Finding[] {
   let ok = 0;
   const failed: number[] = [];
+  const tight: number[] = [];
   for (const { e } of allEvents(input)) {
     if (e.kind === "governor.compacted") ok++;
     else if (e.kind === "governor.compaction_failed") failed.push(e.id);
+    else if (e.kind === "governor.window_tight") tight.push(e.id);
   }
   const out: Finding[] = [];
   if (ok > 0) out.push({ level: "info", code: "compaction", message: `${ok} compactions`, eventIds: [] });
   if (failed.length > 0) {
     out.push({ level: "warn", code: "compaction", message: `${failed.length} failed compactions`, eventIds: failed });
+  }
+  if (tight.length > 0) {
+    out.push({ level: "warn", code: "compaction", message: "context window too small: compaction left context near the compact threshold", eventIds: tight });
   }
   return out;
 }

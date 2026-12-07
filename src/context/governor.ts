@@ -53,3 +53,15 @@ export function decideLevel(
   const fire = level > firedLevel;
   return fire && level > 0 ? { level, fire, action: ACTIONS[level as 1 | 2 | 3] } : { level, fire: false };
 }
+
+export const TIGHT_FRACTION = 0.8;
+
+export function isWindowTight(cfg: GovernorConfig, tokensAfterCompaction: number): boolean {
+  return cfg.soonTokens !== undefined && tokensAfterCompaction >= Math.floor(cfg.soonTokens * TIGHT_FRACTION);
+}
+
+// Compaction that leaves context this close to soonTokens frees too little; holding level 2 makes the next one wait for nowTokens.
+export function levelAfterCompaction(cfg: GovernorConfig, tokens: number): GovernorLevel {
+  const level = decideLevel(cfg, tokens, 0).level;
+  return level < 2 && isWindowTight(cfg, tokens) ? 2 : level;
+}
