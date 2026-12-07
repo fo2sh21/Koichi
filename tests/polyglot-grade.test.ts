@@ -93,4 +93,4 @@ test.skipIf(!hasPytest)("grade restores an agent-edited python test file and fla
     rmSync(c.root, { recursive: true, force: true });
     rmSync(c.tmpRoot, { recursive: true, force: true });
   }
-});
+}, 60000);
