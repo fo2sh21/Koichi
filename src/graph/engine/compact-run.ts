@@ -35,7 +35,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     }
     const prefix = pinnedPrefix(rc);
     const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
-    const req = compileRunRequest(rc, provider, items, prefix, strip);
+    const req = compileRunRequest(rc, provider, items, prefix, strip, undefined, true);
     const sessionHeader = rc.opts.profile?.sessionHeader;
     const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };

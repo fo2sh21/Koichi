@@ -1,4 +1,4 @@
-// Posts the compiled body unchanged (its hash proves what was sent) and never sets tool_choice.
+// Posts the compiled body unchanged (its hash proves what was sent); tool_choice comes only from the compiler.
 import { applyHeals, findHeal } from "./self-heal.ts";
 import type { DialectProfile } from "./profiles.ts";
 import { createHttpProvider, type ProviderTransportOptions } from "./transport.ts";

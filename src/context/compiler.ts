@@ -60,6 +60,7 @@ export interface CompileOptions {
   imageInput?: boolean;
   stripThinkingBefore?: number;
   tail?: string;
+  noToolCalls?: boolean;
 }
 
 function attachmentMessage(
@@ -168,6 +169,7 @@ export function compile(prefixBytes: string, transcript: readonly TranscriptItem
   if (model) body.model = model;
   body.messages = messages;
   if (prefix.tools.length > 0) body.tools = prefix.tools;
+  if (o.noToolCalls && prefix.tools.length > 0) body.tool_choice = "none";
   if (typeof o.tail === "string" && o.tail !== "") {
     messages.push({ role: "user", content: harnessNote(o.tail) });
   }
