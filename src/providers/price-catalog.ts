@@ -228,6 +228,11 @@ export function lookupCost(catalog: PriceCatalog, providerId: string, modelId: s
   return models[modelId]?.cost;
 }
 
+// Caches written before limits were parsed hold none, and a 304 refresh keeps that body, so fall back to the bundled snapshot.
+export function lookupLimitsOrBundled(catalog: PriceCatalog, providerId: string, modelId: string): ModelLimits | undefined {
+  return lookupLimits(catalog, providerId, modelId) ?? lookupLimits(loadBundledSnapshot(), providerId, modelId);
+}
+
 export function lookupLimits(catalog: PriceCatalog, providerId: string, modelId: string): ModelLimits | undefined {
   if (!Object.hasOwn(catalog, providerId)) return undefined;
   const models = catalog[providerId]?.models;

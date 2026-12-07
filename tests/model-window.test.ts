@@ -52,6 +52,12 @@ describe("model context windows", () => {
     expect(resolve({ effectiveWindow: 40_000 }, "bare").governor?.effectiveWindow).toBe(40_000);
   });
 
+  test("a catalog without limits falls back to the bundled snapshot's limits", () => {
+    const stale: PriceCatalogSource = { catalog: { "opencode-go": { models: { "muse-spark-1.3-contributor": { cost: COST } } } } as PriceCatalog, source: "cache" };
+    const profile = resolveNamedProvider("opencode-go", { "opencode-go": { apiKey: "k" } }, { catalog: stale, model: "muse-spark-1.3-contributor", env: {} })!.profile;
+    expect(profile.governor?.effectiveWindow).toBe(200_000);
+  });
+
   test("operator config validates effectiveWindow", () => {
     const dir = mkdtempSync(join(tmpdir(), "model-window-"));
     dirs.push(dir);

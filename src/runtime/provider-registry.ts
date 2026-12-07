@@ -5,7 +5,7 @@ import { defaultStateDir } from "../core/state-dir.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
-import { loadPriceCatalog, lookupLimits, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
+import { loadPriceCatalog, lookupLimitsOrBundled, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
 import { windowFromLimits } from "../context/governor.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
@@ -81,7 +81,7 @@ function withWindow(profile: DialectProfile, effectiveWindow: number | undefined
 
 function withCatalogWindow(profile: DialectProfile, catalog: PriceCatalogSource, catalogProvider: string, model: string | undefined): DialectProfile {
   if (profile.governor?.effectiveWindow !== undefined || model === undefined) return profile;
-  const limit = lookupLimits(catalog.catalog, catalogProvider, model);
+  const limit = lookupLimitsOrBundled(catalog.catalog, catalogProvider, model);
   return limit ? withWindow(profile, windowFromLimits(limit, profile.maxOutputTokens)) : profile;
 }
 
