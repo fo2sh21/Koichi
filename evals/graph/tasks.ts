@@ -84,7 +84,7 @@ export function validateTask(raw: unknown, file: string, dirId: string, opts: Lo
     test = { cmd: t["cmd"] as string[], timeoutSec: testTimeoutSec };
   }
   let answer: GraphTask["answer"];
-  if (kind === "question") {
+  if (kind === "question" || raw["answer"] !== undefined) {
     if (!isRecord(raw["answer"])) fail(file, "answer", "must be an object for question tasks");
     const a = raw["answer"] as Record<string, unknown>;
     if (!Array.isArray(a["mustInclude"]) || a["mustInclude"].length === 0 || (a["mustInclude"] as unknown[]).some((s) => typeof s !== "string")) {
