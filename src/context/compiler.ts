@@ -60,7 +60,7 @@ export interface CompileOptions {
   imageInput?: boolean;
   stripThinkingBefore?: number;
   tail?: string;
-  noToolCalls?: boolean;
+  omitTools?: boolean;
 }
 
 function attachmentMessage(
@@ -168,8 +168,7 @@ export function compile(prefixBytes: string, transcript: readonly TranscriptItem
   const model = o.model ?? o.profile?.defaultModel;
   if (model) body.model = model;
   body.messages = messages;
-  if (prefix.tools.length > 0) body.tools = prefix.tools;
-  if (o.noToolCalls && prefix.tools.length > 0) body.tool_choice = "none";
+  if (prefix.tools.length > 0 && !o.omitTools) body.tools = prefix.tools;
   if (typeof o.tail === "string" && o.tail !== "") {
     messages.push({ role: "user", content: harnessNote(o.tail) });
   }
@@ -178,5 +177,5 @@ export function compile(prefixBytes: string, transcript: readonly TranscriptItem
     body.stream = true;
     if (o.profile.includeUsage) body.stream_options = { include_usage: true };
   }
-  return { body, toolNames: prefix.tools.map((t) => t.function.name) };
+  return { body, toolNames: o.omitTools ? [] : prefix.tools.map((t) => t.function.name) };
 }

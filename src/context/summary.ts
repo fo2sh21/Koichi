@@ -84,7 +84,7 @@ export interface SummaryReply {
 
 export type SummaryStage = "whole" | "retry" | "first_half" | "second_half";
 
-export type SummarySend = (items: readonly TranscriptItem[], stage?: SummaryStage) => Promise<SummaryReply>;
+export type SummarySend = (items: readonly TranscriptItem[], stage?: SummaryStage, opts?: { noTools?: boolean }) => Promise<SummaryReply>;
 
 export interface SummaryAttempt {
   stage: SummaryStage;
@@ -136,9 +136,11 @@ export async function summarize(
 ): Promise<{ text: string; attempts: SummaryAttempt[] }> {
   const attempts: SummaryAttempt[] = [];
   let stopped = false;
+  let calledTool = false;
   const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
-    const reply = await send(summaryRequestItems(part, prev), stage);
+    const reply = await send(summaryRequestItems(part, prev), stage, calledTool ? { noTools: true } : undefined);
     const res = classify(reply);
+    if (reply.toolCalls > 0) calledTool = true;
     attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });
     if (reply.stop) stopped = true;
     return res.ok ? res.text : null;

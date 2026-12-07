@@ -3,15 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile, compilePrefix } from "../src/context/compiler.ts";
-import { SUMMARY_SECTIONS } from "../src/context/summary.ts";
-import { openLog, startRun } from "../src/core/event-log.ts";
+import { SUMMARY_SECTIONS, summarize, type SummarySend } from "../src/context/summary.ts";
+import { openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
 import { governBeforeTurn } from "../src/graph/engine/govern-turn.ts";
 import { appendToolResult, noteAppended, sendModelTurn } from "../src/graph/engine/provider-turn.ts";
 import { RunContext } from "../src/graph/engine/run-context.ts";
 import type { GraphExecutorOptions, PersistedGraphState } from "../src/graph/engine/types.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
-import { ANTHROPIC, OPENCODE_GO } from "../src/providers/profiles.ts";
+import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import type { CompiledRequest } from "../src/providers/types.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
@@ -37,27 +37,32 @@ const manifest: GraphManifestSpec = {
   edges: [{ from: "loop-1", to: "stop-1" }],
 };
 
-describe("summary requests forbid tool calls", () => {
-  test("compile sets tool_choice none only when asked, keeping tools and messages", () => {
+describe("a summary that calls a tool is retried without tools", () => {
+  test("compile can omit tools while keeping the messages", () => {
     const prefix = compilePrefix(defaultRegistry());
     const items = [{ kind: "user_text" as const, text: "hi" }];
     const plain = compile(prefix, items, { passBack: "required", profile: OPENCODE_GO });
-    const none = compile(prefix, items, { passBack: "required", profile: OPENCODE_GO, noToolCalls: true });
-    expect("tool_choice" in plain.body).toBe(false);
-    expect(none.body.tool_choice).toBe("none");
-    expect(none.body.tools).toEqual(plain.body.tools);
-    expect(none.body.messages).toEqual(plain.body.messages);
+    const bare = compile(prefix, items, { passBack: "required", profile: OPENCODE_GO, omitTools: true });
+    expect(Array.isArray(plain.body.tools)).toBe(true);
+    expect("tools" in bare.body).toBe(false);
+    expect("tool_choice" in bare.body).toBe(false);
+    expect(bare.toolNames).toEqual([]);
+    expect(bare.body.messages).toEqual(plain.body.messages);
   });
 
-  test("anthropic requests are unchanged, so their message cache survives", () => {
-    const prefix = compilePrefix(defaultRegistry());
-    const items = [{ kind: "user_text" as const, text: "hi" }];
-    const plain = compile(prefix, items, { passBack: "omit-as-run", profile: ANTHROPIC });
-    const none = compile(prefix, items, { passBack: "omit-as-run", profile: ANTHROPIC, noToolCalls: true });
-    expect(none.body).toEqual(plain.body);
+  test("summarize asks for no tools only after a reply that called one", async () => {
+    const seen: (boolean | undefined)[] = [];
+    const replies = [{ text: "", toolCalls: 1 }, { text: SUMMARY, toolCalls: 0 }];
+    const send: SummarySend = async (_items, _stage, opts) => {
+      seen.push(opts?.noTools);
+      return replies.shift()!;
+    };
+    const out = await summarize(send, [{ kind: "user_text", text: "task" }]);
+    expect(out.text).toContain("## Goal");
+    expect(seen).toEqual([undefined, true]);
   });
 
-  test("a compaction sends its summary with tool_choice none and normal turns without it", async () => {
+  test("a compaction keeps tools on the first summary request and drops them on the retry", async () => {
     const base = mkdtempSync(join(tmpdir(), "summary-tool-choice-"));
     dirs.push(base);
     const root = join(base, "proj");
@@ -87,12 +92,22 @@ describe("summary requests forbid tool calls", () => {
     const sent = await sendModelTurn(rc1, p1, "loop-1", "start task", AbortSignal.timeout(10_000));
     sent.record({ nodeId: "loop-1", proposalCount: 1, stopReason: "continue", usageEstimated: false, estimatedCostUsd: 0 }, { actor: "model" });
     noteAppended(rc1, appendToolResult(rc1, "c1", true, "x".repeat(6_000)));
-    expect("tool_choice" in p1.requests[0]!.body).toBe(false);
     const rc2 = new RunContext(db, desugared, persisted, opts, {}, new Set(), Date.now());
-    const p2 = createStubProvider((req) => (isSummaryRequest(req) ? stubTurn({ text: SUMMARY }) : stubTurn({ text: "done" })), { passBack: "none" });
+    let summaries = 0;
+    const p2 = createStubProvider(
+      (req) => {
+        if (!isSummaryRequest(req)) return stubTurn({ text: "done" });
+        summaries += 1;
+        return summaries === 1 ? stubTurn({ calls: [{ id: "s1", name: "read_file", args: { path: "a.txt" } }] }) : stubTurn({ text: SUMMARY });
+      },
+      { passBack: "none" },
+    );
     await governBeforeTurn(rc2, p2, "loop-1", "loop-1", []);
-    const summaryReq = p2.requests.find(isSummaryRequest);
-    expect(summaryReq?.body.tool_choice).toBe("none");
+    const reqs = p2.requests.filter(isSummaryRequest);
+    expect(reqs.length).toBe(2);
+    expect(Array.isArray(reqs[0]!.body.tools)).toBe(true);
+    expect("tools" in reqs[1]!.body).toBe(false);
+    expect(readRun(db, runId).some((e) => e.kind === "governor.compacted")).toBe(true);
     db.close();
   });
 });

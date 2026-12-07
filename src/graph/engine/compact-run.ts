@@ -29,13 +29,15 @@ export function compactionTarget(cfg: GovernorConfig): number {
 }
 
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
-  return async (items, stage) => {
+  return async (items, stage, opts) => {
     if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) {
       return { text: "", toolCalls: 0, error: "budget threshold reached", stop: true };
     }
     const prefix = pinnedPrefix(rc);
     const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
-    const req = compileRunRequest(rc, provider, items, prefix, strip, undefined, true);
+    // Anthropic rejects tool_use history without tool definitions, and some OpenAI-compatible upstreams reject tool_choice "none".
+    const omitTools = opts?.noTools === true && rc.opts.profile?.wire !== "anthropic";
+    const req = compileRunRequest(rc, provider, items, prefix, strip, undefined, omitTools);
     const sessionHeader = rc.opts.profile?.sessionHeader;
     const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
