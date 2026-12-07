@@ -10,6 +10,7 @@ import { DEEPSEEK, OPENCODE_GO } from "../../src/providers/profiles.ts";
 import { runCli } from "../../src/runtime/cli.ts";
 import { liveModel } from "../../src/runtime/live-model.ts";
 import { fallbackEntries, resolveNamedProvider } from "../../src/runtime/provider-registry.ts";
+import { withModelWindow } from "../model-window-helper.ts";
 
 const tempDirs: string[] = [];
 
@@ -150,7 +151,7 @@ describe("loading calibrated profiles at runtime", () => {
       { stateDir: state, writeErr: (l) => warnings.push(l) },
     );
     expect(named).not.toBeNull();
-    expect(named!.profile).toBe(OPENCODE_GO);
+    expect(named!.profile).toEqual(withModelWindow(OPENCODE_GO, undefined, state));
     expect(warnings).toEqual([]);
   });
 
@@ -179,7 +180,7 @@ describe("loading calibrated profiles at runtime", () => {
       [],
       { stateDir: state, writeErr: (l) => warnings.push(l) },
     );
-    expect(live.profile).toBe(OPENCODE_GO);
+    expect(live.profile).toEqual(withModelWindow(OPENCODE_GO, undefined, state));
   });
 
   test("runCli run and resume load calibrated profile from stateDir", async () => {

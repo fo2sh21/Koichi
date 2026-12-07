@@ -65,3 +65,10 @@ export function levelAfterCompaction(cfg: GovernorConfig, tokens: number): Gover
   const level = decideLevel(cfg, tokens, 0).level;
   return level < 2 && isWindowTight(cfg, tokens) ? 2 : level;
 }
+
+export const WINDOW_CAP = 200_000;
+
+export function windowFromLimits(limit: { context: number; output?: number }, maxOutputTokens?: number): number {
+  const reserve = Math.min(maxOutputTokens ?? limit.output ?? 0, Math.floor(limit.context / 4));
+  return Math.min(WINDOW_CAP, limit.context - reserve);
+}

@@ -5,7 +5,8 @@ import { defaultStateDir } from "../core/state-dir.ts";
 import type { FallbackEntry } from "../providers/fallback.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
-import { loadPriceCatalog, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
+import { loadPriceCatalog, lookupLimits, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
+import { windowFromLimits } from "../context/governor.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
@@ -73,21 +74,32 @@ function configOverrides(cfg: ProviderConfig | undefined): Partial<DialectProfil
   return out;
 }
 
+function withWindow(profile: DialectProfile, effectiveWindow: number | undefined): DialectProfile {
+  if (effectiveWindow === undefined) return profile;
+  return { ...profile, governor: { ...profile.governor, effectiveWindow } };
+}
+
+function withCatalogWindow(profile: DialectProfile, catalog: PriceCatalogSource, catalogProvider: string, model: string | undefined): DialectProfile {
+  if (profile.governor?.effectiveWindow !== undefined || model === undefined) return profile;
+  const limit = lookupLimits(catalog.catalog, catalogProvider, model);
+  return limit ? withWindow(profile, windowFromLimits(limit, profile.maxOutputTokens)) : profile;
+}
+
 export function profileFor(name: string, cfg: ProviderConfig | undefined): DialectProfile {
   const builtIn = Object.hasOwn(BUILT_IN, name) ? BUILT_IN[name] : undefined;
   const overrides = configOverrides(cfg);
   if (builtIn) {
-    return Object.keys(overrides).length > 0 ? { ...builtIn, ...overrides } : builtIn;
+    return withWindow(Object.keys(overrides).length > 0 ? { ...builtIn, ...overrides } : builtIn, cfg?.effectiveWindow);
   }
   if (!cfg) throw new Error(`unknown provider "${name}": not built in and not defined under providers`);
   if (!cfg.baseUrl) throw new Error(`provider "${name}" needs a baseUrl`);
   if (cfg.dialect === undefined) {
-    return localProfile(cfg.baseUrl, { id: name, ...overrides });
+    return withWindow(localProfile(cfg.baseUrl, { id: name, ...overrides }), cfg.effectiveWindow);
   }
   const base = Object.hasOwn(BUILT_IN, cfg.dialect) ? BUILT_IN[cfg.dialect] : undefined;
   if (!base) throw new Error(`provider "${name}": unknown dialect "${cfg.dialect}"`);
   const { id: _id, baseUrl: _baseUrl, defaultModel: _defaultModel, apiKeyEnv: _apiKeyEnv, ...rest } = base;
-  return { ...rest, id: name, baseUrl: cfg.baseUrl, ...overrides };
+  return withWindow({ ...rest, id: name, baseUrl: cfg.baseUrl, ...overrides }, cfg.effectiveWindow);
 }
 
 function normalizeBaseUrl(url: string): string {
@@ -149,7 +161,7 @@ export function resolveNamedProvider(
   const resolvedBaseUrl = baseUrl ?? baseProfile.baseUrl;
   const rawWriteErr = pricingOpts?.writeErr ?? ((line: string) => console.error(line));
   const writeErr = (line: string): void => rawWriteErr(sanitizeCliText(line));
-  const profile = applyCalibratedProfile(
+  const calibrated = applyCalibratedProfile(
     baseProfile,
     name,
     calibrationModel,
@@ -158,6 +170,9 @@ export function resolveNamedProvider(
     writeErr,
   );
   const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: pricingOpts?.stateDir ?? defaultStateDir(), fetchEnabled: false });
+  const priceProviders = pricingOpts?.pricing?.providers;
+  const catalogProvider = priceProviders && Object.hasOwn(priceProviders, name) ? priceProviders[name]! : calibrated.id;
+  const profile = withCatalogWindow(calibrated, catalog, catalogProvider, calibrationModel);
   const providerOpts = {
     ...(apiKey ? { apiKey } : {}),
     ...(baseUrl ? { baseUrl } : {}),

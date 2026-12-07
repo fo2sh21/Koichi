@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { liveModel } from "../src/runtime/live-model.ts";
+import { withModelWindow } from "./model-window-helper.ts";
 
 const ENV_KEYS = [
   "OPENCODE_GO_API_KEY",
@@ -105,7 +106,7 @@ describe("live-model-fallback", () => {
       clearEnv();
       const got = liveModel({ ...go, deepseek: { apiKey: "test-key" } }, ["deepseek"]);
       expect(got.provider!.id).toBe("opencode-go");
-      expect(got.profile).toBe(OPENCODE_GO);
+      expect(got.profile).toEqual(withModelWindow(OPENCODE_GO));
       expect(liveModel(go, []).provider!.id).toBe("opencode-go");
     } finally {
       restoreEnv(saved);

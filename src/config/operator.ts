@@ -27,6 +27,7 @@ export interface ProviderConfig {
   imageInput?: boolean;
   effort?: EffortLevel;
   maxOutputTokens?: number;
+  effectiveWindow?: number;
 }
 
 export interface QuotaSourceConfig {
@@ -196,6 +197,13 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
             throw new Error(`operator config ${path}: providers.${name}.effort must be one of low, medium, high, xhigh, max`);
           }
           stored.effort = fieldValue as EffortLevel;
+          continue;
+        }
+        if (field === "effectiveWindow") {
+          if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
+            throw new Error(`operator config ${path}: providers.${name}.effectiveWindow must be a positive integer`);
+          }
+          stored.effectiveWindow = fieldValue;
           continue;
         }
         if (field === "maxOutputTokens") {

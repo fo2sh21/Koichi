@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fallbackEntries, profileFor, resolveNamedProvider } from "../src/runtime/provider-registry.ts";
 import { DEEPSEEK, OPENCODE_GO } from "../src/providers/profiles.ts";
+import { withModelWindow } from "./model-window-helper.ts";
 
 const ENV_KEYS = [
   "OPENCODE_GO_API_KEY",
@@ -35,7 +36,7 @@ describe("named providers", () => {
       expect(resolveNamedProvider("deepseek", undefined)).toBeNull();
       const got = resolveNamedProvider("deepseek", { deepseek: { apiKey: "test-key" } });
       expect(got).not.toBeNull();
-      expect(got!.profile).toBe(DEEPSEEK);
+      expect(got!.profile).toEqual(withModelWindow(DEEPSEEK));
       expect(got!.provider.id).toBe("deepseek");
     } finally {
       restoreEnv(saved);

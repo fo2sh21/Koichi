@@ -47,8 +47,13 @@ export interface Cost {
   readonly multipliers?: readonly PriceMultiplier[];
 }
 
+export interface ModelLimits {
+  readonly context: number;
+  readonly output?: number;
+}
+
 export interface ProviderPriceCatalog {
-  readonly models: Record<string, { readonly cost: Cost }>;
+  readonly models: Record<string, { readonly cost: Cost; readonly limit?: ModelLimits }>;
 }
 
 export type PriceCatalog = Record<string, ProviderPriceCatalog>;
@@ -152,6 +157,13 @@ function parseMultipliers(raw: unknown): readonly PriceMultiplier[] | null {
   return out;
 }
 
+const posInt = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+
+function parseLimit(raw: unknown): ModelLimits | null {
+  if (!isRecord(raw) || !posInt(raw.context)) return null;
+  return posInt(raw.output) ? { context: raw.context, output: raw.output } : { context: raw.context };
+}
+
 function parseCost(raw: unknown): Cost | null {
   if (!isRecord(raw) || !isRecord(raw.text)) return null;
   const rawInput = raw.text.input;
@@ -190,7 +202,7 @@ export function parsePriceCatalog(json: unknown): PriceCatalog | null {
     if (UNSAFE_KEYS.has(providerId)) continue;
     const rawProvider = json[providerId];
     if (!isRecord(rawProvider) || !isRecord(rawProvider.models)) continue;
-    const models: Record<string, { readonly cost: Cost }> = {};
+    const models: ProviderPriceCatalog["models"] = {};
     let providerCount = 0;
     for (const modelId of Object.keys(rawProvider.models)) {
       if (UNSAFE_KEYS.has(modelId)) continue;
@@ -198,7 +210,8 @@ export function parsePriceCatalog(json: unknown): PriceCatalog | null {
       if (!isRecord(rawModel)) continue;
       const cost = parseCost(rawModel.cost);
       if (!cost) continue;
-      models[modelId] = { cost };
+      const limit = parseLimit(rawModel.limit);
+      models[modelId] = limit ? { cost, limit } : { cost };
       providerCount++;
       modelCount++;
     }
@@ -213,6 +226,13 @@ export function lookupCost(catalog: PriceCatalog, providerId: string, modelId: s
   const models = catalog[providerId]?.models;
   if (!models || !Object.hasOwn(models, modelId)) return undefined;
   return models[modelId]?.cost;
+}
+
+export function lookupLimits(catalog: PriceCatalog, providerId: string, modelId: string): ModelLimits | undefined {
+  if (!Object.hasOwn(catalog, providerId)) return undefined;
+  const models = catalog[providerId]?.models;
+  if (!models || !Object.hasOwn(models, modelId)) return undefined;
+  return models[modelId]?.limit;
 }
 
 function loadBundledSnapshot(): PriceCatalog {

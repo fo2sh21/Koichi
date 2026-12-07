@@ -12,6 +12,7 @@ import { runCli } from "../src/runtime/cli.ts";
 import { liveModel } from "../src/runtime/live-model.ts";
 import { loadCliOperatorConfig, trustCliProject } from "../src/runtime/operator-setup.ts";
 import { quotaChain } from "../src/runtime/quota-gate.ts";
+import { withModelWindow } from "./model-window-helper.ts";
 
 const ENV_KEYS = [
   "OPENCODE_GO_API_KEY",
@@ -123,7 +124,7 @@ describe("primary provider selection", () => {
       expect(liveModel()).toEqual({});
       expect(liveModel({ anthropic: { apiKey: "ant-key" } })).toEqual({});
       const got = liveModel({ "opencode-go": { apiKey: "go-key" } });
-      expect(got.profile).toBe(OPENCODE_GO);
+      expect(got.profile).toEqual(withModelWindow(OPENCODE_GO));
       expect(got.provider?.id).toBe("opencode-go");
     });
   });
@@ -141,7 +142,7 @@ describe("primary provider selection", () => {
       const op = loadCliOperatorConfig(stateDir, projectRoot);
       expect(op.provider).toBe("anthropic");
       const fromConfig = liveModel(op.providers, op.fallback, undefined, op.provider);
-      expect(fromConfig.profile).toBe(ANTHROPIC);
+      expect(fromConfig.profile).toEqual(withModelWindow(ANTHROPIC));
       expect(fromConfig.provider?.id).toBe("anthropic");
 
       const seenUrls: string[] = [];
@@ -191,7 +192,7 @@ describe("primary provider selection", () => {
         undefined,
         "anthropic/claude-sonnet-5-5",
       );
-      expect(ant.profile).toBe(ANTHROPIC);
+      expect(ant.profile).toEqual(withModelWindow(ANTHROPIC, "claude-sonnet-5-5"));
       expect(ant.model).toBe("claude-sonnet-5-5");
 
       const ds = liveModel(
