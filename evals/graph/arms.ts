@@ -6,6 +6,7 @@ export interface Arm {
   id: string;
   label: string;
   config: Record<string, unknown>;
+  env?: Record<string, string>;
 }
 
 function isPlain(v: unknown): v is Record<string, unknown> {
@@ -31,7 +32,11 @@ export function loadArms(graphDir: string = import.meta.dir): Arm[] {
     if (!isPlain(a) || typeof a["id"] !== "string" || typeof a["label"] !== "string" || !isPlain(a["config"])) {
       throw new Error(`arms.json[${i}] needs string id, string label and object config`);
     }
-    return { id: a["id"], label: a["label"], config: a["config"] } as Arm;
+    const env = a["env"];
+    if (env !== undefined && (!isPlain(env) || Object.values(env).some((v) => typeof v !== "string"))) {
+      throw new Error(`arms.json[${i}] env must map names to strings`);
+    }
+    return { id: a["id"], label: a["label"], config: a["config"], ...(env !== undefined ? { env: env as Record<string, string> } : {}) } as Arm;
   });
 }
 

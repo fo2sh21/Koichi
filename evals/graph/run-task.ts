@@ -252,7 +252,8 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
   const wsDir = ws.dir;
   try {
     return await withTempConfig(opts.arm.config, async (tmpCfg) => {
-      const env = { KOICHI_USER_CONFIG: tmpCfg };
+      const armEnv = Object.fromEntries(Object.entries(opts.arm.env ?? {}).map(([k, v]) => [k, v.replaceAll("{harnessRoot}", opts.harnessRoot.replaceAll("\\", "/"))]));
+      const env = { ...armEnv, KOICHI_USER_CONFIG: tmpCfg };
       const bin = join(opts.harnessRoot, "bin", "koichi.ts");
       const execArgv = [process.execPath, bin, "exec", "--no-daemon", "--json", "--project-root", wsDir, "--state-dir", opts.stateDir, "--mode", "auto", "--approve", "none"];
       if (opts.model !== undefined) execArgv.push("--model", opts.model);
@@ -294,6 +295,10 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
         success = t.exitCode === 0 && !t.timedOut;
         if (t.timedOut) notes.push("test cmd timed out");
         if (!success) notes.push(`test exit ${t.exitCode}: ${(t.stdout + t.stderr).trim().slice(-800)}`);
+        if (opts.task.answer !== undefined && !questionSuccess(finalText, opts.task.answer.mustInclude)) {
+          success = false;
+          notes.push("final answer misses a required item");
+        }
       }
       const fpAfter = fingerprintShared(opts.baseDir, opts.shared);
       const sharedDirty = fpAfter !== fpBefore;
