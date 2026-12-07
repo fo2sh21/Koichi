@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compile, compilePrefix } from "../src/context/compiler.ts";
+import { compile } from "../src/context/compiler.ts";
+import { summarizerPrefix } from "../src/context/summary-flatten.ts";
 import { SUMMARY_SECTIONS, summarize, type SummarySend } from "../src/context/summary.ts";
 import { openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
@@ -38,28 +39,31 @@ const manifest: GraphManifestSpec = {
 };
 
 describe("a summary that calls a tool is retried without tools", () => {
-  test("compile can omit tools while keeping the messages", () => {
-    const prefix = compilePrefix(defaultRegistry());
-    const items = [{ kind: "user_text" as const, text: "hi" }];
-    const plain = compile(prefix, items, { passBack: "required", profile: OPENCODE_GO });
-    const bare = compile(prefix, items, { passBack: "required", profile: OPENCODE_GO, omitTools: true });
-    expect(Array.isArray(plain.body.tools)).toBe(true);
-    expect("tools" in bare.body).toBe(false);
-    expect("tool_choice" in bare.body).toBe(false);
-    expect(bare.toolNames).toEqual([]);
-    expect(bare.body.messages).toEqual(plain.body.messages);
+  test("the summarizer prefix compiles to a request with no tools", () => {
+    const req = compile(summarizerPrefix(), [{ kind: "user_text", text: "hi" }], { passBack: "required", profile: OPENCODE_GO });
+    expect("tools" in req.body).toBe(false);
+    expect(req.toolNames).toEqual([]);
+    expect(JSON.stringify(req.body.messages)).toContain("no tools");
   });
 
-  test("summarize asks for no tools only after a reply that called one", async () => {
+  test("after a reply that called a tool, summarize retries on a flattened log with no tools", async () => {
     const seen: (boolean | undefined)[] = [];
+    const kinds: string[][] = [];
     const replies = [{ text: "", toolCalls: 1 }, { text: SUMMARY, toolCalls: 0 }];
-    const send: SummarySend = async (_items, _stage, opts) => {
+    const send: SummarySend = async (items, _stage, opts) => {
       seen.push(opts?.noTools);
+      kinds.push(items.map((i) => i.kind));
       return replies.shift()!;
     };
-    const out = await summarize(send, [{ kind: "user_text", text: "task" }]);
+    const history = [
+      { kind: "user_text" as const, text: "task" },
+      { kind: "assistant" as const, text: "", reasoning: [], toolCalls: [{ id: "c1", idGenerated: false, name: "read_file", args: { path: "a.txt" } }] },
+      { kind: "tool_result" as const, toolCallId: "c1", ok: true, content: "alpha" },
+    ];
+    const out = await summarize(send, history);
     expect(out.text).toContain("## Goal");
     expect(seen).toEqual([undefined, true]);
+    expect(kinds).toEqual([["user_text", "assistant", "tool_result", "note"], ["prior_context", "note"]]);
   });
 
   test("a compaction keeps tools on the first summary request and drops them on the retry", async () => {
@@ -107,6 +111,12 @@ describe("a summary that calls a tool is retried without tools", () => {
     expect(reqs.length).toBe(2);
     expect(Array.isArray(reqs[0]!.body.tools)).toBe(true);
     expect("tools" in reqs[1]!.body).toBe(false);
+    const system = (r: CompiledRequest) => String((r.body.messages as { role: string; content?: unknown }[])[0]?.content);
+    expect(system(reqs[0]!)).not.toContain("You summarize");
+    expect(system(reqs[1]!)).toContain("You summarize");
+    const retryMsgs = reqs[1]!.body.messages as { tool_calls?: unknown; role: string; content?: unknown }[];
+    expect(retryMsgs.some((m) => m.tool_calls !== undefined || m.role === "tool")).toBe(false);
+    expect(retryMsgs.some((m) => String(m.content).includes('CALL read_file {"path":"a.txt"}'))).toBe(true);
     expect(readRun(db, runId).some((e) => e.kind === "governor.compacted")).toBe(true);
     db.close();
   });

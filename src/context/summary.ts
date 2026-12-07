@@ -1,4 +1,5 @@
 import type { TranscriptItem } from "../core/transcript.ts";
+import { flattenForSummary } from "./summary-flatten.ts";
 
 export const SUMMARY_SECTIONS = [
   "Goal",
@@ -138,7 +139,8 @@ export async function summarize(
   let stopped = false;
   let calledTool = false;
   const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
-    const reply = await send(summaryRequestItems(part, prev), stage, calledTool ? { noTools: true } : undefined);
+    const req = summaryRequestItems(calledTool ? flattenForSummary(part) : part, prev);
+    const reply = await send(req, stage, calledTool ? { noTools: true } : undefined);
     const res = classify(reply);
     if (reply.toolCalls > 0) calledTool = true;
     attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });

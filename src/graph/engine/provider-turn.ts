@@ -203,7 +203,6 @@ export function compileRunRequest(
   prefix = pinnedPrefix(rc),
   stripThinkingBefore?: number,
   tail?: string,
-  omitTools?: boolean,
 ): CompiledRequest {
   const attachments = new Map<string, Buffer>();
   for (const item of items) {
@@ -226,7 +225,6 @@ export function compileRunRequest(
     imageInput: rc.opts.profile?.imageInput,
     ...(strip > 0 ? { stripThinkingBefore: strip } : {}),
     ...(tail !== undefined && tail !== "" ? { tail } : {}),
-    ...(omitTools ? { omitTools } : {}),
   });
 }
 

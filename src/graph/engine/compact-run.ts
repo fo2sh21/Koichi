@@ -15,6 +15,7 @@ import {
   type SummaryAttempt,
   type SummarySend,
 } from "../../context/summary.ts";
+import { summarizerPrefix } from "../../context/summary-flatten.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
@@ -28,16 +29,20 @@ export function compactionTarget(cfg: GovernorConfig): number {
   return Math.floor(COMPACTION_PROVISIONAL.targetFraction * Math.min(cfg.reminderTokens, cfg.soonTokens ?? Infinity));
 }
 
+// noTools comes only with a flattened transcript: Anthropic rejects tool_use history without tool definitions.
+function summarizerPrefixRef(): { ref: string; bytes: string; stored: boolean } {
+  const bytes = summarizerPrefix();
+  return { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
+}
+
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
   return async (items, stage, opts) => {
     if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) {
       return { text: "", toolCalls: 0, error: "budget threshold reached", stop: true };
     }
-    const prefix = pinnedPrefix(rc);
+    const prefix = opts?.noTools === true ? summarizerPrefixRef() : pinnedPrefix(rc);
     const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
-    // Anthropic rejects tool_use history without tool definitions, and some OpenAI-compatible upstreams reject tool_choice "none".
-    const omitTools = opts?.noTools === true && rc.opts.profile?.wire !== "anthropic";
-    const req = compileRunRequest(rc, provider, items, prefix, strip, undefined, omitTools);
+    const req = compileRunRequest(rc, provider, items, prefix, strip);
     const sessionHeader = rc.opts.profile?.sessionHeader;
     const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
