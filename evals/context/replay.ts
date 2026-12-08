@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { appendFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { chainHistory } from "../../src/context/fold/chain.ts";
 import { unscrubHomeDir } from "../../src/core/checkpoint-multipath.ts";
 import { connectDaemon } from "../../src/runtime/daemon-connect.ts";
 import { withTempConfig } from "../graph/arms.ts";
@@ -12,7 +13,7 @@ const HARNESS = join(import.meta.dir, "..", "..");
 const CONTINUE = "Continue the task from where you left off.";
 const TURN_TIMEOUT_MS = 90 * 60_000;
 
-export type ReplayArm = "nofold" | "fold";
+export type ReplayArm = "nofold" | "fold" | "cards";
 
 interface ForkPoint {
   sessionId: string;
@@ -108,10 +109,22 @@ function turnMetrics(stateDir: string, forkSessionId: string) {
       compactions: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'governor.compacted'"),
       nudges: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'turn.open_todos_nudge'"),
       handoverItems: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'session.handover'"),
+      historyCalls: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'tool.result' AND (payload LIKE '%\"tool\":\"history_find\"%' OR payload LIKE '%\"tool\":\"history_expand\"%')"),
+      ...rereads(db, runId),
     };
   } finally {
     db.close();
   }
+}
+
+function rereads(db: Database, runId: string): { readsAfterFold: number; rereadsAfterFold: number } {
+  const h = chainHistory(db, runId);
+  const fold = h.events.find((e) => e.kind === "governor.compacted");
+  if (!fold) return { readsAfterFold: 0, rereadsAfterFold: 0 };
+  const norm = (p: string) => p.replaceAll("\\", "/").toLowerCase();
+  const before = new Set(h.entries.filter((e) => e.kind === "read" && e.seq < fold.seq).map((e) => norm((e as { path: string }).path)));
+  const after = h.entries.filter((e) => e.kind === "read" && e.seq > fold.seq);
+  return { readsAfterFold: after.length, rereadsAfterFold: after.filter((e) => before.has(norm((e as { path: string }).path))).length };
 }
 
 export async function replayOnce(o: { sourceState: string; turnRunId: string; arm: ReplayArm; rep: number; workDir: string; repo: string; taskId: string }) {
@@ -124,11 +137,13 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
   src.close();
   const ws = await buildReplayWorkspace(o.repo, o.taskId, fp.projectRoot, stateDir, fp.treeRef, fp.baseTreeRef);
   const started = Date.now();
+  let keep = true;
   try {
     const env = o.arm === "nofold"
       ? { M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: `--preload ${HARNESS.replaceAll("\\", "/")}/evals/context/governor-preload.ts` }
       : {};
-    const { forkSessionId, end } = await withTempConfig({}, async (cfg) => {
+    const armConfig = o.arm === "cards" ? { codeGraph: { historyTools: true } } : {};
+    const { forkSessionId, end } = await withTempConfig(armConfig, async (cfg) => {
       const saved = { ...process.env };
       Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg });
       try {
@@ -150,6 +165,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
       if (!testsOk) testTail = (t.stdout + t.stderr).trim().slice(-600);
     }
     const m = turnMetrics(stateDir, forkSessionId);
+    keep = !(answerOk && testsOk && end.status !== "ask");
     return {
       tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
       restored: ws.restored, removedFromBase: ws.removed, status: end.status, success: answerOk && testsOk && end.status !== "ask",
@@ -157,7 +173,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     };
   } finally {
     removeWorkspace(ws);
-    if (process.env["REPLAY_KEEP_STATE"] === undefined) rmSync(join(o.workDir, tag), { recursive: true, force: true });
+    if (!keep && process.env["REPLAY_KEEP_STATE"] === undefined) rmSync(join(o.workDir, tag), { recursive: true, force: true });
   }
 }
 
