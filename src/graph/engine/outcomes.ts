@@ -225,9 +225,12 @@ export function completeRunOrAwaitUnverified(
 ): GraphRunOutcome {
   const { db, opts, runId, desugared, stateMap } = rc;
   const integrity = verifyCompletionIntegrity(db, runId, opts.stateDir, { tier: desugared.tier });
+  const openTodos = rc.todo.filter((t) => t.status !== "done");
+  const todoDetail = openTodos.length > 0 ? `open todos: ${openTodos.map((t) => `[${t.status}] ${t.content}`).join("; ")}` : null;
   if (!integrity.ok) {
     if (desugared.tier === "auto") {
-      return finishDoneUnverified(rc, "unverified_effect", integrity.unverifiedEventIds ?? [], integrity.reason);
+      const detail = todoDetail ? `${integrity.reason}; ${todoDetail}` : integrity.reason;
+      return finishDoneUnverified(rc, "unverified_effect", integrity.unverifiedEventIds ?? [], detail);
     }
     return saveCursorAndPause(
       rc,
@@ -246,11 +249,7 @@ export function completeRunOrAwaitUnverified(
     );
   }
 
-  const openTodos = rc.todo.filter((t) => t.status !== "done");
-  if (openTodos.length > 0) {
-    const detail = `open todos: ${openTodos.map((t) => `[${t.status}] ${t.content}`).join("; ")}`;
-    return finishDoneUnverified(rc, "open_todos", [], detail);
-  }
+  if (todoDetail) return finishDoneUnverified(rc, "open_todos", [], todoDetail);
 
   releaseActiveLeaseSafe(rc);
   withLogWriteRetry("finishRun.completed", () =>

@@ -1,4 +1,5 @@
 import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
+import { recordNoChange } from "./no-change.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
@@ -576,6 +577,7 @@ export async function dispatchSingleTool(
           postTree === null
             ? null
             : diffPrePostTrees({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+        if (viaTrees !== null && viaTrees.length === 0) recordNoChange(rc, nodeId, resEv.id, verdict.effectiveEffectClass ?? def.effectClass);
         for (const abs of viaTrees ??
           diffWorkspaceAgainstCheckpoint({
             stateDir: opts.stateDir,

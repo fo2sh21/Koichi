@@ -14,7 +14,7 @@ export function verifyCompletionIntegrity(
 
   const events = db
     .query(
-      "SELECT id, seq, actor, kind, payload FROM events WHERE run_id = ? AND kind IN ('rollback.completed', 'unconfirmed_effect', 'tool.result', 'ask.resolved', 'verifier.passed') ORDER BY seq ASC",
+      "SELECT id, seq, actor, kind, payload FROM events WHERE run_id = ? AND kind IN ('rollback.completed', 'unconfirmed_effect', 'tool.result', 'ask.resolved', 'verifier.passed', 'verifier.no_change') ORDER BY seq ASC",
     )
     .all(runId) as LogEvent[];
   const intervals = getRollbackIntervals(events);
@@ -33,6 +33,14 @@ export function verifyCompletionIntegrity(
   const activeEffects = collectActiveEffectRecords(db, runId, stateDir);
   if (activeEffects.length === 0) return { ok: true };
 
+  const unchangedTreeIds = new Set<number>();
+  for (const e of events) {
+    if (e.kind !== "verifier.no_change" || e.actor !== "kernel" || isSeqRolledBack(e.seq, intervals)) continue;
+    try {
+      const id = (JSON.parse(e.payload) as { effectEventId?: unknown }).effectEventId;
+      if (typeof id === "number") unchangedTreeIds.add(id);
+    } catch {}
+  }
   const validVerifiedEventIds = new Set<number>();
   const humanAckedUnverifiedIds = new Set<number>();
   const pathToVerifiedEffects = new Map<string, Set<number>>();
@@ -107,6 +115,7 @@ export function verifyCompletionIntegrity(
   const unverifiedEventIds: number[] = [];
   for (const eff of activeEffects) {
     if (validVerifiedEventIds.has(eff.eventId)) continue;
+    if (eff.effectClass === "process_spawn" && unchangedTreeIds.has(eff.eventId)) continue;
     if ((eff.effectClass === "file_write" || eff.tool === "write_file") && eff.targetHash) {
       const finalWrite = latestFileWriteByTargetHash.get(eff.targetHash);
       if (finalWrite && finalWrite.eventId !== eff.eventId && validVerifiedEventIds.has(finalWrite.eventId)) {

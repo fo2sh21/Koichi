@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -89,6 +89,10 @@ beforeAll(() => {
   }
   savedPath = process.env.PATH;
   process.env.PATH = [bin, savedPath ?? ""].join(delimiter);
+});
+
+beforeEach(() => {
+  for (const f of ["ran-ok.txt", "ran-probe.txt"]) rmSync(join(root, f), { force: true });
 });
 
 afterAll(() => {
