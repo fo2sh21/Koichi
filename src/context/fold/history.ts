@@ -47,11 +47,49 @@ export interface Expanded {
   seq: number;
   kind: string;
   content: string;
+  offset: number;
+  total: number;
   truncated: boolean;
+  matches?: number;
 }
 
-export function historyExpand(events: readonly FoldEvent[], seq: number, cap = 8_000): Expanded | null {
+export interface ExpandOptions {
+  offset?: number;
+  grep?: string;
+  around?: number;
+}
+
+const SEP = "\n...\n";
+
+function grepWindows(text: string, needle: string, around: number, cap: number): { content: string; matches: number; truncated: boolean } {
+  const hay = text.toLowerCase();
+  const n = needle.toLowerCase();
+  const parts: string[] = [];
+  let matches = 0;
+  let used = 0;
+  let lastEnd = -1;
+  for (let at = hay.indexOf(n); at !== -1; at = hay.indexOf(n, at + n.length)) {
+    matches++;
+    const from = Math.max(at - around, lastEnd);
+    const to = Math.min(text.length, at + n.length + around);
+    if (to <= from) continue;
+    const piece = `@${from}: ${text.slice(from, to)}`;
+    if (used + piece.length > cap) return { content: parts.join(SEP), matches, truncated: true };
+    parts.push(piece);
+    used += piece.length;
+    lastEnd = to;
+  }
+  return { content: parts.join(SEP), matches, truncated: false };
+}
+
+export function historyExpand(events: readonly FoldEvent[], seq: number, cap = 8_000, opts: ExpandOptions = {}): Expanded | null {
   const e = events.find((x) => x.seq === seq);
   if (!e) return null;
-  return { seq, kind: e.kind, content: e.payload.slice(0, cap), truncated: e.payload.length > cap };
+  const total = e.payload.length;
+  if (opts.grep !== undefined && opts.grep.length > 0) {
+    const g = grepWindows(e.payload, opts.grep, opts.around ?? 300, cap);
+    return { seq, kind: e.kind, content: g.content, offset: 0, total, truncated: g.truncated, matches: g.matches };
+  }
+  const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), total);
+  return { seq, kind: e.kind, content: e.payload.slice(offset, offset + cap), offset, total, truncated: offset + cap < total };
 }

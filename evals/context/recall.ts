@@ -36,8 +36,16 @@ const TOOLS = [
     type: "function",
     function: {
       name: "history_expand",
-      description: `Return the full logged payload of one history event by its seq (first ${CAP} characters).`,
-      parameters: { type: "object", properties: { seq: { type: "integer" } }, required: ["seq"] },
+      description: `Return the logged payload of one history event by its seq, ${CAP} characters at a time. The reply says the total length; pass offset to read further, or grep to get only the windows around a case-insensitive substring.`,
+      parameters: {
+        type: "object",
+        properties: {
+          seq: { type: "integer" },
+          offset: { type: "integer", description: "start character, default 0" },
+          grep: { type: "string", description: "return only windows around each match" },
+        },
+        required: ["seq"],
+      },
     },
   },
 ] as const;
@@ -117,7 +125,7 @@ async function ask(provider: Provider, profile: DialectProfile, model: string | 
         out.expands++;
         const seq = Number(a["seq"]);
         if (!goldSeqs.has(seq)) out.wrongExpands++;
-        content = runExpand(h, seq, CAP);
+        content = runExpand(h, seq, CAP, a);
       } else content = `unknown tool ${c.name}`;
       messages.push({ role: "tool", tool_call_id: c.id, content });
     }

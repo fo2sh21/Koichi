@@ -54,6 +54,7 @@ export interface TaskCheck {
   problems: string[];
   goldSeqs: number[];
   reachableSeqs: number[];
+  needsPaging: boolean;
 }
 
 export function checkTask(t: RecallTask, h: RunHistory, cap: number): TaskCheck {
@@ -72,8 +73,7 @@ export function checkTask(t: RecallTask, h: RunHistory, cap: number): TaskCheck 
   const goldSeqs = h.events.filter((e) => probe.test(e.payload)).map((e) => e.seq);
   const reachableSeqs = h.events.filter((e) => probe.test(e.payload.slice(0, cap))).map((e) => e.seq);
   if (goldSeqs.length === 0) problems.push("probe matches no event");
-  else if (reachableSeqs.length === 0) problems.push("gold past expand cap");
-  return { id: t.id, ok: problems.length === 0, problems, goldSeqs, reachableSeqs };
+  return { id: t.id, ok: problems.length === 0, problems, goldSeqs, reachableSeqs, needsPaging: goldSeqs.length > 0 && reachableSeqs.length === 0 };
 }
 
 export function runFind(h: RunHistory, args: HistoryFilter & { limit?: number }): string {
@@ -82,8 +82,15 @@ export function runFind(h: RunHistory, args: HistoryFilter & { limit?: number })
   return found.length === 0 ? "no matches" : found.map(renderEntry).join("\n");
 }
 
-export function runExpand(h: RunHistory, seq: number, cap: number): string {
-  const x = historyExpand(h.events, seq, cap);
+export function runExpand(h: RunHistory, seq: number, cap: number, args: Record<string, unknown> = {}): string {
+  const opts = {
+    ...(typeof args["offset"] === "number" ? { offset: args["offset"] } : {}),
+    ...(typeof args["grep"] === "string" ? { grep: args["grep"] } : {}),
+  };
+  const x = historyExpand(h.events, seq, cap, opts);
   if (x === null) return `no event at seq ${seq}`;
-  return `#${x.seq} ${x.kind}${x.truncated ? ` (first ${cap} chars)` : ""}\n${x.content}`;
+  const head = x.matches !== undefined
+    ? `#${x.seq} ${x.kind} total=${x.total} grep matches=${x.matches}${x.truncated ? " (windows cut at cap)" : ""}`
+    : `#${x.seq} ${x.kind} total=${x.total} chars ${x.offset}-${x.offset + x.content.length}${x.truncated ? " (more: pass offset)" : ""}`;
+  return `${head}\n${x.content}`;
 }

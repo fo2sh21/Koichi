@@ -45,6 +45,21 @@ describe("fold spike index", () => {
     expect(historyExpand(events, 999)).toBeNull();
   });
 
+  test("expand pages with offset and finds text with grep past the cap", () => {
+    const big: FoldEvent = { id: 1, seq: 1, kind: "tool.result", payload: `${"x".repeat(9_000)}17 expect() calls${"y".repeat(500)}` };
+    const first = historyExpand([big], 1, 8_000)!;
+    expect(first.truncated).toBe(true);
+    expect(first.content).not.toContain("expect()");
+    const next = historyExpand([big], 1, 8_000, { offset: first.offset + first.content.length })!;
+    expect(next.offset).toBe(8_000);
+    expect(next.content).toContain("17 expect() calls");
+    expect(next.truncated).toBe(false);
+    const g = historyExpand([big], 1, 8_000, { grep: "EXPECT()", around: 10 })!;
+    expect(g.matches).toBe(1);
+    expect(g.content).toBe("@8993: xxxxxxx17 expect() callsyyyy");
+    expect(historyExpand([big], 1, 8_000, { grep: "absent" })!.matches).toBe(0);
+  });
+
   test("renders a compact card with refs", () => {
     const text = renderCard(buildFoldCard(run()), "f1");
     expect(text.split("\n")[0]).toBe('[fold f1 seq 1-11 step "fix spill" checkpoints 6..6]');
