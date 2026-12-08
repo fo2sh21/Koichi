@@ -6,7 +6,7 @@ export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", 
 
 const MAX_HOPS = 32;
 const PER_FOLD = 10;
-const CARDS_MAX_CHARS = 24_000;
+const CARDS_MAX_CHARS = 8_000;
 
 export interface ChainHistory {
   events: FoldEvent[];
