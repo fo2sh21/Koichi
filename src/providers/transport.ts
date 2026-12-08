@@ -2,6 +2,7 @@ import type { PricingConfig } from "../config/pricing-config.ts";
 import { backoffMs, classifyHttp, retryAfterMs } from "./errors.ts";
 import { priceTurnWithSource, type PriceCatalogSource } from "./pricing.ts";
 import type { DialectProfile } from "./profiles.ts";
+import { StallError, withinIdle } from "./idle.ts";
 import { sseData } from "./sse.ts";
 import type { CompiledRequest, HealCause, PassBackRule, Provider, StreamEvent, WireProtocol } from "./types.ts";
 
@@ -11,6 +12,7 @@ export interface ProviderTransportOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   maxTransportRetries?: number;
+  idleTimeoutMs?: number;
   retryBaseDelayMs?: number;
   retryCapMs?: number;
   random: () => number;
@@ -55,11 +57,11 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function* bodyChunks(body: ReadableStream<Uint8Array>): AsyncIterable<Uint8Array> {
+async function* bodyChunks(body: ReadableStream<Uint8Array>, idleMs: number): AsyncIterable<Uint8Array> {
   const reader = body.getReader();
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await withinIdle(reader.read(), idleMs, () => void reader.cancel().catch(() => {}));
       if (done) return;
       if (value) yield value;
     }
@@ -76,6 +78,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
   const maxRetries = Math.max(0, Math.floor(opts.maxTransportRetries ?? 2));
   const backoff = { baseMs: Math.max(0, opts.retryBaseDelayMs ?? 500), capMs: opts.retryCapMs ?? 30_000, random: opts.random };
   const sleep = opts.sleep ?? defaultSleep;
+  const idleMs = profile.streaming ? Math.max(0, opts.idleTimeoutMs ?? 45_000) : 0;
 
   return {
     id: profile.id,
@@ -126,12 +129,23 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
           yield aborted(attempt);
           return;
         }
+        let yielded = false;
+        const stallError = (e: StallError): ErrorEvent => ({ type: "error", kind: "network", message: e.message, fallbackEligible: !yielded, attempts });
         let res: Response;
         try {
-          res = await fetchFn(url, { method: "POST", headers, body, signal });
+          const pending = fetchFn(url, { method: "POST", headers, body, signal });
+          res = await withinIdle(pending, idleMs, () => void pending.then((r) => r.body?.cancel()).catch(() => {}));
         } catch (e) {
           if (signal.aborted) {
             yield aborted(attempts);
+            return;
+          }
+          if (e instanceof StallError) {
+            if (attempt < maxRetries) {
+              yield { type: "degraded", cause: "stalled" };
+              continue;
+            }
+            yield stallError(e);
             return;
           }
           if (attempt < maxRetries) {
@@ -172,7 +186,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
         try {
           if ((res.headers.get("content-type") ?? "").includes("text/event-stream") && res.body) {
             const parseChunk = transport.streamParser();
-            for await (const data of sseData(bodyChunks(res.body))) {
+            for await (const data of sseData(bodyChunks(res.body, idleMs))) {
               if (signal.aborted) {
                 yield aborted(attempts);
                 return;
@@ -187,6 +201,7 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
               }
               const events = parseChunk(chunk);
               for (const ev of events) {
+                yielded = true;
                 yield withPrice(ev);
                 if (signal.aborted) {
                   yield aborted(attempts);
@@ -223,6 +238,14 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
         } catch (e) {
           if (signal.aborted) {
             yield aborted(attempts);
+            return;
+          }
+          if (e instanceof StallError) {
+            if (!yielded && attempt < maxRetries) {
+              yield { type: "degraded", cause: "stalled" };
+              continue;
+            }
+            yield stallError(e);
             return;
           }
           yield { type: "error", kind: "network", message: e instanceof Error ? e.message : String(e), fallbackEligible: false, attempts };

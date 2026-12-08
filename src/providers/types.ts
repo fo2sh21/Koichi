@@ -12,7 +12,7 @@ export interface CompiledRequest {
 
 export type FinishReason = "stop" | "tool_calls" | "length" | "content_filter" | "other";
 
-export type HealCause = "max_tokens_field" | "reasoning_effort" | "stream_options";
+export type HealCause = "max_tokens_field" | "reasoning_effort" | "stream_options" | "stalled";
 
 /** Why a request failed for good. `retryable` errors were retried inside the provider and ran out. */
 export type ProviderErrorKind =
