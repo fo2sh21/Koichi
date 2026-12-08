@@ -577,7 +577,13 @@ export async function dispatchSingleTool(
           postTree === null
             ? null
             : diffPrePostTrees({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
-        if (viaTrees !== null && viaTrees.length === 0) recordNoChange(rc, nodeId, resEv.id, verdict.effectiveEffectClass ?? def.effectClass);
+        if (viaTrees !== null && viaTrees.length === 0) {
+          recordNoChange(rc, nodeId, resEv.id, verdict.effectiveEffectClass ?? def.effectClass, {
+            outsideWrite: verdict.classification?.outsideWrite,
+            inProjectRoot: verdict.inProjectRoot,
+            command: (frozenArgs as { command?: unknown }).command,
+          });
+        }
         for (const abs of viaTrees ??
           diffWorkspaceAgainstCheckpoint({
             stateDir: opts.stateDir,

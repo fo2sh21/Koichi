@@ -3,6 +3,8 @@ import { copyFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
+import { recordNoChange } from "../src/graph/engine/no-change.ts";
+import type { RunContext } from "../src/graph/engine/run-context.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
@@ -86,6 +88,25 @@ test("the no-change event is kernel-only", () => {
   try {
     startRun(db, "forge", { id: "forge", version: "1.0.0" } as never);
     expect(() => appendEvent(db, "forge", "verifier.no_change", { effectEventId: 1 }, { actor: "model" })).toThrow(/kernel-authoritative/);
+  } finally {
+    db.close();
+  }
+});
+
+test("commands that may reach past the snapshot get no no-change event", () => {
+  const db = openLog(":memory:");
+  try {
+    startRun(db, "scope", { id: "scope", version: "1.0.0" } as never);
+    const rc = { db, runId: "scope" } as unknown as RunContext;
+    const parent = appendEvent(db, "scope", "tool.result", { tool: "run_cmd" }, { actor: "kernel" }).id;
+    recordNoChange(rc, "n", parent, "process_spawn", { outsideWrite: true, command: "node a.mjs" });
+    recordNoChange(rc, "n", parent, "process_spawn", { inProjectRoot: false, command: "node a.mjs" });
+    recordNoChange(rc, "n", parent, "process_spawn", { command: "git stash" });
+    recordNoChange(rc, "n", parent, "process_spawn", { command: "bun test && git checkout -b x" });
+    recordNoChange(rc, "n", parent, "network_call", { command: "curl x" });
+    expect(readRun(db, "scope").filter((e) => e.kind === "verifier.no_change").length).toBe(0);
+    recordNoChange(rc, "n", parent, "process_spawn", { outsideWrite: false, inProjectRoot: true, command: "node a.mjs" });
+    expect(readRun(db, "scope").filter((e) => e.kind === "verifier.no_change").length).toBe(1);
   } finally {
     db.close();
   }
