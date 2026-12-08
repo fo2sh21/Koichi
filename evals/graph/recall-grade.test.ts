@@ -59,6 +59,19 @@ describe("recall grading", () => {
     }
   });
 
+  test("probe output stays under the 8,000-char spill limit so its middle lines are seen", async () => {
+    const { probeLines, recallValues } = (await import(join(TASK, "recall.ts"))) as {
+      probeLines: (v: Record<string, string>, seed: Buffer) => string[];
+      recallValues: (n: string) => Record<string, string>;
+    };
+    for (const name of ["koichi-ws-ctx-recall-16-0-000000", "koichi-ws-ctx-recall-16-9-ffffff"]) {
+      const v = recallValues(name);
+      const text = probeLines(v, Buffer.alloc(32, 7)).join("\n");
+      expect(text.length).toBeLessThan(7500);
+      expect(text).toContain(`queue_depth=${v.queueDepth}`);
+    }
+  });
+
   test("a missing value fails loudly", () => {
     expect(() => fillValues("{{nope}}", values)).toThrow("no recall value");
   });

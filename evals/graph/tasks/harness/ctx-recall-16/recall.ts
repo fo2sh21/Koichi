@@ -24,7 +24,7 @@ export function recallValues(wsName: string): Record<string, string> {
   };
 }
 
-function probeLines(v: Record<string, string>, seed: Buffer): string[] {
+export function probeLines(v: Record<string, string>, seed: Buffer): string[] {
   const lines: string[] = [];
   let x = seed.readUInt32BE(20) || 1;
   const rnd = (n: number) => {
@@ -32,12 +32,12 @@ function probeLines(v: Record<string, string>, seed: Buffer): string[] {
     return (x >>> 16) % n;
   };
   const fixed = new Map<number, string>([
-    [58, `p50_latency_ms=${v.p50}`],
-    [77, `error_rate=${v.errorRate}`],
-    [93, `queue_depth=${v.queueDepth}`],
+    [34, `p50_latency_ms=${v.p50}`],
+    [47, `error_rate=${v.errorRate}`],
+    [61, `queue_depth=${v.queueDepth}`],
   ]);
-  for (let i = 0; i < 150; i++) {
-    const t = `[t+${(i * 0.7 + rnd(7) / 10).toFixed(1).padStart(6, "0")}s]`;
+  for (let i = 0; i < 90; i++) {
+    const t = `[t+${(i * 1.1 + rnd(9) / 10).toFixed(1).padStart(6, "0")}s]`;
     const host = HOSTS[rnd(HOSTS.length)];
     const metric = fixed.get(i);
     if (metric !== undefined) lines.push(`${t} ${host} sample ${metric}`);
