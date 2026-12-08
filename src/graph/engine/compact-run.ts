@@ -5,6 +5,7 @@ import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
+import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import {
   appendUnresolvedVerifierErrors,
@@ -21,7 +22,7 @@ import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
 import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
-import type { RunContext } from "./run-context.ts";
+import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
 
@@ -141,14 +142,14 @@ export async function runCompaction(
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),
-      label: (text, seqFrom, seqTo) =>
-        appendUnresolvedVerifierErrors(
-          summaryItemText(text, seqFrom, seqTo),
-          activeVerifierErrors(readRun(rc.db, rc.runId)),
-        ),
+      label: (text, seqFrom, seqTo) => {
+        const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
+        return rcRegistry(rc).tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
+      },
       summarize: async (items, previous) => {
-        const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: stripUnresolvedVerifierErrors(i.text) } : i));
-        return (await summarize(sender, cleaned, previous === undefined ? undefined : stripUnresolvedVerifierErrors(previous))).text;
+        const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(t));
+        const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
+        return (await summarize(sender, cleaned, previous === undefined ? undefined : strip(previous))).text;
       },
     });
   } catch (e) {

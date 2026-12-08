@@ -14,6 +14,7 @@ export interface CodeGraphConfig {
   definitions?: boolean;
   seenReads?: boolean;
   compactListDir?: boolean;
+  historyTools?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
 }
 
@@ -30,6 +31,7 @@ export interface EffectiveCodeGraph {
   definitions?: true;
   seenReads?: false;
   compactListDir?: false;
+  historyTools?: true;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
@@ -66,8 +68,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir"]);
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -132,6 +134,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(tools && graph?.definitions === true ? { definitions: true as const } : {}),
     ...(enabled && graph?.seenReads === false ? { seenReads: false as const } : {}),
     ...(enabled && graph?.compactListDir === false ? { compactListDir: false as const } : {}),
+    ...(enabled && graph?.historyTools === true ? { historyTools: true as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };

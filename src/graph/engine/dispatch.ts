@@ -350,6 +350,7 @@ export async function dispatchSingleTool(
               stateDir: verdict.planCarve ? undefined : opts.stateDir,
               harnessRoot: opts.harnessRoot,
               runId,
+              log: rc.db,
               allowedTools: rc.currentEnvelope.allowedTools,
               knownTools: [...rcRegistry(rc).tools.keys()],
               ...(opts.scratchDir ? { scratchDir: opts.scratchDir } : {}),

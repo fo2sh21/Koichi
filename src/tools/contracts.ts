@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { SqlDb } from "../core/sqlite.ts";
 import type { SeenSpan } from "./seen-reads.ts";
 
 export type ToolTier = "read" | "write" | "spawn" | "network" | "gui" | "opaque" | "config" | "persistent";
@@ -80,6 +81,7 @@ export interface ToolContext {
   signal?: AbortSignal;
   seen?: ReadonlyMap<string, readonly SeenSpan[]>;
   script?: ScriptHost;
+  log?: SqlDb;
 }
 
 export interface ScriptHost {
