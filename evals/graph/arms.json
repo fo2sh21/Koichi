@@ -8,6 +8,7 @@
     { "id": "g12", "label": "ranges + references in search and range reads, re-read stub, compact list_dir, no repo map", "config": { "codeGraph": { "enabled": true, "repoMap": false, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
     { "id": "g12defs", "label": "g12 plus the definitions footer (uses) on range reads", "config": { "codeGraph": { "enabled": true, "repoMap": false, "definitions": true, "lsp": { "enabled": false } }, "codeMode": { "enabled": false } } },
     { "id": "ctx-a", "label": "M6 arm A: shipped mask + summary with a 40k effective window so compaction fires", "config": {}, "env": { "M6_EFFECTIVE_WINDOW": "40000", "BUN_OPTIONS": "--preload {harnessRoot}/evals/context/governor-preload.ts" } },
+    { "id": "ctx-nofold", "label": "M6 reference: a 1M effective window so no compaction fires", "config": {}, "env": { "M6_EFFECTIVE_WINDOW": "1000000", "BUN_OPTIONS": "--preload {harnessRoot}/evals/context/governor-preload.ts" } },
     { "id": "ctx-d", "label": "M6 arm D: shipped defaults, no effective window, so no compaction", "config": {} }
   ]
 }
