@@ -10,6 +10,11 @@ export function markDistinctProgress(rc: RunContext): void {
   rc.lastProgressAtMs = wallClock(); // operational (watchdog)
 }
 
+// Stream activity keeps only the current call alive; it must not count as progress, or repeated no-op turns would never trip the watchdog.
+export function markStreamActivity(rc: RunContext): void {
+  rc.lastStreamAtMs = wallClock(); // operational (watchdog)
+}
+
 export function handleBreakerTrigger(
   rc: RunContext,
   breakerReason: "no_progress" | "repeated_call" | "repeated_failures",
@@ -53,6 +58,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
   if (remainingMs <= 0) {
     throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
   }
+  rc.lastStreamAtMs = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const abort = new AbortController();
   const external = rc.opts.signal;
@@ -76,7 +82,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
       p,
       new Promise<never>((_, reject) => {
         const fire = (): void => {
-          const left = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
+          const left = watchdogMs - (wallClock() - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
           if (left > 0) {
             timer = setTimeout(fire, left);
             return;

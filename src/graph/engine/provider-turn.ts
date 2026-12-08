@@ -51,6 +51,7 @@ function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void)
 }
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { markStreamActivity } from "./guards.ts";
 
 export interface KernelTurn {
   proposals: ModelToolProposal[];
@@ -340,10 +341,14 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let callTurn = items.filter((i) => i.kind === "assistant").length;
   while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
   const idPrefix = `call${callTurn}`;
+  const sink = rc.opts.onDelta ? scrubbedDeltaSink(nodeId, rc.opts.onDelta) : undefined;
   const resp = await assembleResponse(provider.send(req, signal), {
     toolNames: req.toolNames,
     idPrefix,
-    ...(rc.opts.onDelta ? { onDelta: scrubbedDeltaSink(nodeId, rc.opts.onDelta) } : {}),
+    onDelta: (e) => {
+      markStreamActivity(rc);
+      sink?.(e);
+    },
   });
   if (resp.error) {
     if (resp.error.kind === "rate_limited") noteRateLimitedTurn(rc);

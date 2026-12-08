@@ -146,6 +146,7 @@ export class RunContext {
   singleUseDenyNote: string | undefined;
   currentCaller?: Caller;
   lastProgressAtMs: number;
+  lastStreamAtMs = 0;
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;
   transcript: TranscriptItem[] | null = null;
