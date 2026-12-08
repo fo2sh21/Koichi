@@ -112,7 +112,7 @@ function seedFromPriorHandover(seed: HandoverSeed, payload: Record<string, unkno
 
 function carriedTranscript(db: Database, fromRunId: string, untilSeq?: number): TranscriptEntry[] {
   const rows = projectedTranscript(db, fromRunId).filter(
-    (r) => r.superseded_by === null && (untilSeq === undefined || r.seq < untilSeq),
+    (r) => untilSeq === undefined ? r.superseded_by === null : r.seq < untilSeq && (r.superseded_by === null || r.superseded_by >= untilSeq),
   );
   const loaded = rows.map((r) => ({ item: loadTranscriptItem(db, r.blob_ref), source: r.source }));
   const sourceOf = new Map<TranscriptItem, TranscriptSource>();

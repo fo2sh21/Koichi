@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { appendEvent, finishRun, openLog, readRun, setRunStatus, startRun } from "../src/core/event-log.ts";
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
-import { appendTranscript } from "../src/core/transcript.ts";
+import { appendTranscript, rewriteTranscript } from "../src/core/transcript.ts";
 import { buildHandoverSeed } from "../src/core/handover.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
@@ -189,6 +189,28 @@ describe("session handover", () => {
       const payload = handoverOf(db, "cmd-2");
       expect(payload.modelWritten).toEqual([]);
       expect(payload.readSet).toEqual({});
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a cut before a later compaction carries the items live at the cut", () => {
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "cut-1");
+      const user = (text: string) => ({ source: "user" as const, item: { kind: "user_text" as const, text } });
+      const a = appendTranscript(db, "cut-1", [user("one"), user("two")]);
+      const cut = a.event.seq + 1;
+      const b = appendTranscript(db, "cut-1", [user("three")]);
+      rewriteTranscript(db, "cut-1", {
+        kind: "compaction",
+        reason: "test",
+        supersedes: [{ seq: a.event.seq, idx: 0 }, { seq: a.event.seq, idx: 1 }, { seq: b.event.seq, idx: 0 }],
+        entries: [user("summary")],
+      });
+      const texts = (items: ReturnType<typeof buildHandoverSeed>["items"]) => items.map((e) => (e.item as { text: string }).text);
+      expect(texts(buildHandoverSeed(db, "cut-1", cut).items)).toEqual(["one", "two"]);
+      expect(texts(buildHandoverSeed(db, "cut-1").items)).toEqual(["summary"]);
     } finally {
       db.close();
     }
