@@ -9,6 +9,7 @@ import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime 
 import { dispatchBatch } from "./batch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { brokenResultText, noteTextToolCall } from "./mangled-calls.ts";
+import { nudgeOpenTodos } from "./open-todo-nudge.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
@@ -166,7 +167,8 @@ export async function executeModelTurn(
     }
   }
 
-  const turnResp = sent.turn;
+  const nudge = req.isLoopInline ? nudgeOpenTodos(rc, node.id, sent.turn) : null;
+  const turnResp = nudge ? nudge.turn : sent.turn;
   const unknownCost = isUnknownTurnCost(turnResp.estimatedCostUsd, rc.opts.profile?.id);
   const turnPayload = {
     nodeId: node.id,
@@ -184,6 +186,7 @@ export async function executeModelTurn(
     costUsd: unknownCost ? null : (turnResp.estimatedCostUsd ?? 0),
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
+  nudge?.apply();
   if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;
   if (turnResp.proposals.length === 0) noteTextToolCall(rc, node.id, turnResp.text);
 

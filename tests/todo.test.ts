@@ -68,7 +68,7 @@ describe("todo tool and tail", () => {
     );
     const out = await runGraph(db, "todo-tail", loop(), { mode: "build", projectRoot: root, stateDir, provider, profile, registry });
     expect(out.status).toBe("done_unverified");
-    expect(provider.requests.length).toBe(2);
+    expect(provider.requests.length).toBe(4);
     const tail = lastText(provider.requests[1]!);
     expect(tail).toContain("Todo:");
     expect(tail).toContain("[x] done item");
