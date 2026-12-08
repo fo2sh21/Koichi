@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 import {
@@ -56,6 +56,7 @@ interface CheckedSearch {
   pattern: string;
   subpath: string;
   glob?: string;
+  file?: string;
   regex: boolean;
   caseSensitive: boolean;
   maxMatches: number;
@@ -118,7 +119,8 @@ export function checkSearchCorpusPath(
   } catch {
     return { reason: `path not found: ${parsed.subpath}` };
   }
-  if (!st.isDirectory()) return { reason: `search path is not a directory: ${parsed.subpath}` };
+  if (!st.isDirectory() && !st.isFile()) return { reason: `search path is not a file or directory: ${parsed.subpath}` };
+  const file = st.isFile() ? basename(targetAbs) : undefined;
   const rootReal = rootRealOf(projectRoot) ?? projectRoot;
   return {
     abs: targetAbs,
@@ -129,7 +131,8 @@ export function checkSearchCorpusPath(
     inProjectRoot: r.inProjectRoot,
     ...(r.autoRoot ? { autoRoot: r.autoRoot } : {}),
     checked: {
-      abs: targetAbs,
+      abs: file === undefined ? targetAbs : dirname(targetAbs),
+      ...(file === undefined ? {} : { file }),
       matchedRootReal: r.matchedRootReal,
       projectRootReal: rootReal,
       pattern: parsed.pattern,
@@ -173,13 +176,13 @@ function rgExcludeGlobs(): string[] {
   return [".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS].map((d) => `!${d}/**`);
 }
 
-export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "regex" | "caseSensitive">): string[] {
+export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "regex" | "caseSensitive" | "file">): string[] {
   const args = ["--json", "--no-config", "--no-ignore", "--hidden", "--max-filesize", String(MAX_SEARCH_FILE_BYTES)];
   if (!checked.regex) args.push("--fixed-strings");
   if (!checked.caseSensitive) args.push("-i");
   for (const g of rgExcludeGlobs()) args.push("-g", g);
   if (checked.glob) args.push("-g", checked.glob);
-  args.push("-e", checked.pattern, "--", ".");
+  args.push("-e", checked.pattern, "--", checked.file ?? ".");
   return args;
 }
 
@@ -254,7 +257,7 @@ export function runTsSearch(
     } catch {
       continue;
     }
-    const names = entries.map((e) => e.name).sort();
+    const names = (checked.file === undefined ? entries : entries.filter((e) => e.name === checked.file)).map((e) => e.name).sort();
     for (const name of names) {
       const full = join(dir, name);
       let lst;

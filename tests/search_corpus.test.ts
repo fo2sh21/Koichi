@@ -8,6 +8,7 @@ import {
   buildRgArgs,
   foldSearchCorpus,
   parseRgJson,
+  runTsSearch,
   searchCorpusInputSchema,
   searchCorpusTool,
 } from "../src/tools/search_corpus.ts";
@@ -173,15 +174,32 @@ describe("search_corpus", () => {
     }
   });
 
-  test("escape, missing, and file paths are rejected", () => {
+  test("escape and missing paths are rejected, a file path is accepted", () => {
     const root = mkRoot();
     try {
       write(root, "f.txt", "needle\n");
       expect(typeof searchCorpusTool.validate({ pattern: "needle", path: ".." }, root)).toBe("string");
       expect(typeof searchCorpusTool.validate({ pattern: "needle", path: "nope" }, root)).toBe("string");
-      expect(typeof searchCorpusTool.validate({ pattern: "needle", path: "f.txt" }, root)).toBe("string");
+      expect(searchCorpusTool.validate({ pattern: "needle", path: "f.txt" }, root)).toBeNull();
       expect(typeof searchCorpusTool.validate({ pattern: "" }, root)).toBe("string");
       expect(() => searchCorpusTool.run({ pattern: "needle", path: ".." }, ctx(root))).toThrow();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a file path searches only that file", () => {
+    const root = mkRoot();
+    try {
+      write(root, "sub/f.ts", "needle one\nnone\nneedle two\n");
+      write(root, "sub/g.ts", "needle other\n");
+      write(root, "sub/deeper/f.ts", "needle deep\n");
+      const res = searchCorpusTool.resolve!({ pattern: "needle", path: "sub/f.ts" }, root, {});
+      expect("reason" in res).toBe(false);
+      const out = searchCorpusTool.run({ pattern: "needle", path: "sub/f.ts" }, ctx(root)) as { matches: { path: string; line: number }[] };
+      expect(out.matches.map((m) => `${m.path}:${m.line}`)).toEqual(["sub/f.ts:1", "sub/f.ts:3"]);
+      const ts = runTsSearch((res as unknown as { checked: Parameters<typeof runTsSearch>[0] }).checked);
+      expect(ts.matches.map((m) => `${m.path}:${m.line}`)).toEqual(["sub/f.ts:1", "sub/f.ts:3"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
