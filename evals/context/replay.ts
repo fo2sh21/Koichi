@@ -1,0 +1,181 @@
+import { Database } from "bun:sqlite";
+import { appendFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { unscrubHomeDir } from "../../src/core/checkpoint-multipath.ts";
+import { connectDaemon } from "../../src/runtime/daemon-connect.ts";
+import { withTempConfig } from "../graph/arms.ts";
+import { realRun } from "../graph/repos.ts";
+import { resolveTestCmd } from "../graph/tasks.ts";
+import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
+
+const HARNESS = join(import.meta.dir, "..", "..");
+const CONTINUE = "Continue the task from where you left off.";
+const TURN_TIMEOUT_MS = 90 * 60_000;
+
+export type ReplayArm = "nofold" | "fold";
+
+interface ForkPoint {
+  sessionId: string;
+  projectRoot: string;
+  checkpointId: number;
+  checkpointSeq: number;
+  treeRef: string;
+  baseTreeRef: string;
+}
+
+export function forkPoint(db: Database, turnRunId: string): ForkPoint {
+  const sessionId = turnRunId.replace(/-t\d+$/, "");
+  const created = db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.created'").get(sessionId) as { payload: string };
+  const projectRoot = unscrubHomeDir((JSON.parse(created.payload) as { projectRoot: string }).projectRoot);
+  const rewrite = (db.query("SELECT min(seq) s FROM events WHERE run_id = ? AND kind = 'transcript.rewrite'").get(turnRunId) as { s: number | null }).s;
+  if (rewrite === null) throw new Error(`${turnRunId} never compacted`);
+  const c = db
+    .query("SELECT c.id, e.seq, e.payload FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id = ? AND e.seq < ? ORDER BY e.seq DESC LIMIT 1")
+    .get(turnRunId, rewrite) as { id: number; seq: number; payload: string };
+  const treeRef = (JSON.parse(c.payload) as { treeRef?: string }).treeRef;
+  if (!treeRef) throw new Error(`checkpoint ${c.id} has no treeRef`);
+  const first = db
+    .query("SELECT e.payload FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id = ? ORDER BY e.seq LIMIT 1")
+    .get(turnRunId) as { payload: string };
+  const baseTreeRef = (JSON.parse(first.payload) as { treeRef: string }).treeRef;
+  return { sessionId, projectRoot, checkpointId: c.id, checkpointSeq: c.seq, treeRef, baseTreeRef };
+}
+
+interface TurnEnd {
+  status: string;
+  answer: string;
+  asks: number;
+}
+
+async function continueFork(stateDir: string, fp: ForkPoint): Promise<{ forkSessionId: string; end: TurnEnd }> {
+  let child: { kill: () => void } | null = null;
+  const client = await connectDaemon(stateDir, true, undefined, (c) => {
+    child = c;
+  });
+  try {
+    const forked = await client.request<{ session: { sessionId: string } }>("sessions.fork", {
+      sessionId: fp.sessionId,
+      checkpointId: String(fp.checkpointId),
+      mode: "conversation",
+    });
+    const sessionId = forked.session.sessionId;
+    await client.request("sessions.subscribe", { sessionId });
+    const prompted = await client.request<{ disposition: string; turnId?: string }>("prompt", { sessionId, text: CONTINUE });
+    if (prompted.disposition !== "started" || typeof prompted.turnId !== "string") throw new Error(`prompt not started: ${prompted.disposition}`);
+    const end: TurnEnd = { status: "closed", answer: "", asks: 0 };
+    const timer = setTimeout(() => void client.request("turn.interrupt", { sessionId }).catch(() => undefined), TURN_TIMEOUT_MS);
+    try {
+      for await (const n of client.notifications()) {
+        if (n.method !== "event") continue;
+        const p = n.params as { sessionId?: unknown; item?: Record<string, unknown> | null };
+        const item = p.item;
+        if (p.sessionId !== sessionId || !item || item["turnId"] !== prompted.turnId) continue;
+        if (item["type"] === "assistant_message" && typeof item["text"] === "string") end.answer = item["text"];
+        if (item["type"] === "ask.opened") {
+          end.asks++;
+          end.status = "ask";
+          break;
+        }
+        if (item["type"] === "turn.ended") {
+          end.status = String(item["status"]);
+          break;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    return { forkSessionId: sessionId, end };
+  } finally {
+    await client.close().catch(() => undefined);
+    (child as { kill: () => void } | null)?.kill();
+  }
+}
+
+function turnMetrics(stateDir: string, forkSessionId: string) {
+  const db = new Database(join(stateDir, "harness.db"), { readonly: true });
+  try {
+    const started = db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.turn_started'").get(forkSessionId) as { payload: string } | null;
+    const runId = started ? (JSON.parse(started.payload) as { runId: string }).runId : `${forkSessionId}-t1`;
+    const one = (sql: string): number => ((db.query(sql).get(runId) as { n: number | null }).n ?? 0);
+    const turns = db.query("SELECT tokens_in, payload FROM events WHERE run_id = ? AND kind = 'model.turn'").all(runId) as { tokens_in: number | null; payload: string }[];
+    return {
+      runId,
+      modelCalls: turns.length,
+      toolCalls: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'tool.result'"),
+      tokensIn: turns.reduce((s, t) => s + (t.tokens_in ?? 0), 0),
+      peakTokensIn: turns.reduce((m, t) => Math.max(m, t.tokens_in ?? 0), 0),
+      costUsd: turns.reduce((s, t) => s + ((JSON.parse(t.payload) as { estimatedCostUsd?: number }).estimatedCostUsd ?? 0), 0),
+      compactions: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'governor.compacted'"),
+      nudges: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'turn.open_todos_nudge'"),
+      handoverItems: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'session.handover'"),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+export async function replayOnce(o: { sourceState: string; turnRunId: string; arm: ReplayArm; rep: number; workDir: string; repo: string; taskId: string }) {
+  const tag = `${o.turnRunId}-${o.arm}-${o.rep}`;
+  const stateDir = join(o.workDir, tag, "state");
+  mkdirSync(join(o.workDir, tag), { recursive: true });
+  cpSync(o.sourceState, stateDir, { recursive: true, filter: (src) => !/[\\/]locks([\\/]|$)/.test(src) });
+  const src = new Database(join(stateDir, "harness.db"), { readonly: true });
+  const fp = forkPoint(src, o.turnRunId);
+  src.close();
+  const ws = await buildReplayWorkspace(o.repo, o.taskId, fp.projectRoot, stateDir, fp.treeRef, fp.baseTreeRef);
+  const started = Date.now();
+  try {
+    const env = o.arm === "nofold"
+      ? { M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: `--preload ${HARNESS.replaceAll("\\", "/")}/evals/context/governor-preload.ts` }
+      : {};
+    const { forkSessionId, end } = await withTempConfig({}, async (cfg) => {
+      const saved = { ...process.env };
+      Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg });
+      try {
+        return await continueFork(stateDir, fp);
+      } finally {
+        for (const k of [...Object.keys(env), "KOICHI_USER_CONFIG"]) {
+          if (saved[k] === undefined) delete process.env[k];
+          else process.env[k] = saved[k];
+        }
+      }
+    });
+    const lower = end.answer.toLowerCase();
+    const answerOk = (ws.task.answer?.mustInclude ?? []).every((s) => lower.includes(s.toLowerCase()));
+    let testsOk = true;
+    let testTail = "";
+    if (ws.task.test?.cmd) {
+      const t = await realRun(resolveTestCmd(ws.task.test.cmd, ws.dir), ws.dir, (ws.task.test.timeoutSec ?? 120) * 1000);
+      testsOk = t.exitCode === 0;
+      if (!testsOk) testTail = (t.stdout + t.stderr).trim().slice(-600);
+    }
+    const m = turnMetrics(stateDir, forkSessionId);
+    return {
+      tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
+      restored: ws.restored, removedFromBase: ws.removed, status: end.status, success: answerOk && testsOk && end.status !== "ask",
+      answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m,
+    };
+  } finally {
+    removeWorkspace(ws);
+    if (process.env["REPLAY_KEEP_STATE"] === undefined) rmSync(join(o.workDir, tag), { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const [sourceState, workDir, outPath, runsArg, armsArg = "nofold,fold", repsArg = "1"] = process.argv.slice(2);
+  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold] [reps]");
+  for (let rep = 0; rep < Number(repsArg); rep++) {
+    for (const turnRunId of runsArg.split(",")) {
+      for (const arm of armsArg.split(",") as ReplayArm[]) {
+        let line: string;
+        try {
+          line = JSON.stringify(await replayOnce({ sourceState, turnRunId, arm, rep, workDir, repo: "harness", taskId: "ctx-long-16" }));
+        } catch (e) {
+          line = JSON.stringify({ tag: `${turnRunId}-${arm}-${rep}`, error: String(e instanceof Error ? e.message : e).slice(0, 500) });
+        }
+        console.log(line);
+        appendFileSync(outPath, `${line}\n`);
+      }
+    }
+  }
+}
