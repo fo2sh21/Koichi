@@ -6,7 +6,8 @@ import { unscrubHomeDir } from "../../src/core/checkpoint-multipath.ts";
 import { connectDaemon } from "../../src/runtime/daemon-connect.ts";
 import { withTempConfig } from "../graph/arms.ts";
 import { realRun } from "../graph/repos.ts";
-import { resolveTestCmd } from "../graph/tasks.ts";
+import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../graph/recall-grade.ts";
+import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
 
 const HARNESS = join(import.meta.dir, "..", "..");
@@ -24,15 +25,19 @@ interface ForkPoint {
   baseTreeRef: string;
 }
 
-export function forkPoint(db: Database, turnRunId: string): ForkPoint {
+export function forkPoint(db: Database, turnRunId: string, recall?: RecallSpec): ForkPoint {
   const sessionId = turnRunId.replace(/-t\d+$/, "");
   const created = db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.created'").get(sessionId) as { payload: string };
   const projectRoot = unscrubHomeDir((JSON.parse(created.payload) as { projectRoot: string }).projectRoot);
   const rewrite = (db.query("SELECT min(seq) s FROM events WHERE run_id = ? AND kind = 'transcript.rewrite'").get(turnRunId) as { s: number | null }).s;
   if (rewrite === null) throw new Error(`${turnRunId} never compacted`);
+  const after = recall && recall.consume.length > 0 ? consumedAt(recall.consume, toolCallsFromDb(db, [turnRunId])) : -1;
+  if (after === null) throw new Error(`${turnRunId} never consumed the context-only inputs`);
+  if (after >= rewrite) throw new Error(`${turnRunId} consumed the context-only inputs only after the first compaction`);
   const c = db
     .query("SELECT c.id, e.seq, e.payload FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.run_id = ? AND e.seq < ? ORDER BY e.seq DESC LIMIT 1")
     .get(turnRunId, rewrite) as { id: number; seq: number; payload: string };
+  if (c.seq <= after) throw new Error(`${turnRunId} has no checkpoint between consumption (seq ${after}) and the first compaction`);
   const treeRef = (JSON.parse(c.payload) as { treeRef?: string }).treeRef;
   if (!treeRef) throw new Error(`checkpoint ${c.id} has no treeRef`);
   const first = db
@@ -132,8 +137,10 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
   const stateDir = join(o.workDir, tag, "state");
   mkdirSync(join(o.workDir, tag), { recursive: true });
   cpSync(o.sourceState, stateDir, { recursive: true, filter: (src) => !/[\\/]locks([\\/]|$)/.test(src) });
+  const taskDir = taskDirFor(join(HARNESS, "evals", "graph"), { repo: o.repo, id: o.taskId });
+  const recall = loadTaskDir(taskDir).recall;
   const src = new Database(join(stateDir, "harness.db"), { readonly: true });
-  const fp = forkPoint(src, o.turnRunId);
+  const fp = forkPoint(src, o.turnRunId, recall);
   src.close();
   const ws = await buildReplayWorkspace(o.repo, o.taskId, fp.projectRoot, stateDir, fp.treeRef, fp.baseTreeRef);
   const started = Date.now();
@@ -165,11 +172,20 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
       if (!testsOk) testTail = (t.stdout + t.stderr).trim().slice(-600);
     }
     const m = turnMetrics(stateDir, forkSessionId);
+    let recallScore;
+    if (recall) {
+      const db = new Database(join(stateDir, "harness.db"), { readonly: true });
+      try {
+        recallScore = scoreRecall(recall, await loadRecallValues(taskDir, ws.dir), end.answer, toolCallsFromDb(db, [m.runId]), ws.dir);
+      } finally {
+        db.close();
+      }
+    }
     keep = !(answerOk && testsOk && end.status !== "ask");
     return {
       tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
       restored: ws.restored, removedFromBase: ws.removed, status: end.status, success: answerOk && testsOk && end.status !== "ask",
-      answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m,
+      answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m, ...(recallScore ? { recall: recallScore } : {}),
     };
   } finally {
     removeWorkspace(ws);
@@ -178,14 +194,14 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
 }
 
 if (import.meta.main) {
-  const [sourceState, workDir, outPath, runsArg, armsArg = "nofold,fold", repsArg = "1"] = process.argv.slice(2);
-  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold] [reps]");
+  const [sourceState, workDir, outPath, runsArg, armsArg = "nofold,fold", repsArg = "1", taskId = "ctx-long-16"] = process.argv.slice(2);
+  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold] [reps] [taskId]");
   for (let rep = 0; rep < Number(repsArg); rep++) {
     for (const turnRunId of runsArg.split(",")) {
       for (const arm of armsArg.split(",") as ReplayArm[]) {
         let line: string;
         try {
-          line = JSON.stringify(await replayOnce({ sourceState, turnRunId, arm, rep, workDir, repo: "harness", taskId: "ctx-long-16" }));
+          line = JSON.stringify(await replayOnce({ sourceState, turnRunId, arm, rep, workDir, repo: "harness", taskId }));
         } catch (e) {
           line = JSON.stringify({ tag: `${turnRunId}-${arm}-${rep}`, error: String(e instanceof Error ? e.message : e).slice(0, 500) });
         }

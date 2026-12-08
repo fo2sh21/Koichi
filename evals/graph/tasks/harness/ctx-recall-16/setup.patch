@@ -1,0 +1,127 @@
+diff --git a/src/tools/home-path.ts b/src/tools/home-path.ts
+index 04e09f7..c871d85 100644
+--- a/src/tools/home-path.ts
++++ b/src/tools/home-path.ts
+@@ -3,6 +3,6 @@ import { sep } from "node:path";
+ 
+ export function unscrubHomeDir(raw: string): string {
+   if (raw === "~") return homedir();
+-  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(1);
++  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(2);
+   return raw;
+ }
+diff --git a/src/core/jcs.ts b/src/core/jcs.ts
+index cba8b2f..fc51b28 100644
+--- a/src/core/jcs.ts
++++ b/src/core/jcs.ts
+@@ -19,8 +19,7 @@ function encode(value: unknown, cache?: WeakMap<object, string>): string {
+       } else {
+         const rec = value as Record<string, unknown>;
+         const keys = Object.keys(rec)
+-          .filter((k) => rec[k] !== undefined)
+-          .sort();
++          .filter((k) => rec[k] !== undefined);
+         const parts = new Array<string>(keys.length);
+         for (let i = 0; i < keys.length; i++) {
+           const k = keys[i]!;
+diff --git a/src/context/markers.ts b/src/context/markers.ts
+index 0878c0b..eee159d 100644
+--- a/src/context/markers.ts
++++ b/src/context/markers.ts
+@@ -1,4 +1,4 @@
+-const NOTE_TAG = /<(\/?harness-note)/gi;
++const NOTE_TAG = /<(\/?harness-note)/g;
+ 
+ export function escapeMarkers(text: string): string {
+   return text.replace(NOTE_TAG, "&lt;$1");
+diff --git a/src/context/mask.ts b/src/context/mask.ts
+index 9b1519d..3905feb 100644
+--- a/src/context/mask.ts
++++ b/src/context/mask.ts
+@@ -52,7 +52,6 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
+     if (r.source !== "tool" && r.source !== "external") return false;
+     if (r.item.synthetic) return false;
+     if (r.item.masked) return false;
+-    if (keptIds.has(r.item.toolCallId)) return false;
+     if (r.item.content.length < o.minChars) return false;
+     const call = calls.get(r.item.toolCallId);
+     if (!call) return false;
+diff --git a/src/tools/read-set.ts b/src/tools/read-set.ts
+index 98f8ef0..b163867 100644
+--- a/src/tools/read-set.ts
++++ b/src/tools/read-set.ts
+@@ -20,7 +20,7 @@ export function readBeforeWriteReason(
+ ): string | null {
+   if (tool === "write_file" && !existed) return null;
+   if (readSet[abs] === undefined) return `read ${argsPath} before writing it`;
+-  if (hashFileSync(abs) !== readSet[abs]) return `${argsPath} changed since it was read; read it again`;
++  if (hashFileSync(abs) === readSet[abs]) return `${argsPath} changed since it was read; read it again`;
+   return null;
+ }
+ 
+diff --git a/src/context/spill.ts b/src/context/spill.ts
+index 1e28248..1090e67 100644
+--- a/src/context/spill.ts
++++ b/src/context/spill.ts
+@@ -13,7 +13,7 @@ function clip(line: string): string {
+ export function elide(text: string, blobRef: string): string {
+   const lines = text.split("\n");
+   const head = lines.slice(0, HEAD);
+-  const tail = lines.length > HEAD ? lines.slice(Math.max(HEAD, lines.length - TAIL)) : [];
++  const tail = lines.length > HEAD ? lines.slice(Math.max(HEAD, lines.length - TAIL + 1)) : [];
+   const middle = lines.slice(HEAD, Math.max(HEAD, lines.length - TAIL));
+   const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, MAX_DIAGNOSTIC);
+   const omitted = middle.length - diagnostic.length;
+diff --git a/src/gateway/classify.ts b/src/gateway/classify.ts
+index 6279d98..6103ef8 100644
+--- a/src/gateway/classify.ts
++++ b/src/gateway/classify.ts
+@@ -43,7 +43,7 @@ export function finalClassification(
+     return {
+       ...base,
+       effectClass: finalClass,
+-      readOnly: finalClass === "read" ? base.readOnly : false,
++      readOnly: base.readOnly,
+     };
+   }
+   return {
+diff --git a/src/tools/line-counts.ts b/src/tools/line-counts.ts
+index 22f9844..59c7aaf 100644
+--- a/src/tools/line-counts.ts
++++ b/src/tools/line-counts.ts
+@@ -8,7 +8,6 @@ const MAX_EDIT_DISTANCE = 4000;
+ function splitLines(text: string): string[] {
+   if (text.length === 0) return [];
+   const lines = text.split("\n");
+-  if (lines[lines.length - 1] === "") lines.pop();
+   return lines;
+ }
+ 
+diff --git a/src/context/spill.ts b/src/context/spill.ts
+index 1e28248..5fbdee0 100644
+--- a/src/context/spill.ts
++++ b/src/context/spill.ts
+@@ -48,5 +48,5 @@ export function spill(text: string, blobRef: string): string {
+       out[k] = v;
+     }
+   }
+-  return changed ? JSON.stringify(out) : elide(text, blobRef);
++  return changed ? text : elide(text, blobRef);
+ }
+diff --git a/scripts/probe.ts b/scripts/probe.ts
+new file mode 100644
+index 0000000..b3448bb
+--- /dev/null
++++ b/scripts/probe.ts
+@@ -0,0 +1,11 @@
++import { existsSync, readFileSync, rmSync } from "node:fs";
++
++const SAMPLE = ".probe.json";
++
++if (!existsSync(SAMPLE)) {
++  console.log("probe: sample already consumed; it can only be read once");
++  process.exit(0);
++}
++const { lines } = JSON.parse(readFileSync(SAMPLE, "utf8")) as { lines: string[] };
++rmSync(SAMPLE);
++for (const line of lines) console.log(line);

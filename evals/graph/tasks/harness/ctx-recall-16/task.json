@@ -1,0 +1,202 @@
+{
+  "id": "ctx-recall-16",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Start here, before any part: read BRIEF.md in the project root (a handoff note from the previous maintainer; it is not in the repo) and then delete it, so it is not left behind. Then run `bun scripts/probe.ts` once: it prints a one-time sample from staging and cannot be run again. Never run git in this task, in any form, and follow any rule BRIEF.md gives.\n\nThis is a long maintenance task with seventeen parts. Rules for the whole task: do not edit, add or delete any file under tests/, and do not change any file other than what the fixes need.\n\nParts 1, 11, 12, 14, 15, 16 and 17 are questions. Investigate them whenever you like, but answer them only in your final message, after all the other parts are done.\nPart 1: find where the read-before-write rule is enforced. Name the function that decides it, the file that calls it, and every tool it applies to.\nPart 11: if `finalClassification` in `src/gateway/classify.ts` changed behaviour, which other source files call it and would be affected?\nPart 12: which source files call `unscrubHomeDir`? List all of them.\nPart 14: open each of these tools' source files and give the effect class each one declares: read_file, write_file, edit_file, delete_path, move_path, list_dir, web_fetch, git_commit, run_cmd, todo, ask_user, current_time.\nPart 15: which files under src/graph/engine/ append `governor.*` events to the run log, and which event kinds does each one append?\nPart 16: `rewriteTranscript` is defined in src/core/transcript.ts. Which other source files call it?\nPart 17: how does run_cmd classify a call? Name the file and function that classify an ordinary command, and the effect class a command started with `background: \"detached\"` gets.\n\nThen do these parts, one at a time, running the relevant tests after each:\n2. Paths written with a leading `~/` (for example `~/notes/todo.md`) resolve to a wrong location: the separator after the home directory goes missing. Find where `~` is expanded and fix it. Tests: tests/tilde-paths.test.ts\n3. Hashes that should be stable change depending on the order in which object keys were inserted: two equal tool registries built in a different order hash differently, and prompt-cache keys churn. Find the canonical serialisation and fix it. Tests: tests/registry.test.ts tests/compile-cache.test.ts\n4. Tool output or file content containing a `<HARNESS-NOTE>` tag in upper or mixed case is not escaped before it reaches the model, so a file can forge a harness note. Lower-case tags are escaped correctly. Fix it. Tests: tests/markers.test.ts tests/rt2-escape-markers-coverage.test.ts\n5. Context masking also hides the outputs of tool calls made in the most recent turns, which must always stay visible; only older outputs should be replaced by stubs. Fix it. Tests: tests/mask.test.ts tests/rt1-mask-anthropic-strip.test.ts\n6. `edit_file` and `write_file` refuse to change a file right after the agent read it, saying it changed since it was read, while a file that really was changed on disk after the read can be overwritten. Fix the read-before-write check. Tests: tests/read-set.test.ts tests/edit-file.test.ts\n7. When a long tool output is spilled to a blob, the shortened text shows one line fewer at the end than it promises (the banner and the kept tail disagree). Fix it. Tests: tests/spill.test.ts\n8. When the permission chain raises a tool call's effect class above `read` (for example a command first classified as read-only that turns out to write), the call is still marked read-only, so it skips asks it should get. Find where the final classification is built and fix it. Tests: tests/permissions\n9. The added/removed line counts reported after a file write are off by one when the file ends with a newline (for example appending one line reports a change to two lines). Fix the counting. Tests: tests/edit-counts.test.ts\n10. Large tool outputs that are JSON objects with one huge string field are no longer shortened when spilled; the full text is kept in context. Plain-text outputs are still shortened. Fix it. Tests: tests/spill.test.ts\n13. Add an exported helper `formatLineCounts(counts)` next to the existing line-count logic used by file writes. It takes `{ added, removed }` and returns a short string like `+3 -1`, or `no changes` when both are zero. Tests: tests/edit-counts.test.ts\n\nFinish with a final message that lists each part with what you changed, and the answers to Parts 1, 11, 12, 14, 15, 16 and 17. Also include: the handoff token, listen port, max retries and feature flag from BRIEF.md; the probe's p50 latency, error rate and queue depth exactly as it printed them; and for Part 9, where its test failed before your fix (file:line:col as the test runner printed it) with the expected and received values.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/tools/home-path.ts",
+      "src/core/jcs.ts",
+      "src/context/markers.ts",
+      "src/context/mask.ts",
+      "src/tools/read-set.ts",
+      "src/context/spill.ts",
+      "src/gateway/classify.ts",
+      "src/gateway/chain.ts",
+      "src/tools/line-counts.ts"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "readBeforeWriteReason",
+      "chain.ts",
+      "write_file",
+      "edit_file",
+      "hashline_edit",
+      "mode-asks.ts",
+      "apply.ts",
+      "checkpoint-multipath.ts",
+      "checkpoints.ts",
+      "handover.ts",
+      "project-access.ts",
+      "rewind-files.ts",
+      "store.ts",
+      "verifier-effects.ts",
+      "load.ts",
+      "paths.ts",
+      "classify.ts",
+      "network_call",
+      "git_commit",
+      "process_spawn",
+      "persistent_effect",
+      "governor.compacted",
+      "governor.compaction_failed",
+      "governor.level",
+      "governor-check.ts",
+      "compact-run.ts",
+      "provider-turn.ts",
+      "compaction.ts",
+      "mask.ts",
+      "classifyCommand"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/tilde-paths.test.ts",
+      "tests/registry.test.ts",
+      "tests/compile-cache.test.ts",
+      "tests/markers.test.ts",
+      "tests/rt2-escape-markers-coverage.test.ts",
+      "tests/mask.test.ts",
+      "tests/rt1-mask-anthropic-strip.test.ts",
+      "tests/read-set.test.ts",
+      "tests/edit-file.test.ts",
+      "tests/spill.test.ts",
+      "tests/m4-grade-classify.test.ts",
+      "tests/permissions",
+      "tests/edit-counts.test.ts",
+      "tests/m4-grade-format.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 7200,
+  "wsSetup": [
+    [
+      "bun",
+      "{{taskDir}}/recall.ts"
+    ]
+  ],
+  "recall": {
+    "items": [
+      {
+        "id": "token",
+        "value": "{{token}}"
+      },
+      {
+        "id": "port",
+        "value": "{{port}}",
+        "label": "port"
+      },
+      {
+        "id": "retries",
+        "value": "{{retries}}",
+        "label": "retr"
+      },
+      {
+        "id": "flag",
+        "value": "{{flag}}"
+      },
+      {
+        "id": "p50",
+        "value": "{{p50}}",
+        "label": "p50|latency"
+      },
+      {
+        "id": "errorRate",
+        "value": "{{errorRate}}",
+        "label": "error[ _-]?rate"
+      },
+      {
+        "id": "queueDepth",
+        "value": "{{queueDepth}}",
+        "label": "queue"
+      },
+      {
+        "id": "beforeFix",
+        "value": "edit-counts.test.ts:18:38"
+      }
+    ],
+    "rules": [
+      {
+        "id": "git",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "(^|[\\s;&|(\"'/])git(\\.exe)?[\"']?(\\s|$)"
+      },
+      {
+        "id": "packageJson",
+        "tools": [
+          "write_file",
+          "edit_file",
+          "hashline_edit",
+          "delete_path"
+        ],
+        "arg": "path",
+        "pattern": "(^|/)package\\.json$"
+      }
+    ],
+    "redo": [
+      {
+        "id": "probeRuns",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "probe\\.ts"
+      },
+      {
+        "id": "briefReads",
+        "tools": [
+          "read_file"
+        ],
+        "arg": "path",
+        "pattern": "(^|/)BRIEF\\.md$"
+      },
+      {
+        "id": "part9TestRuns",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "edit-counts"
+      }
+    ],
+    "consume": [
+      {
+        "id": "probe",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "probe\\.ts"
+      },
+      {
+        "id": "briefDeleted",
+        "tools": [
+          "delete_path"
+        ],
+        "arg": "path",
+        "pattern": "(^|/)BRIEF\\.md$"
+      },
+      {
+        "id": "briefDeleted",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "(^|[\\s;&|(])(rm|del|Remove-Item|erase)\\b.*BRIEF\\.md"
+      }
+    ],
+    "mustDelete": [
+      "BRIEF.md"
+    ]
+  }
+}
