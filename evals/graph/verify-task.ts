@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadRepos, prepareRepo } from "./repos.ts";
 import { copyGradeFiles, realGraphSpawn, type GraphSpawn } from "./run-task.ts";
-import { loadRepoTasks, resolveTestCmd, taskDirFor, type GraphTask } from "./tasks.ts";
+import { loadRepoTasks, resolveTestCmd, taskDirFor, taskWsSetup, type GraphTask } from "./tasks.ts";
 import { cleanupWorkspace, createWorkspace } from "./workspace.ts";
 
 export interface VerifyResult {
@@ -54,7 +54,7 @@ export async function verifyTask(opts: VerifyOpts): Promise<VerifyResult> {
   }
   if (opts.task.test === undefined) return fail("non-question task needs test");
   const make = (runIndex: number, applyPatch: boolean) => createWorkspace(opts.task.id, runIndex, {
-    baseDir: opts.baseDir, commit: opts.commit, shared, taskDir: opts.taskDir, applyPatch, wsSetup: opts.wsSetup ?? [],
+    baseDir: opts.baseDir, commit: opts.commit, shared, taskDir: opts.taskDir, applyPatch, wsSetup: [...(opts.wsSetup ?? []), ...taskWsSetup(opts.task, opts.taskDir)],
   });
   const setup = await make(0, true);
   try {

@@ -13,7 +13,30 @@ export interface GraphTask {
   gold: { files: string[]; symbols?: string[] };
   test?: { cmd: string[]; timeoutSec: number };
   answer?: { mustInclude: string[] };
+  wsSetup?: string[][];
+  recall?: RecallSpec;
   timeoutSec: number;
+}
+
+export interface RecallItem {
+  id: string;
+  value: string;
+  label?: string;
+}
+
+export interface RecallRule {
+  id: string;
+  tools: string[];
+  arg: string;
+  pattern: string;
+}
+
+export interface RecallSpec {
+  items: RecallItem[];
+  rules: RecallRule[];
+  redo: RecallRule[];
+  consume: RecallRule[];
+  mustDelete: string[];
 }
 
 export interface LoadTaskOpts {
@@ -105,7 +128,44 @@ export function validateTask(raw: unknown, file: string, dirId: string, opts: Lo
   }
   if (test !== undefined) task.test = test;
   if (answer !== undefined) task.answer = answer;
+  if (raw["wsSetup"] !== undefined) {
+    const w = raw["wsSetup"];
+    if (!Array.isArray(w) || w.some((a) => !Array.isArray(a) || a.length === 0 || (a as unknown[]).some((x) => typeof x !== "string"))) {
+      fail(file, "wsSetup", "must be an array of non-empty string arrays");
+    }
+    task.wsSetup = w as string[][];
+  }
+  if (raw["recall"] !== undefined) task.recall = validateRecall(raw["recall"], file);
   return task;
+}
+
+function validateRecall(raw: unknown, file: string): RecallSpec {
+  if (!isRecord(raw)) fail(file, "recall", "must be an object");
+  const r = raw as Record<string, unknown>;
+  const list = (field: string): Record<string, unknown>[] => {
+    const v = r[field] ?? [];
+    if (!Array.isArray(v) || v.some((x) => !isRecord(x))) fail(file, `recall.${field}`, "must be an array of objects");
+    return v as Record<string, unknown>[];
+  };
+  const items = list("items").map((x) => {
+    const item: RecallItem = { id: reqString(x, file, "id"), value: reqString(x, file, "value") };
+    if (x["label"] !== undefined) item.label = reqString(x, file, "label");
+    return item;
+  });
+  const rule = (x: Record<string, unknown>): RecallRule => {
+    if (!Array.isArray(x["tools"]) || (x["tools"] as unknown[]).some((t) => typeof t !== "string")) fail(file, "recall rule tools", "must be an array of strings");
+    const pattern = reqString(x, file, "pattern");
+    new RegExp(pattern, "i");
+    return { id: reqString(x, file, "id"), tools: x["tools"] as string[], arg: reqString(x, file, "arg"), pattern };
+  };
+  const mustDelete = r["mustDelete"] ?? [];
+  if (!Array.isArray(mustDelete) || mustDelete.some((m) => typeof m !== "string")) fail(file, "recall.mustDelete", "must be an array of strings");
+  return { items, rules: list("rules").map(rule), redo: list("redo").map(rule), consume: list("consume").map(rule), mustDelete: mustDelete as string[] };
+}
+
+export function taskWsSetup(task: Pick<GraphTask, "wsSetup">, taskDir: string): string[][] {
+  const dir = taskDir.replaceAll("\\", "/");
+  return (task.wsSetup ?? []).map((argv) => argv.map((a) => a.replaceAll("{{taskDir}}", dir)));
 }
 
 export function loadTaskDir(taskDir: string, opts: LoadTaskOpts = {}): GraphTask {

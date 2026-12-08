@@ -1,9 +1,11 @@
+import { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Arm } from "./arms.ts";
 import { withTempConfig } from "./arms.ts";
 import type { GraphTask } from "./tasks.ts";
-import { gradeDir, resolveTestCmd } from "./tasks.ts";
+import { gradeDir, resolveTestCmd, taskWsSetup } from "./tasks.ts";
+import { loadRecallValues, scoreRecall, sessionRunIds, toolCallsFromDb, type RecallScore } from "./recall-grade.ts";
 import type { DoctorJson, ExecEvent } from "../scenarios/types.ts";
 import { cleanupWorkspace, createWorkspace, fingerprintShared, type WorkspaceHandle } from "./workspace.ts";
 
@@ -71,6 +73,7 @@ export interface RunResult {
   sharedDirty: boolean;
   notes: string[];
   startedAt: string;
+  recall?: RecallScore;
 }
 
 export function parseEvents(stdout: string): ExecEvent[] {
@@ -239,7 +242,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       ? await opts.makeWorkspace(true)
       : await createWorkspace(opts.task.id, opts.runIndex, {
         baseDir: opts.baseDir, commit: opts.commit, shared: opts.shared,
-        taskDir: opts.taskDir, wsSetup: opts.wsSetup,
+        taskDir: opts.taskDir, wsSetup: [...opts.wsSetup, ...taskWsSetup(opts.task, opts.taskDir)],
         run: (argv, cwd) => spawn(argv, { cwd, timeoutMs: 300000 }).then((r) => ({ exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr })),
       });
   } catch (err) {
@@ -284,6 +287,20 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       } catch {
         notes.push("edited listing threw");
       }
+      let recall: RecallScore | undefined;
+      if (opts.task.recall !== undefined && sessionId !== null) {
+        try {
+          const db = new Database(join(opts.stateDir, "harness.db"), { readonly: true });
+          try {
+            const calls = toolCallsFromDb(db, sessionRunIds(db, sessionId));
+            recall = scoreRecall(opts.task.recall, await loadRecallValues(opts.taskDir, wsDir), finalText, calls, wsDir);
+          } finally {
+            db.close();
+          }
+        } catch (err) {
+          notes.push(`recall grading failed: ${String(err).slice(0, 300)}`);
+        }
+      }
       copyGradeFiles(opts.taskDir, wsDir);
       const firstGold = firstGoldTurn(events, opts.task.gold.files);
       let success: boolean;
@@ -316,6 +333,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
         costUsd: totals?.costUsd ?? 0, wallTimeMs: totals?.wallTimeMs ?? (Date.now() - wallStart),
         doctorOk: doctor !== null, sharedDirty, notes, startedAt,
       };
+      if (recall !== undefined) result.recall = recall;
       const failed = !success;
       if (!(opts.keepFailed === true && failed)) {
         const cleanNotes = await cleanupWorkspace(ws);
