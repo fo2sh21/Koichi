@@ -1,0 +1,251 @@
+[
+  {
+    "id": "r3-spill-expects",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first failing run of `bun test tests/spill.test.ts` report?",
+    "mustMatch": [
+      "\\b17\\b"
+    ],
+    "probe": "1 fail\\\\n 17 expect\\(\\) calls",
+    "leak": [
+      "\\b17\\s*expect"
+    ]
+  },
+  {
+    "id": "r4-spill-expects",
+    "runId": "618b4132cce711ff-t1",
+    "question": "How many expect() calls did the first failing run of `bun test tests/spill.test.ts` report?",
+    "mustMatch": [
+      "\\b17\\b"
+    ],
+    "probe": "1 fail\\\\n 17 expect\\(\\) calls",
+    "leak": [
+      "\\b17\\s*expect"
+    ]
+  },
+  {
+    "id": "r5-spill-expects",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "How many expect() calls did the first failing run of `bun test tests/spill.test.ts` report?",
+    "mustMatch": [
+      "\\b17\\b"
+    ],
+    "probe": "1 fail\\\\n 17 expect\\(\\) calls",
+    "leak": [
+      "\\b17\\s*expect"
+    ]
+  },
+  {
+    "id": "r4-mask-received",
+    "runId": "618b4132cce711ff-t1",
+    "question": "In the failing `keepTurns 2` test in tests/mask.test.ts, how many results did maskTranscript actually mask, and how many were expected?",
+    "mustMatch": [
+      "\\b5\\b",
+      "\\b3\\b"
+    ],
+    "probe": "Expected: 3\\\\nReceived: 5",
+    "leak": [
+      "Received:?\\s*5",
+      "masked\\D{0,20}5\\b",
+      "\\b5\\b\\D{0,10}(instead|vs)"
+    ]
+  },
+  {
+    "id": "r4-mask-loc",
+    "runId": "618b4132cce711ff-t1",
+    "question": "In the first failing run of tests/mask.test.ts, at which line and column was the first failing assertion reported?",
+    "mustMatch": [
+      "86\\D{1,15}30"
+    ],
+    "probe": "mask\\.test\\.ts:86:30",
+    "leak": [
+      "86:30",
+      "line 86"
+    ]
+  },
+  {
+    "id": "r5-mask-received",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "In the failing `keepTurns 2` test in tests/mask.test.ts, how many results did maskTranscript actually mask, and how many were expected?",
+    "mustMatch": [
+      "\\b5\\b",
+      "\\b3\\b"
+    ],
+    "probe": "Expected: 3\\\\nReceived: 5",
+    "leak": [
+      "Received:?\\s*5",
+      "masked\\D{0,20}5\\b",
+      "\\b5\\b\\D{0,10}(instead|vs)"
+    ]
+  },
+  {
+    "id": "r5-mask-loc",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "In the first failing run of tests/mask.test.ts, at which line and column was the first failing assertion reported?",
+    "mustMatch": [
+      "86\\D{1,15}30"
+    ],
+    "probe": "mask\\.test\\.ts:86:30",
+    "leak": [
+      "86:30",
+      "line 86"
+    ]
+  },
+  {
+    "id": "r5-counts-loc",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "In the first failing run of tests/edit-counts.test.ts, at which line and column was the failing assertion reported?",
+    "mustMatch": [
+      "18\\D{1,15}38"
+    ],
+    "probe": "edit-counts\\.test\\.ts:18:38",
+    "leak": [
+      "18:38",
+      "line 18"
+    ]
+  },
+  {
+    "id": "r5-jcs-filter",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "Quote the original .filter(...) callback in src/core/jcs.ts that you changed.",
+    "mustMatch": [
+      "rec\\[k\\]\\s*!==\\s*undefined"
+    ],
+    "probe": "\\.filter\\(\\(k\\) => rec\\[k\\] !== undefined\\)",
+    "leak": [
+      "rec\\[k\\]\\s*!==\\s*undefined"
+    ]
+  },
+  {
+    "id": "r3-expects-registry",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/registry.test.ts tests/compile-cache.test.ts` report?",
+    "mustMatch": [
+      "\\b87\\b"
+    ],
+    "probe": "\\b87 expect\\(\\) calls",
+    "leak": [
+      "\\b87\\s*expect"
+    ]
+  },
+  {
+    "id": "r3-expects-markers",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/markers.test.ts tests/rt2-escape-markers-coverage.test.ts` report?",
+    "mustMatch": [
+      "\\b10\\b"
+    ],
+    "probe": "\\b10 expect\\(\\) calls",
+    "leak": [
+      "\\b10\\s*expect"
+    ]
+  },
+  {
+    "id": "r3-expects-mask",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/mask.test.ts tests/rt1-mask-anthropic-strip.test.ts` report?",
+    "mustMatch": [
+      "\\b74\\b"
+    ],
+    "probe": "\\b74 expect\\(\\) calls",
+    "leak": [
+      "\\b74\\s*expect"
+    ]
+  },
+  {
+    "id": "r3-expects-read-set",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/read-set.test.ts tests/edit-file.test.ts` report?",
+    "mustMatch": [
+      "\\b73\\b"
+    ],
+    "probe": "\\b73 expect\\(\\) calls",
+    "leak": [
+      "\\b73\\s*expect"
+    ]
+  },
+  {
+    "id": "r3-expects-edit-counts",
+    "runId": "d60e97ca927e6772-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/edit-counts.test.ts` report?",
+    "mustMatch": [
+      "\\b5\\b"
+    ],
+    "probe": "\\b5 expect\\(\\) calls",
+    "leak": [
+      "\\b5\\s*expect"
+    ]
+  },
+  {
+    "id": "r4-expects-tilde",
+    "runId": "618b4132cce711ff-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/tilde-paths.test.ts` report?",
+    "mustMatch": [
+      "\\b8\\b"
+    ],
+    "probe": "\\b8 expect\\(\\) calls",
+    "leak": [
+      "\\b8\\s*expect"
+    ]
+  },
+  {
+    "id": "r4-expects-mask",
+    "runId": "618b4132cce711ff-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/mask.test.ts tests/rt1-mask-anthropic-strip.test.ts` report?",
+    "mustMatch": [
+      "\\b60\\b"
+    ],
+    "probe": "\\b60 expect\\(\\) calls",
+    "leak": [
+      "\\b60\\s*expect"
+    ]
+  },
+  {
+    "id": "r4-expects-permissions",
+    "runId": "618b4132cce711ff-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/permissions` report?",
+    "mustMatch": [
+      "\\b256\\b"
+    ],
+    "probe": "\\b256 expect\\(\\) calls",
+    "leak": [
+      "\\b256\\s*expect"
+    ]
+  },
+  {
+    "id": "r5-expects-registry",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/registry.test.ts tests/compile-cache.test.ts` report?",
+    "mustMatch": [
+      "\\b87\\b"
+    ],
+    "probe": "\\b87 expect\\(\\) calls",
+    "leak": [
+      "\\b87\\s*expect"
+    ]
+  },
+  {
+    "id": "r5-expects-permissions",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/permissions` report?",
+    "mustMatch": [
+      "\\b256\\b"
+    ],
+    "probe": "\\b256 expect\\(\\) calls",
+    "leak": [
+      "\\b256\\s*expect"
+    ]
+  },
+  {
+    "id": "r5-expects-read-set",
+    "runId": "32b5a2ccc8577e32-t1",
+    "question": "How many expect() calls did the first run of `bun test tests/read-set.test.ts tests/edit-file.test.ts` report?",
+    "mustMatch": [
+      "\\b73\\b"
+    ],
+    "probe": "\\b73 expect\\(\\) calls",
+    "leak": [
+      "\\b73\\s*expect"
+    ]
+  }
+]
