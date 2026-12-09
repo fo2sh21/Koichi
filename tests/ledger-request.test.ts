@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { homedir } from "node:os";
 import { LEDGER_HEADING } from "../src/context/ledger/ledger.ts";
 import { addLedgerEntry, retireLedgerEntry } from "../src/context/ledger/store.ts";
 import { SUMMARY_SECTIONS } from "../src/context/summary.ts";
 import { readRun } from "../src/core/event-log.ts";
 import { governBeforeTurn } from "../src/graph/engine/govern-turn.ts";
-import { appendToolResult, noteAppended } from "../src/graph/engine/provider-turn.ts";
+import { appendToolResult, noteAppended, sendModelTurn } from "../src/graph/engine/provider-turn.ts";
+import { OPENCODE_GO } from "../src/providers/profiles.ts";
+import type { StreamEvent } from "../src/providers/types.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { isSummaryRequest, ledgerCopies, ledgerRun, SUMMARY, turn } from "./ledger-helper.ts";
 
@@ -44,5 +47,25 @@ describe("ledger in the request", () => {
     expect(last).toContain("none");
     expect(last).not.toContain("15 minutes");
     expect(ledgerCopies(await turn(rc(), undefined))).toHaveLength(ledgerCopies(retired).length);
+  });
+
+  test("a ledger change on a thinking provider adds a note, not an instruction rewrite", async () => {
+    const { db, rc } = ledgerRun("think", { profile: { ...OPENCODE_GO, passBack: "none", instructionFiles: "pair", governor: { effectiveWindow: 100_000 } } });
+    const thinking: StreamEvent[] = [
+      { type: "reasoning", field: "thinking", delta: "hmm", signature: "sig" } as StreamEvent,
+      { type: "text", delta: "ok" },
+      { type: "finish", reason: "stop" },
+    ];
+    const send = async (prompt: string | undefined) => {
+      const p = createStubProvider(() => thinking, { passBack: "omit-as-run" });
+      const sent = await sendModelTurn(rc(), p, "loop-1", prompt, AbortSignal.timeout(10_000));
+      sent.record({ nodeId: "loop-1", proposalCount: 0, stopReason: "continue", usageEstimated: false, estimatedCostUsd: 0 }, { actor: "model" });
+      return p.requests[0]!;
+    };
+    await send("start task");
+    addLedgerEntry(db, "think", { runId: "think" }, { kind: "rule", text: `never write under ${homedir()}`, source: "user_message", seq: 1 });
+    expect(ledgerCopies(await send(undefined))).toHaveLength(1);
+    expect(ledgerCopies(await send(undefined))).toHaveLength(1);
+    expect(readRun(db, "think").some((e) => e.kind === "transcript.rewrite")).toBe(false);
   });
 });

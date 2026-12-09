@@ -301,7 +301,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const filesOn = opts.profile?.instructionFiles !== "off";
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
   if (filesOn) syncFileRules(rc, files);
-  const mapEntries = [...(await repoMapEntries(opts, seen)), ...ledgerEntries(rc, seen)];
+  const mapEntries = await repoMapEntries(opts, seen);
   if (!filesOn) inputs.push(...mapEntries);
   else {
     hfileEntries = [...instructionFileEntries(seen, files), ...mapEntries];
@@ -324,6 +324,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   if (scratchNote && !hasScratchNote) {
     notes.push({ source: "harness", item: { kind: "note", text: scratchNote } });
   }
+  notes.push(...ledgerEntries(rc, seen));
   if (!needsInstructionRewrite && notes.length > 0) inputs.push(...notes);
   const items = [
     ...transcript,
