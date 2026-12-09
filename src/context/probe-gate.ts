@@ -1,0 +1,148 @@
+import type { TranscriptItem } from "../core/transcript.ts";
+import { cmdFacts } from "./fold/cmd-facts.ts";
+import { normalizeClaim } from "./source-check.ts";
+
+export type ProbeName = "file" | "failing_command" | "first_error" | "tests" | "next_step";
+
+export interface ProbeSpec {
+  name: ProbeName;
+  value: string;
+  passed?: number;
+  failed?: number;
+}
+
+export interface ProbeResult {
+  name: ProbeName;
+  value: string;
+  found: boolean;
+}
+
+export type ResolveItem = (blobRef: string) => TranscriptItem | null;
+
+export const FACTS_HEADING = "## Facts from the run log";
+
+const WRITE_TOOLS = new Set(["edit_file", "write_file", "hashline_edit", "move_path", "delete_path"]);
+
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+
+function resultText(item: Extract<TranscriptItem, { kind: "tool_result" }>, resolve?: ResolveItem): string {
+  if (item.masked && resolve) {
+    const orig = resolve(item.masked.blobRef);
+    if (orig?.kind === "tool_result") return orig.content;
+  }
+  return item.content;
+}
+
+function parseCmd(content: string): { exitCode: number | null | undefined; output: string } {
+  try {
+    const v = rec(JSON.parse(content) as unknown);
+    const exitCode = typeof v["exitCode"] === "number" ? v["exitCode"] : v["exitCode"] === null ? null : undefined;
+    return { exitCode, output: str(v["output"]) ?? str(v["error"]) ?? content };
+  } catch {
+    return { exitCode: undefined, output: content };
+  }
+}
+
+export function deriveProbes(items: readonly TranscriptItem[], resolve?: ResolveItem): ProbeSpec[] {
+  const results = new Map<string, Extract<TranscriptItem, { kind: "tool_result" }>>();
+  for (const i of items) if (i.kind === "tool_result") results.set(i.toolCallId, i);
+  const files: string[] = [];
+  const lastRun = new Map<string, { command: string; failing: boolean; output: string; order: number }>();
+  let tests: ProbeSpec | null = null;
+  let next: string | null = null;
+  let order = 0;
+  for (const i of items) {
+    if (i.kind !== "assistant") continue;
+    for (const c of i.toolCalls) {
+      const args = rec(c.args);
+      const res = results.get(c.id);
+      if (WRITE_TOOLS.has(c.name) && res?.ok) {
+        const path = str(args["path"]) ?? str(args["to"]);
+        if (path !== undefined && !files.includes(path)) files.push(path);
+      } else if (c.name === "run_cmd" && res) {
+        const command = str(args["command"]) ?? str(args["cmd"]);
+        if (command === undefined) continue;
+        const parsed = parseCmd(resultText(res, resolve));
+        const failing = !res.ok || (parsed.exitCode !== undefined && parsed.exitCode !== 0);
+        lastRun.set(normalizeClaim(command), { command, failing, output: parsed.output, order: order++ });
+        const f = cmdFacts(parsed.output, failing);
+        if (f.passed !== undefined || f.failed !== undefined) {
+          const counts = [f.passed !== undefined ? `${f.passed} pass` : null, f.failed !== undefined ? `${f.failed} fail` : null].filter((x) => x !== null);
+          tests = { name: "tests", value: counts.join(", "), ...(f.passed !== undefined ? { passed: f.passed } : {}), ...(f.failed !== undefined ? { failed: f.failed } : {}) };
+        }
+      } else if (c.name === "todo" && Array.isArray(args["items"])) {
+        const todo = (args["items"] as unknown[]).map(rec);
+        const pick = todo.find((t) => t["status"] === "in_progress") ?? todo.find((t) => t["status"] === "pending");
+        next = pick ? (str(pick["content"]) ?? null) : null;
+      }
+    }
+  }
+  const probes: ProbeSpec[] = files.map((value) => ({ name: "file", value }));
+  const failing = [...lastRun.values()].filter((r) => r.failing).sort((a, b) => b.order - a.order)[0];
+  if (failing) {
+    probes.push({ name: "failing_command", value: failing.command });
+    const first = cmdFacts(failing.output, true).firstError;
+    if (first !== undefined) probes.push({ name: "first_error", value: first });
+  }
+  if (tests !== null) probes.push(tests);
+  if (next !== null && next.trim() !== "") probes.push({ name: "next_step", value: next });
+  return probes;
+}
+
+const basename = (p: string): string => normalizeClaim(p).split("/").filter((s) => s !== "").pop() ?? "";
+
+function countFound(hay: string, n: number, words: string): boolean {
+  return new RegExp(String.raw`\b${n}\s+(?:tests?\s+)?(?:${words})\b`).test(hay);
+}
+
+function found(hay: string, p: ProbeSpec): boolean {
+  switch (p.name) {
+    case "file":
+      return hay.includes(basename(p.value));
+    case "tests":
+      return (p.passed === undefined || countFound(hay, p.passed, "pass|passed|passing")) && (p.failed === undefined || countFound(hay, p.failed, "fail|failed|failing|failures?"));
+    default:
+      return hay.includes(normalizeClaim(p.value));
+  }
+}
+
+export function runProbes(summary: string, probes: readonly ProbeSpec[]): ProbeResult[] {
+  const hay = normalizeClaim(summary);
+  return probes.map((p) => ({ name: p.name, value: p.value, found: found(hay, p) }));
+}
+
+const LABELS: Record<ProbeName, string> = {
+  file: "File touched",
+  failing_command: "Last failing command",
+  first_error: "Its first error line",
+  tests: "Tests in the last counted run",
+  next_step: "Next step from the todo list",
+};
+
+export function factBullets(missing: readonly ProbeResult[]): string[] {
+  return missing.map((p) => `- ${LABELS[p.name]}: ${p.value.replace(/\r?\n/g, " ")}`);
+}
+
+export function attachFacts(text: string, bullets: readonly string[]): string {
+  if (bullets.length === 0) return text;
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => l.trimEnd() === FACTS_HEADING);
+  if (start < 0) return `${text}\n\n${FACTS_HEADING}\n${bullets.join("\n")}`;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i]!.startsWith("## ")) {
+      end = i;
+      break;
+    }
+  }
+  while (end > start + 1 && lines[end - 1]!.trim() === "") end--;
+  const have = new Set(lines.slice(start + 1, end).map((l) => l.trimEnd()));
+  const fresh = bullets.filter((b) => !have.has(b));
+  if (fresh.length === 0) return text;
+  return [...lines.slice(0, end), ...fresh, ...lines.slice(end)].join("\n");
+}
+
+export function probeNote(missing: readonly ProbeResult[]): string {
+  return `Your summary must state these facts from the run log, copied exactly:\n${factBullets(missing).join("\n")}`;
+}
