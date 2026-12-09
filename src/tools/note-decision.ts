@@ -15,7 +15,7 @@ export const noteDecisionInputSchema = z.strictObject({
 export const noteDecisionTool: ToolDef = {
   name: "note_decision",
   description:
-    "Pin a decision or correction the user stated so it outlasts compaction. quote: copied word for word from one user message (userMessageSeq: its #seq).",
+    "Pin a user decision or correction so it outlasts compaction. quote: word for word from one user message. Omit userMessageSeq; the tool finds the message.",
   inputSchema: noteDecisionInputSchema,
   schemaVersion: 1,
   tier: "read",
