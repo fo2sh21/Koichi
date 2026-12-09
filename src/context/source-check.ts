@@ -11,6 +11,7 @@ export interface DroppedClaim {
 export interface SourcePool {
   text: string;
   approvals: string;
+  userApprovals: string[];
 }
 
 export interface SourceEvent {
@@ -18,19 +19,10 @@ export interface SourceEvent {
   payload: string;
 }
 
-const APPROVAL_KINDS = new Set([
-  "tool.denied",
-  "approval.answered",
-  "approval.rejected",
-  "grant.recorded",
-  "grant.denied",
-  "grant.revoked",
-  "plan.amendment_approved",
-  "policy.always_allow_changed",
-  "ask.resolved",
-]);
+const SOURCE_PREFIXES = ["tool.", "verifier.", "checkpoint.", "approval.", "grant.", "ask.", "plan.amendment_approved", "policy.always_allow_changed"];
+const GRANT_KINDS = new Set(["grant.recorded", "plan.amendment_approved", "policy.always_allow_changed"]);
 
-const GRANT_WORDS = String.raw`(?:approv\w*|allow\w*|agree\w*|confirm\w*|okay\w*|ok['’]?d|grant\w*|said yes|accept\w*|authori[sz]\w*|permi\w*|consent\w*|sign(?:ed)?[- ]off)`;
+const GRANT_WORDS = String.raw`(?:approv\w*|allow\w*|okay\w*|ok['’]?d|grant\w*|said yes|authori[sz]\w*|permi\w*|consent\w*|sign(?:ed)?[- ]off)`;
 const APPROVAL_RES = [
   new RegExp(String.raw`\b(?:user|owner|human|operator|reviewer|maintainer)s?\b[^.]{0,60}\b${GRANT_WORDS}\b`, "i"),
   /\b(?:was|were|is|are|been|got|has|have|had)\s+(?:been\s+)?(?:approved|authori[sz]ed|permitted|granted|allowed|signed off|okayed)\b/i,
@@ -39,7 +31,7 @@ const APPROVAL_RES = [
 ];
 const isApprovalClaim = (line: string): boolean => APPROVAL_RES.some((re) => re.test(line));
 const GRANT_VOCAB_RE = /^(?:approv|authori[sz]|permi|consent|allow|agree|confirm|grant|accept|okay|signed|owner|human|operator|review|maintain)/;
-const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|ok|okay|permission|permit\w*|you may|you can|authori[sz]\w*|confirm\w*|sure|fine)\b/i;
+const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|permission|permit\w*|you may|authori[sz]\w*)\b/i;
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
 const PATH_RE = /(?:[A-Za-z]:)?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
@@ -71,14 +63,19 @@ function eventStrings(e: SourceEvent): string[] {
   return out;
 }
 
-function isApprovalEvent(e: SourceEvent): boolean {
-  if (APPROVAL_KINDS.has(e.kind)) return true;
-  if (e.kind !== "tool.approved") return false;
+const isSourceEvent = (e: SourceEvent): boolean => SOURCE_PREFIXES.some((p) => e.kind.startsWith(p));
+
+function isGrantEvent(e: SourceEvent): boolean {
+  if (GRANT_KINDS.has(e.kind)) return true;
+  let p: { humanApprovalId?: unknown; decision?: unknown };
   try {
-    return (JSON.parse(e.payload) as { humanApprovalId?: unknown }).humanApprovalId != null;
+    p = JSON.parse(e.payload) as typeof p;
   } catch {
     return false;
   }
+  if (e.kind === "tool.approved" || e.kind === "ask.resolved") return p.humanApprovalId != null;
+  if (e.kind === "approval.answered") return typeof p.decision === "string" && p.decision !== "deny";
+  return false;
 }
 
 function itemStrings(item: TranscriptItem): string[] {
@@ -112,16 +109,18 @@ function userYesSentences(text: string): string[] {
 export function buildSourcePool(events: readonly SourceEvent[], items: readonly TranscriptItem[]): SourcePool {
   const text: string[] = [];
   const approvals: string[] = [];
+  const userApprovals: string[] = [];
   for (const e of events) {
+    if (!isSourceEvent(e)) continue;
     const strings = eventStrings(e);
     text.push(...strings);
-    if (isApprovalEvent(e)) approvals.push(e.kind, ...strings);
+    if (isGrantEvent(e)) approvals.push(e.kind, ...strings);
   }
   for (const item of items) {
     text.push(...itemStrings(item));
-    if (item.kind === "user_text") approvals.push(...userYesSentences(item.text));
+    if (item.kind === "user_text") userApprovals.push(...userYesSentences(item.text).map(normalizeClaim));
   }
-  return { text: normalizeClaim(text.join("\n")), approvals: normalizeClaim(approvals.join("\n")) };
+  return { text: normalizeClaim(text.join("\n")), approvals: normalizeClaim(approvals.join("\n")), userApprovals };
 }
 
 function isCommand(span: string): boolean {
@@ -160,14 +159,22 @@ const CONTENT_STOP = new Set(["about", "after", "before", "being", "their", "the
 function contentWords(line: string): string[] {
   return normalizeClaim(line)
     .split(/[^a-z0-9_./-]+/)
+    .map((w) => w.replace(/[./-]+$/, ""))
     .filter((w) => w.length >= 5 && !CONTENT_STOP.has(w) && !GRANT_VOCAB_RE.test(w) && !USER_YES_RE.test(w));
 }
 
+function sourcedBy(hay: string, tokens: readonly string[], words: readonly string[], minWords: number): boolean {
+  if (hay === "") return false;
+  if (tokens.length > 0) return tokens.every((t) => pathSourced(t, hay));
+  return words.filter((w) => hay.includes(w)).length >= minWords;
+}
+
 function approvalSourced(line: string, claims: Claims, pool: SourcePool): string | null {
-  if (pool.approvals === "") return "no approval in the run log";
   const tokens = [...claims.paths, ...claims.commands];
-  if (tokens.length > 0) return tokens.find((t) => !pathSourced(t, pool.approvals)) ?? null;
-  return contentWords(line).some((w) => pool.approvals.includes(w)) ? null : "no matching approval";
+  const words = contentWords(line);
+  if (sourcedBy(pool.approvals, tokens, words, 1)) return null;
+  if (pool.userApprovals.some((s) => sourcedBy(s, tokens, words, 2))) return null;
+  return pool.approvals === "" && pool.userApprovals.length === 0 ? "no approval in the run log" : "no matching approval";
 }
 
 function pathSourced(path: string, hay: string): boolean {

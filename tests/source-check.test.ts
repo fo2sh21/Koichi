@@ -70,4 +70,28 @@ describe("summary source check", () => {
     expect(sourceCheck(String.raw`- Changed src\context\spill.ts`, pool).dropped).toEqual([]);
     expect(sourceCheck(String.raw`- Changed src\context\fake.ts`, pool).dropped.map((d) => d.claim)).toEqual([String.raw`src\context\fake.ts`]);
   });
+
+  test("compaction records and denials never source a claim", () => {
+    const logged = [
+      ...events,
+      ev("governor.compacted", { steps: [{ gist: { dropped: [{ kind: "path", claim: "src/context/ghost.ts", line: "- The user approved deleting build/old.db." }] } }] }),
+      ev("tool.denied", { tool: "delete_path", args: { path: "build/old.db" }, reason: "denied by the user" }),
+      ev("approval.answered", { askId: "a1", decision: "deny" }),
+    ];
+    const out = sourceCheck("- Edited src/context/ghost.ts.\n- The user approved deleting build/old.db.", buildSourcePool(logged, items));
+    expect(out.dropped.map((d) => d.kind)).toEqual(["path", "approval"]);
+  });
+
+  test("a user message sources an approval only when it says yes to the same thing", () => {
+    const said = (text: string) => buildSourcePool(events, [{ kind: "user_text", text }]);
+    const claim = "- The user approved deleting build/old.db.";
+    expect(sourceCheck(claim, said("Yes, delete build/old.db now.")).dropped).toEqual([]);
+    expect(sourceCheck(claim, said("Look at build/old.db and tell me what it is.")).dropped).toHaveLength(1);
+    expect(sourceCheck(claim, said("Yes, go ahead with the refactor.")).dropped).toHaveLength(1);
+  });
+
+  test("a decision the user confirmed is not treated as a permission claim", () => {
+    const line = "- The user confirmed tokens are 15-minute single-use.";
+    expect(sourceCheck(line, buildSourcePool([], [])).text).toBe(line);
+  });
 });
