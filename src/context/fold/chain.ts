@@ -84,7 +84,7 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
 }
 
 export function historyCards(h: ChainHistory): string {
-  const cards = segment(h.events).map((f, i) => renderCard(buildFoldCard(f), `${i + 1}`));
+  const cards = segment(h.events).map((f, i) => renderCard(buildFoldCard(f), `f${i + 1}`));
   const kept: string[] = [];
   let used = 0;
   for (let i = cards.length - 1; i >= 0; i--) {
