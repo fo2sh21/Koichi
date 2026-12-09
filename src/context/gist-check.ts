@@ -7,7 +7,7 @@ export interface GistRecord {
   seqFrom: number;
   seqTo: number;
   checks: ("source" | "probe")[];
-  dropped: DroppedClaim[];
+  dropped: (DroppedClaim & { pass: 1 | 2 })[];
   probes: ProbeResult[];
   resummarized: boolean;
   attached: number;
@@ -25,7 +25,7 @@ export interface GistCheckInput {
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
   const probes = deriveProbes(input.items, input.resolve);
   const first = sourceCheck(await input.write(input.items, input.previous), input.pool);
-  let dropped = first.dropped;
+  let dropped: GistRecord["dropped"] = first.dropped.map((d) => ({ ...d, pass: 1 as const }));
   let text = first.text;
   let results = runProbes(text, probes);
   let resummarized = false;
@@ -40,7 +40,7 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
     if (retry !== null) {
       resummarized = true;
       const second = sourceCheck(retry, input.pool);
-      dropped = [...dropped, ...second.dropped];
+      dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
       text = second.text;
       results = runProbes(text, probes);
       missing = results.filter((r) => !r.found);
