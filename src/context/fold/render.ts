@@ -2,6 +2,11 @@ import type { FoldCard, FoldEntry } from "./index-build.ts";
 
 const short = (h: string | null): string => (h === null ? "-" : h.slice(0, 8));
 
+function testCounts(e: { passed?: number; failed?: number }): string {
+  if (e.passed === undefined && e.failed === undefined) return "";
+  return ` tests ${e.passed ?? 0} pass ${e.failed ?? 0} fail`;
+}
+
 export function renderEntry(e: FoldEntry): string {
   switch (e.kind) {
     case "read":
@@ -9,7 +14,7 @@ export function renderEntry(e: FoldEntry): string {
     case "edit":
       return `#${e.seq} edit ${e.path} ${short(e.preSha256)}->${short(e.postSha256)}`;
     case "cmd":
-      return `#${e.seq} cmd exit=${e.exitCode ?? "?"} ${e.command.slice(0, 160)}`;
+      return `#${e.seq} cmd exit=${e.exitCode ?? "?"} ${e.command.slice(0, 160)}${testCounts(e)}${e.firstError !== undefined ? ` | ${e.firstError}` : ""}`;
     case "error":
       return `#${e.seq} error ${e.tool}: ${e.first}`;
     case "verifier":

@@ -159,6 +159,7 @@ export interface GraphExecutorOptions {
   /** Continue a session turn from a previous run: seed transcript, read set, compaction marker and tool pin. */
   handover?: { fromRunId: string; untilSeq?: number; note?: string };
   turnCheckpoint?: boolean;
+  gistCheck?: boolean;
   /** Enforce the read-before-write rule for manifest-declared act/retrieve tool calls too; by default only model-proposed calls see the read set. */
   enforceReadSet?: boolean;
   /** Extra read-set entries for this run only; never handed over to later turns. */
