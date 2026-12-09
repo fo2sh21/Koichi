@@ -124,3 +124,23 @@ describe("context tools switch", () => {
     for (const t of on.tools.values()) if (t.name.startsWith("context_")) expect(t.effectClass).toBe("read");
   });
 });
+
+describe("spilled output", () => {
+  test("text elided from the middle of a spill is found and expanded", () => {
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      const body = `${"step ok\n".repeat(400)}middle marker zq7wombat here\n${"step ok\n".repeat(400)}`;
+      const shown = elide(body, "b".repeat(64));
+      expect(shown).not.toContain("zq7wombat");
+      const seq = call(db, "r", "c1", "run_cmd", { command: "bun run build" }, { exitCode: 0, stdout: body }, shown);
+      const ctx = { projectRoot: ".", runId: "r", log: db };
+      const found = historyFindTool.run({ text: "zq7wombat" }, ctx) as { outputs: string[] };
+      expect(found.outputs.map((o) => o.split(" ")[0])).toEqual([`#${seq}`]);
+      const x = contextExpandTool.run({ handle: `o${seq}`, grep: "zq7wombat" }, ctx) as Expanded;
+      expect(x.content).toContain("middle marker zq7wombat here");
+    } finally {
+      db.close();
+    }
+  });
+});
