@@ -5,6 +5,7 @@ import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { addLedgerEntry } from "../src/context/ledger/store.ts";
 import { readRun } from "../src/core/event-log.ts";
 import { sha256Hex } from "../src/core/state-dir.ts";
+import { dispatchSingleTool } from "../src/graph/engine/dispatch.ts";
 import { queueReadRelevance } from "../src/graph/engine/ledger-relevance.ts";
 import { runTranscript } from "../src/graph/engine/provider-turn.ts";
 import { ledgerRun, turn } from "./ledger-helper.ts";
@@ -43,6 +44,17 @@ describe("ledger relevance notes", () => {
     expect(runTranscript(rc()).some((i) => i.kind === "user_text" && i.text.includes(MARK))).toBe(false);
     const [ev] = relevanceEvents(db, "spec");
     expect(JSON.parse(ev!.payload)).toEqual({ path: "SPEC.md", hash: sha256Hex(STALE_SPEC), entries: ["c1"], trigger: "prompt" });
+  });
+
+  test("a read_file dispatch of the spec queues the note for the next request", async () => {
+    const { db, rc } = setup("dispatch");
+    const ctx = rc();
+    await turn(ctx, "start task");
+    const { result } = await dispatchSingleTool(ctx, "loop-1", "read_file", { path: "SPEC.md" });
+    expect(result.ok).toBe(true);
+    const req = await turn(ctx, undefined);
+    expect(marks(req.body)).toBe(1);
+    expect(JSON.parse(relevanceEvents(db, "dispatch")[0]!.payload)).toMatchObject({ path: "SPEC.md", entries: ["c1"], trigger: "read" });
   });
 
   test("reading an unrelated billing doc adds nothing", async () => {
