@@ -18,6 +18,7 @@ import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
+import { ledgerEntries } from "./ledger-entries.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
@@ -295,7 +296,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const inputs = newInputs(rc, transcript, prompt);
   let hfileEntries: TranscriptEntry[] = [];
   let needsInstructionRewrite = false;
-  const mapEntries = await repoMapEntries(opts, [...transcript, ...inputs.map((e) => e.item)]);
+  const seen = [...transcript, ...inputs.map((e) => e.item)];
+  const mapEntries = [...(await repoMapEntries(opts, seen)), ...ledgerEntries(rc, seen)];
   if (opts.profile?.instructionFiles === "off") inputs.push(...mapEntries);
   else {
     hfileEntries = [
