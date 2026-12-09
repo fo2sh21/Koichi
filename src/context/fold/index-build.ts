@@ -1,4 +1,5 @@
 import { sha256Hex } from "../../core/state-dir.ts";
+import { cmdFacts } from "./cmd-facts.ts";
 
 export interface FoldEvent {
   id: number;
@@ -10,7 +11,7 @@ export interface FoldEvent {
 export type FoldEntry =
   | { kind: "read"; seq: number; path: string; lines?: string; sha256: string | null; truncated: boolean }
   | { kind: "edit"; seq: number; path: string; preSha256: string | null; postSha256: string | null }
-  | { kind: "cmd"; seq: number; command: string; exitCode: number | null }
+  | { kind: "cmd"; seq: number; command: string; exitCode: number | null; passed?: number; failed?: number; firstError?: string }
   | { kind: "error"; seq: number; tool: string; first: string }
   | { kind: "verifier"; seq: number; ok: boolean; paths: string[] }
   | { kind: "approval"; seq: number; tool: string; by: "human" | "auto" | "denied"; reason?: string }
@@ -65,7 +66,9 @@ function resultEntries(seq: number, tool: string, args: Record<string, unknown>,
     });
   } else if (tool === "run_cmd") {
     const exitCode = typeof out["exitCode"] === "number" ? out["exitCode"] : null;
-    entries.push({ kind: "cmd", seq, command: str(args["command"]) ?? str(args["cmd"]) ?? "?", exitCode });
+    const text = str(out["output"]) ?? [str(out["stdout"]), str(out["stderr"])].filter((x) => x !== undefined).join("\n");
+    const facts = cmdFacts(text, exitCode !== 0 || error !== undefined);
+    entries.push({ kind: "cmd", seq, command: str(args["command"]) ?? str(args["cmd"]) ?? "?", exitCode, ...facts });
   }
   if (error !== undefined) entries.push({ kind: "error", seq, tool, first: firstLine(error) });
   return entries;
