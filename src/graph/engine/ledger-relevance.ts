@@ -5,7 +5,7 @@ import { isNotesFile, namedPaths, relevantEntries, type RelevanceHit } from "../
 import { readLedger } from "../../context/ledger/store.ts";
 import { appendEvent } from "../../core/event-log.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
-import type { TranscriptEntry } from "../../core/transcript.ts";
+import { scrubTranscriptItem, type TranscriptEntry } from "../../core/transcript.ts";
 import { checkReadPath } from "../../tools/read_file.ts";
 import { ledgerEnabled } from "./ledger-hooks.ts";
 import type { RunContext } from "./run-context.ts";
@@ -25,7 +25,7 @@ function loadFile(rc: Rc, path: string): { rel: string; content: string } | null
   } finally {
     closeSync(fd);
   }
-  return { rel: relative(projectRoot, r.abs).split(sep).join("/"), content: buf.toString("utf8") };
+  return { rel: relative(r.matchedRootReal, r.abs).split(sep).join("/"), content: buf.toString("utf8") };
 }
 
 function hitFor(rc: Rc, path: string, trigger: RelevanceHit["trigger"]): RelevanceHit | null {
@@ -81,7 +81,7 @@ export function takeRelevance(rc: Rc, inputs: readonly TranscriptEntry[]): { not
     seen.add(key);
     return true;
   });
-  return { notes: hits.map((h) => ({ source: "harness", item: { kind: "note", text: relevanceNote(h) } })), hits };
+  return { notes: hits.map((h) => ({ source: "harness", item: scrubTranscriptItem({ kind: "note", text: relevanceNote(h) }).item })), hits };
 }
 
 export function logRelevance(rc: Rc, hits: readonly RelevanceHit[]): void {
