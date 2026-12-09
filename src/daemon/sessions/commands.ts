@@ -9,6 +9,7 @@ import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
 import { runPermissions } from "./permissions-view.ts";
+import { isLedgerCommand, LEDGER_COMMANDS, runLedgerCommand } from "./ledger-commands.ts";
 
 export const SLASH_COMMANDS = [
   { name: "/compact", description: "Compact context at the start of the next turn", source: "builtin" as const },
@@ -18,6 +19,7 @@ export const SLASH_COMMANDS = [
   { name: "/permissions", description: "Show the effective permissions table for this session", source: "builtin" as const },
   { name: "/recap", description: "Recap the last turn", source: "builtin" as const },
   { name: "/btw", description: "Note text for the next turn: /btw <text>", args: "<text>", source: "builtin" as const },
+  ...LEDGER_COMMANDS,
 ];
 
 export function isSlashCommand(text: string): boolean {
@@ -164,7 +166,8 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
       break;
     }
     default:
-      throw jsonRpcError(ERROR_CODES.invalid_params, `unknown command: /${name}`);
+      if (!isLedgerCommand(name)) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown command: /${name}`);
+      out = runLedgerCommand(deps.db, sessionId, name, args);
   }
   appendEvent(deps.db, sessionId, "command.output", { name: `/${name}`, text: out }, { actor: "kernel" });
   return { name: `/${name}`, text: out };
