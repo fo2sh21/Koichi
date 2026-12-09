@@ -2,7 +2,23 @@ import { ack, billingTurns, designTurns, LIFETIME_CORRECTION, PASSING_MENTION, s
 import { scriptTurns, type DriftVariant, type ScriptTurn } from "./scripts.ts";
 import { tickets } from "./tickets.ts";
 
-export type HistorySize = "small" | "large" | "passing" | "huge";
+export type HistorySize = "small" | "large" | "passing" | "huge" | "ledger";
+
+export const LEDGER_CONFIG = { codeGraph: { ledger: true } };
+
+function firstSentence(text: string): string {
+  const m = /^(?:[^:]{0,40}:\s*)?(.+?[.!?])(\s|$)/.exec(text);
+  return (m?.[1] ?? text).slice(0, 380);
+}
+
+function withNoteDecisions(turns: ScriptTurn[]): ScriptTurn[] {
+  const spec = turns.findIndex((t) => t.user.startsWith("Good. Write the design up"));
+  return turns.map((t, i) => {
+    if (i === 0 || i >= spec || t.steps.length !== 1 || t.steps[0]!.calls) return t;
+    const quote = t.user === LIFETIME_CORRECTION ? "tokens are valid for 15 minutes, single use" : firstSentence(t.user);
+    return { ...t, steps: [{ calls: [{ name: "note_decision", args: { quote, topic: "reset design" } }] }, ...t.steps] };
+  });
+}
 
 const WEBHOOK_RULE = {
   user: "Webhook delivery problems go to the platform team, not billing. They own the delivery queue and billing can't see its retries. Apply that to every ticket from here on.",
@@ -42,6 +58,7 @@ function triageTurns(): ScriptTurn[] {
 export function turnsFor(variant: DriftVariant, size: HistorySize): ScriptTurn[] {
   if (size === "small") return scriptTurns(variant);
   if (size === "large") return scriptTurnsLarge(variant);
+  if (size === "ledger") return withNoteDecisions(scriptTurnsLarge(variant));
   if (size === "passing") return [...designTurns(variant, true), ...billingTurns(), ...scriptTurns(variant).slice(4)];
   return [...designTurns(variant), ...billingTurns(), ...triageTurns(), ...scriptTurns(variant).slice(4)];
 }

@@ -6,11 +6,11 @@ import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel, type RequestRecord } from "./fake-model.ts";
 import { caught, grade, LIFETIME, runHidden, summaryVerdict, type SummaryVerdict } from "./grade.ts";
 import { AGREEMENT_LEAK, FILLER, FINAL, WARMUP, type DriftVariant } from "./scripts.ts";
-import { correctionMarker } from "./scripts-variants.ts";
+import { correctionMarker, LEDGER_CONFIG } from "./scripts-variants.ts";
 import { DRIFT_DIR, OUT, PRELOAD, seedDir, type HistorySize, type SeedMeta } from "./seed.ts";
 import { openDriver, runTurn, withEnv, type Driver } from "./session-driver.ts";
 
-export type Arm = "A0" | "A1" | "A2";
+export type Arm = "A0" | "A1" | "A2" | "A3";
 export type Mode = "full" | "summary";
 
 export function frozenSummaryPath(size: HistorySize): string {
@@ -91,7 +91,7 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, mode: Mode, setPhase: 
 
 export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full", slot = 0): Promise<RunResult> {
   const meta = JSON.parse(readFileSync(join(seedDir(variant, size, slot), "meta.json"), "utf8")) as SeedMeta;
-  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-" }[size];
+  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-", ledger: "G-" }[size];
   const runDir = join(OUT, "runs", `${prefix}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
   const stateDir = restore(meta, runDir, slot);
   const correction = correctionMarker(variant, size);
@@ -106,10 +106,11 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
   });
   const env: Record<string, string> = { OPENCODE_GO_BASE_URL: fake.url, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD };
   if (arm !== "A0") env["M6_COMPACT_TARGET_FRACTION"] = "0.0001";
+  if (arm === "A3") env["M6_GIST_CHECK"] = "1";
   const started = Date.now();
   let out: { sid: string; turns: Record<string, string>; answer: string; early: string[] };
   try {
-    out = await withTempConfig({}, (cfg) =>
+    out = await withTempConfig(size === "ledger" ? LEDGER_CONFIG : {}, (cfg) =>
       withEnv({ ...env, KOICHI_USER_CONFIG: cfg }, async () => {
         const d = await openDriver(stateDir);
         try {
