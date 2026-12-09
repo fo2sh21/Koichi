@@ -84,3 +84,10 @@ export function namedPaths(text: string): string[] {
   }
   return out;
 }
+
+export interface RelevanceHit {
+  path: string;
+  hash: string;
+  entries: LedgerEntry[];
+  trigger: "prompt" | "read";
+}
