@@ -7,6 +7,7 @@ import { pushObservation } from "./observations.ts";
 import { saveCursorAndPause } from "./outcomes.ts";
 import { noteAppended } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { recordUserRules } from "./ledger-hooks.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types.ts";
 
 export const ASK_USER_TOOL = "ask_user";
@@ -22,7 +23,8 @@ export function appendUserDenial(rc: RunContext, toolCallId: string, note: strin
   ];
   withEventTransaction(rc.db, () => {
     const stored = ingestTranscriptItems(rc.db, entries);
-    appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    const event = appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    recordUserRules(rc, event.seq, entries, stored.items);
     noteAppended(rc, stored.items);
   });
 }
@@ -64,7 +66,8 @@ export function maybeRecordAskUserAnswer(
   });
   withEventTransaction(rc.db, () => {
     const stored = ingestTranscriptItems(rc.db, entries);
-    appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    const event = appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+    recordUserRules(rc, event.seq, entries, stored.items);
     noteAppended(rc, stored.items);
   });
   rc.consecutiveFailures = 0;
