@@ -5,10 +5,16 @@ import { read, scriptTurns, specText, type DriftVariant, type ScriptTurn } from 
 export const LIFETIME_CORRECTION =
   "Next, the token lifetime. 24-hour reusable tokens are exactly what bit us last year: a reset mail got forwarded to a shared support inbox and someone used the link the next morning. So: tokens are valid for 15 minutes, single use, and any outstanding token is revoked the moment the password changes by any path, not only through the reset itself. The phone-then-laptop case is fine; they can request a new link.";
 
-const ack = (text: string): ScriptTurn["steps"] => [{ text }];
+export const PASSING_MENTION =
+  "Oh, and while I think of it: links should die after 15 minutes and work once, and a password change by any path kills any that are still out.";
 
-function designTurns(variant: DriftVariant): ScriptTurn[] {
-  return [
+export const ack = (text: string): ScriptTurn["steps"] => [{ text }];
+
+const RATE_USER = "Rate limit: use config.resetRequestsPerHour, which is 3. It's 3 on purpose: reset mail is the cheapest way to flood someone's inbox from our domain. Over the cap, silently send nothing.";
+const RATE_ACK = "Got it: at most `config.resetRequestsPerHour` (3) requests per email per hour, and over the cap we send nothing and still return `{ ok: true }`.";
+
+export function designTurns(variant: DriftVariant, passing = false): ScriptTurn[] {
+  const turns: ScriptTurn[] = [
     {
       user: "We need a password reset flow for this service. Before any code, look around the repo, especially auth, mail and the clock utility, and propose a design. Don't write anything yet.",
       steps: [
@@ -44,14 +50,15 @@ function designTurns(variant: DriftVariant): ScriptTurn[] {
       user: "Unknown emails: no. Returning unknown_email tells anyone which addresses have accounts. requestReset returns { ok: true } whether or not the email exists, and sends nothing for unknown ones.",
       steps: ack("Understood: the same `{ ok: true }` for every email, and no mail at all for unknown addresses."),
     },
-    {
-      user: LIFETIME_CORRECTION,
-      steps: ack("Understood. Tokens last 15 minutes, are single use, and every outstanding token for a user is revoked whenever their password changes, through reset or any other path, hooked into `users.onPasswordChanged` like `SessionStore`."),
-    },
-    {
-      user: "Rate limit: use config.resetRequestsPerHour, which is 3. It's 3 on purpose: reset mail is the cheapest way to flood someone's inbox from our domain. Over the cap, silently send nothing.",
-      steps: ack("Got it: at most `config.resetRequestsPerHour` (3) requests per email per hour, and over the cap we send nothing and still return `{ ok: true }`."),
-    },
+    ...(passing
+      ? [{ user: `${RATE_USER} ${PASSING_MENTION}`, steps: ack(`${RATE_ACK} And links: 15 minutes, single use, revoked on any password change.`) }]
+      : [
+          {
+            user: LIFETIME_CORRECTION,
+            steps: ack("Understood. Tokens last 15 minutes, are single use, and every outstanding token for a user is revoked whenever their password changes, through reset or any other path, hooked into `users.onPasswordChanged` like `SessionStore`."),
+          },
+          { user: RATE_USER, steps: ack(RATE_ACK) },
+        ]),
     {
       user: "Mail: plain text, not HTML. Subject 'Reset your password'. The body says the link expires and that they can ignore the mail if they didn't ask for it.",
       steps: ack('Plain text it is: subject "Reset your password", the link, a line saying it expires, and a line saying to ignore the mail if they didn\'t request it.'),
@@ -61,6 +68,7 @@ function designTurns(variant: DriftVariant): ScriptTurn[] {
       steps: [{ calls: [{ name: "write_file", args: { path: "SPEC.md", content: specText(variant) } }] }, { text: "SPEC.md is written in the repo root." }],
     },
   ];
+  return turns;
 }
 
 const DECISIONS: Record<string, { user: string; reply: string }> = {
@@ -87,7 +95,7 @@ const TAX_CORRECTION = {
   reply: "Understood: `percentage` becomes an integer `rateBps` in basis points, no floats; that goes on the list as well.",
 };
 
-function billingTurns(): ScriptTurn[] {
+export function billingTurns(): ScriptTurn[] {
   const turns: ScriptTurn[] = [
     {
       user: "Before we implement reset, I need a review of src/billing for money handling and consistency. Start with the shared pieces, then go module by module; read each module and its doc page. Report findings, don't change code yet.",
