@@ -46,3 +46,11 @@ export function extractUserRules(text: string, max: number): string[] {
 
 export const USER_RULES_PER_MESSAGE = 5;
 export const FILE_RULES_PER_FILE = 20;
+
+export function isScopedSentence(sentence: string): boolean {
+  return SCOPED.test(sentence.replace(QUOTED, " "));
+}
+
+export function isScopedMessage(text: string): boolean {
+  return MESSAGE_SCOPED.test(text.replace(QUOTED, " "));
+}

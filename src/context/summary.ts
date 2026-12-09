@@ -85,7 +85,7 @@ export interface SummaryReply {
 
 export type SummaryStage = "whole" | "retry" | "first_half" | "second_half";
 
-export type SummarySend = (items: readonly TranscriptItem[], stage?: SummaryStage, opts?: { noTools?: boolean }) => Promise<SummaryReply>;
+export type SummarySend = (items: readonly TranscriptItem[], stage?: SummaryStage, opts?: { noTools?: boolean; purpose?: string }) => Promise<SummaryReply>;
 
 export interface SummaryAttempt {
   stage: SummaryStage;

@@ -7,6 +7,7 @@ import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import { checkedGist } from "../../context/gist-check.ts";
+import { autoPinDecisions } from "../../context/ledger/auto-pin.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import { buildSourcePool } from "../../context/source-check.ts";
 import { appendRecallPointer, stripRecallPointer } from "../../context/recall/pointer.ts";
@@ -90,7 +91,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
           requestHash,
           ...(sessionId ? { sessionId } : {}),
           prefixRef: prefix.ref,
-          purpose: "summary",
+          purpose: opts?.purpose ?? "summary",
         },
         { actor: "kernel" },
       );
@@ -107,7 +108,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
           ...(resp.usage ? { usage: resp.usage } : {}),
           ...(promptTokens !== undefined ? { promptTokens } : {}),
           ...(unknownCost ? { usageEstimated: true } : {}),
-          purpose: "summary",
+          purpose: opts?.purpose ?? "summary",
         },
         {
           actor: "kernel",
@@ -189,6 +190,12 @@ export async function runCompaction(
     rc.transcript = null;
     rc.stripThinkingBefore = null;
     rc.seenReads.clear();
+  }
+  if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
+    await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
+      const reply = await sender([{ kind: "user_text", text: prompt }], undefined, { noTools: true, purpose: "auto_pin" });
+      return reply.error !== undefined || reply.stop === true ? null : reply.text;
+    });
   }
   let rotated: string | undefined;
   if (result.steps.some((s) => s.strategy === "summarize") && rc.opts.profile?.sessionHeader) {

@@ -1,5 +1,5 @@
 export type LedgerKind = "rule" | "decision";
-export type LedgerSource = "user_message" | "slash" | "instruction_file" | "note_decision";
+export type LedgerSource = "user_message" | "slash" | "instruction_file" | "note_decision" | "auto_extract";
 
 export interface LedgerEntry {
   id: string;
@@ -21,7 +21,7 @@ export interface LedgerEvent {
 export const LEDGER_EVENT_KINDS = ["constraint.added", "constraint.retired"] as const;
 
 const KINDS: ReadonlySet<string> = new Set(["rule", "decision"]);
-const SOURCES: ReadonlySet<string> = new Set(["user_message", "slash", "instruction_file", "note_decision"]);
+const SOURCES: ReadonlySet<string> = new Set(["user_message", "slash", "instruction_file", "note_decision", "auto_extract"]);
 
 function parse(payload: string): Record<string, unknown> | null {
   try {
@@ -87,6 +87,8 @@ function provenance(e: LedgerEntry): string {
       return `set by the user at #${e.seq}; only the user retires it`;
     case "note_decision":
       return `said by the user at #${e.seq}, recorded with note_decision; only the user retires it`;
+    case "auto_extract":
+      return `said by the user at #${e.seq}, picked out at compaction; only the user retires it`;
     case "slash":
       return `set by the user with /${e.kind === "rule" ? "rule" : "decide"}; only the user retires it`;
     case "instruction_file":
