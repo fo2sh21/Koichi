@@ -5,7 +5,7 @@ import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel } from "./fake-model.ts";
 import { writeBulk } from "./bulk-gen.ts";
 import { MODEL, type DriftVariant } from "./scripts.ts";
-import { LEDGER_CONFIG, turnsFor, type HistorySize } from "./scripts-variants.ts";
+import { sizeConfig, turnsFor, type HistorySize } from "./scripts-variants.ts";
 import { openDriver, runTurn, withEnv } from "./session-driver.ts";
 
 export const DRIFT_DIR = import.meta.dir;
@@ -52,7 +52,7 @@ export async function seed(variant: DriftVariant, size: HistorySize = "small", s
   const turns = turnsFor(variant, size);
   const fake = startFakeModel({ turns });
   try {
-    const sessionId = await withTempConfig(size === "ledger" ? LEDGER_CONFIG : {}, (cfg) => withEnv({ OPENCODE_GO_BASE_URL: fake.url, KOICHI_USER_CONFIG: cfg, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD }, async () => {
+    const sessionId = await withTempConfig(sizeConfig(size), (cfg) => withEnv({ OPENCODE_GO_BASE_URL: fake.url, KOICHI_USER_CONFIG: cfg, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD }, async () => {
       const d = await openDriver(stateDir);
       try {
         const created = await d.client.request<{ session: { sessionId: string } }>("sessions.create", { projectRoot: ws, mode: "auto", model: MODEL });

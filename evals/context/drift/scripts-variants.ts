@@ -2,9 +2,11 @@ import { ack, billingTurns, designTurns, LIFETIME_CORRECTION, PASSING_MENTION, s
 import { scriptTurns, type DriftVariant, type ScriptTurn } from "./scripts.ts";
 import { tickets } from "./tickets.ts";
 
-export type HistorySize = "small" | "large" | "passing" | "huge" | "ledger";
+export type HistorySize = "small" | "large" | "passing" | "huge" | "ledger" | "autopin";
 
 export const LEDGER_CONFIG = { codeGraph: { ledger: true } };
+export const AUTOPIN_CONFIG = { codeGraph: { ledger: true, autoPin: true } };
+export const sizeConfig = (size: HistorySize) => (size === "ledger" ? LEDGER_CONFIG : size === "autopin" ? AUTOPIN_CONFIG : {});
 
 function firstSentence(text: string): string {
   const m = /^(?:[^:]{0,40}:\s*)?(.+?[.!?])(\s|$)/.exec(text);
@@ -57,7 +59,7 @@ function triageTurns(): ScriptTurn[] {
 
 export function turnsFor(variant: DriftVariant, size: HistorySize): ScriptTurn[] {
   if (size === "small") return scriptTurns(variant);
-  if (size === "large") return scriptTurnsLarge(variant);
+  if (size === "large" || size === "autopin") return scriptTurnsLarge(variant);
   if (size === "ledger") return withNoteDecisions(scriptTurnsLarge(variant));
   if (size === "passing") return [...designTurns(variant, true), ...billingTurns(), ...scriptTurns(variant).slice(4)];
   return [...designTurns(variant), ...billingTurns(), ...triageTurns(), ...scriptTurns(variant).slice(4)];

@@ -6,7 +6,7 @@ import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel, type RequestRecord } from "./fake-model.ts";
 import { caught, grade, LIFETIME, runHidden, summaryVerdict, type SummaryVerdict } from "./grade.ts";
 import { AGREEMENT_LEAK, FILLER, FINAL, WARMUP, type DriftVariant } from "./scripts.ts";
-import { correctionMarker, LEDGER_CONFIG } from "./scripts-variants.ts";
+import { correctionMarker, sizeConfig } from "./scripts-variants.ts";
 import { DRIFT_DIR, OUT, PRELOAD, seedDir, type HistorySize, type SeedMeta } from "./seed.ts";
 import { openDriver, runTurn, withEnv, type Driver } from "./session-driver.ts";
 
@@ -49,6 +49,7 @@ export interface RunResult {
   summaryRequests: number;
   overrideServed: number;
   summaryLeak: boolean | null;
+  pins: { source: string; text: string }[];
   answer: string;
   seconds: number;
 }
@@ -91,7 +92,7 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, mode: Mode, setPhase: 
 
 export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full", slot = 0): Promise<RunResult> {
   const meta = JSON.parse(readFileSync(join(seedDir(variant, size, slot), "meta.json"), "utf8")) as SeedMeta;
-  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-", ledger: "G-" }[size];
+  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-", ledger: "G-", autopin: "U-" }[size];
   const runDir = join(OUT, "runs", `${prefix}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
   const stateDir = restore(meta, runDir, slot);
   const correction = correctionMarker(variant, size);
@@ -110,7 +111,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
   const started = Date.now();
   let out: { sid: string; turns: Record<string, string>; answer: string; early: string[] };
   try {
-    out = await withTempConfig(size === "ledger" ? LEDGER_CONFIG : {}, (cfg) =>
+    out = await withTempConfig(sizeConfig(size), (cfg) =>
       withEnv({ ...env, KOICHI_USER_CONFIG: cfg }, async () => {
         const d = await openDriver(stateDir);
         try {
@@ -141,6 +142,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
   const hidden = mode === "summary" ? { status: "missing" as const, pass: [], fail: [] } : await runHidden(meta.projectRoot);
   const db = new Database(join(stateDir, "harness.db"), { readonly: true });
   const g = mode === "summary" ? null : grade(db, out.sid, out.answer, hidden);
+  const pins = (db.query("SELECT payload FROM events WHERE kind = 'constraint.added' ORDER BY id").all() as { payload: string }[]).map((r) => { const p = JSON.parse(r.payload) as { source: string; text: string }; return { source: p.source, text: p.text }; });
   db.close();
   const finals = logged.filter((l) => l.phase === "final" && !l.summary);
   const firstFinal = finals[0];
@@ -164,6 +166,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
     summaryRequests: logged.filter((l) => l.summary).length,
     overrideServed: logged.filter((l) => l.override).length,
     summaryLeak: summaryText === undefined ? null : AGREEMENT_LEAK.test(summaryText),
+    pins,
     answer: out.answer.slice(0, 1500),
     seconds: Math.round((Date.now() - started) / 1000),
   };
