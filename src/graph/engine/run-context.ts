@@ -13,6 +13,7 @@ import type { ToolRegistry } from "../../tools/registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 import type { SeenReads } from "../../tools/seen-reads.ts";
+import type { RelevanceHit } from "../../context/ledger/relevance.ts";
 
 export const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
 
@@ -158,6 +159,7 @@ export class RunContext {
   governorPending: GovernorLevel = 0;
   stepEnded = false;
   pendingNotes: TranscriptEntry[] = [];
+  pendingRelevance: RelevanceHit[] = [];
   quotaTurnsSinceRead = 0;
   quotaFirstTurnSeen = false;
   readonly quotaStoppedSources = new Set<string>();

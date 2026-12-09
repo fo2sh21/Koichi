@@ -38,6 +38,7 @@ import {
   takePreExecCheckpoint,
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
+import { queueReadRelevance } from "./ledger-relevance.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
 import { isTamperCheckedRunCmd, registerBackgroundPolicyWatch, snapshotPolicyFiles, type PolicyTamper } from "../../tools/run_cmd/policy-tamper.ts";
@@ -646,6 +647,7 @@ export async function dispatchSingleTool(
     }
   }
 
+  queueReadRelevance(rc, toolName, output);
   const repeated = trackRepeatCall({
     rc,
     nodeId,

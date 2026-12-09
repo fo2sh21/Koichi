@@ -1,5 +1,5 @@
 import type { InstructionFile } from "../../context/instruction-files.ts";
-import { extractImperatives, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
+import { extractImperatives, extractUserRules, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
 import { addLedgerEntry, chainSeqOf, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
 import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
@@ -15,7 +15,7 @@ export function recordUserRules(rc: Pick<RunContext, "db" | "runId" | "opts">, s
   entries.forEach((entry, i) => {
     const item = stored[i];
     if (entry.source !== "user" || item?.kind !== "user_text") return;
-    for (const text of extractImperatives(item.text, USER_RULES_PER_MESSAGE)) {
+    for (const text of extractUserRules(item.text, USER_RULES_PER_MESSAGE)) {
       chainSeq ??= chainSeqOf(rc.db, rc.runId, seq);
       addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text, source: "user_message", seq: chainSeq });
     }
