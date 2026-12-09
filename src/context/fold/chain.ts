@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { buildFoldCard, type FoldEntry, type FoldEvent } from "./index-build.ts";
 import { renderCard } from "./render.ts";
 
-export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand"]);
+export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand", "context_list", "context_expand", "context_fold", "context_file"]);
 
 const MAX_HOPS = 32;
 const PER_FOLD = 10;
@@ -11,6 +11,7 @@ const CARDS_MAX_CHARS = 8_000;
 export interface ChainHistory {
   events: FoldEvent[];
   entries: FoldEntry[];
+  offset: number;
 }
 
 function handoverFrom(db: Database, runId: string, until: number): { fromRunId: string; cut?: number } | null {
@@ -37,7 +38,7 @@ function isHistoryToolEvent(e: FoldEvent): boolean {
   }
 }
 
-function segment(events: readonly FoldEvent[]): FoldEvent[][] {
+export function segment(events: readonly FoldEvent[]): FoldEvent[][] {
   const folds: FoldEvent[][] = [];
   let cur: FoldEvent[] = [];
   let results = 0;
@@ -64,7 +65,9 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
   }
   const events: FoldEvent[] = [];
   let base = 0;
+  let offset = 0;
   for (const hop of hops.reverse()) {
+    offset = base;
     const rows = db
       .query("SELECT id, seq, kind, payload FROM events WHERE run_id = ? AND seq < ? ORDER BY seq")
       .all(hop.runId, hop.until) as FoldEvent[];
@@ -77,7 +80,7 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
   }
   const entries: FoldEntry[] = [];
   for (const f of segment(events)) entries.push(...buildFoldCard(f).entries);
-  return { events, entries };
+  return { events, entries, offset };
 }
 
 export function historyCards(h: ChainHistory): string {

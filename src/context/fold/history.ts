@@ -82,14 +82,20 @@ function grepWindows(text: string, needle: string, around: number, cap: number):
   return { content: parts.join(SEP), matches, truncated: false };
 }
 
+export type Paged = Omit<Expanded, "seq" | "kind">;
+
+export function pageText(text: string, cap: number, opts: ExpandOptions = {}): Paged {
+  const total = text.length;
+  if (opts.grep !== undefined && opts.grep.length > 0) {
+    const g = grepWindows(text, opts.grep, opts.around ?? 300, cap);
+    return { content: g.content, offset: 0, total, truncated: g.truncated, matches: g.matches };
+  }
+  const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), total);
+  return { content: text.slice(offset, offset + cap), offset, total, truncated: offset + cap < total };
+}
+
 export function historyExpand(events: readonly FoldEvent[], seq: number, cap = 8_000, opts: ExpandOptions = {}): Expanded | null {
   const e = events.find((x) => x.seq === seq);
   if (!e) return null;
-  const total = e.payload.length;
-  if (opts.grep !== undefined && opts.grep.length > 0) {
-    const g = grepWindows(e.payload, opts.grep, opts.around ?? 300, cap);
-    return { seq, kind: e.kind, content: g.content, offset: 0, total, truncated: g.truncated, matches: g.matches };
-  }
-  const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), total);
-  return { seq, kind: e.kind, content: e.payload.slice(offset, offset + cap), offset, total, truncated: offset + cap < total };
+  return { seq, kind: e.kind, ...pageText(e.payload, cap, opts) };
 }

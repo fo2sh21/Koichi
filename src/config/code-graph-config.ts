@@ -15,6 +15,7 @@ export interface CodeGraphConfig {
   seenReads?: boolean;
   compactListDir?: boolean;
   historyTools?: boolean;
+  contextTools?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
 }
 
@@ -32,6 +33,7 @@ export interface EffectiveCodeGraph {
   seenReads?: false;
   compactListDir?: false;
   historyTools?: true;
+  contextTools?: true;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
@@ -68,8 +70,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools"]);
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "contextTools";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "contextTools"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -135,6 +137,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(enabled && graph?.seenReads === false ? { seenReads: false as const } : {}),
     ...(enabled && graph?.compactListDir === false ? { compactListDir: false as const } : {}),
     ...(enabled && graph?.historyTools === true ? { historyTools: true as const } : {}),
+    ...(enabled && graph?.historyTools === true && graph.contextTools === true ? { contextTools: true as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };
