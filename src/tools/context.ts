@@ -4,6 +4,7 @@ import { pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
 import { parseHandle, renderSpanVerbatim, spanRange } from "../context/recall/stash.ts";
+import { contextFileTool } from "./context-file.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
 const EXPAND_CAP = 6_000;
@@ -148,4 +149,4 @@ export const contextFoldTool: ToolDef = {
   },
 };
 
-export const CONTEXT_TOOLS: readonly ToolDef[] = [contextListTool, contextExpandTool, contextFoldTool];
+export const CONTEXT_TOOLS: readonly ToolDef[] = [contextListTool, contextExpandTool, contextFoldTool, contextFileTool];
