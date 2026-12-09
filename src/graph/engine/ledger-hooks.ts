@@ -1,5 +1,6 @@
-import { extractImperatives, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
-import { addLedgerEntry, chainSeqOf } from "../../context/ledger/store.ts";
+import type { InstructionFile } from "../../context/instruction-files.ts";
+import { extractImperatives, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
+import { addLedgerEntry, chainSeqOf, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
 import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -19,4 +20,26 @@ export function recordUserRules(rc: Pick<RunContext, "db" | "runId" | "opts">, s
       addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text, source: "user_message", seq: chainSeq });
     }
   });
+}
+
+export function syncFileRules(rc: Pick<RunContext, "db" | "runId" | "opts">, files: readonly InstructionFile[]): void {
+  if (!ledgerEnabled(rc)) return;
+  const scope = { runId: rc.runId };
+  const wanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, FILE_RULES_PER_FILE)]));
+  for (const e of readLedger(rc.db, scope).active) {
+    if (e.source !== "instruction_file" || (wanted.get(e.path ?? "")?.includes(e.text) ?? false)) continue;
+    retireLedgerEntry(rc.db, rc.runId, scope, e.id, "instruction_file");
+  }
+  let seq: number | undefined;
+  for (const [path, rules] of wanted) {
+    for (const text of rules) {
+      seq ??= chainSeqOf(rc.db, rc.runId, lastSeq(rc));
+      addLedgerEntry(rc.db, rc.runId, scope, { kind: "rule", text, source: "instruction_file", seq, path });
+    }
+  }
+}
+
+function lastSeq(rc: Pick<RunContext, "db" | "runId">): number {
+  const row = rc.db.query("SELECT MAX(seq) AS m FROM events WHERE run_id = ?").get(rc.runId) as { m: number | null };
+  return row.m ?? 0;
 }

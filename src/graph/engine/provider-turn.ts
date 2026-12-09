@@ -19,7 +19,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
-import { recordUserRules } from "./ledger-hooks.ts";
+import { recordUserRules, syncFileRules } from "./ledger-hooks.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
@@ -298,16 +298,13 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let hfileEntries: TranscriptEntry[] = [];
   let needsInstructionRewrite = false;
   const seen = [...transcript, ...inputs.map((e) => e.item)];
+  const filesOn = opts.profile?.instructionFiles !== "off";
+  const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
+  if (filesOn) syncFileRules(rc, files);
   const mapEntries = [...(await repoMapEntries(opts, seen)), ...ledgerEntries(rc, seen)];
-  if (opts.profile?.instructionFiles === "off") inputs.push(...mapEntries);
+  if (!filesOn) inputs.push(...mapEntries);
   else {
-    hfileEntries = [
-      ...instructionFileEntries(
-        [...transcript, ...inputs.map((e) => e.item)],
-        readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }),
-      ),
-      ...mapEntries,
-    ];
+    hfileEntries = [...instructionFileEntries(seen, files), ...mapEntries];
     const hasThinking = transcript
       .slice(rc.stripThinkingBefore ?? 0)
       .some((i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")));
