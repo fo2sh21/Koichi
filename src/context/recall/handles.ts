@@ -3,6 +3,7 @@ import { segment, type ChainHistory } from "../fold/chain.ts";
 import { buildFoldCard, type FoldEvent } from "../fold/index-build.ts";
 import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
+import { transcriptIndex } from "./transcript-index.ts";
 
 export type OutputStatus = "live" | "masked" | "spilled" | "folded";
 
@@ -72,27 +73,21 @@ export function renderOutput(e: FoldEvent): string {
   return cleanText(parts.join("\n"));
 }
 
-function liveStatus(db: Database, runId: string, offset: number, rows: readonly LiveRow[]): Map<number, OutputStatus> {
-  const origins = new Map<string, number>();
-  for (const r of db
-    .query("SELECT tool_call_id AS id, MIN(seq) AS seq FROM proj_transcript WHERE run_id = ? AND item_kind = 'tool_result' AND tool_call_id IS NOT NULL GROUP BY tool_call_id")
-    .all(runId) as { id: string; seq: number }[]) {
-    origins.set(r.id, r.seq);
-  }
+function liveStatus(resultSeqByCall: ReadonlyMap<string, number>, rows: readonly LiveRow[]): Map<number, OutputStatus> {
   const status = new Map<number, OutputStatus>();
   for (const r of rows) {
     if (r.item.kind !== "tool_result") continue;
-    const origin = origins.get(r.item.toolCallId);
-    if (origin === undefined) continue;
+    const seq = resultSeqByCall.get(r.item.toolCallId);
+    if (seq === undefined) continue;
     const s: OutputStatus = r.item.content.startsWith(STASH_MARK) ? "folded" : r.item.masked ? "masked" : r.item.content.includes(SPILL_MARK) ? "spilled" : "live";
-    status.set(offset + origin - 1, s);
+    status.set(seq, s);
   }
   return status;
 }
 
 export function outputRecords(db: Database, runId: string, h: ChainHistory, rows: readonly LiveRow[] = liveRows(db, runId)): OutputRecord[] {
   const proposals = new Map<number, { tool: string; args: Record<string, unknown> }>();
-  const status = liveStatus(db, runId, h.offset, rows);
+  const status = liveStatus(transcriptIndex(db, h).resultSeqByCall, rows);
   const out: OutputRecord[] = [];
   for (const e of h.events) {
     const p = parse(e);

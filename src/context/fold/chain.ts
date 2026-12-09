@@ -13,6 +13,13 @@ export interface ChainHistory {
   events: FoldEvent[];
   entries: FoldEntry[];
   offset: number;
+  hops: ChainHop[];
+}
+
+export interface ChainHop {
+  runId: string;
+  until: number;
+  offset: number;
 }
 
 function handoverFrom(db: Database, runId: string, until: number): { fromRunId: string; cut?: number } | null {
@@ -67,8 +74,10 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
   const events: FoldEvent[] = [];
   let base = 0;
   let offset = 0;
+  const placed: ChainHop[] = [];
   for (const hop of hops.reverse()) {
     offset = base;
+    placed.push({ ...hop, offset });
     const rows = db
       .query("SELECT id, seq, kind, payload FROM events WHERE run_id = ? AND seq < ? ORDER BY seq")
       .all(hop.runId, hop.until) as FoldEvent[];
@@ -81,7 +90,7 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
   }
   const entries: FoldEntry[] = [];
   for (const f of segment(events)) entries.push(...buildFoldCard(f).entries);
-  return { events, entries, offset };
+  return { events, entries, offset, hops: placed };
 }
 
 export function historyCards(h: ChainHistory): string {

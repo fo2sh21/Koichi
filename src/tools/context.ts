@@ -3,7 +3,7 @@ import { chainHistory } from "../context/fold/chain.ts";
 import { pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
-import { parseHandle, renderSpanVerbatim, spanRange } from "../context/recall/stash.ts";
+import { foldRequests, parseHandle, renderSpanVerbatim, spanRange } from "../context/recall/stash-requests.ts";
 import { contextFileTool } from "./context-file.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
@@ -51,7 +51,7 @@ export const contextListTool: ToolDef = {
     const { kind, limit } = args as z.infer<typeof contextListInputSchema>;
     const { db, runId, h } = scope(ctx);
     const n = limit ?? 30;
-    const out: { folds?: string[]; outputs?: string[]; hint: string } = { hint: 'context_expand("<handle>") shows one verbatim.' };
+    const out: { folds?: string[]; outputs?: string[]; stashed?: string[]; hint: string } = { hint: 'context_expand("<handle>") shows one verbatim.' };
     if (kind !== "outputs") {
       out.folds = foldRecords(h)
         .slice(-n)
@@ -62,6 +62,10 @@ export const contextListTool: ToolDef = {
         .filter((o) => o.status !== "live")
         .slice(-n)
         .map((o) => `${o.handle} ${o.status} ${tok(o.chars)}: ${o.label}`);
+    }
+    const stashed = foldRequests(db, runId).slice(-n);
+    if (stashed.length > 0) {
+      out.stashed = stashed.map((r) => `${r.span ? `s${r.span.from}-${r.span.to}` : r.handle} ${r.applied ? "applied" : "pending"}: ${r.label}`);
     }
     return out;
   },
@@ -99,7 +103,7 @@ export const contextExpandTool: ToolDef = {
       text = picked.map((f) => renderFoldVerbatim(f, bySeq)).join("\n\n");
     } else {
       header = `${handle} seq ${target.from}-${target.to}`;
-      text = renderSpanVerbatim(db, runId, h, target.from, target.to);
+      text = renderSpanVerbatim(db, h, target.from, target.to);
       if (text.length === 0) return { found: false, handle };
     }
     const page = pageText(text, EXPAND_CAP, opts);
@@ -134,18 +138,24 @@ export const contextFoldTool: ToolDef = {
     const { handle, seqFrom, seqTo, label } = args as z.infer<typeof contextFoldInputSchema>;
     if ((handle !== undefined) === (seqFrom !== undefined || seqTo !== undefined)) return { queued: false, error: "give either handle or seqFrom and seqTo" };
     const { db, runId, h } = scope(ctx);
+    const last = h.events.length > 0 ? h.events[h.events.length - 1]!.seq : -1;
     let name: string;
+    let span: { from: number; to: number } | null = null;
     if (handle !== undefined) {
       const target = parseHandle(handle);
       if (target === null) return { queued: false, error: "unknown handle: use one from context_list" };
       if (target.kind === "o" && !outputRecords(db, runId, h).some((o) => o.seq === target.seq)) return { queued: false, error: `no output ${handle}` };
-      if (spanRange(h, target) === null) return { queued: false, error: `no fold ${handle}` };
+      const range = spanRange(h, target);
+      if (range === null) return { queued: false, error: `no fold ${handle}` };
+      if (target.kind !== "o") span = { from: range.from, to: Math.min(range.to, last) };
       name = handle.trim();
     } else {
       if (seqFrom === undefined || seqTo === undefined || seqTo < seqFrom) return { queued: false, error: "seqFrom and seqTo must both be given, seqFrom <= seqTo" };
-      name = `s${seqFrom}-${seqTo}`;
+      if (seqFrom > last) return { queued: false, error: `nothing at or after #${seqFrom} yet` };
+      span = { from: seqFrom, to: Math.min(seqTo, last) };
+      name = `s${span.from}-${span.to}`;
     }
-    return { queued: true, handle: name, label: oneLine(cleanText(label)), appliesAt: "next compaction point" };
+    return { queued: true, handle: name, ...(span ? { span: `s${span.from}-${span.to}` } : {}), label: oneLine(cleanText(label)), appliesAt: "next compaction point" };
   },
 };
 
