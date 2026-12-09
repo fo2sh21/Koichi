@@ -1,6 +1,11 @@
 const OPENER = String.raw`^(?:(?:please|and|also|so|but|ok|okay|remember|no)[,:]?\s+)*`;
 const LEAD = new RegExp(String.raw`${OPENER}(?:always|never|don['’]t|do not|make sure|avoid|stop)\b`, "i");
 const ADDRESSED = new RegExp(String.raw`${OPENER}(?:you|we)\s+(?:must|mustn['’]t|should never|shall not|always|never|don['’]t|do not|cannot|can['’]t)\b`, "i");
+const SCOPED = new RegExp(
+  String.raw`\b(?:yet|for now|until|at the moment|right now|today|this time|in this step|for this turn|before (?:any|we|you|coding|writing|starting|implementing))\b|${OPENER}first\b`,
+  "i",
+);
+const MESSAGE_SCOPED = /\bbefore (?:any code|coding|writing (?:any )?code|you (?:write|code|start)|we (?:write|code|start))\b/i;
 const QUOTED = /"[^"]*"|“[^”]*”/g;
 const BULLET = /^(?:[-*+•]\s+|\d+[.)]\s+)/;
 const MIN_CHARS = 6;
@@ -23,7 +28,7 @@ function sentences(text: string): string[] {
 export function isImperative(sentence: string): boolean {
   if (sentence.length < MIN_CHARS || sentence.length > MAX_CHARS || sentence.endsWith("?")) return false;
   const own = sentence.replace(QUOTED, " ").trim();
-  return LEAD.test(own) || ADDRESSED.test(own);
+  return (LEAD.test(own) || ADDRESSED.test(own)) && !SCOPED.test(own);
 }
 
 export function extractImperatives(text: string, max: number): string[] {
@@ -33,6 +38,10 @@ export function extractImperatives(text: string, max: number): string[] {
     if (isImperative(s) && !out.includes(s)) out.push(s);
   }
   return out;
+}
+
+export function extractUserRules(text: string, max: number): string[] {
+  return MESSAGE_SCOPED.test(text.replace(QUOTED, " ")) ? [] : extractImperatives(text, max);
 }
 
 export const USER_RULES_PER_MESSAGE = 5;
