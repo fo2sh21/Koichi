@@ -1,3 +1,4 @@
+import { carryLedgerToFork } from "../../context/ledger/fork-carry.ts";
 import { appendEvent } from "../../core/event-log.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
@@ -49,6 +50,7 @@ export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: 
     { fromSessionId: p.sessionId, checkpointId, runId: ckpt.run_id, cutSeq: ckpt.seq },
     { actor: "kernel" },
   );
+  carryLedgerToFork(deps.db, p.sessionId, rec.sessionId, { runId: ckpt.run_id, eventId: ckpt.event_id, seq: ckpt.seq });
   return {
     session: toSession(rec),
     carriedTokens: carriedTokens(deps, runIds, ckpt.event_id),
