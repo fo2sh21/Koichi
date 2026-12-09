@@ -169,6 +169,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
   };
   writeFileSync(join(runDir, "result.json"), JSON.stringify(result, null, 2));
   appendFileSync(join(OUT, "results.jsonl"), JSON.stringify(result) + "\n");
+  if (process.env["DRIFT_KEEP_STATE"] !== "1") rmSync(stateDir, { recursive: true, force: true });
   return result;
 }
 
