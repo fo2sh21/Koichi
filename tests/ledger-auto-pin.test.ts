@@ -100,6 +100,15 @@ describe("auto-pin at compaction", () => {
     });
   });
 
+  test("turns joined into one message: 'before any code' scopes only its own paragraph", async () => {
+    await withDb(async (db) => {
+      startRun(db, "r");
+      const seq = user(db, `Before any code, propose a design. Never touch the clock.\n\n${CORRECTION}`);
+      const out = await autoPinDecisions(db, "r", reply([{ seq, quote: "Never touch the clock." }, { seq, quote: "valid for 15 minutes" }]));
+      expect(out.pinned).toEqual([SENTENCE]);
+    });
+  });
+
   test("a bad or failed reply pins nothing", async () => {
     expect(parsePins("no json here")).toEqual([]);
     expect(parsePins('{"pins": "x"}')).toEqual([]);

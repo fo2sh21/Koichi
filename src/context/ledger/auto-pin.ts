@@ -87,11 +87,17 @@ export async function autoPinDecisions(db: Database, runId: string, ask: (prompt
     const ordered = [...fresh.filter((m) => m.seq === p.seq), ...fresh.filter((m) => m.seq !== p.seq)];
     const msg = ordered.find((m) => enclosingSentences(m.text, p.quote) !== null);
     const text = msg ? enclosingSentences(msg.text, p.quote) : null;
-    if (!msg || text === null || isScopedSentence(text) || isScopedMessage(msg.text)) continue;
+    if (!msg || text === null || isScopedSentence(text) || isScopedMessage(paragraphOf(msg.text, text))) continue;
     if (readLedger(db, scope).active.some((e) => e.text === text)) continue;
     const { added } = addLedgerEntry(db, runId, scope, { kind: "decision", text, source: "auto_extract", seq: msg.seq });
     if (added) pinned.push(text);
   }
   appendEvent(db, runId, SCANNED_KIND, { upTo: fresh[fresh.length - 1]!.seq, proposed: proposals.length, pinned: pinned.length }, { actor: "kernel" });
   return { scanned: fresh.length, proposed: proposals.length, pinned };
+}
+
+// One stored user message can hold several turns joined by blank lines; "before any code" scopes only its own paragraph.
+function paragraphOf(text: string, sentence: string): string {
+  const flat = (s: string) => s.replace(/\s+/g, " ");
+  return text.split(/\n\s*\n/).find((p) => flat(p).includes(sentence)) ?? text;
 }
