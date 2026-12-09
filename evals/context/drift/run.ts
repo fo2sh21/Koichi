@@ -92,7 +92,7 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, mode: Mode, setPhase: 
 
 export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full", slot = 0): Promise<RunResult> {
   const meta = JSON.parse(readFileSync(join(seedDir(variant, size, slot), "meta.json"), "utf8")) as SeedMeta;
-  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-", ledger: "G-", autopin: "U-" }[size];
+  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-", ledger: "G-", autopin: "U-", hugepin: "V-" }[size];
   const runDir = join(OUT, "runs", `${prefix}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
   const stateDir = restore(meta, runDir, slot);
   const correction = correctionMarker(variant, size);
