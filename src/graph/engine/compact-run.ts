@@ -3,10 +3,12 @@ import { storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "../../core/event-log.ts";
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
-import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcript.ts";
+import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
+import { checkedGist } from "../../context/gist-check.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
+import { buildSourcePool } from "../../context/source-check.ts";
 import {
   appendUnresolvedVerifierErrors,
   stripUnresolvedVerifierErrors,
@@ -25,6 +27,8 @@ import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSessio
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
+
+export const GIST_CHECK = { enabled: false };
 
 export function compactionTarget(cfg: GovernorConfig): number {
   return Math.floor(COMPACTION_PROVISIONAL.targetFraction * Math.min(cfg.reminderTokens, cfg.soonTokens ?? Infinity));
@@ -146,10 +150,27 @@ export async function runCompaction(
         const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
         return rcRegistry(rc).tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
       },
-      summarize: async (items, previous) => {
+      summarize: async (items, previous, span) => {
         const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(t));
         const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
-        return (await summarize(sender, cleaned, previous === undefined ? undefined : strip(previous))).text;
+        const prev = previous === undefined ? undefined : strip(previous);
+        const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
+        if (!(rc.opts.gistCheck === true || GIST_CHECK.enabled) || span === undefined) return write(cleaned, prev);
+        const { text, record } = await checkedGist({
+          items: cleaned,
+          ...(prev !== undefined ? { previous: prev } : {}),
+          span,
+          pool: buildSourcePool(chainHistory(rc.db, rc.runId).events, cleaned),
+          resolve: (ref) => {
+            try {
+              return loadTranscriptItem(rc.db, ref);
+            } catch {
+              return null;
+            }
+          },
+          write,
+        });
+        return { text, gist: record };
       },
     });
   } catch (e) {

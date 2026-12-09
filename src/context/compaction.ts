@@ -1,9 +1,15 @@
+import type { GistRecord } from "./gist-check.ts";
 import { liveRows, maskTranscript, type LiveRow, type MaskOptions } from "./mask.ts";
 import { measureContext } from "./measure.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { rewriteTranscript, type TranscriptItem, type TranscriptRef } from "../core/transcript.ts";
 
-export type Summarizer = (items: readonly TranscriptItem[], previous?: string) => Promise<string>;
+export interface SummarySpan {
+  seqFrom: number;
+  seqTo: number;
+}
+
+export type Summarizer = (items: readonly TranscriptItem[], previous?: string, span?: SummarySpan) => Promise<string | { text: string; gist?: GistRecord }>;
 
 export interface CompactionDeps {
   prefixBytes: string;
@@ -123,7 +129,9 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         if (!plan && tail > 0) plan = planSummaryRewrite(rows, 0);
         if (!plan) return false;
         const items = [...head.map((r) => r.item), ...plan.summarized.map((r) => r.item)];
-        const text = await deps.summarize(items, previousSummary(rows));
+        const out = await deps.summarize(items, previousSummary(rows), { seqFrom: plan.seqFrom, seqTo: plan.seqTo });
+        const text = typeof out === "string" ? out : out.text;
+        const gist = typeof out === "string" ? undefined : out.gist;
         const { event } = rewriteTranscript(db, runId, {
           kind: "compaction",
           reason: `summarized events ${plan.seqFrom}–${plan.seqTo}`,
@@ -134,7 +142,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
           ],
         });
         const after = measureLive(db, runId, deps.prefixBytes);
-        steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq });
+        steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq, ...(gist ? { gist } : {}) });
         tokens = after;
         return plan.kept.length > 0;
       };
