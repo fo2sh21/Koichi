@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chainHistory } from "../context/fold/chain.ts";
+import { chainHistory, historyCardGroups } from "../context/fold/chain.ts";
 import { pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
@@ -40,7 +40,7 @@ const tok = (chars: number): string => {
 export const contextListTool: ToolDef = {
   name: "context_list",
   description:
-    "List folded spans (f handles) and tool outputs no longer shown in full (o handles: masked, spilled or folded), with seq range, label and size. Newest last.",
+    "List folded spans (f handles; merged groups like f1-9 with members) and tool outputs no longer shown in full (o handles: masked, spilled or folded), with seq range, label and size.",
   inputSchema: contextListInputSchema,
   schemaVersion: 1,
   tier: "read",
@@ -51,11 +51,18 @@ export const contextListTool: ToolDef = {
     const { kind, limit } = args as z.infer<typeof contextListInputSchema>;
     const { db, runId, h } = scope(ctx);
     const n = limit ?? 30;
-    const out: { folds?: string[]; outputs?: string[]; stashed?: string[]; hint: string } = { hint: 'context_expand("<handle>") shows one verbatim.' };
+    const out: { folds?: string[]; merged?: string[]; outputs?: string[]; stashed?: string[]; hint: string } = { hint: 'context_expand("<handle>") shows one verbatim.' };
     if (kind !== "outputs") {
       out.folds = foldRecords(h)
         .slice(-n)
         .map((f) => `${f.handle} seq ${f.seqFrom}-${f.seqTo} ${tok(f.chars)}: ${f.label}`);
+      const merged = historyCardGroups(h).filter((g) => g.from !== g.to);
+      if (merged.length > 0) {
+        out.merged = merged.map((g) => {
+          const members = Array.from({ length: g.to - g.from + 1 }, (_, k) => `f${g.from + k}`).join(" ");
+          return `f${g.from}-${g.to} seq ${g.card.seqFrom}-${g.card.seqTo}: ${members}`;
+        });
+      }
     }
     if (kind !== "folds") {
       out.outputs = outputRecords(db, runId, h)

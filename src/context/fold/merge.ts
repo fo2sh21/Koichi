@@ -46,14 +46,24 @@ export interface CardGroup {
 }
 
 // Merging until two groups remain would leave one oversized merged card that historyCards then drops whole, losing the recent cards too.
-export function fitCards(cards: readonly FoldCard[], cap: number, render: (card: FoldCard, id: string) => string): string[] {
-  const id = (g: CardGroup) => (g.from === g.to ? `f${g.from}` : `f${g.from}-${g.to}`);
+export function groupId(g: CardGroup): string {
+  return g.from === g.to ? `f${g.from}` : `f${g.from}-${g.to}`;
+}
+
+export function cardGroups(cards: readonly FoldCard[], cap: number, render: (card: FoldCard, id: string) => string): CardGroup[] {
   let groups: CardGroup[] = cards.map((card, i) => ({ from: i + 1, to: i + 1, card }));
-  const len = (gs: readonly CardGroup[]) => gs.reduce((a, g) => a + render(g.card, id(g)).length, 0);
+  const len = (gs: readonly CardGroup[]) => gs.reduce((a, g) => a + render(g.card, groupId(g)).length, 0);
   while (groups.length > 2 && len(groups) > cap && len(groups.slice(1)) > cap / 2) {
     const [a, b, ...rest] = groups as [CardGroup, CardGroup, ...CardGroup[]];
     groups = [{ from: a.from, to: b.to, card: mergeCards([a.card, b.card]) }, ...rest];
   }
+  return groups;
+}
+
+export function fitCards(cards: readonly FoldCard[], cap: number, render: (card: FoldCard, id: string) => string): string[] {
+  const id = groupId;
+  const groups = cardGroups(cards, cap, render);
+  const len = (gs: readonly CardGroup[]) => gs.reduce((a, g) => a + render(g.card, groupId(g)).length, 0);
   const out = groups.map((g) => render(g.card, id(g)));
   const head = groups[0];
   if (head === undefined || head.from === head.to) return out;

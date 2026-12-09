@@ -1,6 +1,6 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { buildFoldCard, type FoldEntry, type FoldEvent } from "./index-build.ts";
-import { fitCards } from "./merge.ts";
+import { cardGroups, fitCards, type CardGroup } from "./merge.ts";
 import { renderCard } from "./render.ts";
 
 export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand", "context_list", "context_expand", "context_fold", "context_file"]);
@@ -91,6 +91,10 @@ export function chainHistory(db: Database, runId: string): ChainHistory {
   const entries: FoldEntry[] = [];
   for (const f of segment(events)) entries.push(...buildFoldCard(f).entries);
   return { events, entries, offset, hops: placed };
+}
+
+export function historyCardGroups(h: ChainHistory): CardGroup[] {
+  return cardGroups(segment(h.events).map((f) => buildFoldCard(f)), CARDS_MAX_CHARS, renderCard);
 }
 
 export function historyCards(h: ChainHistory): string {
