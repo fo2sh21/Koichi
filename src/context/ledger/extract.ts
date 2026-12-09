@@ -1,5 +1,7 @@
-const LEAD = /^(?:(?:please|and|also|so|but|ok|okay|remember)[,:]?\s+)*(?:always|never|don['’]t|do not|must|make sure|avoid|stop)\b/i;
-const ANYWHERE = /\b(?:must|must not|mustn['’]t|shall not|should never|is not allowed|are not allowed|is required|are required)\b/i;
+const OPENER = String.raw`^(?:(?:please|and|also|so|but|ok|okay|remember|no)[,:]?\s+)*`;
+const LEAD = new RegExp(String.raw`${OPENER}(?:always|never|don['’]t|do not|make sure|avoid|stop)\b`, "i");
+const ADDRESSED = new RegExp(String.raw`${OPENER}(?:you|we)\s+(?:must|mustn['’]t|should never|shall not|always|never|don['’]t|do not|cannot|can['’]t)\b`, "i");
+const QUOTED = /"[^"]*"|“[^”]*”/g;
 const BULLET = /^(?:[-*+•]\s+|\d+[.)]\s+)/;
 const MIN_CHARS = 6;
 const MAX_CHARS = 400;
@@ -13,14 +15,15 @@ function sentences(text: string): string[] {
       continue;
     }
     if (fenced) continue;
-    for (const s of raw.split(/(?<=[.!;])\s+/)) out.push(s.trim().replace(BULLET, "").trim());
+    for (const s of raw.split(/(?<=[.!?;])\s+/)) out.push(s.trim().replace(BULLET, "").trim());
   }
   return out;
 }
 
 export function isImperative(sentence: string): boolean {
   if (sentence.length < MIN_CHARS || sentence.length > MAX_CHARS || sentence.endsWith("?")) return false;
-  return LEAD.test(sentence) || ANYWHERE.test(sentence);
+  const own = sentence.replace(QUOTED, " ").trim();
+  return LEAD.test(own) || ADDRESSED.test(own);
 }
 
 export function extractImperatives(text: string, max: number): string[] {

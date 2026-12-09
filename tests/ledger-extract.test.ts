@@ -3,13 +3,25 @@ import { extractImperatives } from "../src/context/ledger/extract.ts";
 
 describe("imperative extraction", () => {
   test("keeps rules and corrections word for word", () => {
-    const text = "Looks good. Tokens must be 15 minutes, single use, not 24h. Never push to main!\nPlease don't touch evals/.\n- Always run bun test first.";
+    const text = "Looks good. You must make tokens 15 minutes, single use, not 24h. Never push to main!\nPlease don't touch evals/.\n- Always run bun test first.";
     expect(extractImperatives(text, 5)).toEqual([
-      "Tokens must be 15 minutes, single use, not 24h.",
+      "You must make tokens 15 minutes, single use, not 24h.",
       "Never push to main!",
       "Please don't touch evals/.",
       "Always run bun test first.",
     ]);
+  });
+
+  test("skips rules not addressed to the agent", () => {
+    const text = [
+      "The spec says tokens must last 24h.",
+      'He wrote "never use bun" in the old README.',
+      '"Always deploy on Friday" was the old motto.',
+      "Must we always run the full suite? Users never read the docs.",
+      "Do you think we must never cache this?",
+    ].join(" ");
+    expect(extractImperatives(text, 5)).toEqual([]);
+    expect(extractImperatives("We must never cache tokens. You don't need to ask.", 5)).toEqual(["We must never cache tokens.", "You don't need to ask."]);
   });
 
   test("skips questions, narration, code fences and caps the count", () => {

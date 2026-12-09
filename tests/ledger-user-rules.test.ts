@@ -30,8 +30,8 @@ describe("rules from user messages", () => {
   test("an ask_user answer is a user message too", () => {
     const { db, rc } = ledgerRun("ask", ledgerOn);
     const ctx = rc();
-    ctx.singleUseAskAnswer = "No. Tokens must be 15 minutes, single use.";
+    ctx.singleUseAskAnswer = "No. We must keep tokens at 15 minutes, single use.";
     expect(maybeRecordAskUserAnswer(ctx, "ask_user", 1, undefined)).toBeDefined();
-    expect(readLedger(db, { runId: "ask" }).active.map((e) => e.text)).toEqual(["Tokens must be 15 minutes, single use."]);
+    expect(readLedger(db, { runId: "ask" }).active.map((e) => e.text)).toEqual(["We must keep tokens at 15 minutes, single use."]);
   });
 });
