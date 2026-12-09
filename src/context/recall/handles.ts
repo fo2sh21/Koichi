@@ -26,6 +26,7 @@ export interface FoldRecord {
 }
 
 const SPILL_MARK = "[output spilled: ";
+export const STASH_MARK = "[stashed ";
 const LABEL_MAX = 100;
 const ARG_KEYS = ["path", "command", "cmd", "query", "pattern", "url", "from", "to", "handle"];
 
@@ -40,7 +41,7 @@ function parse(e: FoldEvent): Record<string, unknown> {
   }
 }
 
-const oneLine = (s: string): string => {
+export const oneLine = (s: string): string => {
   const flat = s.replace(/\s+/g, " ").trim();
   return flat.length > LABEL_MAX ? `${flat.slice(0, LABEL_MAX - 1)}…` : flat;
 };
@@ -83,7 +84,7 @@ function liveStatus(db: Database, runId: string, offset: number, rows: readonly 
     if (r.item.kind !== "tool_result") continue;
     const origin = origins.get(r.item.toolCallId);
     if (origin === undefined) continue;
-    const s: OutputStatus = r.item.masked ? "masked" : r.item.content.includes(SPILL_MARK) ? "spilled" : "live";
+    const s: OutputStatus = r.item.content.startsWith(STASH_MARK) ? "folded" : r.item.masked ? "masked" : r.item.content.includes(SPILL_MARK) ? "spilled" : "live";
     status.set(offset + origin - 1, s);
   }
   return status;

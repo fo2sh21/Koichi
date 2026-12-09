@@ -1,15 +1,23 @@
 import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
 import { pageText } from "../context/fold/history.ts";
-import { approxTokens, foldRecords, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
+import { cleanText } from "../context/recall/fts.ts";
+import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
+import { parseHandle, renderSpanVerbatim, spanRange } from "../context/recall/stash.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
 const EXPAND_CAP = 6_000;
-const HANDLE = /^(o|f)(\d+)(?:-f?(\d+))?$/;
 
 export const contextListInputSchema = z.strictObject({
   kind: z.enum(["folds", "outputs"]).optional(),
   limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const contextFoldInputSchema = z.strictObject({
+  handle: z.string().min(2).max(40).optional(),
+  seqFrom: z.number().int().min(0).optional(),
+  seqTo: z.number().int().min(0).optional(),
+  label: z.string().min(1).max(200),
 });
 
 export const contextExpandInputSchema = z.strictObject({
@@ -70,28 +78,28 @@ export const contextExpandTool: ToolDef = {
   validate: deriveValidate(contextExpandInputSchema, () => null),
   run: (args, ctx) => {
     const { handle, offset, grep } = args as z.infer<typeof contextExpandInputSchema>;
-    const m = HANDLE.exec(handle.trim());
-    if (m === null) return { found: false, handle, error: "unknown handle: use one from context_list, like o17 or f3" };
+    const target = parseHandle(handle);
+    if (target === null) return { found: false, handle, error: "unknown handle: use one from context_list, like o17, f3 or s40-77" };
     const { db, runId, h } = scope(ctx);
     const opts = { ...(offset !== undefined ? { offset } : {}), ...(grep !== undefined ? { grep } : {}) };
     const outputs = outputRecords(db, runId, h);
     let text: string;
     let header: string;
-    if (m[1] === "o") {
-      if (m[3] !== undefined) return { found: false, handle, error: "an o handle names one output" };
-      const o = outputs.find((x) => x.seq === Number(m[2]));
+    if (target.kind === "o") {
+      const o = outputs.find((x) => x.seq === target.seq);
       if (!o) return { found: false, handle };
       header = `${o.handle} ${o.label}`;
       text = renderOutput(o.event);
-    } else {
-      const folds = foldRecords(h);
-      const from = Number(m[2]);
-      const to = m[3] !== undefined ? Number(m[3]) : from;
-      const picked = folds.slice(from - 1, to);
-      if (from < 1 || to < from || picked.length === 0) return { found: false, handle };
+    } else if (target.kind === "f") {
+      const picked = foldRecords(h).slice(target.from - 1, target.to);
+      if (target.from < 1 || picked.length === 0) return { found: false, handle };
       const bySeq = new Map(outputs.map((o) => [o.seq, o]));
       header = `${handle} seq ${picked[0]!.seqFrom}-${picked[picked.length - 1]!.seqTo}`;
       text = picked.map((f) => renderFoldVerbatim(f, bySeq)).join("\n\n");
+    } else {
+      header = `${handle} seq ${target.from}-${target.to}`;
+      text = renderSpanVerbatim(db, runId, h, target.from, target.to);
+      if (text.length === 0) return { found: false, handle };
     }
     const page = pageText(text, EXPAND_CAP, opts);
     return {
@@ -106,4 +114,38 @@ export const contextExpandTool: ToolDef = {
   },
 };
 
-export const CONTEXT_TOOLS: readonly ToolDef[] = [contextListTool, contextExpandTool];
+export const contextFoldTool: ToolDef = {
+  name: "context_fold",
+  description:
+    "Stash a span you no longer need (a handle like o17 or f3, or seqFrom..seqTo) behind a one-line stub. Applied at the next compaction; context_expand brings it back verbatim.",
+  inputSchema: contextFoldInputSchema,
+  schemaVersion: 1,
+  tier: "read",
+  effectClass: "read",
+  concurrency: "serial",
+  validate: deriveValidate(contextFoldInputSchema, (raw) => {
+    const a = raw as { handle?: unknown; seqFrom?: unknown; seqTo?: unknown };
+    const range = a.seqFrom !== undefined || a.seqTo !== undefined;
+    if ((a.handle !== undefined) === range) return "give either handle or seqFrom and seqTo";
+    return null;
+  }),
+  run: (args, ctx) => {
+    const { handle, seqFrom, seqTo, label } = args as z.infer<typeof contextFoldInputSchema>;
+    if ((handle !== undefined) === (seqFrom !== undefined || seqTo !== undefined)) return { queued: false, error: "give either handle or seqFrom and seqTo" };
+    const { db, runId, h } = scope(ctx);
+    let name: string;
+    if (handle !== undefined) {
+      const target = parseHandle(handle);
+      if (target === null) return { queued: false, error: "unknown handle: use one from context_list" };
+      if (target.kind === "o" && !outputRecords(db, runId, h).some((o) => o.seq === target.seq)) return { queued: false, error: `no output ${handle}` };
+      if (spanRange(h, target) === null) return { queued: false, error: `no fold ${handle}` };
+      name = handle.trim();
+    } else {
+      if (seqFrom === undefined || seqTo === undefined || seqTo < seqFrom) return { queued: false, error: "seqFrom and seqTo must both be given, seqFrom <= seqTo" };
+      name = `s${seqFrom}-${seqTo}`;
+    }
+    return { queued: true, handle: name, label: oneLine(cleanText(label)), appliesAt: "next compaction point" };
+  },
+};
+
+export const CONTEXT_TOOLS: readonly ToolDef[] = [contextListTool, contextExpandTool, contextFoldTool];

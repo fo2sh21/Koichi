@@ -7,6 +7,7 @@ import { ingestTranscriptItems, type TranscriptItem } from "../../core/transcrip
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
+import { applyStashes } from "../../context/recall/stash.ts";
 import {
   appendUnresolvedVerifierErrors,
   stripUnresolvedVerifierErrors,
@@ -134,6 +135,7 @@ export async function runCompaction(
   try {
     // Masking edits earlier tool results and a kept tail replays old thinking: both void Anthropic signatures.
     const appendOnly = provider.capabilities.passBack === "omit-as-run";
+    if (!appendOnly && rcRegistry(rc).tools.has("context_fold")) applyStashes(rc.db, rc.runId);
     result = await compact(rc.db, rc.runId, {
       prefixBytes: pinnedPrefix(rc).bytes,
       target: compactionTarget(cfg),
