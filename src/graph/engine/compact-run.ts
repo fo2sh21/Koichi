@@ -136,7 +136,6 @@ export async function runCompaction(
   try {
     // Masking edits earlier tool results and a kept tail replays old thinking: both void Anthropic signatures.
     const appendOnly = provider.capabilities.passBack === "omit-as-run";
-    if (!appendOnly && rcRegistry(rc).tools.has("context_fold")) applyStashes(rc.db, rc.runId);
     result = await compact(rc.db, rc.runId, {
       prefixBytes: pinnedPrefix(rc).bytes,
       target: compactionTarget(cfg),
@@ -145,6 +144,7 @@ export async function runCompaction(
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),
+      ...(!appendOnly && rcRegistry(rc).tools.has("context_fold") ? { stash: () => applyStashes(rc.db, rc.runId).seq } : {}),
       label: (text, seqFrom, seqTo) => {
         const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
         const tools = rcRegistry(rc).tools;

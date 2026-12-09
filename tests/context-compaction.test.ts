@@ -88,6 +88,9 @@ describe("context tools in a run", () => {
     );
     expect(modelTurnsBetween.length).toBeGreaterThan(0);
     const compacted = events.find((e) => e.kind === "governor.compacted" && e.seq > foldRewrite.seq)!;
+    const steps = P(compacted).steps as { strategy: string; seq?: number }[];
+    expect(steps[0]).toMatchObject({ strategy: "stash", seq: foldRewrite.seq });
+    expect(steps.some((s) => s.strategy === "summarize")).toBe(true);
     const between = events.filter((e) => e.seq > foldRewrite.seq && e.seq < compacted.seq);
     expect(between.some((e) => e.kind === "model.request" && P(e).purpose !== "summary")).toBe(false);
 
