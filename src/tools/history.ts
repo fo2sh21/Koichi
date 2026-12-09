@@ -2,6 +2,7 @@ import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
 import { historyExpand, historyFind } from "../context/fold/history.ts";
 import { renderEntry } from "../context/fold/render.ts";
+import { searchOutputs } from "../context/recall/fts.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
 const EXPAND_CAP = 6_000;
@@ -29,7 +30,7 @@ function history(ctx: ToolContext) {
 export const historyFindTool: ToolDef = {
   name: "history_find",
   description:
-    "Search this session's earlier tool actions (reads, edits, commands, errors, todos), including ones folded out of context. Returns one #seq line per match, newest last.",
+    "Search this session's earlier tool actions, including folded ones. One #seq line per match, newest last. text also searches full tool output text; those hits come under outputs with a snippet.",
   inputSchema: historyFindInputSchema,
   schemaVersion: 1,
   tier: "read",
@@ -38,8 +39,18 @@ export const historyFindTool: ToolDef = {
   validate: deriveValidate(historyFindInputSchema, () => null),
   run: (args, ctx) => {
     const { limit, ...filter } = args as z.infer<typeof historyFindInputSchema>;
-    const found = historyFind(history(ctx).entries, filter, limit ?? 20);
-    return { matches: found.map(renderEntry) };
+    const h = history(ctx);
+    const found = historyFind(h.entries, filter, limit ?? 20);
+    if (filter.text === undefined) return { matches: found.map(renderEntry) };
+    const kindSeqs = filter.kind === undefined ? null : new Set(h.entries.filter((e) => e.kind === filter.kind).map((e) => e.seq));
+    const inRange = h.events.filter(
+      (e) =>
+        (filter.seqFrom === undefined || e.seq >= filter.seqFrom) &&
+        (filter.seqTo === undefined || e.seq <= filter.seqTo) &&
+        (kindSeqs === null || kindSeqs.has(e.seq)),
+    );
+    const outputs = searchOutputs(ctx.log!, inRange, filter.text, limit ?? 20).map((o) => `#${o.seq} ${o.tool}: ${o.snippet}`);
+    return { matches: found.map(renderEntry), outputs };
   },
 };
 
