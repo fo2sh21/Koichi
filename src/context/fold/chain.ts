@@ -1,30 +1,16 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { chainHops } from "./hops.ts";
 import { buildFoldCard, type FoldEntry, type FoldEvent } from "./index-build.ts";
 import { renderCard } from "./render.ts";
 
 export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand"]);
 
-const MAX_HOPS = 32;
 const PER_FOLD = 10;
 const CARDS_MAX_CHARS = 8_000;
 
 export interface ChainHistory {
   events: FoldEvent[];
   entries: FoldEntry[];
-}
-
-function handoverFrom(db: Database, runId: string, until: number): { fromRunId: string; cut?: number } | null {
-  const row = db
-    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.handover' AND actor = 'kernel' AND seq < ? ORDER BY seq LIMIT 1")
-    .get(runId, until) as { payload: string } | null;
-  if (row === null) return null;
-  try {
-    const p = JSON.parse(row.payload) as { fromRunId?: unknown; cut?: { seq?: unknown } };
-    if (typeof p.fromRunId !== "string") return null;
-    return typeof p.cut?.seq === "number" ? { fromRunId: p.fromRunId, cut: p.cut.seq } : { fromRunId: p.fromRunId };
-  } catch {
-    return null;
-  }
 }
 
 function isHistoryToolEvent(e: FoldEvent): boolean {
@@ -52,28 +38,13 @@ function segment(events: readonly FoldEvent[]): FoldEvent[][] {
   return folds;
 }
 
-// A fork's source run also holds the recorded continuation past the cut, so events at or after the cut must never be read.
-// Seqs continue across runs (each run's seq is offset past the previous run's last seq) so a #seq names one event.
 export function chainHistory(db: Database, runId: string): ChainHistory {
-  const hops: { runId: string; until: number }[] = [];
-  let cur: { runId: string; until: number } | null = { runId, until: Number.MAX_SAFE_INTEGER };
-  while (cur !== null && hops.length < MAX_HOPS) {
-    hops.push(cur);
-    const h = handoverFrom(db, cur.runId, cur.until);
-    cur = h === null ? null : { runId: h.fromRunId, until: h.cut ?? Number.MAX_SAFE_INTEGER };
-  }
   const events: FoldEvent[] = [];
-  let base = 0;
-  for (const hop of hops.reverse()) {
+  for (const hop of chainHops(db, runId)) {
     const rows = db
       .query("SELECT id, seq, kind, payload FROM events WHERE run_id = ? AND seq < ? ORDER BY seq")
       .all(hop.runId, hop.until) as FoldEvent[];
-    let last = base - 1;
-    for (const r of rows) {
-      last = base + r.seq;
-      if (!isHistoryToolEvent(r)) events.push({ ...r, seq: last });
-    }
-    base = last + 1;
+    for (const r of rows) if (!isHistoryToolEvent(r)) events.push({ ...r, seq: hop.base + r.seq });
   }
   const entries: FoldEntry[] = [];
   for (const f of segment(events)) entries.push(...buildFoldCard(f).entries);
