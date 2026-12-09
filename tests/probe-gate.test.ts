@@ -52,4 +52,13 @@ describe("probe gate", () => {
     expect(attachFacts(once, [])).toBe(once);
     expect(factBullets([{ name: "first_error", value: "a\nb", found: false }])).toEqual(["- Its first error line: a b"]);
   });
+
+  test("reads the exit code from a non-JSON preview and caps file probes", () => {
+    const preview = '{"exitCode":2,"output":"error: boom [... 90000 chars elided, blob abc]"';
+    const items: TranscriptItem[] = [call("c1", "run_cmd", { command: "bun run lint" }), result("c1", true, preview)];
+    for (let i = 0; i < 12; i++) items.push(call(`e${i}`, "write_file", { path: `src/f${i}.ts` }), result(`e${i}`, true, "{}"));
+    const probes = deriveProbes(items);
+    expect(probes.find((p) => p.name === "failing_command")?.value).toBe("bun run lint");
+    expect(probes.filter((p) => p.name === "file").map((p) => p.value)).toEqual(["src/f4.ts", "src/f5.ts", "src/f6.ts", "src/f7.ts", "src/f8.ts", "src/f9.ts", "src/f10.ts", "src/f11.ts"]);
+  });
 });

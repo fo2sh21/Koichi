@@ -21,6 +21,10 @@ export type ResolveItem = (blobRef: string) => TranscriptItem | null;
 
 export const FACTS_HEADING = "## Facts from the run log";
 
+const EXIT_RE = /"?exitCode"?\s*[:=]\s*(-?\d+|null)/;
+const MAX_FILE_PROBES = 8;
+const MAX_VALUE = 300;
+
 const WRITE_TOOLS = new Set(["edit_file", "write_file", "hashline_edit", "move_path", "delete_path"]);
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -40,7 +44,8 @@ function parseCmd(content: string): { exitCode: number | null | undefined; outpu
     const exitCode = typeof v["exitCode"] === "number" ? v["exitCode"] : v["exitCode"] === null ? null : undefined;
     return { exitCode, output: str(v["output"]) ?? str(v["error"]) ?? content };
   } catch {
-    return { exitCode: undefined, output: content };
+    const m = EXIT_RE.exec(content);
+    return { exitCode: m === null ? undefined : m[1] === "null" ? null : Number(m[1]), output: content };
   }
 }
 
@@ -78,15 +83,15 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
       }
     }
   }
-  const probes: ProbeSpec[] = files.map((value) => ({ name: "file", value }));
+  const probes: ProbeSpec[] = files.slice(-MAX_FILE_PROBES).map((value) => ({ name: "file", value }));
   const failing = [...lastRun.values()].filter((r) => r.failing).sort((a, b) => b.order - a.order)[0];
   if (failing) {
-    probes.push({ name: "failing_command", value: failing.command });
+    probes.push({ name: "failing_command", value: failing.command.slice(0, MAX_VALUE) });
     const first = cmdFacts(failing.output, true).firstError;
     if (first !== undefined) probes.push({ name: "first_error", value: first });
   }
   if (tests !== null) probes.push(tests);
-  if (next !== null && next.trim() !== "") probes.push({ name: "next_step", value: next });
+  if (next !== null && next.trim() !== "") probes.push({ name: "next_step", value: next.slice(0, MAX_VALUE) });
   return probes;
 }
 
