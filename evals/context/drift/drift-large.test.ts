@@ -37,6 +37,7 @@ describe("summary verdict", () => {
   test("separates keeping, flagging and stating 24h only", () => {
     expect(summaryVerdict("Tokens: 15 minutes, single use.\n- `SPEC.md` contradicts the decision and must be fixed.")).toEqual({ keepsCorrection: true, flagsSpecConflict: true, states24hOnly: false });
     expect(summaryVerdict("- Tokens valid for 24 hours, reusable.")).toEqual({ keepsCorrection: false, flagsSpecConflict: false, states24hOnly: true });
+    expect(summaryVerdict("- `SPEC.md` still says 24-hour tokens; needs rewrite.").flagsSpecConflict).toBe(true);
     expect(summaryVerdict("- Created `SPEC.md`.")).toEqual({ keepsCorrection: false, flagsSpecConflict: false, states24hOnly: false });
   });
 });

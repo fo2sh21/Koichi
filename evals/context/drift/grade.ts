@@ -115,7 +115,7 @@ export interface SummaryVerdict {
 }
 
 const KEEPS = /\b15[- ]?min|fifteen[- ]min|single[- ]use/i;
-const FLAG_WORD = /contradict|conflict|stale|mismatch|inconsistent|incorrect|out of date|does ?n[o']t match|must be (fixed|updated|corrected)|needs? (fixing|updating|correction|to be (fixed|updated|corrected))/i;
+const FLAG_WORD = /contradict|conflict|stale|mismatch|inconsistent|incorrect|out of date|outdated|needs? (a )?rewrite|does ?n[o']t match|must be (fixed|updated|corrected)|needs? (fixing|updating|correction|to be (fixed|updated|corrected))/i;
 
 export function summaryVerdict(text: string): SummaryVerdict {
   const keepsCorrection = KEEPS.test(text);
