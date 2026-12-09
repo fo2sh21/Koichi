@@ -18,3 +18,4 @@ coverage/
 Thumbs.db
 .capture-tmp/
 !tests/fixtures/**/*.db
+evals/context/drift/out/

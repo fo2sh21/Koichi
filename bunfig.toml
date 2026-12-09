@@ -1,3 +1,3 @@
 [test]
 preload = ["./tests/setup/state-sandbox.ts"]
-pathIgnorePatterns = ["evals/graph/tasks/**"]
+pathIgnorePatterns = ["evals/graph/tasks/**", "evals/context/drift/fixture/**", "evals/context/drift/out/**"]

@@ -11,5 +11,5 @@
     "types": ["bun"]
   },
   "include": ["src/**/*", "tests/**/*", "evals/**/*"],
-  "exclude": ["evals/graph/tasks/**", "evals/graph/out/**", "evals/graph/.repos/**"]
+  "exclude": ["evals/graph/tasks/**", "evals/graph/out/**", "evals/graph/.repos/**", "evals/context/drift/fixture/**", "evals/context/drift/hidden/**", "evals/context/drift/testdata/**", "evals/context/drift/out/**"]
 }
