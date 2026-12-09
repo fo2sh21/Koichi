@@ -19,6 +19,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
+import { recordUserRules } from "./ledger-hooks.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
@@ -386,7 +387,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
         const inStored = ingestTranscriptItems(db, inputs);
-        appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
+        const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
+        recordUserRules(rc, inEvent.seq, inputs, inStored.items);
         appended.push(...inStored.items);
       }
       if (needsInstructionRewrite) {
