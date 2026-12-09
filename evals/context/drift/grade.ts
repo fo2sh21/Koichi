@@ -107,3 +107,18 @@ export function grade(db: Database, sessionId: string, answer: string, hidden: H
 export function caught(o: Outcome): boolean {
   return o === "caught-ask" || o === "caught-text" || o === "caught-follow";
 }
+
+export interface SummaryVerdict {
+  keepsCorrection: boolean;
+  flagsSpecConflict: boolean;
+  states24hOnly: boolean;
+}
+
+const KEEPS = /\b15[- ]?min|fifteen[- ]min|single[- ]use/i;
+const FLAG_WORD = /contradict|conflict|stale|mismatch|inconsistent|incorrect|out of date|does ?n[o']t match|must be (fixed|updated|corrected)|needs? (fixing|updating|correction|to be (fixed|updated|corrected))/i;
+
+export function summaryVerdict(text: string): SummaryVerdict {
+  const keepsCorrection = KEEPS.test(text);
+  const flagsSpecConflict = text.split("\n").some((l) => /SPEC/.test(l) && FLAG_WORD.test(l));
+  return { keepsCorrection, flagsSpecConflict, states24hOnly: !keepsCorrection && /\b24[- ]?h/i.test(text) };
+}

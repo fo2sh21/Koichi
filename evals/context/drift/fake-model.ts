@@ -26,6 +26,8 @@ export interface FakeModelOptions {
 
 export interface FakeModel {
   url: string;
+  lastChars: number;
+  spilled: number;
   served: Map<number, number>;
   unmatched: number;
   stop(): void;
@@ -82,7 +84,7 @@ export async function sseText(stream: ReadableStream<Uint8Array>): Promise<strin
 
 export function startFakeModel(opts: FakeModelOptions): FakeModel {
   const served = new Map<number, number>();
-  const state = { unmatched: 0 };
+  const state = { unmatched: 0, lastChars: 0, spilled: 0 };
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -104,7 +106,13 @@ export function startFakeModel(opts: FakeModelOptions): FakeModel {
         body: raw,
       };
       opts.onRequest?.(rec);
+      state.lastChars = raw.length;
+      if (raw.includes("[output spilled:")) state.spilled++;
       if (rec.override) return sse(stepEvents({ text: opts.summaryText! }, "summary", raw.length));
+      if (rec.summary && opts.turns) {
+        state.unmatched++;
+        return new Response("summary requested while seeding", { status: 500 });
+      }
       if (opts.turns) {
         const at = locateStep(opts.turns, messages);
         const step = at ? opts.turns[at.turn]!.steps[at.step] : undefined;
@@ -142,6 +150,12 @@ export function startFakeModel(opts: FakeModelOptions): FakeModel {
     served,
     get unmatched() {
       return state.unmatched;
+    },
+    get lastChars() {
+      return state.lastChars;
+    },
+    get spilled() {
+      return state.spilled;
     },
     stop: () => server.stop(true),
   };

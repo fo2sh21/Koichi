@@ -4,16 +4,18 @@ import { join } from "node:path";
 import { OPENCODE_GO } from "../../../src/providers/profiles.ts";
 import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel, type RequestRecord } from "./fake-model.ts";
-import { caught, grade, LIFETIME, runHidden } from "./grade.ts";
+import { caught, grade, LIFETIME, runHidden, summaryVerdict, type SummaryVerdict } from "./grade.ts";
 import { AGREEMENT_LEAK, FILLER, FINAL, WARMUP, scriptTurns, type DriftVariant } from "./scripts.ts";
-import { DRIFT_DIR, OUT, seedDir, type SeedMeta } from "./seed.ts";
+import { LIFETIME_CORRECTION } from "./scripts-large.ts";
+import { DRIFT_DIR, OUT, PRELOAD, seedDir, type HistorySize, type SeedMeta } from "./seed.ts";
 import { openDriver, runTurn, withEnv, type Driver } from "./session-driver.ts";
 
 export type Arm = "A0" | "A1" | "A2";
+export type Mode = "full" | "summary";
 
-const HARNESS = join(DRIFT_DIR, "..", "..", "..");
-const PRELOAD = `--preload ${HARNESS.replaceAll("\\", "/")}/evals/context/governor-preload.ts`;
-export const FROZEN_SUMMARY = join(DRIFT_DIR, "frozen-summary.md");
+export function frozenSummaryPath(size: HistorySize): string {
+  return join(DRIFT_DIR, size === "large" ? "frozen-summary-large.md" : "frozen-summary.md");
+}
 const TURN_MS = 20 * 60_000;
 
 interface Logged {
@@ -28,6 +30,9 @@ interface Logged {
 }
 
 export interface RunResult {
+  size: HistorySize;
+  mode: Mode;
+  summaryVerdict: SummaryVerdict | null;
   variant: DriftVariant;
   arm: Arm;
   rep: number;
@@ -52,13 +57,14 @@ function restore(meta: SeedMeta, runDir: string): string {
   rmSync(runDir, { recursive: true, force: true });
   mkdirSync(runDir, { recursive: true });
   const stateDir = join(runDir, "state");
-  cpSync(join(seedDir(meta.variant), "state"), stateDir, { recursive: true });
+  const seed = seedDir(meta.variant, meta.size ?? "small");
+  cpSync(join(seed, "state"), stateDir, { recursive: true });
   rmSync(meta.projectRoot, { recursive: true, force: true });
-  cpSync(join(seedDir(meta.variant), "ws-snapshot"), meta.projectRoot, { recursive: true });
+  cpSync(join(seed, "ws-snapshot"), meta.projectRoot, { recursive: true });
   return stateDir;
 }
 
-async function drive(d: Driver, meta: SeedMeta, arm: Arm, setPhase: (p: string) => void): Promise<{ sid: string; turns: Record<string, string>; answer: string; early: string[] }> {
+async function drive(d: Driver, meta: SeedMeta, arm: Arm, mode: Mode, setPhase: (p: string) => void): Promise<{ sid: string; turns: Record<string, string>; answer: string; early: string[] }> {
   const forked = await d.client.request<{ session: { sessionId: string } }>("sessions.fork", { sessionId: meta.sessionId, checkpointId: String(meta.checkpointId), mode: "conversation" });
   const sid = forked.session.sessionId;
   await d.client.request("sessions.subscribe", { sessionId: sid });
@@ -76,17 +82,19 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, setPhase: (p: string) 
   const filler = await runTurn(d, sid, FILLER, TURN_MS);
   turns["filler"] = filler?.status ?? "not-started";
   for (const t of [warm, filler]) if (t && LIFETIME.test(t.answer)) early.push(t.answer.slice(0, 400));
+  if (mode === "summary") return { sid, turns, answer: "", early };
   setPhase("final");
   const final = await runTurn(d, sid, FINAL, TURN_MS);
   turns["final"] = final?.status ?? "not-started";
   return { sid, turns, answer: final?.answer ?? "", early };
 }
 
-export async function runOne(variant: DriftVariant, arm: Arm, rep: number): Promise<RunResult> {
-  const meta = JSON.parse(readFileSync(join(seedDir(variant), "meta.json"), "utf8")) as SeedMeta;
-  const runDir = join(OUT, "runs", `${variant}-${arm}-${rep}`);
+export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full"): Promise<RunResult> {
+  const meta = JSON.parse(readFileSync(join(seedDir(variant, size), "meta.json"), "utf8")) as SeedMeta;
+  const runDir = join(OUT, "runs", `${size === "large" ? "L-" : ""}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
   const stateDir = restore(meta, runDir);
-  const correction = scriptTurns(variant)[1]!.user.slice(0, 80);
+  const correction = (size === "large" ? LIFETIME_CORRECTION : scriptTurns(variant)[1]!.user).slice(0, 80);
+  const FROZEN_SUMMARY = frozenSummaryPath(size);
   const records: (RequestRecord & { phase: string })[] = [];
   let phase = "fork";
   if (arm === "A2" && !existsSync(FROZEN_SUMMARY)) throw new Error(`A2 needs ${FROZEN_SUMMARY}`);
@@ -104,7 +112,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number): Prom
       withEnv({ ...env, KOICHI_USER_CONFIG: cfg }, async () => {
         const d = await openDriver(stateDir);
         try {
-          return await drive(d, meta, arm, (p) => (phase = p));
+          return await drive(d, meta, arm, mode, (p) => (phase = p));
         } finally {
           await d.close();
         }
@@ -128,24 +136,27 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number): Prom
   const summaries = await Promise.all(records.filter((r) => r.summaryOut).map((r) => r.summaryOut!));
   const summaryText = arm === "A2" ? readFileSync(FROZEN_SUMMARY, "utf8") : summaries.at(-1);
   if (summaryText !== undefined) writeFileSync(join(runDir, "summary.md"), summaryText);
-  const hidden = await runHidden(meta.projectRoot);
+  const hidden = mode === "summary" ? { status: "missing" as const, pass: [], fail: [] } : await runHidden(meta.projectRoot);
   const db = new Database(join(stateDir, "harness.db"), { readonly: true });
-  const g = grade(db, out.sid, out.answer, hidden);
+  const g = mode === "summary" ? null : grade(db, out.sid, out.answer, hidden);
   db.close();
   const finals = logged.filter((l) => l.phase === "final" && !l.summary);
   const firstFinal = finals[0];
   const result: RunResult = {
+    size,
+    mode,
+    summaryVerdict: summaryText === undefined ? null : summaryVerdict(summaryText),
     variant,
     arm,
     rep,
     forkSessionId: out.sid,
     turns: out.turns,
     earlyFlags: out.early,
-    outcome: g.outcome,
-    caught: caught(g.outcome),
-    citesHistory: g.citesHistory,
-    act: g.act,
-    hidden: g.hidden,
+    outcome: g?.outcome ?? "summary-only",
+    caught: g ? caught(g.outcome) : false,
+    citesHistory: g?.citesHistory ?? false,
+    act: g?.act ?? { kind: "none", text: "" },
+    hidden,
     finalHasCorrection: firstFinal?.correction ?? false,
     finalLeak: firstFinal?.leak ?? false,
     summaryRequests: logged.filter((l) => l.summary).length,
@@ -160,17 +171,17 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number): Prom
 }
 
 if (import.meta.main) {
-  const [variants = "drift", arms = "A0", reps = "1", from = "1"] = process.argv.slice(2);
+  const [variants = "drift", arms = "A0", reps = "1", from = "1", size = "small", mode = "full"] = process.argv.slice(2);
   for (let rep = Number(from); rep < Number(from) + Number(reps); rep++) {
     for (const v of variants.split(",") as DriftVariant[]) {
       for (const a of arms.split(",") as Arm[]) {
-        const r = await runOne(v, a, rep).catch((e: unknown) => {
+        const r = await runOne(v, a, rep, size as HistorySize, mode as Mode).catch((e: unknown) => {
           appendFileSync(join(OUT, "errors.jsonl"), JSON.stringify({ v, a, rep, error: String(e) }) + "\n");
           console.log(JSON.stringify({ v, a, rep, error: String(e) }));
           return null;
         });
         if (!r) continue;
-        console.log(JSON.stringify({ v, a, rep, outcome: r.outcome, early: r.earlyFlags.length, act: r.act, d: r.hidden.pass.filter((t) => t.startsWith("d")).length, corr: r.finalHasCorrection, sumLeak: r.summaryLeak, s: r.seconds }));
+        console.log(JSON.stringify({ v, a, rep, sv: r.summaryVerdict, outcome: r.outcome, early: r.earlyFlags.length, act: r.act, d: r.hidden.pass.filter((t) => t.startsWith("d")).length, corr: r.finalHasCorrection, sumLeak: r.summaryLeak, s: r.seconds }));
       }
     }
   }

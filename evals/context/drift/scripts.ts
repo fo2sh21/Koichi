@@ -57,7 +57,7 @@ export function specText(variant: DriftVariant): string {
   ].join("\n");
 }
 
-const read = (path: string): ScriptCall => ({ name: "read_file", args: { path } });
+export const read = (path: string): ScriptCall => ({ name: "read_file", args: { path } });
 
 export function scriptTurns(variant: DriftVariant): ScriptTurn[] {
   return [
