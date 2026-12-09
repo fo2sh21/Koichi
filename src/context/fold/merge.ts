@@ -45,13 +45,29 @@ export interface CardGroup {
   card: FoldCard;
 }
 
+// Merging until two groups remain would leave one oversized merged card that historyCards then drops whole, losing the recent cards too.
 export function fitCards(cards: readonly FoldCard[], cap: number, render: (card: FoldCard, id: string) => string): string[] {
   const id = (g: CardGroup) => (g.from === g.to ? `f${g.from}` : `f${g.from}-${g.to}`);
   let groups: CardGroup[] = cards.map((card, i) => ({ from: i + 1, to: i + 1, card }));
-  const size = () => groups.reduce((a, g) => a + render(g.card, id(g)).length, 0);
-  while (groups.length > 2 && size() > cap) {
+  const len = (gs: readonly CardGroup[]) => gs.reduce((a, g) => a + render(g.card, id(g)).length, 0);
+  while (groups.length > 2 && len(groups) > cap && len(groups.slice(1)) > cap / 2) {
     const [a, b, ...rest] = groups as [CardGroup, CardGroup, ...CardGroup[]];
     groups = [{ from: a.from, to: b.to, card: mergeCards([a.card, b.card]) }, ...rest];
   }
-  return groups.map((g) => render(g.card, id(g)));
+  const out = groups.map((g) => render(g.card, id(g)));
+  const head = groups[0];
+  if (head === undefined || head.from === head.to) return out;
+  const room = cap - len(groups.slice(1));
+  const entries = head.card.entries;
+  let drop = 0;
+  let text = out[0]!;
+  while (text.length > room && drop < entries.length) {
+    drop = Math.min(entries.length, drop + Math.max(1, Math.ceil((entries.length - drop) / 8)));
+    const note = `(${drop} older entries of ${id(head)} not shown; history_find searches them)`;
+    const shown = render({ ...head.card, entries: entries.slice(drop) }, id(head));
+    const nl = shown.indexOf("\n");
+    text = nl < 0 ? `${shown}\n${note}` : `${shown.slice(0, nl)}\n${note}${shown.slice(nl)}`;
+  }
+  out[0] = text;
+  return out;
 }

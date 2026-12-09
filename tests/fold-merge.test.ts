@@ -63,3 +63,23 @@ describe("fold of folds", () => {
     expect(m.entries.map((e) => e.seq)).toEqual([12, 14]);
   });
 });
+
+describe("fold of folds in a long varied run", () => {
+  test("recent cards survive and the merged card is trimmed to fit", () => {
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      for (let i = 0; i < 400; i++) cmd(db, `bun test ${"tests/distinct-".repeat(4)}${i}.test.ts`, i % 2);
+      const h = chainHistory(db, "r");
+      const folds = segment(h.events).length;
+      const parts = historyCards(h).split("\n\n");
+      expect(parts.join("\n\n").length).toBeLessThanOrEqual(8_000);
+      expect(parts[0]).toMatch(/^\[fold f1-\d+ seq 0-\d+[^\n]*\n\(\d+ older entries of f1-\d+ not shown; history_find searches them\)\n#\d+ /);
+      expect(parts.length).toBeGreaterThan(3);
+      expect(parts.at(-1)).toContain(`[fold f${folds} seq `);
+      for (let k = 1; k < parts.length; k++) expect(parts[k]!.startsWith(`[fold f${folds - parts.length + 1 + k} seq `)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
