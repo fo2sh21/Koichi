@@ -28,16 +28,27 @@ export function scannedUpTo(db: Database, runId: string): number {
   return upTo;
 }
 
-export function autoPinInput(messages: readonly UserMessage[]): string {
-  const blocks: string[] = [];
-  let used = 0;
-  for (const m of [...messages].reverse()) {
-    const block = `#${m.seq}:\n${m.text}`;
-    if (used + block.length > MAX_INPUT_CHARS && blocks.length > 0) break;
-    blocks.unshift(block);
-    used += block.length;
+// Decisions sit in short messages and pastes are long, so a tight budget trims the longest messages rather than dropping old ones.
+export function messageCap(lengths: readonly number[], budget: number): number {
+  const sorted = [...lengths].sort((a, b) => a - b);
+  let left = budget;
+  for (let i = 0; i < sorted.length; i++) {
+    const share = Math.floor(left / (sorted.length - i));
+    if (sorted[i]! > share) return share;
+    left -= sorted[i]!;
   }
-  return `${AUTO_PIN_PROMPT}\n\n${blocks.join("\n\n")}`;
+  return Infinity;
+}
+
+function trim(text: string, cap: number): string {
+  if (text.length <= cap) return text;
+  const half = Math.max(0, Math.floor((cap - 60) / 2));
+  return `${text.slice(0, half)}\n[... ${text.length - 2 * half} chars omitted ...]\n${text.slice(text.length - half)}`;
+}
+
+export function autoPinInput(messages: readonly UserMessage[]): string {
+  const cap = messageCap(messages.map((m) => m.text.length), MAX_INPUT_CHARS);
+  return `${AUTO_PIN_PROMPT}\n\n${messages.map((m) => `#${m.seq}:\n${trim(m.text, cap)}`).join("\n\n")}`;
 }
 
 export function parsePins(reply: string): { seq: number; quote: string }[] {

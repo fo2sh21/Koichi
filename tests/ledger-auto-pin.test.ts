@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
-import { AUTO_PIN_PROMPT, autoPinDecisions, parsePins } from "../src/context/ledger/auto-pin.ts";
+import { AUTO_PIN_PROMPT, autoPinDecisions, messageCap, parsePins } from "../src/context/ledger/auto-pin.ts";
 import { LEDGER_HEADING } from "../src/context/ledger/ledger.ts";
 import { readLedger } from "../src/context/ledger/store.ts";
 import { openLog, readRun, startRun } from "../src/core/event-log.ts";
@@ -78,6 +78,25 @@ describe("auto-pin at compaction", () => {
         ["note_decision", SENTENCE],
         ["auto_extract", "Store only sha256(token)."],
       ]);
+    });
+  });
+
+  test("a long paste is trimmed so an early short decision still reaches the model", async () => {
+    expect(messageCap([10, 20, 30], 100)).toBe(Infinity);
+    expect(messageCap([10, 500, 500], 210)).toBe(100);
+    await withDb(async (db) => {
+      startRun(db, "r");
+      user(db, CORRECTION);
+      user(db, `Here is the log:\n${"x".repeat(400_000)}\nend of log`);
+      let prompt = "";
+      await autoPinDecisions(db, "r", async (p) => {
+        prompt = p;
+        return null;
+      });
+      expect(prompt).toContain(CORRECTION);
+      expect(prompt).toContain("chars omitted");
+      expect(prompt).toContain("end of log");
+      expect(prompt.length).toBeLessThan(125_000);
     });
   });
 
