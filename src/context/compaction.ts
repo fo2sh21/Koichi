@@ -20,11 +20,12 @@ export interface CompactionDeps {
   summarize: Summarizer;
   keepTail?: number;
   label?: (text: string, seqFrom: number, seqTo: number) => string;
-  strategies?: readonly ("mask" | "summarize")[];
+  strategies?: readonly ("stash" | "mask" | "summarize")[];
+  stash?: () => number | undefined;
 }
 
 export interface CompactionStep {
-  strategy: "mask" | "summarize";
+  strategy: "stash" | "mask" | "summarize";
   tokensBefore: number;
   tokensAfter: number;
   seq?: number;
@@ -36,7 +37,7 @@ export interface CompactionResult {
   underTarget: boolean;
 }
 
-const STRATEGIES = ["mask", "summarize"] as const;
+const STRATEGIES = ["stash", "mask", "summarize"] as const;
 
 export function measureLive(db: Database, runId: string, prefixBytes: string): number {
   return measureContext({ prefixBytes, items: liveRows(db, runId).map((r) => r.item) }).tokens;
@@ -101,7 +102,17 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
   if (tokens <= deps.target) return { steps, tokens, underTarget: true };
   for (const strategy of deps.strategies ?? STRATEGIES) {
     if (tokens <= deps.target) break;
-    if (strategy === "mask") {
+    if (strategy === "stash") {
+      if (!deps.stash) continue;
+      const beforeLive = measureLive(db, runId, deps.prefixBytes);
+      const seq = deps.stash();
+      if (seq !== undefined) {
+        const afterLive = measureLive(db, runId, deps.prefixBytes);
+        const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
+        steps.push({ strategy: "stash", tokensBefore: tokens, tokensAfter: after, seq });
+        tokens = after;
+      }
+    } else if (strategy === "mask") {
       const beforeMaskLive = measureLive(db, runId, deps.prefixBytes);
       const masked = maskTranscript(db, runId, deps.mask);
       if (masked) {

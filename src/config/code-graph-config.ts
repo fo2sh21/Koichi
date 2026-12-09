@@ -16,6 +16,7 @@ export interface CodeGraphConfig {
   compactListDir?: boolean;
   historyTools?: boolean;
   ledger?: boolean;
+  contextTools?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
 }
 
@@ -34,6 +35,7 @@ export interface EffectiveCodeGraph {
   compactListDir?: false;
   historyTools?: true;
   ledger?: true;
+  contextTools?: true;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
@@ -70,8 +72,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger"]);
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -138,6 +140,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(enabled && graph?.compactListDir === false ? { compactListDir: false as const } : {}),
     ...(enabled && graph?.historyTools === true ? { historyTools: true as const } : {}),
     ...(enabled && graph?.ledger === true ? { ledger: true as const } : {}),
+    ...(enabled && graph?.historyTools === true && graph.contextTools === true ? { contextTools: true as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };

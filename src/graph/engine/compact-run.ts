@@ -9,6 +9,8 @@ import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } fro
 import { checkedGist } from "../../context/gist-check.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import { buildSourcePool } from "../../context/source-check.ts";
+import { appendRecallPointer, stripRecallPointer } from "../../context/recall/pointer.ts";
+import { applyStashes } from "../../context/recall/stash.ts";
 import {
   appendUnresolvedVerifierErrors,
   stripUnresolvedVerifierErrors,
@@ -146,12 +148,15 @@ export async function runCompaction(
       mask: { keepTurns: COMPACTION_PROVISIONAL.keepTurns, minChars: COMPACTION_PROVISIONAL.minChars },
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),
+      ...(!appendOnly && rcRegistry(rc).tools.has("context_fold") ? { stash: () => applyStashes(rc.db, rc.runId).seq } : {}),
       label: (text, seqFrom, seqTo) => {
         const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
-        return rcRegistry(rc).tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
+        const tools = rcRegistry(rc).tools;
+        const carded = tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
+        return tools.has("context_list") ? appendRecallPointer(carded) : carded;
       },
       summarize: async (items, previous, span) => {
-        const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(t));
+        const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(stripRecallPointer(t)));
         const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
         const prev = previous === undefined ? undefined : strip(previous);
         const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
