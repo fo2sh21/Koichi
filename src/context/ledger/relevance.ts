@@ -19,6 +19,7 @@ const UNITS: Record<string, string> = {
   attempt: "count", try: "count", tries: "count", retry: "count", retries: "count", request: "count", time: "count", use: "count", per: "rate",
 };
 
+const MEASURED = new Set(["time", "size", "ratio"]);
 const QUANTITY = /(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(%|[a-z]+)?/g;
 const WORD = /[a-z][a-z0-9]*/g;
 
@@ -39,7 +40,9 @@ export function terms(text: string): Terms {
   const quantities = new Set<string>();
   for (const [, num, unit] of lower.matchAll(QUANTITY)) {
     const dim = unit !== undefined ? UNITS[stem(unit)] : undefined;
-    if (dim !== undefined) quantities.add(`${num}:${dim}`);
+    if (dim === undefined) continue;
+    quantities.add(`${num}:${dim}`);
+    if (MEASURED.has(dim)) quantities.add(`dim:${dim}`);
   }
   for (const [w] of lower.matchAll(WORD)) {
     if (w.length < 3 || STOPWORDS.has(w)) continue;

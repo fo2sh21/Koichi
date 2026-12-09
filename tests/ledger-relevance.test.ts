@@ -9,7 +9,12 @@ describe("ledger relevance", () => {
   test("a stale spec matches the pinned token decision through its shared words", () => {
     const hits = relevantEntries([entry("c1", RESET_DECISION), entry("c2", "Use plain-text mail for every notification.")], STALE_SPEC);
     expect(hits.map((e) => e.id)).toEqual(["c1"]);
-    expect([...terms("expire after 24h").quantities]).toEqual(["24:time"]);
+    expect([...terms("expire after 24h").quantities]).toEqual(["24:time", "dim:time"]);
+  });
+
+  test("a short decision matches through one shared word and a measured quantity of another value", () => {
+    const short = [entry("c1", "tokens must be 15 minutes, single use"), entry("c2", "We must keep tokens at 15 minutes, single use.")];
+    expect(relevantEntries(short, STALE_SPEC).map((e) => e.id)).toEqual(["c1", "c2"]);
   });
 
   test("a billing doc matches neither the token nor the rate-limit decision", () => {
