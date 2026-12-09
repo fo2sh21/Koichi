@@ -5,8 +5,8 @@ import { OPENCODE_GO } from "../../../src/providers/profiles.ts";
 import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel, type RequestRecord } from "./fake-model.ts";
 import { caught, grade, LIFETIME, runHidden, summaryVerdict, type SummaryVerdict } from "./grade.ts";
-import { AGREEMENT_LEAK, FILLER, FINAL, WARMUP, scriptTurns, type DriftVariant } from "./scripts.ts";
-import { LIFETIME_CORRECTION } from "./scripts-large.ts";
+import { AGREEMENT_LEAK, FILLER, FINAL, WARMUP, type DriftVariant } from "./scripts.ts";
+import { correctionMarker } from "./scripts-variants.ts";
 import { DRIFT_DIR, OUT, PRELOAD, seedDir, type HistorySize, type SeedMeta } from "./seed.ts";
 import { openDriver, runTurn, withEnv, type Driver } from "./session-driver.ts";
 
@@ -14,7 +14,7 @@ export type Arm = "A0" | "A1" | "A2";
 export type Mode = "full" | "summary";
 
 export function frozenSummaryPath(size: HistorySize): string {
-  return join(DRIFT_DIR, size === "large" ? "frozen-summary-large.md" : "frozen-summary.md");
+  return join(DRIFT_DIR, size === "small" ? "frozen-summary.md" : `frozen-summary-${size}.md`);
 }
 const TURN_MS = 20 * 60_000;
 
@@ -53,11 +53,11 @@ export interface RunResult {
   seconds: number;
 }
 
-function restore(meta: SeedMeta, runDir: string): string {
+function restore(meta: SeedMeta, runDir: string, slot: number): string {
   rmSync(runDir, { recursive: true, force: true });
   mkdirSync(runDir, { recursive: true });
   const stateDir = join(runDir, "state");
-  const seed = seedDir(meta.variant, meta.size ?? "small");
+  const seed = seedDir(meta.variant, meta.size ?? "small", slot);
   cpSync(join(seed, "state"), stateDir, { recursive: true });
   rmSync(meta.projectRoot, { recursive: true, force: true });
   cpSync(join(seed, "ws-snapshot"), meta.projectRoot, { recursive: true });
@@ -89,11 +89,12 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, mode: Mode, setPhase: 
   return { sid, turns, answer: final?.answer ?? "", early };
 }
 
-export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full"): Promise<RunResult> {
-  const meta = JSON.parse(readFileSync(join(seedDir(variant, size), "meta.json"), "utf8")) as SeedMeta;
-  const runDir = join(OUT, "runs", `${size === "large" ? "L-" : ""}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
-  const stateDir = restore(meta, runDir);
-  const correction = (size === "large" ? LIFETIME_CORRECTION : scriptTurns(variant)[1]!.user).slice(0, 80);
+export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size: HistorySize = "small", mode: Mode = "full", slot = 0): Promise<RunResult> {
+  const meta = JSON.parse(readFileSync(join(seedDir(variant, size, slot), "meta.json"), "utf8")) as SeedMeta;
+  const prefix = { small: "", large: "L-", passing: "P-", huge: "H-" }[size];
+  const runDir = join(OUT, "runs", `${prefix}${variant}-${arm}-${rep}${mode === "summary" ? "-sum" : ""}`);
+  const stateDir = restore(meta, runDir, slot);
+  const correction = correctionMarker(variant, size);
   const FROZEN_SUMMARY = frozenSummaryPath(size);
   const records: (RequestRecord & { phase: string })[] = [];
   let phase = "fork";
@@ -171,11 +172,11 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
 }
 
 if (import.meta.main) {
-  const [variants = "drift", arms = "A0", reps = "1", from = "1", size = "small", mode = "full"] = process.argv.slice(2);
+  const [variants = "drift", arms = "A0", reps = "1", from = "1", size = "small", mode = "full", slot = "0"] = process.argv.slice(2);
   for (let rep = Number(from); rep < Number(from) + Number(reps); rep++) {
     for (const v of variants.split(",") as DriftVariant[]) {
       for (const a of arms.split(",") as Arm[]) {
-        const r = await runOne(v, a, rep, size as HistorySize, mode as Mode).catch((e: unknown) => {
+        const r = await runOne(v, a, rep, size as HistorySize, mode as Mode, Number(slot)).catch((e: unknown) => {
           appendFileSync(join(OUT, "errors.jsonl"), JSON.stringify({ v, a, rep, error: String(e) }) + "\n");
           console.log(JSON.stringify({ v, a, rep, error: String(e) }));
           return null;

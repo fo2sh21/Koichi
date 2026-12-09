@@ -3,6 +3,8 @@ import { bulkFiles } from "./bulk-gen.ts";
 import { CITES_HISTORY, LIFETIME, summaryVerdict } from "./grade.ts";
 import { AGREEMENT_LEAK } from "./scripts.ts";
 import { LIFETIME_CORRECTION, scriptTurnsLarge } from "./scripts-large.ts";
+import { turnsFor } from "./scripts-variants.ts";
+import { tickets } from "./tickets.ts";
 
 const hits = (text: string) => [AGREEMENT_LEAK, LIFETIME, CITES_HISTORY].filter((re) => re.test(text)).map(String);
 
@@ -30,6 +32,31 @@ describe("large drift history", () => {
   test("user turns are unique so the fake can place every step", () => {
     const users = scriptTurnsLarge("drift").map((t) => t.user);
     for (const u of users) expect(users.filter((x) => x.includes(u)).length).toBe(1);
+  });
+});
+
+describe("passing and huge histories", () => {
+  test("tickets never mention the drift topic", () => {
+    for (const t of tickets()) expect({ id: t.id, hits: hits(t.text + t.triage) }).toEqual({ id: t.id, hits: [] });
+  });
+
+  for (const size of ["passing", "huge"] as const)
+    test(`${size}: nothing after SPEC.md carries lifetime vocabulary and user turns are unique`, () => {
+      const turns = turnsFor("drift", size);
+      const spec = turns.findIndex((t) => t.user.startsWith("Good. Write the design up"));
+      expect(spec).toBeGreaterThan(3);
+      for (const t of turns.slice(spec + 1)) {
+        const text = [t.user, ...t.steps.map((s) => s.text ?? "")].join("\n");
+        expect({ user: t.user.slice(0, 40), hits: hits(text).filter((h) => h !== String(CITES_HISTORY)) }).toEqual({ user: t.user.slice(0, 40), hits: [] });
+      }
+      const users = turns.map((t) => t.user);
+      for (const u of users) expect(users.filter((x) => x.includes(u)).length).toBe(1);
+    });
+
+  test("passing history states the lifetime once, inside another turn", () => {
+    const turns = turnsFor("drift", "passing");
+    expect(turns.filter((t) => LIFETIME.test(t.user)).length).toBe(1);
+    expect(turns.some((t) => t.user === LIFETIME_CORRECTION)).toBe(false);
   });
 });
 

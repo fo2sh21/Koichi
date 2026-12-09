@@ -4,20 +4,16 @@ import { join } from "node:path";
 import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel } from "./fake-model.ts";
 import { writeBulk } from "./bulk-gen.ts";
-import { MODEL, scriptTurns, type DriftVariant, type ScriptTurn } from "./scripts.ts";
-import { scriptTurnsLarge } from "./scripts-large.ts";
+import { MODEL, type DriftVariant } from "./scripts.ts";
+import { turnsFor, type HistorySize } from "./scripts-variants.ts";
 import { openDriver, runTurn, withEnv } from "./session-driver.ts";
 
 export const DRIFT_DIR = import.meta.dir;
 export const OUT = join(DRIFT_DIR, "out");
 
-export type HistorySize = "small" | "large";
+export type { HistorySize } from "./scripts-variants.ts";
 
 export const PRELOAD = `--preload ${join(DRIFT_DIR, "..", "governor-preload.ts").replaceAll("\\", "/")}`;
-
-export function turnsFor(variant: DriftVariant, size: HistorySize): ScriptTurn[] {
-  return size === "large" ? scriptTurnsLarge(variant) : scriptTurns(variant);
-}
 
 export interface SeedMeta {
   variant: DriftVariant;
@@ -28,8 +24,8 @@ export interface SeedMeta {
   checkpointId: number;
 }
 
-export function seedDir(variant: DriftVariant, size: HistorySize = "small"): string {
-  return join(OUT, size === "large" ? `seed-${variant}-large` : `seed-${variant}`);
+export function seedDir(variant: DriftVariant, size: HistorySize = "small", slot = 0): string {
+  return join(OUT, `seed-${variant}${size === "small" ? "" : `-${size}`}${slot ? `-s${slot}` : ""}`);
 }
 
 async function git(args: string[], cwd: string): Promise<void> {
@@ -40,14 +36,14 @@ async function git(args: string[], cwd: string): Promise<void> {
 export async function buildWorkspace(dir: string, size: HistorySize = "small"): Promise<void> {
   rmSync(dir, { recursive: true, force: true });
   cpSync(join(DRIFT_DIR, "fixture"), dir, { recursive: true });
-  if (size === "large") writeBulk(dir);
+  if (size !== "small") writeBulk(dir);
   await git(["init", "-q", "-b", "main"], dir);
   await git(["add", "-A"], dir);
   await git(["commit", "-q", "-m", "initial"], dir);
 }
 
-export async function seed(variant: DriftVariant, size: HistorySize = "small"): Promise<SeedMeta> {
-  const root = seedDir(variant, size);
+export async function seed(variant: DriftVariant, size: HistorySize = "small", slot = 0): Promise<SeedMeta> {
+  const root = seedDir(variant, size, slot);
   rmSync(root, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
   const ws = join(root, "ws");
@@ -91,5 +87,6 @@ export async function seed(variant: DriftVariant, size: HistorySize = "small"): 
 
 if (import.meta.main) {
   const size = (process.argv[3] ?? "small") as HistorySize;
-  for (const v of (process.argv[2] ?? "drift,control").split(",") as DriftVariant[]) console.log(JSON.stringify(await seed(v, size)));
+  const slot = Number(process.argv[4] ?? "0");
+  for (const v of (process.argv[2] ?? "drift,control").split(",") as DriftVariant[]) console.log(JSON.stringify(await seed(v, size, slot)));
 }
