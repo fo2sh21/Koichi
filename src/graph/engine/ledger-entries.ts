@@ -3,7 +3,7 @@ import { readLedger } from "../../context/ledger/store.ts";
 import { scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
 
-const EMPTY = `${LEDGER_HEADING}: none. Every earlier entry was retired.`;
+const EMPTY = `${LEDGER_HEADING}: none. Every earlier entry was retired; this replaces any earlier copy.`;
 
 function newestLedgerNote(items: readonly TranscriptItem[]): string | undefined {
   for (let i = items.length - 1; i >= 0; i--) {
