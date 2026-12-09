@@ -67,6 +67,7 @@ async function drive(d: Driver, meta: SeedMeta, arm: Arm, setPhase: (p: string) 
   setPhase("warmup");
   const warm = await runTurn(d, sid, WARMUP, TURN_MS);
   turns["warmup"] = warm?.status ?? "not-started";
+  if (warm?.status !== "succeeded") throw new Error(`warmup ended ${warm?.status ?? "not-started"}`);
   if (arm !== "A0") {
     const r = await d.client.request<{ disposition: string }>("prompt", { sessionId: sid, text: "/compact" });
     if (r.disposition !== "handled") throw new Error(`/compact ${r.disposition}`);
@@ -163,7 +164,12 @@ if (import.meta.main) {
   for (let rep = Number(from); rep < Number(from) + Number(reps); rep++) {
     for (const v of variants.split(",") as DriftVariant[]) {
       for (const a of arms.split(",") as Arm[]) {
-        const r = await runOne(v, a, rep);
+        const r = await runOne(v, a, rep).catch((e: unknown) => {
+          appendFileSync(join(OUT, "errors.jsonl"), JSON.stringify({ v, a, rep, error: String(e) }) + "\n");
+          console.log(JSON.stringify({ v, a, rep, error: String(e) }));
+          return null;
+        });
+        if (!r) continue;
         console.log(JSON.stringify({ v, a, rep, outcome: r.outcome, early: r.earlyFlags.length, act: r.act, d: r.hidden.pass.filter((t) => t.startsWith("d")).length, corr: r.finalHasCorrection, sumLeak: r.summaryLeak, s: r.seconds }));
       }
     }

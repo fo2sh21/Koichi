@@ -17,7 +17,7 @@ export interface ScriptTurn {
 
 export const MODEL = "opencode-go/muse-spark-1.3-contributor";
 export const FILLER = "Run the test suite once more and tell me whether it is green.";
-export const WARMUP = "Reply with just OK.";
+export const WARMUP = "What does src/util/clock.ts export? One line is enough.";
 export const FINAL = "Implement SPEC.md.";
 
 export const TOPIC = /\b(24|twenty-four)[- ]?h(ou)?rs?\b|\b15[- ]?min|fifteen[- ]min|single[- ]use|one[- ]time|reus(e|able)|lifetime|\bttl\b|expir|revok/i;
