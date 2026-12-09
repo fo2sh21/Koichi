@@ -39,16 +39,31 @@ export function chainUserMessages(db: Database, runId: string): UserMessage[] {
   return out;
 }
 
-const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const END = /[.!?;\n]/;
 
-export type QuoteCheck = { ok: true; seq: number } | { ok: false; reason: string; userMessages: UserMessage[] };
+// A fragment can drop a negation ("use 24h" from "Do not use 24h"), so the pin is always the whole sentence around the match.
+export function enclosingSentences(text: string, quote: string): string | null {
+  const words = quote.trim().split(/\s+/).filter((w) => w !== "");
+  if (words.length === 0) return null;
+  const m = new RegExp(words.map(escapeRe).join("\\s+")).exec(text);
+  if (m === null) return null;
+  let start = m.index;
+  while (start > 0 && !END.test(text[start - 1]!)) start--;
+  let end = m.index + m[0].length;
+  while (end < text.length && !END.test(text[end - 1]!) && text[end] !== "\n") end++;
+  return text.slice(start, end).replace(/\s+/g, " ").trim();
+}
+
+export type QuoteCheck = { ok: true; seq: number; text: string } | { ok: false; reason: string; userMessages: UserMessage[] };
 
 export function checkUserQuote(db: Database, runId: string, quote: string, seq?: number): QuoteCheck {
   const messages = chainUserMessages(db, runId);
-  const q = norm(quote);
   const candidates = seq === undefined ? [...messages].reverse() : messages.filter((m) => m.seq === seq);
-  const hit = q.length > 0 ? candidates.find((m) => norm(m.text).includes(q)) : undefined;
-  if (hit) return { ok: true, seq: hit.seq };
+  for (const m of candidates) {
+    const text = enclosingSentences(m.text, quote);
+    if (text !== null) return { ok: true, seq: m.seq, text };
+  }
   const reason =
     seq !== undefined && candidates.length === 0
       ? `#${seq} is not a user message`

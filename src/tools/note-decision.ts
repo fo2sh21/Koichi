@@ -7,7 +7,7 @@ const LISTED = 10;
 const PREVIEW = 80;
 
 export const noteDecisionInputSchema = z.strictObject({
-  quote: z.string().min(8).max(400),
+  quote: z.string().min(3).max(400),
   topic: z.string().min(1).max(80),
   userMessageSeq: z.number().int().optional(),
 });
@@ -33,7 +33,7 @@ export const noteDecisionTool: ToolDef = {
         userMessages: check.userMessages.slice(-LISTED).map((m) => `#${m.seq}: ${m.text.slice(0, PREVIEW)}`),
       };
     }
-    const { entry, added } = addLedgerEntry(ctx.log, ctx.runId, { runId: ctx.runId }, { kind: "decision", text: quote, source: "note_decision", seq: check.seq, topic });
+    const { entry, added } = addLedgerEntry(ctx.log, ctx.runId, { runId: ctx.runId }, { kind: "decision", text: check.text, source: "note_decision", seq: check.seq, topic });
     return { recorded: true, id: entry.id, seq: entry.seq, alreadyPinned: !added };
   },
 };

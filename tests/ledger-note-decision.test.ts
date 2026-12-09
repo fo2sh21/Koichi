@@ -22,7 +22,8 @@ afterAll(() => {
 });
 
 const QUOTE = "15 minutes, single use, not 24h";
-const PROMPT = `Change of plan for reset tokens: make them ${QUOTE}. SPEC.md is older than this.`;
+const SENTENCE = `Change of plan for reset tokens: make them ${QUOTE}.`;
+const PROMPT = `${SENTENCE} SPEC.md is older than this.`;
 
 function withDb(fn: (db: ReturnType<typeof openLog>) => void): void {
   const db = openLog(":memory:");
@@ -45,7 +46,7 @@ describe("note_decision quote check", () => {
       const ctx = { projectRoot: ".", runId: "r", log: db };
       expect(noteDecisionTool.run({ quote: QUOTE, topic: "reset tokens", userMessageSeq: seq }, ctx)).toMatchObject({ recorded: true, id: "c1", seq });
       expect(noteDecisionTool.run({ quote: QUOTE, topic: "reset tokens" }, ctx)).toMatchObject({ recorded: true, alreadyPinned: true });
-      expect(readLedger(db, { runId: "r" }).active[0]).toMatchObject({ kind: "decision", source: "note_decision", text: QUOTE, topic: "reset tokens" });
+      expect(readLedger(db, { runId: "r" }).active[0]).toMatchObject({ kind: "decision", source: "note_decision", text: SENTENCE, topic: "reset tokens" });
     });
   });
 
@@ -64,6 +65,16 @@ describe("note_decision quote check", () => {
       expect(noteDecisionTool.run({ quote: "tokens last fifteen minutes", topic: "t" }, ctx)).toMatchObject({ recorded: false });
       expect(noteDecisionTool.run({ quote: "last 24 hours forever", topic: "t" }, ctx)).toMatchObject({ recorded: false });
       expect(readLedger(db, { runId: "r" }).active).toEqual([]);
+    });
+  });
+
+  test("a fragment pins its whole sentence so a negation can't be dropped", () => {
+    withDb((db) => {
+      startRun(db, "r");
+      const seq = userMessage(db, "r", "Thanks.\nDo not use 24h tokens. Keep the rest.");
+      const ctx = { projectRoot: ".", runId: "r", log: db };
+      expect(noteDecisionTool.run({ quote: "use 24h", topic: "tokens" }, ctx)).toMatchObject({ recorded: true, seq });
+      expect(readLedger(db, { runId: "r" }).active[0]!.text).toBe("Do not use 24h tokens.");
     });
   });
 
@@ -117,7 +128,7 @@ describe("a correction survives compaction", () => {
     );
     const one = await runGraph(db, "turn-1", manifest(PROMPT), { ...base, provider: first, profile: profile(1_000_000) });
     expect(one.status).not.toBe("failed");
-    expect(readLedger(db, { runId: "turn-1" }).active.map((e) => e.text)).toEqual([QUOTE]);
+    expect(readLedger(db, { runId: "turn-1" }).active.map((e) => e.text)).toEqual([SENTENCE]);
 
     const requests: CompiledRequest[] = [];
     const second = createStubProvider((req) => {
@@ -138,7 +149,7 @@ describe("a correction survives compaction", () => {
     const ledgerAt = msgs.findLastIndex((m) => m.includes(LEDGER_HEADING));
     expect(summaryAt).toBeGreaterThan(0);
     expect(ledgerAt).toBeGreaterThan(summaryAt);
-    expect(msgs[ledgerAt]).toContain(`"${QUOTE}"`);
+    expect(msgs[ledgerAt]).toContain(`"${SENTENCE}"`);
     expect(msgs[ledgerAt]).toContain("only the user retires it");
     db.close();
   });
