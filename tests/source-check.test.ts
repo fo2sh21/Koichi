@@ -67,5 +67,7 @@ describe("summary source check", () => {
     const pool = buildSourcePool(events, items);
     expect(sourceCheck("- Changed D:/proj/src/context/spill.ts", pool).dropped).toEqual([]);
     expect(sourceCheck("- Changed lib/other/spill.ts", pool).dropped).toHaveLength(1);
+    expect(sourceCheck(String.raw`- Changed src\context\spill.ts`, pool).dropped).toEqual([]);
+    expect(sourceCheck(String.raw`- Changed src\context\fake.ts`, pool).dropped.map((d) => d.claim)).toEqual([String.raw`src\context\fake.ts`]);
   });
 });

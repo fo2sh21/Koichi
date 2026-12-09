@@ -41,7 +41,7 @@ const isApprovalClaim = (line: string): boolean => APPROVAL_RES.some((re) => re.
 const GRANT_VOCAB_RE = /^(?:approv|authori[sz]|permi|consent|allow|agree|confirm|grant|accept|okay|signed|owner|human|operator|review|maintain)/;
 const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|ok|okay|permission|permit\w*|you may|you can|authori[sz]\w*|confirm\w*|sure|fine)\b/i;
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
-const PATH_RE = /(?:[A-Za-z]:)?(?:[\w@.+-]+[\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
+const PATH_RE = /(?:[A-Za-z]:)?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
 const QUOTE_RE = /"([^"\n]+)"/g;
 const BARE_FILE_RE = /^[\w.-]+\.[A-Za-z]\w{0,7}$/;
