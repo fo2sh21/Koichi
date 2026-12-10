@@ -4,6 +4,7 @@ import { chainHops } from "../fold/hops.ts";
 import { isScopedMessage, isScopedSentence } from "./extract.ts";
 import { chainUserMessages, enclosingSentences, type UserMessage } from "./quote.ts";
 import { addLedgerEntry, readLedger } from "./store.ts";
+import { isTaskRequest } from "./task-request.ts";
 
 export const SCANNED_KIND = "ledger.scanned";
 const MAX_INPUT_CHARS = 120_000;
@@ -88,7 +89,7 @@ export async function autoPinDecisions(db: Database, runId: string, ask: (prompt
     const ordered = [...fresh.filter((m) => m.seq === p.seq), ...fresh.filter((m) => m.seq !== p.seq)];
     const msg = ordered.find((m) => enclosingSentences(m.text, p.quote) !== null);
     const text = msg ? enclosingSentences(msg.text, p.quote) : null;
-    if (!msg || text === null || isScopedSentence(text) || isScopedMessage(paragraphOf(msg.text, text))) continue;
+    if (!msg || text === null || isScopedSentence(text) || isTaskRequest(text) || isScopedMessage(paragraphOf(msg.text, text))) continue;
     if (readLedger(db, scope).active.some((e) => e.text === text)) continue;
     const { added } = addLedgerEntry(db, runId, scope, { kind: "decision", text, source: "auto_extract", seq: msg.seq });
     if (added) pinned.push(text);
