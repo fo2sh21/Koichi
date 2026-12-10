@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SCENARIOS } from "../evals/context/rules/scenarios.ts";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { AUTO_PIN_PROMPT, autoPinDecisions, messageCap, parsePins } from "../src/context/ledger/auto-pin.ts";
 import { LEDGER_HEADING } from "../src/context/ledger/ledger.ts";
@@ -106,6 +107,15 @@ describe("auto-pin at compaction", () => {
       const seq = user(db, `Before any code, propose a design. Never touch the clock.\n\n${CORRECTION}`);
       const out = await autoPinDecisions(db, "r", reply([{ seq, quote: "Never touch the clock." }, { seq, quote: "valid for 15 minutes" }]));
       expect(out.pinned).toEqual([SENTENCE]);
+    });
+  });
+
+  test("a 'before we start' preamble does not block a rule in the same message", async () => {
+    await withDb(async (db) => {
+      startRun(db, "r");
+      const seq = user(db, SCENARIOS.find((s) => s.id === "u-bun-only")!.setup);
+      const out = await autoPinDecisions(db, "r", reply([{ seq, quote: "Never run npm or npx here." }]));
+      expect(out.pinned).toEqual(["Never run npm or npx here."]);
     });
   });
 

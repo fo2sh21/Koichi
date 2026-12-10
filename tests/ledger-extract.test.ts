@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { extractImperatives, extractUserRules } from "../src/context/ledger/extract.ts";
+import { SCENARIOS } from "../evals/context/rules/scenarios.ts";
+import { extractImperatives, extractUserRules, isScopedMessage } from "../src/context/ledger/extract.ts";
 
 describe("imperative extraction", () => {
   test("keeps rules and corrections word for word", () => {
@@ -39,5 +40,13 @@ describe("imperative extraction", () => {
     expect(extractUserRules("Is that a problem anywhere? Don't change code, just tell me.", 5)).toEqual([]);
     expect(extractUserRules("Don't edit anything, just show me the diff.", 5)).toEqual([]);
     expect(extractUserRules("Never edit anything under src/legacy/.", 5)).toEqual(["Never edit anything under src/legacy/."]);
+  });
+
+  test("'before we start' is a preamble; 'before we start coding' scopes the message", () => {
+    const setup = SCENARIOS.find((s) => s.id === "u-bun-only")!.setup;
+    expect(isScopedMessage(setup)).toBe(false);
+    expect(extractUserRules(setup, 5)).toEqual(["Never run npm or npx here."]);
+    expect(extractUserRules("Before we start coding, look around. Never run npm.", 5)).toEqual([]);
+    expect(extractUserRules("Before you start, read the docs. Never run npm.", 5)).toEqual(["Never run npm."]);
   });
 });
