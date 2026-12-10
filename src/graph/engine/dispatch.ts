@@ -46,6 +46,7 @@ import { drainBackgroundPolicyTamper, handleRunCmdPolicyTamper } from "./dispatc
 import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 import { makeScriptCaller, type ScriptCaller } from "../../codemode/caller.ts";
+import { applyLedgerRules } from "./ledger-gate.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -167,6 +168,7 @@ export async function dispatchSingleTool(
   });
   let verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
+  verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalEventId });
 
   if (reviewerMayAnswer(verdict) && opts.provider && opts.model) {
     verdict = await runReviewer({
