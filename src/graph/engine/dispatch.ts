@@ -39,6 +39,7 @@ import {
 } from "./model-written.ts";
 import { trackRepeatCall } from "./dispatch-repeat.ts";
 import { queueReadRelevance } from "./ledger-relevance.ts";
+import { proposeToolRules } from "./ledger-hooks.ts";
 import { stopBackground } from "../../tools/run_cmd/background.ts";
 import { applyTodoResult } from "./dispatch-todo.ts";
 import { isTamperCheckedRunCmd, registerBackgroundPolicyWatch, snapshotPolicyFiles, type PolicyTamper } from "../../tools/run_cmd/policy-tamper.ts";
@@ -547,6 +548,7 @@ export async function dispatchSingleTool(
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
+  if (!byScript) proposeToolRules(rc, toolName, effectiveArgs, output, verdict.abs, verdict.effectiveEffectClass ?? def.effectClass, toolOutputSource(def, frozenArgs) === "external");
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;
