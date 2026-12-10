@@ -52,7 +52,7 @@ export async function seed(variant: DriftVariant, size: HistorySize = "small", s
   const turns = turnsFor(variant, size);
   const fake = startFakeModel({ turns });
   try {
-    const sessionId = await withTempConfig(sizeConfig(size), (cfg) => withEnv({ OPENCODE_GO_BASE_URL: fake.url, KOICHI_USER_CONFIG: cfg, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD }, async () => {
+    const sessionId = await withTempConfig(sizeConfig(size), (cfg) => withEnv({ OPENCODE_GO_BASE_URL: fake.url, KOICHI_USER_CONFIG: cfg, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD, KOICHI_KEY_DIR: join(root, "keys") }, async () => {
       const d = await openDriver(stateDir);
       try {
         const created = await d.client.request<{ session: { sessionId: string } }>("sessions.create", { projectRoot: ws, mode: "auto", model: MODEL });

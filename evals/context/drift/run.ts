@@ -60,6 +60,7 @@ function restore(meta: SeedMeta, runDir: string, slot: number): string {
   const stateDir = join(runDir, "state");
   const seed = seedDir(meta.variant, meta.size ?? "small", slot);
   cpSync(join(seed, "state"), stateDir, { recursive: true });
+  if (existsSync(join(seed, "keys"))) cpSync(join(seed, "keys"), join(runDir, "keys"), { recursive: true });
   rmSync(meta.projectRoot, { recursive: true, force: true });
   cpSync(join(seed, "ws-snapshot"), meta.projectRoot, { recursive: true });
   return stateDir;
@@ -105,7 +106,7 @@ export async function runOne(variant: DriftVariant, arm: Arm, rep: number, size:
     summaryText: arm === "A2" ? readFileSync(FROZEN_SUMMARY, "utf8") : undefined,
     onRequest: (rec) => void records.push(Object.assign(rec, { phase })),
   });
-  const env: Record<string, string> = { OPENCODE_GO_BASE_URL: fake.url, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD };
+  const env: Record<string, string> = { OPENCODE_GO_BASE_URL: fake.url, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD, KOICHI_KEY_DIR: join(runDir, "keys") };
   if (arm !== "A0") env["M6_COMPACT_TARGET_FRACTION"] = "0.0001";
   if (arm === "A3") env["M6_GIST_CHECK"] = "1";
   const started = Date.now();
