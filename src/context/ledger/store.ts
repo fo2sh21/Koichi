@@ -15,7 +15,7 @@ export function latestTurnRun(db: Database, sessionId: string): string | null {
   return row?.turn_run_id ?? null;
 }
 
-const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('constraint.added', 'constraint.retired')";
+const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('constraint.added', 'constraint.retired', 'constraint.confirmed')";
 
 export interface LedgerScope {
   runId?: string | null;
@@ -66,4 +66,12 @@ export function retireLedgerEntry(
   if (by === "instruction_file" && cur.source !== "instruction_file") return null;
   appendEvent(db, writeRunId, "constraint.retired", { id, by }, { actor: "kernel" });
   return cur;
+}
+
+export function confirmLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, id: string): LedgerEntry | null {
+  const cur = readLedger(db, scope).active.find((e) => e.id === id);
+  if (!cur) return null;
+  if (cur.confirmed === true) return cur;
+  appendEvent(db, writeRunId, "constraint.confirmed", { id, by: "user" }, { actor: "kernel" });
+  return { ...cur, confirmed: true };
 }

@@ -9,6 +9,7 @@ export interface LedgerEntry {
   seq: number;
   path?: string;
   topic?: string;
+  confirmed?: true;
 }
 
 export interface LedgerEvent {
@@ -18,7 +19,7 @@ export interface LedgerEvent {
   payload: string;
 }
 
-export const LEDGER_EVENT_KINDS = ["constraint.added", "constraint.retired"] as const;
+export const LEDGER_EVENT_KINDS = ["constraint.added", "constraint.retired", "constraint.confirmed"] as const;
 
 const KINDS: ReadonlySet<string> = new Set(["rule", "decision"]);
 const SOURCES: ReadonlySet<string> = new Set(["user_message", "slash", "instruction_file", "note_decision", "auto_extract"]);
@@ -33,7 +34,7 @@ function parse(payload: string): Record<string, unknown> | null {
 }
 
 function asEntry(p: Record<string, unknown>): LedgerEntry | null {
-  const { id, kind, text, source, seq, path, topic } = p;
+  const { id, kind, text, source, seq, path, topic, confirmed } = p;
   if (typeof id !== "string" || typeof text !== "string" || typeof seq !== "number") return null;
   if (typeof kind !== "string" || !KINDS.has(kind) || typeof source !== "string" || !SOURCES.has(source)) return null;
   return {
@@ -44,6 +45,7 @@ function asEntry(p: Record<string, unknown>): LedgerEntry | null {
     seq,
     ...(typeof path === "string" ? { path } : {}),
     ...(typeof topic === "string" ? { topic } : {}),
+    ...(confirmed === true ? { confirmed: true as const } : {}),
   };
 }
 
@@ -70,6 +72,9 @@ export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
       const cur = active.get(p.id);
       if (cur === undefined) continue;
       if (p.by === "user" || (p.by === "instruction_file" && cur.source === "instruction_file")) active.delete(p.id);
+    } else if (e.kind === "constraint.confirmed" && typeof p.id === "string" && p.by === "user") {
+      const cur = active.get(p.id);
+      if (cur !== undefined) active.set(p.id, { ...cur, confirmed: true });
     }
   }
   return { active: [...active.values()], added: everAdded.size, everAdded };
