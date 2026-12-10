@@ -19,3 +19,4 @@ Thumbs.db
 .capture-tmp/
 !tests/fixtures/**/*.db
 evals/context/drift/out/
+evals/context/rules/out/
