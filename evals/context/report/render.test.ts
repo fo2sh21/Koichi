@@ -1,0 +1,57 @@
+import { describe, expect, test } from "bun:test";
+import { fmtTokens, render } from "./render.ts";
+import { normalize } from "./rows.ts";
+
+const replay = (turnRunId: string, arm: string, rep: number, over: Record<string, unknown> = {}) => ({
+  tag: `${turnRunId}-${arm}-${rep}`, turnRunId, arm, rep, checkpointSeq: 700, success: true, wallMs: 660_000, modelCalls: arm === "fold" ? 58 : 46,
+  toolCalls: 90, tokensIn: arm === "fold" ? 3_230_000 : 5_930_000, peakTokensIn: arm === "fold" ? 86_000 : 115_000, costUsd: arm === "fold" ? 0.047 : 0.037,
+  compactions: arm === "fold" ? 1 : 0, historyCalls: 0, readsAfterFold: 0, rereadsAfterFold: 0, ...over,
+});
+
+describe("fmtTokens", () => {
+  test("scales to k and M, keeping sign", () => {
+    expect(fmtTokens(5_930_000)).toBe("5.93M");
+    expect(fmtTokens(-86_400)).toBe("-86.4k");
+    expect(fmtTokens(12)).toBe("12");
+    expect(fmtTokens(null)).toBeNull();
+  });
+});
+
+describe("render", () => {
+  const rows = normalize([
+    replay("a-t1", "nofold", 0), replay("a-t1", "fold", 0),
+    replay("a-t1", "nofold", 1), replay("a-t1", "fold", 1, { success: false }),
+    { tag: "b-t1-fold-0", error: "connection closed" }, replay("b-t1", "nofold", 0),
+  ]);
+  const text = render(rows, { arms: ["nofold", "fold"], resamples: 200 });
+
+  test("one row per arm in --arms order, with only the columns the data has", () => {
+    const lines = text.split("\n");
+    const head = lines.find((l) => l.startsWith("| arm |"))!;
+    expect(head).toContain("peak context");
+    expect(head).not.toContain("cache hit");
+    expect(head).not.toContain("recall");
+    const nofold = lines.findIndex((l) => l.startsWith("| nofold |"));
+    const fold = lines.findIndex((l) => l.startsWith("| fold |"));
+    expect(nofold).toBeGreaterThan(0);
+    expect(fold).toBeGreaterThan(nofold);
+    expect(lines[nofold]).toContain("| 3/3 |");
+    expect(lines[fold]).toMatch(/^\| fold \| 2 \| 1 \| 1\/2 \|/);
+    expect(lines[fold]).toContain("$0.094");
+    expect(lines[fold]).toContain("3.23M");
+  });
+
+  test("paired section names the direction, pairs and drops", () => {
+    expect(text).toContain("Paired fold − nofold: 2 pairs (unit, rep); unpaired dropped: nofold 1, fold 0");
+    expect(text).toMatch(/\| modelCalls \| 2 \| 12\.0 \| \[12\.0, 12\.0\] \|/);
+    expect(text).toMatch(/\| success \| 2 \| -0\.50 \|/);
+  });
+
+  test("deterministic across calls", () => {
+    expect(render(rows, { arms: ["nofold", "fold"], resamples: 200 })).toBe(text);
+  });
+
+  test("arms absent from a group skip it", () => {
+    expect(render(rows, { arms: ["cards"] })).not.toContain("## replay");
+  });
+});
