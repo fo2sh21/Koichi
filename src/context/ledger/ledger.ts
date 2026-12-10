@@ -1,5 +1,5 @@
 export type LedgerKind = "rule" | "decision";
-export type LedgerSource = "user_message" | "slash" | "instruction_file" | "note_decision" | "auto_extract";
+export type LedgerSource = "user_message" | "slash" | "instruction_file" | "note_decision" | "auto_extract" | "tool_output";
 
 export interface LedgerEntry {
   id: string;
@@ -19,10 +19,10 @@ export interface LedgerEvent {
   payload: string;
 }
 
-export const LEDGER_EVENT_KINDS = ["constraint.added", "constraint.retired", "constraint.confirmed"] as const;
+export const LEDGER_EVENT_KINDS = ["constraint.added", "constraint.retired", "constraint.confirmed", "constraint.proposed"] as const;
 
 const KINDS: ReadonlySet<string> = new Set(["rule", "decision"]);
-const SOURCES: ReadonlySet<string> = new Set(["user_message", "slash", "instruction_file", "note_decision", "auto_extract"]);
+const SOURCES: ReadonlySet<string> = new Set(["user_message", "slash", "instruction_file", "note_decision", "auto_extract", "tool_output"]);
 
 function parse(payload: string): Record<string, unknown> | null {
   try {
@@ -49,15 +49,20 @@ function asEntry(p: Record<string, unknown>): LedgerEntry | null {
   };
 }
 
+// A proposal is never in `active`: everything that renders or enforces rules reads `active` only.
 export interface LedgerState {
   active: LedgerEntry[];
+  proposed: LedgerEntry[];
   added: number;
   everAdded: ReadonlySet<string>;
+  everProposed: ReadonlySet<string>;
 }
 
 export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
   const active = new Map<string, LedgerEntry>();
+  const proposed = new Map<string, LedgerEntry>();
   const everAdded = new Set<string>();
+  const everProposed = new Set<string>();
   const sorted = [...events].sort((a, b) => a.id - b.id);
   for (const e of sorted) {
     if (e.actor !== "kernel") continue;
@@ -68,16 +73,30 @@ export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
       if (entry === null || everAdded.has(entry.id)) continue;
       everAdded.add(entry.id);
       active.set(entry.id, entry);
+    } else if (e.kind === "constraint.proposed") {
+      const entry = asEntry(p);
+      if (entry === null || entry.source !== "tool_output" || everAdded.has(entry.id)) continue;
+      everAdded.add(entry.id);
+      everProposed.add(entry.text);
+      const { confirmed: _, ...open } = entry;
+      proposed.set(entry.id, open);
     } else if (e.kind === "constraint.retired" && typeof p.id === "string") {
+      if (p.by === "user" && proposed.delete(p.id)) continue;
       const cur = active.get(p.id);
       if (cur === undefined) continue;
       if (p.by === "user" || (p.by === "instruction_file" && cur.source === "instruction_file")) active.delete(p.id);
     } else if (e.kind === "constraint.confirmed" && typeof p.id === "string" && p.by === "user") {
+      const open = proposed.get(p.id);
+      if (open !== undefined) {
+        proposed.delete(p.id);
+        active.set(p.id, { ...open, confirmed: true });
+        continue;
+      }
       const cur = active.get(p.id);
       if (cur !== undefined) active.set(p.id, { ...cur, confirmed: true });
     }
   }
-  return { active: [...active.values()], added: everAdded.size, everAdded };
+  return { active: [...active.values()], proposed: [...proposed.values()], added: everAdded.size, everAdded, everProposed };
 }
 
 export function nextLedgerId(state: LedgerState): string {
@@ -98,6 +117,8 @@ function provenance(e: LedgerEntry): string {
       return `set by the user with /${e.kind === "rule" ? "rule" : "decide"}; only the user retires it`;
     case "instruction_file":
       return `from the project file ${e.path ?? "?"}; it changes when the file changes`;
+    case "tool_output":
+      return `found in ${e.path ?? "a tool result"} and confirmed by the user; only the user retires it`;
   }
 }
 

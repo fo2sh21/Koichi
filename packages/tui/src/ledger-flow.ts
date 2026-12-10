@@ -13,6 +13,7 @@ export interface LedgerRow {
   path?: string;
   topic?: string;
   confirmed?: boolean;
+  proposed?: boolean;
 }
 
 function clip(text: string, max: number): string {
@@ -32,21 +33,40 @@ function sourceText(e: LedgerRow): string {
       return e.kind === "rule" ? "set with /rule" : "set with /decide";
     case "instruction_file":
       return `from ${clip(e.path ?? "a project file", 60)}`;
+    case "tool_output":
+      return `found in ${clip(e.path ?? "a tool result", 60)}`;
     default:
       return clip(e.source, 30);
   }
 }
 
 export function ledgerItems(entries: readonly LedgerRow[]): ListItem[] {
-  return entries.map((e) => ({
-    value: e.id,
-    label: `${e.id}${e.confirmed === true ? " ✓" : ""} "${clip(e.text, 90)}"`,
-    detail: `${sourceText(e)} · ${e.turn !== undefined ? `turn ${e.turn}` : `#${e.seq}`}${e.confirmed === true ? " · confirmed" : ""}`,
-    group: e.kind === "rule" ? "rules" : "decisions",
-  }));
+  return entries.map((e) => {
+    if (e.proposed === true) {
+      return {
+        value: e.id,
+        label: `${e.id} ? "${clip(e.text, 90)}"`,
+        detail: `${sourceText(e)} · ${e.turn !== undefined ? `turn ${e.turn}` : `#${e.seq}`} · proposed, not pinned`,
+        group: "proposed",
+      };
+    }
+    return {
+      value: e.id,
+      label: `${e.id}${e.confirmed === true ? " ✓" : ""} "${clip(e.text, 90)}"`,
+      detail: `${sourceText(e)} · ${e.turn !== undefined ? `turn ${e.turn}` : `#${e.seq}`}${e.confirmed === true ? " · confirmed" : ""}`,
+      group: e.kind === "rule" ? "rules" : "decisions",
+    };
+  });
 }
 
 export function entryActions(e: LedgerRow): ListItem[] {
+  if (e.proposed === true) {
+    return [
+      { value: "confirm", label: "confirm", detail: "pin it as a rule from the next turn" },
+      { value: "remove", label: "dismiss", detail: "drop it; it won't be proposed again" },
+      { value: "back", label: "back to the list" },
+    ];
+  }
   const fromFile = e.source === "instruction_file";
   return [
     {
@@ -96,7 +116,7 @@ export class LedgerFlow {
     this.h.list.show({
       title: "pinned rules and decisions",
       items: ledgerItems(entries),
-      hint: "enter confirm or remove · esc close",
+      hint: entries.some((e) => e.proposed === true) ? "enter confirm, remove or dismiss · esc close" : "enter confirm or remove · esc close",
       onPick: (id) => {
         const entry = entries.find((e) => e.id === id);
         if (entry) this.manage(entry);
@@ -119,10 +139,10 @@ export class LedgerFlow {
   private async act(e: LedgerRow, action: string): Promise<void> {
     if (action === "confirm") {
       await this.h.client.request("ledger.confirm", { sessionId: this.h.sid(), id: e.id });
-      this.h.note(`confirmed ${e.id}`);
+      this.h.note(e.proposed === true ? `pinned ${e.id}` : `confirmed ${e.id}`);
     } else if (action === "remove") {
       await this.h.client.request("ledger.remove", { sessionId: this.h.sid(), id: e.id });
-      this.h.note(`removed ${e.id}; it is no longer pinned from the next turn`);
+      this.h.note(e.proposed === true ? `dismissed ${e.id}` : `removed ${e.id}; it is no longer pinned from the next turn`);
     }
     await this.open();
   }

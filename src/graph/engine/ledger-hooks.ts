@@ -1,6 +1,7 @@
 import type { InstructionFile } from "../../context/instruction-files.ts";
 import { extractImperatives, extractUserRules, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
-import { addLedgerEntry, chainSeqOf, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
+import { addLedgerEntry, chainSeqOf, proposeLedgerEntry, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
+import { toolOutputRules } from "../../context/ledger/tool-rules.ts";
 import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -42,4 +43,25 @@ export function syncFileRules(rc: Pick<RunContext, "db" | "runId" | "opts">, fil
 function lastSeq(rc: Pick<RunContext, "db" | "runId">): number {
   const row = rc.db.query("SELECT MAX(seq) AS m FROM events WHERE run_id = ?").get(rc.runId) as { m: number | null };
   return row.m ?? 0;
+}
+
+export function proposeToolRules(
+  rc: Pick<RunContext, "db" | "runId" | "opts">,
+  toolName: string,
+  args: unknown,
+  output: unknown,
+  abs: string | undefined,
+  effectClass: string | undefined,
+  external: boolean,
+): void {
+  if (!ledgerEnabled(rc)) return;
+  try {
+    const found = toolOutputRules({ toolName, args, output, abs, projectRoot: rc.opts.projectRoot, effectClass, external });
+    if (!found) return;
+    let seq: number | undefined;
+    for (const text of found.rules) {
+      seq ??= chainSeqOf(rc.db, rc.runId, lastSeq(rc));
+      proposeLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text, seq, path: found.path });
+    }
+  } catch {}
 }

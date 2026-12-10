@@ -15,7 +15,7 @@ export function latestTurnRun(db: Database, sessionId: string): string | null {
   return row?.turn_run_id ?? null;
 }
 
-const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('constraint.added', 'constraint.retired', 'constraint.confirmed')";
+const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('constraint.added', 'constraint.retired', 'constraint.confirmed', 'constraint.proposed')";
 
 export interface LedgerScope {
   runId?: string | null;
@@ -54,6 +54,14 @@ export function addLedgerEntry(db: Database, writeRunId: string, scope: LedgerSc
   return { entry: full, added: true };
 }
 
+export function proposeLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, entry: Omit<NewEntry, "source" | "confirmed">): LedgerEntry | null {
+  const state = readLedger(db, scope);
+  if (state.everProposed.has(entry.text) || state.active.some((e) => e.text === entry.text)) return null;
+  const full: LedgerEntry = { id: nextLedgerId(state), ...entry, source: "tool_output" };
+  appendEvent(db, writeRunId, "constraint.proposed", full, { actor: "kernel" });
+  return full;
+}
+
 export function retireLedgerEntry(
   db: Database,
   writeRunId: string,
@@ -61,7 +69,8 @@ export function retireLedgerEntry(
   id: string,
   by: "user" | "instruction_file",
 ): LedgerEntry | null {
-  const cur = readLedger(db, scope).active.find((e) => e.id === id);
+  const state = readLedger(db, scope);
+  const cur = state.active.find((e) => e.id === id) ?? (by === "user" ? state.proposed.find((e) => e.id === id) : undefined);
   if (!cur) return null;
   if (by === "instruction_file" && cur.source !== "instruction_file") return null;
   appendEvent(db, writeRunId, "constraint.retired", { id, by }, { actor: "kernel" });
@@ -69,7 +78,8 @@ export function retireLedgerEntry(
 }
 
 export function confirmLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, id: string): LedgerEntry | null {
-  const cur = readLedger(db, scope).active.find((e) => e.id === id);
+  const state = readLedger(db, scope);
+  const cur = state.active.find((e) => e.id === id) ?? state.proposed.find((e) => e.id === id);
   if (!cur) return null;
   if (cur.confirmed === true) return cur;
   appendEvent(db, writeRunId, "constraint.confirmed", { id, by: "user" }, { actor: "kernel" });
