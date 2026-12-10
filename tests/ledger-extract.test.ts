@@ -24,6 +24,11 @@ describe("imperative extraction", () => {
     expect(extractImperatives("We must never cache tokens. You don't need to ask.", 5)).toEqual(["We must never cache tokens.", "You don't need to ask."]);
   });
 
+  test("a reported problem is not a rule: 'we cannot' is skipped, 'you cannot' is kept", () => {
+    expect(extractImperatives("We cannot update a customer through the API. We can't log in either.", 5)).toEqual([]);
+    expect(extractImperatives("You cannot call the clock directly. You can't skip the tests.", 5)).toEqual(["You cannot call the clock directly.", "You can't skip the tests."]);
+  });
+
   test("skips questions, narration, code fences and caps the count", () => {
     expect(extractImperatives("Should we never cache this? It never finishes. I don't know why.", 5)).toEqual([]);
     expect(extractImperatives("```\nnever run this\n```\nok", 5)).toEqual([]);

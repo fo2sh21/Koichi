@@ -1,6 +1,10 @@
 const OPENER = String.raw`^(?:(?:please|and|also|so|but|ok|okay|remember|no)[,:]?\s+)*`;
 const LEAD = new RegExp(String.raw`${OPENER}(?:always|never|don['’]t|do not|make sure|avoid|stop)\b`, "i");
-const ADDRESSED = new RegExp(String.raw`${OPENER}(?:you|we)\s+(?:must|mustn['’]t|should never|shall not|always|never|don['’]t|do not|cannot|can['’]t)\b`, "i");
+// "We cannot X" reports a problem (pasted tickets say it constantly); only "you cannot X" forbids something.
+const ADDRESSED = new RegExp(
+  String.raw`${OPENER}(?:(?:you|we)\s+(?:must|mustn['’]t|should never|shall not|always|never|don['’]t|do not)|you\s+(?:cannot|can['’]t))\b`,
+  "i",
+);
 const SCOPED = new RegExp(
   String.raw`\b(?:yet|for now|until|at the moment|right now|today|this time|in this step|for this turn|before (?:any|we|you|coding|writing|starting|implementing))\b|${OPENER}first\b`,
   "i",
