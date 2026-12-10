@@ -1,29 +1,26 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { GOLDEN_PATH, readGoldenText, replayAll, serializeGolden } from "../tests/m6f-replay.ts";
-
-export function lineDiff(before: string, after: string): string[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
-  const out: string[] = [];
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    if (a[i] === b[i]) continue;
-    if (a[i] !== undefined) out.push(`${i + 1}- ${a[i]}`);
-    if (b[i] !== undefined) out.push(`${i + 1}+ ${b[i]}`);
-  }
-  return out;
-}
 
 const write = process.argv.includes("--write");
 const next = serializeGolden(await replayAll());
 const prev = existsSync(GOLDEN_PATH) ? readGoldenText() : "";
-const changes = lineDiff(prev, next);
-if (changes.length === 0) {
+if (next === prev) {
   console.log("m6f golden unchanged");
 } else {
-  console.log(`m6f golden differs on ${changes.length} lines (- golden, + now):`);
-  for (const line of changes.slice(0, 200)) console.log(line);
-  if (changes.length > 200) console.log(`... ${changes.length - 200} more`);
+  const dir = mkdtempSync(join(tmpdir(), "m6f-regen-"));
+  try {
+    const before = join(dir, "golden.json");
+    const after = join(dir, "now.json");
+    writeFileSync(before, prev);
+    writeFileSync(after, next);
+    const diff = Bun.spawnSync(["git", "diff", "--no-index", "--no-color", "--", before, after], { stdout: "pipe" });
+    console.log("m6f golden differs (a = golden, b = now):");
+    console.log(diff.stdout.toString());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   if (write) {
     writeFileSync(GOLDEN_PATH, next);
     console.log(`wrote ${GOLDEN_PATH}`);
