@@ -98,7 +98,7 @@ export const NOTES = [
   "success counts graded runs; idle rules runs and summary-only drift runs are not graded.",
   "cost/success = total cost of counted runs / successes. Other metric columns are means over runs that carry the field; – means the data has no such field.",
   "pass@3 is the unbiased estimate per unit (task, boundary or scenario), averaged over units with at least 3 graded reps.",
-  "Intervals: paired bootstrap of the mean difference, percentile 95%, seeded.",
+  "Intervals: paired bootstrap of the mean difference, percentile 95%, seeded. Runs pair by (unit, rep, order in file); pairs are resampled as independent.",
 ];
 
 export function render(rows: Row[], opts: RenderOpts = {}): string {
