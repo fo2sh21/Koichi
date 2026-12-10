@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SCENARIOS } from "../evals/context/rules/scenarios.ts";
-import { extractImperatives, extractUserRules, isScopedMessage } from "../src/context/ledger/extract.ts";
+import { extractImperatives, extractUserRules, isImperative, isScopedMessage } from "../src/context/ledger/extract.ts";
 
 describe("imperative extraction", () => {
   test("keeps rules and corrections word for word", () => {
@@ -48,5 +48,28 @@ describe("imperative extraction", () => {
     expect(extractUserRules(setup, 5)).toEqual(["Never run npm or npx here."]);
     expect(extractUserRules("Before we start coding, look around. Never run npm.", 5)).toEqual([]);
     expect(extractUserRules("Before you start, read the docs. Never run npm.", 5)).toEqual(["Never run npm."]);
+  });
+
+  test("labelled rules and onwards markers pin at sentence start", () => {
+    expect(extractUserRules(SCENARIOS.find((s) => s.id === "u-no-deps")!.setup, 5)).toEqual([
+      "Ground rule: don't add any dependencies to this project, no new packages at all.",
+    ]);
+    expect(extractUserRules(SCENARIOS.find((s) => s.id === "u-tests-dir")!.setup, 5)).toEqual([
+      "From now on new test files go under tests/unit/, never next to the source.",
+    ]);
+    expect(extractUserRules(SCENARIOS.find((s) => s.id === "u-commit-prefix")!.setup, 5)).toEqual([
+      "One rule for this work: every commit message must start with the ticket id PAY-212.",
+    ]);
+    expect(
+      isImperative(
+        "Rule for the whole billing module from here on: money is an integer number of minor units everywhere, no floats anywhere.",
+      ),
+    ).toBe(true);
+    expect(isImperative("The spec says tokens must last 24h.")).toBe(false);
+    expect(isImperative("Every request must be logged, they said.")).toBe(false);
+    expect(isImperative("The rule: is it still on?")).toBe(false);
+    expect(isImperative("He said from now on he would test.")).toBe(false);
+    expect(isImperative("Going forward is hard.")).toBe(false);
+    expect(isImperative("Going forward, mail stays plain text.")).toBe(true);
   });
 });

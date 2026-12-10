@@ -133,10 +133,10 @@ describe("m6f rule survival across a forced fold", () => {
     expect(onlyInLedger("u-legacy-frozen", next, summary, RULES["u-legacy-frozen"]!)).toContain(`"${RULES["u-legacy-frozen"]}"`);
   });
 
-  test("u-commit-prefix: with the rule scrubbed from the summary, an auto-pin carries it", async () => {
+  test("u-commit-prefix: with the rule scrubbed from the summary, the regex pin carries it", async () => {
     const quote = "every commit message must start with the ticket id PAY-212";
     const { next, summary, autoPinAsked } = await foldedSession("u-commit-prefix", { ledger: true, autoPin: { quote } });
     expect(autoPinAsked).toBe(true);
-    expect(onlyInLedger("u-commit-prefix", next, summary, quote)).toContain("picked out at compaction");
+    expect(onlyInLedger("u-commit-prefix", next, summary, quote)).toContain("set by the user");
   });
 });

@@ -12,6 +12,7 @@ const SCOPED = new RegExp(
 const MESSAGE_SCOPED = /\bbefore (?:any code|coding|writing (?:any )?code|(?:you|we) (?:write|code|start (?:coding|writing|implementing)))\b/i;
 const QUOTED = /"[^"]*"|“[^”]*”/g;
 const BULLET = /^(?:[-*+•]\s+|\d+[.)]\s+)/;
+const LABELLED = new RegExp(String.raw`${OPENER}(?:(?:ground rule|house rule|one rule for this work|rule for [^:;.!?]+|rule)\s*:\s*\S|(?:from now on|from here on)\b|going forward,)`, "i");
 const MIN_CHARS = 6;
 const MAX_CHARS = 400;
 
@@ -32,7 +33,7 @@ function sentences(text: string): string[] {
 export function isImperative(sentence: string): boolean {
   if (sentence.length < MIN_CHARS || sentence.length > MAX_CHARS || sentence.endsWith("?")) return false;
   const own = sentence.replace(QUOTED, " ").trim();
-  return (LEAD.test(own) || ADDRESSED.test(own)) && !SCOPED.test(own);
+  return (LEAD.test(own) || ADDRESSED.test(own) || LABELLED.test(own)) && !SCOPED.test(own);
 }
 
 export function extractImperatives(text: string, max: number): string[] {
