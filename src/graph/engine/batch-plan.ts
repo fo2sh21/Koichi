@@ -6,6 +6,7 @@ import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
+import { ledgerBlockReason, ledgerBreach } from "./ledger-gate.ts";
 
 export interface BatchPlanEntry {
   index: number;
@@ -20,7 +21,7 @@ export function isSerialTool(registry: ToolRegistry, toolName: string): boolean 
 }
 
 export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown, nodeReversibility?: Reversibility): Verdict {
-  return check(tool, frozenArgs, {
+  const verdict = check(tool, frozenArgs, {
     registry: rcRegistry(rc),
     mode: rc.opts.mode,
     projectRoot: rc.opts.projectRoot,
@@ -41,6 +42,11 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
     ...(rc.opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
+  if (verdict.verdict !== "deny") {
+    const hit = ledgerBreach(rc, tool, frozenArgs);
+    if (hit !== null) return { verdict: "deny", reason: ledgerBlockReason(hit.entry, hit.detail) };
+  }
+  return verdict;
 }
 
 export function planBatch(
