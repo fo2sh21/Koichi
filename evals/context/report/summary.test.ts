@@ -85,4 +85,14 @@ describe("pairArms", () => {
     expect(pairArms(rows, "nofold", "fold", { resamples: 500 })).toEqual(p);
     expect(p.diffs.some((d) => d.metric === "costUsd")).toBe(false);
   });
+
+  test("repeated (unit, rep) rows pair in file order instead of overwriting", () => {
+    const rounds = [
+      row({ arm: "A1", rep: 1, modelCalls: 10 }), row({ arm: "A2", rep: 1, modelCalls: 11 }),
+      row({ arm: "A1", rep: 1, modelCalls: 20 }), row({ arm: "A2", rep: 1, modelCalls: 23 }),
+    ];
+    const q = pairArms(rounds, "A1", "A2", { resamples: 200 });
+    expect(q.pairs).toBe(2);
+    expect(q.diffs.find((d) => d.metric === "modelCalls")!.interval.mean).toBe(2);
+  });
 });

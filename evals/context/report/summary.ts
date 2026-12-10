@@ -115,11 +115,21 @@ export interface Pairing {
   diffs: PairedDiff[];
 }
 
-const pairKey = (r: Row) => `${r.unit}\u0000${r.rep}`;
+function keyed(rows: Row[]): Map<string, Row> {
+  const seen = new Map<string, number>();
+  const out = new Map<string, Row>();
+  for (const r of rows) {
+    const base = `${r.unit}\u0000${r.rep}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    out.set(`${base}\u0000${n}`, r);
+  }
+  return out;
+}
 
 export function pairArms(rows: Row[], a: string, b: string, opts: { seed?: number; resamples?: number } = {}): Pairing {
   const ok = rows.filter((r) => r.error === undefined);
-  const index = (arm: string) => new Map(ok.filter((r) => r.arm === arm).map((r) => [pairKey(r), r]));
+  const index = (arm: string) => keyed(ok.filter((r) => r.arm === arm));
   const ra = index(a);
   const rb = index(b);
   const keys = [...ra.keys()].filter((k) => rb.has(k)).sort();
