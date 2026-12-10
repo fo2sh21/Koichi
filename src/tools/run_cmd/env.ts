@@ -1,3 +1,4 @@
+// PSMODULEPATH: without it Windows PowerShell 5.1 can hang at startup (seen on GitHub windows runners).
 const ALLOW = new Set([
   "PATH",
   "PATHEXT",
@@ -20,6 +21,7 @@ const ALLOW = new Set([
   "OS",
   "LANG",
   "LC_ALL",
+  "PSMODULEPATH",
 ]);
 
 export function childEnv(
