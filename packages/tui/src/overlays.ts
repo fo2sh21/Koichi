@@ -185,7 +185,7 @@ export class OverlayHost {
     const space = trimmed.search(/\s/);
     const name = space === -1 ? trimmed : trimmed.slice(0, space);
     const arg = space === -1 ? "" : trimmed.slice(space + 1).trim();
-    const local = LOCAL_COMMANDS.find((c) => c.name === name) ?? (name === "/rewind" && arg === "" ? { name } : undefined);
+    const local = LOCAL_COMMANDS.find((c) => c.name === name) ?? ((name === "/rewind" || name === "/rules") && arg === "" ? { name } : undefined);
     this.renderAll();
     if (local === undefined) return expanded;
     this.runLocal(local.name, arg);

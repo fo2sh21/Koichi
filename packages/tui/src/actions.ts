@@ -3,6 +3,7 @@ import { draftNoteFor, noKeyHint } from "./draft.ts";
 import type { TuiPrefs } from "./prefs.ts";
 import type { TuiStore } from "./store.ts";
 import type { ListItem, ListPicker } from "./listpicker.ts";
+import { LedgerFlow } from "./ledger-flow.ts";
 import { RewindFlow } from "./rewind-flow.ts";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
@@ -46,10 +47,12 @@ export interface ActionHost {
 export class Actions {
   private h: ActionHost;
   private rewinds: RewindFlow;
+  private ledger: LedgerFlow;
 
   constructor(h: ActionHost) {
     this.h = h;
     this.rewinds = new RewindFlow(h);
+    this.ledger = new LedgerFlow(h);
   }
 
   async refresh(): Promise<SessionInfo | null> {
@@ -76,6 +79,7 @@ export class Actions {
       else if (name === "/rename") await this.rename(arg);
       else if (name === "/folder") await this.folder(arg);
       else if (name === "/rewind" || name === "/fork") await this.rewinds.pick(name === "/rewind" ? "rewind" : "fork");
+      else if (name === "/rules") await this.ledger.open();
     } catch (e) {
       this.h.fail(name.slice(1), e);
     }
