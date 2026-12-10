@@ -1,4 +1,5 @@
 import { confirmLedgerEntry, latestTurnRun, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
+import type { LedgerEntry } from "../../context/ledger/ledger.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { jsonRpcError } from "./errors.ts";
@@ -12,7 +13,7 @@ function scopeOf(deps: SessionDeps, sessionId: string): LedgerScope {
 function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
   const rows = db
     .query(
-      "SELECT e.payload AS payload, r.turn AS turn FROM events e JOIN proj_session_runs r ON r.turn_run_id = e.run_id WHERE r.run_id = ? AND e.kind = 'constraint.added' AND e.actor = 'kernel' ORDER BY e.id",
+      "SELECT e.payload AS payload, r.turn AS turn FROM events e JOIN proj_session_runs r ON r.turn_run_id = e.run_id WHERE r.run_id = ? AND e.kind IN ('constraint.added', 'constraint.proposed') AND e.actor = 'kernel' ORDER BY e.id",
     )
     .all(sessionId) as { payload: string; turn: number }[];
   const out = new Map<string, number>();
@@ -30,17 +31,30 @@ function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
 export function ledgerList(deps: SessionDeps, p: { sessionId: string }) {
   const scope = scopeOf(deps, p.sessionId);
   const turns = pinnedTurns(deps.db, p.sessionId);
-  const entries = readLedger(deps.db, scope).active.map((e) => {
+  const state = readLedger(deps.db, scope);
+  const entries: Array<LedgerEntry & { turn?: number; proposed?: true }> = state.active.map((e) => {
     const turn = turns.get(e.id);
     return turn === undefined ? e : { ...e, turn };
   });
+  for (const e of state.proposed) {
+    const turn = turns.get(e.id);
+    entries.push(turn === undefined ? { ...e, proposed: true as const } : { ...e, turn, proposed: true as const });
+  }
   return { sessionId: p.sessionId, entries };
 }
 
 export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: string }) {
   const scope = scopeOf(deps, p.sessionId);
-  const cur = readLedger(deps.db, scope).active.find((e) => e.id === p.id);
-  if (!cur) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
+  const state = readLedger(deps.db, scope);
+  const cur = state.active.find((e) => e.id === p.id);
+  if (!cur) {
+    const proposal = state.proposed.find((e) => e.id === p.id);
+    if (proposal) {
+      retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user");
+      return { sessionId: p.sessionId, id: p.id };
+    }
+    throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
+  }
   if (cur.source === "instruction_file") {
     throw jsonRpcError(ERROR_CODES.invalid_params, `${p.id} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
   }

@@ -2358,6 +2358,9 @@
                 "path": {
                   "type": "string"
                 },
+                "proposed": {
+                  "type": "boolean"
+                },
                 "seq": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -2369,7 +2372,8 @@
                     "slash",
                     "instruction_file",
                     "note_decision",
-                    "auto_extract"
+                    "auto_extract",
+                    "tool_output"
                   ],
                   "type": "string"
                 },

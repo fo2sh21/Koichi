@@ -7,12 +7,13 @@ export const LedgerEntry = z.strictObject({
   id: z.string().min(1),
   kind: z.enum(["rule", "decision"]),
   text: z.string(),
-  source: z.enum(["user_message", "slash", "instruction_file", "note_decision", "auto_extract"]),
+  source: z.enum(["user_message", "slash", "instruction_file", "note_decision", "auto_extract", "tool_output"]),
   seq: z.number().int(),
   turn: z.number().int().optional(),
   path: z.string().optional(),
   topic: z.string().optional(),
   confirmed: z.boolean().optional(),
+  proposed: z.boolean().optional(),
 });
 
 export const LedgerListParams = z.strictObject({ sessionId: SessionId });
