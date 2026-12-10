@@ -16,6 +16,7 @@ export interface ArmSummary {
   costPerSuccess: number | null;
   cacheHit: number | null;
   means: Record<MeanField, number | null>;
+  ranges: Record<MeanField, [number, number] | null>;
   recallMean: number | null;
   recallTotal: number | null;
   recallDist: Record<string, number>;
@@ -74,12 +75,16 @@ export function summarizeArm(arm: string, all: Row[]): ArmSummary {
   }
   const p3 = pass3(graded);
   const means = Object.fromEntries(MEAN_FIELDS.map((f) => [f, mean(defined(rows.map((r) => r[f])))])) as Record<MeanField, number | null>;
+  const ranges = Object.fromEntries(MEAN_FIELDS.map((f) => {
+    const xs = defined(rows.map((r) => r[f]));
+    return [f, xs.length ? [Math.min(...xs), Math.max(...xs)] : null];
+  })) as Record<MeanField, [number, number] | null>;
   return {
     arm, runs: rows.length, errors: all.length - rows.length, graded: graded.length, successes,
     pass3: p3.value, pass3Units: p3.units, shortUnits: p3.short,
     costPerSuccess: cost === null || successes === 0 ? null : cost / successes,
     cacheHit: cachedIn === 0 ? null : cached.reduce((s, r) => s + r.tokensCached!, 0) / cachedIn,
-    means,
+    means, ranges,
     recallMean: mean(recalled.map((t) => t.correct)),
     recallTotal: recalled.length ? Math.max(...recalled.map((t) => t.total)) : null,
     recallDist, recallLost,

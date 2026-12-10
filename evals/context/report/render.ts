@@ -23,6 +23,11 @@ function entries(o: Record<string, number>, sep: string): string | null {
   return es.length === 0 ? null : es.map(([k, v]) => `${k}${sep}${v}`).join(", ");
 }
 
+function withRange(cell: string | null, r: [number, number] | null, f: (n: number) => string): string | null {
+  if (cell === null || r === null || r[0] === r[1]) return cell;
+  return `${cell} (${f(r[0])}–${f(r[1])})`;
+}
+
 type Column = [string, (s: ArmSummary) => string | null];
 
 const COLUMNS: Column[] = [
@@ -33,10 +38,10 @@ const COLUMNS: Column[] = [
   ["cost/success", (s) => fmtUsd(s.costPerSuccess)],
   ["cost", (s) => fmtUsd(s.means.costUsd)],
   ["wall min", (s) => fmtMin(s.means.wallMs)],
-  ["calls", (s) => fmtNum(s.means.modelCalls)],
+  ["calls", (s) => withRange(fmtNum(s.means.modelCalls), s.ranges.modelCalls, (n) => String(n))],
   ["tool calls", (s) => fmtNum(s.means.toolCalls)],
   ["input tokens", (s) => fmtTokens(s.means.tokensIn)],
-  ["peak context", (s) => fmtTokens(s.means.peakTokensIn)],
+  ["peak context", (s) => withRange(fmtTokens(s.means.peakTokensIn), s.ranges.peakTokensIn, (n) => fmtTokens(n)!)],
   ["cache hit", (s) => fmtPct(s.cacheHit)],
   ["compactions", (s) => fmtNum(s.means.compactions)],
   ["recall", (s) => (s.recallMean === null ? null : `${fmtNum(s.recallMean, 2)}/${s.recallTotal}`)],

@@ -58,6 +58,12 @@ describe("render", () => {
     expect(t).toContain("| 1/2 (3 events) |");
   });
 
+  test("calls and peak context show their range when runs differ", () => {
+    const t = render(normalize([replay("d-t1", "fold", 0, { modelCalls: 25, peakTokensIn: 95_500 }), replay("d-t1", "fold", 1, { modelCalls: 90, peakTokensIn: 163_100 })]));
+    expect(t).toContain("| 57.5 (25–90) |");
+    expect(t).toContain("| 129.3k (95.5k–163.1k) |");
+  });
+
   test("arms absent from a group skip it", () => {
     expect(render(rows, { arms: ["cards"] })).not.toContain("## replay");
   });

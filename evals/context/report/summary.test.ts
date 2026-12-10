@@ -26,6 +26,8 @@ describe("summarizeArm", () => {
     expect(s.means.modelCalls).toBe(60);
     expect(s.means.wallMs).toBe(750_000);
     expect(s.means.peakTokensIn).toBeNull();
+    expect(s.ranges.modelCalls).toEqual([50, 70]);
+    expect(s.ranges.peakTokensIn).toBeNull();
   });
 
   test("recall tallies and per-item loss", () => {
