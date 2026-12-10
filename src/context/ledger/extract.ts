@@ -6,7 +6,7 @@ const ADDRESSED = new RegExp(
   "i",
 );
 const SCOPED = new RegExp(
-  String.raw`\b(?:yet|for now|until|at the moment|right now|today|this time|in this step|for this turn|before (?:any|we|you|coding|writing|starting|implementing))\b|${OPENER}first\b`,
+  String.raw`\b(?:yet|for now|until|at the moment|right now|today|this time|in this step|for this turn|before (?:any|we|you|coding|writing|starting|implementing)|just (?:tell|show|explain|answer|list|describe|report))\b|${OPENER}first\b`,
   "i",
 );
 const MESSAGE_SCOPED = /\bbefore (?:any code|coding|writing (?:any )?code|you (?:write|code|start)|we (?:write|code|start))\b/i;

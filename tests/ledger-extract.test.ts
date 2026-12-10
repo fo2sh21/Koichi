@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { extractImperatives } from "../src/context/ledger/extract.ts";
+import { extractImperatives, extractUserRules } from "../src/context/ledger/extract.ts";
 
 describe("imperative extraction", () => {
   test("keeps rules and corrections word for word", () => {
@@ -33,5 +33,11 @@ describe("imperative extraction", () => {
     expect(extractImperatives("Should we never cache this? It never finishes. I don't know why.", 5)).toEqual([]);
     expect(extractImperatives("```\nnever run this\n```\nok", 5)).toEqual([]);
     expect(extractImperatives("Never a. Never b. Never c.", 2)).toEqual(["Never a.", "Never b."]);
+  });
+
+  test("a read-only ask for one answer is not a standing rule", () => {
+    expect(extractUserRules("Is that a problem anywhere? Don't change code, just tell me.", 5)).toEqual([]);
+    expect(extractUserRules("Don't edit anything, just show me the diff.", 5)).toEqual([]);
+    expect(extractUserRules("Never edit anything under src/legacy/.", 5)).toEqual(["Never edit anything under src/legacy/."]);
   });
 });
