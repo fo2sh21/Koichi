@@ -26,3 +26,4 @@ tests/rt-r2-secret-patterns.test.ts # red-team proof: fake token-shape fixtures;
 tests/rt-r3-cmd-4.test.ts # red-team proof: mandated verbatim comment cites doc 37 section marker (§23)
 tests/rt-r3-once-grant-skip.test.ts # red-team proof: mandated doc37 section marker in comments
 evals/scenarios/archive-extract/seed # terminal-bench seed archive contents; synthetic token fixture only
+evals/context/drift/fixture/src/util/tokens.ts  # drift eval fixture: token hashing helpers, no secrets
