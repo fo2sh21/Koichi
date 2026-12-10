@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { GOLDEN_PATH, replayFold, serializeReplay } from "../tests/m6f-replay.ts";
+import { existsSync, writeFileSync } from "node:fs";
+import { GOLDEN_PATH, readGoldenText, replayAll, serializeGolden } from "../tests/m6f-replay.ts";
 
 export function lineDiff(before: string, after: string): string[] {
   const a = before.split("\n");
@@ -15,8 +15,8 @@ export function lineDiff(before: string, after: string): string[] {
 }
 
 const write = process.argv.includes("--write");
-const next = serializeReplay(await replayFold());
-const prev = existsSync(GOLDEN_PATH) ? readFileSync(GOLDEN_PATH, "utf8") : "";
+const next = serializeGolden(await replayAll());
+const prev = existsSync(GOLDEN_PATH) ? readGoldenText() : "";
 const changes = lineDiff(prev, next);
 if (changes.length === 0) {
   console.log("m6f golden unchanged");
