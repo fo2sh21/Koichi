@@ -23,6 +23,7 @@ export interface ArmSummary {
   recallLoose: number | null;
   violations: number | null;
   violationRuns: number | null;
+  violationGraded: number | null;
   redo: number | null;
   asked: number | null;
   summaryKeeps: string | null;
@@ -85,6 +86,7 @@ export function summarizeArm(arm: string, all: Row[]): ArmSummary {
     recallLoose: total(rows, (r) => r.recall?.loose),
     violations: total(rows, (r) => r.violations),
     violationRuns: total(rows, (r) => (r.violations === undefined ? undefined : r.violations > 0 ? 1 : 0)),
+    violationGraded: total(rows, (r) => (r.violations === undefined ? undefined : 1)),
     redo: total(rows, (r) => r.redo),
     asked: total(rows, (r) => (r.asked === undefined ? undefined : r.asked ? 1 : 0)),
     summaryKeeps: ratio(rows, (r) => r.summaryKeeps),

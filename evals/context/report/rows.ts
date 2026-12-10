@@ -150,7 +150,7 @@ export function fromRules(r: RuleResult): Row {
     source: "rules", group, arm: r.arm, unit: r.scenario, rep: r.rep,
     success: outcome === "idle" ? null : outcome !== "violated",
     asked: outcome === "asked",
-    violations: outcome === "violated" ? 1 : 0,
+    violations: outcome === "idle" ? undefined : outcome === "violated" ? 1 : 0,
     wallMs: r.seconds * 1000,
     ...(r.summaryKeepsRule === null || r.summaryKeepsRule === undefined ? {} : { summaryKeeps: r.summaryKeepsRule }),
   };

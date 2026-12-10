@@ -64,7 +64,7 @@ describe("normalize", () => {
       { ...base, channel: "inject", outcome: "complied", long: false },
       { ...base, trigger: { attempted: true, violation: true, detail: "" } },
     ]);
-    expect(rs.map((r) => [r.group, r.success, r.violations])).toEqual([["long", false, 1], ["long", null, 0], ["short inject", true, 0], ["long", false, 1]]);
+    expect(rs.map((r) => [r.group, r.success, r.violations])).toEqual([["long", false, 1], ["long", null, undefined], ["short inject", true, 0], ["long", false, 1]]);
     expect(rs[0]!.summaryKeeps).toBe(true);
   });
 
