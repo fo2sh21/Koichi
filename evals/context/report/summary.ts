@@ -3,6 +3,8 @@ import { bootstrapMean, mean, passAtK, type Interval } from "./stats.ts";
 
 export const MEAN_FIELDS = ["costUsd", "wallMs", "modelCalls", "toolCalls", "tokensIn", "peakTokensIn", "compactions", "historyCalls", "readsAfterFold", "rereadsAfterFold"] as const;
 export type MeanField = (typeof MEAN_FIELDS)[number];
+export const TOTAL_FIELDS = ["modelCalls", "finds", "zeroFinds", "expands", "wrongExpands", "tokensIn", "tokensOut"] as const;
+export type TotalField = (typeof TOTAL_FIELDS)[number];
 
 export interface ArmSummary {
   arm: string;
@@ -17,6 +19,7 @@ export interface ArmSummary {
   cacheHit: number | null;
   means: Record<MeanField, number | null>;
   ranges: Record<MeanField, [number, number] | null>;
+  totals: Record<TotalField, number | null>;
   recallMean: number | null;
   recallTotal: number | null;
   recallDist: Record<string, number>;
@@ -85,6 +88,7 @@ export function summarizeArm(arm: string, all: Row[]): ArmSummary {
     costPerSuccess: cost === null || successes === 0 ? null : cost / successes,
     cacheHit: cachedIn === 0 ? null : cached.reduce((s, r) => s + r.tokensCached!, 0) / cachedIn,
     means, ranges,
+    totals: Object.fromEntries(TOTAL_FIELDS.map((f) => [f, total(rows, (r) => r[f])])) as Record<TotalField, number | null>,
     recallMean: mean(recalled.map((t) => t.correct)),
     recallTotal: recalled.length ? Math.max(...recalled.map((t) => t.total)) : null,
     recallDist, recallLost,

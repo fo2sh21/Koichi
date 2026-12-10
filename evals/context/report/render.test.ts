@@ -64,6 +64,13 @@ describe("render", () => {
     expect(t).toContain("| 129.3k (95.5k–163.1k) |");
   });
 
+  test("recall spike rows show totals for finds, expands, calls and tokens", () => {
+    const q = (id: string, over: Record<string, unknown>) => ({ id, arm: "tools", correct: true, answer: "", turns: 2, finds: 1, zeroFinds: 0, expands: 1, wrongExpands: 0, inputTokens: 25_000, outputTokens: 600, ...over });
+    const t = render(normalize([q("a", {}), q("b", { turns: 3, finds: 0, expands: 2, wrongExpands: 1, outputTokens: 700 })]));
+    expect(t).toContain("finds (empty) | expands (off-gold) | total calls | total tokens in / out");
+    expect(t).toContain("| 1 (0) | 3 (1) | 5 | 50.0k / 1.3k |");
+  });
+
   test("arms absent from a group skip it", () => {
     expect(render(rows, { arms: ["cards"] })).not.toContain("## replay");
   });

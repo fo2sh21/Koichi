@@ -35,6 +35,11 @@ export interface Row {
   readsAfterFold?: number;
   rereadsAfterFold?: number;
   historyCalls?: number;
+  finds?: number;
+  zeroFinds?: number;
+  expands?: number;
+  wrongExpands?: number;
+  tokensOut?: number;
   recall?: RecallTally;
   violations?: number;
   redo?: number;
@@ -119,15 +124,21 @@ interface RecallLine {
   correct: boolean;
   turns: number;
   finds: number;
+  zeroFinds: number;
   expands: number;
+  wrongExpands: number;
   inputTokens: number;
+  outputTokens: number;
   error?: string;
 }
 
 export function fromRecall(r: RecallLine, rep: number): Row {
   const base = { source: "recall" as const, group: "recall", arm: r.arm, unit: r.id, rep };
   if (r.error !== undefined && r.turns === 0) return { ...base, error: r.error, success: null };
-  return { ...base, success: r.correct, tokensIn: r.inputTokens, modelCalls: r.turns, historyCalls: r.finds + r.expands };
+  return {
+    ...base, success: r.correct, tokensIn: r.inputTokens, tokensOut: r.outputTokens, modelCalls: r.turns, historyCalls: r.finds + r.expands,
+    finds: r.finds, zeroFinds: r.zeroFinds, expands: r.expands, wrongExpands: r.wrongExpands,
+  };
 }
 
 export function fromDrift(r: DriftResult): Row {
