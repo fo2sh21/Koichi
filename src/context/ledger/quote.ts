@@ -40,7 +40,7 @@ export function chainUserMessages(db: Database, runId: string): UserMessage[] {
 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const END = /[.!?;\n]/;
+const endsAt = (text: string, i: number): boolean => text[i] === "\n" || (/[.!?;]/.test(text[i]!) && (i + 1 === text.length || /\s/.test(text[i + 1]!)));
 
 // A fragment can drop a negation ("use 24h" from "Do not use 24h"), so the pin is always the whole sentence around the match.
 export function enclosingSentences(text: string, quote: string): string | null {
@@ -49,9 +49,9 @@ export function enclosingSentences(text: string, quote: string): string | null {
   const m = new RegExp(words.map(escapeRe).join("\\s+")).exec(text);
   if (m === null) return null;
   let start = m.index;
-  while (start > 0 && !END.test(text[start - 1]!)) start--;
+  while (start > 0 && !endsAt(text, start - 1)) start--;
   let end = m.index + m[0].length;
-  while (end < text.length && !END.test(text[end - 1]!) && text[end] !== "\n") end++;
+  while (end < text.length && !endsAt(text, end - 1) && text[end] !== "\n") end++;
   return text.slice(start, end).replace(/\s+/g, " ").trim();
 }
 
