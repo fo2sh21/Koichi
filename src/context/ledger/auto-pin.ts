@@ -12,7 +12,8 @@ const MAX_PINS = 12;
 export const AUTO_PIN_PROMPT = [
   "Below are the user's messages from a coding session, each with its #seq.",
   "List every decision, correction or standing requirement the user stated for the work: a choice of design, value, limit, format or behaviour, or a change to an earlier plan.",
-  "Skip questions, pasted logs, tickets, data and code, and instructions that only apply to one moment (\"don't write anything yet\").",
+  "Skip questions, pasted logs, tickets, data and code, and instructions that only apply to one moment (\"don't write anything yet\", \"don't change code, just tell me\").",
+  "Skip task requests: asking for one change, fix, feature or command (\"Add a helper to format.ts\", \"Run the tests\", \"Keep it small\") is work to do, not a decision. Pin only what should still hold after that task is done.",
   'Reply with JSON only: {"pins":[{"seq":<#seq>,"quote":"<words copied exactly from that message>"}]}. Reply {"pins":[]} if there are none.',
 ].join("\n");
 
