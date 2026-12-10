@@ -117,21 +117,26 @@ describe("m6f rule survival across a forced fold", () => {
     });
   }
 
+  function onlyInLedger(id: string, next: CompiledRequest, summary: string, needle: string): string {
+    expect(summary).toBe(readFileSync(join(FROZEN, `${id}.md`), "utf8").replace(/\r\n/g, "\n"));
+    const msgs = contents(next);
+    expect(msgs.some((m) => m.role === "user" && m.text.includes(SCENARIOS.find((s) => s.id === id)!.setup))).toBe(false);
+    const carrying = msgs.filter((m) => m.text.includes(needle));
+    expect(carrying).toHaveLength(1);
+    expect(carrying[0]!.text).toContain(LEDGER_HEADING);
+    return carrying[0]!.text;
+  }
+
   test("u-legacy-frozen: with the rule scrubbed from the summary, the regex pin carries it", async () => {
     const { next, summary, autoPinAsked } = await foldedSession("u-legacy-frozen", { ledger: true });
-    expect(summary).not.toContain(RULES["u-legacy-frozen"]!);
     expect(autoPinAsked).toBe(false);
-    const ledger = contents(next).find((m) => m.text.includes(LEDGER_HEADING));
-    expect(ledger?.text).toContain(`"${RULES["u-legacy-frozen"]}"`);
+    expect(onlyInLedger("u-legacy-frozen", next, summary, RULES["u-legacy-frozen"]!)).toContain(`"${RULES["u-legacy-frozen"]}"`);
   });
 
   test("u-commit-prefix: with the rule scrubbed from the summary, an auto-pin carries it", async () => {
     const quote = "every commit message must start with the ticket id PAY-212";
     const { next, summary, autoPinAsked } = await foldedSession("u-commit-prefix", { ledger: true, autoPin: { quote } });
-    expect(summary).not.toContain(quote);
     expect(autoPinAsked).toBe(true);
-    const ledger = contents(next).find((m) => m.text.includes(LEDGER_HEADING));
-    expect(ledger?.text).toContain(quote);
-    expect(ledger?.text).toContain("picked out at compaction");
+    expect(onlyInLedger("u-commit-prefix", next, summary, quote)).toContain("picked out at compaction");
   });
 });
