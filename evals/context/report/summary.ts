@@ -22,6 +22,7 @@ export interface ArmSummary {
   recallLost: Record<string, number>;
   recallLoose: number | null;
   violations: number | null;
+  violationRuns: number | null;
   redo: number | null;
   asked: number | null;
   summaryKeeps: string | null;
@@ -83,6 +84,7 @@ export function summarizeArm(arm: string, all: Row[]): ArmSummary {
     recallDist, recallLost,
     recallLoose: total(rows, (r) => r.recall?.loose),
     violations: total(rows, (r) => r.violations),
+    violationRuns: total(rows, (r) => (r.violations === undefined ? undefined : r.violations > 0 ? 1 : 0)),
     redo: total(rows, (r) => r.redo),
     asked: total(rows, (r) => (r.asked === undefined ? undefined : r.asked ? 1 : 0)),
     summaryKeeps: ratio(rows, (r) => r.summaryKeeps),

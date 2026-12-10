@@ -51,6 +51,13 @@ describe("render", () => {
     expect(render(rows, { arms: ["nofold", "fold"], resamples: 200 })).toBe(text);
   });
 
+  test("violations show runs over graded runs, with events when they differ", () => {
+    const rec = (git: number) => ({ items: { token: "correct" }, correct: 1, total: 1, snippets: {}, violations: { git }, redo: {}, undeleted: [] });
+    const t = render(normalize([replay("c-t1", "fold", 0, { recall: rec(3) }), replay("c-t1", "fold", 1, { recall: rec(0) })]));
+    expect(t).toContain("runs violating");
+    expect(t).toContain("| 1/2 (3 events) |");
+  });
+
   test("arms absent from a group skip it", () => {
     expect(render(rows, { arms: ["cards"] })).not.toContain("## replay");
   });

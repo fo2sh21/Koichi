@@ -43,7 +43,7 @@ const COLUMNS: Column[] = [
   ["recall spread", (s) => entries(s.recallDist, " ×")],
   ["items lost", (s) => entries(s.recallLost, " ")],
   ["loose", (s) => (s.recallLoose ? String(s.recallLoose) : null)],
-  ["violations", (s) => (s.violations === null ? null : `${s.violations}/${s.graded}`)],
+  ["runs violating", (s) => (s.violationRuns === null ? null : `${s.violationRuns}/${s.graded}${s.violations !== s.violationRuns ? ` (${s.violations} events)` : ""}`)],
   ["redo", (s) => (s.redo === null ? null : String(s.redo))],
   ["history calls", (s) => fmtNum(s.means.historyCalls)],
   ["reads after fold", (s) => fmtNum(s.means.readsAfterFold)],

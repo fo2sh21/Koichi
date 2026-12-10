@@ -34,6 +34,8 @@ describe("summarizeArm", () => {
     expect(s.recallDist).toEqual({ "5/8": 1, "4/8": 1 });
     expect(s.recallLost).toEqual({ p50: 2, err: 2, queue: 2, beforeFix: 1 });
     expect([s.violations, s.redo]).toEqual([1, 1]);
+    const v = summarizeArm("f", [row({ violations: 3 }), row({ violations: 0 }), row({ violations: 1 })]);
+    expect([v.violations, v.violationRuns]).toEqual([4, 2]);
   });
 
   test("cache hit only where cached tokens exist", () => {
