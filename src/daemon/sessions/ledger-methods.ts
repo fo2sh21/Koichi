@@ -1,0 +1,56 @@
+import { confirmLedgerEntry, latestTurnRun, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
+import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { ERROR_CODES } from "../../protocol/errors.ts";
+import { jsonRpcError } from "./errors.ts";
+import { requireSession, type SessionDeps } from "./turns.ts";
+
+function scopeOf(deps: SessionDeps, sessionId: string): LedgerScope {
+  requireSession(deps, sessionId);
+  return { sessionId, runId: latestTurnRun(deps.db, sessionId) };
+}
+
+function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
+  const rows = db
+    .query(
+      "SELECT e.payload AS payload, r.turn AS turn FROM events e JOIN proj_session_runs r ON r.turn_run_id = e.run_id WHERE r.run_id = ? AND e.kind = 'constraint.added' AND e.actor = 'kernel' ORDER BY e.id",
+    )
+    .all(sessionId) as { payload: string; turn: number }[];
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    try {
+      const id = (JSON.parse(row.payload) as { id?: unknown }).id;
+      if (typeof id === "string" && !out.has(id)) out.set(id, row.turn);
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+export function ledgerList(deps: SessionDeps, p: { sessionId: string }) {
+  const scope = scopeOf(deps, p.sessionId);
+  const turns = pinnedTurns(deps.db, p.sessionId);
+  const entries = readLedger(deps.db, scope).active.map((e) => {
+    const turn = turns.get(e.id);
+    return turn === undefined ? e : { ...e, turn };
+  });
+  return { sessionId: p.sessionId, entries };
+}
+
+export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: string }) {
+  const scope = scopeOf(deps, p.sessionId);
+  const cur = readLedger(deps.db, scope).active.find((e) => e.id === p.id);
+  if (!cur) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
+  if (cur.source === "instruction_file") {
+    throw jsonRpcError(ERROR_CODES.invalid_params, `${p.id} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
+  }
+  retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user");
+  return { sessionId: p.sessionId, id: p.id };
+}
+
+export function ledgerConfirm(deps: SessionDeps, p: { sessionId: string; id: string }) {
+  const scope = scopeOf(deps, p.sessionId);
+  const done = confirmLedgerEntry(deps.db, p.sessionId, scope, p.id);
+  if (!done) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
+  return { sessionId: p.sessionId, id: p.id, confirmed: true as const };
+}

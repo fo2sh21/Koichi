@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ERROR_CODES } from "./errors.ts";
 import { ClientAttachedParams, ClientDetachedParams, DeltaParams, EventParams, ExportChunkParams, ExportDoneParams } from "./events.ts";
+import { LedgerConfirmParams, LedgerConfirmResult, LedgerListParams, LedgerListResult, LedgerRemoveParams, LedgerRemoveResult } from "./ledger.ts";
 import { ModelsListParams, ModelsListResult } from "./models.ts";
 import {
   AskUserRespondParams,
@@ -158,6 +159,9 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "rewind.apply": { params: RewindApplyParams, result: RewindApplyResult, direction: "request" },
   "checkpoints.diff": { params: CheckpointsDiffParams, result: CheckpointsDiffResult, direction: "request" },
   "checkpoints.pin": { params: CheckpointsPinParams, result: CheckpointsPinResult, direction: "request" },
+  "ledger.list": { params: LedgerListParams, result: LedgerListResult, direction: "request" },
+  "ledger.remove": { params: LedgerRemoveParams, result: LedgerRemoveResult, direction: "request" },
+  "ledger.confirm": { params: LedgerConfirmParams, result: LedgerConfirmResult, direction: "request" },
   "runs.start": { params: RunsStartParams, result: RunsStartResult, direction: "request" },
   "runs.list": { params: RunsListParams, result: RunsListResult, direction: "request" },
   "runs.cancel": { params: RunsCancelParams, result: RunsCancelResult, direction: "request" },
