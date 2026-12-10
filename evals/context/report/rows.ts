@@ -106,7 +106,7 @@ export function fromReplay(r: ReplayLine): Row {
 export function fromGraph(r: GraphResult): Row {
   const byTool = r.toolCallsByTool ?? {};
   return {
-    source: "graph", group: r.taskId, arm: r.arm, unit: r.taskId, rep: r.runIndex, success: r.success, asked: r.endedOnAsk,
+    source: "graph", group: "graph", arm: r.arm, unit: r.taskId, rep: r.runIndex, success: r.success, asked: r.endedOnAsk,
     costUsd: r.costUsd, wallMs: r.wallTimeMs, modelCalls: r.modelCalls, toolCalls: r.toolCalls, tokensIn: r.tokensIn,
     tokensCached: r.tokensCached, historyCalls: (byTool["history_find"] ?? 0) + (byTool["history_expand"] ?? 0),
     ...recallFields(r.recall),

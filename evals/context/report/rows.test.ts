@@ -37,7 +37,7 @@ describe("normalize", () => {
       taskId: "ctx-long-16", repo: "harness", arm: "ctx-d", runIndex: 1, success: true, endedOnAsk: false, modelCalls: 9, toolCalls: 12,
       toolCallsByTool: { history_find: 2, history_expand: 1, read_file: 9 }, tokensIn: 100, tokensCached: 96, costUsd: 0.1, wallTimeMs: 5000,
     }]);
-    expect(r).toMatchObject({ source: "graph", group: "ctx-long-16", unit: "ctx-long-16", rep: 1, tokensCached: 96, historyCalls: 3, wallMs: 5000 });
+    expect(r).toMatchObject({ source: "graph", group: "graph", unit: "ctx-long-16", rep: 1, tokensCached: 96, historyCalls: 3, wallMs: 5000 });
   });
 
   test("recall rows get reps by order; a call-less error is infra", () => {
