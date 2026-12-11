@@ -152,11 +152,11 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     const armConfig = o.arm === "cards" ? { codeGraph: { historyTools: true } } : {};
     const { forkSessionId, end } = await withTempConfig(armConfig, async (cfg) => {
       const saved = { ...process.env };
-      Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg });
+      Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg, KOICHI_KEY_DIR: join(stateDir, "keys") });
       try {
         return await continueFork(stateDir, fp);
       } finally {
-        for (const k of [...Object.keys(env), "KOICHI_USER_CONFIG"]) {
+        for (const k of [...Object.keys(env), "KOICHI_USER_CONFIG", "KOICHI_KEY_DIR"]) {
           if (saved[k] === undefined) delete process.env[k];
           else process.env[k] = saved[k];
         }

@@ -256,7 +256,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
   try {
     return await withTempConfig(opts.arm.config, async (tmpCfg) => {
       const armEnv = Object.fromEntries(Object.entries(opts.arm.env ?? {}).map(([k, v]) => [k, v.replaceAll("{harnessRoot}", opts.harnessRoot.replaceAll("\\", "/"))]));
-      const env = { ...armEnv, KOICHI_USER_CONFIG: tmpCfg };
+      const env = { ...armEnv, KOICHI_USER_CONFIG: tmpCfg, KOICHI_KEY_DIR: join(opts.stateDir, "keys") };
       const bin = join(opts.harnessRoot, "bin", "koichi.ts");
       const execArgv = [process.execPath, bin, "exec", "--no-daemon", "--json", "--project-root", wsDir, "--state-dir", opts.stateDir, "--mode", "auto", "--approve", "none"];
       if (opts.model !== undefined) execArgv.push("--model", opts.model);
