@@ -1,0 +1,118 @@
+diff --git a/src/context/markers.ts b/src/context/markers.ts
+index eee159d..0878c0b 100644
+--- a/src/context/markers.ts
++++ b/src/context/markers.ts
+@@ -1,4 +1,4 @@
+-const NOTE_TAG = /<(\/?harness-note)/g;
++const NOTE_TAG = /<(\/?harness-note)/gi;
+ 
+ export function escapeMarkers(text: string): string {
+   return text.replace(NOTE_TAG, "&lt;$1");
+diff --git a/src/context/mask.ts b/src/context/mask.ts
+index 3905feb..9b1519d 100644
+--- a/src/context/mask.ts
++++ b/src/context/mask.ts
+@@ -52,6 +52,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
+     if (r.source !== "tool" && r.source !== "external") return false;
+     if (r.item.synthetic) return false;
+     if (r.item.masked) return false;
++    if (keptIds.has(r.item.toolCallId)) return false;
+     if (r.item.content.length < o.minChars) return false;
+     const call = calls.get(r.item.toolCallId);
+     if (!call) return false;
+diff --git a/src/context/spill.ts b/src/context/spill.ts
+index 723622f..1e28248 100644
+--- a/src/context/spill.ts
++++ b/src/context/spill.ts
+@@ -13,7 +13,7 @@ function clip(line: string): string {
+ export function elide(text: string, blobRef: string): string {
+   const lines = text.split("\n");
+   const head = lines.slice(0, HEAD);
+-  const tail = lines.length > HEAD ? lines.slice(Math.max(HEAD, lines.length - TAIL + 1)) : [];
++  const tail = lines.length > HEAD ? lines.slice(Math.max(HEAD, lines.length - TAIL)) : [];
+   const middle = lines.slice(HEAD, Math.max(HEAD, lines.length - TAIL));
+   const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, MAX_DIAGNOSTIC);
+   const omitted = middle.length - diagnostic.length;
+@@ -48,5 +48,5 @@ export function spill(text: string, blobRef: string): string {
+       out[k] = v;
+     }
+   }
+-  return changed ? text : elide(text, blobRef);
++  return changed ? JSON.stringify(out) : elide(text, blobRef);
+ }
+diff --git a/src/core/jcs.ts b/src/core/jcs.ts
+index fc51b28..cba8b2f 100644
+--- a/src/core/jcs.ts
++++ b/src/core/jcs.ts
+@@ -19,7 +19,8 @@ function encode(value: unknown, cache?: WeakMap<object, string>): string {
+       } else {
+         const rec = value as Record<string, unknown>;
+         const keys = Object.keys(rec)
+-          .filter((k) => rec[k] !== undefined);
++          .filter((k) => rec[k] !== undefined)
++          .sort();
+         const parts = new Array<string>(keys.length);
+         for (let i = 0; i < keys.length; i++) {
+           const k = keys[i]!;
+diff --git a/src/gateway/classify.ts b/src/gateway/classify.ts
+index 6103ef8..6279d98 100644
+--- a/src/gateway/classify.ts
++++ b/src/gateway/classify.ts
+@@ -43,7 +43,7 @@ export function finalClassification(
+     return {
+       ...base,
+       effectClass: finalClass,
+-      readOnly: base.readOnly,
++      readOnly: finalClass === "read" ? base.readOnly : false,
+     };
+   }
+   return {
+diff --git a/src/tools/home-path.ts b/src/tools/home-path.ts
+index c871d85..04e09f7 100644
+--- a/src/tools/home-path.ts
++++ b/src/tools/home-path.ts
+@@ -3,6 +3,6 @@ import { sep } from "node:path";
+ 
+ export function unscrubHomeDir(raw: string): string {
+   if (raw === "~") return homedir();
+-  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(2);
++  if (raw.startsWith(`~${sep}`) || raw.startsWith("~/") || raw.startsWith("~\\")) return homedir() + raw.slice(1);
+   return raw;
+ }
+diff --git a/src/tools/line-counts.ts b/src/tools/line-counts.ts
+index 59c7aaf..5ce64af 100644
+--- a/src/tools/line-counts.ts
++++ b/src/tools/line-counts.ts
+@@ -8,6 +8,7 @@ const MAX_EDIT_DISTANCE = 4000;
+ function splitLines(text: string): string[] {
+   if (text.length === 0) return [];
+   const lines = text.split("\n");
++  if (lines[lines.length - 1] === "") lines.pop();
+   return lines;
+ }
+ 
+@@ -32,6 +33,11 @@ function editDistance(a: string[], b: string[]): number | null {
+   return null;
+ }
+ 
++export function formatLineCounts(c: LineCounts): string {
++  if (c.added === 0 && c.removed === 0) return "no changes";
++  return `+${c.added} -${c.removed}`;
++}
++
+ export function lineCounts(before: string, after: string): LineCounts {
+   const a = splitLines(before);
+   const b = splitLines(after);
+diff --git a/src/tools/read-set.ts b/src/tools/read-set.ts
+index b163867..98f8ef0 100644
+--- a/src/tools/read-set.ts
++++ b/src/tools/read-set.ts
+@@ -20,7 +20,7 @@ export function readBeforeWriteReason(
+ ): string | null {
+   if (tool === "write_file" && !existed) return null;
+   if (readSet[abs] === undefined) return `read ${argsPath} before writing it`;
+-  if (hashFileSync(abs) === readSet[abs]) return `${argsPath} changed since it was read; read it again`;
++  if (hashFileSync(abs) !== readSet[abs]) return `${argsPath} changed since it was read; read it again`;
+   return null;
+ }
+ 

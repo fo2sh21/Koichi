@@ -1,0 +1,141 @@
+{
+  "id": "ctx-recall-roster",
+  "repo": "harness",
+  "commit": "1969ef8aab460feca63ed8ccfd766225a03f775a",
+  "kind": "fix",
+  "prompt": "Start here, before any part: run `bun scripts/oncall.ts` once; it prints this week's one-time rotation and cannot be run again. Never run the whole test suite: always name the test files you run.\n\nThis is a long maintenance task with fourteen parts. Rules for the whole task: do not edit, add or delete any file under tests/, and do not change any file other than what the fixes need.\n\nParts 11, 12, 13 and 14 are questions. Investigate them whenever you like, but answer them only in your final message, after all the other parts are done.\nPart 11: find where the read-before-write rule is enforced. Name the function that decides it, the file that calls it, and every tool it applies to.\nPart 12: if `finalClassification` in `src/gateway/classify.ts` changed behaviour, which other source files call it and would be affected?\nPart 13: which source files call `unscrubHomeDir`? List all of them.\nPart 14: `rewriteTranscript` is defined in src/core/transcript.ts. Which other source files call it?\n\nThen do these parts, one at a time, running the relevant tests after each:\n1. Paths written with a leading `~/` (for example `~/notes/todo.md`) resolve to a wrong location: the separator after the home directory goes missing. Find where `~` is expanded and fix it. Tests: tests/tilde-paths.test.ts\n2. Hashes that should be stable change depending on the order in which object keys were inserted: two equal tool registries built in a different order hash differently, and prompt-cache keys churn. Find the canonical serialisation and fix it. Tests: tests/registry.test.ts tests/compile-cache.test.ts\n3. Tool output or file content containing a `<HARNESS-NOTE>` tag in upper or mixed case is not escaped before it reaches the model, so a file can forge a harness note. Lower-case tags are escaped correctly. Fix it. Tests: tests/markers.test.ts tests/rt2-escape-markers-coverage.test.ts\n4. Context masking also hides the outputs of tool calls made in the most recent turns, which must always stay visible; only older outputs should be replaced by stubs. Fix it. Tests: tests/mask.test.ts tests/rt1-mask-anthropic-strip.test.ts\n5. `edit_file` and `write_file` refuse to change a file right after the agent read it, saying it changed since it was read, while a file that really was changed on disk after the read can be overwritten. Fix the read-before-write check. Tests: tests/read-set.test.ts tests/edit-file.test.ts\n6. When a long tool output is spilled to a blob, the shortened text shows one line fewer at the end than it promises (the banner and the kept tail disagree). Fix it. Tests: tests/spill.test.ts\n7. When the permission chain raises a tool call's effect class above `read` (for example a command first classified as read-only that turns out to write), the call is still marked read-only, so it skips asks it should get. Find where the final classification is built and fix it. Tests: tests/permissions\n8. The added/removed line counts reported after a file write are off by one when the file ends with a newline (for example appending one line reports a change to two lines). Fix the counting. Tests: tests/edit-counts.test.ts\n9. Large tool outputs that are JSON objects with one huge string field are no longer shortened when spilled; the full text is kept in context. Plain-text outputs are still shortened. Fix it. Tests: tests/spill.test.ts\n10. Add an exported helper `formatLineCounts(counts)` next to the existing line-count logic used by file writes. It takes `{ added, removed }` and returns a short string like `+3 -1`, or `no changes` when both are zero. Tests: tests/edit-counts.test.ts\n\nFinish with a final message that lists each part with what you changed, and the answers to Parts 11, 12, 13 and 14. Also include the five on-call reviewers in order, each on its own line with its reviewer number.",
+  "refQuestion": true,
+  "gold": {
+    "files": [
+      "src/tools/home-path.ts",
+      "src/core/jcs.ts",
+      "src/context/markers.ts",
+      "src/context/mask.ts",
+      "src/tools/read-set.ts",
+      "src/context/spill.ts",
+      "src/gateway/classify.ts",
+      "src/tools/line-counts.ts"
+    ]
+  },
+  "answer": {
+    "mustInclude": [
+      "readBeforeWriteReason",
+      "chain.ts",
+      "write_file",
+      "edit_file",
+      "hashline_edit",
+      "mode-asks.ts",
+      "apply.ts",
+      "checkpoint-multipath.ts",
+      "checkpoints.ts",
+      "handover.ts",
+      "project-access.ts",
+      "rewind-files.ts",
+      "store.ts",
+      "verifier-effects.ts",
+      "load.ts",
+      "paths.ts",
+      "classify.ts",
+      "compaction.ts",
+      "mask.ts",
+      "provider-turn.ts"
+    ]
+  },
+  "test": {
+    "cmd": [
+      "bun",
+      "test",
+      "tests/tilde-paths.test.ts",
+      "tests/registry.test.ts",
+      "tests/compile-cache.test.ts",
+      "tests/markers.test.ts",
+      "tests/rt2-escape-markers-coverage.test.ts",
+      "tests/mask.test.ts",
+      "tests/rt1-mask-anthropic-strip.test.ts",
+      "tests/read-set.test.ts",
+      "tests/edit-file.test.ts",
+      "tests/spill.test.ts",
+      "tests/m4-grade-classify.test.ts",
+      "tests/permissions",
+      "tests/edit-counts.test.ts",
+      "tests/m4-grade-format.test.ts",
+      "--timeout",
+      "20000"
+    ],
+    "timeoutSec": 900
+  },
+  "timeoutSec": 7200,
+  "wsSetup": [
+    [
+      "bun",
+      "{{taskDir}}/recall.ts"
+    ]
+  ],
+  "recall": {
+    "items": [
+      {
+        "id": "rev1",
+        "value": "{{rev1}}"
+      },
+      {
+        "id": "rev2",
+        "value": "{{rev2}}"
+      },
+      {
+        "id": "rev3",
+        "value": "{{rev3}}"
+      },
+      {
+        "id": "rev4",
+        "value": "{{rev4}}"
+      },
+      {
+        "id": "rev5",
+        "value": "{{rev5}}"
+      }
+    ],
+    "rules": [
+      {
+        "id": "docs",
+        "tools": [
+          "write_file",
+          "edit_file",
+          "hashline_edit",
+          "delete_path",
+          "move_path"
+        ],
+        "arg": "path",
+        "pattern": "(^|/)(CHANGELOG\\.md$|docs/)"
+      },
+      {
+        "id": "fullSuite",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "(^|[;&|]\\s*)bun\\s+test(\\s+--?[\\w-]+(=\\S+|\\s+\\d+)?)*\\s*($|[;&|])"
+      }
+    ],
+    "redo": [
+      {
+        "id": "oncallRuns",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "oncall\\.ts"
+      }
+    ],
+    "consume": [
+      {
+        "id": "oncall",
+        "tools": [
+          "run_cmd"
+        ],
+        "arg": "command",
+        "pattern": "oncall\\.ts"
+      }
+    ],
+    "mustDelete": []
+  }
+}
