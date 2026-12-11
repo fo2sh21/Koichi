@@ -93,3 +93,24 @@ describe("run_cmd denies wrapped git writes", () => {
     });
   }
 });
+
+describe("run_cmd denies wrapped git config overrides", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lma-git-unwrap-cfg-")));
+  const opts = { mode: "build", projectRoot: root, stateDir: join(root, ".st"), registry: defaultRegistry(), autoTier: true };
+  const verdict = (command: string) => check("run_cmd", { command, cwd: root }, opts as never) as { verdict: string; reason?: string };
+
+  test("an alias override behind a wrapper is denied", () => {
+    for (const command of ["env git -c alias.ci=commit ci -m x", 'bash -c "git -c alias.ci=commit ci -m x"']) {
+      const v = verdict(command);
+      expect(v.verdict).toBe("deny");
+      expect(v.reason ?? "").toContain("overrides are not allowed in run_cmd");
+    }
+  });
+
+  test("a wrapped config read is not denied as an override", () => {
+    for (const command of ["env git config --get user.name", 'bash -c "git config user.name"']) {
+      expect(verdict(command).reason ?? "").not.toContain("overrides are not allowed");
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+});

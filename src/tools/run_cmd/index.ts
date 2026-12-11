@@ -187,7 +187,7 @@ function checkRunCmd(
     const gitDeny = deniedGitWriteReason(stage.argv);
     if (gitDeny) return { reason: gitDeny };
     for (const inner of wrappedArgvs(stage.argv)) {
-      const innerDeny = deniedGitWriteReason(inner);
+      const innerDeny = gitConfigOverrideReason(inner) ?? deniedGitWriteReason(inner);
       if (innerDeny) return { reason: innerDeny };
     }
     const channelDeny = channelDenyReason(stage.argv, { stateDir: opts?.stateDir, cwdAbs });
