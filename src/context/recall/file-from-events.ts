@@ -1,0 +1,219 @@
+import { relative, resolve } from "node:path";
+import { sha256Hex } from "../../core/state-dir.ts";
+import type { FoldEvent } from "../fold/index-build.ts";
+
+export interface FileEventBase {
+  seq: number;
+  content: string | null;
+}
+
+export type FileFromEvents =
+  | { exact: true; content: string | null; from: number }
+  | { exact: false; content?: string | null; from?: number; reason: string; seqs: number[] };
+
+interface Pair {
+  seq: number;
+  tool: string;
+  args: Record<string, unknown>;
+  result: Record<string, unknown>;
+}
+
+function parse(payload: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(payload) as unknown;
+    return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function eventRel(rootReal: string, cand: unknown): string | null {
+  if (typeof cand !== "string" || cand.length === 0) return null;
+  return relative(rootReal, resolve(rootReal, cand)).replaceAll("\\", "/");
+}
+
+function applyEdit(before: string, oldS: string, newS: string, replaceAll: boolean): string | null {
+  if (replaceAll) {
+    if (!before.includes(oldS)) return null;
+    return before.split(oldS).join(newS);
+  }
+  const parts = before.split(oldS);
+  if (parts.length !== 2) return null;
+  return `${parts[0]}${newS}${parts[1]}`;
+}
+
+export function fileFromEvents(
+  events: readonly FoldEvent[],
+  rootReal: string,
+  rel: string,
+  at: number,
+  base?: FileEventBase,
+): FileFromEvents {
+  const baseSeq = base?.seq ?? 0;
+  const proposals = new Map<number, { tool: string; args: Record<string, unknown> }>();
+  for (const e of events) {
+    if (e.kind !== "tool.proposed") continue;
+    const p = parse(e.payload);
+    const args = p["args"];
+    proposals.set(e.id, {
+      tool: typeof p["tool"] === "string" ? (p["tool"] as string) : "?",
+      args: typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {},
+    });
+  }
+  const pairs: Pair[] = [];
+  for (const e of events) {
+    if (e.seq <= baseSeq || e.seq > at) continue;
+    if (e.kind === "rollback.completed") {
+      pairs.push({ seq: e.seq, tool: "rollback.completed", args: {}, result: {} });
+      continue;
+    }
+    if (e.kind !== "tool.result") continue;
+    const p = parse(e.payload);
+    if (p["error"] !== undefined) continue;
+    const prop = typeof p["proposalId"] === "number" ? proposals.get(p["proposalId"] as number) : undefined;
+    const output = p["output"];
+    pairs.push({
+      seq: e.seq,
+      tool: prop?.tool ?? (typeof p["tool"] === "string" ? (p["tool"] as string) : "?"),
+      args: prop?.args ?? {},
+      result: typeof output === "object" && output !== null ? (output as Record<string, unknown>) : {},
+    });
+  }
+  pairs.sort((a, b) => a.seq - b.seq);
+
+  let known: { content: string | null; from: number } | null =
+    base === undefined ? null : { content: base.content, from: base.seq };
+  const problems: { seq: number; why: string }[] = [];
+  const taints: number[] = [];
+
+  const matchOf = (cands: readonly unknown[]): "file" | "parent" | null => {
+    let parent = false;
+    for (const c of cands) {
+      const r = eventRel(rootReal, c);
+      if (r === null) continue;
+      if (r === rel) return "file";
+      if (r.length > 0 && rel.startsWith(`${r}/`)) parent = true;
+    }
+    return parent ? "parent" : null;
+  };
+
+  for (const pair of pairs) {
+    const { seq, tool, args, result } = pair;
+    if (tool === "rollback.completed") {
+      problems.push({ seq, why: `rollback at #${seq} is not replayed` });
+      known = null;
+      continue;
+    }
+    if (tool === "run_cmd") {
+      taints.push(seq);
+      continue;
+    }
+    if (tool === "read_file") {
+      if (!Object.keys(args).every((k) => k === "path")) continue;
+      if (result["truncated"] === true) continue;
+      if (typeof result["content"] !== "string") continue;
+      if (matchOf([result["path"], result["abs"], args["path"]]) !== "file") continue;
+      known = { content: result["content"] as string, from: seq };
+      problems.length = 0;
+      continue;
+    }
+    if (tool === "write_file") {
+      const m = matchOf([result["path"], result["abs"], args["path"]]);
+      if (m === null) continue;
+      const text = args["content"];
+      const post = result["postSha256"];
+      if (
+        m === "file" &&
+        typeof text === "string" &&
+        text !== "[deferred-over-64k]" &&
+        typeof post === "string" &&
+        sha256Hex(text) === post
+      ) {
+        known = { content: text, from: seq };
+        problems.length = 0;
+      } else {
+        problems.push({
+          seq,
+          why: text === "[deferred-over-64k]" ? `write at #${seq} not recorded in full` : `write at #${seq} could not be verified`,
+        });
+        known = null;
+      }
+      continue;
+    }
+    if (tool === "edit_file") {
+      const m = matchOf([result["path"], result["abs"], args["path"]]);
+      if (m === null) continue;
+      const post = result["postSha256"];
+      const oldS = args["old_string"];
+      const newS = args["new_string"];
+      let after: string | null = null;
+      if (
+        m === "file" &&
+        known !== null &&
+        typeof known.content === "string" &&
+        typeof oldS === "string" &&
+        oldS.length > 0 &&
+        typeof newS === "string" &&
+        typeof post === "string"
+      ) {
+        after = applyEdit(known.content, oldS, newS, args["replace_all"] === true);
+        if (after !== null && sha256Hex(after) !== post) after = null;
+      }
+      if (after === null) {
+        problems.push({ seq, why: `edit at #${seq} could not be verified` });
+        known = null;
+      } else {
+        known = { content: after, from: seq };
+        problems.length = 0;
+      }
+      continue;
+    }
+    if (tool === "delete_path") {
+      const m = matchOf([result["path"], result["abs"], args["path"]]);
+      if (m === null) continue;
+      if (m === "file") {
+        known = { content: null, from: seq };
+        problems.length = 0;
+      } else {
+        problems.push({ seq, why: `delete at #${seq} could not be verified` });
+        known = null;
+      }
+      continue;
+    }
+    if (tool === "move_path") {
+      const fromM = matchOf([args["from"], result["from"], result["fromAbs"]]);
+      const toM = matchOf([args["to"], result["to"], result["abs"]]);
+      if (fromM === null && toM === null) continue;
+      if (toM === null && fromM === "file") {
+        known = { content: null, from: seq };
+        problems.length = 0;
+      } else {
+        problems.push({ seq, why: `move at #${seq} could not be replayed` });
+        known = null;
+      }
+      continue;
+    }
+    if (matchOf([result["path"], result["abs"], result["to"], args["path"]]) === "file") {
+      problems.push({ seq, why: `${tool} at #${seq} is not replayable` });
+      known = null;
+    }
+  }
+
+  const freshTaints = known === null ? [] : taints.filter((s) => s > known.from);
+  if (known !== null && problems.length === 0 && freshTaints.length === 0) {
+    return { exact: true, content: known.content, from: known.from };
+  }
+  const seqs = [...problems.map((p) => p.seq), ...freshTaints].sort((a, b) => a - b);
+  const bits = problems.map((p) => p.why);
+  for (const s of freshTaints) bits.push(`run_cmd at #${s} may have changed the file`);
+  const out: Extract<FileFromEvents, { exact: false }> = {
+    exact: false,
+    reason: bits.length > 0 ? bits.join("; ") : "no tool event covers the file",
+    seqs,
+  };
+  if (known !== null) {
+    out.content = known.content;
+    out.from = known.from;
+  }
+  return out;
+}
