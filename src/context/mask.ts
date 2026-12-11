@@ -10,6 +10,7 @@ import {
   type TranscriptRef,
   type TranscriptSource,
 } from "../core/transcript.ts";
+import { valueFacts } from "./fold/value-facts.ts";
 
 export interface LiveRow {
   seq: number;
@@ -31,8 +32,28 @@ export interface MaskPlan {
   savedChars: number;
 }
 
-export function maskStub(m: MaskedOutput, ok: boolean): string {
-  return `Output of ${m.tool} hidden to save context (${m.chars} characters, ${ok ? "succeeded" : "failed"}). Run the call again if you need it.`;
+export function maskStub(m: MaskedOutput, ok: boolean, facts?: readonly string[]): string {
+  const base = `Output of ${m.tool} hidden to save context (${m.chars} characters, ${ok ? "succeeded" : "failed"}). Run the call again if you need it.`;
+  if (!facts || facts.length === 0) return base;
+  return `${base} Values printed once: ${facts.join(", ")}.`;
+}
+
+function cmdOutput(content: string): string {
+  try {
+    const v = JSON.parse(content) as unknown;
+    if (typeof v === "object" && v !== null) {
+      const r = v as Record<string, unknown>;
+      if (typeof r["output"] === "string") return r["output"];
+      if (typeof r["error"] === "string") return r["error"];
+    }
+  } catch {}
+  return content;
+}
+
+function stubFor(tool: string, content: string, info: MaskedOutput, ok: boolean): string {
+  if (tool !== "run_cmd") return maskStub(info, ok);
+  const facts = valueFacts(cmdOutput(content));
+  return maskStub(info, ok, facts);
 }
 
 export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | null {
@@ -56,7 +77,8 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
     if (r.item.content.length < o.minChars) return false;
     const call = calls.get(r.item.toolCallId);
     if (!call) return false;
-    const stub = maskStub({ tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef }, r.item.ok);
+    const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
+    const stub = stubFor(call.name, r.item.content, info, r.item.ok);
     return stub.length < r.item.content.length;
   });
   const first = targets.indexOf(true);
@@ -69,7 +91,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
     if (targets[i] === true && r.item.kind === "tool_result") {
       const call = calls.get(r.item.toolCallId)!;
       const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
-      const content = maskStub(info, r.item.ok);
+      const content = stubFor(call.name, r.item.content, info, r.item.ok);
       savedChars += r.item.content.length - content.length;
       masked++;
       entries.push({ source: "harness", item: { kind: "tool_result", toolCallId: r.item.toolCallId, ok: r.item.ok, content, masked: info } });
