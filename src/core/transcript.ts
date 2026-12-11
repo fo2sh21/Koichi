@@ -239,6 +239,7 @@ export const REWRITE_KINDS = [
   "scrub_removal",
   "mask",
   "instruction_update",
+  "stale_read",
 ] as const;
 
 export type RewriteKind = (typeof REWRITE_KINDS)[number];

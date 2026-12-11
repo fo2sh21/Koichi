@@ -18,6 +18,7 @@ export interface CodeGraphConfig {
   ledger?: boolean;
   autoPin?: boolean;
   contextTools?: boolean;
+  staleReads?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
 }
 
@@ -38,6 +39,7 @@ export interface EffectiveCodeGraph {
   ledger?: true;
   autoPin?: true;
   contextTools?: true;
+  staleReads?: true;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
@@ -74,8 +76,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin"]);
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin" | "staleReads";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin", "staleReads"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -144,6 +146,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(enabled && graph?.ledger === true ? { ledger: true as const } : {}),
     ...(enabled && graph?.ledger === true && graph.autoPin === true ? { autoPin: true as const } : {}),
     ...(enabled && graph?.historyTools === true && graph.contextTools === true ? { contextTools: true as const } : {}),
+    ...(enabled && graph?.staleReads === true ? { staleReads: true as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };
