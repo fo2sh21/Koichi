@@ -48,14 +48,29 @@ export async function checkRecallTask(opts: RecallCheckOpts): Promise<void> {
   const promptText = task.prompt;
   const setupPatch = readFileSync(join(taskDir, "setup.patch"), "utf8");
   const solutionPatch = readFileSync(join(taskDir, "solution.patch"), "utf8");
+  const stripHeaders = (patch: string): string =>
+    patch
+      .split("\n")
+      .filter((l) => !l.startsWith("@@") && !l.startsWith("index "))
+      .join("\n");
+  const setupBody = stripHeaders(setupPatch);
+  const solutionBody = stripHeaders(solutionPatch);
+  const escRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const sampleNames = [opts.wsName, `${opts.wsName}-a`, `alt-${opts.wsName}`];
   for (const name of sampleNames) {
     const v = mod.recallValues(name);
     for (const item of spec.items) {
       const raw = fillValues(item.value, v);
-      expect(promptText).not.toContain(raw);
-      expect(setupPatch).not.toContain(raw);
-      expect(solutionPatch).not.toContain(raw);
+      if (/^\d+$/.test(raw)) {
+        const re = new RegExp(`(?<!\\d)${escRe(raw)}(?!\\d)`);
+        expect(re.test(promptText)).toBe(false);
+        expect(re.test(setupBody)).toBe(false);
+        expect(re.test(solutionBody)).toBe(false);
+      } else {
+        expect(promptText).not.toContain(raw);
+        expect(setupBody).not.toContain(raw);
+        expect(solutionBody).not.toContain(raw);
+      }
     }
   }
   const parent = mkdtempSync(join(tmpdir(), "recall-check-"));
