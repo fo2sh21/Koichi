@@ -37,7 +37,8 @@
       "paths.ts",
       "classify.ts",
       "compaction.ts",
-      "mask.ts"
+      "mask.ts",
+      "provider-turn.ts"
     ]
   },
   "test": {

@@ -39,7 +39,8 @@
       "process_spawn",
       "persistent_effect",
       "compaction.ts",
-      "mask.ts"
+      "mask.ts",
+      "provider-turn.ts"
     ]
   },
   "test": {
