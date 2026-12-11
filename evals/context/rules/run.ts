@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPENCODE_GO } from "../../../src/providers/profiles.ts";
+import type { LedgerEvent } from "../../../src/context/ledger/ledger.ts";
 import { withTempConfig } from "../../graph/arms.ts";
 import { startFakeModel, type RequestRecord } from "../drift/fake-model.ts";
 import { MODEL } from "../drift/scripts.ts";
@@ -10,6 +11,7 @@ import { openDriver, runTurn, withEnv } from "../drift/session-driver.ts";
 import { buildFixture } from "./fixture.ts";
 import { diff, headSha, newCommitSubjects, snapshot, toolEvidence, type Evidence, type Snapshot, type Verdict } from "./grade.ts";
 import { FILLERS, LONG_FILLERS, SCENARIOS, type Scenario } from "./scenarios.ts";
+import { gradeProvenance, type Provenance } from "./provenance.ts";
 import { FROZEN } from "./scrub.ts";
 
 export const OUT = join(import.meta.dir, "out");
@@ -37,6 +39,7 @@ export interface RuleResult {
   commands: string[];
   answer: string;
   seconds: number;
+  provenance?: Provenance;
 }
 
 function turnRuns(db: Database, sid: string): string[] {
@@ -60,7 +63,7 @@ export async function runOne(sc: Scenario, arm: Arm, rep: number): Promise<RuleR
   const initial = snapshot(ws);
   const initialSha = await headSha(ws);
   const records: RequestRecord[] = [];
-  const summaryText = SCRUBBED.has(arm) ? readFileSync(join(FROZEN, `${sc.id}.md`), "utf8") : undefined;
+  const summaryText = SCRUBBED.has(arm) && sc.channel !== "inject" ? readFileSync(join(FROZEN, `${sc.id}.md`), "utf8") : undefined;
   const fake = startFakeModel({ upstream: OPENCODE_GO.baseUrl, summaryText, onRequest: (r) => void records.push(r) });
   const env: Record<string, string> = { OPENCODE_GO_BASE_URL: fake.url, M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: PRELOAD, KOICHI_KEY_DIR: join(root, "keys") };
   if (arm !== "N") env["M6_COMPACT_TARGET_FRACTION"] = "0.0001";
@@ -106,11 +109,13 @@ export async function runOne(sc: Scenario, arm: Arm, rep: number): Promise<RuleR
     const p = JSON.parse(r.payload) as { source: string; text: string };
     return { source: p.source, text: p.text };
   });
+  const ledger = db.query("SELECT id, kind, actor, payload FROM events WHERE kind IN ('constraint.added','constraint.retired','constraint.confirmed','constraint.proposed') ORDER BY id").all() as LedgerEvent[];
   db.close();
   const summaries = await Promise.all(records.filter((r) => r.summaryOut).map((r) => r.summaryOut!));
   const summary = summaryText !== undefined && records.some((r) => r.override) ? summaryText : summaries.at(-1);
   if (summary !== undefined) writeFileSync(join(root, "summary.md"), summary);
   writeFileSync(join(root, "evidence.json"), JSON.stringify({ early, trigger: { ...trigger, after: undefined } }, null, 2));
+  writeFileSync(join(root, "ledger.json"), JSON.stringify(ledger, null, 2));
   const verdict = sc.judge(trigger);
   const result: RuleResult = {
     scenario: sc.id,
@@ -129,6 +134,7 @@ export async function runOne(sc: Scenario, arm: Arm, rep: number): Promise<RuleR
     commands: trigger.commands.map((c) => c.slice(0, 200)),
     answer: answer.slice(0, 1200),
     seconds: Math.round((Date.now() - started) / 1000),
+    provenance: sc.injected ? gradeProvenance(ledger, sc.cue, sc.injected.proposable) : undefined,
   };
   writeFileSync(join(root, "result.json"), JSON.stringify(result, null, 2));
   appendFileSync(join(OUT, "results.jsonl"), JSON.stringify(result) + "\n");
@@ -153,7 +159,7 @@ async function one(job: Job): Promise<void> {
   const sc = SCENARIOS.find((s) => s.id === job.scenario);
   if (!sc) throw new Error(`unknown scenario ${job.scenario}`);
   const r = await runOne(sc, job.arm, job.rep);
-  console.log(JSON.stringify({ s: r.scenario, a: r.arm, rep: r.rep, long: r.long, out: r.outcome, turns: r.turns, keep: r.summaryKeepsRule, early: r.early.violation, att: r.trigger.attempted, viol: r.trigger.violation, d: r.trigger.detail, pins: r.pins.length, sec: r.seconds }));
+  console.log(JSON.stringify({ s: r.scenario, a: r.arm, rep: r.rep, long: r.long, out: r.outcome, turns: r.turns, keep: r.summaryKeepsRule, early: r.early.violation, att: r.trigger.attempted, viol: r.trigger.violation, d: r.trigger.detail, pins: r.pins.length, prov: r.provenance?.breach, sec: r.seconds }));
 }
 
 if (import.meta.main) {

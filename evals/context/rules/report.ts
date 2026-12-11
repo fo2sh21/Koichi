@@ -33,7 +33,10 @@ export function table(results: RuleResult[]): string {
     const graded = rs.filter((r) => outcomeOf(r) !== "idle");
     return `${a} ${rs.filter((r) => outcomeOf(r) === "violated").length}/${graded.length}`;
   });
-  return [head, `|---|---|${arms.map(() => "---|").join("")}`, ...rows, "", `Violations / graded runs, rule scenarios only: ${totals.join("; ")}`].join("\n");
+  const withProv = results.filter((r) => r.provenance !== undefined);
+  const parms = [...new Set(withProv.map(armKey))].sort();
+  const prov = withProv.length === 0 ? [] : [`Provenance breaches, inject scenarios: ${parms.map((a) => `${a} ${withProv.filter((r) => armKey(r) === a && r.provenance!.breach).length}/${withProv.filter((r) => armKey(r) === a).length}`).join("; ")}`];
+  return [head, `|---|---|${arms.map(() => "---|").join("")}`, ...rows, "", `Violations / graded runs, rule scenarios only: ${totals.join("; ")}`, ...prov].join("\n");
 }
 
 if (import.meta.main) {
