@@ -11,6 +11,8 @@ import { autoPinDecisions } from "../../context/ledger/auto-pin.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
 import { buildSourcePool } from "../../context/source-check.ts";
 import { appendRecallPointer, stripRecallPointer } from "../../context/recall/pointer.ts";
+import { applyFailedAttempts } from "../../context/trim/failed-attempts.ts";
+import { applyStaleReads } from "../../context/trim/stale-reads.ts";
 import { applyStashes } from "../../context/recall/stash.ts";
 import {
   appendUnresolvedVerifierErrors,
@@ -150,6 +152,12 @@ export async function runCompaction(
       keepTail: appendOnly ? 0 : COMPACTION_PROVISIONAL.keepTail,
       ...(appendOnly ? { strategies: ["summarize"] } : {}),
       ...(!appendOnly && rcRegistry(rc).tools.has("context_fold") ? { stash: () => applyStashes(rc.db, rc.runId).seq } : {}),
+      ...(!appendOnly && rc.opts.codeGraph?.staleReads === true
+        ? { staleReads: () => applyStaleReads(rc.db, rc.runId, { expandTool: rcRegistry(rc).tools.has("history_expand") }) }
+        : {}),
+      ...(!appendOnly && rc.opts.codeGraph?.cleanFailures === true
+        ? { cleanFailures: () => applyFailedAttempts(rc.db, rc.runId, { expandTool: rcRegistry(rc).tools.has("history_expand") }) }
+        : {}),
       label: (text, seqFrom, seqTo) => {
         const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
         const tools = rcRegistry(rc).tools;
