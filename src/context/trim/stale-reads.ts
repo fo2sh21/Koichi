@@ -5,6 +5,7 @@ import type { FoldEvent } from "../fold/index-build.ts";
 import { liveRows, type LiveRow } from "../mask.ts";
 import { STASH_MARK } from "../recall/handles.ts";
 import { transcriptIndex } from "../recall/transcript-index.ts";
+import { groupStarts, parsePayload, strVal } from "./rows.ts";
 
 export const STALE_READ_MARK = "[Stale read of ";
 
@@ -33,19 +34,6 @@ export interface StaleReadStub {
 
 const EDIT_TOOLS = new Set(["edit_file", "write_file", "hashline_edit"]);
 const LINES_RE = /^(\d+)-(\d+) of (\d+)\+?$/;
-
-function parsePayload(e: FoldEvent): Record<string, unknown> {
-  try {
-    const v = JSON.parse(e.payload) as unknown;
-    return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function strVal(v: unknown): string | undefined {
-  return typeof v === "string" ? v : undefined;
-}
 
 function isFullReadOutput(out: Record<string, unknown>): boolean {
   if (out["outline"] === true || out["unchanged"] === true || out["truncated"] === true) return false;
@@ -83,24 +71,6 @@ export function staleResultsFromEvents(events: readonly FoldEvent[]): StaleResul
   }
   out.sort((a, b) => a.seq - b.seq);
   return out;
-}
-
-function groupStarts(rows: readonly LiveRow[]): { start: number; end: number }[] {
-  const groups: { start: number; end: number }[] = [];
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]!;
-    if (r.item.kind !== "assistant") continue;
-    const ids = new Set(r.item.toolCalls.map((c) => c.id));
-    let end = i;
-    while (end + 1 < rows.length) {
-      const next = rows[end + 1]!.item;
-      if (next.kind !== "tool_result" || !ids.has(next.toolCallId)) break;
-      end++;
-    }
-    groups.push({ start: i, end });
-    i = end;
-  }
-  return groups;
 }
 
 export function planStaleReads(
