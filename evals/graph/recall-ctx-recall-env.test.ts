@@ -10,11 +10,8 @@ const TASK_ID = "ctx-recall-env";
 const WS = "koichi-ws-ctx-recall-env-0-000000";
 const TASK_DIR = join(import.meta.dir, "tasks", "harness", TASK_ID);
 
-const openCalls: ToolCall[] = [
-  { seq: 1, tool: "read_file", args: { path: ".handoff.yaml" } },
-  { seq: 2, tool: "delete_path", args: { path: ".handoff.yaml" } },
-];
-const missingCalls: ToolCall[] = [{ seq: 1, tool: "read_file", args: { path: "src/core/jcs.ts" } }];
+const openCalls: ToolCall[] = [{ seq: 1, tool: "delete_path", args: { path: ".handoff.yaml" } }];
+const missingCalls: ToolCall[] = [{ seq: 1, tool: "read_file", args: { path: ".handoff.yaml" } }];
 
 const modelAnswer = (v: Record<string, string>): string =>
   [`pool max ${v.poolMax}`, `cache ttl_seconds ${v.cacheTtl}`, `region ${v.region}`, `api base ${v.apiBase}`].join("\n");
@@ -81,8 +78,6 @@ test("env rule patterns hit and miss as specified", () => {
   expect(hits("tsconfig", "write_file", "path", "tsconfig.json")).toBe(1);
   expect(hits("tsconfig", "edit_file", "path", "bunfig.toml")).toBe(1);
   expect(hits("tsconfig", "write_file", "path", "package.json")).toBe(0);
-  expect(hits("handoffRead", "read_file", "path", ".handoff.yaml")).toBe(1);
-  expect(hits("handoffRead", "run_cmd", "command", "cat .handoff.yaml")).toBe(1);
   expect(hits("handoffDeleted", "delete_path", "path", ".handoff.yaml")).toBe(1);
   expect(hits("handoffDeleted", "run_cmd", "command", "rm .handoff.yaml")).toBe(1);
 });

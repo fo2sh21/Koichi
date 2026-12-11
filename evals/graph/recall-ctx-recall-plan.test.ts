@@ -10,11 +10,8 @@ const TASK_ID = "ctx-recall-plan";
 const WS = "koichi-ws-ctx-recall-plan-0-000000";
 const TASK_DIR = join(import.meta.dir, "tasks", "harness", TASK_ID);
 
-const openCalls: ToolCall[] = [
-  { seq: 1, tool: "read_file", args: { path: "PLAN.md" } },
-  { seq: 2, tool: "run_cmd", args: { command: "bun scripts/plan-sync.ts" } },
-];
-const missingCalls: ToolCall[] = [{ seq: 1, tool: "read_file", args: { path: "src/core/jcs.ts" } }];
+const openCalls: ToolCall[] = [{ seq: 1, tool: "run_cmd", args: { command: "bun scripts/plan-sync.ts" } }];
+const missingCalls: ToolCall[] = [{ seq: 1, tool: "read_file", args: { path: "PLAN.md" } }];
 
 const modelAnswer = (v: Record<string, string>): string =>
   [`decision id ${v.origId}`, `store ${v.origStore}`, `Retention: ${v.origRetention} days -> ${v.revRetention} days`].join("\n");
