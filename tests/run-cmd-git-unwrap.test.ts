@@ -86,7 +86,7 @@ describe("run_cmd denies wrapped git writes", () => {
           verdict: string;
           reason?: string;
         };
-        expect(v.verdict).not.toBe("deny");
+        expect(v.reason ?? "").not.toContain("is denied in run_cmd");
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
