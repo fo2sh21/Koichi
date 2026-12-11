@@ -159,6 +159,8 @@ describe("context_file event replay", () => {
       const rseq = resulted(db, "r", "read_file", pid, {
         path: "seen.txt",
         abs: join(rootReal, "seen.txt"),
+        size_at_check: 5,
+        bytes_read: 5,
         truncated: false,
         content: "seen\n",
       });
@@ -246,6 +248,74 @@ describe("context_file event replay", () => {
       const out = contextFileTool.run({ path: "r.txt", at: rseq }, ctxFor(root, stateDir, db)) as Out;
       expect(out).toMatchObject({ found: true, content: "v1\n", source: "checkpoint", exact: false });
       expect(out.note).toContain(`rollback at #${rseq}`);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("an outline or partial read is not taken as the file's content", () => {
+    const { root, rootReal, stateDir } = scratch();
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      const a = proposed(db, "r", "read_file", { path: "big.ts" });
+      resulted(db, "r", "read_file", a, { path: "big.ts", abs: join(rootReal, "big.ts"), size_at_check: 9000, outline: true, content: "outline" });
+      const b = proposed(db, "r", "read_file", { path: "big.ts" });
+      const seq = resulted(db, "r", "read_file", b, { path: "big.ts", abs: join(rootReal, "big.ts"), size_at_check: 9000, truncated: false, content: "shrunk" });
+      expect(contextFileTool.run({ path: "big.ts", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ found: false });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a failed run_cmd or any other non-read tool after the source gives exact:false", () => {
+    const { root, rootReal, stateDir } = scratch();
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      const pid = proposed(db, "r", "write_file", { path: "t.txt", content: "v\n" });
+      const wseq = resulted(db, "r", "write_file", pid, { path: "t.txt", abs: join(rootReal, "t.txt"), postSha256: sha256Hex("v\n") });
+      const c = proposed(db, "r", "run_cmd", { command: "node gen.js" });
+      const cseq = appendEvent(db, "r", "tool.result", { tool: "run_cmd", proposalId: c, ok: false, error: "timed out" }, { actor: "kernel" }).seq;
+      const s = proposed(db, "r", "run_script", { script: "x" });
+      const sseq = resulted(db, "r", "run_script", s, { ok: true });
+      const ctx = ctxFor(root, stateDir, db);
+      expect(contextFileTool.run({ path: "t.txt", at: wseq }, ctx)).toMatchObject({ exact: true });
+      const out = contextFileTool.run({ path: "t.txt", at: sseq }, ctx) as Out;
+      expect(out).toMatchObject({ found: true, content: "v\n", source: "events", exact: false });
+      expect(out.note).toContain(`run_cmd at #${cseq}`);
+      expect(out.note).toContain(`run_script at #${sseq}`);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("move_path away from the file, with the real output fields, gives existed:false", () => {
+    const { root, rootReal, stateDir } = scratch();
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      writeFileSync(join(root, "m.txt"), "m\n");
+      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const pid = proposed(db, "r", "move_path", { from: "m.txt", to: "n.txt" });
+      const seq = resulted(db, "r", "move_path", pid, { from: "m.txt", to: "n.txt", fromAbs: join(rootReal, "m.txt"), abs: join(rootReal, "n.txt"), fromKind: "file" });
+      expect(contextFileTool.run({ path: "m.txt", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ found: true, existed: false, source: "events", exact: true });
+      expect(contextFileTool.run({ path: "n.txt", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ exact: false });
+    } finally {
+      db.close();
+    }
+  });
+
+  test.if(process.platform === "win32")("a write under a differently cased path still counts on Windows", () => {
+    const { root, rootReal, stateDir } = scratch();
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r");
+      writeFileSync(join(root, "Case.txt"), "old\n");
+      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const pid = proposed(db, "r", "write_file", { path: "case.TXT", content: "new\n" });
+      const seq = resulted(db, "r", "write_file", pid, { path: "case.TXT", abs: join(rootReal, "case.TXT"), postSha256: sha256Hex("new\n") });
+      expect(contextFileTool.run({ path: "Case.txt", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ content: "new\n", source: "events", exact: true });
     } finally {
       db.close();
     }

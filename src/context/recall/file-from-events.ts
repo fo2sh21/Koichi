@@ -27,9 +27,41 @@ function parse(payload: string): Record<string, unknown> {
   }
 }
 
+const PATH_TOOLS = new Set(["read_file", "write_file", "edit_file", "delete_path", "move_path"]);
+const NO_FILE_EFFECT = new Set([
+  "list_dir",
+  "search_corpus",
+  "outline",
+  "read_symbol",
+  "find_symbol",
+  "repo_map",
+  "todo",
+  "ask_user",
+  "current_time",
+  "request_tool",
+  "request_toolset",
+  "note_decision",
+  "web_fetch",
+  "history_find",
+  "history_expand",
+  "context_list",
+  "context_expand",
+  "context_fold",
+  "context_file",
+]);
+
+const fold = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+
 function eventRel(rootReal: string, cand: unknown): string | null {
   if (typeof cand !== "string" || cand.length === 0) return null;
-  return relative(rootReal, resolve(rootReal, cand)).replaceAll("\\", "/");
+  return fold(relative(rootReal, resolve(rootReal, cand)).replaceAll("\\", "/"));
+}
+
+function fullRead(args: Record<string, unknown>, out: Record<string, unknown>): string | null {
+  const content = out["content"];
+  if (typeof content !== "string" || out["truncated"] === true || out["outline"] === true || out["unchanged"] === true) return null;
+  if (!Object.keys(args).every((k) => k === "path")) return null;
+  return out["size_at_check"] === Buffer.byteLength(content, "utf8") ? content : null;
 }
 
 function applyEdit(before: string, oldS: string, newS: string, replaceAll: boolean): string | null {
@@ -69,12 +101,13 @@ export function fileFromEvents(
     }
     if (e.kind !== "tool.result") continue;
     const p = parse(e.payload);
-    if (p["error"] !== undefined) continue;
     const prop = typeof p["proposalId"] === "number" ? proposals.get(p["proposalId"] as number) : undefined;
+    const tool = prop?.tool ?? (typeof p["tool"] === "string" ? (p["tool"] as string) : "?");
+    if (p["error"] !== undefined && PATH_TOOLS.has(tool)) continue;
     const output = p["output"];
     pairs.push({
       seq: e.seq,
-      tool: prop?.tool ?? (typeof p["tool"] === "string" ? (p["tool"] as string) : "?"),
+      tool,
       args: prop?.args ?? {},
       result: typeof output === "object" && output !== null ? (output as Record<string, unknown>) : {},
     });
@@ -86,13 +119,14 @@ export function fileFromEvents(
   const problems: { seq: number; why: string }[] = [];
   const taints: number[] = [];
 
+  const relKey = fold(rel);
   const matchOf = (cands: readonly unknown[]): "file" | "parent" | null => {
     let parent = false;
     for (const c of cands) {
       const r = eventRel(rootReal, c);
       if (r === null) continue;
-      if (r === rel) return "file";
-      if (r.length > 0 && rel.startsWith(`${r}/`)) parent = true;
+      if (r === relKey) return "file";
+      if (r.length > 0 && relKey.startsWith(`${r}/`)) parent = true;
     }
     return parent ? "parent" : null;
   };
@@ -104,16 +138,16 @@ export function fileFromEvents(
       known = null;
       continue;
     }
-    if (tool === "run_cmd") {
+    if (NO_FILE_EFFECT.has(tool)) continue;
+    if (!PATH_TOOLS.has(tool)) {
       taints.push(seq);
       continue;
     }
     if (tool === "read_file") {
-      if (!Object.keys(args).every((k) => k === "path")) continue;
-      if (result["truncated"] === true) continue;
-      if (typeof result["content"] !== "string") continue;
+      const content = fullRead(args, result);
+      if (content === null) continue;
       if (matchOf([result["path"], result["abs"], args["path"]]) !== "file") continue;
-      known = { content: result["content"] as string, from: seq };
+      known = { content, from: seq };
       problems.length = 0;
       continue;
     }
@@ -193,10 +227,6 @@ export function fileFromEvents(
       }
       continue;
     }
-    if (matchOf([result["path"], result["abs"], result["to"], args["path"]]) === "file") {
-      problems.push({ seq, why: `${tool} at #${seq} is not replayable` });
-      known = null;
-    }
   }
 
   const freshTaints = known === null ? [] : taints.filter((s) => s > known.from);
@@ -205,7 +235,7 @@ export function fileFromEvents(
   }
   const seqs = [...problems.map((p) => p.seq), ...freshTaints].sort((a, b) => a - b);
   const bits = problems.map((p) => p.why);
-  for (const s of freshTaints) bits.push(`run_cmd at #${s} may have changed the file`);
+  for (const s of freshTaints) bits.push(`${pairs.find((x) => x.seq === s)?.tool ?? "a tool"} at #${s} may have changed the file`);
   const out: Extract<FileFromEvents, { exact: false }> = {
     exact: false,
     reason: bits.length > 0 ? bits.join("; ") : "no tool event covers the file",
