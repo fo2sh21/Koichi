@@ -1,4 +1,5 @@
 export const SPILL_THRESHOLD = 8000;
+export const SPILL_BANNER_PREFIX = "[output spilled: ";
 const HEAD = 30;
 const TAIL = 25;
 const MAX_DIAGNOSTIC = 60;
@@ -17,7 +18,7 @@ export function elide(text: string, blobRef: string): string {
   const middle = lines.slice(HEAD, Math.max(HEAD, lines.length - TAIL));
   const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, MAX_DIAGNOSTIC);
   const omitted = middle.length - diagnostic.length;
-  const banner = `[output spilled: ${text.length} chars, ${lines.length} lines; full text in blob ${blobRef}; showing the first ${head.length} lines, ${diagnostic.length} diagnostic lines from the ${middle.length} in between, and the last ${tail.length} lines]`;
+  const banner = `${SPILL_BANNER_PREFIX}${text.length} chars, ${lines.length} lines; full text in blob ${blobRef}; showing the first ${head.length} lines, ${diagnostic.length} diagnostic lines from the ${middle.length} in between, and the last ${tail.length} lines]`;
   return [
     banner,
     ...head.map(clip),
