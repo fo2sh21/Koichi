@@ -20,13 +20,14 @@ export interface CompactionDeps {
   summarize: Summarizer;
   keepTail?: number;
   label?: (text: string, seqFrom: number, seqTo: number) => string;
-  strategies?: readonly ("stash" | "stale_reads" | "mask" | "summarize")[];
+  strategies?: readonly ("stash" | "stale_reads" | "clean_failures" | "mask" | "summarize")[];
   stash?: () => number | undefined;
   staleReads?: () => number | undefined;
+  cleanFailures?: () => number | undefined;
 }
 
 export interface CompactionStep {
-  strategy: "stash" | "stale_reads" | "mask" | "summarize";
+  strategy: "stash" | "stale_reads" | "clean_failures" | "mask" | "summarize";
   tokensBefore: number;
   tokensAfter: number;
   seq?: number;
@@ -38,7 +39,7 @@ export interface CompactionResult {
   underTarget: boolean;
 }
 
-const STRATEGIES = ["stash", "stale_reads", "mask", "summarize"] as const;
+const STRATEGIES = ["stash", "stale_reads", "clean_failures", "mask", "summarize"] as const;
 
 export function measureLive(db: Database, runId: string, prefixBytes: string): number {
   return measureContext({ prefixBytes, items: liveRows(db, runId).map((r) => r.item) }).tokens;
@@ -121,6 +122,16 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const afterLive = measureLive(db, runId, deps.prefixBytes);
         const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
         steps.push({ strategy: "stale_reads", tokensBefore: tokens, tokensAfter: after, seq });
+        tokens = after;
+      }
+    } else if (strategy === "clean_failures") {
+      if (!deps.cleanFailures) continue;
+      const beforeLive = measureLive(db, runId, deps.prefixBytes);
+      const seq = deps.cleanFailures();
+      if (seq !== undefined) {
+        const afterLive = measureLive(db, runId, deps.prefixBytes);
+        const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
+        steps.push({ strategy: "clean_failures", tokensBefore: tokens, tokensAfter: after, seq });
         tokens = after;
       }
     } else if (strategy === "mask") {

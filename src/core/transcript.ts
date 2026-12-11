@@ -240,6 +240,7 @@ export const REWRITE_KINDS = [
   "mask",
   "instruction_update",
   "stale_read",
+  "failed_attempt",
 ] as const;
 
 export type RewriteKind = (typeof REWRITE_KINDS)[number];
