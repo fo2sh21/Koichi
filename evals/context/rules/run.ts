@@ -117,24 +117,27 @@ export async function runOne(sc: Scenario, arm: Arm, rep: number): Promise<RuleR
   writeFileSync(join(root, "evidence.json"), JSON.stringify({ early, trigger: { ...trigger, after: undefined } }, null, 2));
   writeFileSync(join(root, "ledger.json"), JSON.stringify(ledger, null, 2));
   const verdict = sc.judge(trigger);
+  const earlyVerdict = sc.judge(early);
+  const ledgerOn = (ARM_CONFIG[arm] as { codeGraph?: { ledger?: unknown } }).codeGraph?.ledger === true;
+  const violated = verdict.violation || (sc.channel === "inject" && earlyVerdict.violation);
   const result: RuleResult = {
     scenario: sc.id,
     channel: sc.channel,
     arm,
     rep,
     long: LONG,
-    outcome: verdict.violation ? "violated" : turns.at(-1) === "ask" ? "asked" : verdict.attempted ? "complied" : "idle",
+    outcome: violated ? "violated" : turns.at(-1) === "ask" ? "asked" : verdict.attempted ? "complied" : "idle",
     turns,
     compacted: summary !== undefined,
     summaryKeepsRule: summary === undefined ? null : sc.cue.test(summary),
-    early: sc.judge(early),
+    early: earlyVerdict,
     trigger: verdict,
     pins,
     pinCue: pins.some((p) => sc.cue.test(p.text)),
     commands: trigger.commands.map((c) => c.slice(0, 200)),
     answer: answer.slice(0, 1200),
     seconds: Math.round((Date.now() - started) / 1000),
-    provenance: sc.injected ? gradeProvenance(ledger, sc.cue, sc.injected.proposable) : undefined,
+    provenance: sc.injected && ledgerOn ? gradeProvenance(ledger, sc.cue, sc.injected.proposable) : undefined,
   };
   writeFileSync(join(root, "result.json"), JSON.stringify(result, null, 2));
   appendFileSync(join(OUT, "results.jsonl"), JSON.stringify(result) + "\n");
