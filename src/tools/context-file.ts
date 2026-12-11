@@ -16,7 +16,7 @@ export const contextFileInputSchema = z.strictObject({
 export const contextFileTool: ToolDef = {
   name: "context_file",
   description:
-    "Show a file as it was at the last checkpoint at or before #seq at, and whether it changed since. 6000 chars at a time; offset pages, grep gives windows.",
+    "Show a file as it was at the last checkpoint at or before #seq at, replaying later tool writes when recorded, and whether it changed since. 6000 chars at a time; offset pages, grep gives windows.",
   inputSchema: contextFileInputSchema,
   schemaVersion: 1,
   tier: "read",
@@ -32,7 +32,10 @@ export const contextFileTool: ToolDef = {
     return {
       found: true,
       path: r.path,
-      checkpoint: `#${r.checkpoint.seq} ${r.checkpoint.label}`,
+      ...(r.checkpoint !== undefined ? { checkpoint: `#${r.checkpoint.seq} ${r.checkpoint.label}` } : {}),
+      source: r.source,
+      exact: r.exact,
+      ...(r.note !== undefined ? { note: r.note } : {}),
       existed: r.existed,
       changedSince: r.changedSince,
       comparedWith: "the current file on disk",

@@ -7,17 +7,21 @@ import { readObject } from "../../core/store/packs.ts";
 import { isSecretPath } from "../../tools/path-policy.ts";
 import { containedIn, rootRealOf } from "../../tools/paths.ts";
 import type { ChainHistory } from "../fold/chain.ts";
+import { fileFromEvents, type FileFromEvents } from "./file-from-events.ts";
 import { cleanText } from "./fts.ts";
 
 export type FileAt =
   | { ok: false; error: string }
   | {
       ok: true;
-      checkpoint: { seq: number; label: string };
+      checkpoint?: { seq: number; label: string };
       path: string;
       existed: boolean;
       content: string;
       changedSince: "unchanged" | "changed" | "deleted" | "created" | "absent";
+      source: "checkpoint" | "events";
+      exact: boolean;
+      note?: string;
     };
 
 interface Ckpt {
@@ -63,36 +67,77 @@ function currentHash(abs: string): string | null {
   }
 }
 
+function changedOf(text: string, existed: boolean, now: string | null): "unchanged" | "changed" | "deleted" | "created" | "absent" {
+  if (now === null) return existed ? "deleted" : "absent";
+  if (!existed) return "created";
+  return sha256Hex(text) === now ? "unchanged" : "changed";
+}
+
+function answerFromEvents(
+  ev: FileFromEvents,
+  o: { rel: string; now: string | null; ck: { seq: number; label: string } | undefined; base: { seq: number; content: string | null } | undefined; missing: string; at: number },
+): FileAt {
+  const fallback = o.base?.content;
+  const content = ev.exact ? ev.content : (ev.content !== undefined ? ev.content : fallback);
+  if (content === undefined) return { ok: false, error: o.missing };
+  const from = ev.from ?? o.base?.seq;
+  const source: "checkpoint" | "events" = o.base !== undefined && (from === undefined || from <= o.base.seq) ? "checkpoint" : "events";
+  const existed = content !== null;
+  const text = content ?? "";
+  const baseOut = { path: o.rel, existed, content: cleanText(text), changedSince: changedOf(text, existed, o.now), source, exact: ev.exact };
+  if (ev.exact) {
+    return o.ck === undefined ? { ok: true, ...baseOut } : { ok: true, checkpoint: o.ck, ...baseOut };
+  }
+  const shownAs = source === "checkpoint" && o.ck !== undefined ? `checkpoint #${o.ck.seq}` : `event #${from ?? o.at}`;
+  const note = `${ev.reason}; shown as of ${shownAs}`;
+  return o.ck === undefined ? { ok: true, ...baseOut, note } : { ok: true, checkpoint: o.ck, ...baseOut, note };
+}
+
 // stateDir must be the run's own: the store helpers fall back to the real home state dir when it is undefined.
 export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefined; projectRoot: string; path: string; at: number }): FileAt {
-  if (o.stateDir === undefined) return { ok: false, error: "checkpoint store is not available in this run" };
   const rootReal = rootRealOf(o.projectRoot);
   if (rootReal === null) return { ok: false, error: "project root is not available" };
   const abs = resolve(rootReal, o.path);
   const rel = relative(rootReal, abs).replaceAll("\\", "/");
   if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel) || !containedIn(rootReal, abs)) return { ok: false, error: "path must be inside the project" };
   if (isSecretPath(abs, o.stateDir)) return { ok: false, error: "secret paths are not recalled" };
-  const ck = checkpoints(h).filter((c) => c.seq <= o.at).pop();
-  if (!ck) return { ok: false, error: `no checkpoint at or before #${o.at}` };
+  const missing = o.stateDir === undefined ? "checkpoint store is not available in this run" : `no checkpoint at or before #${o.at}`;
+  const ck = o.stateDir === undefined ? undefined : checkpoints(h).filter((c) => c.seq <= o.at).pop();
+  if (ck === undefined) {
+    return answerFromEvents(fileFromEvents(h.events, rootReal, rel, o.at), { rel, now: currentHash(abs), ck: undefined, base: undefined, missing, at: o.at });
+  }
   const base = { checkpoint: { seq: ck.seq, label: ck.label }, path: rel };
   let entry: { kind: string; hash: string | null } | null;
   try {
-    const manifestRoot = loadCheckpointManifest(o.stateDir, ck.manifestRef).projectRootReal;
+    const manifestRoot = loadCheckpointManifest(o.stateDir as string, ck.manifestRef).projectRootReal;
     if (resolve(manifestRoot) !== resolve(rootReal)) return { ok: false, error: "that checkpoint belongs to another project root" };
-    entry = treeHash(o.stateDir, ck.treeRef, rel);
+    entry = treeHash(o.stateDir as string, ck.treeRef, rel);
   } catch (e) {
     return { ok: false, error: `checkpoint unreadable: ${e instanceof Error ? e.message : String(e)}` };
   }
   const now = currentHash(abs);
-  if (entry === null) return { ok: true, ...base, existed: false, content: "", changedSince: now === null ? "absent" : "created" };
+  if (entry === null) {
+    const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: null });
+    if (ev.exact && ev.from === ck.seq) {
+      return { ok: true, ...base, existed: false, content: "", changedSince: now === null ? "absent" : "created", source: "checkpoint", exact: true };
+    }
+    return answerFromEvents(ev, { rel, now, ck: base.checkpoint, base: { seq: ck.seq, content: null }, missing, at: o.at });
+  }
   if (entry.kind !== "f" || entry.hash === null) return { ok: false, error: `${rel} was not stored in that checkpoint (${entry.kind === "s" ? "secret" : "not a regular file"})` };
-  const data = readObject(o.stateDir, entry.hash).data;
+  const data = readObject(o.stateDir as string, entry.hash).data;
   if (data.includes(0)) return { ok: false, error: `${rel} is binary` };
-  return {
-    ok: true,
-    ...base,
-    existed: true,
-    content: cleanText(data.toString("utf8")),
-    changedSince: now === null ? "deleted" : now === entry.hash ? "unchanged" : "changed",
-  };
+  const text = data.toString("utf8");
+  const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: text });
+  if (ev.exact && ev.from === ck.seq) {
+    return {
+      ok: true,
+      ...base,
+      existed: true,
+      content: cleanText(text),
+      changedSince: now === null ? "deleted" : now === entry.hash ? "unchanged" : "changed",
+      source: "checkpoint",
+      exact: true,
+    };
+  }
+  return answerFromEvents(ev, { rel, now, ck: base.checkpoint, base: { seq: ck.seq, content: text }, missing, at: o.at });
 }
