@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { gitDestroysWork } from "./git-destructive.ts";
+import { wrappedArgvs } from "./git-write-unwrap.ts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -185,6 +186,10 @@ function checkRunCmd(
     if (gitConfigDeny) return { reason: gitConfigDeny };
     const gitDeny = deniedGitWriteReason(stage.argv);
     if (gitDeny) return { reason: gitDeny };
+    for (const inner of wrappedArgvs(stage.argv)) {
+      const innerDeny = deniedGitWriteReason(inner);
+      if (innerDeny) return { reason: innerDeny };
+    }
     const channelDeny = channelDenyReason(stage.argv, { stateDir: opts?.stateDir, cwdAbs });
     if (channelDeny) return { reason: channelDeny };
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });
