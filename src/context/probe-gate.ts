@@ -98,14 +98,16 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   if (tests !== null) probes.push(tests);
   if (next !== null && next.trim() !== "") probes.push({ name: "next_step", value: next.slice(0, MAX_VALUE) });
   const seenValues = new Set<string>();
+  let valueCount = 0;
   for (const r of [...valueRuns].sort((a, b) => b.order - a.order)) {
     for (const f of valueFacts(r.output)) {
       if (seenValues.has(f)) continue;
       seenValues.add(f);
-      if (probes.filter((p) => p.name === "value").length >= MAX_VALUE_PROBES) break;
+      if (valueCount >= MAX_VALUE_PROBES) break;
       probes.push({ name: "value", value: f });
+      valueCount++;
     }
-    if (probes.filter((p) => p.name === "value").length >= MAX_VALUE_PROBES) break;
+    if (valueCount >= MAX_VALUE_PROBES) break;
   }
   return probes;
 }
@@ -117,14 +119,13 @@ function countFound(hay: string, n: number, words: string): boolean {
 }
 
 function foundValue(hay: string, value: string): boolean {
-  if (hay.includes(normalizeClaim(value))) return true;
   const eq = value.indexOf("=");
   if (eq < 0) return false;
   const key = normalizeClaim(value.slice(0, eq));
   const val = normalizeClaim(value.slice(eq + 1));
   if (!key || !val) return false;
   const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`).test(hay);
+  return new RegExp(`(?<![a-z0-9_])${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`).test(hay);
 }
 
 function found(hay: string, p: ProbeSpec): boolean {

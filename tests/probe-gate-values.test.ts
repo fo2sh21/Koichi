@@ -65,4 +65,10 @@ describe("probe gate value probes", () => {
     expect(out.text).toContain("- Value printed once: error_rate=0.020");
     expect(out.text).toContain("- Value printed once: queue_depth=6773");
   });
+
+  test("a shorter key does not match inside a longer key", () => {
+    const probes = [{ name: "value" as const, value: "rate=0.020" }];
+    expect(runProbes("error_rate=0.020", probes)[0]!.found).toBe(false);
+    expect(runProbes("rate=0.020", probes)[0]!.found).toBe(true);
+  });
 });

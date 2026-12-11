@@ -42,4 +42,14 @@ describe("valueFacts", () => {
   test("empty output yields no facts", () => {
     expect(valueFacts("")).toEqual([]);
   });
+
+  test("rejects partial tokens", () => {
+    expect(valueFacts("version=1.2.3")).toEqual([]);
+    expect(valueFacts("commit=1a2b3c")).toEqual([]);
+    expect(valueFacts("at tests/x.test.ts:18:38")).toEqual([]);
+  });
+
+  test("trailing sentence period still yields the value", () => {
+    expect(valueFacts("error_rate=0.020.")).toEqual(["error_rate=0.020"]);
+  });
 });
