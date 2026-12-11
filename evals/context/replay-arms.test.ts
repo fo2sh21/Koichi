@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { REPLAY_ARMS, armSetup } from "./replay-arms.ts";
+import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-config.ts";
 
 describe("replay-arms", () => {
   test("REPLAY_ARMS order", () => {
-    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards"]);
+    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best"]);
   });
   test("nofold setup", () => {
     expect(armSetup("nofold", "C:\\h\\x")).toEqual({
@@ -22,5 +23,84 @@ describe("replay-arms", () => {
       env: {},
       config: { codeGraph: { historyTools: true } },
     });
+  });
+  test("stale setup", () => {
+    expect(armSetup("stale", "C:\\h\\x")).toEqual({
+      env: {},
+      config: { codeGraph: { staleReads: true } },
+    });
+  });
+  test("clean setup", () => {
+    expect(armSetup("clean", "C:\\h\\x")).toEqual({
+      env: {},
+      config: { codeGraph: { cleanFailures: true } },
+    });
+  });
+  test("breaks setup", () => {
+    expect(armSetup("breaks", "C:\\h\\x")).toEqual({
+      env: {},
+      config: { codeGraph: { breakPoints: true } },
+    });
+  });
+  test("gist setup", () => {
+    expect(armSetup("gist", "C:\\h\\x")).toEqual({
+      env: {
+        M6_GIST_CHECK: "1",
+        BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
+      },
+      config: {},
+    });
+  });
+  test("trims setup", () => {
+    expect(armSetup("trims", "C:\\h\\x")).toEqual({
+      env: {},
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true } },
+    });
+  });
+  test("best setup", () => {
+    expect(armSetup("best", "C:\\h\\x")).toEqual({
+      env: {
+        M6_GIST_CHECK: "1",
+        BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
+      },
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true } },
+    });
+  });
+  test("codeGraph flags round-trip through parse and effective", () => {
+    const cases = [
+      { arm: "cards" as const, flags: { historyTools: true } },
+      { arm: "stale" as const, flags: { staleReads: true } },
+      { arm: "clean" as const, flags: { cleanFailures: true } },
+      { arm: "breaks" as const, flags: { breakPoints: true } },
+      { arm: "trims" as const, flags: { staleReads: true, cleanFailures: true, breakPoints: true } },
+      {
+        arm: "best" as const,
+        flags: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true },
+      },
+    ];
+    for (const c of cases) {
+      const setup = armSetup(c.arm, "C:\\h\\x");
+      const raw = (setup.config as { codeGraph: unknown }).codeGraph;
+      const warnings: string[] = [];
+      const parsed = parseCodeGraph("test", raw, warnings);
+      expect(warnings).toEqual([]);
+      const eff = effectiveCodeGraph(parsed, undefined);
+      for (const [k, v] of Object.entries(c.flags)) {
+        expect((eff as unknown as Record<string, unknown>)[k]).toBe(v);
+      }
+      expect(warnings).toEqual([]);
+    }
+  });
+  test("gist/best env preload without effective window, others empty", () => {
+    const preload = "--preload C:/h/x/evals/context/governor-preload.ts";
+    for (const arm of ["gist", "best"] as const) {
+      const setup = armSetup(arm, "C:\\h\\x");
+      expect(setup.env["M6_GIST_CHECK"]).toBe("1");
+      expect(setup.env["BUN_OPTIONS"]).toBe(preload);
+      expect("M6_EFFECTIVE_WINDOW" in setup.env).toBe(false);
+    }
+    for (const arm of ["fold", "stale", "clean", "breaks", "trims"] as const) {
+      expect(armSetup(arm, "C:\\h\\x").env).toEqual({});
+    }
   });
 });
