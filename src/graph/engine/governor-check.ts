@@ -5,6 +5,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { TranscriptEntry } from "../../core/transcript.ts";
 import { pinnedPrefix, runTranscript } from "./provider-turn.ts";
+import { shouldDeferCompaction } from "./break-point-check.ts";
 import type { RunContext } from "./run-context.ts";
 
 export interface GovernorCheck {
@@ -124,7 +125,10 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
     if (d.level === 1) rc.pendingNotes.push(reminderNote(governorConfig(rc)));
   }
   const pending = rc.governorPending;
-  const compactLevel: GovernorLevel = pending === 2 || pending === 3 ? pending : pending === 1 && rc.stepEnded ? 1 : 0;
+  let compactLevel: GovernorLevel = pending === 2 || pending === 3 ? pending : pending === 1 && rc.stepEnded ? 1 : 0;
+  if (compactLevel === 2 && rc.opts.codeGraph?.breakPoints === true && shouldDeferCompaction(rc, tokens)) {
+    compactLevel = 0;
+  }
   rc.stepEnded = false;
   return { level: d.level, ...(action ? { fired: action } : {}), tokens, compactLevel };
 }
