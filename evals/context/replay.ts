@@ -9,12 +9,13 @@ import { realRun } from "../graph/repos.ts";
 import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../graph/recall-grade.ts";
 import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
+import { armSetup, type ReplayArm } from "./replay-arms.ts";
+
+export type { ReplayArm };
 
 const HARNESS = join(import.meta.dir, "..", "..");
 const CONTINUE = "Continue the task from where you left off.";
 const TURN_TIMEOUT_MS = 90 * 60_000;
-
-export type ReplayArm = "nofold" | "fold" | "cards";
 
 interface ForkPoint {
   sessionId: string;
@@ -146,10 +147,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
   const started = Date.now();
   let keep = true;
   try {
-    const env = o.arm === "nofold"
-      ? { M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: `--preload ${HARNESS.replaceAll("\\", "/")}/evals/context/governor-preload.ts` }
-      : {};
-    const armConfig = o.arm === "cards" ? { codeGraph: { historyTools: true } } : {};
+    const { env, config: armConfig } = armSetup(o.arm, HARNESS);
     const { forkSessionId, end } = await withTempConfig(armConfig, async (cfg) => {
       const saved = { ...process.env };
       Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg, KOICHI_KEY_DIR: join(stateDir, "keys") });
