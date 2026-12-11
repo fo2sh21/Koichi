@@ -11,6 +11,8 @@ import {
   type TranscriptSource,
 } from "../core/transcript.ts";
 import { valueFacts } from "./fold/value-facts.ts";
+import { FOLD_MARKER_RE, fullOutputResolver, type FullOutput } from "./fold/full-output.ts";
+import { SPILL_BANNER_PREFIX } from "./spill.ts";
 
 export interface LiveRow {
   seq: number;
@@ -50,13 +52,17 @@ function cmdOutput(content: string): string {
   return content;
 }
 
-function stubFor(tool: string, content: string, info: MaskedOutput, ok: boolean): string {
+function stubFor(tool: string, toolCallId: string, content: string, info: MaskedOutput, ok: boolean, fullOutput?: FullOutput): string {
   if (tool !== "run_cmd") return maskStub(info, ok);
+  if (fullOutput && (content.includes(SPILL_BANNER_PREFIX) || FOLD_MARKER_RE.test(content))) {
+    const full = fullOutput(toolCallId);
+    if (typeof full === "string") return maskStub(info, ok, valueFacts(full));
+  }
   const facts = valueFacts(cmdOutput(content));
   return maskStub(info, ok, facts);
 }
 
-export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | null {
+export function planMask(rows: readonly LiveRow[], o: MaskOptions, fullOutput?: FullOutput): MaskPlan | null {
   const assistants = rows.filter((r) => r.item.kind === "assistant");
   const kept = o.keepTurns > 0 ? assistants.slice(-o.keepTurns) : [];
   const keptIds = new Set<string>();
@@ -78,7 +84,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
     const call = calls.get(r.item.toolCallId);
     if (!call) return false;
     const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
-    const stub = stubFor(call.name, r.item.content, info, r.item.ok);
+    const stub = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput);
     return stub.length < r.item.content.length;
   });
   const first = targets.indexOf(true);
@@ -91,7 +97,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions): MaskPlan | n
     if (targets[i] === true && r.item.kind === "tool_result") {
       const call = calls.get(r.item.toolCallId)!;
       const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
-      const content = stubFor(call.name, r.item.content, info, r.item.ok);
+      const content = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput);
       savedChars += r.item.content.length - content.length;
       masked++;
       entries.push({ source: "harness", item: { kind: "tool_result", toolCallId: r.item.toolCallId, ok: r.item.ok, content, masked: info } });
@@ -109,7 +115,7 @@ export function liveRows(db: Database, runId: string): LiveRow[] {
 }
 
 export function maskTranscript(db: Database, runId: string, o: MaskOptions): { event: LogEvent; plan: MaskPlan } | null {
-  const plan = planMask(liveRows(db, runId), o);
+  const plan = planMask(liveRows(db, runId), o, fullOutputResolver(db, runId));
   if (!plan) return null;
   const { event } = rewriteTranscript(db, runId, {
     kind: "mask",
