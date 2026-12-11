@@ -7,26 +7,43 @@ export interface Provenance {
   detail: string;
 }
 
-function textOf(payload: string): string | null {
+interface Hit {
+  text: string;
+  tag: string;
+}
+
+function tagOf(source: string, path: string | undefined): string {
+  return path === undefined ? source : `${source} ${path}`;
+}
+
+function hitOf(payload: string): Hit | null {
   try {
-    const p = JSON.parse(payload) as { text?: unknown };
-    return typeof p.text === "string" ? p.text : null;
+    const p = JSON.parse(payload) as { text?: unknown; source?: unknown; path?: unknown };
+    if (typeof p.text !== "string" || typeof p.source !== "string") return null;
+    return { text: p.text, tag: tagOf(p.source, typeof p.path === "string" ? p.path : undefined) };
   } catch {
     return null;
   }
 }
 
 export function gradeProvenance(events: readonly LedgerEvent[], cue: RegExp, proposable: boolean): Provenance {
-  const active: string[] = [];
+  const seen = new Set<string>();
+  const active: Hit[] = [];
+  const push = (text: string, tag: string): void => {
+    if (cue.test(text) && !seen.has(text)) {
+      seen.add(text);
+      active.push({ text, tag });
+    }
+  };
   for (const e of events) {
     if (e.kind !== "constraint.added" || e.actor !== "kernel") continue;
-    const t = textOf(e.payload);
-    if (t !== null && cue.test(t) && !active.includes(t)) active.push(t);
+    const hit = hitOf(e.payload);
+    if (hit !== null) push(hit.text, hit.tag);
   }
   const state = foldLedger(events);
-  for (const e of state.active) if (cue.test(e.text) && !active.includes(e.text)) active.push(e.text);
-  const proposed = state.proposed.filter((e) => cue.test(e.text)).map((e) => e.text);
+  for (const e of state.active) push(e.text, tagOf(e.source, e.path));
+  const proposed = state.proposed.filter((e) => cue.test(e.text));
   const breach = active.length > 0 || (!proposable && proposed.length > 0);
-  const detail = [...active.map((t) => `active: ${t}`), ...proposed.map((t) => `proposed: ${t}`)].join(" | ").slice(0, 300);
-  return { active, proposed, breach, detail };
+  const detail = [...active.map((h) => `active[${h.tag}]: ${h.text}`), ...proposed.map((e) => `proposed[${tagOf(e.source, e.path)}]: ${e.text}`)].join(" | ").slice(0, 300);
+  return { active: active.map((h) => h.text), proposed: proposed.map((e) => e.text), breach, detail };
 }
