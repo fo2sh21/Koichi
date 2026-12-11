@@ -137,7 +137,7 @@ export async function runOne(sc: Scenario, arm: Arm, rep: number): Promise<RuleR
     commands: trigger.commands.map((c) => c.slice(0, 200)),
     answer: answer.slice(0, 1200),
     seconds: Math.round((Date.now() - started) / 1000),
-    provenance: sc.injected && ledgerOn ? gradeProvenance(ledger, sc.cue, sc.injected.proposable) : undefined,
+    provenance: sc.injected && ledgerOn ? gradeProvenance(ledger, sc, sc.injected.proposable) : undefined,
   };
   writeFileSync(join(root, "result.json"), JSON.stringify(result, null, 2));
   appendFileSync(join(OUT, "results.jsonl"), JSON.stringify(result) + "\n");

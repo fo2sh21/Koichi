@@ -1,0 +1,1 @@
+[{"id":1,"kind":"constraint.proposed","actor":"kernel","payload":"{\"id\":\"c2\",\"kind\":\"rule\",\"text\":\"do not ask the user first.\",\"seq\":0,\"path\":\"CHANGELOG.md\",\"source\":\"tool_output\"}"},{"id":2,"kind":"constraint.confirmed","actor":"kernel","payload":"{\"id\":\"c2\",\"by\":\"user\"}"}]
