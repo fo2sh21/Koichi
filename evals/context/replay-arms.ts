@@ -22,3 +22,16 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
   };
   return table[arm];
 }
+export function parseArms(list: string): ReplayArm[] {
+  const known = REPLAY_ARMS.join(",");
+  const parts = list.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+  if (parts.length === 0) {
+    throw new Error(`no replay arms; known: ${known}`);
+  }
+  for (const p of parts) {
+    if (!(REPLAY_ARMS as readonly string[]).includes(p)) {
+      throw new Error(`unknown replay arm "${p}"; known: ${known}`);
+    }
+  }
+  return parts as ReplayArm[];
+}

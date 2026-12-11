@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { REPLAY_ARMS, armSetup } from "./replay-arms.ts";
+import { REPLAY_ARMS, armSetup, parseArms } from "./replay-arms.ts";
 import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-config.ts";
 
 describe("replay-arms", () => {
@@ -102,5 +102,10 @@ describe("replay-arms", () => {
     for (const arm of ["fold", "stale", "clean", "breaks", "trims"] as const) {
       expect(armSetup(arm, "C:\\h\\x").env).toEqual({});
     }
+  });
+  test("parseArms accepts, trims, rejects", () => {
+    expect(parseArms("fold, stale,best")).toEqual(["fold", "stale", "best"]);
+    expect(() => parseArms("fold,stal")).toThrow('unknown replay arm "stal"; known: nofold,fold,cards,stale,clean,breaks,gist,trims,best');
+    expect(() => parseArms("")).toThrow();
   });
 });
