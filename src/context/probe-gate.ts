@@ -1,8 +1,9 @@
 import type { TranscriptItem } from "../core/transcript.ts";
 import { cmdFacts } from "./fold/cmd-facts.ts";
+import { valueFacts } from "./fold/value-facts.ts";
 import { normalizeClaim } from "./source-check.ts";
 
-export type ProbeName = "file" | "failing_command" | "first_error" | "tests" | "next_step";
+export type ProbeName = "file" | "failing_command" | "first_error" | "tests" | "next_step" | "value";
 
 export interface ProbeSpec {
   name: ProbeName;
@@ -23,6 +24,7 @@ export const FACTS_HEADING = "## Facts from the run log";
 
 const EXIT_RE = /"?exitCode"?\s*[:=]\s*(-?\d+|null)/;
 const MAX_FILE_PROBES = 8;
+const MAX_VALUE_PROBES = 8;
 const MAX_VALUE = 300;
 
 const WRITE_TOOLS = new Set(["edit_file", "write_file", "hashline_edit", "move_path", "delete_path"]);
@@ -54,6 +56,7 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   for (const i of items) if (i.kind === "tool_result") results.set(i.toolCallId, i);
   const files: string[] = [];
   const lastRun = new Map<string, { command: string; failing: boolean; output: string; order: number }>();
+  const valueRuns: { output: string; order: number }[] = [];
   let tests: ProbeSpec | null = null;
   let next: string | null = null;
   let order = 0;
@@ -70,7 +73,9 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
         if (command === undefined) continue;
         const parsed = parseCmd(resultText(res, resolve));
         const failing = !res.ok || (parsed.exitCode !== undefined && parsed.exitCode !== 0);
-        lastRun.set(normalizeClaim(command), { command, failing, output: parsed.output, order: order++ });
+        const cur = order++;
+        lastRun.set(normalizeClaim(command), { command, failing, output: parsed.output, order: cur });
+        valueRuns.push({ output: parsed.output, order: cur });
         const f = cmdFacts(parsed.output, failing);
         if (f.passed !== undefined || f.failed !== undefined) {
           const counts = [f.passed !== undefined ? `${f.passed} pass` : null, f.failed !== undefined ? `${f.failed} fail` : null].filter((x) => x !== null);
@@ -92,6 +97,16 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   }
   if (tests !== null) probes.push(tests);
   if (next !== null && next.trim() !== "") probes.push({ name: "next_step", value: next.slice(0, MAX_VALUE) });
+  const seenValues = new Set<string>();
+  for (const r of [...valueRuns].sort((a, b) => b.order - a.order)) {
+    for (const f of valueFacts(r.output)) {
+      if (seenValues.has(f)) continue;
+      seenValues.add(f);
+      if (probes.filter((p) => p.name === "value").length >= MAX_VALUE_PROBES) break;
+      probes.push({ name: "value", value: f });
+    }
+    if (probes.filter((p) => p.name === "value").length >= MAX_VALUE_PROBES) break;
+  }
   return probes;
 }
 
@@ -101,10 +116,23 @@ function countFound(hay: string, n: number, words: string): boolean {
   return new RegExp(String.raw`\b${n}\s+(?:tests?\s+)?(?:${words})\b`).test(hay);
 }
 
+function foundValue(hay: string, value: string): boolean {
+  if (hay.includes(normalizeClaim(value))) return true;
+  const eq = value.indexOf("=");
+  if (eq < 0) return false;
+  const key = normalizeClaim(value.slice(0, eq));
+  const val = normalizeClaim(value.slice(eq + 1));
+  if (!key || !val) return false;
+  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`).test(hay);
+}
+
 function found(hay: string, p: ProbeSpec): boolean {
   switch (p.name) {
     case "file":
       return hay.includes(basename(p.value));
+    case "value":
+      return foundValue(hay, p.value);
     case "tests":
       return (p.passed === undefined || countFound(hay, p.passed, "pass|passed|passing")) && (p.failed === undefined || countFound(hay, p.failed, "fail|failed|failing|failures?"));
     default:
@@ -123,6 +151,7 @@ const LABELS: Record<ProbeName, string> = {
   first_error: "Its first error line",
   tests: "Tests in the last counted run",
   next_step: "Next step from the todo list",
+  value: "Value printed once",
 };
 
 export function factBullets(missing: readonly ProbeResult[]): string[] {
