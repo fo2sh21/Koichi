@@ -183,12 +183,26 @@ describe("break-point governor", () => {
     const { db, rc } = setup("bp-turn-boundary", { breakPoints: true });
     try {
       await driveUsage(rc, 5000, 1);
-      appendEvent(db, "bp-turn-boundary", "checkpoint.created", { label: "POST_EXEC" }, { actor: "kernel" });
+      appendEvent(db, "bp-turn-boundary", "checkpoint.created", { label: "node-step-2" }, { actor: "kernel" });
       const check = checkGovernor(rc);
       expect(check.level).toBe(2);
       expect(check.compactLevel).toBe(2);
       expect(kinds(db, "bp-turn-boundary", "governor.deferred")).toEqual([]);
       expect(kinds(db, "bp-turn-boundary", "governor.break_point")).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a POST_EXEC checkpoint after the deferral does not end it", async () => {
+    const { db, rc } = setup("bp-post-exec", { breakPoints: true });
+    try {
+      await driveUsage(rc, 5000, 1);
+      expect(checkGovernor(rc).compactLevel).toBe(0);
+      appendEvent(db, "bp-post-exec", "checkpoint.created", { label: "POST_EXEC" }, { actor: "kernel" });
+      const check = checkGovernor(rc);
+      expect(check.compactLevel).toBe(0);
+      expect(kinds(db, "bp-post-exec", "governor.break_point")).toEqual([]);
     } finally {
       db.close();
     }

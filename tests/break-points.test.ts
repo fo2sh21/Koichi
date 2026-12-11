@@ -29,8 +29,14 @@ describe("break point cap", () => {
 });
 
 describe("findBoundary", () => {
-  test("checkpoint.created is a boundary", () => {
-    expect(findBoundary([row(4, "checkpoint.created", { label: "POST_EXEC" })])).toEqual({ kind: "checkpoint.created", seq: 4 });
+  test("a named checkpoint.created is a boundary", () => {
+    expect(findBoundary([row(4, "checkpoint.created", { label: "node-step-2" })])).toEqual({ kind: "checkpoint.created", seq: 4 });
+  });
+
+  test("model-edit checkpoints are not boundaries", () => {
+    for (const label of ["PRE_EXEC", "POST_EXEC", "POST_VERIFIER", "PRE_TURN", "EXTERNAL_USER_EDIT", "PRE_RESTORE_1"]) {
+      expect(findBoundary([row(4, "checkpoint.created", { label })])).toBeNull();
+    }
   });
 
   test("verifier.passed is a boundary", () => {
@@ -89,6 +95,24 @@ describe("findBoundary", () => {
     const rows = [
       row(20, "tool.proposed", { tool: "run_cmd", args: { command: "git commit -m wip" } }),
       row(21, "tool.result", { tool: "run_cmd", ok: true, output: { exitCode: 1, output: "error" } }),
+    ];
+    expect(findBoundary(rows)).toBeNull();
+  });
+
+  test("a compound command ending in git commit is a boundary", () => {
+    for (const command of ['git add -A && git commit -m "x"', "git add . ; git commit -m x", "git -C repo commit -m x"]) {
+      const rows = [
+        row(20, "tool.proposed", { tool: "run_cmd", args: { command } }),
+        row(21, "tool.result", { tool: "run_cmd", ok: true, output: { exitCode: 0, output: "[main abc] wip" } }),
+      ];
+      expect(findBoundary(rows)).toEqual({ kind: "run_cmd", seq: 21 });
+    }
+  });
+
+  test("a command that merely mentions git commit is not", () => {
+    const rows = [
+      row(20, "tool.proposed", { tool: "run_cmd", args: { command: "echo git commit" } }),
+      row(21, "tool.result", { tool: "run_cmd", ok: true, output: { exitCode: 0, output: "git commit" } }),
     ];
     expect(findBoundary(rows)).toBeNull();
   });

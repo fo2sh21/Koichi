@@ -1,4 +1,5 @@
 import type { GovernorConfig } from "./governor.ts";
+import { triggerForLabel } from "../core/checkpoint-columns.ts";
 
 export const BREAK_POINT_MARGIN = 0.1;
 
@@ -56,6 +57,11 @@ function commandOf(p: Record<string, unknown>): string | undefined {
   return typeof command === "string" ? command : undefined;
 }
 
+function isGitCommitCommand(command: string): boolean {
+  const parts = command.split(/&&|\|\||;|\n/);
+  return parts.some((part) => /^\s*git(\s+-[^\s]+(\s+[^\s-][^\s]*)?)*\s+commit\b/.test(part));
+}
+
 function exitCodeOf(p: Record<string, unknown>): number | undefined {
   const output = p["output"];
   const fromOutput = typeof output === "object" && output !== null ? (output as { exitCode?: unknown }).exitCode : undefined;
@@ -93,13 +99,17 @@ export function findBoundary(rows: readonly BreakPointRow[], previousTodo?: read
       } else if (tool === "run_cmd" && lastCommand !== undefined) {
         const command = lastCommand;
         lastCommand = undefined;
-        if (p["ok"] !== false && typeof p["error"] !== "string" && command.startsWith("git commit") && exitCodeOf(p) === 0) {
+        if (p["ok"] !== false && typeof p["error"] !== "string" && isGitCommitCommand(command) && exitCodeOf(p) === 0) {
           return { kind: "run_cmd", seq: row.seq };
         }
       }
       continue;
     }
-    if (row.kind === "checkpoint.created") return { kind: "checkpoint.created", seq: row.seq };
+    if (row.kind === "checkpoint.created") {
+      const label = parseObject(row.payload)["label"];
+      if (typeof label === "string" && triggerForLabel(label) === "NAMED") return { kind: "checkpoint.created", seq: row.seq };
+      continue;
+    }
     if (row.kind === "verifier.passed") return { kind: "verifier.passed", seq: row.seq };
     if (row.kind === "model.turn") {
       const p = parseObject(row.payload);
