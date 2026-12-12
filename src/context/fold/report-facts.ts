@@ -1,21 +1,11 @@
+import { valueFactCands } from "./value-facts.ts";
+
 type Cand = { fact: string; pos: number };
 
-const VALUE_RE = /(?<![A-Za-z0-9_./\-])([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}\"'"]|\.(?!\w))/g;
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.\-\/ \[\]]{0,47}$/;
 const TRAIL_RE = /[,;{([]$/;
 const ALLOWED_SEP_RE = /^[- |+:]+$/;
 const MD_SEP_RE = /^[\|\s:\-]+$/;
-
-function valueCands(output: string): Cand[] {
-  const found: { key: string; value: string; pos: number }[] = [];
-  VALUE_RE.lastIndex = 0;
-  for (const m of output.matchAll(VALUE_RE)) {
-    found.push({ key: m[1]!, value: m[2]!, pos: m.index ?? 0 });
-  }
-  const counts = new Map<string, number>();
-  for (const f of found) counts.set(f.key, (counts.get(f.key) ?? 0) + 1);
-  return found.filter((f) => counts.get(f.key) === 1).map((f) => ({ fact: `${f.key}=${f.value}`, pos: f.pos }));
-}
 
 function colonCands(output: string, lines: string[], offsets: number[]): Cand[] {
   const pre: { fact: string; name: string; pos: number }[] = [];
@@ -254,7 +244,7 @@ export function reportFacts(output: string, max = 8): string[] {
     offsets.push(cur);
     cur += l.length + 1;
   }
-  const all: Cand[] = [...valueCands(output), ...colonCands(output, lines, offsets), ...tableCands(lines, offsets), ...jsonCands(output, lines, offsets)];
+  const all: Cand[] = [...valueFactCands(output), ...colonCands(output, lines, offsets), ...tableCands(lines, offsets), ...jsonCands(output, lines, offsets)];
   all.sort((a, b) => a.pos - b.pos);
   const seen = new Set<string>();
   const out: string[] = [];
