@@ -3,9 +3,28 @@ import { migrateOutput, recallValues as errorValues } from "../evals/graph/tasks
 import { benchLines, recallValues as benchValues } from "../evals/graph/tasks/harness/ctx-recall-bench/recall.ts";
 import { reportFacts } from "../src/context/fold/report-facts.ts";
 import { valueFacts } from "../src/context/fold/value-facts.ts";
-import { openLog, startRun } from "../src/core/event-log.ts";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { appendTranscript } from "../src/core/transcript.ts";
 import { liveRows, maskTranscript } from "../src/context/mask.ts";
-import { call, userSays } from "./recall-helpers.ts";
+import { call, userSays, type Db } from "./recall-helpers.ts";
+
+function failCall(db: Db, runId: string, id: string, output: unknown, content: string): void {
+  appendTranscript(db, runId, [
+    { source: "model", item: { kind: "assistant", text: "", reasoning: [], toolCalls: [{ id, idGenerated: false, name: "run_cmd", args: { command: "bun run migrate" } }] } },
+  ]);
+  const prop = appendEvent(db, runId, "tool.proposed", { tool: "run_cmd", args: { command: "bun run migrate" } }, { actor: "model" });
+  appendEvent(db, runId, "tool.result", { tool: "run_cmd", proposalId: prop.id, ok: false, output }, { actor: "kernel" });
+  appendTranscript(db, runId, [{ source: "tool", item: { kind: "tool_result", toolCallId: id, ok: false, content } }]);
+}
+
+function stubContent(db: Db, runId: string, id: string): string {
+  return (liveRows(db, runId).map((r) => r.item).find((i) => i.kind === "tool_result" && i.toolCallId === id) as { content: string }).content;
+}
+
+function stubFactCount(stub: string): number {
+  const marker = "Values printed once: ";
+  return stub.slice(stub.indexOf(marker) + marker.length, stub.lastIndexOf(".")).split(", ").length;
+}
 
 describe("reportFacts positives", () => {
   test("migrate error line keeps all five values", () => {
@@ -113,6 +132,37 @@ describe("reportFacts mask", () => {
       .map((r) => r.item)
       .find((i) => i.kind === "tool_result" && i.toolCallId === "c1") as { content: string };
     expect(item.content).toContain(err.find((l) => l.startsWith("MigrationError"))!);
+    db.close();
+  });
+
+  test("failed run_cmd stub keeps the MigrationError line", () => {
+    const db = openLog(":memory:");
+    startRun(db, "migfail");
+    userSays(db, "migfail", "go");
+    const v = errorValues("ws-report-fail");
+    const { out, err } = migrateOutput(v, Buffer.alloc(32, 5));
+    const output = [...out, ...err].join("\n");
+    failCall(db, "migfail", "c1", { exitCode: 1, output }, JSON.stringify({ exitCode: 1, output }));
+    const plan = maskTranscript(db, "migfail", { keepTurns: 0, minChars: 500 });
+    expect(plan?.plan.masked).toBe(1);
+    const stub = stubContent(db, "migfail", "c1");
+    expect(stub).toContain("failed");
+    expect(stub).toContain(err.find((l) => l.startsWith("MigrationError"))!);
+    expect(stubFactCount(stub)).toBeLessThanOrEqual(8);
+    db.close();
+  });
+
+  test("failed run_cmd stub reads the error field", () => {
+    const db = openLog(":memory:");
+    startRun(db, "migerr");
+    userSays(db, "migerr", "go");
+    const v = errorValues("ws-report-errfield");
+    const { out, err } = migrateOutput(v, Buffer.alloc(32, 5));
+    const output = [...out, ...err].join("\n");
+    failCall(db, "migerr", "c1", { error: output }, JSON.stringify({ error: output }));
+    const plan = maskTranscript(db, "migerr", { keepTurns: 0, minChars: 500 });
+    expect(plan?.plan.masked).toBe(1);
+    expect(stubContent(db, "migerr", "c1")).toContain(err.find((l) => l.startsWith("MigrationError"))!);
     db.close();
   });
 });
