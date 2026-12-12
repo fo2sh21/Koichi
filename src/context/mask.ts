@@ -52,17 +52,26 @@ function cmdOutput(content: string): string {
   return content;
 }
 
-function stubFor(tool: string, toolCallId: string, content: string, info: MaskedOutput, ok: boolean, fullOutput?: FullOutput): string {
+function stubFor(tool: string, toolCallId: string, content: string, info: MaskedOutput, ok: boolean, fullOutput: FullOutput | undefined, hints: string): string {
   if (tool !== "run_cmd") return maskStub(info, ok);
   if (fullOutput && (content.includes(SPILL_BANNER_PREFIX) || FOLD_MARKER_RE.test(content))) {
     const full = fullOutput(toolCallId);
-    if (typeof full === "string") return maskStub(info, ok, reportFacts(full));
+    if (typeof full === "string") return maskStub(info, ok, reportFacts(full, 8, hints));
   }
-  const facts = reportFacts(cmdOutput(content));
+  const facts = reportFacts(cmdOutput(content), 8, hints);
   return maskStub(info, ok, facts);
 }
 
 export function planMask(rows: readonly LiveRow[], o: MaskOptions, fullOutput?: FullOutput): MaskPlan | null {
+  const parts: string[] = [];
+  for (const r of rows) {
+    if (r.item.kind === "user_text") parts.push(r.item.text);
+    else if (r.item.kind === "assistant") {
+      parts.push(r.item.text);
+      for (const c of r.item.toolCalls) parts.push(JSON.stringify(c.args));
+    }
+  }
+  const hints = parts.join("\n");
   const assistants = rows.filter((r) => r.item.kind === "assistant");
   const kept = o.keepTurns > 0 ? assistants.slice(-o.keepTurns) : [];
   const keptIds = new Set<string>();
@@ -84,7 +93,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions, fullOutput?: 
     const call = calls.get(r.item.toolCallId);
     if (!call) return false;
     const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
-    const stub = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput);
+    const stub = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput, hints);
     return stub.length < r.item.content.length;
   });
   const first = targets.indexOf(true);
@@ -97,7 +106,7 @@ export function planMask(rows: readonly LiveRow[], o: MaskOptions, fullOutput?: 
     if (targets[i] === true && r.item.kind === "tool_result") {
       const call = calls.get(r.item.toolCallId)!;
       const info: MaskedOutput = { tool: call.name, args: call.args, chars: r.item.content.length, blobRef: r.blobRef };
-      const content = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput);
+      const content = stubFor(call.name, r.item.toolCallId, r.item.content, info, r.item.ok, fullOutput, hints);
       savedChars += r.item.content.length - content.length;
       masked++;
       entries.push({ source: "harness", item: { kind: "tool_result", toolCallId: r.item.toolCallId, ok: r.item.ok, content, masked: info } });
