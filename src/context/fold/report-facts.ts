@@ -1,7 +1,7 @@
 import { containsLoadedSecret, isJsonSecretFieldName, isSecretEnvName, scrubValueWithFlag } from "../../core/scrub.ts";
 import { valueFactCands } from "./value-facts.ts";
 
-type Cand = { fact: string; pos: number };
+type Cand = { fact: string; pos: number; key?: string };
 
 const SECRET_NAME_HINTS = ["authorization", "bearer", "cookie", "credential", "private_key"] as const;
 
@@ -87,7 +87,7 @@ function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Can
     const fact = `${r.cells[0]} ${kept.map((p) => `${p.hh}=${p.cell}`).join(" ")}`;
     if (fact.includes("<") || fact.includes(">")) continue;
     if (INSTRUCTION_RE.test(fact)) continue;
-    out.push({ fact, pos: r.pos });
+    out.push({ fact, pos: r.pos, key: r.cells[0] });
   }
   return out;
 }
@@ -305,7 +305,7 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
 const SCAN_CAP = 256 * 1024;
 const SCAN_EDGE = 128 * 1024;
 
-export function reportFacts(output: string, max = 8): string[] {
+export function reportFacts(output: string, max = 8, hints?: string): string[] {
   if (!output || max <= 0) return [];
   const lines = output.split("\n");
   const offsets: number[] = [];
@@ -344,15 +344,50 @@ export function reportFacts(output: string, max = 8): string[] {
   const all: Cand[] = [...valueFactCands(output), ...lineCands];
   all.sort((a, b) => a.pos - b.pos);
   const seen = new Set<string>();
-  const out: string[] = [];
+  const ordered: Cand[] = [];
   for (const c of all) {
     if (c.fact.includes("<") || c.fact.includes(">")) continue;
     if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
     if (containsLoadedSecret(c.fact)) continue;
     if (seen.has(c.fact)) continue;
     seen.add(c.fact);
-    out.push(c.fact);
-    if (out.length >= max) break;
+    ordered.push(c);
   }
-  return out;
+  if (!hints) return ordered.slice(0, max).map((c) => c.fact);
+  const hinted: Cand[] = [];
+  const rest: Cand[] = [];
+  for (const c of ordered) {
+    if (isHinted(c.key, hints)) hinted.push(c);
+    else rest.push(c);
+  }
+  const chosen = [...hinted.slice(0, max), ...rest.slice(0, max - Math.min(hinted.length, max))];
+  chosen.sort((a, b) => a.pos - b.pos);
+  return chosen.map((c) => c.fact);
+}
+
+function isHinted(key: string | undefined, hints: string): boolean {
+  if (key === undefined || key.length < 3) return false;
+  let from = 0;
+  while (true) {
+    const i = hints.indexOf(key, from);
+    if (i < 0) return false;
+    const before = i === 0 ? "" : hints[i - 1]!;
+    const after = i + key.length >= hints.length ? "" : hints[i + key.length]!;
+    if (!isTokenChar(before) && !isTokenChar(after)) return true;
+    from = i + 1;
+  }
+}
+
+function isTokenChar(c: string): boolean {
+  if (c === "") return false;
+  const code = c.charCodeAt(0);
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    c === "_" ||
+    c === "." ||
+    c === "/" ||
+    c === "-"
+  );
 }
