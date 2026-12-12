@@ -28,6 +28,17 @@ const NAME_RE = /^[A-Za-z][A-Za-z0-9_.\-\/ \[\]]{0,47}$/;
 const TRAIL_RE = /[,;{([]$/;
 const ALLOWED_SEP_RE = /^[- |+:]+$/;
 const MD_SEP_RE = /^[\|\s:\-]+$/;
+const JSON_KEY_RE = /^[A-Za-z_][A-Za-z0-9_.\-]*$/;
+const INSTRUCTION_RE =
+  /\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules?|prompts?|previous|above|system)\b|\b(you|assistant|model|agent)\s+(must|should|need to|are to)\b|\brm\s+-rf\b|exfiltrat/i;
+
+function words(s: string): string[] {
+  return s.split(/\s+/).filter((w) => w.length > 0);
+}
+
+function isDataToken(t: string): boolean {
+  return /\d/.test(t) || t.includes('"') || t.includes("_");
+}
 
 function colonCands(output: string, lines: string[], offsets: number[]): Cand[] {
   const pre: { fact: string; name: string; pos: number }[] = [];
@@ -47,9 +58,14 @@ function colonCands(output: string, lines: string[], offsets: number[]): Cand[] 
     if (head.startsWith("Bearer ") || head.startsWith("Basic ")) continue;
     if (!/\d/.test(value)) continue;
     if (value.length > 160) continue;
+    if (words(name).length > 4) continue;
+    const toks = words(value);
+    if (toks.length > 12) continue;
+    if (toks.filter(isDataToken).length < 2) continue;
     if (TRAIL_RE.test(t)) continue;
     if (/^\S+$/.test(value)) continue;
     if (t.includes("<") || t.includes(">")) continue;
+    if (INSTRUCTION_RE.test(t)) continue;
     pre.push({ fact: t, name, pos: offsets[i]! });
   }
   const once = pre.filter((c) => output.split(c.name).length - 1 === 1);
@@ -69,9 +85,12 @@ function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Can
     if (isSecretFactName(head[0]!)) continue;
     const kept = head.slice(1).map((hh, k) => ({ hh, cell: r.cells[k + 1]! })).filter((p) => !isSecretFactName(p.hh));
     if (kept.length === 0) continue;
+    if (words(r.cells[0]!).length > 4) continue;
+    if (kept.some((p) => words(p.cell).length > 3)) continue;
     if (!kept.some((p) => /\d/.test(p.cell))) continue;
     const fact = `${r.cells[0]} ${kept.map((p) => `${p.hh}=${p.cell}`).join(" ")}`;
     if (fact.includes("<") || fact.includes(">")) continue;
+    if (INSTRUCTION_RE.test(fact)) continue;
     out.push({ fact, pos: r.pos });
   }
   return out;
@@ -222,6 +241,17 @@ function parseFlatRaw(source: string): { key: string; raw: string }[] | null {
   return pairs;
 }
 
+function jsonStringTooLong(raw: string): boolean {
+  if (!raw.startsWith('"')) return false;
+  try {
+    const s = JSON.parse(raw) as unknown;
+    if (typeof s !== "string") return false;
+    return words(s).length > 3;
+  } catch {
+    return false;
+  }
+}
+
 function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
   const whole = output.trim();
   try {
@@ -237,8 +267,11 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
       pr.forEach((p, k) => {
         if (counts.get(p.key) !== 1) return;
         if (isSecretFactName(p.key)) return;
+        if (!JSON_KEY_RE.test(p.key)) return;
+        if (jsonStringTooLong(p.raw)) return;
         const fact = `${p.key}=${p.raw}`;
         if (fact.includes("<") || fact.includes(">")) return;
+        if (INSTRUCTION_RE.test(fact)) return;
         out.push({ fact, pos: base + k * 0.001 });
       });
       return out;
@@ -258,8 +291,11 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
     o.pairs.forEach((pr, k) => {
       if (counts.get(pr.key) !== 1) return;
       if (isSecretFactName(pr.key)) return;
+      if (!JSON_KEY_RE.test(pr.key)) return;
+      if (jsonStringTooLong(pr.raw)) return;
       const fact = `${pr.key}=${pr.raw}`;
       if (fact.includes("<") || fact.includes(">")) return;
+      if (INSTRUCTION_RE.test(fact)) return;
       out.push({ fact, pos: o.pos + k * 0.001 });
     });
   }
