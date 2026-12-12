@@ -193,7 +193,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
 
 if (import.meta.main) {
   const [sourceState, workDir, outPath, runsArg, armsArg = "nofold,fold", repsArg = "1", taskId = "ctx-long-16"] = process.argv.slice(2);
-  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold,cards,stale,clean,breaks,gist,trims,best] [reps] [taskId]");
+  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold,cards,stale,clean,breaks,gist,trims,best,carry] [reps] [taskId]");
   const arms = parseArms(armsArg);
   for (let rep = 0; rep < Number(repsArg); rep++) {
     for (const turnRunId of runsArg.split(",")) {

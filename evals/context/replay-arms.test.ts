@@ -4,7 +4,7 @@ import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-
 
 describe("replay-arms", () => {
   test("REPLAY_ARMS order", () => {
-    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best"]);
+    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry"]);
   });
   test("nofold setup", () => {
     expect(armSetup("nofold", "C:\\h\\x")).toEqual({
@@ -105,7 +105,7 @@ describe("replay-arms", () => {
   });
   test("parseArms accepts, trims, rejects", () => {
     expect(parseArms("fold, stale,best")).toEqual(["fold", "stale", "best"]);
-    expect(() => parseArms("fold,stal")).toThrow('unknown replay arm "stal"; known: nofold,fold,cards,stale,clean,breaks,gist,trims,best');
+    expect(() => parseArms("fold,stal")).toThrow('unknown replay arm "stal"; known: nofold,fold,cards,stale,clean,breaks,gist,trims,best,carry');
     expect(() => parseArms("")).toThrow();
   });
 });
