@@ -35,8 +35,18 @@ describe("planShard ownership", () => {
       "id-c-fold-0",
     ]);
   });
-  test("of=4 leaves an empty shard", () => {
-    expect(planShard({ turnRunIds: IDS, arms: [...ARMS], reps: 1, shard: 3, of: 4, done: new Set() })).toEqual([]);
+  test("of=4 over 3 ids throws", () => {
+    expect(() => planShard({ turnRunIds: IDS, arms: [...ARMS], reps: 1, shard: 3, of: 4, done: new Set() })).toThrow(
+      "shard count 4 exceeds 3 fork points; use at most 3 shards",
+    );
+  });
+  test("of=3 over 3 ids does not throw", () => {
+    expect(planShard({ turnRunIds: IDS, arms: [...ARMS], reps: 1, shard: 0, of: 3, done: new Set() }).length).toBe(2);
+  });
+  test("duplicate ids throw", () => {
+    expect(() =>
+      planShard({ turnRunIds: ["id-a", "id-b", "id-a"], arms: [...ARMS], reps: 1, shard: 0, of: 2, done: new Set() }),
+    ).toThrow("duplicate fork point id-a");
   });
   test("union of shards equals full list with no duplicates", () => {
     const full = tags(planShard({ turnRunIds: IDS, arms: [...ARMS], reps: 2, shard: 0, of: 1, done: new Set() }));

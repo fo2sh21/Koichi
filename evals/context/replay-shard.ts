@@ -29,6 +29,13 @@ export function planShard(o: {
   of: number;
   done: Set<string>;
 }): ReplayJob[] {
+  if (o.of > o.turnRunIds.length)
+    throw new Error(`shard count ${o.of} exceeds ${o.turnRunIds.length} fork points; use at most ${o.turnRunIds.length} shards`);
+  const seen = new Set<string>();
+  for (const id of o.turnRunIds) {
+    if (seen.has(id)) throw new Error(`duplicate fork point ${id}`);
+    seen.add(id);
+  }
   const owned = o.turnRunIds.filter((_, i) => i % o.of === o.shard);
   const jobs: ReplayJob[] = [];
   for (let rep = 0; rep < o.reps; rep++) {
