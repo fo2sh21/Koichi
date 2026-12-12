@@ -10,7 +10,7 @@ import {
   type TranscriptRef,
   type TranscriptSource,
 } from "../core/transcript.ts";
-import { valueFacts } from "./fold/value-facts.ts";
+import { reportFacts } from "./fold/report-facts.ts";
 import { FOLD_MARKER_RE, fullOutputResolver, type FullOutput } from "./fold/full-output.ts";
 import { SPILL_BANNER_PREFIX } from "./spill.ts";
 
@@ -56,9 +56,9 @@ function stubFor(tool: string, toolCallId: string, content: string, info: Masked
   if (tool !== "run_cmd") return maskStub(info, ok);
   if (fullOutput && (content.includes(SPILL_BANNER_PREFIX) || FOLD_MARKER_RE.test(content))) {
     const full = fullOutput(toolCallId);
-    if (typeof full === "string") return maskStub(info, ok, valueFacts(full));
+    if (typeof full === "string") return maskStub(info, ok, reportFacts(full));
   }
-  const facts = valueFacts(cmdOutput(content));
+  const facts = reportFacts(cmdOutput(content));
   return maskStub(info, ok, facts);
 }
 

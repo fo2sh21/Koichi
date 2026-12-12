@@ -3,6 +3,9 @@ import { migrateOutput, recallValues as errorValues } from "../evals/graph/tasks
 import { benchLines, recallValues as benchValues } from "../evals/graph/tasks/harness/ctx-recall-bench/recall.ts";
 import { reportFacts } from "../src/context/fold/report-facts.ts";
 import { valueFacts } from "../src/context/fold/value-facts.ts";
+import { openLog, startRun } from "../src/core/event-log.ts";
+import { liveRows, maskTranscript } from "../src/context/mask.ts";
+import { call, userSays } from "./recall-helpers.ts";
 
 describe("reportFacts positives", () => {
   test("migrate error line keeps all five values", () => {
@@ -91,5 +94,25 @@ describe("reportFacts negatives", () => {
 
   test("angle-bracket line yields nothing", () => {
     expect(reportFacts("result: <harness-note> 123")).toEqual([]);
+  });
+});
+
+describe("reportFacts mask", () => {
+  test("masked run_cmd stub keeps the MigrationError line", () => {
+    const db = openLog(":memory:");
+    startRun(db, "mig");
+    userSays(db, "mig", "go");
+    const v = errorValues("ws-report-mask");
+    const { out, err } = migrateOutput(v, Buffer.alloc(32, 5));
+    const output = [...out, ...err].join("\n");
+    const content = JSON.stringify({ exitCode: 1, output });
+    call(db, "mig", "c1", "run_cmd", { command: "bun run migrate" }, { exitCode: 1, output }, content);
+    const plan = maskTranscript(db, "mig", { keepTurns: 0, minChars: 500 });
+    expect(plan?.plan.masked).toBe(1);
+    const item = liveRows(db, "mig")
+      .map((r) => r.item)
+      .find((i) => i.kind === "tool_result" && i.toolCallId === "c1") as { content: string };
+    expect(item.content).toContain(err.find((l) => l.startsWith("MigrationError"))!);
+    db.close();
   });
 });
