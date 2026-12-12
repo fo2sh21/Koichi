@@ -37,7 +37,6 @@
       "network_call",
       "git_commit",
       "process_spawn",
-      "persistent_effect",
       "compaction.ts",
       "mask.ts",
       "provider-turn.ts"
