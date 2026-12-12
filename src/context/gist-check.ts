@@ -11,6 +11,7 @@ export interface GistRecord {
   probes: ProbeResult[];
   resummarized: boolean;
   attached: number;
+  retryLost?: string[];
 }
 
 export interface GistCheckInput {
@@ -22,6 +23,20 @@ export interface GistCheckInput {
   write: (items: readonly TranscriptItem[], previous?: string) => Promise<string>;
 }
 
+export function digitTokens(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of text.split(/[^A-Za-z0-9_.-]+/)) {
+    const token = raw.replace(/^[.-]+|[.-]+$/g, "");
+    if (token.length < 2 || !/\d/.test(token)) continue;
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(token);
+  }
+  return out;
+}
+
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
   const probes = deriveProbes(input.items, input.resolve);
   const first = sourceCheck(await input.write(input.items, input.previous), input.pool);
@@ -29,6 +44,7 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
   let text = first.text;
   let results = runProbes(text, probes);
   let resummarized = false;
+  let retryLost: string[] | undefined;
   let missing = results.filter((r) => !r.found);
   if (missing.length > 0) {
     let retry: string | null = null;
@@ -38,17 +54,23 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
       if (!(e instanceof SummaryFailed)) throw e;
     }
     if (retry !== null) {
-      resummarized = true;
       const second = sourceCheck(retry, input.pool);
       dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
-      text = second.text;
-      results = runProbes(text, probes);
-      missing = results.filter((r) => !r.found);
+      const retrySet = new Set(digitTokens(second.text).map((t) => t.toLowerCase()));
+      const lost = digitTokens(text).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
+      if (lost.length === 0) {
+        resummarized = true;
+        text = second.text;
+        results = runProbes(text, probes);
+        missing = results.filter((r) => !r.found);
+      } else {
+        retryLost = lost;
+      }
     }
   }
   const bullets = factBullets(missing);
   return {
     text: attachFacts(text, bullets),
-    record: { ...input.span, checks: ["source", "probe"], dropped, probes: results, resummarized, attached: bullets.length },
+    record: { ...input.span, checks: ["source", "probe"], dropped, probes: results, resummarized, attached: bullets.length, ...(retryLost !== undefined ? { retryLost } : {}) },
   };
 }
