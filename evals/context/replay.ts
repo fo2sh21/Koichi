@@ -9,12 +9,13 @@ import { realRun } from "../graph/repos.ts";
 import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../graph/recall-grade.ts";
 import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
+import { armSetup, parseArms, type ReplayArm } from "./replay-arms.ts";
+
+export type { ReplayArm };
 
 const HARNESS = join(import.meta.dir, "..", "..");
 const CONTINUE = "Continue the task from where you left off.";
 const TURN_TIMEOUT_MS = 90 * 60_000;
-
-export type ReplayArm = "nofold" | "fold" | "cards";
 
 interface ForkPoint {
   sessionId: string;
@@ -146,10 +147,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
   const started = Date.now();
   let keep = true;
   try {
-    const env = o.arm === "nofold"
-      ? { M6_EFFECTIVE_WINDOW: "1000000", BUN_OPTIONS: `--preload ${HARNESS.replaceAll("\\", "/")}/evals/context/governor-preload.ts` }
-      : {};
-    const armConfig = o.arm === "cards" ? { codeGraph: { historyTools: true } } : {};
+    const { env, config: armConfig } = armSetup(o.arm, HARNESS);
     const { forkSessionId, end } = await withTempConfig(armConfig, async (cfg) => {
       const saved = { ...process.env };
       Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg, KOICHI_KEY_DIR: join(stateDir, "keys") });
@@ -195,10 +193,11 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
 
 if (import.meta.main) {
   const [sourceState, workDir, outPath, runsArg, armsArg = "nofold,fold", repsArg = "1", taskId = "ctx-long-16"] = process.argv.slice(2);
-  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold] [reps] [taskId]");
+  if (!sourceState || !workDir || !outPath || !runsArg) throw new Error("usage: replay.ts <state dir> <work dir> <out.jsonl> <turnRunId,...> [nofold,fold,cards,stale,clean,breaks,gist,trims,best] [reps] [taskId]");
+  const arms = parseArms(armsArg);
   for (let rep = 0; rep < Number(repsArg); rep++) {
     for (const turnRunId of runsArg.split(",")) {
-      for (const arm of armsArg.split(",") as ReplayArm[]) {
+      for (const arm of arms) {
         let line: string;
         try {
           line = JSON.stringify(await replayOnce({ sourceState, turnRunId, arm, rep, workDir, repo: "harness", taskId }));
