@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { entropySeed } from "../../core/clock.ts";
 import { storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "../../core/event-log.ts";
@@ -6,6 +7,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
+import { appendFilesRead, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
 import { checkedGist } from "../../context/gist-check.ts";
 import { autoPinDecisions } from "../../context/ledger/auto-pin.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
@@ -28,6 +30,7 @@ import { assembleResponse, buildAssistantItem } from "../../providers/assemble.t
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
+import { checkReadPath } from "../../tools/read_file.ts";
 import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
@@ -129,6 +132,16 @@ export type CompactionRun =
   | { ok: true; result: CompactionResult; sessionId?: string }
   | { ok: false; reason: "summary_failed"; attempts: SummaryAttempt[] };
 
+function readCarried(rc: RunContext, path: string): string | null {
+  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
+  if ("reason" in r) return null;
+  try {
+    return readFileSync(r.abs, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 export async function runCompaction(
   rc: RunContext,
   provider: Provider,
@@ -161,11 +174,14 @@ export async function runCompaction(
       label: (text, seqFrom, seqTo) => {
         const labelled = appendUnresolvedVerifierErrors(summaryItemText(text, seqFrom, seqTo), activeVerifierErrors(readRun(rc.db, rc.runId)));
         const tools = rcRegistry(rc).tools;
-        const carded = tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
+        let carded = tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
+        if (rc.opts.codeGraph?.carryReads === true) {
+          carded = appendFilesRead(carded, filesReadBlock(chainHistory(rc.db, rc.runId).entries, (p) => readCarried(rc, p)));
+        }
         return tools.has("context_list") ? appendRecallPointer(carded) : carded;
       },
       summarize: async (items, previous, span) => {
-        const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(stripRecallPointer(t)));
+        const strip = (t: string) => stripUnresolvedVerifierErrors(stripFilesRead(stripHistoryCards(stripRecallPointer(t))));
         const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
         const prev = previous === undefined ? undefined : strip(previous);
         const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
