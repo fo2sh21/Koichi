@@ -97,6 +97,7 @@ export async function runGraph(
         ? { readSet: { ...(handoverSeed?.readSet ?? {}), ...(opts.seedReadSet ?? {}) } }
         : {}),
       ...(handoverSeed && handoverSeed.modelWritten.length > 0 ? { modelWritten: [...handoverSeed.modelWritten] } : {}),
+      ...(handoverSeed?.todo && handoverSeed.todo.length > 0 ? { todo: handoverSeed.todo.map((t) => ({ ...t })) } : {}),
       ...(handoverSeed?.providerSessionId !== undefined ? { sessionId: handoverSeed.providerSessionId } : {}),
       ...(handoverSeed && handoverSeed.activeToolsets.length > 0 ? { activeToolsets: [...handoverSeed.activeToolsets] } : {}),
       cursor: {

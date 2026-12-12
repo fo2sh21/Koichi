@@ -12,6 +12,7 @@ import {
 import { projectedTranscript } from "./projections.ts";
 import type { SqlDb as Database } from "./sqlite.ts";
 import { recordToolReadSet, type ReadSet } from "../tools/read-set.ts";
+import type { TodoItem } from "../tools/todo.ts";
 
 export interface HandoverPin {
   snapshotHash: string;
@@ -22,6 +23,7 @@ export interface HandoverSeed {
   items: TranscriptEntry[];
   readSet: ReadSet;
   modelWritten: string[];
+  todo?: TodoItem[];
   activeToolsets: string[];
   providerSessionId?: string;
   compactionSessionId: string | null;
@@ -29,6 +31,7 @@ export interface HandoverSeed {
 }
 
 const SOURCES: ReadonlySet<string> = new Set(["user", "model", "tool", "external", "harness", "project_file"]);
+const TODO_STATUSES: ReadonlySet<string> = new Set(["pending", "in_progress", "done"]);
 
 function parsePayload(payload: string): Record<string, unknown> | null {
   try {
@@ -45,6 +48,19 @@ function asAbs(value: unknown): string | null {
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v !== "") : [];
+}
+
+function todoItems(value: unknown): TodoItem[] {
+  if (!Array.isArray(value)) return [];
+  const out: TodoItem[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.content === "string" && typeof rec.status === "string" && TODO_STATUSES.has(rec.status)) {
+      out.push({ content: rec.content, status: rec.status as TodoItem["status"] });
+    }
+  }
+  return out;
 }
 
 function providerSessionFromEvents(events: { kind: string; payload: string }[]): {
@@ -107,6 +123,7 @@ function seedFromPriorHandover(seed: HandoverSeed, payload: Record<string, unkno
     }
   }
   seed.modelWritten.push(...strings(payload?.modelWritten));
+  if (Array.isArray(payload?.todo)) seed.todo = todoItems(payload.todo);
   seed.activeToolsets.push(...strings(payload?.activeToolsets));
 }
 
@@ -128,6 +145,7 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
     items: [],
     readSet: {},
     modelWritten: [],
+    todo: [],
     activeToolsets: [],
     ...(providerSessionId === undefined ? {} : { providerSessionId }),
     compactionSessionId,
@@ -139,6 +157,7 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
     const hash = parsePayload(e.payload)?.registrySnapshotHash;
     if (typeof hash === "string" && hash !== "") seed.fromPin = { snapshotHash: hash, registryVersion: null };
   }
+  const todoProposals = new Map<number, unknown>();
   for (const e of events) {
     if (e.kind === "session.handover" && e.actor === "kernel") {
       seedFromPriorHandover(seed, parsePayload(e.payload));
@@ -148,9 +167,23 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
       seed.activeToolsets.push(...strings(parsePayload(e.payload)?.toolsets));
       continue;
     }
+    if (e.kind === "tool.proposed") {
+      const p = parsePayload(e.payload);
+      if (p?.tool === "todo") todoProposals.set(e.id, p.args);
+      continue;
+    }
     if (e.kind !== "tool.result") continue;
     const p = parsePayload(e.payload);
-    if (typeof p?.tool === "string") replayResult(seed, p.tool, p.output);
+    if (typeof p?.tool !== "string") continue;
+    if (p.tool === "todo") {
+      if (p.ok !== false && typeof p.proposalId === "number" && todoProposals.has(p.proposalId)) {
+        const args = todoProposals.get(p.proposalId);
+        const items = typeof args === "object" && args !== null ? (args as Record<string, unknown>).items : undefined;
+        if (Array.isArray(items)) seed.todo = todoItems(items);
+      }
+      continue;
+    }
+    replayResult(seed, p.tool, p.output);
   }
   seed.modelWritten = Array.from(new Set(seed.modelWritten));
   seed.activeToolsets = Array.from(new Set(seed.activeToolsets));
@@ -177,6 +210,7 @@ export function appendHandover(
       transcriptRefs,
       readSet: seed.readSet,
       modelWritten: seed.modelWritten,
+      ...(seed.todo && seed.todo.length > 0 ? { todo: seed.todo } : {}),
       activeToolsets: seed.activeToolsets,
       compaction: seed.compactionSessionId ? { sessionId: seed.compactionSessionId } : null,
       pin: { from: seed.fromPin, to: toPin },
