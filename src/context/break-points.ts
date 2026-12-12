@@ -93,6 +93,7 @@ export function findBoundary(rows: readonly BreakPointRow[], previousTodo?: read
       if (tool === "todo" && lastTodo !== undefined) {
         const items = lastTodo;
         lastTodo = undefined;
+        if (p["ok"] === false || typeof p["error"] === "string") continue;
         const fresh = items.filter((i) => isCompleted(i.status) && !done.has(i.content));
         if (fresh.length > 0) return { kind: "todo", seq: row.seq };
         for (const i of items) if (isCompleted(i.status)) done.add(i.content);
