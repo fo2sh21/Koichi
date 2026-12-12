@@ -54,6 +54,17 @@ describe("report-facts rank", () => {
     expect(firsts).toEqual(byPos);
   });
 
+  test("sentence-final key with trailing period promotes", () => {
+    const facts = reportFacts(bottom, 8, "p50_us for mask/keep-recent-200.");
+    const mask = facts.find((f) => f.startsWith("mask/keep-recent-200"));
+    expect(mask).toBeDefined();
+    expect(mask!).toContain(v.maskP50);
+  });
+
+  test("dot followed by token char does not promote", () => {
+    expect(reportFacts(bottom, 8, "tilde/expand.x")).toEqual(reportFacts(bottom));
+  });
+
   test("masked run_cmd stub keeps conversation-named rows", () => {
     const db = openLog(":memory:");
     try {

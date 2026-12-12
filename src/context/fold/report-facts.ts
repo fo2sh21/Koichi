@@ -372,22 +372,20 @@ function isHinted(key: string | undefined, hints: string): boolean {
     const i = hints.indexOf(key, from);
     if (i < 0) return false;
     const before = i === 0 ? "" : hints[i - 1]!;
-    const after = i + key.length >= hints.length ? "" : hints[i + key.length]!;
-    if (!isTokenChar(before) && !isTokenChar(after)) return true;
+    const ai = i + key.length;
+    const after = ai >= hints.length ? "" : hints[ai]!;
+    const next = ai + 1 >= hints.length ? "" : hints[ai + 1]!;
+    if (!isTokenChar(before) && afterOk(after, next)) return true;
     from = i + 1;
   }
 }
 
+function afterOk(after: string, next: string): boolean {
+  if (!isTokenChar(after)) return true;
+  if ((after === "." || after === ",") && !isTokenChar(next)) return true;
+  return false;
+}
+
 function isTokenChar(c: string): boolean {
-  if (c === "") return false;
-  const code = c.charCodeAt(0);
-  return (
-    (code >= 65 && code <= 90) ||
-    (code >= 97 && code <= 122) ||
-    (code >= 48 && code <= 57) ||
-    c === "_" ||
-    c === "." ||
-    c === "/" ||
-    c === "-"
-  );
+  return /[A-Za-z0-9_.\/-]/.test(c);
 }
