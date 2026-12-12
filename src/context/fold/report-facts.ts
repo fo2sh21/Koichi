@@ -1,6 +1,28 @@
+import { containsLoadedSecret, isJsonSecretFieldName, isSecretEnvName, scrubValueWithFlag } from "../../core/scrub.ts";
 import { valueFactCands } from "./value-facts.ts";
 
 type Cand = { fact: string; pos: number };
+
+const SECRET_NAME_HINTS = [
+  "authorization",
+  "bearer",
+  "cookie",
+  "credential",
+  "passwd",
+  "password",
+  "secret",
+  "token",
+  "api_key",
+  "apikey",
+  "private_key",
+] as const;
+
+export function isSecretFactName(name: string): boolean {
+  const norm = name.replace(/[ \-]/g, "_");
+  if (isSecretEnvName(norm) || isJsonSecretFieldName(norm)) return true;
+  const lower = name.toLowerCase();
+  return SECRET_NAME_HINTS.some((h) => lower.includes(h));
+}
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.\-\/ \[\]]{0,47}$/;
 const TRAIL_RE = /[,;{([]$/;
@@ -20,6 +42,9 @@ function colonCands(output: string, lines: string[], offsets: number[]): Cand[] 
     const value = t.slice(ci + 2);
     if (name.includes(":")) continue;
     if (!NAME_RE.test(name)) continue;
+    if (isSecretFactName(name)) continue;
+    const head = value.trimStart();
+    if (head.startsWith("Bearer ") || head.startsWith("Basic ")) continue;
     if (!/\d/.test(value)) continue;
     if (value.length > 160) continue;
     if (TRAIL_RE.test(t)) continue;
@@ -41,8 +66,11 @@ function mdCells(line: string): string[] {
 function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Cand[] {
   const out: Cand[] = [];
   for (const r of rows) {
-    if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
-    const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
+    if (isSecretFactName(head[0]!)) continue;
+    const kept = head.slice(1).map((hh, k) => ({ hh, cell: r.cells[k + 1]! })).filter((p) => !isSecretFactName(p.hh));
+    if (kept.length === 0) continue;
+    if (!kept.some((p) => /\d/.test(p.cell))) continue;
+    const fact = `${r.cells[0]} ${kept.map((p) => `${p.hh}=${p.cell}`).join(" ")}`;
     if (fact.includes("<") || fact.includes(">")) continue;
     out.push({ fact, pos: r.pos });
   }
@@ -208,6 +236,7 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
       const out: Cand[] = [];
       pr.forEach((p, k) => {
         if (counts.get(p.key) !== 1) return;
+        if (isSecretFactName(p.key)) return;
         const fact = `${p.key}=${p.raw}`;
         if (fact.includes("<") || fact.includes(">")) return;
         out.push({ fact, pos: base + k * 0.001 });
@@ -228,6 +257,7 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
   for (const o of objs) {
     o.pairs.forEach((pr, k) => {
       if (counts.get(pr.key) !== 1) return;
+      if (isSecretFactName(pr.key)) return;
       const fact = `${pr.key}=${pr.raw}`;
       if (fact.includes("<") || fact.includes(">")) return;
       out.push({ fact, pos: o.pos + k * 0.001 });
@@ -251,6 +281,8 @@ export function reportFacts(output: string, max = 8): string[] {
   const out: string[] = [];
   for (const c of all) {
     if (c.fact.includes("<") || c.fact.includes(">")) continue;
+    if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
+    if (containsLoadedSecret(c.fact)) continue;
     if (seen.has(c.fact)) continue;
     seen.add(c.fact);
     out.push(c.fact);

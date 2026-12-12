@@ -1,0 +1,29 @@
+import { describe, expect, test } from "bun:test";
+import { reportFacts } from "../src/context/fold/report-facts.ts";
+
+describe("reportFacts secrets", () => {
+  test("colon password line yields nothing", () => {
+    expect(reportFacts("password: hunter2 123")).toEqual([]);
+  });
+
+  test("bearer authorization line yields nothing", () => {
+    expect(reportFacts("Authorization: Bearer abc123 xyz")).toEqual([]);
+  });
+
+  test("JSON apiKey dropped but n kept", () => {
+    const facts = reportFacts('{"apiKey": "sk-live-abcdef", "n": 1}');
+    expect(facts.some((f) => f.includes("apiKey"))).toBe(false);
+    expect(facts).toContain("n=1");
+  });
+
+  test("env secret key=value yields nothing", () => {
+    expect(reportFacts("DB_PASSWORD=84729561")).toEqual([]);
+  });
+
+  test("table token column dropped, other cells kept", () => {
+    const out = ["| name | token | value |", "| --- | --- | --- |", "| foo | abc 123 | 456 |"].join("\n");
+    const facts = reportFacts(out);
+    expect(facts).toContain("foo value=456");
+    expect(facts.every((f) => !f.includes("token") && !f.includes("abc"))).toBe(true);
+  });
+});
