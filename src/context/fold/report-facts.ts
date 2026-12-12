@@ -343,49 +343,52 @@ export function reportFacts(output: string, max = 8, hints?: string): string[] {
   ];
   const all: Cand[] = [...valueFactCands(output), ...lineCands];
   all.sort((a, b) => a.pos - b.pos);
+  if (!hints || hints.length === 0) {
+    const seen = new Set<string>();
+    const ordered: Cand[] = [];
+    for (const c of all) {
+      if (ordered.length >= max) break;
+      if (c.fact.includes("<") || c.fact.includes(">")) continue;
+      if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
+      if (containsLoadedSecret(c.fact)) continue;
+      if (seen.has(c.fact)) continue;
+      seen.add(c.fact);
+      ordered.push(c);
+    }
+    return ordered.map((c) => c.fact);
+  }
+  const tokenSet = new Set<string>();
+  const matches = hints.match(/[A-Za-z0-9_.\/-]+/g);
+  if (matches) {
+    for (const t of matches) {
+      tokenSet.add(t);
+      const stripped = t.replace(/\.+$/, "");
+      if (stripped.length > 0 && stripped !== t) tokenSet.add(stripped);
+    }
+  }
+  const hinted: Cand[] = [];
+  const rest: Cand[] = [];
   const seen = new Set<string>();
-  const ordered: Cand[] = [];
   for (const c of all) {
+    const isH = c.key !== undefined && c.key.length >= 3 && tokenSet.has(c.key);
+    if (isH) {
+      if (hinted.length >= max) break;
+    } else {
+      if (rest.length >= max) continue;
+    }
     if (c.fact.includes("<") || c.fact.includes(">")) continue;
     if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
     if (containsLoadedSecret(c.fact)) continue;
     if (seen.has(c.fact)) continue;
     seen.add(c.fact);
-    ordered.push(c);
-  }
-  if (!hints) return ordered.slice(0, max).map((c) => c.fact);
-  const hinted: Cand[] = [];
-  const rest: Cand[] = [];
-  for (const c of ordered) {
-    if (isHinted(c.key, hints)) hinted.push(c);
-    else rest.push(c);
+    if (isH) {
+      hinted.push(c);
+      if (hinted.length >= max) break;
+    } else {
+      rest.push(c);
+    }
   }
   const chosen = [...hinted.slice(0, max), ...rest.slice(0, max - Math.min(hinted.length, max))];
   chosen.sort((a, b) => a.pos - b.pos);
   return chosen.map((c) => c.fact);
-}
-
-function isHinted(key: string | undefined, hints: string): boolean {
-  if (key === undefined || key.length < 3) return false;
-  let from = 0;
-  while (true) {
-    const i = hints.indexOf(key, from);
-    if (i < 0) return false;
-    const before = i === 0 ? "" : hints[i - 1]!;
-    const ai = i + key.length;
-    const after = ai >= hints.length ? "" : hints[ai]!;
-    const next = ai + 1 >= hints.length ? "" : hints[ai + 1]!;
-    if (!isTokenChar(before) && afterOk(after, next)) return true;
-    from = i + 1;
-  }
-}
-
-function afterOk(after: string, next: string): boolean {
-  if (!isTokenChar(after)) return true;
-  if ((after === "." || after === ",") && !isTokenChar(next)) return true;
-  return false;
-}
-
-function isTokenChar(c: string): boolean {
-  return /[A-Za-z0-9_.\/-]/.test(c);
 }

@@ -110,4 +110,20 @@ describe("report-facts rank", () => {
       db.close();
     }
   });
+
+  test("large markdown table with many hints stays fast", () => {
+    const rows: string[] = [];
+    const total = 65000;
+    for (let n = 0; n < total; n++) rows.push(`| row/case-${n} | ${n % 997} | ${n % 991} |`);
+    const out = ["| case | p50 | p95 |", "| --- | --- | --- |", ...rows].join("\n");
+    expect(out.length).toBeGreaterThan(1800000);
+    const hintLines: string[] = [];
+    for (let k = 0; k < 4000; k++) hintLines.push(`please check row/case-${k * 7} and the numbers`);
+    const hints = hintLines.join("\n");
+    const start = Date.now();
+    const facts = reportFacts(out, 8, hints);
+    const elapsed = Date.now() - start;
+    expect(facts.length).toBe(8);
+    expect(elapsed).toBeLessThan(1000);
+  });
 });
