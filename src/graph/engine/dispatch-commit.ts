@@ -4,6 +4,7 @@ import { writeManifest } from "../../core/state-dir.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolDef } from "../../tools/contracts.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
+import { capEventOutput } from "./event-output-cap.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { releaseActiveLeaseSafe } from "./outcomes.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
@@ -56,7 +57,7 @@ export function commitToolResult(input: {
             humanApprovalId: approvalToUse ?? null,
             ...(opts.envelopeDefersToTable === true && verdict.verdict === "allow" ? { policyAllowed: true } : {}),
             ok: true,
-            output,
+            output: capEventOutput(db, output),
             ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
           },
           { parentId: approvedEv.id, actor: "tool" },
