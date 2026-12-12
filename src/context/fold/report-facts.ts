@@ -38,6 +38,17 @@ function mdCells(line: string): string[] {
   return line.slice(1, -1).split("|").map((s) => s.trim());
 }
 
+function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Cand[] {
+  const out: Cand[] = [];
+  for (const r of rows) {
+    if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
+    const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
+    if (fact.includes("<") || fact.includes(">")) continue;
+    out.push({ fact, pos: r.pos });
+  }
+  return out;
+}
+
 function tableCands(lines: string[], offsets: number[]): Cand[] {
   const out: Cand[] = [];
   let i = 0;
@@ -59,12 +70,7 @@ function tableCands(lines: string[], offsets: number[]): Cand[] {
             j++;
           }
           if (rows.length > 0) {
-            for (const r of rows) {
-              if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
-              const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
-              if (fact.includes("<") || fact.includes(">")) continue;
-              out.push({ fact, pos: r.pos });
-            }
+            out.push(...rowFacts(head, rows));
             i = j;
             continue;
           }
@@ -89,12 +95,7 @@ function tableCands(lines: string[], offsets: number[]): Cand[] {
           j++;
         }
         if (rows.length > 0) {
-          for (const r of rows) {
-            if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
-            const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
-            if (fact.includes("<") || fact.includes(">")) continue;
-            out.push({ fact, pos: r.pos });
-          }
+          out.push(...rowFacts(head, rows));
           i = j;
           continue;
         }
