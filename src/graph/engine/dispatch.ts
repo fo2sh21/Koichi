@@ -26,6 +26,7 @@ import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
+import { capEventOutput } from "./event-output-cap.ts";
 import {
   diffPrePostTrees,
   diffWorkspaceAgainstCheckpoint,
@@ -478,7 +479,7 @@ export async function dispatchSingleTool(
             approvedEventId: approvedEv.id,
             tool: toolName,
             ok: false,
-            error: errMsg,
+            error: capEventOutput(db, errMsg),
             ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
           },
           { parentId: approvedEv.id, actor: "tool" },
