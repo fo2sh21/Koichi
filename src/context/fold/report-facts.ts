@@ -1,0 +1,269 @@
+type Cand = { fact: string; pos: number };
+
+const VALUE_RE = /(?<![A-Za-z0-9_./\-])([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}\"'"]|\.(?!\w))/g;
+const NAME_RE = /^[A-Za-z][A-Za-z0-9_.\-\/ \[\]]{0,47}$/;
+const TRAIL_RE = /[,;{([]$/;
+const ALLOWED_SEP_RE = /^[- |+:]+$/;
+const MD_SEP_RE = /^[\|\s:\-]+$/;
+
+function valueCands(output: string): Cand[] {
+  const found: { key: string; value: string; pos: number }[] = [];
+  VALUE_RE.lastIndex = 0;
+  for (const m of output.matchAll(VALUE_RE)) {
+    found.push({ key: m[1]!, value: m[2]!, pos: m.index ?? 0 });
+  }
+  const counts = new Map<string, number>();
+  for (const f of found) counts.set(f.key, (counts.get(f.key) ?? 0) + 1);
+  return found.filter((f) => counts.get(f.key) === 1).map((f) => ({ fact: `${f.key}=${f.value}`, pos: f.pos }));
+}
+
+function colonCands(output: string, lines: string[], offsets: number[]): Cand[] {
+  const pre: { fact: string; name: string; pos: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!;
+    if (raw.startsWith("[") || (raw[0]! >= "0" && raw[0]! <= "9") || /^\s+at /.test(raw)) continue;
+    const t = raw.trim();
+    if (t.startsWith("[") || (t[0]! >= "0" && t[0]! <= "9")) continue;
+    const ci = t.indexOf(": ");
+    if (ci < 0) continue;
+    const name = t.slice(0, ci);
+    const value = t.slice(ci + 2);
+    if (name.includes(":")) continue;
+    if (!NAME_RE.test(name)) continue;
+    if (!/\d/.test(value)) continue;
+    if (value.length > 160) continue;
+    if (TRAIL_RE.test(t)) continue;
+    if (/^\S+$/.test(value)) continue;
+    if (t.includes("<") || t.includes(">")) continue;
+    pre.push({ fact: t, name, pos: offsets[i]! });
+  }
+  const once = pre.filter((c) => output.split(c.name).length - 1 === 1);
+  const tcounts = new Map<string, number>();
+  const tmpl = once.map((c) => c.fact.replace(/\d+/g, "#"));
+  for (const t of tmpl) tcounts.set(t, (tcounts.get(t) ?? 0) + 1);
+  return once.filter((_, i) => (tcounts.get(tmpl[i]!) ?? 0) < 3).map((c) => ({ fact: c.fact, pos: c.pos }));
+}
+
+function mdCells(line: string): string[] {
+  return line.slice(1, -1).split("|").map((s) => s.trim());
+}
+
+function tableCands(lines: string[], offsets: number[]): Cand[] {
+  const out: Cand[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const h = lines[i]!.trim();
+    if (h.startsWith("|") && h.endsWith("|") && i + 1 < lines.length) {
+      const sep = lines[i + 1]!.trim();
+      if (sep.startsWith("|") && sep.endsWith("|") && MD_SEP_RE.test(sep) && sep.includes("-") && sep.includes("|")) {
+        const head = mdCells(h);
+        if (head.length >= 2 && head.every((c) => c !== "")) {
+          const rows: { cells: string[]; pos: number }[] = [];
+          let j = i + 2;
+          while (j < lines.length) {
+            const r = lines[j]!.trim();
+            if (r === "" || !(r.startsWith("|") && r.endsWith("|"))) break;
+            const cells = mdCells(r);
+            if (cells.length !== head.length) break;
+            rows.push({ cells, pos: offsets[j]! });
+            j++;
+          }
+          if (rows.length > 0) {
+            for (const r of rows) {
+              if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
+              const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
+              if (fact.includes("<") || fact.includes(">")) continue;
+              out.push({ fact, pos: r.pos });
+            }
+            i = j;
+            continue;
+          }
+        }
+      }
+    }
+    const hc = h.split(/\s{2,}/);
+    if (hc.length >= 3 && i + 1 < lines.length) {
+      const sep = lines[i + 1]!.trim();
+      if (ALLOWED_SEP_RE.test(sep) && sep.includes("-") && sep.split(/\s{2,}/).length === hc.length) {
+        const head = hc.map((s) => s.trim());
+        const rows: { cells: string[]; pos: number }[] = [];
+        let j = i + 2;
+        while (j < lines.length) {
+          const r = lines[j]!.trim();
+          if (r === "") break;
+          if (r.startsWith("|")) break;
+          if (ALLOWED_SEP_RE.test(r) && r.includes("-")) break;
+          const cells = r.split(/\s{2,}/).map((s) => s.trim());
+          if (cells.length !== head.length) break;
+          rows.push({ cells, pos: offsets[j]! });
+          j++;
+        }
+        if (rows.length > 0) {
+          for (const r of rows) {
+            if (!r.cells.slice(1).some((c) => /\d/.test(c))) continue;
+            const fact = `${r.cells[0]} ${head.slice(1).map((hh, k) => `${hh}=${r.cells[k + 1]}`).join(" ")}`;
+            if (fact.includes("<") || fact.includes(">")) continue;
+            out.push({ fact, pos: r.pos });
+          }
+          i = j;
+          continue;
+        }
+      }
+    }
+    i++;
+  }
+  return out;
+}
+
+function parseFlatRaw(source: string): { key: string; raw: string }[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  for (const [, v] of entries) {
+    if (v === null) continue;
+    const t = typeof v;
+    if (t === "number" || t === "boolean") continue;
+    if (t === "string") {
+      const s = v as string;
+      if (s.length <= 60 && !/[\n\r]/.test(s)) continue;
+    }
+    return null;
+  }
+  const pairs: { key: string; raw: string }[] = [];
+  let p = 0;
+  const n = source.length;
+  const ws = (): void => {
+    while (p < n && /\s/.test(source[p]!)) p++;
+  };
+  const parseStr = (start: number): number => {
+    let q = start + 1;
+    while (q < n) {
+      const c = source[q]!;
+      if (c === "\\") {
+        q += 2;
+        continue;
+      }
+      if (c === '"') return q + 1;
+      q++;
+    }
+    return -1;
+  };
+  ws();
+  if (source[p] !== "{") return null;
+  p++;
+  ws();
+  if (source[p] === "}") return [];
+  while (true) {
+    ws();
+    if (source[p] !== '"') return null;
+    const ks = p;
+    const ke = parseStr(p);
+    if (ke < 0) return null;
+    let key: string;
+    try {
+      key = JSON.parse(source.slice(ks, ke)) as string;
+    } catch {
+      return null;
+    }
+    p = ke;
+    ws();
+    if (source[p] !== ":") return null;
+    p++;
+    ws();
+    const vs = p;
+    let ve: number;
+    if (source[p] === '"') {
+      ve = parseStr(p);
+      if (ve < 0) return null;
+    } else {
+      let q = p;
+      while (q < n && source[q] !== "," && source[q] !== "}") q++;
+      ve = q;
+    }
+    pairs.push({ key, raw: source.slice(vs, ve).trim() });
+    p = ve;
+    ws();
+    if (source[p] === ",") {
+      p++;
+      continue;
+    }
+    if (source[p] === "}") {
+      p++;
+      ws();
+      break;
+    }
+    return null;
+  }
+  if (pairs.length !== entries.length) return null;
+  return pairs;
+}
+
+function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
+  const whole = output.trim();
+  try {
+    const v: unknown = JSON.parse(whole);
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+      const pr = parseFlatRaw(whole);
+      if (pr === null) return [];
+      const pos = output.indexOf(whole);
+      const base = pos < 0 ? 0 : pos;
+      const counts = new Map<string, number>();
+      for (const p of pr) counts.set(p.key, (counts.get(p.key) ?? 0) + 1);
+      const out: Cand[] = [];
+      pr.forEach((p, k) => {
+        if (counts.get(p.key) !== 1) return;
+        const fact = `${p.key}=${p.raw}`;
+        if (fact.includes("<") || fact.includes(">")) return;
+        out.push({ fact, pos: base + k * 0.001 });
+      });
+      return out;
+    }
+  } catch {}
+  const objs: { pairs: { key: string; raw: string }[]; pos: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i]!.trim();
+    if (!t.startsWith("{") || !t.endsWith("}")) continue;
+    const pr2 = parseFlatRaw(t);
+    if (pr2 !== null) objs.push({ pairs: pr2, pos: offsets[i]! });
+  }
+  const counts = new Map<string, number>();
+  for (const o of objs) for (const pr of o.pairs) counts.set(pr.key, (counts.get(pr.key) ?? 0) + 1);
+  const out: Cand[] = [];
+  for (const o of objs) {
+    o.pairs.forEach((pr, k) => {
+      if (counts.get(pr.key) !== 1) return;
+      const fact = `${pr.key}=${pr.raw}`;
+      if (fact.includes("<") || fact.includes(">")) return;
+      out.push({ fact, pos: o.pos + k * 0.001 });
+    });
+  }
+  return out;
+}
+
+export function reportFacts(output: string, max = 8): string[] {
+  if (!output || max <= 0) return [];
+  const lines = output.split("\n");
+  const offsets: number[] = [];
+  let cur = 0;
+  for (const l of lines) {
+    offsets.push(cur);
+    cur += l.length + 1;
+  }
+  const all: Cand[] = [...valueCands(output), ...colonCands(output, lines, offsets), ...tableCands(lines, offsets), ...jsonCands(output, lines, offsets)];
+  all.sort((a, b) => a.pos - b.pos);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const c of all) {
+    if (c.fact.includes("<") || c.fact.includes(">")) continue;
+    if (seen.has(c.fact)) continue;
+    seen.add(c.fact);
+    out.push(c.fact);
+    if (out.length >= max) break;
+  }
+  return out;
+}
