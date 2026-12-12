@@ -22,7 +22,7 @@ function sourceSeq(payload: string): { source?: unknown; seq?: unknown } {
   }
 }
 
-// Entries added after the fork point still carry when they quote a user message from before it (a later note_decision).
+// Entries added after the fork point still carry when they quote a user message from before it (a later note_decision or auto_extract).
 export function carryLedgerToFork(db: Database, fromSessionId: string, toSessionId: string, at: ForkPoint): number {
   const forkSeq = chainSeqOf(db, at.runId, at.seq);
   const byId = new Map<number, LedgerEvent>();
@@ -33,7 +33,7 @@ export function carryLedgerToFork(db: Database, fromSessionId: string, toSession
     if (e.id < at.eventId) return true;
     if (e.kind !== "constraint.added") return false;
     const p = sourceSeq(e.payload);
-    return (p.source === "user_message" || p.source === "note_decision") && typeof p.seq === "number" && p.seq <= forkSeq;
+    return (p.source === "user_message" || p.source === "note_decision" || p.source === "auto_extract") && typeof p.seq === "number" && p.seq <= forkSeq;
   });
   const state = foldLedger(kept);
   for (const entry of state.active) appendEvent(db, toSessionId, "constraint.added", entry, { actor: "kernel" });
