@@ -3,19 +3,7 @@ import { valueFactCands } from "./value-facts.ts";
 
 type Cand = { fact: string; pos: number };
 
-const SECRET_NAME_HINTS = [
-  "authorization",
-  "bearer",
-  "cookie",
-  "credential",
-  "passwd",
-  "password",
-  "secret",
-  "token",
-  "api_key",
-  "apikey",
-  "private_key",
-] as const;
+const SECRET_NAME_HINTS = ["authorization", "bearer", "cookie", "credential", "private_key"] as const;
 
 export function isSecretFactName(name: string): boolean {
   const norm = name.replace(/[ \-]/g, "_");

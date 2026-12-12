@@ -26,4 +26,16 @@ describe("reportFacts secrets", () => {
     expect(facts).toContain("foo value=456");
     expect(facts.every((f) => !f.includes("token") && !f.includes("abc"))).toBe(true);
   });
+
+  test("spaced secret name and env token key yield nothing", () => {
+    expect(reportFacts("db password: x1 y2")).toEqual([]);
+    expect(reportFacts("GITHUB_TOKEN=1234abcd")).toEqual([]);
+  });
+
+  test("harmless token metrics are kept", () => {
+    const out = ["input_tokens: 1200 of 4096 budget", "| case | tokens | ms |", "|---|---|---|", "| a | 1200 | 33 |"].join("\n");
+    const facts = reportFacts(out);
+    expect(facts).toContain("input_tokens: 1200 of 4096 budget");
+    expect(facts).toContain("a tokens=1200 ms=33");
+  });
 });
