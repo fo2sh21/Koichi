@@ -57,32 +57,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function shrinkFieldToFit(out: Record<string, unknown>, key: string, ref: string | null): boolean {
-  const s = out[key] as string;
-  const chars = Array.from(s);
-  const totalBytes = Buffer.byteLength(s, "utf8");
-  let lo = 0;
-  let hi = chars.length;
-  let applied = false;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const headCount = Math.ceil(mid / 2);
-    const tailCount = mid - headCount;
-    const head = chars.slice(0, headCount).join("");
-    const tail = tailCount > 0 ? chars.slice(chars.length - tailCount).join("") : "";
-    const dropped = totalBytes - Buffer.byteLength(head, "utf8") - Buffer.byteLength(tail, "utf8");
-    const next = { ...out, [key]: head + marker(dropped, ref) + tail };
-    if (byteLength(next) <= EVENT_OUTPUT_CAP) {
-      out[key] = next[key];
-      applied = true;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return applied;
-}
-
 // The blob must be written in the same transaction as the event; callers invoke capEventOutput inside it.
 export function capEventOutput(db: SqlDb, value: unknown): unknown {
   const raw = value ?? null;
@@ -103,10 +77,11 @@ export function capEventOutput(db: SqlDb, value: unknown): unknown {
       const fields = Object.entries(out)
         .filter((e): e is [string, string] => typeof e[1] === "string")
         .sort((a, b) => Buffer.byteLength(b[1], "utf8") - Buffer.byteLength(a[1], "utf8"));
-      for (const [key] of fields) {
-        if (shrinkFieldToFit(out, key, ref)) return out;
+      for (const [key, s] of fields) {
+        const budget = EVENT_OUTPUT_CAP - byteLength({ ...out, [key]: "" }) + 2;
+        out[key] = shrinkString(s, ref, budget);
+        if (byteLength(out) <= EVENT_OUTPUT_CAP) return out;
       }
-      if (byteLength(out) <= EVENT_OUTPUT_CAP) return out;
     }
     return shrinkString(jsonText(scrubbed) ?? text, ref, EVENT_OUTPUT_CAP);
   } catch {
