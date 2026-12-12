@@ -28,6 +28,7 @@ import { assembleResponse, buildAssistantItem } from "../../providers/assemble.t
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
+import { markDistinctProgress, markStreamActivity } from "./guards.ts";
 import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
@@ -58,7 +59,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
     if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
     let resp;
     try {
-      resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix: "summary" });
+      resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix: "summary", onDelta: () => markStreamActivity(rc) });
     } catch (e) {
       if (signal.aborted) throw e;
       return { text: "", toolCalls: 0, error: e instanceof Error ? e.message : String(e) };
@@ -120,6 +121,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
       );
     });
     prefix.stored = true;
+    markDistinctProgress(rc);
     const stop = budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause;
     return { text: resp.text, toolCalls: resp.toolCalls.length + resp.brokenCalls.length, ...(stop ? { stop: true } : {}) };
   };
