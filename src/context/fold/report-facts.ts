@@ -40,7 +40,15 @@ function isDataToken(t: string): boolean {
   return /\d/.test(t) || t.includes('"') || t.includes("_");
 }
 
-function colonCands(output: string, lines: string[], offsets: number[]): Cand[] {
+function colonCands(lines: string[], offsets: number[]): Cand[] {
+  const nameCounts = new Map<string, number>();
+  for (const line of lines) {
+    const t = line.trim();
+    const ci = t.indexOf(": ");
+    if (ci < 0) continue;
+    const n = t.slice(0, ci);
+    nameCounts.set(n, (nameCounts.get(n) ?? 0) + 1);
+  }
   const pre: { fact: string; name: string; pos: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!;
@@ -68,7 +76,7 @@ function colonCands(output: string, lines: string[], offsets: number[]): Cand[] 
     if (INSTRUCTION_RE.test(t)) continue;
     pre.push({ fact: t, name, pos: offsets[i]! });
   }
-  const once = pre.filter((c) => output.split(c.name).length - 1 === 1);
+  const once = pre.filter((c) => nameCounts.get(c.name) === 1);
   const tcounts = new Map<string, number>();
   const tmpl = once.map((c) => c.fact.replace(/\d+/g, "#"));
   for (const t of tmpl) tcounts.set(t, (tcounts.get(t) ?? 0) + 1);
@@ -252,31 +260,7 @@ function jsonStringTooLong(raw: string): boolean {
   }
 }
 
-function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
-  const whole = output.trim();
-  try {
-    const v: unknown = JSON.parse(whole);
-    if (typeof v === "object" && v !== null && !Array.isArray(v)) {
-      const pr = parseFlatRaw(whole);
-      if (pr === null) return [];
-      const pos = output.indexOf(whole);
-      const base = pos < 0 ? 0 : pos;
-      const counts = new Map<string, number>();
-      for (const p of pr) counts.set(p.key, (counts.get(p.key) ?? 0) + 1);
-      const out: Cand[] = [];
-      pr.forEach((p, k) => {
-        if (counts.get(p.key) !== 1) return;
-        if (isSecretFactName(p.key)) return;
-        if (!JSON_KEY_RE.test(p.key)) return;
-        if (jsonStringTooLong(p.raw)) return;
-        const fact = `${p.key}=${p.raw}`;
-        if (fact.includes("<") || fact.includes(">")) return;
-        if (INSTRUCTION_RE.test(fact)) return;
-        out.push({ fact, pos: base + k * 0.001 });
-      });
-      return out;
-    }
-  } catch {}
+function jsonLineCands(lines: string[], offsets: number[]): Cand[] {
   const objs: { pairs: { key: string; raw: string }[]; pos: number }[] = [];
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i]!.trim();
@@ -302,6 +286,37 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
   return out;
 }
 
+function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
+  const whole = output.trim();
+  try {
+    const v: unknown = JSON.parse(whole);
+    if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+      const pr = parseFlatRaw(whole);
+      if (pr === null) return [];
+      const pos = output.indexOf(whole);
+      const base = pos < 0 ? 0 : pos;
+      const counts = new Map<string, number>();
+      for (const p of pr) counts.set(p.key, (counts.get(p.key) ?? 0) + 1);
+      const out: Cand[] = [];
+      pr.forEach((p, k) => {
+        if (counts.get(p.key) !== 1) return;
+        if (isSecretFactName(p.key)) return;
+        if (!JSON_KEY_RE.test(p.key)) return;
+        if (jsonStringTooLong(p.raw)) return;
+        const fact = `${p.key}=${p.raw}`;
+        if (fact.includes("<") || fact.includes(">")) return;
+        if (INSTRUCTION_RE.test(fact)) return;
+        out.push({ fact, pos: base + k * 0.001 });
+      });
+      return out;
+    }
+  } catch {}
+  return jsonLineCands(lines, offsets);
+}
+
+const SCAN_CAP = 256 * 1024;
+const SCAN_EDGE = 128 * 1024;
+
 export function reportFacts(output: string, max = 8): string[] {
   if (!output || max <= 0) return [];
   const lines = output.split("\n");
@@ -311,7 +326,34 @@ export function reportFacts(output: string, max = 8): string[] {
     offsets.push(cur);
     cur += l.length + 1;
   }
-  const all: Cand[] = [...valueFactCands(output), ...colonCands(output, lines, offsets), ...tableCands(lines, offsets), ...jsonCands(output, lines, offsets)];
+  let scanLines = lines;
+  let scanOffsets = offsets;
+  let capped = false;
+  if (output.length > SCAN_CAP) {
+    capped = true;
+    const headLines: string[] = [];
+    const headOffsets: number[] = [];
+    const tailLines: string[] = [];
+    const tailOffsets: number[] = [];
+    const tailStart = output.length - SCAN_EDGE;
+    for (let i = 0; i < lines.length; i++) {
+      if (offsets[i]! < SCAN_EDGE) {
+        headLines.push(lines[i]!);
+        headOffsets.push(offsets[i]!);
+      } else if (offsets[i]! >= tailStart) {
+        tailLines.push(lines[i]!);
+        tailOffsets.push(offsets[i]!);
+      }
+    }
+    scanLines = [...headLines, "", ...tailLines];
+    scanOffsets = [...headOffsets, SCAN_EDGE, ...tailOffsets];
+  }
+  const lineCands: Cand[] = [
+    ...colonCands(scanLines, scanOffsets),
+    ...tableCands(scanLines, scanOffsets),
+    ...(capped ? jsonLineCands(scanLines, scanOffsets) : jsonCands(output, scanLines, scanOffsets)),
+  ];
+  const all: Cand[] = [...valueFactCands(output), ...lineCands];
   all.sort((a, b) => a.pos - b.pos);
   const seen = new Set<string>();
   const out: string[] = [];
