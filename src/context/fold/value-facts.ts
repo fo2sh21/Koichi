@@ -1,3 +1,5 @@
+import { isJsonSecretFieldName, isSecretEnvName } from "../../core/scrub.ts";
+
 export function valueFacts(output: string, max = 8): string[] {
   if (!output || max <= 0) return [];
   const re = /(?<![A-Za-z0-9_./\\-])([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}\"'"]|\.(?!\w))/g;
@@ -8,6 +10,7 @@ export function valueFacts(output: string, max = 8): string[] {
   const out: string[] = [];
   for (const f of found) {
     if (counts.get(f.key) !== 1) continue;
+    if (isSecretEnvName(f.key) || isJsonSecretFieldName(f.key)) continue;
     out.push(`${f.key}=${f.value}`);
     if (out.length >= max) break;
   }

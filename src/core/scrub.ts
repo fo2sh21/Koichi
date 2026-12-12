@@ -302,7 +302,7 @@ export function scrubValueWithFlag(value: string): { out: string; matchedSecretV
   return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
 }
 
-function isJsonSecretFieldName(name: string): boolean {
+export function isJsonSecretFieldName(name: string): boolean {
   const lower = name.toLowerCase();
   return JSON_SECRET_KEY_SUFFIXES.some((sfx) => lower.endsWith(sfx));
 }
