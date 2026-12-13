@@ -38,6 +38,10 @@ export function digitTokens(text: string): string[] {
   return out;
 }
 
+function digitTokenSet(text: string): Set<string> {
+  return new Set(digitTokens(text).map((t) => t.toLowerCase()));
+}
+
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
   const probes = deriveProbes(input.items, input.resolve);
   const first = sourceCheck(await input.write(input.items, input.previous), input.pool);
@@ -58,11 +62,12 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
     if (retry !== null) {
       const second = sourceCheck(retry, input.pool);
       dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
-      const retrySet = new Set(digitTokens(second.text).map((t) => t.toLowerCase()));
+      const retrySet = digitTokenSet(second.text);
       const lost = digitTokens(text).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
-      const firstSet = new Set(digitTokens(text).map((t) => t.toLowerCase()));
+      const firstSet = digitTokenSet(text);
+      const poolSet = digitTokenSet(input.pool.text);
       const invented = digitTokens(second.text)
-        .filter((t) => !firstSet.has(t.toLowerCase()) && !input.pool.text.includes(t.toLowerCase()))
+        .filter((t) => !firstSet.has(t.toLowerCase()) && !poolSet.has(t.toLowerCase()))
         .slice(0, 20);
       if (lost.length === 0 && invented.length === 0) {
         resummarized = true;
