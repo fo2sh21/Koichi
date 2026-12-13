@@ -42,7 +42,7 @@ function colonCands(lines: string[], offsets: number[]): Cand[] {
     if (!NAME_RE.test(name)) continue;
     if (isSecretFactName(name)) continue;
     const head = value.trimStart();
-    if (head.startsWith("Bearer ") || head.startsWith("Basic ")) continue;
+    if (/^bearer |^basic /i.test(head)) continue;
     if (!/\d/.test(value)) continue;
     if (value.length > 160) continue;
     if (words(name).length > 4) continue;
