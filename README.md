@@ -1,26 +1,87 @@
-# Harness (Phase 2 — Graph Runtime, Security Gateway & Recovery)
+# Koichi
 
-Local-first agent harness. TypeScript + Bun (uses `bun:sqlite` natively). No Python anywhere in this tree.
+A local-first coding agent harness. Koichi runs a model against your project folder through a security gateway, logs every step to an append-only event log, and checkpoints your files so any run can be audited, replayed, rewound or resumed.
 
-## Commands (run from this directory)
+Written in TypeScript on [Bun](https://bun.sh). No Python, no cloud service of its own: you bring a model provider, Koichi runs on your machine.
 
-- `bun install`
-- `bun run typecheck` — strict TypeScript check (`tsc --noEmit`)
-- `bun test` — full suite (`bun:test`)
-- `bun run bench` — Phase 0/1/2 overhead benchmark (`src/runtime/bench-overhead.ts`)
-- `bun run baseline` — record baseline metrics (`evals/baseline.ts`)
-- `bun run slice` — Direct-graph allow/deny demo (`src/runtime/run-slice.ts`)
-- `bun run cli <cmd>` — operator CLI (`run | replay | audit | checkpoint | rollback | resume | set-always-allow | slice`)
+> Status: early and under active development (`0.0.0`). Interfaces and storage formats may still change.
 
-## Layout
+## What it does
 
-- `src/core/` — frozen `schema.sql` v1, append-only `event-log.ts`, external `state-dir.ts` (blobs/manifests/locks/staging), `lease.ts` (workspace mutex & fencing), `checkpoints.ts` (non-git snapshot & chronological overlay rollback), `freeze.ts` (`deepFreeze`)
-- `src/tools/` — tool contracts (`contracts.ts`), registry (`registry.ts`), root-confined `read_file.ts` and CAS-atomic `write_file.ts`
-- `src/gateway/` — mode/root/effect/alwaysAllow gate (`gateway.ts`)
-- `src/executor/` — demo proposals for the Direct-graph slice (`stub.ts`)
-- `src/graph/` — `nodes.ts` (12 `BaseNode` primitives + Direct/ReAct/PlanVerifyRepair builders), `runtime.ts` (`SealedNodeRuntime`), `desugar.ts` (static structural caps & registry snapshot), `gate.ts` (`PlanGate`, `verifyStaticMaxSurface`), `verifier.ts` (per-effect & completion integrity verification), `executor.ts` (pausable checkpoint/resume runtime, breakers, watchdogs, read-only maintenance fail-closed)
-- `src/runtime/` — `bench-overhead.ts`, `cli.ts`, `run-slice.ts`
-- `src/providers/` — the `Provider` interface, the OpenAI-compatible adapter (`openai-compat.ts`) with its dialect profiles (`profiles.ts`, OpenCode Go among them), the stub provider and the fallback chain
-- `tests/` — `bun:test` suites across `src/core`, `src/tools`, `src/gateway`, `src/executor`, `src/graph`, and `src/runtime`
-- `evals/` — baseline recorder + gitignored `baseline.json`
-- `configs/` — profiles, router, policy (Phase 3+)
+- **Agent loop with a terminal UI.** `koichi` opens a TUI for the current folder; `koichi exec` runs one task headless. Modes: `plan`, `build`, `smart` and `auto`.
+- **Security gateway.** Every tool call passes a policy gate: project-root confinement, effect classes (read, write, network, process), per-tool permissions, approvals and always-allow grants, secret scrubbing in logs and outputs.
+- **Event log and replay.** Each run is an append-only SQLite event log. `koichi audit` and `koichi replay` show exactly what the model proposed, what was approved and what happened.
+- **Checkpoints and branches.** A content-addressed store snapshots the workspace before turns and after tools. Restores are journaled and all-or-nothing; sessions can be rewound, forked into branches, exported and imported, and checkpoints can be diffed, pinned, landed or bisected.
+- **Pause and resume.** Runs pause on approvals, questions, budgets or quota limits and resume from the exact cursor.
+- **Context engineering.** Long runs stay inside the model's window: old tool outputs are masked into short stubs that keep their key values, summaries are checked against the source, and runs hand over to a fresh context with their plan and todo list intact.
+- **Coding tools.** Read, write and edit files (with AST-aware edits), search, a code graph and symbol index, `run_cmd` and scripts, git and GitHub helpers, web fetch, PDF text, todo lists and asking the user.
+- **Providers.** OpenAI-compatible endpoints (with dialect profiles, OpenCode Go among them) and Anthropic, with fallback chains, price tracking and quota checks.
+- **Daemon and protocol.** `koichi serve` runs a daemon with a typed protocol; the TUI and other clients connect to it.
+
+## Install
+
+Requires Bun 1.4.4 or later (Node 24 or later for the Node test suite).
+
+```sh
+git clone https://github.com/fo2sh21/Koichi.git
+cd Koichi
+bun install
+bun link        # makes the `koichi` command available
+```
+
+## Configure a provider
+
+Koichi reads its operator config from `~/.koichi/config.json` (override with `KOICHI_USER_CONFIG`); a project can add its own `.koichi/config.json`. A minimal OpenAI-compatible setup:
+
+```json
+{
+  "provider": "myprovider",
+  "providers": {
+    "myprovider": {
+      "baseUrl": "https://api.example.com/v1",
+      "model": "model-name",
+      "apiKey": "..."
+    }
+  }
+}
+```
+
+Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
+
+## Use
+
+```sh
+koichi                          # open the TUI for this folder
+koichi --continue               # resume the latest session here
+koichi --mode plan              # plan first, no edits
+koichi exec "fix the failing test in src/parse.ts"
+koichi audit <run-id>           # what happened in a run
+koichi checkpoint list          # snapshots for this project
+koichi checkpoint diff <a> <b>  # what changed between two snapshots
+```
+
+`koichi --help` lists the main flags; other subcommands include `run`, `resume`, `replay`, `audit`, `rollback`, `checkpoint`, `trust`, `grants`, `quota`, `pricing`, `index`, `procs`, `serve`, `update` and `doctor`.
+
+## Develop
+
+```sh
+bun run typecheck   # strict TypeScript, core and TUI
+bun test            # full bun:test suite
+bun run test:node   # Node compatibility tests
+bun scripts/scan-clean.ts   # check that no secrets or machine-local paths are committed
+```
+
+Layout:
+
+- `src/core` event log, state dir, content store, checkpoints, leases, scrubbing
+- `src/gateway` policy gate and reviewer
+- `src/graph` graph runtime: nodes, executor, pause/resume, verifiers
+- `src/context` context compiler, compaction, masking, summaries, ledger
+- `src/tools` tool contracts and tools
+- `src/providers` provider adapters, pricing, quota
+- `src/daemon`, `src/protocol`, `src/client` daemon, wire protocol and client
+- `packages/tui` the terminal UI
+- `evals` evaluation tasks, scenarios and replay drivers
+- `tests`, `tests-node` test suites
+
+Contribution and code standards are in [AGENTS.md](AGENTS.md).
