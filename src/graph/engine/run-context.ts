@@ -190,6 +190,7 @@ export class RunContext {
     this.pendingToolsets = [...(persisted.pendingToolsets ?? [])];
     this.activeToolsets = [...(persisted.activeToolsets ?? [])];
     this.callHistory = [...persisted.cursor.callHistory];
+    this.pendingNotes = (persisted.cursor.pendingNotes ?? []).map((e) => ({ source: e.source, item: { ...e.item } }));
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
     this.consecutiveFailures = persisted.cursor.consecutiveFailures;
     this.currentEnvelope = persisted.planEnvelope;
