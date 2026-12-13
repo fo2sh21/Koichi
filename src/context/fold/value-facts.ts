@@ -7,7 +7,11 @@ export function isSecretFactName(name: string): boolean {
   const norm = clean.replace(/[ ./-]/g, "_");
   if (isSecretEnvName(norm) || isJsonSecretFieldName(norm)) return true;
   const lower = norm.toLowerCase();
-  return SECRET_NAME_HINTS.some((h) => lower.includes(h));
+  if (SECRET_NAME_HINTS.some((h) => lower.includes(h))) return true;
+  const flat = lower.replace(/_/g, "");
+  if (flat.includes("privatekey")) return true;
+  if (flat.endsWith("secretkey") || flat.endsWith("accesskey")) return true;
+  return false;
 }
 
 export function valueFactCands(output: string): { fact: string; pos: number }[] {
