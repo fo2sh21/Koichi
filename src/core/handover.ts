@@ -179,7 +179,7 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
     const p = parsePayload(e.payload);
     if (typeof p?.tool !== "string") continue;
     if (p.tool === "todo") {
-      if (p.ok !== false && typeof p.proposalId === "number" && todoProposals.has(p.proposalId)) {
+      if (p.ok === true && typeof p.proposalId === "number" && todoProposals.has(p.proposalId)) {
         const args = todoProposals.get(p.proposalId);
         const items = typeof args === "object" && args !== null ? (args as Record<string, unknown>).items : undefined;
         if (Array.isArray(items)) seed.todo = todoItems(items);
