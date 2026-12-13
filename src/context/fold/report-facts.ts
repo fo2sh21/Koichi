@@ -1,16 +1,7 @@
-import { containsLoadedSecret, isJsonSecretFieldName, isSecretEnvName, scrubValueWithFlag } from "../../core/scrub.ts";
-import { valueFactCands } from "./value-facts.ts";
+import { containsLoadedSecret, scrubValueWithFlag } from "../../core/scrub.ts";
+import { isSecretFactName, valueFactCands } from "./value-facts.ts";
 
 type Cand = { fact: string; pos: number; key?: string };
-
-const SECRET_NAME_HINTS = ["authorization", "bearer", "cookie", "credential", "private_key"] as const;
-
-export function isSecretFactName(name: string): boolean {
-  const norm = name.replace(/[ \-]/g, "_");
-  if (isSecretEnvName(norm) || isJsonSecretFieldName(norm)) return true;
-  const lower = name.toLowerCase();
-  return SECRET_NAME_HINTS.some((h) => lower.includes(h));
-}
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.\-\/ \[\]]{0,47}$/;
 const TRAIL_RE = /[,;{([]$/;
