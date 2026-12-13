@@ -59,13 +59,15 @@ export function firedLevelFromLog(db: Database, runId: string): GovernorLevel {
   return level;
 }
 
+export const GOVERNOR_REMINDER_PREFIX = "This conversation is past ";
+
 export function reminderNote(cfg: GovernorConfig): TranscriptEntry {
   const n = Math.round(cfg.reminderTokens / 1000);
   return {
     source: "harness",
     item: {
       kind: "note",
-      text: `This conversation is past ${n}k tokens, where models work less reliably. Finish the current plan step; the harness will then replace the conversation so far with a summary.`,
+      text: `${GOVERNOR_REMINDER_PREFIX}${n}k tokens, where models work less reliably. Finish the current plan step; the harness will then replace the conversation so far with a summary.`,
     },
   };
 }
@@ -138,5 +140,5 @@ export function resetGovernorStretch(rc: RunContext): void {
   rc.governorPending = 0;
   rc.usageMark = null;
   rc.stepEnded = false;
-  rc.pendingNotes = rc.pendingNotes.filter((e) => e.item.kind !== "note");
+  rc.pendingNotes = rc.pendingNotes.filter((e) => e.item.kind !== "note" || !e.item.text.startsWith(GOVERNOR_REMINDER_PREFIX));
 }

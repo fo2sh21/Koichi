@@ -71,6 +71,7 @@ export function saveCursorAndPause(
       pendingSubgraph: pendingSubgraph ?? null,
       ...(savedSubgraphStack ? { subgraphStack: savedSubgraphStack } : {}),
       pendingUnverifiedEventIds: pendingUnverifiedEventIds ?? null,
+      ...(rc.pendingNotes.length > 0 ? { pendingNotes: rc.pendingNotes.map((e) => ({ source: e.source, item: { ...e.item } })) } : {}),
     },
   };
   const stateDir = opts.stateDir ?? defaultStateDir();
