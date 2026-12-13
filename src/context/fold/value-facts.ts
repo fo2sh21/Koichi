@@ -4,9 +4,9 @@ const SECRET_NAME_HINTS = ["authorization", "bearer", "cookie", "credential", "p
 
 export function isSecretFactName(name: string): boolean {
   const clean = name.replace(/\p{Cf}/gu, "");
-  const norm = clean.replace(/[ \-]/g, "_");
+  const norm = clean.replace(/[ ./-]/g, "_");
   if (isSecretEnvName(norm) || isJsonSecretFieldName(norm)) return true;
-  const lower = clean.toLowerCase();
+  const lower = norm.toLowerCase();
   return SECRET_NAME_HINTS.some((h) => lower.includes(h));
 }
 
