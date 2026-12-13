@@ -297,6 +297,8 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
 const SCAN_CAP = 256 * 1024;
 const SCAN_EDGE = 128 * 1024;
 
+const CRED_URL_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/]*:[^\s/]*@/;
+
 export function reportFacts(output: string, max = 8, hints?: string): string[] {
   if (!output || max <= 0) return [];
   const lines = output.split("\n");
@@ -341,6 +343,7 @@ export function reportFacts(output: string, max = 8, hints?: string): string[] {
     for (const c of all) {
       if (ordered.length >= max) break;
       if (c.fact.includes("<") || c.fact.includes(">")) continue;
+      if (CRED_URL_RE.test(c.fact)) continue;
       if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
       if (containsLoadedSecret(c.fact)) continue;
       if (seen.has(c.fact)) continue;
@@ -369,6 +372,7 @@ export function reportFacts(output: string, max = 8, hints?: string): string[] {
       if (rest.length >= max) continue;
     }
     if (c.fact.includes("<") || c.fact.includes(">")) continue;
+    if (CRED_URL_RE.test(c.fact)) continue;
     if (scrubValueWithFlag(c.fact).matchedSecretValue) continue;
     if (containsLoadedSecret(c.fact)) continue;
     if (seen.has(c.fact)) continue;
