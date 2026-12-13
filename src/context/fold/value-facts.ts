@@ -3,15 +3,16 @@ import { isJsonSecretFieldName, isSecretEnvName } from "../../core/scrub.ts";
 const SECRET_NAME_HINTS = ["authorization", "bearer", "cookie", "credential", "private_key"] as const;
 
 export function isSecretFactName(name: string): boolean {
-  const norm = name.replace(/[ \-]/g, "_");
+  const clean = name.replace(/\p{Cf}/gu, "");
+  const norm = clean.replace(/[ \-]/g, "_");
   if (isSecretEnvName(norm) || isJsonSecretFieldName(norm)) return true;
-  const lower = name.toLowerCase();
+  const lower = clean.toLowerCase();
   return SECRET_NAME_HINTS.some((h) => lower.includes(h));
 }
 
 export function valueFactCands(output: string): { fact: string; pos: number }[] {
   if (!output) return [];
-  const re = /(?<![A-Za-z0-9_./\\-])([A-Za-z_][A-Za-z0-9_.\-]*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}\"'"]|\.(?!\w))/g;
+  const re = /(?<![A-Za-z0-9_.\x2F\\-]|\p{Cf})([A-Za-z_](?:[A-Za-z0-9_.-]|\p{Cf})*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}"']|\.(?!\w))/gu;
   const found: { key: string; value: string; pos: number }[] = [];
   for (const m of output.matchAll(re)) found.push({ key: m[1]!, value: m[2]!, pos: m.index ?? 0 });
   const counts = new Map<string, number>();
