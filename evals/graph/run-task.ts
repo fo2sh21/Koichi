@@ -303,13 +303,13 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       }
       copyGradeFiles(opts.taskDir, wsDir);
       const firstGold = firstGoldTurn(events, opts.task.gold.files);
+      const execOk = exec.exitCode === 0 && !exec.timedOut;
       let success: boolean;
       if (opts.task.kind === "question") {
-        success = questionSuccess(finalText, opts.task.answer?.mustInclude ?? []);
+        success = execOk && questionSuccess(finalText, opts.task.answer?.mustInclude ?? []);
       } else {
         const cmd = resolveTestCmd(opts.task.test?.cmd ?? [], wsDir);
         const t = await spawn(cmd, { cwd: wsDir, timeoutMs: (opts.task.test?.timeoutSec ?? 60) * 1000 });
-        const execOk = exec.exitCode === 0 && !exec.timedOut;
         success = t.exitCode === 0 && !t.timedOut && execOk;
         if (!execOk) notes.push(`exec did not complete (exit ${exec.exitCode}${exec.timedOut ? ", timed out" : ""}); ignoring test outcome`);
         if (t.timedOut) notes.push("test cmd timed out");
