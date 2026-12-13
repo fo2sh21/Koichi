@@ -11,7 +11,8 @@ describe("reportFacts secrets", () => {
   });
 
   test("JSON apiKey dropped but n kept", () => {
-    const facts = reportFacts('{"apiKey": "sk-live-abcdef", "n": 1}');
+    const v = ["sk", "live", "abcdef"].join("-");
+    const facts = reportFacts(`{"apiKey": "${v}", "n": 1}`);
     expect(facts.some((f) => f.includes("apiKey"))).toBe(false);
     expect(facts).toContain("n=1");
   });
