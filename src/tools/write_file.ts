@@ -186,18 +186,67 @@ export function checkWritePath(
   };
 }
 
+function proposalArgsByteLength(value: unknown): number {
+  try {
+    const text = JSON.stringify(value);
+    return text === undefined ? 0 : Buffer.byteLength(text, "utf8");
+  } catch {
+    return DEFERRED_LOG_BYTES_THRESHOLD + 1;
+  }
+}
+
+function shrinkProposalString(s: string, limit: number): string {
+  if (s.length <= limit) return s;
+  const sha = sha256Hex(Buffer.from(s, "utf8")).slice(0, 16);
+  const head = Math.ceil(limit / 2);
+  const tail = limit - head;
+  return `${s.slice(0, head)}\n[… ${s.length - limit} chars truncated for log; sha ${sha}]\n${s.slice(s.length - tail)}`;
+}
+
+function shrinkProposalStrings(value: unknown, limit: number): unknown {
+  if (typeof value === "string") return shrinkProposalString(value, limit);
+  if (Array.isArray(value)) return value.map((v) => shrinkProposalStrings(v, limit));
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = shrinkProposalStrings(v, limit);
+    return out;
+  }
+  return value;
+}
+
+function capProposalArgsForLog(args: unknown): unknown {
+  if (proposalArgsByteLength(args) <= DEFERRED_LOG_BYTES_THRESHOLD) return args;
+  let limit = 8192;
+  let cur: unknown = args;
+  while (proposalArgsByteLength(cur) > DEFERRED_LOG_BYTES_THRESHOLD && limit >= 16) {
+    try {
+      cur = shrinkProposalStrings(structuredClone(args), limit);
+    } catch {
+      break;
+    }
+    limit = Math.floor(limit / 8);
+  }
+  if (proposalArgsByteLength(cur) <= DEFERRED_LOG_BYTES_THRESHOLD) return cur;
+  try {
+    const text = JSON.stringify(args) ?? "";
+    return { truncatedForLog: true, bytes: Buffer.byteLength(text, "utf8"), sha256: sha256Hex(Buffer.from(text, "utf8")) };
+  } catch {
+    return { truncatedForLog: true };
+  }
+}
+
 export function formatProposalArgsForLog(
   toolName: string,
   args: unknown,
 ): { logArgs: unknown; deferred: boolean; contentSha256?: string; bytes?: number } {
   if (toolName !== "write_file" || typeof args !== "object" || args === null) {
-    return { logArgs: args, deferred: false };
+    return { logArgs: typeof args === "object" && args !== null ? capProposalArgsForLog(args) : args, deferred: false };
   }
   const rec = args as Record<string, unknown>;
-  if (typeof rec.content !== "string") return { logArgs: args, deferred: false };
+  if (typeof rec.content !== "string") return { logArgs: capProposalArgsForLog(args), deferred: false };
   const buf = Buffer.from(rec.content, "utf8");
   if (buf.byteLength <= DEFERRED_LOG_BYTES_THRESHOLD) {
-    return { logArgs: args, deferred: false, contentSha256: sha256Hex(buf), bytes: buf.byteLength };
+    return { logArgs: capProposalArgsForLog(args), deferred: false, contentSha256: sha256Hex(buf), bytes: buf.byteLength };
   }
   const sha = sha256Hex(buf);
   return {

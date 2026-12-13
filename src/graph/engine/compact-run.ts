@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { entropySeed } from "../../core/clock.ts";
 import { storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "../../core/event-log.ts";
@@ -7,7 +7,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
-import { appendFilesRead, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
+import { appendFilesRead, CARRY_FILE_MAX_CHARS, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
 import { checkedGist } from "../../context/gist-check.ts";
 import { autoPinDecisions } from "../../context/ledger/auto-pin.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
@@ -134,13 +134,41 @@ export type CompactionRun =
   | { ok: true; result: CompactionResult; sessionId?: string }
   | { ok: false; reason: "summary_failed"; attempts: SummaryAttempt[] };
 
-function readCarried(rc: RunContext, path: string): string | null {
+function readCarried(rc: RunContext, path: string, maxChars?: number): string | null {
   const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
   if ("reason" in r) return null;
   try {
-    return readFileSync(r.abs, "utf8");
+    if (maxChars === undefined) return readFileSync(r.abs, "utf8");
+    return readPrefixChars(r.abs, maxChars);
   } catch {
     return null;
+  }
+}
+
+function statCarried(rc: RunContext, path: string): number | null {
+  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
+  if ("reason" in r) return null;
+  try {
+    return statSync(r.abs).size;
+  } catch {
+    return null;
+  }
+}
+
+function readPrefixChars(abs: string, maxChars: number): string {
+  const fd = openSync(abs, "r");
+  try {
+    const decoder = new TextDecoder();
+    const buf = Buffer.alloc(65536);
+    let out = "";
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) return out;
+      out += decoder.decode(buf.subarray(0, n), { stream: true });
+      if (out.length > maxChars) return out.slice(0, maxChars + 1);
+    }
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -178,7 +206,11 @@ export async function runCompaction(
         const tools = rcRegistry(rc).tools;
         let carded = tools.has("history_find") ? appendHistoryCards(labelled, historyCards(chainHistory(rc.db, rc.runId))) : labelled;
         if (rc.opts.codeGraph?.carryReads === true) {
-          carded = appendFilesRead(carded, filesReadBlock(chainHistory(rc.db, rc.runId).entries, (p) => readCarried(rc, p)));
+          carded = appendFilesRead(carded, filesReadBlock(
+            chainHistory(rc.db, rc.runId).entries,
+            (p) => readCarried(rc, p, CARRY_FILE_MAX_CHARS + 1),
+            (p) => statCarried(rc, p),
+          ));
         }
         return tools.has("context_list") ? appendRecallPointer(carded) : carded;
       },
