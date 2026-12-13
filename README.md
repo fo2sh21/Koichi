@@ -84,4 +84,6 @@ Layout:
 - `evals` evaluation tasks, scenarios and replay drivers
 - `tests`, `tests-node` test suites
 
-Contribution and code standards are in [AGENTS.md](AGENTS.md).
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). You are free to use, fork, modify and redistribute Koichi, including commercially. If you redistribute it or build on it, keep the [NOTICE](NOTICE) file and credit Koichi (https://github.com/fo2sh21/Koichi) as the base of your work.
