@@ -7,25 +7,36 @@ const OPEN = "<files-read>";
 const CLOSE = "</files-read>";
 
 export function filesReadBlock(entries: readonly FoldEntry[], read: (path: string) => string | null): string {
-  const newest = new Map<string, { path: string; seq: number }>();
+  const newest = new Map<string, { path: string; seq: number; sha256: string | null; lines?: string; truncated: boolean }>();
   for (const e of entries) {
     if (e.kind !== "read") continue;
     const norm = e.path.replaceAll("\\", "/").toLowerCase();
     const prev = newest.get(norm);
-    if (prev === undefined || e.seq >= prev.seq) newest.set(norm, { path: e.path, seq: e.seq });
+    if (prev === undefined || e.seq >= prev.seq) {
+      newest.set(norm, {
+        path: e.path,
+        seq: e.seq,
+        sha256: e.sha256,
+        ...(e.lines !== undefined ? { lines: e.lines } : {}),
+        truncated: e.truncated,
+      });
+    }
   }
   const ordered = [...newest.values()].sort((a, b) => b.seq - a.seq);
   const shown: string[] = [];
   const hidden: string[] = [];
   let used = 0;
-  for (const { path } of ordered) {
+  for (const { path, sha256, lines, truncated } of ordered) {
     let content: string | null;
     try {
       content = read(path);
     } catch {
+      content = null;
+    }
+    if (content === null) {
+      if (sha256 !== null || lines !== undefined || truncated) hidden.push(path);
       continue;
     }
-    if (content === null) continue;
     if (content.length <= CARRY_FILE_MAX_CHARS && used + content.length <= CARRY_MAX_CHARS) {
       used += content.length;
       shown.push(`--- ${path} (${content.split(/\r?\n/).length} lines)\n${content}`);
