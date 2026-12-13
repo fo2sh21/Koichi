@@ -19,6 +19,20 @@ function isDataToken(t: string): boolean {
   return /\d/.test(t) || t.includes('"') || t.includes("_");
 }
 
+function isAuthSchemeValue(value: string): boolean {
+  return /^bearer\s|^basic\s/i.test(value.trimStart());
+}
+
+function jsonRawIsAuthScheme(raw: string): boolean {
+  if (!raw.startsWith('"')) return false;
+  try {
+    const s = JSON.parse(raw) as unknown;
+    return typeof s === "string" && isAuthSchemeValue(s);
+  } catch {
+    return false;
+  }
+}
+
 function colonCands(lines: string[], offsets: number[]): Cand[] {
   const nameCounts = new Map<string, number>();
   for (const line of lines) {
@@ -42,7 +56,7 @@ function colonCands(lines: string[], offsets: number[]): Cand[] {
     if (!NAME_RE.test(name)) continue;
     if (isSecretFactName(name)) continue;
     const head = value.trimStart();
-    if (/^bearer |^basic /i.test(head)) continue;
+    if (isAuthSchemeValue(head)) continue;
     if (!/\d/.test(value)) continue;
     if (value.length > 160) continue;
     if (words(name).length > 4) continue;
@@ -76,6 +90,7 @@ function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Can
     if (labelCounts.get(r.cells[0]!) !== 1) continue;
     const kept = head.slice(1).map((hh, k) => ({ hh, cell: r.cells[k + 1]! })).filter((p) => !isSecretFactName(p.hh));
     if (kept.length === 0) continue;
+    if (kept.some((p) => isAuthSchemeValue(p.cell))) continue;
     if (words(r.cells[0]!).length > 4) continue;
     if (kept.some((p) => words(p.cell).length > 3)) continue;
     if (!kept.some((p) => /\d/.test(p.cell))) continue;
@@ -265,6 +280,7 @@ function jsonLineCands(lines: string[], offsets: number[]): Cand[] {
       if (counts.get(pr.key) !== 1) return;
       if (isSecretFactName(pr.key)) return;
       if (!JSON_KEY_RE.test(pr.key)) return;
+      if (jsonRawIsAuthScheme(pr.raw)) return;
       if (jsonStringTooLong(pr.raw)) return;
       const fact = `${pr.key}=${pr.raw}`;
       if (fact.includes("<") || fact.includes(">")) return;
@@ -291,6 +307,7 @@ function jsonCands(output: string, lines: string[], offsets: number[]): Cand[] {
         if (counts.get(p.key) !== 1) return;
         if (isSecretFactName(p.key)) return;
         if (!JSON_KEY_RE.test(p.key)) return;
+        if (jsonRawIsAuthScheme(p.raw)) return;
         if (jsonStringTooLong(p.raw)) return;
         const fact = `${p.key}=${p.raw}`;
         if (fact.includes("<") || fact.includes(">")) return;
