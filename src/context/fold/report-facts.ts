@@ -68,9 +68,12 @@ function mdCells(line: string): string[] {
 
 function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Cand[] {
   const out: Cand[] = [];
+  const labelCounts = new Map<string, number>();
+  for (const r of rows) labelCounts.set(r.cells[0]!, (labelCounts.get(r.cells[0]!) ?? 0) + 1);
   for (const r of rows) {
     if (isSecretFactName(head[0]!)) continue;
     if (isSecretFactName(r.cells[0]!)) continue;
+    if (labelCounts.get(r.cells[0]!) !== 1) continue;
     const kept = head.slice(1).map((hh, k) => ({ hh, cell: r.cells[k + 1]! })).filter((p) => !isSecretFactName(p.hh));
     if (kept.length === 0) continue;
     if (words(r.cells[0]!).length > 4) continue;
