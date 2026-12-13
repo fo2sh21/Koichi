@@ -66,6 +66,8 @@ async function continueFork(stateDir: string, fp: ForkPoint): Promise<{ forkSess
       mode: "conversation",
     });
     const sessionId = forked.session.sessionId;
+    const model = process.env["REPLAY_MODEL"];
+    if (model) await client.request("sessions.setModel", { sessionId, model });
     await client.request("sessions.subscribe", { sessionId });
     const prompted = await client.request<{ disposition: string; turnId?: string }>("prompt", { sessionId, text: CONTINUE });
     if (prompted.disposition !== "started" || typeof prompted.turnId !== "string") throw new Error(`prompt not started: ${prompted.disposition}`);
@@ -181,7 +183,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     }
     keep = !(answerOk && testsOk && end.status !== "ask");
     return {
-      tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
+      tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, model: process.env["REPLAY_MODEL"] ?? "recorded", checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
       restored: ws.restored, removedFromBase: ws.removed, status: end.status, success: answerOk && testsOk && end.status !== "ask",
       answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m, ...(recallScore ? { recall: recallScore } : {}),
     };
