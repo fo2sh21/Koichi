@@ -1,6 +1,5 @@
 import type { AttachmentPart } from "../../context/attachments.ts";
 import type { Caller } from "../../core/caller.ts";
-import type { TranscriptEntry } from "../../core/transcript.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
 import type { QuotaGate } from "../../providers/quota-types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
@@ -113,7 +112,6 @@ export interface PersistedGraphState {
     pendingSubgraph?: PendingSubgraphState | null;
     subgraphStack?: SubgraphStackFrame[];
     pendingUnverifiedEventIds?: number[] | null;
-    pendingNotes?: TranscriptEntry[];
   };
 }
 
