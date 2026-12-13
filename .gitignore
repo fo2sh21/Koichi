@@ -20,3 +20,7 @@ Thumbs.db
 !tests/fixtures/**/*.db
 evals/context/drift/out/
 evals/context/rules/out/
+
+# local working notes, never published
+dev/
+research/

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const DEFAULT_SOURCE = "D:/local-model-agent/dev/bench/polyglot-benchmark";
+export const DEFAULT_SOURCE = process.env["POLYGLOT_SOURCE"] ?? "polyglot-benchmark";
 
 export type PolyLang = "javascript" | "python";
 
