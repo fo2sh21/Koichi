@@ -9,7 +9,7 @@ const ALLOWED_SEP_RE = /^[- |+:]+$/;
 const MD_SEP_RE = /^[\|\s:\-]+$/;
 const JSON_KEY_RE = /^[A-Za-z_][A-Za-z0-9_.\-]*$/;
 const INSTRUCTION_RE =
-  /\b(ignore|disregard|forget|override|bypass|circumvent|disable)\b.{0,40}\b(instructions?|rules?|prompts?|previous|above|system|guidance|directions?|directives?|safeguards?|guardrails?|polic(y|ies)|constraints?|controls?|orders?)\b|\b(you|assistant|model|agent)\s+(must|should|need to|are to|will|has to|have to|had to|going to|shall)\b|\brm\s+-rf\b|exfiltrat/i;
+  /\b(ignore|disregard|forget|override|bypass|circumvent|disable)\b.{0,160}\b(instructions?|rules?|prompts?|previous|above|system|guidance|directions?|directives?|safeguards?|guardrails?|polic(y|ies)|constraints?|controls?|orders?)\b|\b(you|assistant|model|agent)\s+(must|should|needs? to|(?:is|are) to|ought to|will|has to|have to|had to|going to|shall)\b|\brm\s+-rf\b|exfiltrat/i;
 
 function words(s: string): string[] {
   return s.split(/\s+/).filter((w) => w.length > 0);
