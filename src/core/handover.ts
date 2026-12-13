@@ -51,14 +51,17 @@ function strings(value: unknown): string[] {
 }
 
 function todoItems(value: unknown): TodoItem[] {
-  if (!Array.isArray(value)) return [];
+  if (!Array.isArray(value) || value.length > 50) return [];
   const out: TodoItem[] = [];
+  let active = 0;
   for (const item of value) {
-    if (typeof item !== "object" || item === null) continue;
+    if (typeof item !== "object" || item === null) return [];
     const rec = item as Record<string, unknown>;
-    if (typeof rec.content === "string" && typeof rec.status === "string" && TODO_STATUSES.has(rec.status)) {
-      out.push({ content: rec.content, status: rec.status as TodoItem["status"] });
-    }
+    if (typeof rec.content !== "string" || rec.content.length < 1 || rec.content.length > 300) return [];
+    if (typeof rec.status !== "string" || !TODO_STATUSES.has(rec.status)) return [];
+    if (rec.status === "in_progress") active++;
+    if (active > 1) return [];
+    out.push({ content: rec.content, status: rec.status as TodoItem["status"] });
   }
   return out;
 }
@@ -176,7 +179,7 @@ export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: nu
     const p = parsePayload(e.payload);
     if (typeof p?.tool !== "string") continue;
     if (p.tool === "todo") {
-      if (p.ok !== false && typeof p.proposalId === "number" && todoProposals.has(p.proposalId)) {
+      if (p.ok === true && typeof p.proposalId === "number" && todoProposals.has(p.proposalId)) {
         const args = todoProposals.get(p.proposalId);
         const items = typeof args === "object" && args !== null ? (args as Record<string, unknown>).items : undefined;
         if (Array.isArray(items)) seed.todo = todoItems(items);
