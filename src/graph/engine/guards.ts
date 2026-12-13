@@ -52,6 +52,8 @@ export function handleBreakerTrigger(
   );
 }
 
+export const INACTIVITY_ABSOLUTE_FACTOR = 4;
+
 export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const { watchdogMs } = rc;
   const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
@@ -59,6 +61,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
     throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
   }
   rc.lastStreamAtMs = 0;
+  const absoluteDeadlineMs = wallClock() + watchdogMs * INACTIVITY_ABSOLUTE_FACTOR;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const abort = new AbortController();
   const external = rc.opts.signal;
@@ -82,7 +85,9 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
       p,
       new Promise<never>((_, reject) => {
         const fire = (): void => {
-          const left = watchdogMs - (wallClock() - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
+          const now = wallClock();
+          const idleLeft = watchdogMs - (now - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
+          const left = Math.min(idleLeft, absoluteDeadlineMs - now);
           if (left > 0) {
             timer = setTimeout(fire, left);
             return;

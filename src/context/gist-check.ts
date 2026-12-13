@@ -12,6 +12,7 @@ export interface GistRecord {
   resummarized: boolean;
   attached: number;
   retryLost?: string[];
+  retryAdded?: string[];
 }
 
 export interface GistCheckInput {
@@ -45,6 +46,7 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
   let results = runProbes(text, probes);
   let resummarized = false;
   let retryLost: string[] | undefined;
+  let retryAdded: string[] | undefined;
   let missing = results.filter((r) => !r.found);
   if (missing.length > 0) {
     let retry: string | null = null;
@@ -58,19 +60,25 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
       dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
       const retrySet = new Set(digitTokens(second.text).map((t) => t.toLowerCase()));
       const lost = digitTokens(text).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
-      if (lost.length === 0) {
+      const firstSet = new Set(digitTokens(text).map((t) => t.toLowerCase()));
+      const invented = digitTokens(second.text)
+        .filter((t) => !firstSet.has(t.toLowerCase()) && !input.pool.text.includes(t.toLowerCase()))
+        .slice(0, 20);
+      if (lost.length === 0 && invented.length === 0) {
         resummarized = true;
         text = second.text;
         results = runProbes(text, probes);
         missing = results.filter((r) => !r.found);
-      } else {
+      } else if (lost.length > 0) {
         retryLost = lost;
+      } else {
+        retryAdded = invented;
       }
     }
   }
   const bullets = factBullets(missing);
   return {
     text: attachFacts(text, bullets),
-    record: { ...input.span, checks: ["source", "probe"], dropped, probes: results, resummarized, attached: bullets.length, ...(retryLost !== undefined ? { retryLost } : {}) },
+    record: { ...input.span, checks: ["source", "probe"], dropped, probes: results, resummarized, attached: bullets.length, ...(retryLost !== undefined ? { retryLost } : {}), ...(retryAdded !== undefined ? { retryAdded } : {}) },
   };
 }
