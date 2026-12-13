@@ -70,6 +70,7 @@ function rowFacts(head: string[], rows: { cells: string[]; pos: number }[]): Can
   const out: Cand[] = [];
   for (const r of rows) {
     if (isSecretFactName(head[0]!)) continue;
+    if (isSecretFactName(r.cells[0]!)) continue;
     const kept = head.slice(1).map((hh, k) => ({ hh, cell: r.cells[k + 1]! })).filter((p) => !isSecretFactName(p.hh));
     if (kept.length === 0) continue;
     if (words(r.cells[0]!).length > 4) continue;
