@@ -103,7 +103,10 @@ function tableCands(lines: string[], offsets: number[]): Cand[] {
             const r = lines[j]!.trim();
             if (r === "" || !(r.startsWith("|") && r.endsWith("|"))) break;
             const cells = mdCells(r);
-            if (cells.length !== head.length) break;
+            if (cells.length !== head.length) {
+              j++;
+              continue;
+            }
             rows.push({ cells, pos: offsets[j]! });
             j++;
           }
@@ -128,7 +131,10 @@ function tableCands(lines: string[], offsets: number[]): Cand[] {
           if (r.startsWith("|")) break;
           if (ALLOWED_SEP_RE.test(r) && r.includes("-")) break;
           const cells = r.split(/\s{2,}/).map((s) => s.trim());
-          if (cells.length !== head.length) break;
+          if (cells.length !== head.length) {
+            j++;
+            continue;
+          }
           rows.push({ cells, pos: offsets[j]! });
           j++;
         }
