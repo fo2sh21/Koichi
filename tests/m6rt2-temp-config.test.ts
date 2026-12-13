@@ -36,3 +36,18 @@ test("baseline arm does not inherit operator codeMode flags", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an arm's codeGraph replaces the operator's codeGraph instead of merging", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lane-d-d2r-"));
+  try {
+    const source = join(dir, "user.json");
+    writeFileSync(source, JSON.stringify({ codeGraph: { carryReads: true, staleReads: true } }));
+    let seen: Record<string, unknown> = {};
+    await withTempConfig({ codeGraph: { historyTools: true } }, async (tmp) => {
+      seen = JSON.parse(readFileSync(tmp, "utf8") as string) as Record<string, unknown>;
+    }, source);
+    expect(seen["codeGraph"]).toEqual({ historyTools: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
