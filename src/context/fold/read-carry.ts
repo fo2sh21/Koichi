@@ -73,9 +73,15 @@ export function filesReadBlock(
   return parts.join("\n");
 }
 
+export function escapeCarryFraming(content: string, open: string, close: string): string {
+  const esc = (tag: string): string => tag.replace("<", "<\\");
+  return content.split(open).join(esc(open)).split(close).join(esc(close));
+}
+
 export function appendFilesRead(text: string, block: string): string {
   if (block === "") return text;
-  return `${text}\n\n${OPEN}\nCurrent content of files you read before this summary, newest first. It is up to date now; do not read these files again unless you change them.\n${block}\n${CLOSE}`;
+  const safe = escapeCarryFraming(block, OPEN, CLOSE);
+  return `${text}\n\n${OPEN}\nCurrent content of files you read before this summary, newest first. It is up to date now; do not read these files again unless you change them.\n${safe}\n${CLOSE}`;
 }
 
 export function stripFilesRead(text: string): string {
