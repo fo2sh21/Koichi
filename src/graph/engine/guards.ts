@@ -52,7 +52,7 @@ export function handleBreakerTrigger(
   );
 }
 
-export const INACTIVITY_ABSOLUTE_FACTOR = 4;
+export const INACTIVITY_ABSOLUTE_FACTOR = 20;
 
 export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const { watchdogMs } = rc;

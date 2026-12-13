@@ -9,15 +9,15 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 test("a trickle of stream activity must not extend the inactivity deadline forever", async () => {
   const rc = {
-    watchdogMs: 200,
+    watchdogMs: 50,
     lastProgressAtMs: Date.now(),
     lastStreamAtMs: 0,
     opts: {},
   } as unknown as RunContext;
   await expect(
     runWithInactivityTimeout(rc, "summary", async () => {
-      for (let i = 0; i < 10; i++) {
-        await sleep(100);
+      for (let i = 0; i < 40; i++) {
+        await sleep(40);
         markStreamActivity(rc);
       }
       return "hung-but-alive";
