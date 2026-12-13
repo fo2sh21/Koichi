@@ -309,7 +309,9 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       } else {
         const cmd = resolveTestCmd(opts.task.test?.cmd ?? [], wsDir);
         const t = await spawn(cmd, { cwd: wsDir, timeoutMs: (opts.task.test?.timeoutSec ?? 60) * 1000 });
-        success = t.exitCode === 0 && !t.timedOut;
+        const execOk = exec.exitCode === 0 && !exec.timedOut;
+        success = t.exitCode === 0 && !t.timedOut && execOk;
+        if (!execOk) notes.push(`exec did not complete (exit ${exec.exitCode}${exec.timedOut ? ", timed out" : ""}); ignoring test outcome`);
         if (t.timedOut) notes.push("test cmd timed out");
         if (!success) notes.push(`test exit ${t.exitCode}: ${(t.stdout + t.stderr).trim().slice(-800)}`);
         if (opts.task.answer !== undefined && !questionSuccess(finalText, opts.task.answer.mustInclude)) {

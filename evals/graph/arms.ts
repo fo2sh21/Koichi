@@ -55,9 +55,16 @@ export async function withTempConfig<T>(armConfig: Record<string, unknown>, fn: 
   const dir = mkdtempSync(join(tmpdir(), "koichi-cfg-"));
   const tmp = join(dir, "config.json");
   try {
-    writeFileSync(tmp, JSON.stringify(deepMerge(base, armConfig)), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(deepMerge(dropArmControlled(base, armConfig), armConfig)), { mode: 0o600 });
     return await fn(tmp);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function dropArmControlled(base: unknown, armConfig: Record<string, unknown>): unknown {
+  if (!isPlain(base)) return base;
+  const out: Record<string, unknown> = { ...base };
+  for (const k of ["codeGraph", "codeMode"]) if (!(k in armConfig)) delete out[k];
+  return out;
 }

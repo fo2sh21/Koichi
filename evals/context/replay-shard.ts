@@ -69,3 +69,40 @@ export function doneTags(jsonl: string): Set<string> {
   }
   return tags;
 }
+
+function carriesResult(parsed: unknown): boolean {
+  return (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    ("success" in parsed || "status" in parsed)
+  );
+}
+
+export function errorTags(jsonl: string): Set<string> {
+  const tags = new Set<string>();
+  if (jsonl === "") return tags;
+  const endsNewline = jsonl.endsWith("\n");
+  const parts = jsonl.split("\n");
+  const body = endsNewline ? parts.slice(0, -1) : parts;
+  for (let i = 0; i < body.length; i++) {
+    const line = body[i] as string;
+    if (line.trim() === "") continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      if (!endsNewline && i === body.length - 1) continue;
+      throw new Error(`malformed jsonl line ${i + 1}`);
+    }
+    if (typeof (parsed as { tag?: unknown }).tag === "string" && !carriesResult(parsed)) {
+      tags.add((parsed as { tag: string }).tag);
+    }
+  }
+  return tags;
+}
+
+export function resumeDone(jsonl: string): Set<string> {
+  const done = doneTags(jsonl);
+  for (const tag of errorTags(jsonl)) done.delete(tag);
+  return done;
+}

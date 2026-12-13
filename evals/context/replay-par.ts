@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArms } from "./replay-arms.ts";
-import { doneTags, jobTag, planShard, parseShard } from "./replay-shard.ts";
+import { jobTag, planShard, parseShard, resumeDone } from "./replay-shard.ts";
 import { replayOnce } from "./replay.ts";
 
 if (import.meta.main) {
@@ -13,7 +13,7 @@ if (import.meta.main) {
   const reps = Number(repsArg);
   if (!Number.isInteger(reps) || reps < 1) throw new Error(`invalid reps "${repsArg}"; want a positive integer`);
   const { shard, of } = parseShard(shardArg);
-  const done = existsSync(outPath) ? doneTags(readFileSync(outPath, "utf8")) : new Set<string>();
+  const done = existsSync(outPath) ? resumeDone(readFileSync(outPath, "utf8")) : new Set<string>();
   const jobs = planShard({ turnRunIds: runsArg.split(","), arms, reps, shard, of, done });
   console.log(`${done.size} done, shard ${shard}/${of} takes ${jobs.length} jobs`);
   for (const job of jobs) {
