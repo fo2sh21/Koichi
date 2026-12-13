@@ -54,14 +54,15 @@ export function handleBreakerTrigger(
 
 export const INACTIVITY_ABSOLUTE_FACTOR = 20;
 
-export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>, opts?: { idleMs?: number }): Promise<T> {
   const { watchdogMs } = rc;
+  const idleMs = Math.max(watchdogMs, opts?.idleMs ?? 0);
   const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
   if (remainingMs <= 0) {
     throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
   }
   rc.lastStreamAtMs = 0;
-  const absoluteDeadlineMs = wallClock() + watchdogMs * INACTIVITY_ABSOLUTE_FACTOR;
+  const absoluteDeadlineMs = wallClock() + Math.max(watchdogMs * INACTIVITY_ABSOLUTE_FACTOR, idleMs);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const abort = new AbortController();
   const external = rc.opts.signal;
@@ -86,7 +87,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
       new Promise<never>((_, reject) => {
         const fire = (): void => {
           const now = wallClock();
-          const idleLeft = watchdogMs - (now - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
+          const idleLeft = idleMs - (now - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
           const left = Math.min(idleLeft, absoluteDeadlineMs - now);
           if (left > 0) {
             timer = setTimeout(fire, left);
@@ -95,7 +96,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
           abort.abort();
           reject(new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded during ${label}`));
         };
-        timer = setTimeout(fire, remainingMs);
+        timer = setTimeout(fire, remainingMs + idleMs - watchdogMs);
       }),
       ...(external ? [externalGate] : []),
     ]);
@@ -186,4 +187,12 @@ export function checkBudgetBeforeTurn(
     );
   }
   return null;
+}
+
+export const TOOL_BOUND_GRACE_MS = 30_000;
+
+// A tool that enforces its own timeout gets that long (plus grace, so its own error wins) before the idle watchdog fires.
+export function toolIdleBound(def: { maxRunMs?: (args: unknown) => number | undefined }, args: unknown): { idleMs?: number } | undefined {
+  const bound = def.maxRunMs?.(args);
+  return typeof bound === "number" && Number.isFinite(bound) && bound > 0 ? { idleMs: bound + TOOL_BOUND_GRACE_MS } : undefined;
 }

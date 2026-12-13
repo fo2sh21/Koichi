@@ -9,7 +9,7 @@ import { rcRegistry } from "./run-context.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
-import { handleBreakerTrigger, runWithInactivityTimeout } from "./guards.ts";
+import { handleBreakerTrigger, runWithInactivityTimeout, toolIdleBound } from "./guards.ts";
 import { recordToolReadSet } from "../../tools/read-set.ts";
 import { afterCodeGraphTool } from "./code-graph-hooks.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
@@ -370,6 +370,7 @@ export async function dispatchSingleTool(
               ...(scriptCaller ? { script: scriptCaller } : {}),
             }),
           ),
+      toolIdleBound(def, effectiveArgs),
     );
     const foregroundTamper = checkForegroundPolicyTamper();
     if (foregroundTamper.length > 0) {

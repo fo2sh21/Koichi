@@ -279,6 +279,10 @@ export const runCmdTool: ToolDef = {
     return "reason" in r ? r.reason : null;
   }),
   resolve: (args, projectRoot, opts) => checkRunCmd(args, projectRoot, opts),
+  maxRunMs: (args) => {
+    const t = (args as Record<string, unknown> | null)?.["timeoutSeconds"];
+    return (typeof t === "number" ? t : 600) * 1000;
+  },
   run: (args, ctx) => {
     const rec = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
     if (typeof rec.readHandle === "string" && rec.readHandle.length > 0) {

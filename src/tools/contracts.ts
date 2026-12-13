@@ -153,6 +153,7 @@ export interface ToolDef {
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
+  maxRunMs?: (args: unknown) => number | undefined;
 }
 
 export function effectClassOf(def: Pick<ToolDef, "effectClass" | "tier">): EffectClass {

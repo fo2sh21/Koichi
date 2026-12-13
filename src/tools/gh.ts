@@ -367,6 +367,10 @@ export const ghTool: ToolDef = {
     return "reason" in r ? r.reason : null;
   }),
   resolve: (args, projectRoot, opts) => checkGh(args, projectRoot, opts),
+  maxRunMs: (args) => {
+    const t = (args as Record<string, unknown> | null)?.["timeoutSeconds"];
+    return (typeof t === "number" ? t : 60) * 1000;
+  },
   run: (args, ctx) => runGh(args, ctx),
   fold: (result, maxChars) => foldRunCmd(result, maxChars),
 };
