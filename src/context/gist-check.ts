@@ -39,7 +39,11 @@ export function digitTokens(text: string): string[] {
 }
 
 function digitTokenSet(text: string): Set<string> {
-  return new Set(digitTokens(text).map((t) => t.toLowerCase()));
+  return new Set(digitTokens(plainDigitText(text)).map((t) => t.toLowerCase()));
+}
+
+function plainDigitText(text: string): string {
+  return text.replace(/(\d)[,_](?=\d)/g, "$1");
 }
 
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
@@ -63,10 +67,10 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
       const second = sourceCheck(retry, input.pool);
       dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
       const retrySet = digitTokenSet(second.text);
-      const lost = digitTokens(text).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
+      const lost = digitTokens(plainDigitText(text)).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
       const firstSet = digitTokenSet(text);
       const poolSet = digitTokenSet(input.pool.text);
-      const invented = digitTokens(second.text)
+      const invented = digitTokens(plainDigitText(second.text))
         .filter((t) => !firstSet.has(t.toLowerCase()) && !poolSet.has(t.toLowerCase()))
         .slice(0, 20);
       if (lost.length === 0 && invented.length === 0) {
