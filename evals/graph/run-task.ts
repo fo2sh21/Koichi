@@ -303,7 +303,7 @@ export async function runTask(opts: RunTaskOpts): Promise<RunResult> {
       }
       copyGradeFiles(opts.taskDir, wsDir);
       const firstGold = firstGoldTurn(events, opts.task.gold.files);
-      const execOk = exec.exitCode === 0 && !exec.timedOut;
+      const execOk = exec.exitCode === 0 && !exec.timedOut && events.length > 0;
       let success: boolean;
       if (opts.task.kind === "question") {
         success = execOk && questionSuccess(finalText, opts.task.answer?.mustInclude ?? []);
