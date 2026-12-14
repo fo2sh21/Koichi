@@ -20,6 +20,9 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+const seen: { signal?: AbortSignal } = {};
+const seenAborted = (): boolean | undefined => seen.signal?.aborted;
+
 function slowTool(bounded: boolean): ToolDef {
   return {
     name: "slow_read",
@@ -29,7 +32,8 @@ function slowTool(bounded: boolean): ToolDef {
     tier: "read",
     effectClass: "read",
     validate: () => null,
-    run: async () => {
+    run: async (_args, ctx) => {
+      seen.signal = ctx.signal;
       await sleep(500);
       return { ok: true };
     },
@@ -81,6 +85,12 @@ describe("tool calls and the inactivity watchdog (#257)", () => {
     const { res, kinds } = await runSlow(false);
     expect(res.status).toBe("paused");
     expect(kinds).not.toContain("tool.result");
+  });
+
+  test("a tool killed by the watchdog sees its signal aborted, so child processes stop", async () => {
+    delete seen.signal;
+    await runSlow(false);
+    expect(seenAborted()).toBe(true);
   });
 
   test("a bounded call that outlives its bound is still killed", async () => {

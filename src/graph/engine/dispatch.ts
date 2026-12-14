@@ -365,7 +365,7 @@ export async function dispatchSingleTool(
                 verdict.autoApprovedBy ??
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
-              signal: scriptCaller ? AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]) : rc.opts.signal,
+              signal: AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]),
               ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false && !byScript ? { seen: rc.seenReads } : {}),
               ...(scriptCaller ? { script: scriptCaller } : {}),
             }),
