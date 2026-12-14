@@ -76,6 +76,11 @@ export interface SentTurn {
 
 export const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
 
+/** A long Retry-After means the quota window is spent; waiting it out inside a turn only trips the watchdog. */
+export function isFatalProviderError(error: Extract<StreamEvent, { type: "error" }>): boolean {
+  return FATAL.has(error.kind) || error.retryAfterMs !== undefined;
+}
+
 export class ProviderTurnError extends Error {
   readonly error: Extract<StreamEvent, { type: "error" }>;
   readonly fatal: boolean;
@@ -83,7 +88,7 @@ export class ProviderTurnError extends Error {
     super(error.message);
     this.name = "ProviderTurnError";
     this.error = error;
-    this.fatal = FATAL.has(error.kind);
+    this.fatal = isFatalProviderError(error);
   }
 }
 

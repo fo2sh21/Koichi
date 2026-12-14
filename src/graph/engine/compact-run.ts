@@ -32,7 +32,7 @@ import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
 import { checkReadPath } from "../../tools/read_file.ts";
 import { markDistinctProgress, markStreamActivity } from "./guards.ts";
-import { compileRunRequest, FATAL, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
+import { compileRunRequest, isFatalProviderError, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -68,7 +68,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
       return { text: "", toolCalls: 0, error: e instanceof Error ? e.message : String(e) };
     }
     if (resp.error) {
-      if (FATAL.has(resp.error.kind) || resp.error.kind === "aborted" || signal.aborted) {
+      if (isFatalProviderError(resp.error) || resp.error.kind === "aborted" || signal.aborted) {
         throw new ProviderTurnError(resp.error);
       }
       return { text: "", toolCalls: 0, error: resp.error.message };

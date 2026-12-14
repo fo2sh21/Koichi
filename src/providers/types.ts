@@ -75,6 +75,7 @@ export type StreamEvent =
       status?: number;
       fallbackEligible: boolean;
       attempts: number;
+      retryAfterMs?: number;
     };
 
 export type PassBackRule = "required" | "omit-as-run" | "none";

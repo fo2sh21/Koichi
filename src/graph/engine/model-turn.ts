@@ -119,7 +119,7 @@ export async function executeModelTurn(
         };
       }
       if (e instanceof ProviderTurnError && e.fatal) {
-        const detail = { nodeId: node.id, kind: e.error.kind, ...(e.error.status !== undefined ? { status: e.error.status } : {}) };
+        const detail = { nodeId: node.id, kind: e.error.kind, ...(e.error.status !== undefined ? { status: e.error.status } : {}), ...(e.error.retryAfterMs !== undefined ? { retryAfterMs: e.error.retryAfterMs } : {}) };
         if (desugared.tier === "auto") {
           return { ok: false, earlyOutcome: failRunWithReason(rc, "provider_error", e.message, null, e.error.kind) };
         }

@@ -4,6 +4,7 @@ import { assembleResponse } from "../src/providers/assemble.ts";
 import { createOpenAICompatProvider, type OpenAICompatOptions } from "../src/providers/openai-compat.ts";
 import { DEEPSEEK, localProfile, OPENCODE_GO, type DialectProfile } from "../src/providers/profiles.ts";
 import type { CompiledRequest } from "../src/providers/types.ts";
+import { ProviderTurnError } from "../src/graph/engine/provider-turn.ts";
 
 const FAKE = ["test", "credential"].join("-");
 
@@ -172,6 +173,16 @@ describe("transport errors and retries", () => {
     expect(seen).toHaveLength(3);
     expect(sleeps[0]).toBe(2000);
     expect(sleeps[1]).toBeLessThanOrEqual(1000);
+  });
+
+  test("a 429 whose Retry-After exceeds the backoff cap is not retried and carries the wait", async () => {
+    const seen: Seen[] = [];
+    const { p, sleeps } = provider(OPENCODE_GO, [text("busy", 429, { "retry-after": "27970" })], seen);
+    const r = await run(p);
+    expect(seen).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+    expect(r.error).toMatchObject({ kind: "rate_limited", status: 429, retryAfterMs: 27_970_000 });
+    expect(new ProviderTurnError(r.error!).fatal).toBe(true);
   });
 
   test("transient failures stop after maxTransportRetries and report fallback eligibility", async () => {

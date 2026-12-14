@@ -66,6 +66,16 @@ describe("fatal provider errors", () => {
     }
   });
 
+  test("a rate limit with a long Retry-After pauses with provider_error instead of retrying into the watchdog", async () => {
+    const { db, opts } = setup("long-429");
+    const longWait: StreamEvent[] = [{ type: "error", kind: "rate_limited", status: 429, message: "rate limited", fallbackEligible: true, attempts: 1, retryAfterMs: 27_970_000 }];
+    const provider = createStubProvider([longWait, stubTurn({ text: "done" })]);
+    const out = await runGraph(db, "fatal-long-429", loop(), { ...opts, provider });
+    expect(out.status).toBe("paused");
+    expect(out.pauseReason).toBe("provider_error");
+    expect(provider.requests.length).toBe(1);
+  });
+
   test("a transient error is still retried by the kernel", async () => {
     const { db, opts } = setup("transient");
     const provider = createStubProvider([err("server", 503, true), stubTurn({ text: "done" })]);

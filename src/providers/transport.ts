@@ -173,12 +173,14 @@ export function createHttpProvider(profile: DialectProfile, opts: ProviderTransp
               continue;
             }
           }
-          if (c.transient && attempt < maxRetries) {
-            await sleep(backoffMs(attempt, backoff, retryAfterMs(res.headers.get("retry-after"), opts.nowMs())), signal);
+          const wait = retryAfterMs(res.headers.get("retry-after"), opts.nowMs());
+          const tooLong = wait !== undefined && wait > backoff.capMs;
+          if (c.transient && !tooLong && attempt < maxRetries) {
+            await sleep(backoffMs(attempt, backoff, wait), signal);
             continue;
           }
           const message = transport.formatError ? transport.formatError(res.status, text) : `HTTP ${res.status}: ${text.slice(0, 256)}`;
-          yield { type: "error", kind: c.kind, status: res.status, message, fallbackEligible: c.fallbackEligible, attempts };
+          yield { type: "error", kind: c.kind, status: res.status, message, fallbackEligible: c.fallbackEligible, attempts, ...(tooLong ? { retryAfterMs: wait } : {}) };
           return;
         }
 
