@@ -219,7 +219,7 @@ describe("L1 cache-hit telemetry in model.response", () => {
     const [resp] = modelResponses(db, "r-sum");
     expect(resp!.payload.purpose).toBe("summary");
     expect(resp!.payload.promptTokens).toBe(800);
-    const audit = auditRun(db, "r-sum", stateDir);
+    const audit = auditRun(db, "r-sum", stateDir, defaultRegistry());
     expect(audit.cache).toEqual({
       turns: 1,
       promptTokens: 800,
@@ -244,7 +244,7 @@ describe("L1 auditRun cache report", () => {
     const resps = modelResponses(db, "r-3turns");
     expect(resps.map((r) => r.payload.promptTokens)).toEqual([1000, 1500, 2500]);
 
-    const audit = auditRun(db, "r-3turns", stateDir);
+    const audit = auditRun(db, "r-3turns", stateDir, defaultRegistry());
     expect(audit.ok).toBe(true);
     expect(audit.cache).toEqual({
       turns: 3,
@@ -261,7 +261,7 @@ describe("L1 auditRun cache report", () => {
     const plainProv = createStubProvider([stubTurn({ text: "ok", usage: { inputTokens: 100, outputTokens: 5 } })]);
     const plainOut = await runGraph(db, "r-plain", directGraph, { mode: "build", projectRoot: root, stateDir, provider: plainProv });
     expect(plainOut.status).toBe("succeeded");
-    expect(auditRun(db, "r-plain", stateDir).cache).toEqual({
+    expect(auditRun(db, "r-plain", stateDir, defaultRegistry()).cache).toEqual({
       turns: 0,
       promptTokens: 0,
       cacheReadTokens: 0,
@@ -279,7 +279,7 @@ describe("L1 auditRun cache report", () => {
     ]);
     await runGraph(db, "r-edge", directGraph, { mode: "build", projectRoot: root, stateDir, provider: prov, profile: DEEPSEEK });
     const resps = modelResponses(db, "r-edge");
-    const audit = auditRun(db, "r-edge", stateDir);
+    const audit = auditRun(db, "r-edge", stateDir, defaultRegistry());
     expect(audit.findings).toContain(`model.response at seq=${resps[0]!.seq} has cacheReadTokens (150) > promptTokens (100)`);
     expect(audit.findings).toContain(`model.response at seq=${resps[1]!.seq} has cacheReadTokens (20) > promptTokens (0)`);
     expect(audit.cache.turns).toBe(2);
@@ -292,7 +292,7 @@ describe("L1 auditRun cache report", () => {
       provider: createStubProvider([stubTurn({ text: "ok", usage: { inputTokens: 0, outputTokens: 1, cacheReadTokens: 0 } })]),
       profile: DEEPSEEK,
     });
-    expect(auditRun(db, "r-zero", stateDir).cache.hitRatio).toBeNull();
+    expect(auditRun(db, "r-zero", stateDir, defaultRegistry()).cache.hitRatio).toBeNull();
     db.close();
   });
 });

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -236,7 +237,7 @@ describe("provider usage priceSource and replay/audit compatibility", () => {
       expect(replay.status).toBe("succeeded");
       expect(replay.estimatedCostUsd).toBeCloseTo(resp.usage!.priceUsd!, 12);
 
-      const audit = auditRun(db, "run-src", state);
+      const audit = auditRun(db, "run-src", state, defaultRegistry());
       expect(audit.ok).toBe(true);
     } finally {
       db.close();

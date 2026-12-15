@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -227,7 +228,7 @@ describe("tool output fold", () => {
       registry: createRegistry([makeTool("big_audit", output, (result) => ({ content: "FOLDED-AUDIT" }))]),
     });
     expect(out.status).toBe("succeeded");
-    expect(auditRun(db, "fold-6", stateDir).ok).toBe(true);
+    expect(auditRun(db, "fold-6", stateDir, defaultRegistry()).ok).toBe(true);
     expect(verifyProjections(db, "fold-6").ok).toBe(true);
     expect(replayRun(db, "fold-6").status).toBe(out.status);
     db.close();

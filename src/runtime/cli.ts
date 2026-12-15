@@ -162,7 +162,7 @@ export interface TierMatrixAuditResult {
 }
 
 export function auditToolsTierMatrix(
-  toolSet: AuditToolSet = defaultRegistry(),
+  toolSet: AuditToolSet,
   probeOpts?: { projectRoot?: string; stateDir?: string },
 ): TierMatrixAuditResult {
   const registry = toolRecord(toolSet);
@@ -229,8 +229,8 @@ export function auditToolsTierMatrix(
 export function auditRun(
   db: Database,
   runId: string,
-  stateDir?: string,
-  toolSet: AuditToolSet = defaultRegistry(),
+  stateDir: string | undefined,
+  toolSet: AuditToolSet,
 ): AuditReport {
   const registry = toolRecord(toolSet);
   const runRow = db.query("SELECT status, tier, profile FROM runs WHERE id = ?").get(runId) as {
@@ -500,7 +500,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "audit") {
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts audit <runId> [--db path]");
-      const report = auditRun(db, runId, stateDir);
+      const report = auditRun(db, runId, stateDir, projectRegistry(catalog, stateDir, projectRoot));
       return { exitCode: report.ok ? 0 : 1, output: report };
     }
 

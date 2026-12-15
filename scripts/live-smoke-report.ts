@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { budgetStatus, openLog, readRun, type LogEvent } from "../src/core/event-log.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
@@ -112,7 +113,7 @@ export function summarizeTask(
   passCheck: (finalText: string, events: readonly LogEvent[], audit: ReturnType<typeof auditRun>) => boolean,
 ): LiveSmokeTaskReport {
   const events = readRun(db, runId);
-  const audit = auditRun(db, runId, stateDir);
+  const audit = auditRun(db, runId, stateDir, defaultRegistry());
   const budget = budgetStatus(db, runId);
   const priceSources = new Set<string>();
   const finishReasons = new Set<string>();

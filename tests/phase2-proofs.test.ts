@@ -889,7 +889,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     };
     const cleanOut = await runGraph(db, "audit-good", cleanM, { mode: "build", projectRoot: root, stateDir });
     expect(cleanOut.status).toBe("succeeded");
-    expect(auditRun(db, "audit-good", stateDir).ok).toBe(true);
+    expect(auditRun(db, "audit-good", stateDir, defaultRegistry()).ok).toBe(true);
 
     startRun(db, "audit-bad");
     appendEvent(
@@ -899,7 +899,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       { tool: "write_file", tier: "write", effectClass: "self_config" },
       { actor: "kernel" },
     );
-    const tamperedReport = auditRun(db, "audit-bad", stateDir);
+    const tamperedReport = auditRun(db, "audit-bad", stateDir, defaultRegistry());
     expect(tamperedReport.ok).toBe(false);
     expect(tamperedReport.tierAnnotationsValid).toBe(false);
 
@@ -1416,7 +1416,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const failEvs = readRun(db, "comp-fail-run");
     expect(failEvs.some((e) => e.kind === "compensation.failed")).toBe(true);
     expect(failEvs.some((e) => e.kind === "unconfirmed_effect")).toBe(true);
-    expect(auditRun(db, "comp-fail-run", stateDir).unconfirmedEffectsCount).toBe(1);
+    expect(auditRun(db, "comp-fail-run", stateDir, defaultRegistry()).unconfirmedEffectsCount).toBe(1);
   });
 
   test("CLI persisted-DB commands: run, set-always-allow, rollback --force, resume --reject-unverified, and --grant-tokens", async () => {
@@ -1725,7 +1725,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         humanApprovalId: "usr-sc-ack",
       });
       expect(p4.status).toBe("succeeded");
-      const aud = auditRun(db, "amend-selfcfg-1", stateDir);
+      const aud = auditRun(db, "amend-selfcfg-1", stateDir, defaultRegistry());
       expect(aud.ok).toBe(true);
       expect(aud.tierAnnotationsValid).toBe(true);
 
@@ -1737,7 +1737,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         { tool: "write_file", tier: "write", effectClass: "self_config" },
         { actor: "kernel" },
       );
-      const badAud = auditRun(db, "forged-promotion-run", stateDir);
+      const badAud = auditRun(db, "forged-promotion-run", stateDir, defaultRegistry());
       expect(badAud.tierAnnotationsValid).toBe(false);
       expect(badAud.ok).toBe(false);
     }

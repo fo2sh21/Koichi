@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -189,7 +190,7 @@ describe("run attachments", () => {
 
     const attItems = projectedTranscript(db, "att-loop").filter((r) => r.item_kind === "attachment");
     expect(attItems).toHaveLength(2);
-    expect(auditRun(db, "att-loop", stateDir).ok).toBe(true);
+    expect(auditRun(db, "att-loop", stateDir, defaultRegistry()).ok).toBe(true);
     expect(replayRun(db, "att-loop").status).toBe("succeeded");
     db.close();
   });
@@ -228,7 +229,7 @@ describe("run attachments", () => {
     expect(projectedTranscript(db, "att-pause").filter((r) => r.item_kind === "attachment")).toHaveLength(2);
     const msgs = p2.requests[0]!.body.messages as { role: string }[];
     expect(msgs.filter((m) => m.role === "user")).toHaveLength(4);
-    expect(auditRun(db, "att-pause", stateDir).ok).toBe(true);
+    expect(auditRun(db, "att-pause", stateDir, defaultRegistry()).ok).toBe(true);
     db.close();
   });
 
@@ -285,7 +286,7 @@ describe("run attachments", () => {
       .map((r) => r.item_kind);
     expect(liveKinds.slice(0, 2)).toEqual(["user_text", "attachment"]);
     expect(liveKinds).toContain("summary");
-    expect(auditRun(db, "att-compact", stateDir).ok).toBe(true);
+    expect(auditRun(db, "att-compact", stateDir, defaultRegistry()).ok).toBe(true);
     expect(replayRun(db, "att-compact").status).toBe("succeeded");
     db.close();
   });

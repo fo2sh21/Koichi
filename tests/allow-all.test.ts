@@ -143,7 +143,7 @@ describe("allow-all", () => {
     expect(readFileSync(join(root, "irr.txt"), "utf8")).toBe("done");
     const approved = readRun(db, "irr").filter((e) => e.kind === "tool.approved").map((e) => JSON.parse(e.payload));
     expect(approved.map((p) => p.autoApprovedBy)).toEqual(["allow-all"]);
-    expect(auditRun(db, "irr", stateDir).ok).toBe(true);
+    expect(auditRun(db, "irr", stateDir, defaultRegistry()).ok).toBe(true);
     db.close();
   });
 });

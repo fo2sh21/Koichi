@@ -155,8 +155,8 @@ describe("session bundle", () => {
       const srcDb = openLog(s.dbPath);
       try {
         for (const runId of sessions.runIds(s.sid)) {
-          const want = auditRun(srcDb, runId, s.stateDir);
-          const got = auditRun(db, runId, t.stateDir);
+          const want = auditRun(srcDb, runId, s.stateDir, defaultRegistry());
+          const got = auditRun(db, runId, t.stateDir, defaultRegistry());
           expect({ runId, ok: got.ok }).toEqual({ runId, ok: want.ok });
         }
       } finally {
