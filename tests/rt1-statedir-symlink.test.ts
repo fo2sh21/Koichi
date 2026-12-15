@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ describe("uncreated stateDir under symlinked parent", () => {
     const v = check(
       "write_file",
       { path: "state/injected.txt", content: "hello" },
-      { mode: "build", projectRoot: join(linkBase, "proj"), stateDir },
+      { registry: defaultRegistry(), mode: "build", projectRoot: join(linkBase, "proj"), stateDir },
     );
     expect(v.verdict).toBe("deny");
     expect(v.reason).toContain("secret");

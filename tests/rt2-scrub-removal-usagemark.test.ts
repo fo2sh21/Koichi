@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,7 +62,7 @@ describe("rt2: scrub_removal clears rc.usageMark so live and resumed runs agree"
       instructionFiles: "off",
       governor: { reminderTokens: 5_000 },
     };
-    const desugared = desugarManifest(baseLoopManifest, { projectRoot: root });
+    const desugared = desugarManifest(baseLoopManifest, { registry: defaultRegistry(), projectRoot: root });
     const makePersisted = (runId: string): PersistedGraphState => ({
       runId,
       manifest: baseLoopManifest,
@@ -129,7 +130,7 @@ describe("rt2: scrub_removal clears rc.usageMark so live and resumed runs agree"
     const db = openLog(":memory:");
     dbs.push(db);
     const profile: DialectProfile = { ...ANTHROPIC, instructionFiles: "off" };
-    const desugared = desugarManifest(baseLoopManifest, { projectRoot: root });
+    const desugared = desugarManifest(baseLoopManifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       v: 2,
       runId: "r-mark",

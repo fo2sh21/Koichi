@@ -56,7 +56,7 @@ export function evaluatePlanGate(
   db: Database,
   runId: string,
   graph: DesugaredGraph,
-  opts: { approvePlan?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn>; registry?: ToolRegistry } = {},
+  opts: { approvePlan?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn>; registry: ToolRegistry },
 ): { status: "approved" } | { status: "paused"; reason: "awaiting-plan-approval"; summary: PlanApprovalSummary } | { status: "failed"; reason: string } {
   const parity = verifyRegistrySnapshotParity(graph.registrySnapshot, opts.verifierHooks, opts.registry);
   if (!parity.ok) {
@@ -99,7 +99,7 @@ export function evaluatePlanGate(
     return { status: "failed", reason: "self_config_blocked" };
   }
 
-  const alwaysAllow = runAlwaysAllow(db, runId, (opts.registry ?? defaultRegistry()).version);
+  const alwaysAllow = runAlwaysAllow(db, runId, opts.registry.version);
   const needsApproval =
     ALWAYS_ASK_EFFECT_CLASSES.has(graph.maxEffectClass) ||
     graph.hasIrreversible ||
@@ -130,8 +130,8 @@ export function commitPlanApprovalFromPause(
   db: Database,
   runId: string,
   pinnedSnapshot: RegistrySnapshot,
-  verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
-  registry?: ToolRegistry,
+  verifierHooks: ReadonlyMap<string, HostVerifierFn> | undefined,
+  registry: ToolRegistry,
   usedTools?: Iterable<string>,
 ): { ok: true } | { ok: false; reason: string } {
   const parity = verifyRegistrySnapshotParity(pinnedSnapshot, verifierHooks, registry, usedTools);

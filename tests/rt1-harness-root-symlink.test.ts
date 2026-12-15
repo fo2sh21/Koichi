@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,14 +27,14 @@ describe("symlinked harnessRoot", () => {
     const readVerdict = check(
       "read_file",
       { path: "secret-code.ts" },
-      { mode: "build", projectRoot: realHarness, harnessRoot: linkHarness },
+      { registry: defaultRegistry(), mode: "build", projectRoot: realHarness, harnessRoot: linkHarness },
     );
     expect(readVerdict.verdict).toBe("allow");
 
     const writeVerdict = check(
       "write_file",
       { path: "secret-code.ts", content: "export const x = 2;\n" },
-      {
+      { registry: defaultRegistry(),
         mode: "build",
         projectRoot: realHarness,
         harnessRoot: linkHarness,

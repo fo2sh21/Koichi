@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -180,7 +181,7 @@ describe("L1 cache-hit telemetry in model.response", () => {
       [stubTurn({ text: summaryText, usage: { inputTokens: 800, outputTokens: 40, cacheReadTokens: 600 } })],
       { passBack: "omit-as-run" },
     );
-    const desugared = desugarManifest(directGraph, { projectRoot: root });
+    const desugared = desugarManifest(directGraph, { registry: defaultRegistry(), projectRoot: root });
     startRun(db, "r-sum");
     const rc = new RunContext(
       db,

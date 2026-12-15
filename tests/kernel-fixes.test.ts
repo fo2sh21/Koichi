@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,7 +53,7 @@ describe("VerifyNode honours persisted per-run always-allow", () => {
     try {
       startRun(db, "r1");
       const run = () =>
-        executeVerifyNode({
+        executeVerifyNode({ registry: defaultRegistry(),
           db,
           runId: "r1",
           nodeId: "v",
@@ -84,7 +85,7 @@ describe("VerifyNode honours persisted per-run always-allow", () => {
       startRun(db, "r2");
       setAlwaysAllow(db, "r2", true, "user");
       const verify = (path: string, verifierKind: "file_hash" | "json_valid") =>
-        executeVerifyNode({ db, runId: "r2", nodeId: "v", projectRoot: root, allowedRoots: [root, outside], spec: { verifierKind, path } });
+        executeVerifyNode({ registry: defaultRegistry(), db, runId: "r2", nodeId: "v", projectRoot: root, allowedRoots: [root, outside], spec: { verifierKind, path } });
       for (const kind of ["file_hash", "json_valid"] as const) {
         expect((await verify(join(elsewhere, "f.txt"), kind)).passed).toBe(false);
         const secret = await verify(join(outside, ".env"), kind);

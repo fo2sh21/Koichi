@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2356,7 +2357,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const compRes = verifyStaticMaxSurface(parentSurface, subCompGraph);
       expect(compRes.ok).toBe(false);
@@ -2383,7 +2384,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const loopRes = verifyStaticMaxSurface(parentSurface, subLoopBodyGraph);
       expect(loopRes.ok).toBe(false);
@@ -2423,7 +2424,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const loopCompRes = verifyStaticMaxSurface(parentSurface, subLoopCompGraph);
       expect(loopCompRes.ok).toBe(false);
@@ -2468,7 +2469,8 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       const gateDirect = evaluatePlanGate(
         db,
         "r2-minor3-direct-gate",
-        desugarManifest(mAutoSelfCfgSurface, { projectRoot: root }),
+        desugarManifest(mAutoSelfCfgSurface, { registry: defaultRegistry(), projectRoot: root }),
+        { registry: defaultRegistry() },
       );
       expect(gateDirect.status).toBe("failed");
 
@@ -2845,7 +2847,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const bloatNodeRes = verifyStaticMaxSurface({ ...parentSurface, maxEdges: 3 }, loopNodeBloat);
       expect(bloatNodeRes.ok).toBe(false);
@@ -2879,7 +2881,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const bloatEdgeRes = verifyStaticMaxSurface({ ...parentSurface, maxNodes: 5, maxEdges: 1 }, loopEdgeBloat);
       expect(bloatEdgeRes.ok).toBe(false);
@@ -2920,7 +2922,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const widenRes = verifyStaticMaxSurface(parentSurface, nestedSurfaceWiden);
       expect(widenRes.ok).toBe(false);

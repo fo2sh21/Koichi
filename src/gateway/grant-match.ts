@@ -7,13 +7,13 @@ import type { PolicyGrant } from "./policy.ts";
 export function matchingGrant(
   db: Database,
   runId: string,
-  registry: ToolRegistry | undefined,
+  registry: ToolRegistry,
   tool: string,
   args: unknown,
   classification: Classification,
 ): GrantRow | undefined {
   const wanted = argHash(tool, args);
-  for (const row of activeGrants(db, runId, (registry ?? defaultRegistry()).version)) {
+  for (const row of activeGrants(db, runId, registry.version)) {
     if (row.grantKey !== classification.grantKey) continue;
     if (row.argHash !== null && row.argHash !== wanted) continue;
     if (classification.outsideWrite && row.argHash === null) continue;

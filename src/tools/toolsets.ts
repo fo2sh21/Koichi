@@ -37,6 +37,6 @@ export function effectiveRegistry(base: ToolRegistry, active: readonly string[])
   return createRegistry(defs);
 }
 
-export function activeRegistry(base: ToolRegistry | undefined, active: readonly string[] | undefined): ToolRegistry {
-  return effectiveRegistry(base ?? defaultRegistry(), active ?? []);
+export function activeRegistry(base: ToolRegistry, active: readonly string[] | undefined): ToolRegistry {
+  return effectiveRegistry(base, active ?? []);
 }

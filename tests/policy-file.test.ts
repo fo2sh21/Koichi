@@ -183,6 +183,7 @@ describe("project grants in check()", () => {
     const sha = "0".repeat(64);
     const base = {
       mode: "build" as const,
+      registry: defaultRegistry(),
       projectRoot: root,
       outsideRootPolicy: { allowedRoots: [ext] },
     };
@@ -203,6 +204,7 @@ describe("project grants in check()", () => {
     const sha = "0".repeat(64);
     const opts = {
       mode: "build" as const,
+      registry: defaultRegistry(),
       projectRoot: root,
       outsideRootPolicy: { allowedRoots: [ext] },
       projectGrants: { sha256: sha, grants: [{ tool: "write_file", grantKey: "write_file", argHash: argHash("write_file", same) }] },
@@ -256,7 +258,7 @@ describe("project grants in check()", () => {
     const args = { path: join(ext, "note.txt"), content: "hello" };
     const sha = "0".repeat(64);
     const grants = { sha256: sha, grants: [{ tool: "write_file", grantKey: "write_file" }] };
-    expect(check("write_file", args, { mode: "plan" as const, projectRoot: root, outsideRootPolicy: { allowedRoots: [ext] }, projectGrants: grants }).verdict).toBe("deny");
+    expect(check("write_file", args, { registry: defaultRegistry(), mode: "plan" as const, projectRoot: root, outsideRootPolicy: { allowedRoots: [ext] }, projectGrants: grants }).verdict).toBe("deny");
     const weird = stubDef({ name: "weird", tier: "write", effectClass: "persistent_effect", paths: ["path"], inputSchema: z.strictObject({ path: z.string() }) });
     const registry = createRegistry([weird]);
     const inArgs = { path: join(root, "in.txt") };
@@ -298,7 +300,7 @@ describe("project grants in check()", () => {
 
   test("a model write to .koichi/policy.json asks with the policy_file scope", () => {
     const { root } = setup("self-read");
-    const verdict = check("write_file", { path: join(root, APP_DIR, "policy.json"), content: "{}" }, { mode: "build" as const, projectRoot: root });
+    const verdict = check("write_file", { path: join(root, APP_DIR, "policy.json"), content: "{}" }, { registry: defaultRegistry(), mode: "build" as const, projectRoot: root });
     expect(verdict.verdict).toBe("ask");
     expect(verdict.askScope).toBe("policy_file");
   });

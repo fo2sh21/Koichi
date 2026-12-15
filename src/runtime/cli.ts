@@ -182,9 +182,11 @@ export function auditToolsTierMatrix(
     }
   }
 
-  if (probeOpts?.projectRoot && registry === defaultRegistry().byName) {
+  const builtIn = defaultRegistry();
+  if (probeOpts?.projectRoot && registry === builtIn.byName) {
     const planReadVerdict = check("read_file", { path: "package.json" }, {
       mode: "plan",
+      registry: builtIn,
       projectRoot: probeOpts.projectRoot,
       stateDir: probeOpts.stateDir,
     });
@@ -193,6 +195,7 @@ export function auditToolsTierMatrix(
     }
     const planWriteVerdict = check("write_file", { path: "probe.txt", content: "x" }, {
       mode: "plan",
+      registry: builtIn,
       projectRoot: probeOpts.projectRoot,
       stateDir: probeOpts.stateDir,
     });
@@ -204,6 +207,7 @@ export function auditToolsTierMatrix(
       { path: ".git/hooks/pre-commit", content: "#!/bin/sh\n" },
       {
         mode: "build",
+        registry: builtIn,
         projectRoot: probeOpts.projectRoot,
         stateDir: probeOpts.stateDir,
         planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write", allowOutsideRoot: false },
@@ -374,6 +378,7 @@ export function auditRun(
 }
 
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
+  const catalog = defaultCatalog();
   const args = [...argv];
   const getFlag = (name: string): string | undefined => {
     const idx = args.indexOf(name);
@@ -506,11 +511,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "checkpoint" && args[1] === "bisect") {
-      return await runBisect(args.slice(2), { db, stateDir, projectRoot });
+      return await runBisect(args.slice(2), { db, registry: catalog.base, stateDir, projectRoot });
     }
 
     if (cmd === "checkpoint" && args[1] === "land") {
-      return await runLand(args.slice(2), { db, stateDir, projectRoot });
+      return await runLand(args.slice(2), { db, registry: catalog.base, stateDir, projectRoot });
     }
 
     if (cmd === "checkpoint" && isCheckpointSubcommand(args[1])) {
@@ -574,7 +579,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
       const setup = resolveGraphRunSetup({
-        catalog: defaultCatalog(),
+        catalog,
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
         stateDir,
@@ -615,11 +620,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         throw new Error("usage: cli.ts resume <runId> [--grant-scope run]");
       }
 
-      const live = resolveCliLiveOptions(defaultCatalog(), getFlags("--provider"), stateDir, projectRoot);
+      const live = resolveCliLiveOptions(catalog, getFlags("--provider"), stateDir, projectRoot);
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
-      const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
+      const policy = loadProjectPolicy(stateDir, projectRoot, catalog.base.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -644,7 +649,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-        ...resumeCodeGraphOpts(db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode)),
+        ...resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode)),
         permissions: mergePermissions(
           DEFAULT_TABLE,
           op.permissions,
@@ -665,7 +670,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "policy") {
-      return runPolicyCommand(args.slice(1), { stateDir, projectRoot });
+      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: catalog.base.version });
     }
 
     if (cmd === "procs") {

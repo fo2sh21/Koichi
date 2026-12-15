@@ -1,13 +1,12 @@
 import { approvePolicy, loadProjectPolicy, policyFilePath } from "../gateway/policy.ts";
-import { defaultRegistry } from "../tools/registry.ts";
 
 export function runPolicyCommand(
   argv: string[],
-  opts: { stateDir: string; projectRoot: string },
+  opts: { stateDir: string; projectRoot: string; registryVersion: string },
 ): { exitCode: number; output: unknown } {
   const sub = argv[0];
   const path = policyFilePath(opts.projectRoot);
-  const registryVersion = defaultRegistry().version;
+  const registryVersion = opts.registryVersion;
   if (sub === "show") {
     const loaded = loadProjectPolicy(opts.stateDir, opts.projectRoot, registryVersion);
     if (loaded.status === "approved") {

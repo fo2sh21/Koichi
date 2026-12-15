@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +81,7 @@ describe("verifier reads use targeted selects and indexed lookups", () => {
       expect(collectSelects.length).toBeLessThanOrEqual(2);
       expect(collectSelects.every((sql) => sql.includes("kind"))).toBe(true);
 
-      const out = await executeVerifyNode({
+      const out = await executeVerifyNode({ registry: defaultRegistry(),
         db: cdb,
         runId: "vidx",
         nodeId: "v1",

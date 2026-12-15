@@ -8,7 +8,7 @@ import type { Verdict } from "./chain-types.ts";
 export interface GrantAllowInput {
   tool: string;
   args: unknown;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   db?: Database;
   runId?: string;
   projectGrants?: ProjectGrants;
@@ -24,7 +24,7 @@ export type GrantSource = { grantEventId: number } | { policyGrant: { sha256: st
 export function grantSourceFor(input: GrantAllowInput, classification: Classification): GrantSource | undefined {
   const granted =
     input.db && input.runId
-      ? matchingGrant(input.db, input.runId, input.registry ?? defaultRegistry(), input.tool, input.args, classification)
+      ? matchingGrant(input.db, input.runId, input.registry, input.tool, input.args, classification)
       : undefined;
   if (granted) return { grantEventId: granted.eventId };
   const index = input.projectGrants

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,7 +83,7 @@ describe("repro: scrub_removal rewrite leaves summarySender skips pinnedSession"
     };
 
     startRun(db, runId);
-    const desugared = desugarManifest(loopManifest, { projectRoot: root });
+    const desugared = desugarManifest(loopManifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       v: 2,
       runId,
@@ -152,7 +153,7 @@ describe("rt2-summary-sender-pinned-session", () => {
 
       const db = openLog(":memory:");
       startRun(db, "r-sess");
-      const desugared = desugarManifest(manifest, { projectRoot: root });
+      const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
       const persisted = {
         v: 2 as const,
         runId: "r-sess",
@@ -221,7 +222,7 @@ describe("rt3-pinned-session-summary-first", () => {
         const db = openLog(":memory:");
         try {
           startRun(db, runId);
-          const desugared = desugarManifest(manifest, { projectRoot: root });
+          const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
           const persisted = {
             v: 2 as const,
             runId,

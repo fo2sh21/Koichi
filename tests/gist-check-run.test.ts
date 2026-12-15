@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +39,7 @@ function setup(runId: string, gistCheck: boolean): { db: ReturnType<typeof openL
   mkdirSync(stateDir, { recursive: true });
   const db = openLog(":memory:");
   startRun(db, runId);
-  const desugared = desugarManifest(spec, { projectRoot: root });
+  const desugared = desugarManifest(spec, { registry: defaultRegistry(), projectRoot: root });
   const persisted: PersistedGraphState = {
     runId,
     manifest: spec,

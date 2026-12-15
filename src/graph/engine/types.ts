@@ -214,3 +214,7 @@ export interface GraphRunOutcome {
   state: Record<string, unknown>;
   events: LogEvent[];
 }
+
+/** Executor options after the run entry has settled which registry the run uses. */
+export type ResolvedExecutorOptions = GraphExecutorOptions & { registry: ToolRegistry };
+export type ResolvedResumeOptions = ResumeGraphOptions & { registry: ToolRegistry };

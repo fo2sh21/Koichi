@@ -16,7 +16,7 @@ import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, runAlwaysAllow } from "../../ga
 import { ensurePlanDir } from "../../gateway/plan-carve.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import { withEntryRegistry } from "./entry-registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
 import { DESUGAR_VERSION } from "../desugar-version.ts";
 import { commitPlanApprovalFromPause, validateAmendmentConstraints } from "../gate.ts";
@@ -77,13 +77,13 @@ export async function resumeGraph(
   runId: string,
   optsIn: ResumeGraphOptions,
 ): Promise<GraphRunOutcome> {
-  const opts: ResumeGraphOptions = { ...optsIn, stateDir: optsIn.stateDir ?? defaultStateDir() };
+  const opts = withEntryRegistry({ ...optsIn, stateDir: optsIn.stateDir ?? defaultStateDir() });
   const row = db.query("SELECT status, tier FROM runs WHERE id = ?").get(runId) as { status: string; tier: string } | null;
   if (!row) throw new Error(`run not found: ${runId}`);
   if (row.status !== "paused") {
     throw new Error(`cannot resume run ${runId}: status is '${row.status}' (expected 'paused')`);
   }
-  const registryVersion = (opts.registry ?? defaultRegistry()).version;
+  const registryVersion = opts.registry.version;
   if (opts.alwaysAllow === true && row.tier === "auto") throw new Error(ALLOW_ALL_AUTO);
   if (opts.alwaysAllow === true && !runAlwaysAllow(db, runId, registryVersion)) {
     withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, registryVersion));

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, test, expect } from "bun:test";
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,7 +75,7 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     const v = check(
       "write_file",
       { path: ".git/hooks/pre-commit", content: "#!/bin/sh" },
-      { mode: "build", projectRoot: root, stateDir },
+      { registry: defaultRegistry(), mode: "build", projectRoot: root, stateDir },
     );
     expect(v.verdict).toBe("ask");
     expect(v.effectiveEffectClass).toBe("self_config");
@@ -152,10 +153,10 @@ describe("P2.1 & P2.2: write_file security, folder boundary & alwaysAllow", () =
     const { root, ext, stateDir } = scratch("modes");
     const db = openLog(":memory:");
 
-    const vPlan = check("write_file", { path: "in.txt", content: "hi" }, { mode: "plan", projectRoot: root });
+    const vPlan = check("write_file", { path: "in.txt", content: "hi" }, { registry: defaultRegistry(), mode: "plan", projectRoot: root });
     expect(vPlan.verdict).toBe("deny");
 
-    expect(() => desugarManifest(buildDirectGraph({ id: "sync-write-deny", tool: "write_file", args: { path: "in.txt", content: "hi" }, readOnly: true }), { projectRoot: root })).toThrow(/non-read tool/);
+    expect(() => desugarManifest(buildDirectGraph({ id: "sync-write-deny", tool: "write_file", args: { path: "in.txt", content: "hi" }, readOnly: true }), { registry: defaultRegistry(), projectRoot: root })).toThrow(/non-read tool/);
 
     const targetExtFile = join(ext, "big.txt");
     const bigContent = "A".repeat(70_000);

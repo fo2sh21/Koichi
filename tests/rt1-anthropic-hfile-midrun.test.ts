@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +48,7 @@ describe("Repro 7: Mid-run AGENTS.md edit on Anthropic injects unthinking synthe
       ],
       edges: [{ from: "loop-1", to: "stop-1" }],
     };
-    const desugared = desugarManifest(manifest, { projectRoot: root });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       runId: "repro-a7",
       manifest,

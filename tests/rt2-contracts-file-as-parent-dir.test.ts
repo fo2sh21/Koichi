@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ describe("walkRelativeSegmentsInRoot non-directory intermediate segment", () => 
     const verdict = check(
       "write_file",
       { path: "file.txt/child.txt", content: "x" },
-      { mode: "build", projectRoot: root },
+      { registry: defaultRegistry(), mode: "build", projectRoot: root },
     );
     expect(verdict.verdict).toBe("deny");
   });

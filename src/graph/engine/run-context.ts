@@ -1,3 +1,4 @@
+import { withEntryRegistry } from "./entry-registry.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Caller } from "../../core/caller.ts";
 import type { AcquiredWorkspaceLease } from "../../core/lease.ts";
@@ -11,7 +12,7 @@ import { boundObservations } from "./observations.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
-import type { CursorFrame, GraphExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
+import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
 import type { SeenReads } from "../../tools/seen-reads.ts";
 import type { RelevanceHit } from "../../context/ledger/relevance.ts";
 
@@ -119,7 +120,7 @@ export class RunContext {
   readonly db: Database;
   readonly desugared: DesugaredGraph;
   readonly persisted: PersistedGraphState;
-  readonly opts: GraphExecutorOptions;
+  readonly opts: ResolvedExecutorOptions;
   readonly pinnedUsedTools: ReadonlySet<string>;
   readonly runId: string;
   readonly stateMap: Map<string, unknown>;
@@ -178,7 +179,7 @@ export class RunContext {
     this.db = db;
     this.desugared = desugared;
     this.persisted = persisted;
-    this.opts = opts;
+    this.opts = withEntryRegistry(opts);
     this.pinnedUsedTools = pinnedUsedTools;
     this.runId = persisted.runId;
     this.stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);

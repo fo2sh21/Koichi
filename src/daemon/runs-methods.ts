@@ -89,7 +89,7 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
     manifest = parseManifest(p.manifest);
     const baseline = desugarManifest(manifest, {
       projectRoot: canonicalRoot,
-      ...(setup.execOpts.registry ? { registry: setup.execOpts.registry } : {}),
+      registry: setup.execOpts.registry ?? opts.catalog.base,
       ...(setup.execOpts.outsideRootPolicy ? { outsideRootPolicy: setup.execOpts.outsideRootPolicy } : {}),
       ...(setup.execOpts.harnessRoot !== undefined ? { harnessRoot: setup.execOpts.harnessRoot } : {}),
     });
@@ -101,7 +101,7 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
       manifest = applyClientEnvelope(manifest, parsed.data, baseline.planEnvelope);
       desugarManifest(manifest, {
         projectRoot: canonicalRoot,
-        ...(setup.execOpts.registry ? { registry: setup.execOpts.registry } : {}),
+        registry: setup.execOpts.registry ?? opts.catalog.base,
         ...(setup.execOpts.outsideRootPolicy ? { outsideRootPolicy: setup.execOpts.outsideRootPolicy } : {}),
         ...(setup.execOpts.harnessRoot !== undefined ? { harnessRoot: setup.execOpts.harnessRoot } : {}),
       });
