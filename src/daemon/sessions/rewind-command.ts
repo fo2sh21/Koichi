@@ -8,7 +8,7 @@ import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { dropAuthorityOffPath } from "./rewind-authority.ts";
 import { sessionBranches } from "../../core/session-branches.ts";
 import { jsonRpcError } from "./errors.ts";
-import { requireSession, type SessionDeps } from "./turns.ts";
+import { requireSession, sessionRegistry, type SessionDeps } from "./turns.ts";
 
 export type RewindMode = "both" | "conversation" | "files";
 
@@ -154,6 +154,7 @@ export async function runRewind(
           runId: t.runId,
           manifestRef,
           stateDir: deps.stateDir,
+          registry: sessionRegistry(deps, session),
           ...(first ? { untilSeq: first.seq } : {}),
         }),
       );

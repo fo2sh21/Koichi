@@ -5,7 +5,6 @@ import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-confi
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
-import { defaultRegistry } from "../tools/registry.ts";
 
 export interface CliOperatorConfig {
   operatorInstructions?: string;
@@ -28,7 +27,7 @@ export function cliUserConfigPath(stateDir: string): string {
   return process.env[USER_CONFIG_ENV] || join(dirname(resolve(stateDir)), "config.json");
 }
 
-export function loadCliOperatorConfig(stateDir: string, projectRoot: string): CliOperatorConfig {
+export function loadCliOperatorConfig(stateDir: string, projectRoot: string, knownTools: ReadonlySet<string>): CliOperatorConfig {
   const loaded = loadOperatorConfig({ stateDir, projectRoot, userPath: cliUserConfigPath(stateDir) });
   const warnings = [...loaded.warnings];
   if (loaded.untrustedProject) {
@@ -38,12 +37,11 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string): Cl
   const allow = loaded.config.approvals?.allow;
   let approvalsAllow: readonly string[] | undefined;
   if (allow && allow.length > 0) {
-    const toolNames = defaultRegistry().byName;
     const kept: string[] = [];
     for (const entry of allow) {
       if (entry === "self_config" || entry === "persistent_effect") {
         warnings.push(`approvals.allow: "${entry}" can never be auto-approved, ignored`);
-      } else if (!Object.hasOwn(toolNames, entry) && !Object.hasOwn(EFFECT_CLASS_RANK, entry)) {
+      } else if (!knownTools.has(entry) && !Object.hasOwn(EFFECT_CLASS_RANK, entry)) {
         warnings.push(`approvals.allow: unknown tool or effect class "${entry}", ignored`);
       } else {
         kept.push(entry);

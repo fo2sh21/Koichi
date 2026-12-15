@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, test, expect } from "bun:test";
 import { appendEvent, finishRun, openLog, startRun, type LogEvent } from "../src/core/event-log.ts";
 import { readDbBlob } from "../src/core/db-blobs.ts";
@@ -333,7 +334,7 @@ describe("daemon-session-askids", () => {
       { reason: "awaiting-ask", nodeId: "n1", tool: "write_file", askScope: "once" },
       { parentId: prop.id },
     );
-    const [item] = projectEvents(paused, { proposalArgs: resolver(db) });
+    const [item] = projectEvents(paused, { proposalArgs: resolver(db), registry: defaultRegistry() });
     expect(item).toMatchObject({ type: "ask.opened", askId: `p${prop.id}`, kind: "tool" });
     if (item?.type !== "ask.opened") throw new Error("unreachable");
     expect(item.argHash).toBe(argHash("write_file", args));
@@ -342,7 +343,7 @@ describe("daemon-session-askids", () => {
   test("ask.opened omits argHash when the proposal cannot be resolved", () => {
     const db = setup();
     const paused = log(db, "run.paused", { reason: "awaiting-ask", nodeId: "n1", tool: "write_file" });
-    const [item] = projectEvents(paused, { proposalArgs: resolver(db) });
+    const [item] = projectEvents(paused, { proposalArgs: resolver(db), registry: defaultRegistry() });
     expect(item?.type).toBe("ask.opened");
     if (item?.type !== "ask.opened") throw new Error("unreachable");
     expect("argHash" in item).toBe(false);

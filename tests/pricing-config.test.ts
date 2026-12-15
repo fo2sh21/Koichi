@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,7 +162,7 @@ describe("pricing operator config", () => {
       );
 
       trustCliProject(state, proj);
-      const loaded = loadCliOperatorConfig(state, proj);
+      const loaded = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(loaded.pricing).toEqual({
         fetch: false,
         models: {

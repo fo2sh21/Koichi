@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -74,6 +75,7 @@ function makeHarness(stateDir: string) {
     capabilities: [],
     db,
     stateDir,
+    catalog: defaultCatalog(),
   });
   return { db, sessions, dispatcher };
 }

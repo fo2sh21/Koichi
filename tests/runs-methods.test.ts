@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,7 +138,7 @@ describe("runs methods", () => {
       const entry = listed.runs.find((r) => r.runId === started.runId);
       expect(entry).toMatchObject({ runId: started.runId, status: "succeeded", mode: "build" });
 
-      const setup = resolveGraphRunSetup({ mode: "build", projectRoot: h.root, stateDir: h.stateDir, providerFactory: () => provider });
+      const setup = resolveGraphRunSetup({ catalog: defaultCatalog(), mode: "build", projectRoot: h.root, stateDir: h.stateDir, providerFactory: () => provider });
       expect(setup.ok).toBe(true);
       if (!setup.ok) throw new Error("setup failed");
       const db2 = openLog(":memory:");

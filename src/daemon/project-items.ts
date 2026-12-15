@@ -175,8 +175,12 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
 
 const VERIFY_TITLE = "This turn's changes are unverified: the harness couldn't check what its commands did. Accept the result, or reject it to end the turn as failed.";
 
-function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
-  return reason !== "awaiting-amendment" && !alwaysAsks(strField(payload, "askScope"), proposal);
+function asksAlways(opts: ProjectOptions, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
+  return opts.registry === undefined || alwaysAsks(opts.registry, strField(payload, "askScope"), proposal);
+}
+
+function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
+  return reason !== "awaiting-amendment" && !asksAlways(opts, payload, proposal);
 }
 
 export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
@@ -219,8 +223,8 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     };
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
-    if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal)) item["grantable"] = false;
-    if (proposal && tool !== "ask_user" && alwaysAsks(strField(payload, "askScope"), proposal)) item["sessionAllowable"] = false;
+    if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal, opts)) item["grantable"] = false;
+    if (proposal && tool !== "ask_user" && asksAlways(opts, payload, proposal)) item["sessionAllowable"] = false;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

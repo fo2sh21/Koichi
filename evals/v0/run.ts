@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../../src/tools/catalog.ts";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +43,7 @@ export async function runEval(opts: EvalOpts = {}): Promise<{ jsonPath: string; 
   const stub = providerSpec === "stub";
   let live: { provider?: import("../../src/providers/types.ts").Provider; profile?: import("../../src/providers/profiles.ts").DialectProfile; model?: string } | undefined;
   if (!stub) {
-    const resolved = resolveCliLiveOptions([providerSpec], defaultStateDir(), harnessRoot);
+    const resolved = resolveCliLiveOptions(defaultCatalog(), [providerSpec], defaultStateDir(), harnessRoot);
     if (!resolved.ok) throw new Error(resolved.output);
     live = resolved.modelOpts;
     if (!live.provider) throw new Error(`provider "${providerSpec}" resolved without a provider`);

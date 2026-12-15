@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -196,7 +197,7 @@ describe("quota operator config", () => {
       writeFileSync(join(proj, APP_DIR, "config.local.json"), JSON.stringify({ quota: { enabled: false } }), "utf8");
 
       trustCliProject(state, proj);
-      const loaded = loadCliOperatorConfig(state, proj);
+      const loaded = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(loaded.quota).toEqual({ stopAtPercent: 80, everyTurns: 8, enabled: false });
       expect(loaded.warnings).toEqual([]);
     } finally {

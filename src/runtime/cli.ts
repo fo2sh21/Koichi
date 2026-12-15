@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../tools/catalog.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -573,6 +574,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
       const setup = resolveGraphRunSetup({
+        catalog: defaultCatalog(),
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
         stateDir,
@@ -613,7 +615,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         throw new Error("usage: cli.ts resume <runId> [--grant-scope run]");
       }
 
-      const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
+      const live = resolveCliLiveOptions(defaultCatalog(), getFlags("--provider"), stateDir, projectRoot);
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);

@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { appendEvent, readRun, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
@@ -67,6 +68,8 @@ export interface SessionRecord {
   pendingCompact: boolean;
   lastRead: number;
   lastTurnEnd: number;
+  /** The registry of the session's latest turn; asks and rewinds judge its tools by it. */
+  registry?: ToolRegistry;
 }
 
 export interface SessionCreate {
@@ -181,6 +184,10 @@ export class SessionStore implements SessionResolver {
 
   exists(sessionId: string): boolean {
     return projectedSession(this.db, sessionId) !== null;
+  }
+
+  registry(sessionId: string): ToolRegistry | undefined {
+    return this.get(sessionId)?.registry;
   }
 
   runIds(sessionId: string): readonly string[] {

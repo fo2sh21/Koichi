@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../tools/catalog.ts";
 import type { QuotaBalance, QuotaReading, QuotaSource, QuotaWindow } from "../providers/quota-types.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
@@ -39,7 +40,7 @@ export async function runQuotaCommand(
   },
   reader: QuotaReader = (source) => source.read(),
 ): Promise<{ exitCode: number; output: string }> {
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, defaultCatalog().knownTools);
   for (const w of op.warnings) console.error(sanitizeCliText(w));
   const outerEmit = opts.emitWarning;
   const emit = outerEmit === undefined ? undefined : (line: string) => outerEmit(sanitizeCliText(line));

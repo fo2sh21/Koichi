@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../tools/catalog.ts";
 import { deriveProfile } from "../calibrate/derive.ts";
 import { writeCalibratedProfile } from "../calibrate/profile-store.ts";
 import { cacheReuseProbe } from "../calibrate/probes/cache-reuse.ts";
@@ -59,7 +60,7 @@ export async function runCalibrateCommand(
   }
 
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, defaultCatalog().knownTools);
   for (const w of op.warnings) writeErr(w);
 
   const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;

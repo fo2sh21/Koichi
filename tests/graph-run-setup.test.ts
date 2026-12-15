@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ describe("resolveGraphRunSetup", () => {
   test("providerFactory path maps modes and limits", () => {
     const { root, stateDir } = scratch();
     const provider = scripted([]);
-    const build = resolveGraphRunSetup({ mode: "auto", projectRoot: root, stateDir, providerFactory: () => provider, maxSteps: 7 });
+    const build = resolveGraphRunSetup({ catalog: defaultCatalog(), mode: "auto", projectRoot: root, stateDir, providerFactory: () => provider, maxSteps: 7 });
     expect(build.ok).toBe(true);
     if (!build.ok) throw new Error("setup failed");
     expect(build.execOpts.mode).toBe("build");
@@ -36,7 +37,7 @@ describe("resolveGraphRunSetup", () => {
     expect(build.execOpts.maxSteps).toBe(7);
     expect(build.execOpts.provider).toBe(provider);
 
-    const plan = resolveGraphRunSetup({ mode: "plan", projectRoot: root, stateDir, providerFactory: () => provider });
+    const plan = resolveGraphRunSetup({ catalog: defaultCatalog(), mode: "plan", projectRoot: root, stateDir, providerFactory: () => provider });
     expect(plan.ok).toBe(true);
     if (!plan.ok) throw new Error("setup failed");
     expect(plan.execOpts.mode).toBe("plan");
@@ -45,7 +46,7 @@ describe("resolveGraphRunSetup", () => {
   test("missing attachment fails the same way for cli and daemon callers", () => {
     const { root, stateDir } = scratch();
     const provider = scripted([]);
-    const out = resolveGraphRunSetup({
+    const out = resolveGraphRunSetup({ catalog: defaultCatalog(),
       mode: "build",
       projectRoot: root,
       stateDir,

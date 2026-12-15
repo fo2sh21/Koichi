@@ -6,8 +6,8 @@ import type { OutsideRootPolicy, PlanEnvelope } from "../gateway/gateway.ts";
 import type { Mode } from "../protocol/common.ts";
 import type { Provider } from "../providers/types.ts";
 import { effectiveCodeGraph } from "../config/code-graph-config.ts";
-import { codeGraphExecOpts } from "../tools/code-graph-registry.ts";
-import { defaultRegistry } from "../tools/registry.ts";
+import { catalogExecOpts } from "../tools/code-graph-registry.ts";
+import type { ToolCatalog } from "../tools/catalog.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
@@ -15,6 +15,7 @@ import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.
 import { resolveCliLiveOptions } from "./cli-live.ts";
 
 export interface GraphRunSetupInput {
+  catalog: ToolCatalog;
   mode: Mode;
   projectRoot: string;
   stateDir: string;
@@ -78,9 +79,10 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       projectRoot: input.projectRoot,
       stateDir: input.stateDir,
       provider: input.providerFactory(),
+      registry: input.catalog.base,
     };
   } else {
-    const live = resolveCliLiveOptions(input.flagProviders ?? [], input.stateDir, input.projectRoot);
+    const live = resolveCliLiveOptions(input.catalog, input.flagProviders ?? [], input.stateDir, input.projectRoot);
     if (!live.ok) return { ok: false, exitCode: live.exitCode, output: live.output };
     globalPerms = live.op.permissions;
     reviewer = live.op.reviewer;
@@ -95,11 +97,11 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
       ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
       ...(reviewer ? { reviewer } : {}),
-      ...codeGraphExecOpts(effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
+      ...catalogExecOpts(input.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
     };
   }
 
-  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, defaultRegistry().version);
+  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, input.catalog.base.version);
   execOpts = {
     ...execOpts,
     permissions: mergePermissions(

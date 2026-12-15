@@ -4,10 +4,16 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { decodeTranscriptItem } from "../core/transcript.ts";
 import { DeltaParams, EventParams } from "../protocol/events.ts";
 import { projectEvents } from "./project.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+
+function optionalRegistry(registry: ToolRegistry | undefined): { registry?: ToolRegistry } {
+  return registry ? { registry } : {};
+}
 
 export interface SessionResolver {
   exists(sessionId: string): boolean;
   runIds(sessionId: string): readonly string[];
+  registry?(sessionId: string): ToolRegistry | undefined;
 }
 
 export class MemorySessionResolver implements SessionResolver {
@@ -363,6 +369,7 @@ export class Fanout {
           else items = projectEvents(row, {
             loadBlob: (ref) => this.loadBlob(ref),
             proposalArgs: (id) => this.proposalArgs(id),
+            ...optionalRegistry(this.sessions.registry?.(sub.sessionId)),
             pausedProposalBefore: (runId, rowId) => this.pausedProposalBefore(runId, rowId),
             pausedEventBefore: (runId, rowId) => this.pausedEventBefore(runId, rowId),
           });

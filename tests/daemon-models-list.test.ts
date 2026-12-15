@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, test, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ describe("models.list", () => {
     const dir = mkdtempSync(join(tmpdir(), "models-list-"));
     const proj = mkdtempSync(join(tmpdir(), "models-proj-"));
     try {
-      const out = listModels(dir, proj, { OPENCODE_GO_API_KEY: "test-key" });
+      const out = listModels(dir, proj, defaultCatalog().knownTools, { OPENCODE_GO_API_KEY: "test-key" });
       const go = out.providers.find((p) => p.id === "opencode-go");
       const ds = out.providers.find((p) => p.id === "deepseek");
       expect(go?.configured).toBe(true);
@@ -29,7 +30,7 @@ describe("models.list", () => {
     const dir = mkdtempSync(join(tmpdir(), "models-list-"));
     const proj = mkdtempSync(join(tmpdir(), "models-proj-"));
     try {
-      const out = listModels(dir, proj, { DEEPSEEK_API_KEY: "x" });
+      const out = listModels(dir, proj, defaultCatalog().knownTools, { DEEPSEEK_API_KEY: "x" });
       const ds = out.providers.find((p) => p.id === "deepseek");
       expect(ds?.keyEnv).toBe("DEEPSEEK_API_KEY");
       expect(ds?.configured).toBe(true);

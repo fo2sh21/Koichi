@@ -8,8 +8,8 @@ export interface ModelsList {
   defaultProvider?: string;
 }
 
-export function listModels(stateDir: string, projectRoot: string, env: Record<string, string | undefined> = process.env): ModelsList {
-  const op = loadCliOperatorConfig(stateDir, projectRoot);
+export function listModels(stateDir: string, projectRoot: string, knownTools: ReadonlySet<string>, env: Record<string, string | undefined> = process.env): ModelsList {
+  const op = loadCliOperatorConfig(stateDir, projectRoot, knownTools);
   const configs = op.providers ?? {};
   const names = [...new Set([...Object.keys(BUILT_IN), ...Object.keys(configs)])];
   const catalog = loadPriceCatalog({ stateDir, fetchEnabled: false }).catalog;

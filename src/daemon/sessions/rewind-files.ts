@@ -7,7 +7,7 @@ import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { hashCanonicalPath } from "../../tools/paths.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 
 export function laterRunRestoreBlocked(abs: string, reason: string): Error {
   return Object.assign(new Error(`later turn restore blocked for ${abs}: ${reason}`), { blocked: true });
@@ -18,9 +18,10 @@ export function restoreLaterRunWrites(opts: {
   runId: string;
   manifestRef: string;
   stateDir: string | undefined;
+  registry: ToolRegistry;
   untilSeq?: number;
 }): string[] {
-  const registry = defaultRegistry();
+  const registry = opts.registry;
   const first = new Map<string, { existedBefore: boolean; backupBlobRef: string | null }>();
   const latestPost = new Map<string, string>();
   const fromPaths = new Set<string>();

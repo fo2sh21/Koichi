@@ -11,8 +11,9 @@ import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { effectiveCodeGraph } from "../../config/code-graph-config.ts";
-import { codeGraphExecOpts } from "../../tools/code-graph-registry.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import type { ToolCatalog } from "../../tools/catalog.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
+import { catalogExecOpts } from "../../tools/code-graph-registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
@@ -27,6 +28,7 @@ export interface SessionDeps {
   sessions: SessionStore;
   fanout: Fanout;
   stateDir: string;
+  catalog: ToolCatalog;
   providerFactory?: () => Provider;
 }
 
@@ -44,10 +46,20 @@ export function requireSession(deps: SessionDeps, sessionId: string): SessionRec
   return session;
 }
 
+export function sessionRegistry(deps: Pick<SessionDeps, "catalog">, session: SessionRecord | null | undefined): ToolRegistry {
+  return session?.registry ?? deps.catalog.base;
+}
+
 export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions {
+  const base = turnExecOpts(deps, session);
+  session.registry = base.registry;
+  return base;
+}
+
+function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, deps.catalog.base.version);
   if (deps.providerFactory) {
     return {
       mode: execMode(session),
@@ -57,6 +69,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
       projectRoot: session.projectRoot,
       stateDir: deps.stateDir,
       provider: deps.providerFactory(),
+      registry: deps.catalog.base,
       outsideRootPolicy,
       scratchDir,
       permissions: mergePermissions(
@@ -66,7 +79,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
       ),
     };
   }
-  const live = resolveCliLiveOptions(session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
+  const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const permissions = mergePermissions(
     DEFAULT_TABLE,
@@ -89,7 +102,7 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
     ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
     ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
-    ...codeGraphExecOpts(effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
+    ...catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
   };
 }

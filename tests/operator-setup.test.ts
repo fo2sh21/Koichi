@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
-      expect(loadCliOperatorConfig(state, proj)).toEqual({ operatorInstructions: "u", warnings: [] });
+      expect(loadCliOperatorConfig(state, proj, defaultCatalog().knownTools)).toEqual({ operatorInstructions: "u", warnings: [] });
       expect(cliUserConfigPath(state)).toBe(join(base, "config.json"));
     } finally {
       restoreUserConfigEnv(saved);
@@ -57,7 +58,7 @@ describe("CLI operator config", () => {
       const { base, state, proj, projectPath } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ instructions: "u" }), "utf8");
       writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.operatorInstructions).toBe("u");
       expect(got.warnings).toHaveLength(1);
       expect(got.warnings[0]).toContain(projectPath);
@@ -76,7 +77,7 @@ describe("CLI operator config", () => {
       writeFileSync(projectPath, JSON.stringify({ instructions: "p" }), "utf8");
       expect(trustCliProject(state, proj)).toEqual({ trusted: [projectPath], alreadyTrusted: false });
       expect(trustCliProject(state, proj)).toEqual({ trusted: [], alreadyTrusted: true });
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.operatorInstructions).toBe("u\n\np");
       expect(got.warnings).toEqual([]);
     } finally {
@@ -109,7 +110,7 @@ describe("CLI operator config", () => {
         JSON.stringify({ providers: { "opencode-go": { apiKey: "test-key-123", model: "m" } }, zzz: 1 }),
         "utf8",
       );
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.providers).toEqual({ "opencode-go": { apiKey: "test-key-123", model: "m" } });
       expect(got.warnings).toHaveLength(1);
       for (const w of got.warnings) expect(w).not.toContain("test-key-123");
@@ -124,7 +125,7 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ fallback: ["deepseek/m"] }), "utf8");
-      expect(loadCliOperatorConfig(state, proj)).toEqual({ fallback: ["deepseek/m"], warnings: [] });
+      expect(loadCliOperatorConfig(state, proj, defaultCatalog().knownTools)).toEqual({ fallback: ["deepseek/m"], warnings: [] });
     } finally {
       restoreUserConfigEnv(saved);
     }
@@ -136,7 +137,7 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["write_file", "network_call"] } }), "utf8");
-      expect(loadCliOperatorConfig(state, proj)).toEqual({ approvalsAllow: ["write_file", "network_call"], warnings: [] });
+      expect(loadCliOperatorConfig(state, proj, defaultCatalog().knownTools)).toEqual({ approvalsAllow: ["write_file", "network_call"], warnings: [] });
     } finally {
       restoreUserConfigEnv(saved);
     }
@@ -152,7 +153,7 @@ describe("CLI operator config", () => {
         JSON.stringify({ approvals: { allow: ["self_config", "persistent_effect", "write_file"] } }),
         "utf8",
       );
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.approvalsAllow).toEqual(["write_file"]);
       expect(got.warnings).toEqual([
         'approvals.allow: "self_config" can never be auto-approved, ignored',
@@ -169,7 +170,7 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["bogus_tool", "write_file"] } }), "utf8");
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.approvalsAllow).toEqual(["write_file"]);
       expect(got.warnings).toEqual(['approvals.allow: unknown tool or effect class "bogus_tool", ignored']);
     } finally {
@@ -183,7 +184,7 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["constructor", "toString"] } }), "utf8");
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect(got.approvalsAllow).toBeUndefined();
       expect(got.warnings).toHaveLength(2);
     } finally {
@@ -197,12 +198,12 @@ describe("CLI operator config", () => {
       delete process.env[USER_CONFIG_ENV];
       const { base, state, proj } = setup();
       writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["bogus_tool"] } }), "utf8");
-      const got = loadCliOperatorConfig(state, proj);
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
       expect("approvalsAllow" in got).toBe(false);
       expect(got.warnings).toHaveLength(1);
       const empty = setup();
       writeFileSync(join(empty.base, "config.json"), JSON.stringify({ approvals: { allow: [] } }), "utf8");
-      expect(loadCliOperatorConfig(empty.state, empty.proj)).toEqual({ warnings: [] });
+      expect(loadCliOperatorConfig(empty.state, empty.proj, defaultCatalog().knownTools)).toEqual({ warnings: [] });
     } finally {
       restoreUserConfigEnv(saved);
     }
