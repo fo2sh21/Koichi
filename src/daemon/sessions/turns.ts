@@ -59,8 +59,8 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
 function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, deps.catalog.base.version);
   if (deps.providerFactory) {
+    const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, deps.catalog.base.version);
     return {
       mode: execMode(session),
       ...(isSmartMode(session) ? { smart: true as const } : {}),
@@ -81,6 +81,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   }
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
+  const toolOpts = catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode));
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, toolOpts.registry.version);
   const permissions = mergePermissions(
     DEFAULT_TABLE,
     live.op.permissions,
@@ -102,7 +104,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
     ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
-    ...catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)),
+    ...toolOpts,
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
   };
 }

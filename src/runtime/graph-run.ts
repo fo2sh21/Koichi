@@ -101,7 +101,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
     };
   }
 
-  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, input.catalog.base.version);
+  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, (execOpts.registry ?? input.catalog.base).version);
   execOpts = {
     ...execOpts,
     permissions: mergePermissions(

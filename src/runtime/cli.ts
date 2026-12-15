@@ -1,3 +1,6 @@
+import { catalogExecOpts } from "../tools/code-graph-registry.ts";
+import { loadCliOperatorConfig } from "./operator-setup.ts";
+import type { ToolCatalog } from "../tools/catalog.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -377,6 +380,12 @@ export function auditRun(
   };
 }
 
+/** Policy approvals are keyed to the registry this project's sessions get, so they match what turns load. */
+function projectRegistry(catalog: ToolCatalog, stateDir: string, projectRoot: string): ToolRegistry {
+  const op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
+  return catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry;
+}
+
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
   const catalog = defaultCatalog();
   const args = [...argv];
@@ -624,7 +633,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
-      const policy = loadProjectPolicy(stateDir, projectRoot, catalog.base.version);
+      const resumeTools = resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode));
+      const policy = loadProjectPolicy(stateDir, projectRoot, (resumeTools.registry ?? catalog.base).version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -649,7 +659,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-        ...resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode)),
+        ...resumeTools,
         permissions: mergePermissions(
           DEFAULT_TABLE,
           op.permissions,
@@ -670,7 +680,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "policy") {
-      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: catalog.base.version });
+      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: projectRegistry(catalog, stateDir, projectRoot).version });
     }
 
     if (cmd === "procs") {

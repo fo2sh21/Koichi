@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ function setup() {
   mkdirSync(stateDir, { recursive: true });
   const db: Database = openLog(":memory:");
   const store = new SessionStore(db);
-  const deps = { db, sessions: store, fanout: {}, stateDir } as unknown as SessionDeps;
+  const deps = { db, sessions: store, fanout: {}, stateDir, catalog: defaultCatalog() } as unknown as SessionDeps;
   return { base, root, stateDir, db, deps, store };
 }
 
