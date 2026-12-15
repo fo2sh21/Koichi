@@ -5,9 +5,11 @@ import { listTreeFiles } from "../../src/core/store/diff.ts";
 import { loadRepos, prepareRepo } from "../graph/repos.ts";
 import { loadTaskDir, taskDirFor, type GraphTask } from "../graph/tasks.ts";
 import { createWorkspace } from "../graph/workspace.ts";
+import { lockReplayPath } from "./replay-lock.ts";
 
 export interface ReplayWorkspace {
   dir: string;
+  unlock: () => void;
   junctions: string[];
   task: GraphTask;
   restored: number;
@@ -16,7 +18,7 @@ export interface ReplayWorkspace {
 
 const GRAPH_DIR = join(import.meta.dir, "..", "graph");
 
-export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions">): void {
+export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions" | "unlock">): void {
   for (const j of ws.junctions) {
     try {
       unlinkSync(j);
@@ -28,6 +30,7 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions">):
     // Windows can hold a dead child's handles for a long time; the next build retries the removal instead of losing this run.
     console.error(`replay teardown deferred: ${(e as Error).message}`);
   }
+  ws.unlock();
 }
 
 function clearDir(dir: string): void {
@@ -36,6 +39,17 @@ function clearDir(dir: string): void {
 
 // The recorded transcript names the original workspace path in cwd args, so the replay must sit at that exact path.
 export async function buildReplayWorkspace(repo: string, taskId: string, recordedDir: string, stateDir: string, treeRef: string, baseTreeRef: string): Promise<ReplayWorkspace> {
+  mkdirSync(dirname(recordedDir), { recursive: true });
+  const unlock = await lockReplayPath(recordedDir);
+  try {
+    return { ...(await restoreInto(repo, taskId, recordedDir, stateDir, treeRef, baseTreeRef)), unlock };
+  } catch (e) {
+    unlock();
+    throw e;
+  }
+}
+
+async function restoreInto(repo: string, taskId: string, recordedDir: string, stateDir: string, treeRef: string, baseTreeRef: string): Promise<Omit<ReplayWorkspace, "unlock">> {
   if (existsSync(recordedDir)) clearDir(recordedDir);
   if (existsSync(recordedDir)) throw new Error(`replay path already exists: ${recordedDir}`);
   const taskDir = taskDirFor(GRAPH_DIR, { repo, id: taskId });
