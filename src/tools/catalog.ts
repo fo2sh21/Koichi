@@ -31,10 +31,12 @@ export interface ToolCatalog {
 
 export function createToolCatalog(base: ToolRegistry): ToolCatalog {
   const built = new Map<string, ToolRegistry>();
-  const extras = [...CODE_GRAPH_TOOLS, runScriptTool, ...HISTORY_TOOLS, ...CONTEXT_TOOLS, noteDecisionTool];
-  return {
+  let known: ReadonlySet<string> | undefined;
+  const catalog: ToolCatalog = {
     base,
-    knownTools: new Set([...base.tools.keys(), ...extras.map((t) => t.name)]),
+    get knownTools() {
+      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys()]));
+    },
     forCodeGraph(cg) {
       if (!cg?.enabled) return base;
       const tools = cg.tools ?? true;
@@ -60,7 +62,10 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
       return reg;
     },
   };
+  return catalog;
 }
+
+const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
 
 let defaultCatalogInstance: ToolCatalog | undefined;
 

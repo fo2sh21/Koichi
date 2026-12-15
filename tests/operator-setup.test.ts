@@ -178,6 +178,20 @@ describe("CLI operator config", () => {
     }
   });
 
+  test("approvals.allow keeps tools that only code-graph registries offer", () => {
+    const saved = saveUserConfigEnv();
+    try {
+      delete process.env[USER_CONFIG_ENV];
+      const { base, state, proj } = setup();
+      writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: ["run_script", "note_decision", "repo_map"] } }), "utf8");
+      const got = loadCliOperatorConfig(state, proj, defaultCatalog().knownTools);
+      expect(got.approvalsAllow).toEqual(["run_script", "note_decision", "repo_map"]);
+      expect(got.warnings).toEqual([]);
+    } finally {
+      restoreUserConfigEnv(saved);
+    }
+  });
+
   test("inherited object names are not valid approvals.allow entries", () => {
     const saved = saveUserConfigEnv();
     try {
