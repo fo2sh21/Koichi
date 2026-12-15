@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,7 @@ function writeOnlyProvider(): Provider {
 async function startHarness(seed: Record<string, string>, factory: () => Provider) {
   const { root, stateDir } = scratch("lma-fl-seed-", seed);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: factory, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   await initialize(client);
   return { daemon, client, db, root };

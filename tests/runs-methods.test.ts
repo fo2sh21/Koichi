@@ -51,7 +51,7 @@ async function startHarness(factory: () => Provider): Promise<Harness> {
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(root, "f.txt"), "file-bytes");
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 10 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: factory, pollMs: 10 });
   const client = await connectLocal({ stateDir }, INFO);
   return { base, root, stateDir, db, daemon, client };
 }

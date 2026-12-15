@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -105,7 +106,7 @@ describe("m3a proof: daemon surface", () => {
       { finalAnswer: "detached", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     ]);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     let handle = "";
@@ -167,7 +168,7 @@ describe("m3a proof: daemon surface", () => {
         : { finalAnswer: "recovered", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
     const factory = (): ReturnType<typeof scripted> => provider;
-    const daemon1 = await startDaemon({ requireAuth: false, stateDir: stateDir1, dbPath, providerFactory: factory, pollMs: 25 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir: stateDir1, dbPath, providerFactory: factory, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     await initialize(client1);
     const sessionId = await createSession(client1, 2, root, "auto");
@@ -190,7 +191,7 @@ describe("m3a proof: daemon surface", () => {
     expect(sawToolCall).toBe(true);
     client1.close();
     const db2 = openLog(dbPath);
-    const daemon2 = await startRestarted({ requireAuth: false, stateDir: stateDir2, db: db2, providerFactory: factory, pollMs: 25 });
+    const daemon2 = await startRestarted({ catalog: defaultCatalog(), requireAuth: false, stateDir: stateDir2, db: db2, providerFactory: factory, pollMs: 25 });
     const client2 = attach(await dial(daemon2.endpoint));
     await initialize(client2);
     try {
@@ -226,7 +227,7 @@ describe("m3a proof: daemon surface", () => {
       { finalAnswer: "after", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     ]);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {
@@ -309,7 +310,7 @@ describe("m3a proof: daemon surface", () => {
       return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
     });
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {

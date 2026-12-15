@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -96,7 +97,7 @@ async function setup(factory: () => Provider) {
   mkdirSync(root, { recursive: true });
   mkdirSync(stateDir, { recursive: true });
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: factory, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: factory, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
   await client.reply();

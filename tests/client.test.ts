@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, expect, test, afterAll } from "bun:test";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +41,7 @@ async function setup(factory: () => Provider): Promise<{ daemon: Daemon; root: s
   mkdirSync(stateDir, { recursive: true });
   writeFileSync(join(root, "f.txt"), "file-bytes");
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: factory, pollMs: 25 });
   return { daemon, root, stateDir };
 }
 

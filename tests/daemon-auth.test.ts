@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -95,7 +96,7 @@ interface Harness {
 async function startAuthDaemon(unauthTimeoutMs = 5000): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "daemon-auth-"));
   const db = openLog(":memory:");
-  const daemon = await startDaemon({
+  const daemon = await startDaemon({ catalog: defaultCatalog(),
     stateDir: dir,
     db,
     requireAuth: true,
@@ -286,7 +287,7 @@ describe("daemon auth handshake", () => {
   test("auth off keeps the old behavior", async () => {
     const dir = mkdtempSync(join(tmpdir(), "daemon-auth-off-"));
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir: dir, db, requireAuth: false });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, requireAuth: false });
     try {
       const rpc = attach(await dial(daemon.endpoint));
       const hello = await initializeWith(rpc, null);

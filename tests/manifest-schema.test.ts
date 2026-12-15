@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,7 +65,7 @@ describe("runs.start manifest check", () => {
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, "f.txt"), "file-bytes");
     const db = openLog(":memory:");
-    const daemon: Daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 10 });
+    const daemon: Daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]), pollMs: 10 });
     const client = await connectLocal({ stateDir }, INFO);
     try {
       const bad = { ...buildDirectGraph({ id: "schema-bad", tool: "read_file", args: { path: "f.txt" } }), bogusKey: true };

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,7 +159,7 @@ describe("m3a proofs: agent answers never log human:true", () => {
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const agentRec = store.pair(db, { name: "proof-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => provider,
@@ -196,7 +197,7 @@ describe("m3a proofs: agent answers never log human:true", () => {
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const agentRec = store.pair(db, { name: "proof-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),
@@ -243,7 +244,7 @@ describe("m3a proofs: answers are single-use and the accepted answer is logged",
           : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {
@@ -277,7 +278,7 @@ describe("m3a proofs: the daemon never listens on TCP", () => {
     const endpoint = resolveDaemonEndpoint(stateDir);
     expect(endpoint).not.toMatch(/:\d+$/);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]) });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]) });
     try {
       expect(daemon.endpoint).not.toMatch(/:\d+$/);
       const socket = await dial(daemon.endpoint);
@@ -300,7 +301,7 @@ describe("m3a proofs: no private key material in export or the event log", () =>
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const agentRec = store.pair(db, { name: "proof-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => provider,

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +72,7 @@ describe("st3 rewind needs a quiescent turn", () => {
       return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
     });
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 10 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 10 });
     const client = attach(await dial(daemon.endpoint));
     try {
       await initialize(client);

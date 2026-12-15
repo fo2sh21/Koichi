@@ -1,4 +1,4 @@
-import { defaultCatalog, type ToolCatalog } from "../tools/catalog.ts";
+import type { ToolCatalog } from "../tools/catalog.ts";
 import { join } from "node:path";
 import { closeIndexServices } from "../index/services.ts";
 import { closeWorkspaceWatchers } from "../core/store/watcher.ts";
@@ -35,7 +35,7 @@ export interface DaemonOptions {
   capabilities?: string[];
   pollMs?: number;
   providerFactory?: () => Provider;
-  catalog?: ToolCatalog;
+  catalog: ToolCatalog;
   requireAuth?: boolean;
   keyBackend?: KeyBackend;
   unauthTimeoutMs?: number;
@@ -50,7 +50,7 @@ export interface Daemon {
   waitClosed(): Promise<void>;
 }
 
-export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
+export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
   const stateDir = opts.stateDir ?? defaultStateDir();
   const ownedDb = opts.db === undefined;
   const db = opts.db ?? openLog(opts.dbPath ?? join(stateDir, "harness.db"));
@@ -58,7 +58,7 @@ export async function startDaemon(opts: DaemonOptions = {}): Promise<Daemon> {
   const capabilities = opts.capabilities ?? DAEMON_CAPABILITIES;
   const stdio = opts.stdio ?? false;
 
-  const catalog = opts.catalog ?? defaultCatalog();
+  const catalog = opts.catalog;
   const sessions = new SessionStore(db);
   const fanout = new Fanout({ db, sessions, pollMs: opts.pollMs });
   try {

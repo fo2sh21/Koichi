@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,7 @@ describe("outside-root reads in a session", () => {
         ? { proposals: [{ tool: "read_file", args: { path: join(ext, "notes.txt") } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 }
         : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")) });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 25, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")) });
     const rpc = attach(await dial(daemon.endpoint));
     try {
       const hostPub = readFileSync(join(stateDir, "host.pub"), "utf8").trim();

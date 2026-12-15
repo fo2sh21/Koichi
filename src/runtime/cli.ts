@@ -771,6 +771,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "serve") {
       return await runServeCommand({
+        catalog,
         db,
         stateDir,
         stdio: hasFlag("--stdio"),

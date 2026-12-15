@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,7 @@ describe("wi-7 a near-maximum request kills the whole connection", () => {
     const stateDir = join(base, "state");
     mkdirSync(stateDir, { recursive: true });
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
     try {
       const socket = await dial(daemon.endpoint);
       const decoder = createLineDecoder();

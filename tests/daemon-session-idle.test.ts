@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,7 @@ describe("daemon session idle shutdown", () => {
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, "f.txt"), "file-bytes");
-    const daemon = await startDaemon({ stateDir, db: openLog(":memory:"), providerFactory: () => hangingProvider(), pollMs: 25, idleExitMs: 200 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db: openLog(":memory:"), providerFactory: () => hangingProvider(), pollMs: 25, idleExitMs: 200 });
     try {
       const first = attach(await dial(daemon.endpoint));
       await initialize(first);

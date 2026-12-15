@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +52,7 @@ async function boot(): Promise<Harness> {
   mkdirSync(stateDir, { recursive: true });
   const provider = scripted(() => ({ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 }));
   db = openLog(":memory:");
-  daemon = await startDaemon({ stateDir, db, providerFactory: () => provider });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider });
   const local = await connectLocal({ stateDir }, INFO);
   clients.push(local);
   const kp = generateKeyPair();

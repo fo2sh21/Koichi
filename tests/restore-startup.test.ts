@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -300,7 +301,7 @@ describe("restore startup recovery", () => {
     let last: unknown = null;
     for (let i = 0; i < 50 && !daemon; i++) {
       try {
-        daemon = await startDaemon({ stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
+        daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, dbPath, providerFactory: () => provider, pollMs: 25 });
       } catch (e) {
         last = e;
         await new Promise((r) => setTimeout(r, 100));

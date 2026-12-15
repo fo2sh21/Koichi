@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,7 +25,7 @@ async function boot(): Promise<{ stateDir: string; backend: ReturnType<typeof fi
   const keys = mkdtempSync(join(tmpdir(), "auth-e2e-keys-"));
   dirs.push(stateDir, keys);
   const backend = fileKeyBackend(keys);
-  daemon = await startDaemon({ stateDir, db: openLog(":memory:"), requireAuth: true, keyBackend: backend, unauthTimeoutMs: 2000 });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db: openLog(":memory:"), requireAuth: true, keyBackend: backend, unauthTimeoutMs: 2000 });
   return { stateDir, backend };
 }
 
@@ -56,7 +57,7 @@ test("real client with a wrong key is refused", async () => {
 test("a restart with a fresh log re-pairs the local client", async () => {
   const { stateDir, backend } = await boot();
   await daemon!.close();
-  daemon = await startDaemon({ stateDir, db: openLog(":memory:"), keyBackend: backend });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db: openLog(":memory:"), keyBackend: backend });
   const client = await connectLocal({ stateDir, keyBackend: backend }, INFO);
   try {
     expect(client.auth?.scopes).toContain("admin");

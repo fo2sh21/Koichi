@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +58,7 @@ async function boot(script: readonly ScriptedTurn[] = [{ finalAnswer: "done", st
   writeFileSync(join(root, ".git", "config"), "[core]\n");
   db = openLog(":memory:");
   const provider = scripted([...script]);
-  daemon = await startDaemon({ stateDir, db, providerFactory: () => provider });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider });
   const client = await connectLocal({ stateDir }, INFO);
   clients.push(client);
   return { base, root, client };
@@ -237,7 +238,7 @@ describe("files.write", () => {
     mkdirSync(rootB, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     db = openLog(":memory:");
-    daemon = await startDaemon({
+    daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([{ finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 }]),

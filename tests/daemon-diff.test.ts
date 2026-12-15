@@ -465,7 +465,7 @@ describe("daemon diff.get", () => {
     const { store } = ClientStore.load(daemonDir, db);
     const noReadClient = store.pair(db, { name: "noread", kind: "agent", scopes: ["operate"], publicKey: kpNoRead.publicKey });
     const readClient = store.pair(db, { name: "reader", kind: "agent", scopes: ["read"], publicKey: kpRead.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir: daemonDir,
       db,
       requireAuth: true,

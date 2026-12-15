@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +86,7 @@ describe("m3a proof: two clients on one stream", () => {
     const agentKp = generateKeyPair();
     const humanRec = store.pair(db, { name: "m3a-human", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: humanKp.publicKey });
     const agentRec = store.pair(db, { name: "m3a-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => provider,

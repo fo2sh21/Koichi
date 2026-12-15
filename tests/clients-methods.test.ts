@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ async function startTestDaemon(): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "lma-clients-methods-"));
   tmpRoots.push(dir);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir: dir, db, pollMs: 10 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, pollMs: 10 });
   return { dir, db, daemon };
 }
 
@@ -231,7 +232,7 @@ describe("clients methods", () => {
     const dir = mkdtempSync(join(tmpdir(), "lma-clients-off-"));
     tmpRoots.push(dir);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir: dir, db, requireAuth: false });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, requireAuth: false });
     try {
       const client = await connectLocal({ stateDir: dir, credential: () => Promise.resolve(null), allowUnidentifiedDaemon: true }, INFO);
       try {

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,7 +60,7 @@ describe("au-2b: revoke closes the revoked client's connections at once", () => 
     const victim = store.pair(db, { name: "victim", kind: "human", scopes: ["read", "operate", "approve"], publicKey: vkp.publicKey });
     const akp = generateKeyPair();
     const admin = store.pair(db, { name: "admin", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: akp.publicKey });
-    const daemon = await startDaemon({ stateDir, db, pollMs: 25, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")) });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, pollMs: 25, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")) });
     const vrpc = await authedClient(stateDir, daemon.endpoint, "victim", "human", victim.clientId, vkp.privateKey);
     const arpc = await authedClient(stateDir, daemon.endpoint, "admin", "human", admin.clientId, akp.privateKey);
     try {
@@ -114,7 +115,7 @@ describe("rt1-au-revoke-turn", () => {
       const victim = store.pair(db, { name: "victim", kind: "human", scopes: ["read", "operate", "approve"], publicKey: victimKp.publicKey });
       const adminKp = generateKeyPair();
       const admin = store.pair(db, { name: "admin", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: adminKp.publicKey });
-      const daemon = await startDaemon({
+      const daemon = await startDaemon({ catalog: defaultCatalog(),
         stateDir,
         db,
         providerFactory: () => provider,

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ describe("rg-3: sessions.create accepts a regular file as projectRoot", () => {
     const fileRoot = join(root, "not-a-dir.txt");
     writeFileSync(fileRoot, "hello\n");
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 25, requireAuth: false });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]), pollMs: 25, requireAuth: false });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {

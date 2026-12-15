@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ async function startTestDaemon(): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "lma-clients-cmd-"));
   tmpRoots.push(dir);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir: dir, db, pollMs: 10 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, pollMs: 10 });
   dbByDir.set(dir, db);
   return { dir, db, daemon };
 }

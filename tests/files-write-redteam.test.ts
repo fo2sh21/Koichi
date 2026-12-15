@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +42,7 @@ async function boot(script: readonly ScriptedTurn[] = [{ finalAnswer: "done", st
   writeFileSync(join(root, "tracked.txt"), "line1\nline2\n");
   db = openLog(":memory:");
   const provider = scripted([...script]);
-  daemon = await startDaemon({ stateDir, db, providerFactory: () => provider });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider });
   const client = await connectLocal({ stateDir }, INFO);
   clients.push(client);
   return { root, stateDir, client };

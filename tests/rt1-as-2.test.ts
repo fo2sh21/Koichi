@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,7 +40,7 @@ describe("rt-asks as-2: runs.start silently drops the client-supplied plan envel
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 25, requireAuth: false });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]), pollMs: 25, requireAuth: false });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {
