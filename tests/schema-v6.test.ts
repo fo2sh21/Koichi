@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, test, expect, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -140,9 +141,9 @@ describe("schema v6 checkpoints", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r");
-      const named = createCheckpoint(db, "r", { label: "my-label", projectRoot: root, stateDir });
-      const preTurn = createCheckpoint(db, "r", { label: "PRE_TURN", projectRoot: root, stateDir });
-      const explicit = createCheckpoint(db, "r", { label: "other", trigger: "POST_EXEC", projectRoot: root, stateDir });
+      const named = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "my-label", projectRoot: root, stateDir });
+      const preTurn = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
+      const explicit = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "other", trigger: "POST_EXEC", projectRoot: root, stateDir });
       const trig = (id: number) =>
         (db.query("SELECT trigger FROM checkpoints WHERE id = ?").get(id) as { trigger: string }).trigger;
       expect(trig(named.checkpointId)).toBe("NAMED");

@@ -182,9 +182,11 @@ export function takePreExecCheckpoint(opts: {
   allowedRoots: readonly string[] | undefined;
   stateDir: string | undefined;
   harnessRoot: string | undefined;
+  registry: ToolRegistry;
 }): string {
   const created = createCheckpoint(opts.db, opts.runId, {
     label: "PRE_EXEC",
+    registry: opts.registry,
     projectRoot: opts.projectRoot,
     allowedRoots: opts.allowedRoots,
     stateDir: opts.stateDir,

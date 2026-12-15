@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -297,7 +298,7 @@ describe("model-written diff and batch taint", () => {
     try {
       startRun(db, "mw-diff");
       writeFileSync(join(root, "keep.txt"), "before");
-      const ref = takePreExecCheckpoint({ db, runId: "mw-diff", projectRoot: root, allowedRoots: undefined, stateDir, harnessRoot: undefined });
+      const ref = takePreExecCheckpoint({ registry: defaultRegistry(), db, runId: "mw-diff", projectRoot: root, allowedRoots: undefined, stateDir, harnessRoot: undefined });
       writeFileSync(join(root, "keep.txt"), "after");
       writeFileSync(join(root, "fresh.txt"), "new");
       const changed = diffWorkspaceAgainstCheckpoint({ stateDir, manifestRef: ref, harnessRoot: undefined });

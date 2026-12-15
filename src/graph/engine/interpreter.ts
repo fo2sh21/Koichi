@@ -352,6 +352,7 @@ export async function executeFromState(
               const ckpt = withLogWriteRetry("createCheckpoint", () =>
                 createCheckpoint(db, runId, {
                   label,
+                  registry: rcRegistry(rc),
                   projectRoot: opts.projectRoot,
                   allowedRoots: opts.outsideRootPolicy?.allowedRoots,
                   paths: paths ? [...paths] : undefined,

@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,11 +39,11 @@ describe("m5 rt3 #187: rewind.apply report.prompt must match rewind.list scrubbi
       const t1 = sessions.beginTurn(src.sessionId).runId;
       startRun(db, t1);
       appendTranscript(db, t1, [{ source: "user", item: { kind: "user_text", text: "first" } }]);
-      const c = createCheckpoint(db, t1, { label: "PRE_TURN", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const t2 = sessions.beginTurn(src.sessionId).runId;
       startRun(db, t2);
       appendTranscript(db, t2, [{ source: "user", item: { kind: "user_text", text: "second " + "x".repeat(5000) } }]);
-      const deps = { db, sessions, stateDir } as unknown as SessionDeps;
+      const deps = { catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps;
       const report: RewindReport = {};
       await runRewind(deps, src.sessionId, String(c.checkpointId), { mode: "conversation", report });
       const listed = rewindList(deps, { sessionId: src.sessionId });
@@ -65,7 +67,7 @@ describe("m5 rt3 #187: rewind.apply report.prompt must match rewind.list scrubbi
       const t1 = sessions.beginTurn(src.sessionId).runId;
       startRun(db, t1);
       appendTranscript(db, t1, [{ source: "user", item: { kind: "user_text", text: "first" } }]);
-      const c = createCheckpoint(db, t1, { label: "PRE_TURN", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const t2 = sessions.beginTurn(src.sessionId).runId;
       startRun(db, t2);
       const raw = Buffer.from(JSON.stringify({ kind: "user_text", text: `rotate ${secret} now` }), "utf8");
@@ -78,7 +80,7 @@ describe("m5 rt3 #187: rewind.apply report.prompt must match rewind.list scrubbi
         { items: [{ idx: 0, role: "user", itemKind: "user_text", source: "user", blobRef: ref }] },
         { actor: "kernel" },
       );
-      const deps = { db, sessions, stateDir } as unknown as SessionDeps;
+      const deps = { catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps;
       const report: RewindReport = {};
       await runRewind(deps, src.sessionId, String(c.checkpointId), { mode: "conversation", report });
       const listed = rewindList(deps, { sessionId: src.sessionId });

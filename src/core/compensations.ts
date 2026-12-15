@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "./sqlite.ts";
 import { appendEvent, isSeqRolledBack, type LogEvent, type RollbackInterval } from "./event-log.ts";
 import { readManifest, writeManifest } from "./state-dir.ts";
 import { hashCanonicalPath } from "../tools/contracts.ts";
-import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
 
 export interface NodeCompensateSpec {
@@ -100,7 +100,7 @@ export interface RunCompensationsOptions {
   stateDir?: string;
   harnessRoot?: string;
   humanApprovalId?: string;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
 }
 
@@ -113,7 +113,7 @@ export async function runCompensations(
   skipSeqs: ReadonlySet<number>,
   extraPayload: Record<string, unknown> = {},
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const registry = opts.registry ?? defaultRegistry();
+  const registry = opts.registry;
   for (let i = comps.length - 1; i >= 0; i--) {
     const comp = comps[i];
     if (skipSeqs.has(comp.seq)) continue;

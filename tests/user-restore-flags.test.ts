@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, expect, test, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,6 +43,7 @@ function deps(db: Db, root: string, stateDir: string) {
     db,
     sessions: { get: () => ({ turn: null, projectRoot: root, sessionId: "ses" }), runIds: () => ["ses", "t1"] },
     stateDir,
+    catalog: defaultCatalog(),
   } as unknown as SessionDeps;
 }
 
@@ -72,15 +75,15 @@ describe("user restore lists irreversible effects instead of blocking", () => {
     try {
       session(db);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir, reversible: false });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir, reversible: false });
       await write(db, root, stateDir, "a.txt", "v1", { effectClass: "persistent_effect", reversibility: "irreversible" });
       appendEvent(db, "t1", "tool.result", { tool: "fetch_url", ok: true, effectClass: "network_call" }, { actor: "tool" });
 
-      const model = await rollbackToCheckpoint(db, "t1", c0.checkpointId, { projectRoot: root, stateDir });
+      const model = await rollbackToCheckpoint(db, "t1", c0.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(model.ok).toBe(false);
       expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("v1");
 
-      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { projectRoot: root, stateDir });
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res!.ok).toBe(true);
       expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("v0");
       const kinds = res!.flags!.map((f) => f.kind).sort();
@@ -100,7 +103,7 @@ describe("user restore lists irreversible effects instead of blocking", () => {
     try {
       session(db);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await write(db, root, stateDir, "a.txt", "v1");
       const plain = await runRewind(deps(db, root, stateDir), "ses", String(c0.checkpointId));
       expect(plain).toBe(`Rewound to checkpoint ${c0.checkpointId}: restored 1 file(s).`);
@@ -125,7 +128,7 @@ describe("user restore lists irreversible effects instead of blocking", () => {
       session(db);
       writeFileSync(join(root, "a.txt"), "v0");
       appendEvent(db, "t1", "tool.result", { tool: "fetch_url", ok: true, effectClass: "network_call" }, { actor: "tool" });
-      const c = createCheckpoint(db, "t1", { label: "c", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c", projectRoot: root, stateDir });
       const col = (db.query("SELECT irreversible FROM checkpoints WHERE id = ?").get(c.checkpointId) as { irreversible: string })
         .irreversible;
       expect(rowFlags(col).map((f) => f.kind)).toEqual(["network_call"]);

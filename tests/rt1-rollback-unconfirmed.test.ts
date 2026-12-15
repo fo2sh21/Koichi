@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +35,7 @@ describe("rollback mid-flight unconfirmed_effect", () => {
       startRun(db, "r1");
       const f = join(root, "f.txt");
       writeFileSync(f, "v0");
-      const ckpt = createCheckpoint(db, "r1", { projectRoot: root, stateDir, label: "c0" });
+      const ckpt = createCheckpoint(db, "r1", { registry: defaultRegistry(), projectRoot: root, stateDir, label: "c0" });
       writeFileSync(f, "v1");
       appendEvent(
         db,

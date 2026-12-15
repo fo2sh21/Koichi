@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,7 +54,7 @@ describe("a rewind never carries authority from the abandoned branch", () => {
           appendEvent(db, "t1", "plan.amendment_approved", { updatedEnvelope: { allowedTools: ["run_cmd"] } }, { actor: "user" });
         }
       }
-      const c = createCheckpoint(db, "t2", { label: "PRE_TURN", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, "t2", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const abs = join(root, "a.txt");
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs, stateDir });
       appendEvent(
@@ -88,7 +90,7 @@ describe("a rewind never carries authority from the abandoned branch", () => {
         ]),
         envelopeRun: "t1" as string | undefined,
       };
-      const deps = { db, sessions: { get: () => session, runIds: () => ["ses", "t1", "t2"] }, stateDir } as unknown as SessionDeps;
+      const deps = { catalog: defaultCatalog(), db, sessions: { get: () => session, runIds: () => ["ses", "t1", "t2"] }, stateDir } as unknown as SessionDeps;
       await runRewind(deps, "ses", String(c.checkpointId));
       expect(readFileSync(abs, "utf8")).toBe("v0");
       expect([...session.sessionAllows.keys()]).toEqual(["hash-before"]);

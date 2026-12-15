@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,34 +90,34 @@ describe("POST_VERIFIER checkpoints", () => {
       startRun(db, "r1");
       writeFileSync(join(root, "tests", "keep.test.ts"), "expect(0)");
       writeFileSync(join(root, "tests", "gone.test.ts"), "expect(9)");
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       await write(db, root, stateDir, "tests/a.test.ts", TEST_A);
       const counts = (total: number) => ({ passed: total, failed: 0, total });
       const v = (ok: boolean, total: number) => ({ ok, kind: "test_command", command: "bun test", counts: counts(total) });
 
-      const pass = createCheckpoint(db, "r1", { label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
+      const pass = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
       expect(record(db, pass.checkpointId).label).toBe("PASS");
       const ev = readRun(db, "r1").filter((e) => e.kind === "checkpoint.created").at(-1)!;
       expect((JSON.parse(ev.payload) as { verifier: { label: string } }).verifier.label).toBe("PASS");
 
       await write(db, root, stateDir, "tests/a.test.ts", 'test("a", () => {\n  expect(1).toBe(1);\n});\n');
-      const weak = createCheckpoint(db, "r1", { label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
+      const weak = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
       const weakRec = record(db, weak.checkpointId);
       expect(weakRec.label).toBe("PASS");
 
       unlinkSync(join(root, "tests", "gone.test.ts"));
-      const del = createCheckpoint(db, "r1", { label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
+      const del = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 3) });
       const delRec = record(db, del.checkpointId);
       expect(delRec.label).toBe("PASS (TEST_SUITE_MODIFIED)");
       expect(delRec.suiteModified!.deletedFiles).toEqual(["tests/gone.test.ts"]);
 
-      const drop = createCheckpoint(db, "r1", { label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 2) });
+      const drop = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(true, 2) });
       expect(record(db, drop.checkpointId).suiteModified!.countDrop).toEqual({ from: 3, to: 2 });
 
-      const fail = createCheckpoint(db, "r1", { label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(false, 2) });
+      const fail = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_VERIFIER", projectRoot: root, stateDir, verifier: v(false, 2) });
       expect(record(db, fail.checkpointId)).toMatchObject({ ok: false, label: "FAIL" });
       db.exec("UPDATE checkpoints SET created_at = '2000-01-01T00:00:00.000Z'");
-      createCheckpoint(db, "r1", { label: "later", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "later", projectRoot: root, stateDir });
       expireCheckpoints(db, Date.now());
       const expired = (id: number) =>
         (db.query("SELECT expired_at FROM checkpoints WHERE id = ?").get(id) as { expired_at: string | null }).expired_at;
@@ -134,10 +135,10 @@ describe("POST_VERIFIER checkpoints", () => {
       startRun(db, "r1");
       writeFileSync(join(root, "tests", "a.test.ts"), TEST_A);
       writeFileSync(join(root, "tests", "other.test.ts"), TEST_A);
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       await write(db, root, stateDir, "tests/a.test.ts", 'test("a", () => {\n  expect(1).toBe(1);\n});\n');
       writeFileSync(join(root, "tests", "other.test.ts"), 'test("a", () => {});\n');
-      const c = createCheckpoint(db, "r1", {
+      const c = createCheckpoint(db, "r1", { registry: defaultRegistry(),
         label: "POST_VERIFIER",
         projectRoot: root,
         stateDir,

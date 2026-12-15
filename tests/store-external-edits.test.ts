@@ -76,7 +76,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await logWrite(db, "r1", root, stateDir, "a.txt", "v1");
       const nowAgent = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
@@ -99,7 +99,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "touched");
       writeFileSync(join(root, "new.txt"), "brand-new");
       rmSync(join(root, "b.txt"));
@@ -118,7 +118,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       mkdirSync(join(root, ".git"), { recursive: true });
       writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
@@ -136,7 +136,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const st = statSync(join(root, "a.txt"));
       writeFileSync(join(root, "a.txt"), "87654321");
       utimesSync(join(root, "a.txt"), st.atime, st.mtime);
@@ -156,7 +156,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "v1");
       const rolled = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       appendEvent(

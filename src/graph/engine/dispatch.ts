@@ -334,6 +334,7 @@ export async function dispatchSingleTool(
         preExecManifestRef = takePreExecCheckpoint({
           db,
           runId,
+          registry: rcRegistry(rc),
           projectRoot: opts.projectRoot,
           allowedRoots: effectiveAllowedRoots,
           stateDir: opts.stateDir,

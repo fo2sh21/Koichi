@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,11 +120,11 @@ describe("workspace watcher", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "POST_EXEC", projectRoot: root, stateDir: state });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_EXEC", projectRoot: root, stateDir: state });
       await new Promise((r) => setTimeout(r, 1100));
       writeFileSync(join(root, "d2", "inner", "f1.txt"), "after exec");
       await settleWorkspaceWatcher(root, state);
-      createCheckpoint(db, "r1", { label: "POST_EXEC", projectRoot: root, stateDir: state });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "POST_EXEC", projectRoot: root, stateDir: state });
       const rows = db.query("SELECT tree_ref FROM checkpoints WHERE run_id = 'r1' ORDER BY id").all() as { tree_ref: string }[];
       expect(rows[1]!.tree_ref).toBe(full(root, state));
       expect(snap(root, state).stats.dirsWalked).toBe(1);

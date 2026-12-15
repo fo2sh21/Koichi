@@ -84,6 +84,7 @@ export async function runRewind(
   const journaled = await restoreSessionToCheckpoint(deps.db, sessionId, checkpointId, {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    registry: sessionRegistry(deps, session),
     ...(mode === "files" ? { filesOnly: true } : {}),
     ...(opts.keepExternal === true ? { keepExternal: true } : {}),
     ...(opts.force !== undefined ? { force: opts.force } : {}),
@@ -138,6 +139,7 @@ export async function runRewind(
       const step = await rollbackToCheckpoint(deps.db, t.runId, first.id, {
         projectRoot: session.projectRoot,
         stateDir: deps.stateDir,
+        registry: sessionRegistry(deps, session),
       });
       if (!step.ok) {
         throw jsonRpcError(
@@ -168,6 +170,7 @@ export async function runRewind(
   const rolled = await rollbackToCheckpoint(deps.db, ckpt.run_id, checkpointId, {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    registry: sessionRegistry(deps, session),
   });
   if (!rolled.ok) {
     throw jsonRpcError(

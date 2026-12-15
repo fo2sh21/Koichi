@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,10 +32,10 @@ describe("context_file", () => {
       startRun(db, "r");
       writeFileSync(join(root, "src", "parse.ts"), "export const v = 1;\n");
       writeFileSync(join(root, "src", "same.ts"), "unchanged\n");
-      const first = createCheckpoint(db, "r", { label: "before", projectRoot: root, stateDir });
+      const first = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "before", projectRoot: root, stateDir });
       writeFileSync(join(root, "src", "parse.ts"), "export const v = 2;\n");
       writeFileSync(join(root, "src", "new.ts"), "new\n");
-      const second = createCheckpoint(db, "r", { label: "after", projectRoot: root, stateDir });
+      const second = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "after", projectRoot: root, stateDir });
       unlinkSync(join(root, "src", "same.ts"));
       const ctx = { projectRoot: root, runId: "r", log: db, stateDir };
 

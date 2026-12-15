@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,11 +143,11 @@ describe("#17 checkpoint creation is atomic", () => {
     const db = openLog(":memory:");
     startRun(db, "r1");
     db.exec("CREATE TRIGGER ckpt_fail BEFORE INSERT ON checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END;");
-    expect(() => createCheckpoint(db, "r1", { label: "c1", projectRoot: root, stateDir })).toThrow("injected");
+    expect(() => createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c1", projectRoot: root, stateDir })).toThrow("injected");
     db.exec("DROP TRIGGER ckpt_fail;");
     expect(readRun(db, "r1").filter((e) => e.kind === "checkpoint.created")).toEqual([]);
     expect(db.query("SELECT id FROM checkpoints WHERE run_id = 'r1'").all()).toEqual([]);
-    const ok = createCheckpoint(db, "r1", { label: "c1", projectRoot: root, stateDir });
+    const ok = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c1", projectRoot: root, stateDir });
     expect(ok.checkpointId).toBeGreaterThan(0);
   });
 });
@@ -185,14 +186,14 @@ describe("#18 rollback completion is atomic and a retry converges", () => {
       db.exec(
         `CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = '${failingKind}' BEGIN SELECT RAISE(ABORT, 'injected'); END;`,
       );
-      await expect(rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir })).rejects.toThrow("injected");
+      await expect(rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("injected");
       db.exec("DROP TRIGGER rb_fail;");
       expect(readFileSync(abs, "utf8")).toBe("BEFORE");
       const kinds = readRun(db, "rb").map((e) => e.kind);
       expect(kinds).not.toContain("checkpoint.restored");
       expect(kinds).not.toContain("rollback.completed");
 
-      const retry = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+      const retry = await rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(retry).toMatchObject({ ok: true });
       expect(readFileSync(abs, "utf8")).toBe("BEFORE");
       const after = readRun(db, "rb").map((e) => e.kind);
@@ -210,7 +211,7 @@ describe("#18 rollback completion is atomic and a retry converges", () => {
     await runGraph(db, "rb", manifest, { mode: "build", projectRoot: root, stateDir });
     const ckptId = (db.query("SELECT id FROM checkpoints WHERE run_id = 'rb' AND label = 'base'").get() as { id: number }).id;
     writeFileSync(abs, "BEFORE");
-    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(res).toMatchObject({ ok: false, blocked: true });
   });
 });
@@ -225,9 +226,9 @@ describe("#18 retry branches", () => {
     extra: Record<string, unknown> = {},
   ) {
     db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'injected'); END;");
-    await expect(rollbackToCheckpoint(db, runId, ckptId, { projectRoot: root, stateDir, ...extra })).rejects.toThrow("injected");
+    await expect(rollbackToCheckpoint(db, runId, ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir, ...extra })).rejects.toThrow("injected");
     db.exec("DROP TRIGGER rb_fail;");
-    return rollbackToCheckpoint(db, runId, ckptId, { projectRoot: root, stateDir, ...extra });
+    return rollbackToCheckpoint(db, runId, ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir, ...extra });
   }
   const ckptOf = (db: SqlDb, runId: string) =>
     (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND label = 'base'").get(runId) as { id: number }).id;

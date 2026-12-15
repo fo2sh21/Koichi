@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,10 +52,10 @@ export function seedSession(s: Scratch, setup: (root: string) => void, change: (
     const sessionId = sessions.create({ projectRoot: s.root, mode: "build" }).sessionId;
     const runId = sessions.beginTurn(sessionId).runId;
     startRun(db, runId);
-    const target = createCheckpoint(db, runId, { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+    const target = createCheckpoint(db, runId, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
     const targetTree = tree(s);
     change(s.root);
-    createCheckpoint(db, runId, { label: "after-change", projectRoot: s.root, stateDir: s.stateDir });
+    createCheckpoint(db, runId, { registry: defaultRegistry(), label: "after-change", projectRoot: s.root, stateDir: s.stateDir });
     appendEvent(db, runId, "run.completed", {}, { actor: "kernel" });
     return { sessionId, target, targetTree, nowTree: tree(s) };
   } finally {

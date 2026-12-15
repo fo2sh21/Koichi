@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -57,7 +58,7 @@ describe("torture: the restoring process is killed at every journal step", () =>
 
       const db = openLog(s.dbPath);
       try {
-        const again = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { projectRoot: s.root, stateDir: s.stateDir });
+        const again = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir });
         expect({ point: p, ok: again?.ok, reason: again?.reason }).toEqual({ point: p, ok: true, reason: undefined });
       } finally {
         db.close();

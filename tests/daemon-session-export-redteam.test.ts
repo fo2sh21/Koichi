@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,7 +148,7 @@ describe("daemon-session-export-rewind", () => {
         client.call("sessions.subscribe", { sessionId }, 3);
         await client.reply();
         const turn1 = await runTurn(client, sessionId, 11, "first kept-export-marker-aaa");
-        const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "export-ckpt" });
+        const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "export-ckpt" });
         await runTurn(client, sessionId, 12, "second cut-export-marker-bbb");
         const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
         expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);

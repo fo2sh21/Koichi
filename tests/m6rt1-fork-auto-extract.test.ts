@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ describe("fork carries post-fork auto_extract pins of pre-fork messages", () => 
       const t2 = sessions.beginTurn(src).runId;
       startRun(db, t2);
       appendEvent(db, t2, "session.handover", { fromRunId: t1 }, { actor: "kernel" });
-      const c = createCheckpoint(db, t2, { label: "PRE_TURN", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, t2, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       addLedgerEntry(
         db,
         t2,

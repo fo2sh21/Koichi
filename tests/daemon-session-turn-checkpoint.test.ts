@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -285,7 +286,7 @@ describe("daemon-session-rewind", () => {
     try {
       writeFileSync(join(root, "c.txt"), "c0");
       const turn1 = await runTurn(client, sessionId, 11, "write a");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t1-ckpt" });
       await runTurn(client, sessionId, 12, "read c and write b");
       expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("v2");
       const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
@@ -341,9 +342,9 @@ describe("daemon-session-rewind", () => {
     );
     try {
       const turn1 = await runTurn(client, sessionId, 11, "write a");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t1-ckpt" });
       const turn2 = await runTurn(client, sessionId, 12, "write b");
-      createCheckpoint(db, turn2, { projectRoot: root, stateDir, label: "t2-late" });
+      createCheckpoint(db, turn2, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t2-late" });
       const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
       expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
       expect(existsSync(join(root, "b.txt"))).toBe(false);
@@ -369,7 +370,7 @@ describe("daemon-session-rewind", () => {
     );
     try {
       const turn1 = await runTurn(client, sessionId, 11, "write d");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "apply-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "apply-ckpt" });
       writeFileSync(join(root, "d.txt"), "v1\nexternal drift");
       client.call("rewind.apply", { sessionId, checkpointId: String(ckpt.checkpointId) }, 12);
       const err = errorOf(await client.reply());

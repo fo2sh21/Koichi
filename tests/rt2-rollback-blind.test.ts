@@ -20,7 +20,7 @@ test("#181: a user edit after a model-path rollback is still seen as an external
   const db = openLog(s.dbPath);
   try {
     startRun(db, "r2");
-    const ck = createCheckpoint(db, "r2", { label: "c0", projectRoot: s.root, stateDir: s.stateDir });
+    const ck = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "c0", projectRoot: s.root, stateDir: s.stateDir });
     const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: s.root, abs: a, stateDir: s.stateDir });
     appendEvent(
       db,
@@ -37,7 +37,7 @@ test("#181: a user edit after a model-path rollback is still seen as an external
       },
       { actor: "tool" },
     );
-    const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { projectRoot: s.root, stateDir: s.stateDir });
+    const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir });
     expect(res.ok).toBe(true);
     const check = () =>
       findExternalEdits(db, { registry: defaultRegistry(),

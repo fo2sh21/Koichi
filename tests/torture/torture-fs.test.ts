@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -14,7 +15,7 @@ const WIN = process.platform === "win32";
 async function rewind(s: Scratch, sess: Session) {
   const db = openLog(s.dbPath);
   try {
-    const res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { projectRoot: s.root, stateDir: s.stateDir });
+    const res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir });
     if (res === null) throw new Error("checkpoint has no tree");
     return res;
   } finally {

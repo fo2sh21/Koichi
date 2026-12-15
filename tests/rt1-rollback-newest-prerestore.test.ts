@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,24 +34,24 @@ describe("rollback multi-crash PRE_RESTORE selection", () => {
       const b = join(root, "b.txt");
       writeFileSync(a, "A0");
       writeFileSync(b, "B0");
-      const ckpt = createCheckpoint(db, "r2", { projectRoot: root, stateDir, label: "c0" });
+      const ckpt = createCheckpoint(db, "r2", { registry: defaultRegistry(), projectRoot: root, stateDir, label: "c0" });
 
       const outA = await writeFileTool.run({ path: "a.txt", content: "A1" }, { projectRoot: root, abs: a, stateDir });
       appendEvent(db, "r2", "tool.result", { tool: "write_file", ok: true, effectClass: "file_write", reversibility: "reversible", targetHash: hashCanonicalPath(a), targetManifestRef: writeManifest(stateDir, { abs: a }), output: outA }, { actor: "tool" });
 
       db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'crash1'); END;");
-      await expect(rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { projectRoot: root, stateDir })).rejects.toThrow("crash1");
+      await expect(rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("crash1");
       db.exec("DROP TRIGGER rb_fail;");
 
       const outB = await writeFileTool.run({ path: "b.txt", content: "B1" }, { projectRoot: root, abs: b, stateDir });
       appendEvent(db, "r2", "tool.result", { tool: "write_file", ok: true, effectClass: "file_write", reversibility: "reversible", targetHash: hashCanonicalPath(b), targetManifestRef: writeManifest(stateDir, { abs: b }), output: outB }, { actor: "tool" });
 
       db.exec("CREATE TRIGGER rb_fail2 BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'crash2'); END;");
-      await expect(rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { projectRoot: root, stateDir })).rejects.toThrow("crash2");
+      await expect(rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("crash2");
       db.exec("DROP TRIGGER rb_fail2;");
       expect(readFileSync(b, "utf8")).toBe("B0");
 
-      const res = await rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r2", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res.ok).toBe(true);
       const events = readRun(db, "r2");
       const done = events.find((e) => e.kind === "rollback.completed")!;

@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,7 +69,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      const ck = createCheckpoint(db, "r1", { label: "v2base", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "v2base", projectRoot: root, stateDir });
       expect(ck.fileCount).toBe(3);
       expect(ck.worldFingerprint).toMatch(/^[0-9a-f]{64}$/);
 
@@ -120,7 +122,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      const ck = createCheckpoint(db, "r1", { label: "scoped", projectRoot: root, stateDir, paths: ["a.txt"] });
+      const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "scoped", projectRoot: root, stateDir, paths: ["a.txt"] });
       const raw = readManifest<CheckpointManifest>(stateDir, ck.manifestRef);
       expect(raw.treeRef).toBeUndefined();
       expect(raw.scopedToPaths).toBe(true);
@@ -145,7 +147,7 @@ describe("checkpoint v2 tree snapshots", () => {
       const db = openLog(":memory:");
       try {
         startRun(db, "r1");
-        const ck = createCheckpoint(db, "r1", { label: "envstate", projectRoot: root });
+        const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "envstate", projectRoot: root });
         expect(ck.fileCount).toBe(1);
         const raw = readManifest<CheckpointManifest>(undefined, ck.manifestRef);
         expect(raw.treeRef).toBe(ck.worldFingerprint);
@@ -173,7 +175,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      const ck = createCheckpoint(db, "r1", { label: "exp", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "exp", projectRoot: root, stateDir });
       expect(ck.fileCount).toBe(4);
       const raw = readManifest<CheckpointManifest>(stateDir, ck.manifestRef);
       expect(raw.entries).toEqual([]);
@@ -205,7 +207,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r2");
-      const ck = createCheckpoint(db, "r2", { label: "c0", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs: a, stateDir });
       appendEvent(
         db,
@@ -223,7 +225,7 @@ describe("checkpoint v2 tree snapshots", () => {
         { actor: "tool" },
       );
       writeFileSync(b, "B-external");
-      const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res).toMatchObject({ ok: false, blocked: true });
       expect(String((res as { reason?: unknown }).reason ?? "")).toContain("externally modified");
       expect(readRun(db, "r2").some((e) => e.kind === "rollback.blocked")).toBe(true);
@@ -242,7 +244,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "t1");
-      const ck = createCheckpoint(db, "t1", {
+      const ck = createCheckpoint(db, "t1", { registry: defaultRegistry(),
         label: "PRE_TURN",
         projectRoot: root,
         stateDir,
@@ -253,7 +255,7 @@ describe("checkpoint v2 tree snapshots", () => {
       db.exec("INSERT INTO proj_session_runs(run_id, turn_run_id, turn) VALUES ('ses', 't1', 1)");
       writeFileSync(join(root, "change.txt"), "after");
       writeFileSync(join(harness, "h.txt"), "h1");
-      const deps = { db, stateDir } as unknown as SessionDeps;
+      const deps = { catalog: defaultCatalog(), db, stateDir } as unknown as SessionDeps;
       const diffs = diffTurnSource(root, deps, "ses", undefined, testHelpers());
       expect(diffs.map((d) => [d.path, d.status])).toEqual([["change.txt", "modified"]]);
       expect(
@@ -271,7 +273,7 @@ describe("checkpoint v2 tree snapshots", () => {
       startRun(db, "r2");
       const a = join(root, "a.txt");
       writeFileSync(a, "v0");
-      const ck = createCheckpoint(db, "r2", { label: "c0", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
 
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs: a, stateDir });
       appendEvent(
@@ -294,7 +296,7 @@ describe("checkpoint v2 tree snapshots", () => {
       writeFileSync(join(root, "sub", "sib.txt"), "sibling");
       rmSync(join(root, "sub"), { recursive: true, force: true });
 
-      const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res.ok).toBe(true);
       expect(readFileSync(a, "utf8")).toBe("v0");
     } finally {
@@ -312,7 +314,7 @@ describe("checkpoint v2 tree snapshots", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      const ck = createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       writeFileSync(join(root, "change.txt"), "after");
       rmSync(join(root, "gone.txt"));
       writeFileSync(join(root, "new.txt"), "new");

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ test("#178: an edit to an already-applied file mid-restore abandons the restore 
   );
   const db = openLog(s.dbPath);
   try {
-    const res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, {
+    const res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { registry: defaultRegistry(),
       projectRoot: s.root,
       stateDir: s.stateDir,
       crashAt: (step, idx) => {

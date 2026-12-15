@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +68,7 @@ async function twoTurns(name: string) {
   writeFileSync(join(root, "b.txt"), "v0");
   startTurn(db, 1, "first");
   const t2 = startTurn(db, 2);
-  const c = createCheckpoint(db, t2, { label: "PRE_TURN", projectRoot: root, stateDir });
+  const c = createCheckpoint(db, t2, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
   appendTranscript(db, t2, [{ source: "user", item: { kind: "user_text", text: "second try" } }]);
   await write(db, t2, root, stateDir, "a.txt", "v1");
   await write(db, t2, root, stateDir, "b.txt", "v1");
@@ -74,6 +76,7 @@ async function twoTurns(name: string) {
     db,
     sessions: { get: () => ({ turn: null, projectRoot: root, sessionId: "ses" }), runIds: () => ["ses", "t1", "t2"] },
     stateDir,
+    catalog: defaultCatalog(),
   } as unknown as SessionDeps;
   return { db, root, deps, id: String(c.checkpointId) };
 }

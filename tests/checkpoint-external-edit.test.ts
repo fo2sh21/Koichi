@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ describe("PRE_TURN external-edit hook", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const abs = join(root, "a.txt");
       const out = (await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs, stateDir })) as {
         abs: string;
@@ -57,7 +58,7 @@ describe("PRE_TURN external-edit hook", () => {
         { actor: "tool" },
       );
       writeFileSync(abs, "user");
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const rows = checkpointRows(db, "r1");
       expect(rows.length).toBe(3);
       expect(rows[1].label).toBe("EXTERNAL_USER_EDIT");
@@ -78,9 +79,9 @@ describe("PRE_TURN external-edit hook", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const before = checkpointRows(db, "r1").length;
-      createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       const rows = checkpointRows(db, "r1");
       expect(rows.length).toBe(before + 1);
       expect(rows[rows.length - 1].label).toBe("PRE_TURN");

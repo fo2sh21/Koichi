@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -83,14 +84,14 @@ async function seedRuns(s: ReturnType<typeof setup>) {
   const db = openLog(s.dbPath);
   try {
     startRun(db, "turn1");
-    createCheckpoint(db, "turn1", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
+    createCheckpoint(db, "turn1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
     await agentWrite(db, "turn1", s.root, s.stateDir, "t1.txt", "from turn one\n");
     startRun(db, "turn3");
-    createCheckpoint(db, "turn3", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
+    createCheckpoint(db, "turn3", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
     await agentWrite(db, "turn3", s.root, s.stateDir, "a.txt", "agent\n");
     await agentWrite(db, "turn3", s.root, s.stateDir, "new.txt", "fresh\n");
     await agentWrite(db, "turn3", s.root, s.stateDir, "run.sh", "echo agent\n");
-    const target = createCheckpoint(db, "turn3", {
+    const target = createCheckpoint(db, "turn3", { registry: defaultRegistry(),
       label: "after",
       projectRoot: s.root,
       stateDir: s.stateDir,
@@ -199,9 +200,9 @@ describe("checkpoint land", () => {
     let id: number;
     try {
       startRun(db, "r");
-      createCheckpoint(db, "r", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
       await agentWrite(db, "r", s.root, s.stateDir, "a.txt", "one\r\nTWO\r\n");
-      id = createCheckpoint(db, "r", { label: "after", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+      id = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "after", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
     } finally {
       db.close();
     }

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,10 +59,10 @@ function buildScenario(name: string, compensations: Array<{ runId: string; seq: 
   writeFileSync(join(root, "f1.txt"), "v-now");
   writeFileSync(join(root, "f2.txt"), "w-now");
   const nowTree = snap(root, stateDir);
-  const pre = createCheckpoint(db, "t1", { label: "pre", projectRoot: root, stateDir });
+  const pre = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "pre", projectRoot: root, stateDir });
   writeFileSync(join(root, "f1.txt"), "v-target");
   writeFileSync(join(root, "f2.txt"), "w-target");
-  const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+  const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
   const targetTree = snap(root, stateDir);
   writeFileSync(join(root, "f1.txt"), "v-now");
   writeFileSync(join(root, "f2.txt"), "w-now");
@@ -168,9 +169,9 @@ describe("restore startup recovery", () => {
       const toolEv = appendEvent(db, "t1", "tool.result", { tool: "write_file", ok: true }, { actor: "tool" });
       writeFileSync(join(root, "f1.txt"), "v-now");
       const nowTree = snap(root, stateDir);
-      const pre = createCheckpoint(db, "t1", { label: "pre", projectRoot: root, stateDir });
+      const pre = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "pre", projectRoot: root, stateDir });
       writeFileSync(join(root, "f1.txt"), "v-target");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const targetTree = snap(root, stateDir);
       writeFileSync(join(root, "f1.txt"), "v-now");
       const plan = planRestore(stateDir, nowTree, targetTree, { caseInsensitive: isCaseInsensitiveRoot(root) });
@@ -265,9 +266,9 @@ describe("restore startup recovery", () => {
     startRun(db, "t1");
     writeFileSync(join(root, "f1.txt"), "v-now");
     const nowTree = snap(root, stateDir);
-    const pre = createCheckpoint(db, "t1", { label: "pre", projectRoot: root, stateDir });
+    const pre = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "pre", projectRoot: root, stateDir });
     writeFileSync(join(root, "f1.txt"), "v-target");
-    const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+    const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
     const targetTree = snap(root, stateDir);
     writeFileSync(join(root, "f1.txt"), "v-now");
     const plan = planRestore(stateDir, nowTree, targetTree, { caseInsensitive: isCaseInsensitiveRoot(root) });

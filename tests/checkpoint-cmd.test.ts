@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -60,22 +61,22 @@ async function seed() {
   const db = openLog(s.dbPath);
   try {
     startRun(db, "r1");
-    const c1 = createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+    const c1 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
     await agentWrite(db, "r1", s.root, s.stateDir, "a.txt", "one\r\nTWO\r\nthree\r\n");
     await agentWrite(db, "r1", s.root, s.stateDir, "tail.txt", "no newline, edited");
     await agentWrite(db, "r1", s.root, s.stateDir, "new.txt", "fresh\n");
     writeFileSync(join(s.root, "bin.dat"), Buffer.from([0, 9, 9]));
-    const c2 = createCheckpoint(db, "r1", { label: "after", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+    const c2 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "after", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
     writeFileSync(join(s.root, "a.txt"), "user edit\n");
-    const c3 = createCheckpoint(db, "r1", { label: "ext", trigger: "EXTERNAL_USER_EDIT", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
-    const c4 = createCheckpoint(db, "r1", {
+    const c3 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "ext", trigger: "EXTERNAL_USER_EDIT", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+    const c4 = createCheckpoint(db, "r1", { registry: defaultRegistry(),
       label: "verified",
       projectRoot: s.root,
       stateDir: s.stateDir,
       verifier: { ok: true, kind: "test", command: "bun test" },
     }).checkpointId;
     startRun(db, "r2");
-    const foreign = createCheckpoint(db, "r2", { label: "PRE_TURN", projectRoot: s.other, stateDir: s.stateDir }).checkpointId;
+    const foreign = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.other, stateDir: s.stateDir }).checkpointId;
     return { s, c1, c2, c3, c4, foreign };
   } finally {
     db.close();
@@ -161,11 +162,11 @@ describe("run diff", () => {
     const db = openLog(s.dbPath);
     try {
       startRun(db, "r3");
-      createCheckpoint(db, "r3", { label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
+      createCheckpoint(db, "r3", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.stateDir });
       await agentWrite(db, "r3", s.root, s.stateDir, "new.txt", "other\n");
       await agentWrite(db, "r3", s.root, s.stateDir, "z.txt", "z\n");
       appendEvent(db, "r3", "model.turn", { text: "x" }, { actor: "model", tokensIn: 10, tokensOut: 2, costUsd: 0.5 });
-      createCheckpoint(db, "r3", { label: "end", projectRoot: s.root, stateDir: s.stateDir, verifier: { ok: false, kind: "test", command: "bun test" } });
+      createCheckpoint(db, "r3", { registry: defaultRegistry(), label: "end", projectRoot: s.root, stateDir: s.stateDir, verifier: { ok: false, kind: "test", command: "bun test" } });
     } finally {
       db.close();
     }
@@ -194,11 +195,11 @@ describe("checkpoint diff --patch edge files", () => {
     let c2: number;
     try {
       startRun(db, "r1");
-      c1 = createCheckpoint(db, "r1", { label: "a", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+      c1 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "a", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
       rmSync(join(s.root, "del.txt"));
       rmSync(join(s.root, "empty-del.txt"));
       writeFileSync(join(s.root, "empty-new.txt"), "");
-      c2 = createCheckpoint(db, "r1", { label: "b", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
+      c2 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "b", projectRoot: s.root, stateDir: s.stateDir }).checkpointId;
     } finally {
       db.close();
     }

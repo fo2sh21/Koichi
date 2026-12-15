@@ -141,7 +141,7 @@ describe("E1 tool catalog plumbing", () => {
 
       const runId = "r-writes";
       startRun(db, runId);
-      const preCkpt = createCheckpoint(db, runId, { label: "PRE_TURN", projectRoot: root, stateDir });
+      const preCkpt = createCheckpoint(db, runId, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
 
       writeFileSync(target, 'import { expect, test } from "bun:test";\ntest("a", () => {\n});\n', "utf8");
       logCustomToolResult(db, runId, stateDir, "custom_tool", target, { existedBefore: false });

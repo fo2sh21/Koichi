@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +58,7 @@ async function setup(name: string) {
   writeFileSync(join(s.root, "a.txt"), "A0");
   mkdirSync(join(s.root, "sub"));
   writeFileSync(join(s.root, "sub", "c.txt"), "C0");
-  const ckpt = createCheckpoint(db, "r1", { projectRoot: s.root, stateDir: s.stateDir, label: "c0" });
+  const ckpt = createCheckpoint(db, "r1", { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir, label: "c0" });
   await loggedWrite(db, "r1", s.root, s.stateDir, "a.txt", "A1");
   await loggedWrite(db, "r1", s.root, s.stateDir, "b.txt", "B1");
   await loggedWrite(db, "r1", s.root, s.stateDir, "sub/c.txt", "C1");
@@ -89,7 +90,7 @@ describe("model rollback through the restore journal", () => {
   test("restores the written files, closes with a journal id and leaves no journal", async () => {
     const { db, root, stateDir, ckpt } = await setup("basic");
     try {
-      const res = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res.ok).toBe(true);
       expect(files(root)).toEqual(TARGET);
       const expected = ["a.txt", "b.txt", join("sub", "c.txt")].map((r) => join(root, r)).sort();
@@ -119,7 +120,7 @@ describe("model rollback through the restore journal", () => {
         const crashAt = (step: string, op?: number) => {
           if (step === p.step && (p.op === undefined || op === p.op)) throw new Error("simulated crash");
         };
-        await expect(rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot: root, stateDir, crashAt })).rejects.toThrow(
+        await expect(rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir, crashAt })).rejects.toThrow(
           "simulated crash",
         );
         expect(listJournals(stateDir).length).toBe(1);
@@ -132,7 +133,7 @@ describe("model rollback through the restore journal", () => {
         if (!p.wins) {
           const firstPre = preRestoreIds(db);
           expect(firstPre.length).toBe(1);
-          const again = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot: root, stateDir });
+          const again = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
           expect(again.ok).toBe(true);
           expect(files(root)).toEqual(TARGET);
           const done = JSON.parse(kinds(db, "rollback.completed")[0].payload) as { preRestoreCheckpointId: number };
@@ -151,7 +152,7 @@ describe("model rollback through the restore journal", () => {
       const crashAt = (step: string, op?: number) => {
         if (step === "before-op" && op === 2) throw new Error("simulated crash");
       };
-      await expect(rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot: root, stateDir, crashAt })).rejects.toThrow(
+      await expect(rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir, crashAt })).rejects.toThrow(
         "simulated crash",
       );
       writeFileSync(join(root, "sub", "c.txt"), "USER");
@@ -177,7 +178,7 @@ describe("model rollback through the restore journal", () => {
     try {
       startRun(db, "r1");
       writeFileSync(join(s.root, "a.txt"), "A0");
-      const ckpt = createCheckpoint(db, "r1", {
+      const ckpt = createCheckpoint(db, "r1", { registry: defaultRegistry(),
         projectRoot: s.root,
         stateDir: s.stateDir,
         label: "c0",
@@ -187,7 +188,7 @@ describe("model rollback through the restore journal", () => {
       await loggedWrite(db, "r1", s.root, s.stateDir, "a.txt", "A1");
       await loggedWrite(db, "r1", s.root, s.stateDir, "o.txt", "O1", outside);
       const calls: string[] = [];
-      const res = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, {
+      const res = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { registry: defaultRegistry(),
         projectRoot: s.root,
         stateDir: s.stateDir,
         allowedRoots: [outsideDir],

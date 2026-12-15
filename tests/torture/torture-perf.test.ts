@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ describe("torture: a 10k-file workspace", () => {
     let res;
     try {
       const t0 = performance.now();
-      res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { projectRoot: s.root, stateDir: s.stateDir });
+      res = await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir });
       timings.rewind = Math.round(performance.now() - t0);
     } finally {
       db.close();

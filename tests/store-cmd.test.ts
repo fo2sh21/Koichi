@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +27,7 @@ function seedDb(root: string, stateDir: string, dbPath: string, runId: string): 
   const db = openLog(dbPath);
   try {
     startRun(db, runId);
-    return createCheckpoint(db, runId, { label: "c0", projectRoot: root, stateDir }).checkpointId;
+    return createCheckpoint(db, runId, { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir }).checkpointId;
   } finally {
     db.close();
   }

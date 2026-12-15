@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,10 +81,10 @@ describe("irreversibility flags", () => {
     try {
       startRun(db, "r1");
       result(db, "r1", { tool: "fetch_url", effectClass: "network_call" });
-      const c1 = createCheckpoint(db, "r1", { label: "c1", projectRoot: root, stateDir });
+      const c1 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c1", projectRoot: root, stateDir });
       result(db, "r1", { tool: "mcp_call", effectClass: "external_service" });
-      const c2 = createCheckpoint(db, "r1", { label: "c2", projectRoot: root, stateDir, paths: [join(root, "a.txt")] });
-      const c3 = createCheckpoint(db, "r1", { label: "c3", projectRoot: root, stateDir });
+      const c2 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c2", projectRoot: root, stateDir, paths: [join(root, "a.txt")] });
+      const c3 = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c3", projectRoot: root, stateDir });
       const col = (id: number) =>
         (db.query("SELECT irreversible FROM checkpoints WHERE id = ?").get(id) as { irreversible: string | null }).irreversible;
       expect((JSON.parse(col(c1.checkpointId)!) as { kind: string }[]).map((f) => f.kind)).toEqual(["network_call"]);

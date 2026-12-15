@@ -537,6 +537,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const label = getFlag("--label");
       const ckpt = createCheckpoint(db, runId, {
         label,
+        registry: projectRegistry(catalog, stateDir, projectRoot),
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
@@ -554,6 +555,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         );
       }
       const res = await rollbackToCheckpoint(db, runId, Number(ckptIdStr), {
+        registry: projectRegistry(catalog, stateDir, projectRoot),
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,

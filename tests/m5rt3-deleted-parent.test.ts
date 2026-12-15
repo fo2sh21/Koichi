@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ test("m5 rt3 #191: a restore journal whose project folder and parent are both go
   );
   const db = openLog(s.dbPath);
   try {
-    await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, {
+    await restoreSessionToCheckpoint(db, sess.sessionId, sess.target, { registry: defaultRegistry(),
       projectRoot: nestedRoot,
       stateDir: s.stateDir,
       crashAt: (step) => {

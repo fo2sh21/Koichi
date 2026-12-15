@@ -138,12 +138,12 @@ describe("#28 interrupted-rollback retry does not accept a planted link as an ab
       db.exec(
         "CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'injected'); END;",
       );
-      await expect(rollbackToCheckpoint(db, "u", ckptId, { projectRoot: root, stateDir })).rejects.toThrow("injected");
+      await expect(rollbackToCheckpoint(db, "u", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("injected");
       db.exec("DROP TRIGGER rb_fail;");
       expect(existsSync(join(root, "new.txt"))).toBe(false);
 
       symlinkSync(join(root, "no-such-target"), join(root, "new.txt"), (process.platform === "win32" ? "junction" : "file") as never);
-      const retry = await rollbackToCheckpoint(db, "u", ckptId, { projectRoot: root, stateDir });
+      const retry = await rollbackToCheckpoint(db, "u", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       let linkSurvives = false;
       try {
         lstatSync(join(root, "new.txt"));
@@ -182,7 +182,7 @@ describe("#31 rollback does not mark a write logged during the rollback as rolle
       startRun(db, "r1");
       const f = join(root, "f.txt");
       writeFileSync(f, "v0");
-      const ckpt = createCheckpoint(db, "r1", { projectRoot: root, stateDir, label: "c0" });
+      const ckpt = createCheckpoint(db, "r1", { registry: defaultRegistry(), projectRoot: root, stateDir, label: "c0" });
       writeFileSync(f, "v1");
       appendEvent(
         db,
