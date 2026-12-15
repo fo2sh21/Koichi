@@ -22,7 +22,8 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions">):
       unlinkSync(j);
     } catch {}
   }
-  rmSync(ws.dir, { recursive: true, force: true });
+  // Windows keeps a dying child's handles open briefly; a failed removal leaves the fixed replay path taken for every later run.
+  rmSync(ws.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }
 
 // The recorded transcript names the original workspace path in cwd args, so the replay must sit at that exact path.
