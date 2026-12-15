@@ -21,7 +21,10 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
     },
     carry: { env: {}, config: { codeGraph: { carryReads: true } } },
   };
-  return table[arm];
+  const setup = table[arm];
+  // Block 2 forces summaries for every arm; set per arm so the grader's own `bun test` runs without the preload.
+  if (process.env["M6_COMPACT_TARGET_FRACTION"] !== undefined) return { ...setup, env: { ...setup.env, BUN_OPTIONS: preload } };
+  return setup;
 }
 export function parseArms(list: string): ReplayArm[] {
   const known = REPLAY_ARMS.join(",");

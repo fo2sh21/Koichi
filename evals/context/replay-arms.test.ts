@@ -108,4 +108,14 @@ describe("replay-arms", () => {
     expect(() => parseArms("fold,stal")).toThrow('unknown replay arm "stal"; known: nofold,fold,cards,stale,clean,breaks,gist,trims,best,carry');
     expect(() => parseArms("")).toThrow();
   });
+  test("forced summaries give every arm the preload", () => {
+    const saved = process.env["M6_COMPACT_TARGET_FRACTION"];
+    process.env["M6_COMPACT_TARGET_FRACTION"] = "0.25";
+    try {
+      expect(armSetup("fold", "C:\\h\\x").env).toEqual({ BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts" });
+    } finally {
+      if (saved === undefined) delete process.env["M6_COMPACT_TARGET_FRACTION"];
+      else process.env["M6_COMPACT_TARGET_FRACTION"] = saved;
+    }
+  });
 });
