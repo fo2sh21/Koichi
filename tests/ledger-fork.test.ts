@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +67,7 @@ describe("sessions.fork carries the ledger", () => {
       const t2 = sessions.beginTurn(src).runId;
       startRun(db, t2);
       appendEvent(db, t2, "session.handover", { fromRunId: t1 }, { actor: "kernel" });
-      const c = createCheckpoint(db, t2, { label: "PRE_TURN", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, t2, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
       addLedgerEntry(db, t2, { runId: t2 }, { kind: "decision", text: "Use 15 minute tokens.", source: "note_decision", seq: said, topic: "tokens" });
       appendTranscript(db, t2, [{ source: "user", item: { kind: "user_text", text: "Never deploy on Friday." } }]);
       addLedgerEntry(db, t2, { runId: t2 }, { kind: "rule", text: "Never deploy on Friday.", source: "user_message", seq: 10_000 });
