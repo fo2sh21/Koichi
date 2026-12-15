@@ -22,12 +22,21 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions">):
       unlinkSync(j);
     } catch {}
   }
-  // Windows keeps a dying child's handles open briefly; a failed removal leaves the fixed replay path taken for every later run.
-  rmSync(ws.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  try {
+    clearDir(ws.dir);
+  } catch (e) {
+    // Windows can hold a dead child's handles for a long time; the next build retries the removal instead of losing this run.
+    console.error(`replay teardown deferred: ${(e as Error).message}`);
+  }
+}
+
+function clearDir(dir: string): void {
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 1000 });
 }
 
 // The recorded transcript names the original workspace path in cwd args, so the replay must sit at that exact path.
 export async function buildReplayWorkspace(repo: string, taskId: string, recordedDir: string, stateDir: string, treeRef: string, baseTreeRef: string): Promise<ReplayWorkspace> {
+  if (existsSync(recordedDir)) clearDir(recordedDir);
   if (existsSync(recordedDir)) throw new Error(`replay path already exists: ${recordedDir}`);
   const taskDir = taskDirFor(GRAPH_DIR, { repo, id: taskId });
   const task = loadTaskDir(taskDir);
