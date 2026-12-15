@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ test("#181: a user edit after a model-path rollback is still seen as an external
     const res = await rollbackToCheckpoint(db, "r2", ck.checkpointId, { projectRoot: s.root, stateDir: s.stateDir });
     expect(res.ok).toBe(true);
     const check = () =>
-      findExternalEdits(db, {
+      findExternalEdits(db, { registry: defaultRegistry(),
         runIds: ["r2"],
         projectRoot: s.root,
         stateDir: s.stateDir,

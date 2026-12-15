@@ -391,6 +391,7 @@ export async function dispatchSingleTool(
           stateDir: opts.stateDir,
           harnessRoot: opts.harnessRoot,
           ...(failedVerifier ? { verifier: failedVerifier } : {}),
+          registry: rcRegistry(rc),
         });
       } catch (postErr) {
         try {
@@ -567,6 +568,7 @@ export async function dispatchSingleTool(
         stateDir: opts.stateDir,
         harnessRoot: opts.harnessRoot,
         ...(verifier ? { verifier } : {}),
+        registry: rcRegistry(rc),
       }).worldFingerprint;
     } catch (postErr) {
       try {

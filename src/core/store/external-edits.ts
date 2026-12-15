@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import type { SqlDb as Database } from "../sqlite.ts";
@@ -28,7 +29,7 @@ function placeholders(n: number): string {
 
 export function findExternalEdits(
   db: Database,
-  opts: { runIds: readonly string[]; projectRoot: string; stateDir: string; nowTree: string },
+  opts: { runIds: readonly string[]; projectRoot: string; stateDir: string; nowTree: string; registry: ToolRegistry },
 ): ExternalEditCheck {
   if (opts.runIds.length === 0) return { baseTree: null, baseEventId: null, paths: [] };
   const marks = placeholders(opts.runIds.length);
@@ -75,6 +76,7 @@ export function findExternalEdits(
   const { writes, unknown } = collectLoggedWrites(db, opts.runIds, baseEventId, {
     projectRoot: opts.projectRoot,
     stateDir: opts.stateDir,
+    registry: opts.registry,
   });
   const rootReal = rootRealOf(opts.projectRoot) ?? opts.projectRoot;
   const out: string[] = [];

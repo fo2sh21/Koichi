@@ -4,7 +4,7 @@ import { readManifest } from "../state-dir.ts";
 import { getRollbackIntervals, isSeqRolledBack } from "../event-log.ts";
 import { hashCanonicalPath, resolveInAllowedRoots, rootRealOf, type Reversibility } from "../../tools/contracts.ts";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "../checkpoint-multipath.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { listTreeFiles } from "./diff.ts";
 export interface LoggedWrite {
   abs: string;
@@ -28,13 +28,13 @@ export function collectLoggedWrites(
   db: Database,
   runIds: readonly string[],
   afterEventId: number,
-  opts: { projectRoot: string; stateDir?: string },
+  opts: { projectRoot: string; stateDir?: string; registry: ToolRegistry },
 ): { writes: Map<string, LoggedWrite>; unknown: Set<string> } {
   const writes = new Map<string, LoggedWrite>();
   const unknown = new Set<string>();
   if (runIds.length === 0) return { writes, unknown };
   const rootReal = rootRealOf(opts.projectRoot) ?? opts.projectRoot;
-  const registry = defaultRegistry();
+  const registry = opts.registry;
   const marks = placeholders(runIds.length);
   const rows = db
     .query(

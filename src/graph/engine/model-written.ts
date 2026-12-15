@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../../tools/registry.ts";
 import type { VerifierInput } from "../../core/verifier-record/record.ts";
 import { isTestCommand, parseTestCounts } from "../../core/verifier-record/test-command.ts";
 import {
@@ -99,10 +100,12 @@ export function takePostExecCheckpoint(opts: {
   stateDir?: string;
   harnessRoot?: string;
   verifier?: VerifierInput;
+  registry: ToolRegistry;
 }): CreatedCheckpoint {
   return createCheckpoint(opts.db, opts.runId, {
     label: opts.verifier ? "POST_VERIFIER" : "POST_EXEC",
     ...(opts.verifier ? { verifier: opts.verifier } : {}),
+    registry: opts.registry,
     projectRoot: opts.projectRoot,
     allowedRoots: opts.allowedRoots,
     stateDir: opts.stateDir,

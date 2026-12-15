@@ -200,6 +200,7 @@ export async function restoreSessionToCheckpoint(
       projectRoot: opts.projectRoot,
       stateDir,
       nowTree: now.treeRef,
+      registry,
     });
     if (external.paths.length > 0) {
       const latestRun = affected[affected.length - 1]?.runId ?? target.runId;

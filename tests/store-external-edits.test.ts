@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -63,7 +64,7 @@ describe("findExternalEdits", () => {
     try {
       startRun(db, "r1");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
-      expect(findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths).toEqual([]);
+      expect(findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths).toEqual([]);
     } finally {
       db.close();
     }
@@ -79,12 +80,12 @@ describe("findExternalEdits", () => {
       await logWrite(db, "r1", root, stateDir, "a.txt", "v1");
       const nowAgent = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowAgent.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowAgent.treeRef }).paths,
       ).toEqual([]);
       writeFileSync(join(root, "a.txt"), "v1-user");
       const nowUser = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowUser.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowUser.treeRef }).paths,
       ).toEqual(["a.txt"]);
     } finally {
       db.close();
@@ -104,7 +105,7 @@ describe("findExternalEdits", () => {
       rmSync(join(root, "b.txt"));
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual(["a.txt", "b.txt", "new.txt"]);
     } finally {
       db.close();
@@ -122,7 +123,7 @@ describe("findExternalEdits", () => {
       writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual([".gitignore"]);
     } finally {
       db.close();
@@ -142,7 +143,7 @@ describe("findExternalEdits", () => {
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("87654321");
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual(["a.txt"]);
     } finally {
       db.close();
@@ -167,7 +168,7 @@ describe("findExternalEdits", () => {
       );
       writeFileSync(join(root, "a.txt"), "user");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
-      const found = findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef });
+      const found = findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef });
       expect(found.baseTree).toBe(rolled.treeRef);
       expect(found.paths).toEqual(["a.txt"]);
     } finally {

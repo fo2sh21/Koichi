@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { relative, sep } from "node:path";
 import type { SqlDb as Database } from "../sqlite.ts";
 import { collectLoggedWrites } from "../store/logged-writes.ts";
@@ -43,10 +44,10 @@ function previousCount(db: Database, runId: string, command: string | undefined)
   return undefined;
 }
 
-function touched(db: Database, runId: string, rootReal: string, projectRoot: string, stateDir?: string): Set<string> {
+function touched(db: Database, runId: string, rootReal: string, registry: ToolRegistry, stateDir?: string): Set<string> {
   const out = new Set<string>();
   try {
-    const { writes } = collectLoggedWrites(db, [runId], 0, { projectRoot, stateDir });
+    const { writes } = collectLoggedWrites(db, [runId], 0, { projectRoot: rootReal, stateDir, registry });
     for (const w of writes.values()) {
       const rel = relative(rootReal, w.abs);
       if (rel && !rel.startsWith("..")) out.add(rel.split(sep).join("/"));
@@ -58,14 +59,14 @@ function touched(db: Database, runId: string, rootReal: string, projectRoot: str
 export function buildVerifierRecord(
   db: Database,
   runId: string,
-  opts: { stateDir?: string; rootReal: string; treeRef: string; input: VerifierInput; testGlobs?: readonly string[] },
+  opts: { stateDir?: string; rootReal: string; treeRef: string; input: VerifierInput; registry: ToolRegistry; testGlobs?: readonly string[] },
 ): VerifierRecord {
   const globs = opts.testGlobs ?? DEFAULT_TEST_GLOBS;
   const now = testSuiteFingerprint(opts.stateDir, opts.treeRef, globs);
   const baseRef = baseTree(db, runId) ?? opts.treeRef;
   const base = baseRef === opts.treeRef ? now : testSuiteFingerprint(opts.stateDir, baseRef, globs);
   const cmp = compareTestSuites(opts.stateDir, base, now, {
-    touchedPaths: touched(db, runId, opts.rootReal, opts.rootReal, opts.stateDir),
+    touchedPaths: touched(db, runId, opts.rootReal, opts.registry, opts.stateDir),
     prevCount: previousCount(db, runId, opts.input.command),
     count: opts.input.counts?.total,
   });

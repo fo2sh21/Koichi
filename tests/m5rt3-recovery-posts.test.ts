@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,7 @@ test("m5 rt3 #192: a crash-recovered rollback must still record restored post ha
     expect(Array.isArray(payload.restoredPosts)).toBe(true);
     expect((payload.restoredPosts as unknown[]).length).toBe((payload.restoredPathHashes as unknown[]).length);
     const check = () =>
-      findExternalEdits(db, {
+      findExternalEdits(db, { registry: defaultRegistry(),
         runIds: ["r2"],
         projectRoot: s.root,
         stateDir: s.stateDir,

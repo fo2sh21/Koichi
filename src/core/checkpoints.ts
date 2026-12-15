@@ -90,6 +90,7 @@ export interface CheckpointManifest {
 }
 
 export interface CreateCheckpointOptions {
+  registry?: ToolRegistry;
   label?: string;
   trigger?: CheckpointTrigger;
   projectRoot: string;
@@ -163,6 +164,7 @@ export function createTreeCheckpoint(
     preRestoreFor?: number;
     journalId?: string;
     verifier?: VerifierInput;
+    registry?: ToolRegistry;
   },
 ): CreatedCheckpoint {
   const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
@@ -190,7 +192,7 @@ function commitTreeCheckpoint(
   const { manifest, fileCount, worldFingerprint, treeRef, skipped, watchMismatch } = draft;
   const manifestRef = writeManifest(opts.stateDir, manifest);
   const verifier = opts.verifier
-    ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier })
+    ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier, registry: opts.registry ?? defaultRegistry() })
     : null;
   const reversibleInt = opts.reversible === false ? 0 : 1;
   const { ev, row } = withEventTransaction(db, () => {
@@ -276,6 +278,7 @@ export function createCheckpoint(
             projectRoot: opts.projectRoot,
             stateDir: opts.stateDir ?? defaultStateDir(),
             nowTree: snap.treeRef,
+            registry: opts.registry ?? defaultRegistry(),
           });
           if (found.paths.length > 0) {
             try {
@@ -312,6 +315,7 @@ export function createCheckpoint(
       harnessRoot: opts.harnessRoot,
       watched: label === "PRE_EXEC" || label === "POST_EXEC" || label === "POST_VERIFIER",
       ...(opts.verifier ? { verifier: opts.verifier } : {}),
+      ...(opts.registry ? { registry: opts.registry } : {}),
     });
   }
   const candidateFiles: string[] = [];

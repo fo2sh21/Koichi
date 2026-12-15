@@ -180,6 +180,7 @@ export async function runGraph(
       withLogWriteRetry("createCheckpoint.PRE_TURN", () =>
         createCheckpoint(db, runId, {
           label: "PRE_TURN",
+          ...(opts.registry ? { registry: opts.registry } : {}),
           projectRoot: opts.projectRoot,
           allowedRoots: opts.outsideRootPolicy?.allowedRoots,
           stateDir: opts.stateDir,
