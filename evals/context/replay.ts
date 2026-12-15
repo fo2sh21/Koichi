@@ -9,6 +9,7 @@ import { realRun } from "../graph/repos.ts";
 import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../graph/recall-grade.ts";
 import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
+import { turnReports } from "./turn-reports.ts";
 import { armSetup, parseArms, type ReplayArm } from "./replay-arms.ts";
 
 export type { ReplayArm };
@@ -162,8 +163,6 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
         }
       }
     });
-    const lower = end.answer.toLowerCase();
-    const answerOk = (ws.task.answer?.mustInclude ?? []).every((s) => lower.includes(s.toLowerCase()));
     let testsOk = true;
     let testTail = "";
     if (ws.task.test?.cmd) {
@@ -172,15 +171,17 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
       if (!testsOk) testTail = (t.stdout + t.stderr).trim().slice(-600);
     }
     const m = turnMetrics(stateDir, forkSessionId);
+    const db = new Database(join(stateDir, "harness.db"), { readonly: true });
+    let answer = end.answer;
     let recallScore;
-    if (recall) {
-      const db = new Database(join(stateDir, "harness.db"), { readonly: true });
-      try {
-        recallScore = scoreRecall(recall, await loadRecallValues(taskDir, ws.dir), end.answer, toolCallsFromDb(db, [m.runId]), ws.dir);
-      } finally {
-        db.close();
-      }
+    try {
+      answer = turnReports(db, stateDir, m.runId) || end.answer;
+      if (recall) recallScore = scoreRecall(recall, await loadRecallValues(taskDir, ws.dir), answer, toolCallsFromDb(db, [m.runId]), ws.dir);
+    } finally {
+      db.close();
     }
+    const lower = answer.toLowerCase();
+    const answerOk = (ws.task.answer?.mustInclude ?? []).every((s) => lower.includes(s.toLowerCase()));
     keep = !(answerOk && testsOk && end.status !== "ask");
     return {
       tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, model: process.env["REPLAY_MODEL"] ?? "recorded", checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
