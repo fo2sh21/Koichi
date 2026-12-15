@@ -1,4 +1,3 @@
-import { defaultCatalog } from "../tools/catalog.ts";
 import { deriveProfile } from "../calibrate/derive.ts";
 import { writeCalibratedProfile } from "../calibrate/profile-store.ts";
 import { cacheReuseProbe } from "../calibrate/probes/cache-reuse.ts";
@@ -35,6 +34,7 @@ const FOLLOWUP_PROBES: readonly Probe[] = [
 export interface CalibrateCommandOptions {
   stateDir: string;
   projectRoot: string;
+  knownTools: ReadonlySet<string>;
   provider?: string;
   model?: string;
   contextTokens?: number;
@@ -60,7 +60,7 @@ export async function runCalibrateCommand(
   }
 
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, defaultCatalog().knownTools);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
   for (const w of op.warnings) writeErr(w);
 
   const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;

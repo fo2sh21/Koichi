@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ test("quota error hint from provider is sanitized before stdout", async () => {
     "utf8",
   );
   const evil = `${ESC}[2J`;
-  const res = await runQuotaCommand({ stateDir, projectRoot: root }, async () => ({
+  const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir, projectRoot: root }, async () => ({
     source: "deepseek",
     fetchedAtMs: Date.now(),
     error: { kind: "auth", hint: `bad ${evil} key` },

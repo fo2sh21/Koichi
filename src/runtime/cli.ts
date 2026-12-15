@@ -688,7 +688,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "quota") {
-      return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
+      return runQuotaCommand({ stateDir, projectRoot, knownTools: catalog.knownTools, all: hasFlag("--all") });
     }
 
     if (cmd === "clients") {
@@ -705,10 +705,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "pricing") {
       const sub = args[1];
       if (sub === "refresh") {
-        return await runPricingRefreshCommand({ stateDir, projectRoot });
+        return await runPricingRefreshCommand({ stateDir, projectRoot, knownTools: catalog.knownTools });
       }
       if (sub === "show") {
-        return runPricingShowCommand(args[2] ?? "", { stateDir, projectRoot });
+        return runPricingShowCommand(args[2] ?? "", { stateDir, projectRoot, knownTools: catalog.knownTools });
       }
       throw new Error("usage: cli.ts pricing <refresh|show <provider>/<model>>");
     }
@@ -738,6 +738,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return await runCalibrateCommand({
         stateDir,
         projectRoot,
+        knownTools: catalog.knownTools,
         provider,
         model: getFlag("--model"),
         ...(contextTokens !== undefined ? { contextTokens } : {}),

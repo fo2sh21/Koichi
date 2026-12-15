@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../../src/tools/catalog.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -166,7 +167,7 @@ describe("calibrate command", () => {
     const fixedNow = Date.UTC(2026, 10, 19, 14, 0, 0);
 
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runCalibrateCommand({
+      const res = await runCalibrateCommand({ knownTools: defaultCatalog().knownTools,
         stateDir: state,
         projectRoot: proj,
         provider: "local",
@@ -241,7 +242,7 @@ describe("calibrate command", () => {
     ]);
 
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runCalibrateCommand({
+      const res = await runCalibrateCommand({ knownTools: defaultCatalog().knownTools,
         stateDir: state,
         projectRoot: proj,
         provider: "local",
@@ -265,7 +266,7 @@ describe("calibrate command", () => {
     }) as unknown as typeof fetch;
 
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runCalibrateCommand({
+      const res = await runCalibrateCommand({ knownTools: defaultCatalog().knownTools,
         stateDir: state,
         projectRoot: proj,
         provider: "local",

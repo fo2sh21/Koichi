@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,7 +72,7 @@ describe("quota command", () => {
   test("prints provider header and one line per window using injected reader", async () => {
     const { state, proj } = setup({ providers: { "opencode-go": { apiKey: "test-go-key" } } });
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async () => ({
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async () => ({
         source: "opencode-go",
         fetchedAtMs: 1_700_000_000_000,
         windows: [
@@ -95,7 +96,7 @@ describe("quota command", () => {
   test("prints limited instead of percent when a window is limited", async () => {
     const { state, proj } = setup({ providers: { "opencode-go": { apiKey: "test-go-key" } } });
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async () => ({
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async () => ({
         source: "opencode-go",
         fetchedAtMs: 1_700_000_000_000,
         windows: [
@@ -118,7 +119,7 @@ describe("quota command", () => {
       },
     });
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async (source) => {
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async (source) => {
         if (source.provider === "opencode-go") {
           return {
             source: "opencode-go",
@@ -167,7 +168,7 @@ describe("quota command", () => {
       },
     });
     await withEnv(CLEAN_ENV, async () => {
-      const partial = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async (source) => {
+      const partial = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async (source) => {
         if (source.provider === "opencode-go") {
           return { source: "opencode-go", fetchedAtMs: 1, error: { kind: "auth", status: 401 } };
         }
@@ -181,7 +182,7 @@ describe("quota command", () => {
       expect(partial.exitCode).toBe(0);
       expect(partial.output).toBe(["opencode-go", "auth", "deepseek", "balance  12.40 USD"].join("\n"));
 
-      const allFailed = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async (source) => ({
+      const allFailed = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async (source) => ({
         source: source.provider,
         fetchedAtMs: 1,
         error: { kind: source.provider === "opencode-go" ? "auth" : "network" },
@@ -195,7 +196,7 @@ describe("quota command", () => {
     const { base, state, proj } = setup();
     let readerCalled = false;
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({ stateDir: state, projectRoot: proj }, async () => {
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj }, async () => {
         readerCalled = true;
         return { source: "opencode-go", fetchedAtMs: 0, windows: [] };
       });

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -341,7 +342,7 @@ describe("readCopilotQuota", () => {
     }) as unknown as typeof fetch;
 
     try {
-      const res = await runQuotaCommand({
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools,
         stateDir: state,
         projectRoot: proj,
         all: true,
