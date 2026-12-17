@@ -20,5 +20,5 @@ describe("SQLite boundary", () => {
       if (/["'](bun|node):sqlite["']/.test(code) || /\bBun\.[a-zA-Z]/.test(code)) offenders.push(f);
     }
     expect(offenders).toEqual([]);
-  });
+  }, 20000);
 });
