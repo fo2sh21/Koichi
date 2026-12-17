@@ -112,7 +112,31 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   return probes;
 }
 
-const basename = (p: string): string => normalizeClaim(p).split("/").filter((s) => s !== "").pop() ?? "";
+const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const DISAVOW = /\b(?:wrong|incorrect|invalid|not|instead|no longer|outdated|stale|bogus)\b|n't\b/;
+
+// A bare basename counts; a path naming another folder for that basename does not (#223).
+function foundFile(hay: string, path: string): boolean {
+  const segs = normalizeClaim(path).split("/").filter((s) => s !== "" && s !== ".");
+  const base = segs.pop();
+  if (base === undefined) return false;
+  if (segs.length === 0) return new RegExp(`(?<![a-z0-9_-])${esc(base)}(?![a-z0-9_-])`).test(hay);
+  const re = new RegExp(`(?<![a-z0-9_.-])((?:[a-z0-9_.@~-]+/)*)${esc(base)}(?![a-z0-9_-])`, "g");
+  for (const m of hay.matchAll(re)) {
+    const dirs = m[1]!.split("/").filter((s) => s !== "" && s !== ".");
+    if (dirs.length === 0) return true;
+    const tail = segs.slice(-dirs.length);
+    if (dirs.slice(-tail.length).join("/") === tail.join("/") && (tail.length === dirs.length || dirs.length > segs.length)) return true;
+  }
+  return false;
+}
+
+function clauseAt(hay: string, start: number, end: number): string {
+  const before = hay.slice(0, start);
+  const from = Math.max(before.lastIndexOf("."), before.lastIndexOf(";"), before.lastIndexOf("\n"), before.lastIndexOf(",")) + 1;
+  const rest = hay.slice(end).search(/[.;\n,]/);
+  return hay.slice(from, rest < 0 ? hay.length : end + rest);
+}
 
 function countFound(hay: string, n: number, words: string): boolean {
   return new RegExp(String.raw`\b${n}\s+(?:tests?\s+)?(?:${words})\b`).test(hay);
@@ -124,14 +148,16 @@ function foundValue(hay: string, value: string): boolean {
   const key = normalizeClaim(value.slice(0, eq));
   const val = normalizeClaim(value.slice(eq + 1));
   if (!key || !val) return false;
-  const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![a-z0-9_])${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`).test(hay);
+  const re = new RegExp(`(?<![a-z0-9_])${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`, "g");
+  // A clause that disowns the value ("port=8080 is wrong") does not count as stating it (#223).
+  for (const m of hay.matchAll(re)) if (!DISAVOW.test(clauseAt(hay, m.index, m.index + m[0].length))) return true;
+  return false;
 }
 
 function found(hay: string, p: ProbeSpec): boolean {
   switch (p.name) {
     case "file":
-      return hay.includes(basename(p.value));
+      return foundFile(hay, p.value);
     case "value":
       return foundValue(hay, p.value);
     case "tests":
