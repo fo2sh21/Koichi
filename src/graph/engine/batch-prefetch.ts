@@ -51,6 +51,7 @@ export function startGroupPrefetch(
         allowedTools: rc.currentEnvelope.allowedTools,
         knownTools: [...registry.tools.keys()],
         ...(editPolicy !== undefined ? { editPolicy } : {}),
+        ...(rc.opts.codeGraph?.enabled && rc.opts.codeGraph.seenReads !== false ? { seen: rc.seenReads } : {}),
       }),
     );
     promise.catch(() => {});
