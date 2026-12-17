@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ describe("external edits win on a retried rewind", () => {
       startRun(db, "t1");
       db.exec("INSERT INTO proj_session_runs(run_id, turn_run_id, turn) VALUES ('ses', 't1', 1)");
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const abs = join(root, "a.txt");
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs, stateDir });
       appendEvent(
@@ -47,7 +48,7 @@ describe("external edits win on a retried rewind", () => {
         { actor: "tool" },
       );
       writeFileSync(abs, "user bytes");
-      const opts = { projectRoot: root, stateDir };
+      const opts = { registry: defaultRegistry(), projectRoot: root, stateDir };
       const first = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, opts);
       expect(first!.blocked).toBe(true);
       const second = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, opts);

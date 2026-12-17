@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,7 +102,7 @@ describe("m3a proofs: identical verdicts for human and agent callers in auto ses
     const { store } = ClientStore.load(stateDir, db);
     const humanRec = store.pair(db, { name: "proof-human", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: humanKp.publicKey });
     const agentRec = store.pair(db, { name: "proof-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),
@@ -164,7 +165,7 @@ describe("m3a proofs: auto turns run without asking and log auto approval", () =
         : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initRpc(client);
     try {
@@ -206,7 +207,7 @@ describe("m3a proofs: switching to auto needs the approve scope and is logged", 
     const { store } = ClientStore.load(stateDir, db);
     const humanRec = store.pair(db, { name: "proof-human", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: humanKp.publicKey });
     const agentRec = store.pair(db, { name: "proof-agent", kind: "agent", scopes: ["read", "operate"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),

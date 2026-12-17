@@ -55,7 +55,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   if (typeof tool !== "string" || tool.length === 0 || tool.length > MAX_TOOL_NAME) {
     return { verdict: "deny", reason: "malformed tool name" };
   }
-  const def = (opts.registry ?? defaultRegistry()).tools.get(tool);
+  const def = opts.registry.tools.get(tool);
   if (!def) {
     return { verdict: "deny", reason: `unknown tool: ${tool}` };
   }
@@ -68,7 +68,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
   let alwaysAllow = false;
   let allowAll = false;
   if (opts.db && opts.runId) {
-    allowAll = runAllowAll(opts.db, opts.runId, (opts.registry ?? defaultRegistry()).version);
+    allowAll = runAllowAll(opts.db, opts.runId, opts.registry.version);
     // The old per-run flag only ever meant outside-root reads and writes; old paused runs must not gain the wider bypass.
     alwaysAllow = allowAll || projectedAlwaysAllow(opts.db, opts.runId);
   } else if (opts.alwaysAllow === true) {

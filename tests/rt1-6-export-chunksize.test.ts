@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,7 +73,7 @@ describe("wi-6 sessions.export accepts a 1-char chunkSize", () => {
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
     try {
       const client = attach(await dial(daemon.endpoint));
       client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);

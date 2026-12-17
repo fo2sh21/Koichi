@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +56,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "a.txt"), "v1\n");
-      const ck = createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const v2 = "v2\n";
       const pid = proposed(db, "r", "write_file", { path: "a.txt", content: v2 });
       const wseq = resulted(db, "r", "write_file", pid, {
@@ -80,7 +81,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "b.txt"), "hello world\n");
-      const ck = createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const after1 = "hello there\n";
       const p1 = proposed(db, "r", "edit_file", { path: "b.txt", old_string: "world", new_string: "there" });
       resulted(db, "r", "edit_file", p1, {
@@ -112,7 +113,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "c.txt"), "alpha beta\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "edit_file", { path: "c.txt", old_string: "beta", new_string: "GAMMA" });
       const eseq = resulted(db, "r", "edit_file", pid, {
         path: "c.txt",
@@ -134,7 +135,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "big.txt"), "small\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "write_file", { path: "big.txt", content: "[deferred-over-64k]" });
       const wseq = resulted(db, "r", "write_file", pid, {
         path: "big.txt",
@@ -178,7 +179,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "d.txt"), "v1\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const v2 = "v2\n";
       const pid = proposed(db, "r", "write_file", { path: "d.txt", content: v2 });
       resulted(db, "r", "write_file", pid, {
@@ -203,7 +204,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "gone.txt"), "bye\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "delete_path", { path: "gone.txt" });
       const dseq = resulted(db, "r", "delete_path", pid, { path: "gone.txt", abs: join(rootReal, "gone.txt"), kind: "file" });
       unlinkSync(join(root, "gone.txt"));
@@ -220,7 +221,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "e.txt"), "v1\n");
-      const ck = createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "write_file", { path: "e.txt", content: "v2\n" });
       resulted(db, "r", "write_file", pid, {
         path: "e.txt",
@@ -241,7 +242,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "r.txt"), "v1\n");
-      const ck = createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "write_file", { path: "r.txt", content: "v2\n" });
       resulted(db, "r", "write_file", pid, { path: "r.txt", abs: join(rootReal, "r.txt"), postSha256: sha256Hex("v2\n") });
       const rseq = appendEvent(db, "r", "rollback.completed", { checkpointId: ck.checkpointId }, { actor: "kernel" }).seq;
@@ -296,7 +297,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "m.txt"), "m\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "move_path", { from: "m.txt", to: "n.txt" });
       const seq = resulted(db, "r", "move_path", pid, { from: "m.txt", to: "n.txt", fromAbs: join(rootReal, "m.txt"), abs: join(rootReal, "n.txt"), fromKind: "file" });
       expect(contextFileTool.run({ path: "m.txt", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ found: true, existed: false, source: "events", exact: true });
@@ -312,7 +313,7 @@ describe("context_file event replay", () => {
     try {
       startRun(db, "r");
       writeFileSync(join(root, "Case.txt"), "old\n");
-      createCheckpoint(db, "r", { label: "base", projectRoot: root, stateDir });
+      createCheckpoint(db, "r", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
       const pid = proposed(db, "r", "write_file", { path: "case.TXT", content: "new\n" });
       const seq = resulted(db, "r", "write_file", pid, { path: "case.TXT", abs: join(rootReal, "case.TXT"), postSha256: sha256Hex("new\n") });
       expect(contextFileTool.run({ path: "Case.txt", at: seq }, ctxFor(root, stateDir, db))).toMatchObject({ content: "new\n", source: "events", exact: true });

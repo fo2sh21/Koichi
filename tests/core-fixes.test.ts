@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, test, expect } from "bun:test";
 import { closeSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,10 +62,10 @@ describe("#7a PRE_RESTORE with empty restore plan", () => {
     startRun(db, "r1");
     writeFileSync(join(root, "a.txt"), "A");
     writeFileSync(join(root, "b.txt"), "B");
-    const ck = createCheckpoint(db, "r1", { label: "c1", projectRoot: root, paths: ["a.txt"], stateDir });
+    const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c1", projectRoot: root, paths: ["a.txt"], stateDir });
     const count = () => (db.query("SELECT COUNT(*) AS n FROM events WHERE run_id = 'r1' AND kind = 'checkpoint.created'").get() as { n: number }).n;
     const before = count();
-    const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { projectRoot: root, stateDir });
+    const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(res.ok).toBe(true);
     expect(count()).toBe(before + 1);
     const row = db.query("SELECT payload FROM events WHERE run_id = 'r1' AND kind = 'checkpoint.created' ORDER BY id DESC LIMIT 1").get() as { payload: string };
@@ -81,7 +82,7 @@ describe("#7a PRE_RESTORE with empty restore plan", () => {
     const db = openLog(":memory:");
     startRun(db, "r2");
     writeFileSync(join(root, "a.txt"), "A");
-    const ck = createCheckpoint(db, "r2", { label: "u", projectRoot: root, paths: [], stateDir });
+    const ck = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "u", projectRoot: root, paths: [], stateDir });
     expect(ck.fileCount).toBe(1);
   });
 });

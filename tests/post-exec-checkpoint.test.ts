@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,7 +117,7 @@ describe("run_cmd POST_EXEC checkpoints", () => {
       expect(rels).toContain("ran-ok.txt");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["post-exec"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["post-exec"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual([]);
     } finally {
       db.close();

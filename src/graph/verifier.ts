@@ -38,7 +38,7 @@ export interface RunVerifierOptions {
   allowedRoots?: readonly string[];
   allowOutsideReads?: boolean;
   alwaysAllow?: boolean;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   stateDir?: string;
   harnessRoot?: string;
   verifierHooks?: ReadonlyMap<string, HostVerifierFn>;
@@ -53,7 +53,7 @@ export interface VerifierOutcome {
 export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<VerifierOutcome> {
   const opts: RunVerifierOptions = {
     ...optsIn,
-    alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? runAlwaysAllow(optsIn.db, optsIn.runId, (optsIn.registry ?? defaultRegistry()).version) : false),
+    alwaysAllow: optsIn.alwaysAllow === true || (optsIn.db && optsIn.runId ? runAlwaysAllow(optsIn.db, optsIn.runId, optsIn.registry.version) : false),
   };
   const { db, runId, nodeId, spec } = opts;
   const activeEffects = collectActiveEffectRecords(db, runId, opts.stateDir);

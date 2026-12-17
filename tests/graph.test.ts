@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, test, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,7 +127,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           edges: [],
           sourceSpan: { file: "plan.json", line: 4 },
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/plan.json:L4/);
 
@@ -148,7 +149,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/privilege downgrade or sibling swap/);
 
@@ -169,7 +170,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/privilege downgrade or sibling swap/);
 
@@ -185,7 +186,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/unreachable\/disconnected node 'orphan' at \[p\.json:L99\]/);
 
@@ -204,7 +205,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
             { from: "n2", to: "n1", sourceSpan: { file: "p.json", line: 50 } },
           ],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/illegal non-repair cycle/);
   });
@@ -464,7 +465,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
     await expect(spawnNode.execute({}, standInRt)).rejects.toThrow(/Phase 2/);
     await expect(mergeNode.execute({}, standInRt)).rejects.toThrow(/Phase 2/);
     expect(() =>
-      desugarManifest({ id: "sp-bad", version: "1.0.0", entryNodeId: "sp1", nodes: [{ id: "sp1", kind: "spawn" }], edges: [] }, { projectRoot: root }),
+      desugarManifest({ id: "sp-bad", version: "1.0.0", entryNodeId: "sp1", nodes: [{ id: "sp1", kind: "spawn" }], edges: [] }, { registry: defaultRegistry(), projectRoot: root }),
     ).toThrow(/Phase 2/);
 
     const directRead = buildDirectGraph({ id: "dir-r", tool: "read_file", args: { path: "in.txt" } });
@@ -630,7 +631,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
             { from: "s", to: "b" },
           ],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/maxFanout/);
 
@@ -647,7 +648,7 @@ describe("P2.3 & P2.4: BaseNode, SealedNodeRuntime, desugar, PlanGate & Constrai
           ],
           edges: [{ from: "lp", to: "st" }],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       ),
     ).toThrow(/maxTotalRetry/);
 

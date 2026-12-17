@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,7 +61,7 @@ describe("daemon session persistence", () => {
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, "f.txt"), "file-bytes");
-    const daemon1 = await startDaemon({ stateDir, dbPath, providerFactory: () => scripted(() => ({ finalAnswer: "ok", stopReason: "completed" })), pollMs: 25 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), stateDir, dbPath, providerFactory: () => scripted(() => ({ finalAnswer: "ok", stopReason: "completed" })), pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     await initialize(client1);
     let sessionId = "";
@@ -75,7 +76,7 @@ describe("daemon session persistence", () => {
       client1.close();
       await daemon1.close();
     }
-    const daemon2 = await startRestarted({ stateDir, dbPath, providerFactory: () => scripted(() => ({ finalAnswer: "ok", stopReason: "completed" })), pollMs: 25 });
+    const daemon2 = await startRestarted({ catalog: defaultCatalog(), stateDir, dbPath, providerFactory: () => scripted(() => ({ finalAnswer: "ok", stopReason: "completed" })), pollMs: 25 });
     try {
       const client2 = attach(await dial(daemon2.endpoint));
       await initialize(client2);

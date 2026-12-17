@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +26,7 @@ describe("Repro 8: activeVerifierErrors includes verifier.failed events that wer
 
     const db = openLog(":memory:");
     startRun(db, "repro-a8");
-    const ckpt = createCheckpoint(db, "repro-a8", { label: "base", projectRoot: root, stateDir });
+    const ckpt = createCheckpoint(db, "repro-a8", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
     appendEvent(
       db,
       "repro-a8",
@@ -33,7 +34,7 @@ describe("Repro 8: activeVerifierErrors includes verifier.failed events that wer
       { nodeId: "ver-1", targetNodeId: "t1", reason: "stale failure before rollback" },
       { actor: "kernel" },
     );
-    const rb = await rollbackToCheckpoint(db, "repro-a8", ckpt.checkpointId, { projectRoot: root, stateDir });
+    const rb = await rollbackToCheckpoint(db, "repro-a8", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(rb.ok).toBe(true);
 
     const errs = activeVerifierErrors(readRun(db, "repro-a8"));

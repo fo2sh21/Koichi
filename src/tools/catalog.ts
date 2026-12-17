@@ -1,0 +1,75 @@
+import type { EffectiveCodeGraph } from "../config/code-graph-config.ts";
+import { CODE_GRAPH_TOOLS } from "./code_graph.ts";
+import { CONTEXT_TOOLS } from "./context.ts";
+import type { ToolDef } from "./contracts.ts";
+import { HISTORY_TOOLS } from "./history.ts";
+import { listDirCompactTool } from "./list-dir-compact.ts";
+import { noteDecisionTool } from "./note-decision.ts";
+import { makeReadFileRangeTool } from "./read-file-outline.ts";
+import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.ts";
+import { runScriptTool } from "./run_script.ts";
+import { searchCorpusSymbolsPlainTool, searchCorpusSymbolsTool } from "./search-corpus-symbols.ts";
+
+export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
+  tools?: boolean;
+  relations?: boolean;
+  definitions?: boolean;
+  compactListDir?: boolean;
+  codeMode?: boolean;
+  historyTools?: boolean;
+  ledger?: boolean;
+  contextTools?: boolean;
+};
+
+/** Every registry a daemon or CLI process hands out comes from its one catalog. */
+export interface ToolCatalog {
+  readonly base: ToolRegistry;
+  /** Every tool name any registry from this catalog can offer. */
+  readonly knownTools: ReadonlySet<string>;
+  forCodeGraph(cg: CodeGraphShape | undefined): ToolRegistry;
+}
+
+export function createToolCatalog(base: ToolRegistry): ToolCatalog {
+  const built = new Map<string, ToolRegistry>();
+  let known: ReadonlySet<string> | undefined;
+  const catalog: ToolCatalog = {
+    base,
+    get knownTools() {
+      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys()]));
+    },
+    forCodeGraph(cg) {
+      if (!cg?.enabled) return base;
+      const tools = cg.tools ?? true;
+      const outline = tools && cg.outlineFirstRead;
+      const relations = tools && cg.relations !== false;
+      const definitions = tools && cg.definitions === true;
+      const compact = cg.compactListDir !== false;
+      const script = cg.codeMode !== false;
+      const history = cg.historyTools === true;
+      const ledger = cg.ledger === true;
+      const context = history && cg.contextTools === true;
+      const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}:${script ? "script" : "noscript"}${history ? ":history" : ""}${ledger ? ":ledger" : ""}${context ? ":context" : ""}`;
+      let reg = built.get(key);
+      if (!reg) {
+        const readFile = makeReadFileRangeTool({ outline, symbols: tools, relations, definitions });
+        const search = relations ? searchCorpusSymbolsTool : searchCorpusSymbolsPlainTool;
+        const swap = (d: ToolDef): ToolDef =>
+          d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
+        const swapped = [...base.tools.values()].map(swap);
+        reg = createRegistry([...swapped, ...(tools ? CODE_GRAPH_TOOLS : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
+        built.set(key, reg);
+      }
+      return reg;
+    },
+  };
+  return catalog;
+}
+
+const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
+
+let defaultCatalogInstance: ToolCatalog | undefined;
+
+/** Composition roots and tests only; kernel and daemon code take the catalog they were given. */
+export function defaultCatalog(): ToolCatalog {
+  return (defaultCatalogInstance ??= createToolCatalog(defaultRegistry()));
+}

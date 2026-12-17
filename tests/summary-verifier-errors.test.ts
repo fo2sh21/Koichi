@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -349,7 +350,7 @@ describe("live compaction summary unresolved verifier errors", () => {
     rebuildRunProjections(db, "sum-ver-replay");
     const afterReplay = liveRows(db, "sum-ver-replay").map((r) => r.item);
     expect(afterReplay).toEqual(beforeReplay);
-    const desugared = desugarManifest(manifest, { projectRoot: root, verifierHooks });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root, verifierHooks });
     const persisted: PersistedGraphState = {
       runId: "sum-ver-replay",
       manifest,

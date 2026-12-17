@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +49,7 @@ test("a fork keeps the user's confirmation of a carried entry", async () => {
     const t2 = sessions.beginTurn(src).runId;
     startRun(db, t2);
     appendEvent(db, t2, "session.handover", { fromRunId: t1 }, { actor: "kernel" });
-    const c = createCheckpoint(db, t2, { label: "PRE_TURN", projectRoot: root, stateDir });
+    const c = createCheckpoint(db, t2, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
     const out = (await forkSession(deps, ctx, { sessionId: src, checkpointId: String(c.checkpointId), mode: "conversation" })) as { session: { sessionId: string } };
     const next = sessions.beginTurn(out.session.sessionId);
     const active = readLedger(db, { runId: next.runId }).active;

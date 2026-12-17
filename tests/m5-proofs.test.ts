@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,7 +81,7 @@ describe("doc 37 §28.16 proofs", () => {
       startRun(db, "r1");
       for (const st of ["ok1", "ok2", "bad3", "bad4"]) {
         writeFileSync(join(root, "s.txt"), st);
-        ids.push(createCheckpoint(db, "r1", { label: st, projectRoot: root, stateDir }).checkpointId);
+        ids.push(createCheckpoint(db, "r1", { registry: defaultRegistry(), label: st, projectRoot: root, stateDir }).checkpointId);
       }
     } finally {
       db.close();
@@ -110,10 +111,10 @@ describe("doc 37 §28.18 C5 proof", () => {
     try {
       startRun(db, "runA");
       startRun(db, "runB");
-      const ckpt = createCheckpoint(db, "runA", { projectRoot: root, stateDir, label: "a0" });
+      const ckpt = createCheckpoint(db, "runA", { registry: defaultRegistry(), projectRoot: root, stateDir, label: "a0" });
       await write("runA", "a.txt", "A1");
       await write("runB", "shared.txt", "B-WROTE");
-      const res = await rollbackToCheckpoint(db, "runA", ckpt.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "runA", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(readFileSync(join(root, "shared.txt"), "utf8")).toBe("B-WROTE");
       if (res.ok) expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("A0");
     } finally {

@@ -70,8 +70,8 @@ export function collectUsedTools(allowedTools: readonly string[], ...roots: unkn
 }
 
 export function captureRegistrySnapshot(
-  verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
-  registry: ToolRegistry = defaultRegistry(),
+  verifierHooks: ReadonlyMap<string, HostVerifierFn> | undefined,
+  registry: ToolRegistry,
 ): RegistrySnapshot {
   const entries: RegistrySnapshotEntry[] = [];
   for (const name of Array.from(registry.tools.keys()).sort()) {
@@ -120,8 +120,8 @@ export type RegistryParity =
 
 export function verifyRegistrySnapshotParity(
   pinned: RegistrySnapshot,
-  verifierHooks?: ReadonlyMap<string, HostVerifierFn>,
-  registry: ToolRegistry = defaultRegistry(),
+  verifierHooks: ReadonlyMap<string, HostVerifierFn> | undefined,
+  registry: ToolRegistry,
   usedTools?: Iterable<string>,
 ): RegistryParity {
   const live = captureRegistrySnapshot(verifierHooks, registry);
@@ -226,11 +226,11 @@ export interface DesugarOptions {
   nestingDepth?: number;
   parentRetryMultiplier?: number;
   pathPrefix?: string;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
 }
 
 export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOptions): DesugaredGraph {
-  const registry = opts.registry ?? defaultRegistry();
+  const registry = opts.registry;
   const registrySnapshot = captureRegistrySnapshot(opts.verifierHooks, registry);
   const rawCaps = manifest.caps ?? {};
   const caps: GraphCaps = {

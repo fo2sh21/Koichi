@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, expect, test, afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,6 +50,7 @@ function stubDeps(db: Db, root: string, stateDir: string, sessionId: string, run
       runIds: () => runIds,
     },
     stateDir,
+    catalog: defaultCatalog(),
   } as unknown as SessionDeps;
 }
 
@@ -91,7 +94,7 @@ describe("b4 journaled user restore", () => {
       linkTurns(db, "ses", ["t1", "t2", "t3"]);
       writeFileSync(join(root, "a.txt"), "v0");
       writeFileSync(join(root, "b.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t2", root, stateDir, "a.txt", "v1");
       await loggedWrite(db, "t3", root, stateDir, "b.txt", "v2");
       await loggedWrite(db, "t3", root, stateDir, "c.txt", "new");
@@ -136,7 +139,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t2");
       linkTurns(db, "ses", ["t1", "t2"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t2", root, stateDir, "a.txt", "v1");
       const deps = stubDeps(db, root, stateDir, "ses", ["ses", "t1", "t2"]);
       await runRewind(deps, "ses", String(c0.checkpointId));
@@ -160,7 +163,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t1", root, stateDir, "a.txt", "v1");
       writeFileSync(join(root, "a.txt"), "evil-external");
       const deps = stubDeps(db, root, stateDir, "ses", ["ses", "t1"]);
@@ -194,7 +197,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t1", root, stateDir, "a.txt", "v1");
       const abs = join(root, "a.txt");
       appendEvent(
@@ -212,7 +215,7 @@ describe("b4 journaled user restore", () => {
         },
         { actor: "tool" },
       );
-      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { projectRoot: root, stateDir });
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res).not.toBeNull();
       expect(res!.ok).toBe(true);
       expect(res!.flags!.some((f) => f.kind === "irreversible")).toBe(true);
@@ -225,9 +228,9 @@ describe("b4 journaled user restore", () => {
         startRun(db2, "t1");
         linkTurns(db2, "ses", ["t1"]);
         writeFileSync(join(root, "b.txt"), "v0");
-        const c1 = createCheckpoint(db2, "t1", { label: "c1", projectRoot: root, stateDir });
+        const c1 = createCheckpoint(db2, "t1", { registry: defaultRegistry(), label: "c1", projectRoot: root, stateDir });
         appendEvent(db2, "t1", "unconfirmed_effect", { tool: "write_file", reason: "ask-timeout" }, { actor: "kernel" });
-        const res2 = await restoreSessionToCheckpoint(db2, "ses", c1.checkpointId, { projectRoot: root, stateDir });
+        const res2 = await restoreSessionToCheckpoint(db2, "ses", c1.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
         expect(res2!.ok).toBe(false);
         expect(res2!.reason).toContain("unconfirmed_effect");
       } finally {
@@ -246,7 +249,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const secretAbs = join(root, "keys.env");
       const secretContent = ["API_KEY=", "sk", "-proj", "1234567890abcdef\n"].join("");
       writeFileSync(secretAbs, secretContent);
@@ -283,7 +286,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t1", root, stateDir, "a.txt", "v1");
       const compAbs = join(root, "a.txt");
       const manifestRef = writeManifest(stateDir, { nodes: [{ id: "n1", compensate: { description: "test comp" } }] });
@@ -305,7 +308,7 @@ describe("b4 journaled user restore", () => {
         { actor: "tool" },
       );
       const receipt = join(root, "comp-receipt.txt");
-      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, {
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { registry: defaultRegistry(),
         projectRoot: root,
         stateDir,
         nodeCompensators: new Map([
@@ -339,7 +342,7 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "v0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t1", root, stateDir, "a.txt", "v1");
       const compAbs = join(root, "a.txt");
       const manifestRef = writeManifest(stateDir, { nodes: [{ id: "n1", compensate: { description: "test comp" } }] });
@@ -359,7 +362,7 @@ describe("b4 journaled user restore", () => {
         },
         { actor: "tool" },
       );
-      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, {
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { registry: defaultRegistry(),
         projectRoot: root,
         stateDir,
         nodeCompensators: new Map([
@@ -394,14 +397,14 @@ describe("b4 journaled user restore", () => {
       startRun(db, "t1");
       linkTurns(db, "ses", ["t1"]);
       writeFileSync(join(root, "a.txt"), "a0");
-      const c0 = createCheckpoint(db, "t1", { label: "c0", projectRoot: root, stateDir });
+      const c0 = createCheckpoint(db, "t1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await loggedWrite(db, "t1", root, stateDir, "a.txt", "a1");
       mkdirSync(join(root, "sub"), { recursive: true });
       await loggedWrite(db, "t1", root, stateDir, "sub/new.txt", "n1");
       const outside = join(base, "outside");
       mkdirSync(outside, { recursive: true });
       writeFileSync(join(outside, "new.txt"), "outside bytes");
-      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, {
+      const res = await restoreSessionToCheckpoint(db, "ses", c0.checkpointId, { registry: defaultRegistry(),
         projectRoot: root,
         stateDir,
         crashAt: (step, i) => {

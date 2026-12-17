@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,7 +103,7 @@ describe("observations", () => {
     const db = openLog(":memory:");
     try {
       const spec = loopManifest();
-      const desugared = desugarManifest(spec, { projectRoot: root });
+      const desugared = desugarManifest(spec, { registry: defaultRegistry(), projectRoot: root });
       const persisted: PersistedGraphState = {
         runId: "obs-rc",
         manifest: spec,

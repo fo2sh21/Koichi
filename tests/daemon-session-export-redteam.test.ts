@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -137,7 +139,7 @@ describe("daemon-session-export-rewind", () => {
         { finalAnswer: "cut-export-marker-bbb", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
       ]);
       const db = openLog(":memory:");
-      const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+      const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
       const client = attach(await dial(daemon.endpoint));
       try {
         client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
@@ -147,7 +149,7 @@ describe("daemon-session-export-rewind", () => {
         client.call("sessions.subscribe", { sessionId }, 3);
         await client.reply();
         const turn1 = await runTurn(client, sessionId, 11, "first kept-export-marker-aaa");
-        const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "export-ckpt" });
+        const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "export-ckpt" });
         await runTurn(client, sessionId, 12, "second cut-export-marker-bbb");
         const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
         expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);

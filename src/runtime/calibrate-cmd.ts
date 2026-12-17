@@ -34,6 +34,7 @@ const FOLLOWUP_PROBES: readonly Probe[] = [
 export interface CalibrateCommandOptions {
   stateDir: string;
   projectRoot: string;
+  knownTools: ReadonlySet<string>;
   provider?: string;
   model?: string;
   contextTokens?: number;
@@ -59,7 +60,7 @@ export async function runCalibrateCommand(
   }
 
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
   for (const w of op.warnings) writeErr(w);
 
   const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;

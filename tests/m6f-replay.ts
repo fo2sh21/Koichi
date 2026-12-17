@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,7 +73,7 @@ export async function replayFold(arm: Arm, fx: FoldFixture = loadFixture()): Pro
   const db = openLog(":memory:");
   try {
     startRun(db, RUN_ID);
-    const desugared = desugarManifest(manifest, { projectRoot: root });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       runId: RUN_ID,
       manifest,

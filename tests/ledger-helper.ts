@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ export function ledgerRun(runId: string, extra: Partial<GraphExecutorOptions> = 
   mkdirSync(stateDir, { recursive: true });
   const db = openLog(":memory:");
   startRun(db, runId);
-  const desugared = desugarManifest(manifest, { projectRoot: root });
+  const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
   const persisted: PersistedGraphState = {
     v: 2,
     runId,

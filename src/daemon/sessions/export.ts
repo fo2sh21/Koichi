@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { appendEvent, type LogEvent } from "../../core/event-log.ts";
 import { readDbBlob } from "../../core/db-blobs.ts";
 import { decodeTranscriptItem } from "../../core/transcript.ts";
@@ -64,7 +65,7 @@ function pausedProposalBefore(db: SqlDb): (runId: string, rowId: number) => numb
   };
 }
 
-export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdown" | "jsonl"): string {
+export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdown" | "jsonl", registry?: ToolRegistry): string {
   const session = projectedSession(db, sessionId);
   if (!session) {
     throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
@@ -145,7 +146,7 @@ export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdo
     if (carried.has(row.id)) continue;
     let projected: EventItem[];
     try {
-      projected = projectEvents(row, { loadBlob: load, proposalArgs: proposal, pausedProposalBefore: pausedBefore });
+      projected = projectEvents(row, { loadBlob: load, proposalArgs: proposal, pausedProposalBefore: pausedBefore, ...(registry ? { registry } : {}) });
     } catch {
       continue;
     }

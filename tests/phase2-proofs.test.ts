@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, test, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -411,7 +412,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
 
     const untrackedFile = join(root, "newSub", "untracked.txt");
     writeFileSync(untrackedFile, "user-file");
-    const blockedRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, {
+    const blockedRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, { registry: defaultRegistry(),
       projectRoot: root,
       stateDir,
     });
@@ -420,7 +421,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     expect(blockedRes.reason).toContain("untracked entry");
 
     rmSync(untrackedFile);
-    const okRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, {
+    const okRes = await rollbackToCheckpoint(db, "ckpt-run", ckptId, { registry: defaultRegistry(),
       projectRoot: root,
       stateDir,
     });
@@ -600,7 +601,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       }),
     ).rejects.toThrow(/AskNode/);
 
-    const rbRes = await rollbackToCheckpoint(db, "rb-run", 1, { projectRoot: root, stateDir });
+    const rbRes = await rollbackToCheckpoint(db, "rb-run", 1, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(rbRes.ok).toBe(true);
     expect(existsSync(join(root, "f1.txt"))).toBe(false);
 
@@ -888,7 +889,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     };
     const cleanOut = await runGraph(db, "audit-good", cleanM, { mode: "build", projectRoot: root, stateDir });
     expect(cleanOut.status).toBe("succeeded");
-    expect(auditRun(db, "audit-good", stateDir).ok).toBe(true);
+    expect(auditRun(db, "audit-good", stateDir, defaultRegistry()).ok).toBe(true);
 
     startRun(db, "audit-bad");
     appendEvent(
@@ -898,7 +899,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       { tool: "write_file", tier: "write", effectClass: "self_config" },
       { actor: "kernel" },
     );
-    const tamperedReport = auditRun(db, "audit-bad", stateDir);
+    const tamperedReport = auditRun(db, "audit-bad", stateDir, defaultRegistry());
     expect(tamperedReport.ok).toBe(false);
     expect(tamperedReport.tierAnnotationsValid).toBe(false);
 
@@ -1304,7 +1305,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     writeFileSync(join(root, "normal.txt"), "normal-content");
 
     startRun(db, "q4-run");
-    const ckptQ4 = createCheckpoint(db, "q4-run", { label: "base", projectRoot: root, stateDir });
+    const ckptQ4 = createCheckpoint(db, "q4-run", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
     const evC = readRun(db, "q4-run").findLast((e) => e.kind === "checkpoint.created");
     const manifestRef = (JSON.parse(evC!.payload) as { manifestRef: string }).manifestRef;
     const cm = loadCheckpointManifest(stateDir, manifestRef);
@@ -1359,7 +1360,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         id: number;
       }
     ).id;
-    const rbComp = await rollbackToCheckpoint(db, "comp-ok-run", ckptId, { projectRoot: root, stateDir });
+    const rbComp = await rollbackToCheckpoint(db, "comp-ok-run", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(rbComp.ok).toBe(true);
     expect(readFileSync(join(root, "comp-target.txt"), "utf8")).toBe("before-comp");
     expect(readFileSync(join(root, "comp-receipt.txt"), "utf8")).toBe("compensated-successfully");
@@ -1405,7 +1406,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         },
       ],
     ]);
-    const rbFail = await rollbackToCheckpoint(db, "comp-fail-run", ckptFailId, {
+    const rbFail = await rollbackToCheckpoint(db, "comp-fail-run", ckptFailId, { registry: defaultRegistry(),
       projectRoot: root,
       stateDir,
       nodeCompensators: customFail,
@@ -1415,7 +1416,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
     const failEvs = readRun(db, "comp-fail-run");
     expect(failEvs.some((e) => e.kind === "compensation.failed")).toBe(true);
     expect(failEvs.some((e) => e.kind === "unconfirmed_effect")).toBe(true);
-    expect(auditRun(db, "comp-fail-run", stateDir).unconfirmedEffectsCount).toBe(1);
+    expect(auditRun(db, "comp-fail-run", stateDir, defaultRegistry()).unconfirmedEffectsCount).toBe(1);
   });
 
   test("CLI persisted-DB commands: run, set-always-allow, rollback --force, resume --reject-unverified, and --grant-tokens", async () => {
@@ -1519,7 +1520,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
 
     const dbConn = openLog(dbPath);
     startRun(dbConn, "cli-rb-1");
-    const ckptCreated = createCheckpoint(dbConn, "cli-rb-1", { label: "base", projectRoot: root, stateDir });
+    const ckptCreated = createCheckpoint(dbConn, "cli-rb-1", { registry: defaultRegistry(), label: "base", projectRoot: root, stateDir });
     dbConn.close();
 
     writeFileSync(join(root, "extra.txt"), "drifted-externally");
@@ -1724,7 +1725,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         humanApprovalId: "usr-sc-ack",
       });
       expect(p4.status).toBe("succeeded");
-      const aud = auditRun(db, "amend-selfcfg-1", stateDir);
+      const aud = auditRun(db, "amend-selfcfg-1", stateDir, defaultRegistry());
       expect(aud.ok).toBe(true);
       expect(aud.tierAnnotationsValid).toBe(true);
 
@@ -1736,7 +1737,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         { tool: "write_file", tier: "write", effectClass: "self_config" },
         { actor: "kernel" },
       );
-      const badAud = auditRun(db, "forged-promotion-run", stateDir);
+      const badAud = auditRun(db, "forged-promotion-run", stateDir, defaultRegistry());
       expect(badAud.tierAnnotationsValid).toBe(false);
       expect(badAud.ok).toBe(false);
     }
@@ -1803,7 +1804,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(p1.status).toBe("paused");
       expect(p1.pauseReason).toBe("awaiting-ask");
 
-      const ckpt = createCheckpoint(db, "node-irrev-ask-1", { label: "pre-irrev", projectRoot: root, stateDir });
+      const ckpt = createCheckpoint(db, "node-irrev-ask-1", { registry: defaultRegistry(), label: "pre-irrev", projectRoot: root, stateDir });
       const p2 = await resumeGraph(db, "node-irrev-ask-1", {
         mode: "build",
         projectRoot: root,
@@ -1811,7 +1812,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
         humanApprovalId: "usr-irrev-1",
       });
       expect(p2.status).toBe("succeeded");
-      const rb = await rollbackToCheckpoint(db, "node-irrev-ask-1", ckpt.checkpointId, {
+      const rb = await rollbackToCheckpoint(db, "node-irrev-ask-1", ckpt.checkpointId, { registry: defaultRegistry(),
         projectRoot: root,
         stateDir,
       });
@@ -1926,7 +1927,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       const ckptBody1 = (
         db.query("SELECT id FROM checkpoints WHERE run_id = ? ORDER BY id DESC LIMIT 1").get("body-comp-1") as { id: number }
       ).id;
-      const rbNoAuth = await rollbackToCheckpoint(db, "body-comp-1", ckptBody1, { projectRoot: root, stateDir });
+      const rbNoAuth = await rollbackToCheckpoint(db, "body-comp-1", ckptBody1, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(rbNoAuth.ok).toBe(false);
       expect(rbNoAuth.blocked).toBe(true);
       expect(rbNoAuth.reason).toContain("humanApprovalId");
@@ -1972,7 +1973,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       const ckptBody2 = (
         db.query("SELECT id FROM checkpoints WHERE run_id = ? ORDER BY id DESC LIMIT 1").get("body-comp-2") as { id: number }
       ).id;
-      const rbClean = await rollbackToCheckpoint(db, "body-comp-2", ckptBody2, { projectRoot: root, stateDir });
+      const rbClean = await rollbackToCheckpoint(db, "body-comp-2", ckptBody2, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(rbClean.ok).toBe(true);
       expect(readFileSync(join(root, "comp-body-marker.txt"), "utf8")).toBe("body-compensated");
     }
@@ -2356,7 +2357,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const compRes = verifyStaticMaxSurface(parentSurface, subCompGraph);
       expect(compRes.ok).toBe(false);
@@ -2383,7 +2384,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const loopRes = verifyStaticMaxSurface(parentSurface, subLoopBodyGraph);
       expect(loopRes.ok).toBe(false);
@@ -2423,7 +2424,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const loopCompRes = verifyStaticMaxSurface(parentSurface, subLoopCompGraph);
       expect(loopCompRes.ok).toBe(false);
@@ -2468,7 +2469,8 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       const gateDirect = evaluatePlanGate(
         db,
         "r2-minor3-direct-gate",
-        desugarManifest(mAutoSelfCfgSurface, { projectRoot: root }),
+        desugarManifest(mAutoSelfCfgSurface, { registry: defaultRegistry(), projectRoot: root }),
+        { registry: defaultRegistry() },
       );
       expect(gateDirect.status).toBe("failed");
 
@@ -2542,7 +2544,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       startRun(db, "ext-lease-holder", { tier: "plan", profile: "coding" });
       const extHolder = acquireWorkspaceLease(db, "ext-lease-holder", [ext], { stateDir });
       await expect(
-        rollbackToCheckpoint(db, "r2-minor4-run", ckptId, {
+        rollbackToCheckpoint(db, "r2-minor4-run", ckptId, { registry: defaultRegistry(),
           projectRoot: root,
           allowedRoots: [ext],
           stateDir,
@@ -2552,7 +2554,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(existsSync(extCompFile)).toBe(false);
 
       releaseWorkspaceLease(db, "ext-lease-holder", extHolder);
-      const rbOk = await rollbackToCheckpoint(db, "r2-minor4-run", ckptId, {
+      const rbOk = await rollbackToCheckpoint(db, "r2-minor4-run", ckptId, { registry: defaultRegistry(),
         projectRoot: root,
         allowedRoots: [ext],
         stateDir,
@@ -2845,7 +2847,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const bloatNodeRes = verifyStaticMaxSurface({ ...parentSurface, maxEdges: 3 }, loopNodeBloat);
       expect(bloatNodeRes.ok).toBe(false);
@@ -2879,7 +2881,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const bloatEdgeRes = verifyStaticMaxSurface({ ...parentSurface, maxNodes: 5, maxEdges: 1 }, loopEdgeBloat);
       expect(bloatEdgeRes.ok).toBe(false);
@@ -2920,7 +2922,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
           ],
           edges: [],
         },
-        { projectRoot: root },
+        { registry: defaultRegistry(), projectRoot: root },
       );
       const widenRes = verifyStaticMaxSurface(parentSurface, nestedSurfaceWiden);
       expect(widenRes.ok).toBe(false);

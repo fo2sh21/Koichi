@@ -63,7 +63,7 @@ describe("always-allow as a run grant", () => {
     const db = openLog(":memory:");
     startRun(db, "r");
     const run = () =>
-      executeVerifyNode({
+      executeVerifyNode({ registry: defaultRegistry(),
         db,
         runId: "r",
         nodeId: "v",

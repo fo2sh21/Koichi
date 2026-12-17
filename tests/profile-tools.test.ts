@@ -53,7 +53,7 @@ function reasonManifest(
 describe("profile tool set in the default envelope", () => {
   test("coding file_write runs see run_cmd and git_commit; the class cap is unchanged", () => {
     const { root } = scratch();
-    const envelope = desugarManifest(reasonManifest("file_write", "coding"), { projectRoot: root }).planEnvelope;
+    const envelope = desugarManifest(reasonManifest("file_write", "coding"), { registry: defaultRegistry(), projectRoot: root }).planEnvelope;
     expect(envelope.allowedTools).toContain("run_cmd");
     expect(envelope.allowedTools).toContain("git_commit");
     expect(envelope.maxEffectClass).toBe("file_write");
@@ -61,7 +61,7 @@ describe("profile tool set in the default envelope", () => {
 
   test("coding read runs add neither tool", () => {
     const { root } = scratch();
-    const envelope = desugarManifest(reasonManifest("read", "coding"), { projectRoot: root }).planEnvelope;
+    const envelope = desugarManifest(reasonManifest("read", "coding"), { registry: defaultRegistry(), projectRoot: root }).planEnvelope;
     expect(envelope.maxEffectClass).toBe("read");
     expect(envelope.allowedTools).not.toContain("run_cmd");
     expect(envelope.allowedTools).not.toContain("git_commit");
@@ -69,7 +69,7 @@ describe("profile tool set in the default envelope", () => {
 
   test("file-research adds neither tool", () => {
     const { root } = scratch();
-    const envelope = desugarManifest(reasonManifest("file_write", "file-research"), { projectRoot: root }).planEnvelope;
+    const envelope = desugarManifest(reasonManifest("file_write", "file-research"), { registry: defaultRegistry(), projectRoot: root }).planEnvelope;
     expect(envelope.allowedTools).not.toContain("run_cmd");
     expect(envelope.allowedTools).not.toContain("git_commit");
   });
@@ -77,7 +77,7 @@ describe("profile tool set in the default envelope", () => {
   test("desktop and tester add run_cmd only", () => {
     const { root } = scratch();
     for (const profile of ["desktop", "tester"] as const) {
-      const envelope = desugarManifest(reasonManifest("file_write", profile), { projectRoot: root }).planEnvelope;
+      const envelope = desugarManifest(reasonManifest("file_write", profile), { registry: defaultRegistry(), projectRoot: root }).planEnvelope;
       expect(envelope.allowedTools).toContain("run_cmd");
       expect(envelope.allowedTools).not.toContain("git_commit");
     }
@@ -87,14 +87,14 @@ describe("profile tool set in the default envelope", () => {
     const { root } = scratch();
     const envelope = desugarManifest(
       reasonManifest("file_write", "coding", { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false }),
-      { projectRoot: root },
+      { registry: defaultRegistry(), projectRoot: root },
     ).planEnvelope;
     expect(envelope.allowedTools).toEqual(["read_file"]);
   });
 
   test("a run_cmd call above the envelope class still asks instead of running silently", async () => {
     const { root, stateDir } = scratch();
-    const desugared = desugarManifest(reasonManifest("file_write", "coding"), { projectRoot: root });
+    const desugared = desugarManifest(reasonManifest("file_write", "coding"), { registry: defaultRegistry(), projectRoot: root });
     expect(desugared.planEnvelope.allowedTools).toContain("run_cmd");
     expect(desugared.planEnvelope.maxEffectClass).toBe("file_write");
 

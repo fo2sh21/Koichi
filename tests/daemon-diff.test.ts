@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
@@ -74,6 +75,7 @@ function makeHarness(stateDir: string) {
     capabilities: [],
     db,
     stateDir,
+    catalog: defaultCatalog(),
   });
   return { db, sessions, dispatcher };
 }
@@ -463,7 +465,7 @@ describe("daemon diff.get", () => {
     const { store } = ClientStore.load(daemonDir, db);
     const noReadClient = store.pair(db, { name: "noread", kind: "agent", scopes: ["operate"], publicKey: kpNoRead.publicKey });
     const readClient = store.pair(db, { name: "reader", kind: "agent", scopes: ["read"], publicKey: kpRead.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir: daemonDir,
       db,
       requireAuth: true,

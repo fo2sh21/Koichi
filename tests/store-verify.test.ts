@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -45,7 +46,7 @@ function packFilesFull(stateDir: string): string[] {
 
 function seedRun(root: string, stateDir: string, db: ReturnType<typeof openLog>, runId: string) {
   startRun(db, runId);
-  return createCheckpoint(db, runId, { label: "c0", projectRoot: root, stateDir });
+  return createCheckpoint(db, runId, { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
 }
 
 describe("store verify", () => {
@@ -97,7 +98,7 @@ describe("store verify", () => {
     try {
       seedRun(root, stateDir, db, "r1");
       writeFileSync(join(root, "b.txt"), "second pack");
-      createCheckpoint(db, "r1", { label: "c1", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c1", projectRoot: root, stateDir });
       const files = packFilesFull(stateDir);
       expect(files.length).toBeGreaterThanOrEqual(2);
       const [badTrailer, badObject] = files;
@@ -146,7 +147,7 @@ describe("store verify", () => {
     try {
       startRun(db, "r1");
       const a = join(root, "a.txt");
-      const ck = createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      const ck = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const treeRef = (db.query("SELECT tree_ref FROM checkpoints WHERE id = ?").get(ck.checkpointId) as { tree_ref: string }).tree_ref;
       writePack(stateDir, "tree", [{ hash: treeRef, kind: "tree", data: readObject(stateDir, treeRef).data }], { allowExisting: true });
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs: a, stateDir });
@@ -184,7 +185,7 @@ describe("store verify", () => {
       }
       expect(holders.length).toBeGreaterThan(0);
       expect(() => readBlob(stateDir, blobV0)).toThrow(/blob not found|pack missing/);
-      const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res).toMatchObject({ ok: false, blocked: true });
       expect(String((res as { reason?: unknown }).reason ?? "")).toMatch(/baseline blob missing/);
       expect(readFileSync(a, "utf8")).toBe("v1");
@@ -200,7 +201,7 @@ describe("store verify", () => {
     try {
       const ck = seedRun(root, stateDir, db, "r1");
       for (const f of packFilesFull(stateDir)) unlinkSync(f);
-      const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r1", ck.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res).toMatchObject({ ok: false, blocked: true });
       expect(String((res as { reason?: unknown }).reason ?? "")).toMatch(/manifest\/tree unavailable/);
     } finally {

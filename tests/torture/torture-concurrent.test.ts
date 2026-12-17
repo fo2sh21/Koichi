@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,7 +89,7 @@ describe("torture: the user and GC act while a restore is in flight", () => {
 
       expect(runStoreGc(db, s.stateDir, { graceMs: 0 }).skipped).toBeUndefined();
       const pre = db.query("SELECT id FROM checkpoints WHERE label LIKE 'PRE_RESTORE_%' ORDER BY id DESC").get() as { id: number };
-      const back = await restoreSessionToCheckpoint(db, sess.sessionId, pre.id, { projectRoot: s.root, stateDir: s.stateDir });
+      const back = await restoreSessionToCheckpoint(db, sess.sessionId, pre.id, { registry: defaultRegistry(), projectRoot: s.root, stateDir: s.stateDir });
       expect({ ok: back?.ok, reason: back?.reason }).toEqual({ ok: true, reason: undefined });
     } finally {
       db.close();

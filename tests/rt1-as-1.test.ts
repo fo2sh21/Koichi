@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,7 +104,7 @@ describe("rt-asks as-1: autoApprovedBy is attacker-controlled and lands in the a
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const agentRec = store.pair(db, { name: "rt-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),
@@ -139,7 +140,7 @@ describe("rt-asks as-1: autoApprovedBy is attacker-controlled and lands in the a
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const humanRec = store.pair(db, { name: "rt-human", kind: "human", scopes: ["read", "operate", "approve"], publicKey: humanKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),
@@ -175,7 +176,7 @@ describe("rt-asks as-1: autoApprovedBy is attacker-controlled and lands in the a
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const agentRec = store.pair(db, { name: "rt-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,7 +99,7 @@ async function runOnce(graph: CodeGraphConfig | undefined, passBack?: "omit-as-r
   const db = openLog(":memory:");
   try {
     startRun(db, RUN_ID);
-    const desugared = desugarManifest(manifest, { projectRoot: root });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       runId: RUN_ID,
       manifest,

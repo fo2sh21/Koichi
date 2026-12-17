@@ -54,7 +54,7 @@ function loopManifest(): GraphManifestSpec {
 
 function makeRc(db: ReturnType<typeof openLog>, runId: string, root: string, stateDir: string, profile: DialectProfile): RunContext {
   const spec = loopManifest();
-  const desugared = desugarManifest(spec, { projectRoot: root });
+  const desugared = desugarManifest(spec, { registry: defaultRegistry(), projectRoot: root });
   const persisted: PersistedGraphState = {
     runId,
     manifest: spec,

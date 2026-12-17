@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -90,7 +92,7 @@ async function setup(scripts: Parameters<typeof scripted>[0], mode: "build" | "a
   mkdirSync(stateDir, { recursive: true });
   const provider = scripted(scripts);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
   await client.reply();
@@ -285,7 +287,7 @@ describe("daemon-session-rewind", () => {
     try {
       writeFileSync(join(root, "c.txt"), "c0");
       const turn1 = await runTurn(client, sessionId, 11, "write a");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t1-ckpt" });
       await runTurn(client, sessionId, 12, "read c and write b");
       expect(readFileSync(join(root, "b.txt"), "utf8")).toBe("v2");
       const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
@@ -341,9 +343,9 @@ describe("daemon-session-rewind", () => {
     );
     try {
       const turn1 = await runTurn(client, sessionId, 11, "write a");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t1-ckpt" });
       const turn2 = await runTurn(client, sessionId, 12, "write b");
-      createCheckpoint(db, turn2, { projectRoot: root, stateDir, label: "t2-late" });
+      createCheckpoint(db, turn2, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t2-late" });
       const out = await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId}`);
       expect(out).toContain(`Rewound to checkpoint ${ckpt.checkpointId}`);
       expect(existsSync(join(root, "b.txt"))).toBe(false);
@@ -369,7 +371,7 @@ describe("daemon-session-rewind", () => {
     );
     try {
       const turn1 = await runTurn(client, sessionId, 11, "write d");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "apply-ckpt" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "apply-ckpt" });
       writeFileSync(join(root, "d.txt"), "v1\nexternal drift");
       client.call("rewind.apply", { sessionId, checkpointId: String(ckpt.checkpointId) }, 12);
       const err = errorOf(await client.reply());

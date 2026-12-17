@@ -8,7 +8,7 @@ import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { dropAuthorityOffPath } from "./rewind-authority.ts";
 import { sessionBranches } from "../../core/session-branches.ts";
 import { jsonRpcError } from "./errors.ts";
-import { requireSession, type SessionDeps } from "./turns.ts";
+import { requireSession, sessionRegistry, type SessionDeps } from "./turns.ts";
 
 export type RewindMode = "both" | "conversation" | "files";
 
@@ -84,6 +84,7 @@ export async function runRewind(
   const journaled = await restoreSessionToCheckpoint(deps.db, sessionId, checkpointId, {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    registry: sessionRegistry(deps, session),
     ...(mode === "files" ? { filesOnly: true } : {}),
     ...(opts.keepExternal === true ? { keepExternal: true } : {}),
     ...(opts.force !== undefined ? { force: opts.force } : {}),
@@ -138,6 +139,7 @@ export async function runRewind(
       const step = await rollbackToCheckpoint(deps.db, t.runId, first.id, {
         projectRoot: session.projectRoot,
         stateDir: deps.stateDir,
+        registry: sessionRegistry(deps, session),
       });
       if (!step.ok) {
         throw jsonRpcError(
@@ -154,6 +156,7 @@ export async function runRewind(
           runId: t.runId,
           manifestRef,
           stateDir: deps.stateDir,
+          registry: sessionRegistry(deps, session),
           ...(first ? { untilSeq: first.seq } : {}),
         }),
       );
@@ -167,6 +170,7 @@ export async function runRewind(
   const rolled = await rollbackToCheckpoint(deps.db, ckpt.run_id, checkpointId, {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    registry: sessionRegistry(deps, session),
   });
   if (!rolled.ok) {
     throw jsonRpcError(

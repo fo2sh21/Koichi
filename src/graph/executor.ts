@@ -5,7 +5,7 @@ import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeMan
 import { settleWorkspace } from "./engine/model-written.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, recordGrant } from "../gateway/grants.ts";
 import { ensurePlanDir } from "../gateway/plan-carve.ts";
-import { defaultRegistry } from "../tools/registry.ts";
+import { withEntryRegistry } from "./engine/entry-registry.ts";
 import { desugarManifest } from "./desugar.ts";
 import { DESUGAR_VERSION } from "./desugar-version.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
@@ -39,8 +39,9 @@ export async function runGraph(
   db: Database,
   runId: string,
   manifest: GraphManifestSpec,
-  opts: GraphExecutorOptions,
+  optsIn: GraphExecutorOptions,
 ): Promise<GraphRunOutcome> {
+  const opts = withEntryRegistry(optsIn);
   const desugared = desugarManifest(manifest, {
     projectRoot: opts.projectRoot,
     outsideRootPolicy: opts.outsideRootPolicy,
@@ -65,7 +66,7 @@ export async function runGraph(
 
     if (opts.mode === "plan" && opts.stateDir) ensurePlanDir(opts.stateDir, runId);
     if (opts.alwaysAllow === true) {
-      withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, (opts.registry ?? defaultRegistry()).version));
+      withLogWriteRetry("recordAlwaysAllowGrant", () => recordAlwaysAllowGrant(db, runId, opts.registry.version));
     }
     for (const grant of opts.seedGrants ?? []) {
       if (grant.scope === "run") withLogWriteRetry("seedGrant", () => recordGrant(db, runId, grant, "user"));
@@ -180,6 +181,7 @@ export async function runGraph(
       withLogWriteRetry("createCheckpoint.PRE_TURN", () =>
         createCheckpoint(db, runId, {
           label: "PRE_TURN",
+          registry: opts.registry,
           projectRoot: opts.projectRoot,
           allowedRoots: opts.outsideRootPolicy?.allowedRoots,
           stateDir: opts.stateDir,

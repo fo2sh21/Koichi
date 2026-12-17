@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,7 +58,7 @@ function makeRc(runId: string) {
       { from: "r2", to: "stop-1" },
     ],
   };
-  const desugared = desugarManifest(manifest, { projectRoot: root });
+  const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
   const persisted: PersistedGraphState = {
     runId,
     manifest,

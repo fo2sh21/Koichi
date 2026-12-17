@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,12 +34,12 @@ function seed(): { deps: SessionDeps; sessionId: string; checkpointId: number } 
   writeFileSync(join(root, "a.txt"), "v0");
   const db = openLog(":memory:");
   const sessions = new SessionStore(db);
-  const deps = { db, sessions, stateDir } as unknown as SessionDeps;
+  const deps = { catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps;
   const sessionId = sessions.create({ projectRoot: root, mode: "build", title: "S" }).sessionId;
   const t1 = sessions.beginTurn(sessionId).runId;
   startRun(db, t1);
   appendTranscript(db, t1, [user("hello")]);
-  const checkpointId = createCheckpoint(db, t1, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
+  const checkpointId = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
   appendTranscript(db, t1, [assistant("hi")]);
   appendEvent(db, t1, "run.completed", {}, { actor: "kernel" });
   db.query("UPDATE checkpoints SET expired_at = ? WHERE id = ?").run(new Date().toISOString(), checkpointId);

@@ -4,10 +4,12 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { pruneIndexes } from "../index/prune.ts";
 import { enableWorkspaceWatching } from "../core/store/watcher.ts";
+import type { ToolCatalog } from "../tools/catalog.ts";
 import { startDaemon } from "./server.ts";
 import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
 
 export interface ServeOptions {
+  catalog: ToolCatalog;
   stateDir?: string;
   db?: Database;
   dbPath?: string;
@@ -15,7 +17,7 @@ export interface ServeOptions {
   idleExitMs?: number;
 }
 
-export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCode: number; output: unknown }> {
+export async function runServeCommand(opts: ServeOptions): Promise<{ exitCode: number; output: unknown }> {
   const stateDir = opts.stateDir ?? defaultStateDir();
   try {
     cleanupOldScratchDirs();
@@ -26,6 +28,7 @@ export async function runServeCommand(opts: ServeOptions = {}): Promise<{ exitCo
   let daemon;
   try {
     daemon = await startDaemon({
+      catalog: opts.catalog,
       stateDir,
       db,
       stdio: opts.stdio,

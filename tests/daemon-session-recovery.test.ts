@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,7 +87,7 @@ describe("daemon session recovery", () => {
         : { finalAnswer: "all done", stopReason: "completed" },
     );
     const factory = () => provider;
-    const daemon1 = await startDaemon({ stateDir: p.stateDir, dbPath: p.dbPath, providerFactory: factory, pollMs: 25 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), stateDir: p.stateDir, dbPath: p.dbPath, providerFactory: factory, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     await initialize(client1);
     let sessionId = "";
@@ -105,7 +106,7 @@ describe("daemon session recovery", () => {
       await daemon1.close();
     }
 
-    const daemon2 = await startRestarted({ stateDir: p.stateDir, dbPath: p.dbPath, providerFactory: factory, pollMs: 25 });
+    const daemon2 = await startRestarted({ catalog: defaultCatalog(), stateDir: p.stateDir, dbPath: p.dbPath, providerFactory: factory, pollMs: 25 });
     try {
       const client2 = attach(await dial(daemon2.endpoint));
       await initialize(client2);
@@ -134,7 +135,7 @@ describe("daemon session recovery", () => {
     const p = paths("lma-sess-orph-");
     const provider = scripted([{ finalAnswer: "fine", stopReason: "completed" }]);
     const db = openLog(p.dbPath);
-    const daemon1 = await startDaemon({ stateDir: p.stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), stateDir: p.stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     await initialize(client1);
     let sessionId = "";
@@ -152,7 +153,7 @@ describe("daemon session recovery", () => {
     db.close();
 
     const db2 = openLog(p.dbPath);
-    const daemon2 = await startRestarted({ stateDir: p.stateDir, db: db2, providerFactory: () => provider, pollMs: 25 });
+    const daemon2 = await startRestarted({ catalog: defaultCatalog(), stateDir: p.stateDir, db: db2, providerFactory: () => provider, pollMs: 25 });
     try {
       const client2 = attach(await dial(daemon2.endpoint));
       await initialize(client2);

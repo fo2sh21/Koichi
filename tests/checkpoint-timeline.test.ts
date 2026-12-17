@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,16 +54,16 @@ async function setup() {
   const src = sessions.create({ projectRoot: root, mode: "build" }).sessionId;
   const t1 = sessions.beginTurn(src).runId;
   startRun(db, t1);
-  const c = createCheckpoint(db, t1, { label: "PRE_TURN", projectRoot: root, stateDir });
+  const c = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
   appendTranscript(db, t1, [{ source: "user", item: { kind: "user_text", text: "make a.txt say v1" } }]);
   await write(db, t1, root, stateDir, "a.txt", "v1");
-  createCheckpoint(db, t1, { label: "after-write", projectRoot: root, stateDir });
+  createCheckpoint(db, t1, { registry: defaultRegistry(), label: "after-write", projectRoot: root, stateDir });
   appendEvent(db, t1, "model.turn", { text: "done" }, { actor: "model", tokensIn: 50, tokensOut: 7, costUsd: 0.25 });
   appendTranscript(db, t1, [
     { source: "model", item: { kind: "assistant", text: "Changed a.txt to v1 as asked.", reasoning: [], toolCalls: [] } },
   ]);
   appendEvent(db, t1, "run.completed", {}, { actor: "kernel" });
-  const deps = { db, sessions, stateDir } as unknown as SessionDeps;
+  const deps = { catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps;
   return { db, root, deps, src, id: String(c.checkpointId) };
 }
 

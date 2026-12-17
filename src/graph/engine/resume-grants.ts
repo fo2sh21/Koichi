@@ -7,7 +7,7 @@ import { argHash, recordDenial, recordGrant, type GrantRecord } from "../../gate
 import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck } from "../../tools/write_file.ts";
-import type { PendingProposalState, ResumeGraphOptions } from "./types.ts";
+import type { PendingProposalState, ResolvedResumeOptions, ResumeGraphOptions } from "./types.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 
 export interface PendingGrantContext {
@@ -24,7 +24,7 @@ export interface PendingGrantContext {
   constraints?: readonly ConstraintSpec[];
 }
 
-export function resumeGrantContext(db: Database, runId: string, opts: ResumeGraphOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): PendingGrantContext {
+export function resumeGrantContext(db: Database, runId: string, opts: ResolvedResumeOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): PendingGrantContext {
   return {
     mode: opts.mode,
     projectRoot: opts.projectRoot,
@@ -99,7 +99,7 @@ export function grantPendingRunScope(db: Database, runId: string, pending: Pendi
   return grant;
 }
 
-export function grantForResume(db: Database, runId: string, pending: PendingProposalState, opts: ResumeGraphOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): void {
+export function grantForResume(db: Database, runId: string, pending: PendingProposalState, opts: ResolvedResumeOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): void {
   const grant = withLogWriteRetry("grant.recorded", () => grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, planEnvelope, activeToolsets)));
   opts.onRunGrant?.(grant);
 }

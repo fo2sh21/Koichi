@@ -33,13 +33,14 @@ export async function runQuotaCommand(
   opts: {
     stateDir: string;
     projectRoot: string;
+    knownTools: ReadonlySet<string>;
     all?: boolean;
     displaySources?: readonly DisplayQuotaSource[];
     emitWarning?: (line: string) => void;
   },
   reader: QuotaReader = (source) => source.read(),
 ): Promise<{ exitCode: number; output: string }> {
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
   for (const w of op.warnings) console.error(sanitizeCliText(w));
   const outerEmit = opts.emitWarning;
   const emit = outerEmit === undefined ? undefined : (line: string) => outerEmit(sanitizeCliText(line));

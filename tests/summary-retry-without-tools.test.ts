@@ -77,7 +77,7 @@ describe("a summary that calls a tool is retried without tools", () => {
     const db = openLog(":memory:");
     const runId = "r-summary-tool-choice";
     startRun(db, runId);
-    const desugared = desugarManifest(manifest, { projectRoot: root });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       v: 2,
       runId,

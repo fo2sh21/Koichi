@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +48,7 @@ describe("m3a proof: approvals surface", () => {
       { finalAnswer: "skipped it", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     ]);
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {

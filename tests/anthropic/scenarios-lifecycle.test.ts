@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -178,7 +179,7 @@ describe("Anthropic mock-wire scenarios 5-8", () => {
         .map((r) => loadTranscriptItem(db, r.blob_ref));
       expect(assistants[1]!.kind === "assistant" && assistants[1]!.reasoning[0]).toEqual({ field: "thinking", text: "", dropped: "secret" });
       expect(JSON.stringify(readRun(db, "anth-s6"))).not.toContain(secretVal);
-      expect(auditRun(db, "anth-s6", stateDir).unredactedSecretsFound).toBe(0);
+      expect(auditRun(db, "anth-s6", stateDir, defaultRegistry()).unredactedSecretsFound).toBe(0);
     } finally {
       db.close();
     }
@@ -267,7 +268,7 @@ describe("Anthropic mock-wire scenarios 5-8", () => {
       });
       expect(out.status).toBe("succeeded");
 
-      const audit = auditRun(db, "anth-s8", stateDir);
+      const audit = auditRun(db, "anth-s8", stateDir, defaultRegistry());
       expect(audit.ok).toBe(true);
       expect(audit.statusMatchesRebuild).toBe(true);
       expect(audit.countersMatchRebuild).toBe(true);

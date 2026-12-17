@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../tools/registry.ts";
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -22,6 +23,7 @@ import { treePatch } from "./tree-patch.ts";
 
 export interface LandContext {
   db: Database;
+  registry: ToolRegistry;
   stateDir: string;
   projectRoot: string;
   confirm?: (question: string) => Promise<boolean>;
@@ -116,7 +118,7 @@ async function landCommit(
   const rels = landable.map((x) => x.rel);
   const verdicts = [];
   for (let i = 0; i < rels.length; i += 500) {
-    verdicts.push(check("git_commit", { message: opts.message, paths: rels.slice(i, i + 500) }, { mode: "build", projectRoot: ctx.projectRoot, stateDir: ctx.stateDir }));
+    verdicts.push(check("git_commit", { message: opts.message, paths: rels.slice(i, i + 500) }, { mode: "build", projectRoot: ctx.projectRoot, stateDir: ctx.stateDir, registry: ctx.registry }));
   }
   const v = verdicts.find((x) => x.verdict === "deny") ?? verdicts.find((x) => x.verdict === "ask") ?? verdicts[0]!;
   if (v.verdict === "deny") throw new Error(`land refused: ${v.reason}`);

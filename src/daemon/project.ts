@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../tools/registry.ts";
 import type { LogEvent } from "../core/event-log.ts";
 import type { EventItem } from "../protocol/events.ts";
 import {
@@ -18,6 +19,8 @@ import { projectTranscriptAppend, projectTranscriptRewrite } from "./project-tra
 export interface ProjectOptions {
   loadBlob?: (ref: string) => unknown;
   proposalArgs?: (proposalEventId: number) => { tool: string; args: unknown } | null;
+  /** Without it a proposal's tool is unknown, so its ask is never offered as grantable or session-allowable. */
+  registry?: ToolRegistry;
   pausedProposalBefore?: (runId: string, rowId: number) => number | null;
   pausedEventBefore?: (runId: string, rowId: number) => number | null;
 }

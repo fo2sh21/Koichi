@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -165,9 +166,9 @@ describe("store gc", () => {
     try {
       startRun(db, "r1");
       writeFileSync(join(root, "a.txt"), "old-bytes");
-      const oldCk = createCheckpoint(db, "r1", { label: "old", projectRoot: root, stateDir });
+      const oldCk = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "old", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "new-bytes");
-      createCheckpoint(db, "r1", { label: "new", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "new", projectRoot: root, stateDir });
       ageCheckpoint(db, oldCk.checkpointId, 40);
       const t0 = Date.now();
       oldify(stateDir, t0 - 60_000);
@@ -187,9 +188,9 @@ describe("store gc", () => {
     try {
       startRun(db, "r1");
       writeFileSync(join(root, "a.txt"), "pinned-bytes");
-      const oldCk = createCheckpoint(db, "r1", { label: "old", projectRoot: root, stateDir });
+      const oldCk = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "old", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "newer-bytes");
-      createCheckpoint(db, "r1", { label: "new", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "new", projectRoot: root, stateDir });
       setCheckpointPinned(db, oldCk.checkpointId, true);
       ageCheckpoint(db, oldCk.checkpointId, 40);
       const t0 = Date.now();

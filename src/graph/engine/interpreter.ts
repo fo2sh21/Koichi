@@ -23,7 +23,7 @@ import {
 import { executeVerifyNode } from "../verifier.ts";
 import { cleanupRunBackgroundAtEnd } from "./background-cleanup.ts";
 
-import type { CursorFrame, GraphExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
+import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
 import {
   InterruptedError,
   LogUnwritableFailure,
@@ -80,7 +80,7 @@ export async function executeFromState(
   db: Database,
   desugared: DesugaredGraph,
   persisted: PersistedGraphState,
-  opts: GraphExecutorOptions,
+  opts: ResolvedExecutorOptions,
   resumeCtx: ResumeContext,
 ): Promise<GraphRunOutcome> {
   normalizeLegacyDoneFrames(persisted.cursor);
@@ -352,6 +352,7 @@ export async function executeFromState(
               const ckpt = withLogWriteRetry("createCheckpoint", () =>
                 createCheckpoint(db, runId, {
                   label,
+                  registry: rcRegistry(rc),
                   projectRoot: opts.projectRoot,
                   allowedRoots: opts.outsideRootPolicy?.allowedRoots,
                   paths: paths ? [...paths] : undefined,

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,7 +34,7 @@ async function setup(factory: () => Provider): Promise<Setup> {
   writeFileSync(join(root, "f.txt"), "file-bytes");
   const db = openLog(":memory:");
   tamperRoot = root;
-  const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: factory, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   await initialize(client);
   return { daemon, client, root };
@@ -181,7 +182,7 @@ describe("daemon session verify ask", () => {
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, "f.txt"), "file-bytes");
     tamperRoot = root;
-    const daemon1 = await startDaemon({ stateDir, dbPath, providerFactory: editProvider, pollMs: 25 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), stateDir, dbPath, providerFactory: editProvider, pollMs: 25 });
     const client1 = attach(await dial(daemon1.endpoint));
     let sessionId = "";
     let turnId = "";
@@ -215,7 +216,7 @@ describe("daemon session verify ask", () => {
       client1.close();
       await daemon1.close();
     }
-    const daemon2 = await startRestarted({ stateDir, dbPath, providerFactory: editProvider, pollMs: 25 });
+    const daemon2 = await startRestarted({ catalog: defaultCatalog(), stateDir, dbPath, providerFactory: editProvider, pollMs: 25 });
     const client2 = attach(await dial(daemon2.endpoint));
     try {
       await initialize(client2);

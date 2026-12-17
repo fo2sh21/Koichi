@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,7 +41,7 @@ function capture(): { out: string[]; err: string[]; io: ExecIO } {
 
 function readTurns(provider: Provider, stateDir: string) {
   const db = openLog(":memory:");
-  return startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 10 });
+  return startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 10 });
 }
 
 function verifyProvider(root: string): Provider {
@@ -286,7 +287,7 @@ describe("exec-schema-approve", () => {
   }
 
   function daemonFor(provider: Provider, stateDir: string) {
-    return startDaemon({ stateDir, db: openLog(":memory:"), providerFactory: () => provider, pollMs: 10 });
+    return startDaemon({ catalog: defaultCatalog(), stateDir, db: openLog(":memory:"), providerFactory: () => provider, pollMs: 10 });
   }
 
   function answer(text: string): Provider {

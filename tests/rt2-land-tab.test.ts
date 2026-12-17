@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -45,7 +46,7 @@ test("#185: land --commit keeps control-character and .git paths out and says so
   let id = 0;
   try {
     startRun(db, "turn1");
-    const pre = createCheckpoint(db, "turn1", { label: "PRE_TURN", projectRoot: root, stateDir });
+    const pre = createCheckpoint(db, "turn1", { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
     const blobs: { hash: string; kind: "blob"; data: Buffer }[] = [];
     const file = (name: string, content: string): TreeEntry => {
       const data = Buffer.from(content);

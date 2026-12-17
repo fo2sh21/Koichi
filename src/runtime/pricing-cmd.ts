@@ -7,6 +7,7 @@ import { loadRegistryPriceCatalog } from "./provider-registry.ts";
 export interface PricingCommandOptions {
   stateDir: string;
   projectRoot: string;
+  knownTools: ReadonlySet<string>;
   fetch?: typeof fetch;
   nowMs?: () => number;
   writeErr?: (line: string) => void;
@@ -30,7 +31,7 @@ function splitModelSpec(spec: string): { provider: string; model: string } {
 
 export async function runPricingRefreshCommand(opts: PricingCommandOptions): Promise<{ exitCode: number; output: string }> {
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
   for (const w of op.warnings) writeErr(w);
 
   let fetchFailed = false;
@@ -58,7 +59,7 @@ export async function runPricingRefreshCommand(opts: PricingCommandOptions): Pro
 export function runPricingShowCommand(spec: string, opts: PricingCommandOptions): { exitCode: number; output: string } {
   const { provider, model } = splitModelSpec(spec);
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot);
+  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
   for (const w of op.warnings) writeErr(w);
 
   const loaded = loadRegistryPriceCatalog({

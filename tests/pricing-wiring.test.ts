@@ -1,3 +1,5 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -235,7 +237,7 @@ describe("provider usage priceSource and replay/audit compatibility", () => {
       expect(replay.status).toBe("succeeded");
       expect(replay.estimatedCostUsd).toBeCloseTo(resp.usage!.priceUsd!, 12);
 
-      const audit = auditRun(db, "run-src", state);
+      const audit = auditRun(db, "run-src", state, defaultRegistry());
       expect(audit.ok).toBe(true);
     } finally {
       db.close();
@@ -305,7 +307,7 @@ describe("pricing registry wiring and CLI commands", () => {
     const fixedNow = Date.UTC(2026, 10, 19, 12, 0, 0);
     const warnings: string[] = [];
 
-    const ok = await runPricingRefreshCommand({
+    const ok = await runPricingRefreshCommand({ knownTools: defaultCatalog().knownTools,
       stateDir: state,
       projectRoot: proj,
       nowMs: () => fixedNow,
@@ -319,7 +321,7 @@ describe("pricing registry wiring and CLI commands", () => {
     expect(ok.output).toBe(`prices: fetched, fetched ${new Date(fixedNow).toISOString()}, 2 models`);
     expect(warnings).toEqual([]);
 
-    const fail = await runPricingRefreshCommand({
+    const fail = await runPricingRefreshCommand({ knownTools: defaultCatalog().knownTools,
       stateDir: state,
       projectRoot: proj,
       nowMs: () => fixedNow + 1000,
@@ -345,13 +347,13 @@ describe("pricing registry wiring and CLI commands", () => {
       "utf8",
     );
 
-    const fromCfg = runPricingShowCommand("custom/m", { stateDir: state, projectRoot: proj, nowMs: () => OFFPEAK_MS });
+    const fromCfg = runPricingShowCommand("custom/m", { knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj, nowMs: () => OFFPEAK_MS });
     expect(fromCfg.exitCode).toBe(0);
     expect(fromCfg.output).toBe(
       ["custom/m (config)", "input       2", "cacheRead   2", "cacheWrite  2", "output      6"].join("\n"),
     );
 
-    const fromCatPeak = runPricingShowCommand("my-ds/deepseek-chat", {
+    const fromCatPeak = runPricingShowCommand("my-ds/deepseek-chat", { knownTools: defaultCatalog().knownTools,
       stateDir: state,
       projectRoot: proj,
       nowMs: () => PEAK_MS,
@@ -361,7 +363,7 @@ describe("pricing registry wiring and CLI commands", () => {
       ["my-ds/deepseek-chat (catalog)", "input       2", "cacheRead   0.2", "cacheWrite  3", "output      8"].join("\n"),
     );
 
-    const missing = runPricingShowCommand("deepseek/unknown-model", {
+    const missing = runPricingShowCommand("deepseek/unknown-model", { knownTools: defaultCatalog().knownTools,
       stateDir: state,
       projectRoot: proj,
       nowMs: () => OFFPEAK_MS,

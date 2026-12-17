@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +41,7 @@ describe("fl-rejected-gaps: every rejected answer is logged", () => {
   test("a project decision on a live ask is logged as approval.rejected", async () => {
     const { root, stateDir } = scratch("lma-fl-rej-project-");
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {
@@ -64,7 +65,7 @@ describe("fl-rejected-gaps: every rejected answer is logged", () => {
     const { root, stateDir } = scratch("lma-fl-rej-flood-");
     writeFileSync(join(root, "f.txt"), "x");
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => scripted([]), pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {

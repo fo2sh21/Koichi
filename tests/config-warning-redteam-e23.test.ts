@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ test("pricing warnings from user config do not carry raw ESC to stderr", () => {
   const evil = `${ESC}[2Jevil`;
   writeFileSync(join(base, "config.json"), JSON.stringify({ approvals: { allow: [evil] } }), "utf8");
   const lines: string[] = [];
-  runPricingShowCommand("opencode-go/unknown-model-xyz", { stateDir, projectRoot: root, writeErr: (l) => lines.push(l) });
+  runPricingShowCommand("opencode-go/unknown-model-xyz", { knownTools: defaultCatalog().knownTools, stateDir, projectRoot: root, writeErr: (l) => lines.push(l) });
   const joined = lines.join("\n");
   expect(joined.includes(ESC)).toBe(false);
 });

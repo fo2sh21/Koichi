@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -89,7 +90,7 @@ async function startWithAgent(agentScopes: Scope[]): Promise<Harness> {
   const kp = generateKeyPair();
   const { store } = ClientStore.load(dir, db);
   const rec = store.pair(db, { name: "reader", kind: "agent", scopes: agentScopes, publicKey: kp.publicKey });
-  const daemon = await startDaemon({
+  const daemon = await startDaemon({ catalog: defaultCatalog(),
     stateDir: dir,
     db,
     requireAuth: true,
@@ -300,7 +301,7 @@ describe("daemon auth scopes", () => {
       join(dir, "clients.json"),
       JSON.stringify([{ clientId: "ghost", name: "ghost", kind: "agent", scopes: ["admin"], projects: [], publicKey: generateKeyPair().publicKey, createdAt: new Date().toISOString() }]),
     );
-    const daemon = await startDaemon({ stateDir: dir, db, requireAuth: true, keyBackend: fileKeyBackend(join(dir, "keys")), unauthTimeoutMs: 5000 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, requireAuth: true, keyBackend: fileKeyBackend(join(dir, "keys")), unauthTimeoutMs: 5000 });
     try {
       const hostPub = readFileSync(join(dir, "host.pub"), "utf8").trim();
       const rejected = readRun(db, "daemon-clients").filter((e) => e.kind === "client.rejected");
@@ -327,7 +328,7 @@ describe("daemon auth scopes", () => {
   test("closeClient drops that client's connection at once", async () => {
     const dir = mkdtempSync(join(tmpdir(), "daemon-auth-close-"));
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir: dir, db, requireAuth: true, keyBackend: fileKeyBackend(join(dir, "keys")), unauthTimeoutMs: 5000 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, requireAuth: true, keyBackend: fileKeyBackend(join(dir, "keys")), unauthTimeoutMs: 5000 });
     try {
       const daemonId = readFileSync(join(dir, "daemon-id"), "utf8").trim();
       const backend = fileKeyBackend(join(dir, "keys"));

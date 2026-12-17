@@ -174,7 +174,7 @@ describe("gateway classification", () => {
   });
   test("built-in tools get the default classification", () => {
     const { root } = setup("builtin-class");
-    const now = check("current_time", {}, { mode: "build", projectRoot: root });
+    const now = check("current_time", {}, { registry: defaultRegistry(), mode: "build", projectRoot: root });
     expect(now.verdict).toBe("allow");
     expect(now.classification).toEqual({
       effectClass: "read",
@@ -183,7 +183,7 @@ describe("gateway classification", () => {
       outsideWrite: false,
       runsProjectCode: false,
     });
-    const read = check("read_file", { path: "a.txt" }, { mode: "build", projectRoot: root });
+    const read = check("read_file", { path: "a.txt" }, { registry: defaultRegistry(), mode: "build", projectRoot: root });
     expect(read.verdict).toBe("allow");
     expect(read.classification).toEqual({
       effectClass: "read",

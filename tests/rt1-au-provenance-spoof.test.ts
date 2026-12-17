@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,7 +105,7 @@ describe("au-3: approval provenance must be server-set, never client-stamped", (
     const { store } = ClientStore.load(stateDir, db);
     const kp = generateKeyPair();
     const rec = store.pair(db, { name: "agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: kp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => provider,
@@ -145,7 +146,7 @@ describe("au-3: approval provenance must be server-set, never client-stamped", (
     const { store } = ClientStore.load(stateDir, db);
     const kp = generateKeyPair();
     const rec = store.pair(db, { name: "agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: kp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => provider,

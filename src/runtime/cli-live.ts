@@ -1,3 +1,4 @@
+import type { ToolCatalog } from "../tools/catalog.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { liveModel } from "./live-model.ts";
 import { loadCliOperatorConfig } from "./operator-setup.ts";
@@ -6,6 +7,7 @@ import { loadRegistryPriceCatalog, splitSpec } from "./provider-registry.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
 
 export function resolveCliLiveOptions(
+  catalog: ToolCatalog,
   flagProviders: string[],
   stateDir: string,
   projectRoot: string,
@@ -19,7 +21,7 @@ export function resolveCliLiveOptions(
       quota: ReturnType<typeof buildQuotaGate>;
     }
   | { ok: false; exitCode: number; output: string } {
-  const op = loadCliOperatorConfig(stateDir, projectRoot);
+  const op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
   for (const w of op.warnings) console.error(sanitizeCliText(w));
   const primarySpec = flagProviders.length > 0 ? flagProviders[flagProviders.length - 1] : op.provider;
   const primaryId = splitSpec(primarySpec ?? "opencode-go").name;

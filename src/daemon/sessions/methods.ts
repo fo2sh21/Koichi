@@ -5,7 +5,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
-import { requireSession, startTurn, type SessionDeps } from "./turns.ts";
+import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
 import { ledgerConfirm, ledgerList, ledgerRemove } from "./ledger-methods.ts";
@@ -41,7 +41,7 @@ export function toSession(rec: SessionRecord): Record<string, unknown> {
 
 function modelResolves(deps: SessionDeps, model: string, projectRoot: string): boolean {
   try {
-    return resolveCliLiveOptions([model], deps.stateDir, projectRoot).ok;
+    return resolveCliLiveOptions(deps.catalog, [model], deps.stateDir, projectRoot).ok;
   } catch {
     return false;
   }
@@ -169,7 +169,7 @@ export async function handleSessionMethod(
     if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > EXPORT_MAX_BYTES) {
       throw jsonRpcError(ERROR_CODES.invalid_params, "chunkSize must be between 1 and 52428800");
     }
-    const payloadText = buildSessionExport(deps.db, p.sessionId, p.format);
+    const payloadText = buildSessionExport(deps.db, p.sessionId, p.format, sessionRegistry(deps, deps.sessions.get(p.sessionId)));
     const exportId = `export-${randomBytes(8).toString("hex")}`;
     const db = deps.db;
     const send = (m: string, q: unknown): void => ctx.sendNotification(m, q);
@@ -194,7 +194,7 @@ export async function handleSessionMethod(
   }
   if (method === "models.list") {
     const p = params as { projectRoot?: string };
-    return listModels(deps.stateDir, p.projectRoot ?? process.cwd());
+    return listModels(deps.stateDir, p.projectRoot ?? process.cwd(), deps.catalog.knownTools);
   }
   if (method === "usage.get") {
     const p = params as { sessionId: string };

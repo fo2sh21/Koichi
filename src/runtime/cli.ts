@@ -1,3 +1,7 @@
+import { catalogExecOpts } from "../tools/code-graph-registry.ts";
+import { loadCliOperatorConfig } from "./operator-setup.ts";
+import type { ToolCatalog } from "../tools/catalog.ts";
+import { defaultCatalog } from "../tools/catalog.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -158,7 +162,7 @@ export interface TierMatrixAuditResult {
 }
 
 export function auditToolsTierMatrix(
-  toolSet: AuditToolSet = defaultRegistry(),
+  toolSet: AuditToolSet,
   probeOpts?: { projectRoot?: string; stateDir?: string },
 ): TierMatrixAuditResult {
   const registry = toolRecord(toolSet);
@@ -181,9 +185,11 @@ export function auditToolsTierMatrix(
     }
   }
 
-  if (probeOpts?.projectRoot && registry === defaultRegistry().byName) {
+  const builtIn = defaultRegistry();
+  if (probeOpts?.projectRoot && registry === builtIn.byName) {
     const planReadVerdict = check("read_file", { path: "package.json" }, {
       mode: "plan",
+      registry: builtIn,
       projectRoot: probeOpts.projectRoot,
       stateDir: probeOpts.stateDir,
     });
@@ -192,6 +198,7 @@ export function auditToolsTierMatrix(
     }
     const planWriteVerdict = check("write_file", { path: "probe.txt", content: "x" }, {
       mode: "plan",
+      registry: builtIn,
       projectRoot: probeOpts.projectRoot,
       stateDir: probeOpts.stateDir,
     });
@@ -203,6 +210,7 @@ export function auditToolsTierMatrix(
       { path: ".git/hooks/pre-commit", content: "#!/bin/sh\n" },
       {
         mode: "build",
+        registry: builtIn,
         projectRoot: probeOpts.projectRoot,
         stateDir: probeOpts.stateDir,
         planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write", allowOutsideRoot: false },
@@ -221,8 +229,8 @@ export function auditToolsTierMatrix(
 export function auditRun(
   db: Database,
   runId: string,
-  stateDir?: string,
-  toolSet: AuditToolSet = defaultRegistry(),
+  stateDir: string | undefined,
+  toolSet: AuditToolSet,
 ): AuditReport {
   const registry = toolRecord(toolSet);
   const runRow = db.query("SELECT status, tier, profile FROM runs WHERE id = ?").get(runId) as {
@@ -372,7 +380,14 @@ export function auditRun(
   };
 }
 
+/** Policy approvals are keyed to the registry this project's sessions get, so they match what turns load. */
+function projectRegistry(catalog: ToolCatalog, stateDir: string, projectRoot: string): ToolRegistry {
+  const op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
+  return catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry;
+}
+
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
+  const catalog = defaultCatalog();
   const args = [...argv];
   const getFlag = (name: string): string | undefined => {
     const idx = args.indexOf(name);
@@ -485,7 +500,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "audit") {
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts audit <runId> [--db path]");
-      const report = auditRun(db, runId, stateDir);
+      const report = auditRun(db, runId, stateDir, projectRegistry(catalog, stateDir, projectRoot));
       return { exitCode: report.ok ? 0 : 1, output: report };
     }
 
@@ -505,11 +520,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "checkpoint" && args[1] === "bisect") {
-      return await runBisect(args.slice(2), { db, stateDir, projectRoot });
+      return await runBisect(args.slice(2), { db, registry: catalog.base, stateDir, projectRoot });
     }
 
     if (cmd === "checkpoint" && args[1] === "land") {
-      return await runLand(args.slice(2), { db, stateDir, projectRoot });
+      return await runLand(args.slice(2), { db, registry: catalog.base, stateDir, projectRoot });
     }
 
     if (cmd === "checkpoint" && isCheckpointSubcommand(args[1])) {
@@ -522,6 +537,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const label = getFlag("--label");
       const ckpt = createCheckpoint(db, runId, {
         label,
+        registry: projectRegistry(catalog, stateDir, projectRoot),
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
@@ -539,6 +555,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         );
       }
       const res = await rollbackToCheckpoint(db, runId, Number(ckptIdStr), {
+        registry: projectRegistry(catalog, stateDir, projectRoot),
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
@@ -573,6 +590,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const manifest = JSON.parse(readFileSync(resolve(manifestPath), "utf8")) as GraphManifestSpec;
       const runId = getFlag("--run-id") ?? `run-${Date.now()}`;
       const setup = resolveGraphRunSetup({
+        catalog,
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
         projectRoot,
         stateDir,
@@ -613,11 +631,12 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         throw new Error("usage: cli.ts resume <runId> [--grant-scope run]");
       }
 
-      const live = resolveCliLiveOptions(getFlags("--provider"), stateDir, projectRoot);
+      const live = resolveCliLiveOptions(catalog, getFlags("--provider"), stateDir, projectRoot);
       if (!live.ok) return { exitCode: live.exitCode, output: live.output };
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
-      const policy = loadProjectPolicy(stateDir, projectRoot, defaultRegistry().version);
+      const resumeTools = resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode));
+      const policy = loadProjectPolicy(stateDir, projectRoot, (resumeTools.registry ?? catalog.base).version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -642,7 +661,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-        ...resumeCodeGraphOpts(db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode)),
+        ...resumeTools,
         permissions: mergePermissions(
           DEFAULT_TABLE,
           op.permissions,
@@ -663,7 +682,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "policy") {
-      return runPolicyCommand(args.slice(1), { stateDir, projectRoot });
+      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: projectRegistry(catalog, stateDir, projectRoot).version });
     }
 
     if (cmd === "procs") {
@@ -671,7 +690,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "quota") {
-      return runQuotaCommand({ stateDir, projectRoot, all: hasFlag("--all") });
+      return runQuotaCommand({ stateDir, projectRoot, knownTools: catalog.knownTools, all: hasFlag("--all") });
     }
 
     if (cmd === "clients") {
@@ -688,10 +707,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "pricing") {
       const sub = args[1];
       if (sub === "refresh") {
-        return await runPricingRefreshCommand({ stateDir, projectRoot });
+        return await runPricingRefreshCommand({ stateDir, projectRoot, knownTools: catalog.knownTools });
       }
       if (sub === "show") {
-        return runPricingShowCommand(args[2] ?? "", { stateDir, projectRoot });
+        return runPricingShowCommand(args[2] ?? "", { stateDir, projectRoot, knownTools: catalog.knownTools });
       }
       throw new Error("usage: cli.ts pricing <refresh|show <provider>/<model>>");
     }
@@ -721,6 +740,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       return await runCalibrateCommand({
         stateDir,
         projectRoot,
+        knownTools: catalog.knownTools,
         provider,
         model: getFlag("--model"),
         ...(contextTokens !== undefined ? { contextTokens } : {}),
@@ -751,6 +771,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "serve") {
       return await runServeCommand({
+        catalog,
         db,
         stateDir,
         stdio: hasFlag("--stdio"),

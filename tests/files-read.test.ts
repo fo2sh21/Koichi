@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -45,7 +46,7 @@ async function boot(): Promise<{ stateDir: string; db: ReturnType<typeof openLog
   dirs.push(stateDir);
   const db = openLog(":memory:");
   dbs.push(db);
-  daemon = await startDaemon({ stateDir, db, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")), unauthTimeoutMs: 5000 });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")), unauthTimeoutMs: 5000 });
   const admin = await connectLocal({ stateDir, keyBackend: fileKeyBackend(join(stateDir, "keys")) }, INFO);
   return { stateDir, db, admin };
 }
@@ -241,7 +242,7 @@ test("a client scoped to another project gets not_found for the session", async 
   const kp = generateKeyPair();
   const { store } = ClientStore.load(stateDir, db);
   const rec = store.pair(db, { name: "restricted", kind: "agent", scopes: ["read"], projects: [otherRoot], publicKey: kp.publicKey });
-  daemon = await startDaemon({ stateDir, db, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")), unauthTimeoutMs: 5000 });
+  daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, requireAuth: true, keyBackend: fileKeyBackend(join(stateDir, "keys")), unauthTimeoutMs: 5000 });
   const admin = await connectLocal({ stateDir, keyBackend: fileKeyBackend(join(stateDir, "keys")) }, INFO);
   try {
     const sessionId = await makeSession(admin, root);

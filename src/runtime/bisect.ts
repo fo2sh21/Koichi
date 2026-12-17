@@ -1,3 +1,4 @@
+import type { ToolRegistry } from "../tools/registry.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { stripGlobalFlags } from "./store-cmd.ts";
 
 export interface BisectContext {
   db: Database;
+  registry: ToolRegistry;
   stateDir: string;
   projectRoot: string;
   confirm?: (question: string) => Promise<boolean>;
@@ -114,7 +116,7 @@ export async function runBisect(rawArgs: string[], ctx: BisectContext): Promise<
     throw new Error("good or bad is not a searchable checkpoint (pre-restore or expired)");
   }
 
-  const v = check("run_cmd", { command: a.command }, { mode: "build", projectRoot: ctx.projectRoot, stateDir: ctx.stateDir });
+  const v = check("run_cmd", { command: a.command }, { mode: "build", projectRoot: ctx.projectRoot, stateDir: ctx.stateDir, registry: ctx.registry });
   if (v.verdict === "deny") throw new Error(`bisect refused: ${v.reason}`);
   if (v.verdict === "ask" && !a.yes) {
     if (!(await (ctx.confirm ?? ttyConfirm)(`Run "${a.command}" in up to ${list.length} scratch copies?`))) {

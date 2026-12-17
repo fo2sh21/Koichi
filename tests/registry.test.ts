@@ -79,17 +79,17 @@ describe("gateway schema parse (#15a)", () => {
   writeFileSync(join(root, "a.txt"), "hi");
 
   test("unknown keys are rejected", () => {
-    const v = check("read_file", { path: "a.txt", extra: 1 }, { mode: "build", projectRoot: root });
+    const v = check("read_file", { path: "a.txt", extra: 1 }, { registry: defaultRegistry(), mode: "build", projectRoot: root });
     expect(v.verdict).toBe("deny");
     expect(v.reason).toBe("unknown argument: extra");
   });
 
   test("existing deny strings win when the tool's own check also rejects", () => {
-    expect(check("write_file", { path: "b.txt", content: "x", contentRef: "r" }, { mode: "build", projectRoot: root }).reason).toBe(
+    expect(check("write_file", { path: "b.txt", content: "x", contentRef: "r" }, { registry: defaultRegistry(), mode: "build", projectRoot: root }).reason).toBe(
       "external contentRef is forbidden in write_file args",
     );
-    expect(check("read_file", { path: 42 }, { mode: "build", projectRoot: root }).reason).toBe("path must be a non-empty string");
-    expect(check("write_file", { path: "b.txt", content: "x", mode: "append" }, { mode: "build", projectRoot: root }).reason).toBe(
+    expect(check("read_file", { path: 42 }, { registry: defaultRegistry(), mode: "build", projectRoot: root }).reason).toBe("path must be a non-empty string");
+    expect(check("write_file", { path: "b.txt", content: "x", mode: "append" }, { registry: defaultRegistry(), mode: "build", projectRoot: root }).reason).toBe(
       "mode must be 'overwrite' or 'create_only'",
     );
   });
@@ -115,7 +115,7 @@ describe("gateway schema parse (#15a)", () => {
     const v = check(
       "write_file",
       { path: "n.txt", content: "c", mode: null },
-      { mode: "build", projectRoot: root, planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write" } },
+      { registry: defaultRegistry(), mode: "build", projectRoot: root, planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "file_write" } },
     );
     expect(v.verdict).toBe("allow");
     expect(wireSchemaJcs(writeFileTool)).not.toContain("null");
@@ -123,7 +123,7 @@ describe("gateway schema parse (#15a)", () => {
 
   test("args are validated, not transformed", () => {
     const args = { path: "a.txt" };
-    check("read_file", args, { mode: "build", projectRoot: root });
+    check("read_file", args, { registry: defaultRegistry(), mode: "build", projectRoot: root });
     expect(args).toEqual({ path: "a.txt" });
   });
 
@@ -147,7 +147,7 @@ describe("envelope defaults from registry metadata (#15c)", () => {
 
   test("default registry: same allowedTools as before M0.2", () => {
     const root = tmp();
-    expect(desugarManifest(reasonGraph("file_write"), { projectRoot: root }).planEnvelope.allowedTools).toEqual([
+    expect(desugarManifest(reasonGraph("file_write"), { registry: defaultRegistry(), projectRoot: root }).planEnvelope.allowedTools).toEqual([
       "ask_user",
       "current_time",
       "delete_path",
@@ -183,7 +183,7 @@ describe("envelope defaults from registry metadata (#15c)", () => {
 
 describe("registry pinning", () => {
   test("snapshots carry per-tool fingerprints; parity compares only the used tools", () => {
-    const pinned = captureRegistrySnapshot();
+    const pinned = captureRegistrySnapshot(undefined, defaultRegistry());
     expect(pinned.registryVersion).toBe(defaultRegistry().version);
     expect(pinned.toolFingerprints?.write_file).toBe(toolFingerprint(writeFileTool));
     expect({ ...pinned.toolFingerprints }).toEqual(TOOL_FINGERPRINT_GOLDEN);

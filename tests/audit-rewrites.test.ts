@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,7 +76,7 @@ describe("audit rewrites", () => {
     const db = openLog(":memory:");
     const out = await runGraph(db, "audit-plain", loop(), { mode: "build", projectRoot: root, stateDir, provider: createStubProvider([stubTurn({ text: "done" })]) });
     expect(out.status).toBe("succeeded");
-    const report = auditRun(db, "audit-plain", stateDir);
+    const report = auditRun(db, "audit-plain", stateDir, defaultRegistry());
     expect(report.rewrites).toEqual({});
     expect(report.compactions).toEqual({ ok: 0, failed: 0 });
     expect(verifyProjections(db, "audit-plain").ok).toBe(true);
@@ -95,7 +96,7 @@ describe("audit rewrites", () => {
     });
     const out = await runGraph(db, "audit-gov", loop(), { mode: "build", projectRoot: root, stateDir, provider, profile: profile({ effectiveWindow: 20_000 }) });
     expect(out.status).toBe("succeeded");
-    const report = auditRun(db, "audit-gov", stateDir);
+    const report = auditRun(db, "audit-gov", stateDir, defaultRegistry());
     expect(report.rewrites["compaction"]).toBe(1);
     expect(report.compactions).toEqual({ ok: 1, failed: 0 });
     const actualMask = rewriteKinds(db, "audit-gov").filter((k) => k === "mask").length;
@@ -119,7 +120,7 @@ describe("audit rewrites", () => {
     expect(out.status).toBe("paused");
     const ev = appendEvent(db, "audit-unknown", "transcript.rewrite", { kind: "bogus", reason: "probe", supersedes: [], items: [] }, { actor: "kernel" });
     expect(verifyProjections(db, "audit-unknown").ok).toBe(true);
-    const report = auditRun(db, "audit-unknown", stateDir);
+    const report = auditRun(db, "audit-unknown", stateDir, defaultRegistry());
     expect(report.rewrites["unknown"]).toBe(1);
     expect(report.findings).toContain(`transcript.rewrite at seq=${ev.seq} has unknown kind`);
     expect(report.ok).toBe(true);

@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -226,16 +227,16 @@ describe("run_cmd hardened git execution", () => {
       expect(c.readOnly).toBe(false);
     }
 
-    const commitV = check("run_cmd", { command: "git commit -m hi" }, { mode: "build", projectRoot: repo });
+    const commitV = check("run_cmd", { command: "git commit -m hi" }, { registry: defaultRegistry(), mode: "build", projectRoot: repo });
     expect(commitV.verdict).toBe("deny");
     if (commitV.verdict === "deny") expect(commitV.reason).toContain("git_commit");
 
-    const globalCommitV = check("run_cmd", { command: "git -C . commit -m hi" }, { mode: "build", projectRoot: repo });
+    const globalCommitV = check("run_cmd", { command: "git -C . commit -m hi" }, { registry: defaultRegistry(), mode: "build", projectRoot: repo });
     expect(globalCommitV.verdict).toBe("deny");
     if (globalCommitV.verdict === "deny") expect(globalCommitV.reason).toContain("git_commit");
 
     for (const sub of ["push", "rebase main"]) {
-      const v = check("run_cmd", { command: `git ${sub}` }, { mode: "build", projectRoot: repo });
+      const v = check("run_cmd", { command: `git ${sub}` }, { registry: defaultRegistry(), mode: "build", projectRoot: repo });
       expect(v.verdict).toBe("deny");
       if (v.verdict === "deny") expect(v.reason).toContain("ask the user");
     }

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,7 +70,7 @@ interface Setup {
 
 async function setup(factory: () => Provider, root: string, stateDir: string): Promise<Setup> {
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: factory, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: factory, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   await initialize(client);
   return { daemon, client, db, root };
@@ -190,7 +191,7 @@ describe("approval provenance", () => {
     const { store } = ClientStore.load(stateDir, db);
     const humanRec = store.pair(db, { name: "prov-human", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: humanKp.publicKey });
     const agentRec = store.pair(db, { name: "prov-agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => selfConfigProvider(),
@@ -295,7 +296,7 @@ describe("approval provenance", () => {
     const { store } = ClientStore.load(stateDir, db);
     const humanRec = store.pair(db, { name: "prov-human", kind: "human", scopes: ["read", "operate", "approve", "admin"], publicKey: humanKp.publicKey });
     const agentRec = store.pair(db, { name: "prov-agent", kind: "agent", scopes: ["read", "operate"], publicKey: agentKp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),
@@ -352,7 +353,7 @@ describe("approval provenance", () => {
   test("exec --approve tools leaves a human-only ask paused with a human-required line", async () => {
     const { root, stateDir } = makeDirs("lma-prov-exec-");
     seedSelfConfig(root);
-    const daemon = await startDaemon({ stateDir, db: openLog(":memory:"), providerFactory: () => selfConfigProvider(), pollMs: 10 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db: openLog(":memory:"), providerFactory: () => selfConfigProvider(), pollMs: 10 });
     const out: string[] = [];
     const err: string[] = [];
     const io: ExecIO = { stdout: (s) => out.push(s), stderr: (s) => err.push(s) };

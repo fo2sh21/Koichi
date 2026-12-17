@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,7 +63,7 @@ describe("rejected approval answers are logged", () => {
           : { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
     );
     const db = openLog(":memory:");
-    const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     await initialize(client);
     try {
@@ -99,7 +100,7 @@ describe("rejected approval answers are logged", () => {
     const db = openLog(":memory:");
     const { store } = ClientStore.load(stateDir, db);
     const rec = store.pair(db, { name: "agent", kind: "agent", scopes: ["read", "operate", "approve"], publicKey: kp.publicKey });
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       stateDir,
       db,
       providerFactory: () => scripted([]),

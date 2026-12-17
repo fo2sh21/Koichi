@@ -1,3 +1,4 @@
+import type { ToolCatalog } from "../tools/catalog.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { DeltaParams } from "../protocol/events.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
@@ -28,6 +29,7 @@ export interface DispatcherOptions {
   db: Database;
   stateDir: string;
   providerFactory?: () => Provider;
+  catalog: ToolCatalog;
   clients?: ClientStore | null;
   closeClient?: (clientId: string) => void;
   markClientRevoked?: (clientId: string) => void;
@@ -52,6 +54,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     sessions: opts.sessions,
     fanout: opts.fanout,
     stateDir: opts.stateDir,
+    catalog: opts.catalog,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
   };
   function track(connectionId: string, sessionId: string, subId: number): void {

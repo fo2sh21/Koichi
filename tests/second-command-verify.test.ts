@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ test("a second command after an approval does not end on the unverified-result c
   mkdirSync(root);
   mkdirSync(stateDir);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir, db, providerFactory: () => provider, pollMs: 25 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory: () => provider, pollMs: 25 });
   const client = attach(await dial(daemon.endpoint));
   try {
     await initialize(client);

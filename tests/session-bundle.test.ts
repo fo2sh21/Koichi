@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +44,7 @@ async function seed() {
   sessions.setMode(sid, "auto");
   const t1 = sessions.beginTurn(sid).runId;
   startRun(db, t1);
-  const c0 = createCheckpoint(db, t1, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
+  const c0 = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
   appendTranscript(db, t1, [{ source: "user", item: { kind: "user_text", text: `make a.txt say v1, key ${SECRET}` } }]);
   const abs = join(root, "a.txt");
   const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs, stateDir });
@@ -61,7 +63,7 @@ async function seed() {
     },
     { actor: "tool" },
   );
-  const c1 = createCheckpoint(db, t1, { label: "after-write", projectRoot: root, stateDir }).checkpointId;
+  const c1 = createCheckpoint(db, t1, { registry: defaultRegistry(), label: "after-write", projectRoot: root, stateDir }).checkpointId;
   recordGrant(db, sid, { scope: "project", tool: "run_cmd", grantKey: "run_cmd:*", taint: false, registryVersion: "r1" }, "user");
   const png = storeDbBlob(db, PNG, { allowBinary: true });
   appendTranscript(db, t1, [{ source: "user", item: { kind: "attachment", name: "x.png", media: "image", mime: "image/png", bytes: PNG.length, blobRef: png } }]);
@@ -75,7 +77,7 @@ async function seed() {
   const seq = (db.query("SELECT MAX(seq) AS m FROM events WHERE run_id = ?").get(t1) as { m: number }).m + 1;
   db.query("INSERT INTO events (run_id, seq, actor, kind, payload) VALUES (?, ?, 'model', 'model.turn', ?)").run(t1, seq, JSON.stringify({ text: `leak ${SECRET}` }));
   appendEvent(db, t1, "run.completed", {}, { actor: "kernel" });
-  await runRewind({ db, sessions, stateDir } as unknown as SessionDeps, sid, String(c0));
+  await runRewind({ catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps, sid, String(c0));
   db.close();
   return { base, root, stateDir, dbPath, sid, c0, c1, png };
 }
@@ -94,7 +96,7 @@ function target(base: string, populate = false) {
     const sid = sessions.create({ projectRoot: busy, mode: "build" }).sessionId;
     const run = sessions.beginTurn(sid).runId;
     startRun(db, run);
-    for (const label of ["one", "two", "three"]) createCheckpoint(db, run, { label, projectRoot: busy, stateDir: t.stateDir });
+    for (const label of ["one", "two", "three"]) createCheckpoint(db, run, { registry: defaultRegistry(), label, projectRoot: busy, stateDir: t.stateDir });
     db.close();
   }
   return t;
@@ -153,8 +155,8 @@ describe("session bundle", () => {
       const srcDb = openLog(s.dbPath);
       try {
         for (const runId of sessions.runIds(s.sid)) {
-          const want = auditRun(srcDb, runId, s.stateDir);
-          const got = auditRun(db, runId, t.stateDir);
+          const want = auditRun(srcDb, runId, s.stateDir, defaultRegistry());
+          const got = auditRun(db, runId, t.stateDir, defaultRegistry());
           expect({ runId, ok: got.ok }).toEqual({ runId, ok: want.ok });
         }
       } finally {
@@ -172,7 +174,7 @@ describe("session bundle", () => {
       const diff = await runCli(["checkpoint", "diff", String(map.get(s.c0)), String(map.get(s.c1)), "--db", t.dbPath, "--state-dir", t.stateDir, "--project-root", t.root]);
       expect(JSON.stringify(diff.output)).toContain("a.txt");
 
-      await runRewind({ db, sessions, stateDir: t.stateDir } as unknown as SessionDeps, s.sid, String(map.get(s.c1)), { mode: "files", force: true, humanApprovalId: "owner" });
+      await runRewind({ catalog: defaultCatalog(), db, sessions, stateDir: t.stateDir } as unknown as SessionDeps, s.sid, String(map.get(s.c1)), { mode: "files", force: true, humanApprovalId: "owner" });
       expect(readFileSync(join(t.root, "a.txt"), "utf8")).toBe("v1");
       expect(readdirSync(t.root)).toEqual(["a.txt"]);
     } finally {

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -130,7 +131,7 @@ export async function runLiveSmoke(opts: LiveSmokeOptions = {}): Promise<LiveSmo
   try {
     const initRoot = join(tempBase, "init");
     mkdirSync(initRoot, { recursive: true });
-    const op = loadCliOperatorConfig(stateDir, initRoot);
+    const op = loadCliOperatorConfig(stateDir, initRoot, defaultCatalog().knownTools);
     for (const w of op.warnings) writeErr(w);
 
     const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;

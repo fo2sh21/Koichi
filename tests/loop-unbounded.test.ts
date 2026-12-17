@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ describe("unbounded loop nodes", () => {
           ],
           edges: [{ from: "lp", to: "st" }],
         },
-        { projectRoot: tmp },
+        { registry: defaultRegistry(), projectRoot: tmp },
       );
       expect(unbounded.caps.maxLoopIterations).toBeUndefined();
       expect(unbounded.maxRetryProduct).toBe(1);
@@ -63,7 +64,7 @@ describe("unbounded loop nodes", () => {
           ],
           edges: [{ from: "lp", to: "st" }],
         },
-        { projectRoot: tmp },
+        { registry: defaultRegistry(), projectRoot: tmp },
       );
       expect(largeCap.caps.maxLoopIterations).toBe(500);
 
@@ -80,7 +81,7 @@ describe("unbounded loop nodes", () => {
             ],
             edges: [{ from: "lp", to: "st" }],
           },
-          { projectRoot: tmp },
+          { registry: defaultRegistry(), projectRoot: tmp },
         ),
       ).toThrow(/exceeds cap/);
     } finally {
@@ -118,7 +119,7 @@ describe("unbounded loop nodes", () => {
           ],
           edges: [{ from: "lp", to: "st" }],
         },
-        { projectRoot: tmp },
+        { registry: defaultRegistry(), projectRoot: tmp },
       );
       expect(g.maxRetryProduct).toBe(3);
       expect(g.totalRetryBudget).toBe(2);
@@ -326,7 +327,7 @@ describe("unbounded loop nodes", () => {
       const loopNode = m.nodes.find((n) => n.kind === "loop")!;
       expect("maxIterations" in loopNode).toBe(false);
       expect(loopNode.maxIterations).toBeUndefined();
-      const g = desugarManifest(m, { projectRoot: tmp });
+      const g = desugarManifest(m, { registry: defaultRegistry(), projectRoot: tmp });
       expect(g.caps.maxLoopIterations).toBeUndefined();
       expect(g.maxRetryProduct).toBe(1);
       expect(g.totalRetryBudget).toBe(0);

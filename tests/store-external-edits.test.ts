@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -63,7 +64,7 @@ describe("findExternalEdits", () => {
     try {
       startRun(db, "r1");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
-      expect(findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths).toEqual([]);
+      expect(findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths).toEqual([]);
     } finally {
       db.close();
     }
@@ -75,16 +76,16 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       await logWrite(db, "r1", root, stateDir, "a.txt", "v1");
       const nowAgent = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowAgent.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowAgent.treeRef }).paths,
       ).toEqual([]);
       writeFileSync(join(root, "a.txt"), "v1-user");
       const nowUser = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowUser.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: nowUser.treeRef }).paths,
       ).toEqual(["a.txt"]);
     } finally {
       db.close();
@@ -98,13 +99,13 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "touched");
       writeFileSync(join(root, "new.txt"), "brand-new");
       rmSync(join(root, "b.txt"));
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual(["a.txt", "b.txt", "new.txt"]);
     } finally {
       db.close();
@@ -117,12 +118,12 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       mkdirSync(join(root, ".git"), { recursive: true });
       writeFileSync(join(root, ".gitignore"), "ignored.txt\n");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual([".gitignore"]);
     } finally {
       db.close();
@@ -135,14 +136,14 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       const st = statSync(join(root, "a.txt"));
       writeFileSync(join(root, "a.txt"), "87654321");
       utimesSync(join(root, "a.txt"), st.atime, st.mtime);
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("87654321");
       expect(
-        findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
+        findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef }).paths,
       ).toEqual(["a.txt"]);
     } finally {
       db.close();
@@ -155,7 +156,7 @@ describe("findExternalEdits", () => {
     const db = openLog(":memory:");
     try {
       startRun(db, "r1");
-      createCheckpoint(db, "r1", { label: "c0", projectRoot: root, stateDir });
+      createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c0", projectRoot: root, stateDir });
       writeFileSync(join(root, "a.txt"), "v1");
       const rolled = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
       appendEvent(
@@ -167,7 +168,7 @@ describe("findExternalEdits", () => {
       );
       writeFileSync(join(root, "a.txt"), "user");
       const now = snapshotWorkspace({ rootReal: root, stateDir, noCache: true });
-      const found = findExternalEdits(db, { runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef });
+      const found = findExternalEdits(db, { registry: defaultRegistry(), runIds: ["r1"], projectRoot: root, stateDir, nowTree: now.treeRef });
       expect(found.baseTree).toBe(rolled.treeRef);
       expect(found.paths).toEqual(["a.txt"]);
     } finally {

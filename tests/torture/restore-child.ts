@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { openLog } from "../../src/core/event-log.ts";
 import { restoreSessionToCheckpoint } from "../../src/core/store/user-restore.ts";
@@ -10,7 +11,7 @@ const pauseUntilGo = () => {
   const cell = new Int32Array(new SharedArrayBuffer(4));
   while (!existsSync(`${spec.gate}.go`)) Atomics.wait(cell, 0, 0, 20);
 };
-const res = await restoreSessionToCheckpoint(db, spec.sessionId, spec.checkpointId, {
+const res = await restoreSessionToCheckpoint(db, spec.sessionId, spec.checkpointId, { registry: defaultRegistry(),
   projectRoot: spec.root,
   stateDir: spec.stateDir,
   crashAt: (step, idx) => {

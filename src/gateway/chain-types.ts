@@ -38,7 +38,7 @@ export interface CheckOptions {
   nodeReversibility?: Reversibility;
   stateDir?: string;
   harnessRoot?: string;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   readSet?: Readonly<Record<string, string>>;
   permissions?: MergedPermissions;
   smart?: boolean;

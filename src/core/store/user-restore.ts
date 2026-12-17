@@ -7,7 +7,7 @@ import {
   type LogEvent,
 } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
-import { defaultRegistry, type ToolRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import type { ConstraintSpec } from "../../gateway/gateway.ts";
 import { sessionTurnRuns } from "../session-projections.ts";
@@ -45,7 +45,7 @@ export interface UserRestoreOptions {
   humanApprovalId?: string;
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   crashAt?: RestoreApplyOpts["crashAt"];
   filesOnly?: boolean;
   keepExternal?: boolean;
@@ -114,7 +114,7 @@ export async function restoreSessionToCheckpoint(
 ): Promise<UserRestoreResult | null> {
   const target = loadTarget(db, checkpointId);
   if (target === null) return null;
-  const registry = opts.registry ?? defaultRegistry();
+  const registry = opts.registry;
   const stateDir = opts.stateDir ?? defaultStateDir();
 
   const emitBlocked = (reason: string, extra: Record<string, unknown> = {}): UserRestoreResult => {
@@ -200,6 +200,7 @@ export async function restoreSessionToCheckpoint(
       projectRoot: opts.projectRoot,
       stateDir,
       nowTree: now.treeRef,
+      registry,
     });
     if (external.paths.length > 0) {
       const latestRun = affected[affected.length - 1]?.runId ?? target.runId;
@@ -244,6 +245,7 @@ export async function restoreSessionToCheckpoint(
 
     const journalId = newJournalId();
     const preRestore = createTreeCheckpoint(db, target.runId, {
+      registry,
       label: `PRE_RESTORE_${checkpointId}`,
       rootReal,
       stateDir,

@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +38,7 @@ describe("runQuotaCommand uses configured primary provider", () => {
 
     try {
       const seenProviders: string[] = [];
-      const res = await runQuotaCommand({ stateDir, projectRoot }, async (source) => {
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir, projectRoot }, async (source) => {
         seenProviders.push(source.provider);
         return {
           source: source.provider,

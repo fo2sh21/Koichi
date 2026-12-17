@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,7 +47,7 @@ function setup(runId: string, effectiveWindow: number, extra: Partial<GraphExecu
   writeFileSync(join(root, "a.txt"), "alpha");
   const db = openLog(":memory:");
   startRun(db, runId);
-  const desugared = desugarManifest(manifest, { projectRoot: root });
+  const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
   const persisted: PersistedGraphState = {
     v: 2,
     runId,

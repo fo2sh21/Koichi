@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ describe("isSecretPath and isSelfConfigPath canonicalization gaps", () => {
     const verdict = check(
       "write_file",
       { path: "harness-sub/injected.ts", content: "export const pwn = 1;\n" },
-      {
+      { registry: defaultRegistry(),
         mode: "build",
         projectRoot,
         harnessRoot: uncreatedHarnessRoot,

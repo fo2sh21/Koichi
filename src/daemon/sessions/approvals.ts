@@ -6,7 +6,7 @@ import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { alwaysAsks } from "./session-allow-rule.ts";
-import { extractPendingAsk, readProposalArgs, requireSession, runStatus, settleTurn, type SessionDeps } from "./turns.ts";
+import { extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
@@ -149,7 +149,7 @@ export async function respondApproval(
   }
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
-    if (!proposal || alwaysAsks(pend.askScope, proposal)) {
+    if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) {
       throttleRejection(deps, session, params.askId, provenance, ctx);
       try {
         appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
@@ -208,7 +208,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   const allow = session.sessionAllows.get(pend.argHash);
   if (!allow || (isHumanOnlyAsk(pend) && !allow.human)) return false;
   const proposal = readProposalArgs(deps.db, pend.proposalEventId);
-  if (!proposal || alwaysAsks(pend.askScope, proposal)) return false;
+  if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) return false;
   const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };
   appendEvent(deps.db, turn.runId, "approval.answered", { askId: pend.askId, decision: "session", provenance, sessionAllowFrom: allow.askId }, { actor: "user" });
   session.answeredAsks.add(pend.askId);

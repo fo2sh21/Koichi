@@ -45,7 +45,7 @@ import {
   verifyCanonicalExistingChain,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
 import { type ConstraintSpec } from "../gateway/gateway.ts";
 import {
   loadCompensationContext,
@@ -90,6 +90,7 @@ export interface CheckpointManifest {
 }
 
 export interface CreateCheckpointOptions {
+  registry: ToolRegistry;
   label?: string;
   trigger?: CheckpointTrigger;
   projectRoot: string;
@@ -163,6 +164,7 @@ export function createTreeCheckpoint(
     preRestoreFor?: number;
     journalId?: string;
     verifier?: VerifierInput;
+    registry: ToolRegistry;
   },
 ): CreatedCheckpoint {
   const storeLease = acquireStoreShared(opts.stateDir ?? defaultStateDir());
@@ -190,7 +192,7 @@ function commitTreeCheckpoint(
   const { manifest, fileCount, worldFingerprint, treeRef, skipped, watchMismatch } = draft;
   const manifestRef = writeManifest(opts.stateDir, manifest);
   const verifier = opts.verifier
-    ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier })
+    ? buildVerifierRecord(db, runId, { stateDir: opts.stateDir, rootReal: opts.rootReal, treeRef, input: opts.verifier, registry: opts.registry })
     : null;
   const reversibleInt = opts.reversible === false ? 0 : 1;
   const { ev, row } = withEventTransaction(db, () => {
@@ -276,6 +278,7 @@ export function createCheckpoint(
             projectRoot: opts.projectRoot,
             stateDir: opts.stateDir ?? defaultStateDir(),
             nowTree: snap.treeRef,
+            registry: opts.registry,
           });
           if (found.paths.length > 0) {
             try {
@@ -297,6 +300,7 @@ export function createCheckpoint(
           stateDir: opts.stateDir,
           harnessRoot: opts.harnessRoot,
           snapshot: snap,
+          registry: opts.registry,
         });
       } catch {
       } finally {
@@ -312,6 +316,7 @@ export function createCheckpoint(
       harnessRoot: opts.harnessRoot,
       watched: label === "PRE_EXEC" || label === "POST_EXEC" || label === "POST_VERIFIER",
       ...(opts.verifier ? { verifier: opts.verifier } : {}),
+      registry: opts.registry,
     });
   }
   const candidateFiles: string[] = [];
@@ -464,7 +469,7 @@ export interface RollbackOptions {
   humanApprovalId?: string;
   constraints?: readonly ConstraintSpec[];
   nodeCompensators?: ReadonlyMap<string, NodeCompensatorFn>;
-  registry?: ToolRegistry;
+  registry: ToolRegistry;
   crashAt?: RestoreApplyOpts["crashAt"];
 }
 
@@ -544,7 +549,7 @@ export async function rollbackToCheckpoint(
   checkpointId: number,
   opts: RollbackOptions,
 ): Promise<RollbackResult> {
-  const registry = opts.registry ?? defaultRegistry();
+  const registry = opts.registry;
   const ckptRow = db
     .query("SELECT id, run_id, label, event_id, reversible, expired_at FROM checkpoints WHERE id = ? AND run_id = ?")
     .get(checkpointId, runId) as {
@@ -1034,6 +1039,7 @@ export async function rollbackToCheckpoint(
         ? (db.query("SELECT id FROM checkpoints WHERE run_id = ? AND event_id = ?").get(runId, interruptedPreRestore.id) as { id: number } | null)
         : null;
     const preRestore = reusedRow ? { checkpointId: reusedRow.id, seq: interruptedPreRestore!.seq } : createCheckpoint(db, runId, {
+      registry,
       preRestoreFor: checkpointId,
       inheritEntries: priorEntries,
       projectRoot: opts.projectRoot,

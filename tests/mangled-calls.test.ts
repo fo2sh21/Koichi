@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +74,7 @@ describe("mangled and truncated tool calls", () => {
     const r1 = results.find((i) => i.kind === "tool_result" && i.toolCallId === "r1");
     expect(cut1?.kind === "tool_result" && cut1.content).toBe(TRUNCATED_ARGS_MESSAGE);
     expect(r1).toMatchObject({ ok: true });
-    expect(auditRun(db, "mangled-truncated", opts.stateDir).ok).toBe(true);
+    expect(auditRun(db, "mangled-truncated", opts.stateDir, defaultRegistry()).ok).toBe(true);
     expect(replayRun(db, "mangled-truncated").status).toBe("succeeded");
   });
 
@@ -141,7 +142,7 @@ describe("mangled and truncated tool calls", () => {
       expect(provider.requests.length).toBe(2);
       expect(JSON.stringify(provider.requests[0]!.body).includes(TEXT_TOOL_CALL_NOTE)).toBe(false);
       expect(JSON.stringify(provider.requests[1]!.body).includes(TEXT_TOOL_CALL_NOTE)).toBe(true);
-      expect(auditRun(db, runId, opts.stateDir).ok).toBe(true);
+      expect(auditRun(db, runId, opts.stateDir, defaultRegistry()).ok).toBe(true);
       expect(replayRun(db, runId).status).toBe("succeeded");
     });
   }

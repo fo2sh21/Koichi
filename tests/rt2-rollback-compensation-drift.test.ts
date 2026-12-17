@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +35,7 @@ describe("interrupted rollback after nodeComp.tool execution", () => {
       writeFileSync(a, "A0");
       writeFileSync(marker, "UNCOMPENSATED");
 
-      const ckpt = createCheckpoint(db, "r-comp", { projectRoot: root, stateDir, label: "c0" });
+      const ckpt = createCheckpoint(db, "r-comp", { registry: defaultRegistry(), projectRoot: root, stateDir, label: "c0" });
 
       const planRef = writeManifest(stateDir, {
         manifest: {
@@ -75,13 +76,13 @@ describe("interrupted rollback after nodeComp.tool execution", () => {
       );
 
       db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'crash-after-comp'); END;");
-      await expect(rollbackToCheckpoint(db, "r-comp", ckpt.checkpointId, { projectRoot: root, stateDir })).rejects.toThrow("crash-after-comp");
+      await expect(rollbackToCheckpoint(db, "r-comp", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("crash-after-comp");
       db.exec("DROP TRIGGER rb_fail;");
 
       expect(readFileSync(a, "utf8")).toBe("A0");
       expect(readFileSync(marker, "utf8")).toBe("COMPENSATED");
 
-      const retry = await rollbackToCheckpoint(db, "r-comp", ckpt.checkpointId, { projectRoot: root, stateDir });
+      const retry = await rollbackToCheckpoint(db, "r-comp", ckpt.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(retry.ok).toBe(true);
     } finally {
       db.close();

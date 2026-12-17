@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -204,7 +205,7 @@ describe("display quota source registry and --all", () => {
       },
     ];
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({ stateDir: state, projectRoot: proj, displaySources });
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj, displaySources });
       expect(called).toBe(false);
       expect(res.exitCode).toBe(1);
       expect(res.output).toBe("no quota source configured");
@@ -268,7 +269,7 @@ describe("display quota source registry and --all", () => {
 
     await withEnv(CLEAN_ENV, async () => {
       const res = await runQuotaCommand(
-        {
+        { knownTools: defaultCatalog().knownTools,
           stateDir: state,
           projectRoot: proj,
           all: true,
@@ -327,7 +328,7 @@ describe("display quota source registry and --all", () => {
       },
     ];
     await withEnv(CLEAN_ENV, async () => {
-      const res = await runQuotaCommand({
+      const res = await runQuotaCommand({ knownTools: defaultCatalog().knownTools,
         stateDir: state,
         projectRoot: proj,
         all: true,

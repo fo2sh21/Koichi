@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ describe("sc-5: files.complete leaks secrets hidden in filenames", () => {
     mkdirSync(root, { recursive: true });
     mkdirSync(stateDir, { recursive: true });
     writeFileSync(join(root, `note-${secret}.txt`), "hello");
-    const daemon = await startDaemon({
+    const daemon = await startDaemon({ catalog: defaultCatalog(),
       requireAuth: false,
       stateDir,
       db: openLog(":memory:"),

@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +39,7 @@ function seed() {
     const states = ["v1", "v2", "v2", "v3", "v4 bug", "v5 bug"];
     for (const st of states) {
       writeFileSync(join(root, "state.txt"), st);
-      ids.push(createCheckpoint(db, "r1", { label: st, projectRoot: root, stateDir }).checkpointId);
+      ids.push(createCheckpoint(db, "r1", { registry: defaultRegistry(), label: st, projectRoot: root, stateDir }).checkpointId);
     }
   } finally {
     db.close();
@@ -122,7 +124,7 @@ describe("checkpoint bisect across session turns", () => {
       const runId = sessions.beginTurn(sid).runId;
       startRun(db, runId);
       writeFileSync(join(root, "state.txt"), st);
-      ids.push(createCheckpoint(db, runId, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId);
+      ids.push(createCheckpoint(db, runId, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId);
       appendEvent(db, runId, "run.completed", {}, { actor: "kernel" });
     }
     db.close();
@@ -140,10 +142,10 @@ describe("checkpoint bisect across session turns", () => {
 
     db = openLog(dbPath);
     sessions = new SessionStore(db);
-    await runRewind({ db, sessions, stateDir } as unknown as SessionDeps, sid, String(ids[1]));
+    await runRewind({ catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps, sid, String(ids[1]));
     const t4 = sessions.beginTurn(sid).runId;
     startRun(db, t4);
-    const c4 = createCheckpoint(db, t4, { label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
+    const c4 = createCheckpoint(db, t4, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir }).checkpointId;
     db.close();
     await expect(runCli(["checkpoint", "bisect", String(ids[2]), String(c4), "--yes", ...flags(s), "--", "bun", "check.js"])).rejects.toThrow(
       /not on one branch/,

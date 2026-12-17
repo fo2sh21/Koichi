@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../../../src/tools/catalog.ts";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -263,7 +264,7 @@ export async function runBench(opts: BenchOpts = {}): Promise<{ report: BenchRep
   const stub = providerSpec === "stub";
   let live: { provider?: Provider; profile?: DialectProfile; model?: string } | undefined;
   if (!stub) {
-    const resolved = resolveCliLiveOptions([providerSpec], defaultStateDir(), harnessRoot);
+    const resolved = resolveCliLiveOptions(defaultCatalog(), [providerSpec], defaultStateDir(), harnessRoot);
     if (!resolved.ok) throw new Error(resolved.output);
     live = resolved.modelOpts;
     if (!live.provider) throw new Error(`provider "${providerSpec}" resolved without a provider`);

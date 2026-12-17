@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,7 +28,7 @@ async function boot() {
   const dir = mkdtempSync(join(tmpdir(), "lma-authfail-"));
   dirs.push(dir);
   const db = openLog(":memory:");
-  const daemon = await startDaemon({ stateDir: dir, db, pollMs: 10 });
+  const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db, pollMs: 10 });
   const local = await loadLocalCredential(dir, await defaultKeyBackend());
   if (local === null) throw new Error("no local credential");
   const close = async () => {

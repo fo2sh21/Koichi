@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,7 +50,7 @@ describe("Repro 2: Stripping a thinking-only assistant item drops the message", 
       ],
       edges: [{ from: "loop-1", to: "stop-1" }],
     };
-    const desugared = desugarManifest(manifest, { projectRoot: root });
+    const desugared = desugarManifest(manifest, { registry: defaultRegistry(), projectRoot: root });
     const persisted: PersistedGraphState = {
       runId: "repro-a2",
       manifest,

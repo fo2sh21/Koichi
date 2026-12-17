@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,7 +65,7 @@ describe("st3 crash recovery marks in-flight effects", () => {
       return { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 };
     });
     const factory = (): ReturnType<typeof scripted> => provider;
-    const daemon1 = await startDaemon({ requireAuth: false, stateDir: stateDir1, dbPath, providerFactory: factory, pollMs: 10 });
+    const daemon1 = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir: stateDir1, dbPath, providerFactory: factory, pollMs: 10 });
     const probe = openLog(dbPath);
     let daemon2: Awaited<ReturnType<typeof startDaemon>> | null = null;
     const client1 = attach(await dial(daemon1.endpoint));
@@ -83,7 +84,7 @@ describe("st3 crash recovery marks in-flight effects", () => {
       await waitFor(() => existsSync(join(root, "side-effect.txt")), "side effect on disk");
       // Kill -9 the daemon: never shut daemon1 down, start a fresh daemon on the same log.
       client1.close();
-      daemon2 = await startRestarted({ requireAuth: false, stateDir: stateDir2, db: probe, providerFactory: factory, pollMs: 10 });
+      daemon2 = await startRestarted({ catalog: defaultCatalog(), requireAuth: false, stateDir: stateDir2, db: probe, providerFactory: factory, pollMs: 10 });
       const status = (probe.query("SELECT status FROM runs WHERE id = ?").get(turnId) as { status: string }).status;
       expect(status).toBe("interrupted");
       const kinds = (probe.query("SELECT kind FROM events WHERE run_id = ?").all(turnId) as { kind: string }[]).map((r) => r.kind);

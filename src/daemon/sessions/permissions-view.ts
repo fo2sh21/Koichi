@@ -1,9 +1,10 @@
+import { effectiveCodeGraph } from "../../config/code-graph-config.ts";
+import { catalogExecOpts } from "../../tools/code-graph-registry.ts";
 import { loadProjectPolicy, policyFilePath } from "../../gateway/policy.ts";
 import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
 import { mergePermissions, PERM_CATEGORIES, PERM_MODES, type MergedPermissions } from "../../gateway/permissions/config.ts";
 import { userConfigPath } from "../../config/operator.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
-import { defaultRegistry } from "../../tools/registry.ts";
 import { jsonRpcError } from "./errors.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
@@ -13,14 +14,14 @@ export function resolveSessionPermissions(deps: SessionDeps, sessionId: string):
   policyNote: string;
 } {
   const session = requireSession(deps, sessionId);
-  const live = resolveCliLiveOptions(
+  const live = resolveCliLiveOptions(deps.catalog, 
     session.model ? [session.model] : [],
     deps.stateDir,
     session.projectRoot,
     session.effort ? { effort: session.effort } : undefined,
   );
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, defaultRegistry().version);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)).registry.version);
   const policyNote =
     policy.status === "approved"
       ? `project policy approved (${policyFilePath(session.projectRoot)})`

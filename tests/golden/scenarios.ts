@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../../src/tools/registry.ts";
 // Regenerate only from code whose behavior you mean to pin (scripts/capture-golden.ts); fixture runs must pause before any file write.
 import type { SqlDb as Database } from "../../src/core/sqlite.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -412,7 +413,7 @@ export const GOLDEN: GoldenScenario[] = [
     async run(ctx) {
       const o = await runGraph(ctx.db, "g-ckpt", checkpointGraph, base(ctx));
       const ckptId = o.state.lastCheckpointId as number;
-      const rb = await rollbackToCheckpoint(ctx.db, "g-ckpt", ckptId, { projectRoot: ctx.root, stateDir: ctx.stateDir });
+      const rb = await rollbackToCheckpoint(ctx.db, "g-ckpt", ckptId, { registry: defaultRegistry(), projectRoot: ctx.root, stateDir: ctx.stateDir });
       if (!rb.ok) throw new Error(`rollback failed: ${rb.reason}`);
       return collect(ctx, [o], ["g-ckpt"]);
     },

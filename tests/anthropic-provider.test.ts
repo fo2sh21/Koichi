@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -315,7 +316,7 @@ describe("Anthropic profile, registry, config, fallback, calibrate, and pricing"
     const dir = freshDir();
     const state = join(dir, "state");
     const proj = join(dir, "proj");
-    const res = await runCalibrateCommand({ stateDir: state, projectRoot: proj, provider: "anthropic" });
+    const res = await runCalibrateCommand({ knownTools: defaultCatalog().knownTools, stateDir: state, projectRoot: proj, provider: "anthropic" });
     expect(res.exitCode).toBe(2);
     expect(res.output.split("\n")).toHaveLength(1);
     expect(res.output).toContain("anthropic");

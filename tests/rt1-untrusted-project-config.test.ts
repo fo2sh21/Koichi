@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,7 +93,7 @@ describe("rt2-trust-broken-project-config", () => {
 
         expect(() => trustCliProject(state, proj)).toThrow();
         expect(existsSync(trustStorePath(state))).toBe(false);
-        expect(() => loadCliOperatorConfig(state, proj)).not.toThrow();
+        expect(() => loadCliOperatorConfig(state, proj, defaultCatalog().knownTools)).not.toThrow();
       } finally {
         if (prev !== undefined) process.env[USER_CONFIG_ENV] = prev;
       }

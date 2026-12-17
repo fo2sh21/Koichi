@@ -1,3 +1,6 @@
+import { catalogExecOpts } from "../src/tools/code-graph-registry.ts";
+import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +46,7 @@ function setup() {
   mkdirSync(stateDir, { recursive: true });
   const db: Database = openLog(":memory:");
   const store = new SessionStore(db);
-  const deps = { db, sessions: store, fanout: {}, stateDir } as unknown as SessionDeps;
+  const deps = { db, sessions: store, fanout: {}, stateDir, catalog: defaultCatalog() } as unknown as SessionDeps;
   return { base, root, stateDir, db, deps, store };
 }
 
@@ -82,7 +85,7 @@ describe("resolveSessionPermissions", () => {
         join(ctx.root, APP_DIR, "policy.json"),
         JSON.stringify({ version: 1, grants: [], permissions: { build: { network: "deny" } } }),
       );
-      approvePolicy(ctx.stateDir, ctx.root, defaultRegistry().version);
+      approvePolicy(ctx.stateDir, ctx.root, catalogExecOpts(defaultCatalog(), effectiveCodeGraph(undefined, undefined)).registry.version);
       const rec = ctx.store.create({ projectRoot: ctx.root, mode: "build", model: "fake" });
       withUserConfig(userFile, () => {
         const { merged, policyNote } = resolveSessionPermissions(ctx.deps, rec.sessionId);

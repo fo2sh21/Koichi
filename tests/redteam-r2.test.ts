@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,14 +60,14 @@ async function pausedAfterWrite(name: string) {
 
 async function crashAtCompletion(db: SqlDb, ckptId: number, root: string, stateDir: string) {
   db.exec("CREATE TRIGGER rb_fail BEFORE INSERT ON events WHEN NEW.kind = 'rollback.completed' BEGIN SELECT RAISE(ABORT, 'injected'); END;");
-  await expect(rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir })).rejects.toThrow("injected");
+  await expect(rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir })).rejects.toThrow("injected");
   db.exec("DROP TRIGGER rb_fail;");
 }
 
 describe("#21 a user checkpoint cannot pose as a PRE_RESTORE", () => {
   test("the PRE_RESTORE_ label prefix is reserved", async () => {
     const { root, stateDir, db, ckptId } = await pausedAfterWrite("reserved");
-    expect(() => createCheckpoint(db, "rb", { label: `PRE_RESTORE_${ckptId}`, projectRoot: root, stateDir })).toThrow(/reserved/);
+    expect(() => createCheckpoint(db, "rb", { registry: defaultRegistry(), label: `PRE_RESTORE_${ckptId}`, projectRoot: root, stateDir })).toThrow(/reserved/);
   });
 
   test("a PRE_RESTORE-labelled event without the internal marker does not skip drift checks", async () => {
@@ -74,7 +75,7 @@ describe("#21 a user checkpoint cannot pose as a PRE_RESTORE", () => {
     // A label planted directly in the log (as an older build allowed) must not count as an interrupted rollback.
     appendEvent(db, "rb", "checkpoint.created", { label: `PRE_RESTORE_${ckptId}`, manifestRef: "x", fileCount: 0 }, { actor: "kernel" });
     writeFileSync(join(root, "a.txt"), "BEFORE");
-    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(res).toMatchObject({ ok: false, blocked: true });
   });
 });
@@ -89,7 +90,7 @@ describe("#22 a retry whose plan grew snapshots the new paths", () => {
     const out = await writeFileTool.run({ path: "b.txt", content: "NEW" }, { projectRoot: root, abs: bAbs, stateDir });
     appendEvent(db, "rb", "tool.result", { tool: "write_file", ok: true, effectClass: "file_write", reversibility: "reversible", output: out }, { actor: "tool" });
 
-    const res = await rollbackToCheckpoint(db, "rb", ckptId, { projectRoot: root, stateDir });
+    const res = await rollbackToCheckpoint(db, "rb", ckptId, { registry: defaultRegistry(), projectRoot: root, stateDir });
     expect(res).toMatchObject({ ok: true });
     const events = readRun(db, "rb");
     const done = events.find((e) => e.kind === "rollback.completed")!;

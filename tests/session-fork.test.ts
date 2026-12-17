@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,10 +72,10 @@ async function setup(name: string, mode: "build" | "auto" = "build") {
   appendEvent(db, t1, "model.turn", { text: "ok" }, { actor: "model", tokensIn: 1234 });
   const t2 = sessions.beginTurn(src.sessionId).runId;
   startRun(db, t2);
-  const c = createCheckpoint(db, t2, { label: "PRE_TURN", projectRoot: root, stateDir });
+  const c = createCheckpoint(db, t2, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: root, stateDir });
   appendTranscript(db, t2, [{ source: "user", item: { kind: "user_text", text: "second" } }]);
   await write(db, t2, root, stateDir, "a.txt", "v1");
-  const deps = { db, sessions, stateDir } as unknown as SessionDeps;
+  const deps = { catalog: defaultCatalog(), db, sessions, stateDir } as unknown as SessionDeps;
   return { db, root, sessions, deps, src: src.sessionId, t2, id: String(c.checkpointId) };
 }
 
@@ -148,7 +150,7 @@ describe("sessions.fork", () => {
       const fork = out.session.sessionId;
       const f1 = s.sessions.beginTurn(fork).runId;
       startRun(s.db, f1);
-      const fc = createCheckpoint(s.db, f1, { label: "PRE_TURN", projectRoot: s.root, stateDir: s.deps.stateDir });
+      const fc = createCheckpoint(s.db, f1, { registry: defaultRegistry(), label: "PRE_TURN", projectRoot: s.root, stateDir: s.deps.stateDir });
       await write(s.db, f1, s.root, s.deps.stateDir, "a.txt", "fork bytes");
       await expect(runRewind(s.deps, s.src, s.id)).rejects.toThrow(/changed outside the agent/);
       expect(readFileSync(join(s.root, "a.txt"), "utf8")).toBe("fork bytes");
@@ -166,7 +168,7 @@ describe("sessions.fork", () => {
     const s = await setup("toolsets");
     try {
       appendEvent(s.db, s.t2, "toolset.swapped", { toolsets: ["web"] }, { actor: "kernel" });
-      const c = createCheckpoint(s.db, s.t2, { label: "mid", projectRoot: s.root, stateDir: s.deps.stateDir });
+      const c = createCheckpoint(s.db, s.t2, { registry: defaultRegistry(), label: "mid", projectRoot: s.root, stateDir: s.deps.stateDir });
       appendEvent(s.db, s.t2, "toolset.swapped", { toolsets: ["late"] }, { actor: "kernel" });
       const out = (await forkSession(s.deps, ctx(["read", "operate"]), {
         sessionId: s.src,

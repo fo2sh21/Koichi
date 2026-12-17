@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,16 +46,16 @@ describe("store retention", () => {
     try {
       startRun(db, "r1");
       startRun(db, "r2");
-      const a = createCheckpoint(db, "r1", { label: "a", projectRoot: root, stateDir });
-      const b = createCheckpoint(db, "r1", { label: "b", projectRoot: root, stateDir });
-      const c = createCheckpoint(db, "r1", { label: "c", projectRoot: root, stateDir });
-      const d = createCheckpoint(db, "r1", { label: "d", projectRoot: root, stateDir });
-      const e = createCheckpoint(db, "r2", {
+      const a = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "a", projectRoot: root, stateDir });
+      const b = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "b", projectRoot: root, stateDir });
+      const c = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "c", projectRoot: root, stateDir });
+      const d = createCheckpoint(db, "r1", { registry: defaultRegistry(), label: "d", projectRoot: root, stateDir });
+      const e = createCheckpoint(db, "r2", { registry: defaultRegistry(),
         preRestoreFor: a.checkpointId,
         projectRoot: root,
         stateDir,
       });
-      const f = createCheckpoint(db, "r2", { label: "f", projectRoot: root, stateDir });
+      const f = createCheckpoint(db, "r2", { registry: defaultRegistry(), label: "f", projectRoot: root, stateDir });
       for (const ck of [a, b, c, e, f]) ageRow(db, ck.checkpointId, 40);
       db.query("UPDATE checkpoints SET verifier = ? WHERE id = ?").run('{"ok": false}', b.checkpointId);
       setCheckpointPinned(db, c.checkpointId, true);
@@ -79,8 +80,8 @@ describe("store retention", () => {
     try {
       startRun(db, "r3");
       const a = join(root, "a.txt");
-      const oldCk = createCheckpoint(db, "r3", { label: "old", projectRoot: root, stateDir });
-      createCheckpoint(db, "r3", { label: "new", projectRoot: root, stateDir });
+      const oldCk = createCheckpoint(db, "r3", { registry: defaultRegistry(), label: "old", projectRoot: root, stateDir });
+      createCheckpoint(db, "r3", { registry: defaultRegistry(), label: "new", projectRoot: root, stateDir });
       const out = await writeFileTool.run({ path: "a.txt", content: "v1" }, { projectRoot: root, abs: a, stateDir });
       appendEvent(
         db,
@@ -99,7 +100,7 @@ describe("store retention", () => {
       );
       ageRow(db, oldCk.checkpointId, 40);
       expect(expireCheckpoints(db, Date.now())).toBe(1);
-      const res = await rollbackToCheckpoint(db, "r3", oldCk.checkpointId, { projectRoot: root, stateDir });
+      const res = await rollbackToCheckpoint(db, "r3", oldCk.checkpointId, { registry: defaultRegistry(), projectRoot: root, stateDir });
       expect(res).toMatchObject({ ok: false, blocked: true });
       expect(String((res as { reason?: unknown }).reason ?? "")).toContain(`checkpoint ${oldCk.checkpointId} expired`);
       expect(readFileSync(a, "utf8")).toBe("v1");

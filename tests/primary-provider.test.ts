@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -139,7 +140,7 @@ describe("primary provider selection", () => {
           deepseek: { apiKey: "ds-key", baseUrl: "http://127.0.0.1:19992/v1" },
         },
       });
-      const op = loadCliOperatorConfig(stateDir, projectRoot);
+      const op = loadCliOperatorConfig(stateDir, projectRoot, defaultCatalog().knownTools);
       expect(op.provider).toBe("anthropic");
       const fromConfig = liveModel(op.providers, op.fallback, undefined, op.provider);
       expect(fromConfig.profile).toEqual(withModelWindow(ANTHROPIC));

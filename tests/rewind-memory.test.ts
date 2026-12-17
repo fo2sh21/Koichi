@@ -1,3 +1,5 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,7 +124,7 @@ describe("rewind memory", () => {
     const provider = scripted([answer("alpha"), answer("beta"), answer("gamma"), answer("delta")] as Parameters<typeof scripted>[0]);
     const rawDb = openLog(":memory:");
     const db = rawDb as unknown as Database;
-    const daemon = await startDaemon({ requireAuth: false, stateDir, db: rawDb, providerFactory: () => provider, pollMs: 25 });
+    const daemon = await startDaemon({ catalog: defaultCatalog(), requireAuth: false, stateDir, db: rawDb, providerFactory: () => provider, pollMs: 25 });
     const client = attach(await dial(daemon.endpoint));
     try {
       client.call("initialize", { protocolVersion: { min: 1, max: 1 }, client: { name: "t", version: "0", kind: "human" }, capabilities: [] }, 1);
@@ -132,7 +134,7 @@ describe("rewind memory", () => {
       client.call("sessions.subscribe", { sessionId }, 3);
       await client.reply();
       const turn1 = await runTurn(client, sessionId, 11, "set things up");
-      const ckpt = createCheckpoint(db, turn1, { projectRoot: root, stateDir, label: "t1-end" });
+      const ckpt = createCheckpoint(db, turn1, { registry: defaultRegistry(), projectRoot: root, stateDir, label: "t1-end" });
       await runTurn(client, sessionId, 12, "attempt-one-marker");
       await runSlash(client, sessionId, 13, `/rewind ${ckpt.checkpointId} conversation`);
       await runTurn(client, sessionId, 14, "attempt-two-marker");

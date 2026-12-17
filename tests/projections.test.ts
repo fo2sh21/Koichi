@@ -1,3 +1,4 @@
+import { defaultRegistry } from "../src/tools/registry.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -368,7 +369,7 @@ describe("projection maintenance", () => {
     expect(v.ok).toBe(false);
     expect(v.diffs[0]).toContain("proj_policy");
     expect(getAlwaysAllow(db, "drift")).toBe(false);
-    const audit = auditRun(db, "drift", join(dir, "state"));
+    const audit = auditRun(db, "drift", join(dir, "state"), defaultRegistry());
     expect(audit.projectionsMatchRebuild).toBe(false);
     expect(audit.ok).toBe(false);
     rebuildRunProjections(db, "drift");

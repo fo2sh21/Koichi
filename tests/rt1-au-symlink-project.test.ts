@@ -1,3 +1,4 @@
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -90,7 +91,7 @@ async function setupVictim(): Promise<{
     projects: [proj],
     publicKey: kp.publicKey,
   });
-  const daemon = await startDaemon({
+  const daemon = await startDaemon({ catalog: defaultCatalog(),
     stateDir,
     db,
     pollMs: 25,
