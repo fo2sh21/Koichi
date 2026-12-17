@@ -42,6 +42,7 @@ export interface NodeExecutionResult<TOut = unknown> {
   output?: TOut;
   edgeSelector?: "always" | "true" | "false" | "pass" | "fail";
   outcome?: unknown;
+  rerun?: boolean;
 }
 
 export interface NodeExecutionContextInput {
@@ -52,6 +53,7 @@ export type EdgeSelector = "always" | "true" | "false" | "pass" | "fail";
 
 /** What a node decided; the interpreter alone acts on it (control flow, frames, persistence). */
 export type NodeStep =
+  | { kind: "rerun" }
   | { kind: "next"; edge: EdgeSelector }
   | { kind: "outcome"; outcome: unknown }
   | { kind: "enterBody" }
@@ -94,6 +96,7 @@ export abstract class BaseNode<TIn = NodeExecutionContextInput, TOut = NodeExecu
   async step(input: TIn, rt: SealedNodeRuntime): Promise<NodeStep> {
     const res = (await this.execute(input, rt)) as NodeExecutionResult;
     if (res.outcome !== undefined) return { kind: "outcome", outcome: res.outcome };
+    if (res.rerun) return { kind: "rerun" };
     return { kind: "next", edge: res.edgeSelector ?? "always" };
   }
 }
@@ -161,6 +164,7 @@ export class ReasonNode extends BaseNode<NodeExecutionContextInput, NodeExecutio
     return {
       output: turn,
       ...(turn.earlyOutcome !== undefined ? { outcome: turn.earlyOutcome } : {}),
+      ...(turn.rerun ? { rerun: true } : {}),
     };
   }
 }
@@ -186,6 +190,7 @@ export class RepairNode extends BaseNode<NodeExecutionContextInput, NodeExecutio
     return {
       output: turn,
       ...(turn.earlyOutcome !== undefined ? { outcome: turn.earlyOutcome } : {}),
+      ...(turn.rerun ? { rerun: true } : {}),
     };
   }
 }

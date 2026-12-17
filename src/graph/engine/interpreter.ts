@@ -44,6 +44,7 @@ import * as modelTurn from "./model-turn.ts";
 function stepResult(step: NodeStep): NodeExecutionResult {
   if (step.kind === "outcome") return { outcome: step.outcome };
   if (step.kind === "next") return { edgeSelector: step.edge };
+  if (step.kind === "rerun") return { rerun: true };
   throw new Error(`node step '${step.kind}' is only valid inside a loop`);
 }
 
@@ -578,6 +579,7 @@ export async function executeFromState(
           if (execRes.outcome !== undefined) {
             return { outcome: execRes.outcome as GraphRunOutcome };
           }
+          if (execRes.rerun) continue;
           if (node.kind === "condition") {
             markDistinctProgress();
           }

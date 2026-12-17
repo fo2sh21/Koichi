@@ -29,6 +29,7 @@ export interface ModelTurnKernelOutcome {
   ok: boolean;
   stopReason?: "completed" | "abstain" | "continue";
   earlyOutcome?: unknown;
+  rerun?: boolean;
 }
 
 export interface VerifyKernelOutcome {

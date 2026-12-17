@@ -167,8 +167,10 @@ export async function executeModelTurn(
     }
   }
 
-  const nudge = req.isLoopInline ? nudgeOpenTodos(rc, node.id, sent.turn) : null;
-  const turnResp = nudge ? nudge.turn : sent.turn;
+  const nudge = nudgeOpenTodos(rc, node.id, sent.turn);
+  const turnResp = nudge.turn;
+  // A single-shot node has no next turn of its own, so a nudged stop re-runs the node.
+  const rerun = !req.isLoopInline && turnResp !== sent.turn;
   const unknownCost = isUnknownTurnCost(turnResp.estimatedCostUsd, rc.opts.profile?.id);
   const turnPayload = {
     nodeId: node.id,
@@ -186,7 +188,7 @@ export async function executeModelTurn(
     costUsd: unknownCost ? null : (turnResp.estimatedCostUsd ?? 0),
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
-  nudge?.apply();
+  nudge.apply();
   if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;
   if (turnResp.proposals.length === 0) noteTextToolCall(rc, node.id, turnResp.text);
 
@@ -230,7 +232,9 @@ export async function executeModelTurn(
   const postCursor =
     req.isLoopInline && req.getLoopFrameCursor
       ? req.getLoopFrameCursor(isCompleted)
-      : {
+      : rerun
+        ? { cursorOnPause: computeTopSavedCursor(node.id, clonedParentFrames), framesOnPause: clonedParentFrames }
+        : {
           cursorOnPause: computeTopSavedCursor(defaultNextInGraph, clonedParentFrames),
           framesOnPause: clonedParentFrames,
         };
@@ -408,10 +412,11 @@ export async function executeModelTurn(
   if (!req.isLoopInline) {
     const nextNodeInGraphObj = defaultNextInGraph ? graph.nodes.get(defaultNextInGraph) : undefined;
     const nextIsModelTurn =
-      nextNodeInGraphObj !== undefined &&
+      rerun ||
+      (nextNodeInGraphObj !== undefined &&
       (nextNodeInGraphObj.kind === "reason" ||
         nextNodeInGraphObj.kind === "repair" ||
-        nextNodeInGraphObj.kind === "loop");
+        nextNodeInGraphObj.kind === "loop"));
     if (nextIsModelTurn && postCursor.cursorOnPause !== null) {
       const postBudget = checkBudgetBeforeTurn(
         rc,
@@ -422,5 +427,5 @@ export async function executeModelTurn(
     }
   }
 
-  return { ok: true, stopReason: turnResp.stopReason ?? "continue" };
+  return { ok: true, stopReason: turnResp.stopReason ?? "continue", ...(rerun ? { rerun: true } : {}) };
 }
