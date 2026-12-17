@@ -58,8 +58,8 @@ export function parseCommand(text: string): ParseResult {
         i += 2;
         continue;
       }
-      if (c === "`") return fail("backticks are not supported");
-      if (c === "$") return fail("environment variable expansion is not supported");
+      if (c === "`") return fail("backticks are not supported; run the inner command first and pass its output literally");
+      if (c === "$") return fail("environment variable expansion is not supported; write the value literally");
       word += c;
       i++;
       continue;
@@ -81,7 +81,7 @@ export function parseCommand(text: string): ParseResult {
       i++;
       continue;
     }
-    if (c === "\n" || c === "\r") return fail("newlines are not supported");
+    if (c === "\n" || c === "\r") return fail("newlines are not supported; run one command per call or join them with &&");
     if (c === "|") {
       if (text[i + 1] === "|") {
         const e = pushStage();
@@ -104,7 +104,7 @@ export function parseCommand(text: string): ParseResult {
         i += 2;
         continue;
       }
-      return fail("background execution (&) is not supported");
+      return fail("background execution (&) is not supported; pass background: \"run\" instead");
     }
     if (c === ";") {
       const e = pushStage();
@@ -113,12 +113,12 @@ export function parseCommand(text: string): ParseResult {
       i++;
       continue;
     }
-    if (c === ">" || c === "<") return fail("redirection is not supported");
-    if (c === "`") return fail("backticks are not supported");
-    if (c === "$") return fail("environment variable expansion is not supported");
-    if (c === "*" || c === "?" || c === "[") return fail("glob patterns are not supported");
+    if (c === ">" || c === "<") return fail("redirection is not supported; run_cmd already returns the output, use write_file to save it, and quote a literal < or >");
+    if (c === "`") return fail("backticks are not supported; run the inner command first and pass its output literally");
+    if (c === "$") return fail("environment variable expansion is not supported; write the value literally");
+    if (c === "*" || c === "?" || c === "[") return fail("glob patterns are not supported; use list_dir or search_corpus to find files, or quote the pattern for a program that expands it itself");
     if (c === "%" && ENV_REF.test(text.slice(i))) {
-      return fail("environment variable expansion is not supported");
+      return fail("environment variable expansion is not supported; write the value literally");
     }
     word += c;
     wordOpen = true;
