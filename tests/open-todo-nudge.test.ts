@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { openTodoNote } from "../src/graph/engine/open-todo-nudge.ts";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,4 +81,9 @@ test("nudges stop after the cap and the run ends done_unverified", async () => {
   expect(out.status).toBe("done_unverified");
   expect(events.filter((e) => e.kind === "turn.open_todos_nudge")).toHaveLength(2);
   expect(turns).toBe(4);
+});
+
+test("the nudge asks for the full answer again, since the last message is the answer", () => {
+  const note = openTodoNote([{ content: "Fix part 8", status: "in_progress" }]);
+  expect(note).toContain("end with your complete final answer again");
 });

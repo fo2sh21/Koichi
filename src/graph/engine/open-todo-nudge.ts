@@ -8,7 +8,7 @@ export const MAX_OPEN_TODO_NUDGES = 2;
 
 export function openTodoNote(open: readonly { content: string; status: string }[]): string {
   const list = open.map((t) => `- [${t.status}] ${t.content}`).join("\n");
-  return `You stopped, but these todo items are still open:\n${list}\nContinue with them. If one no longer applies or is already done, update the todo list to say so before you finish.`;
+  return `You stopped, but these todo items are still open:\n${list}\nContinue with them. If one no longer applies or is already done, update the todo list to say so before you finish. Your last message is the one shown as your answer, so end with your complete final answer again, not a pointer to an earlier message.`;
 }
 
 function nudgesSoFar(rc: RunContext): number {
