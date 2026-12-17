@@ -133,8 +133,8 @@ function foundFile(hay: string, path: string): boolean {
 
 function clauseAt(hay: string, start: number, end: number): string {
   const before = hay.slice(0, start);
-  const from = Math.max(before.lastIndexOf("."), before.lastIndexOf(";"), before.lastIndexOf("\n"), before.lastIndexOf(",")) + 1;
-  const rest = hay.slice(end).search(/[.;\n,]/);
+  const from = Math.max(before.lastIndexOf(". "), before.lastIndexOf(";"), before.lastIndexOf(",")) + 1;
+  const rest = hay.slice(end).search(/\. |\.$|[;,]/);
   return hay.slice(from, rest < 0 ? hay.length : end + rest);
 }
 
@@ -154,12 +154,12 @@ function foundValue(hay: string, value: string): boolean {
   return false;
 }
 
-function found(hay: string, p: ProbeSpec): boolean {
+function found(hay: string, lines: readonly string[], p: ProbeSpec): boolean {
   switch (p.name) {
     case "file":
       return foundFile(hay, p.value);
     case "value":
-      return foundValue(hay, p.value);
+      return lines.some((l) => foundValue(l, p.value));
     case "tests":
       return (p.passed === undefined || countFound(hay, p.passed, "pass|passed|passing")) && (p.failed === undefined || countFound(hay, p.failed, "fail|failed|failing|failures?"));
     default:
@@ -169,7 +169,8 @@ function found(hay: string, p: ProbeSpec): boolean {
 
 export function runProbes(summary: string, probes: readonly ProbeSpec[]): ProbeResult[] {
   const hay = normalizeClaim(summary);
-  return probes.map((p) => ({ name: p.name, value: p.value, found: found(hay, p) }));
+  const lines = summary.split(/\r?\n/).map(normalizeClaim);
+  return probes.map((p) => ({ name: p.name, value: p.value, found: found(hay, lines, p) }));
 }
 
 const LABELS: Record<ProbeName, string> = {

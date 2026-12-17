@@ -14,6 +14,11 @@ describe("tighter probe matching (#223)", () => {
     expect(one("8081 was wrong. The real one is port=8080.", "value", "port=8080")).toBe(true);
   });
 
+  test("a disowning word on another bullet line does not count against the value", () => {
+    expect(one("## State\n- port=8080\n- tests not run yet\n- use retries instead of sleeps", "value", "port=8080")).toBe(true);
+    expect(one("- host=db.internal is used\n- timeout=30", "value", "host=db.internal")).toBe(true);
+  });
+
   test("a same-basename file in another folder does not count", () => {
     expect(one("Edited src/other/login.ts.", "file", "src/auth/login.ts")).toBe(false);
   });
