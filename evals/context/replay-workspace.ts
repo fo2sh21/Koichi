@@ -25,7 +25,7 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions" | 
     } catch {}
   }
   try {
-    clearDir(ws.dir);
+    clearDir(ws.dir, TEARDOWN_WAIT_MS);
   } catch (e) {
     // Windows can hold a dead child's handles for a long time; the next build retries the removal instead of losing this run.
     console.error(`replay teardown deferred: ${(e as Error).message}`);
@@ -33,8 +33,22 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions" | 
   ws.unlock();
 }
 
-function clearDir(dir: string): void {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 1000 });
+const TEARDOWN_WAIT_MS = 15_000;
+const BUILD_WAIT_MS = 300_000;
+const BUSY = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"]);
+
+// Bun ignores rmSync's maxRetries and throws EBUSY at once, so a child still exiting used to fail every later rep of the fork.
+export function clearDir(dir: string, waitMs: number, rm: (d: string) => void = (d) => rmSync(d, { recursive: true, force: true }), sleep: (ms: number) => void = Bun.sleepSync): void {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      rm(dir);
+      return;
+    } catch (e) {
+      if (!BUSY.has((e as NodeJS.ErrnoException).code ?? "") || Date.now() >= deadline) throw e;
+      sleep(1000);
+    }
+  }
 }
 
 // The recorded transcript names the original workspace path in cwd args, so the replay must sit at that exact path.
@@ -50,7 +64,7 @@ export async function buildReplayWorkspace(repo: string, taskId: string, recorde
 }
 
 async function restoreInto(repo: string, taskId: string, recordedDir: string, stateDir: string, treeRef: string, baseTreeRef: string): Promise<Omit<ReplayWorkspace, "unlock">> {
-  if (existsSync(recordedDir)) clearDir(recordedDir);
+  if (existsSync(recordedDir)) clearDir(recordedDir, BUILD_WAIT_MS);
   if (existsSync(recordedDir)) throw new Error(`replay path already exists: ${recordedDir}`);
   const taskDir = taskDirFor(GRAPH_DIR, { repo, id: taskId });
   const task = loadTaskDir(taskDir);
