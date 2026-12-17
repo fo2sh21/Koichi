@@ -87,3 +87,26 @@ test("cacheDir falls back to evals/graph/.repos", () => {
   delete process.env["KOICHI_EVAL_REPOS"];
   expect(cacheDir("/g")).toBe(join("/g", ".repos"));
 });
+
+test("realRun timeout kills grandchildren too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "realrun-tree-"));
+  try {
+    const pidFile = join(dir, "grandchild.pid");
+    const grand = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 60000);`;
+    const parent = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(grand)}], { stdio: "ignore" }); setTimeout(() => {}, 60000);`;
+    await realRun([process.execPath, "-e", parent], dir, 1500);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    let alive = true;
+    for (let i = 0; i < 20 && alive; i++) {
+      try {
+        process.kill(pid, 0);
+        await Bun.sleep(100);
+      } catch {
+        alive = false;
+      }
+    }
+    expect(alive).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 15000);

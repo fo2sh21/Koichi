@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { killProcessTree } from "../../src/tools/run_cmd/kill.ts";
 
 export interface RepoConfig {
   url?: string;
@@ -19,12 +20,10 @@ export interface RunOut {
 export type RunFn = (argv: string[], cwd: string) => Promise<RunOut>;
 
 export async function realRun(argv: string[], cwd: string, timeoutMs = 600000): Promise<RunOut> {
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe" });
+  // Own process group on POSIX so the timeout kill reaches grandchildren (a recursive `bun test` once left ~200 orphans).
+  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", detached: process.platform !== "win32" });
   const timer = setTimeout(() => {
-    try {
-      proc.kill();
-    } catch {
-    }
+    void killProcessTree([proc.pid]);
   }, timeoutMs);
   const [stdout, stderr, exitCode] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   clearTimeout(timer);
