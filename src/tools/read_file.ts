@@ -9,6 +9,7 @@ import {
   type ToolDef,
   type ResolvedTarget,
 } from "./contracts.ts";
+import { notFoundReason } from "./path-suggest.ts";
 import { extractPdfPages, formatPdfPages, isPdfMagic } from "./pdf-text.ts";
 
 const MAX_BYTES = 65536;
@@ -30,7 +31,7 @@ export function checkReadPath(
   if (!sanitized.ok) return { reason: sanitized.reason };
   const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
-  if (r.status === "missing") return { reason: `path not found: ${p}` };
+  if (r.status === "missing") return { reason: notFoundReason(projectRoot, p, opts?.stateDir) };
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
   const base = r.abs.split(/[/\\]/).pop() ?? "";
   if (isSecretPath(r.abs, opts?.stateDir)) return { reason: `secret file refused: ${base}` };
@@ -40,7 +41,7 @@ export function checkReadPath(
     lst = lstatSync(r.abs);
     st = statSync(r.abs);
   } catch {
-    return { reason: `path not found: ${p}` };
+    return { reason: notFoundReason(projectRoot, p, opts?.stateDir) };
   }
   if (lst.isSymbolicLink()) return { reason: `symlink file refused: ${p}` };
   if (st.isDirectory()) return { reason: `path is a directory: ${p}` };
