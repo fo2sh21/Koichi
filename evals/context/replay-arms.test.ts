@@ -4,7 +4,7 @@ import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-
 
 describe("replay-arms", () => {
   test("REPLAY_ARMS order", () => {
-    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry"]);
+    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall"]);
   });
   test("nofold setup", () => {
     expect(armSetup("nofold", "C:\\h\\x")).toEqual({
@@ -17,6 +17,15 @@ describe("replay-arms", () => {
   });
   test("fold setup", () => {
     expect(armSetup("fold", "C:\\h\\x")).toEqual({ env: {}, config: {} });
+  });
+  test("recall setup turns on history and context tools", () => {
+    const setup = armSetup("recall", "C:\\h\\x");
+    expect(setup).toEqual({ env: {}, config: { codeGraph: { historyTools: true, contextTools: true } } });
+    const warnings: string[] = [];
+    const graph = effectiveCodeGraph(parseCodeGraph("arm", (setup.config as { codeGraph: unknown }).codeGraph, warnings), undefined);
+    expect(warnings).toEqual([]);
+    expect(graph.historyTools).toBe(true);
+    expect(graph.contextTools).toBe(true);
   });
   test("cards setup", () => {
     expect(armSetup("cards", "C:\\h\\x")).toEqual({
