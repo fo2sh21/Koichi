@@ -97,6 +97,7 @@ export async function executeModelTurn(
   if (swapped) return { ok: false, earlyOutcome: swapped };
 
   let sent: SentTurn;
+  let stallRetried = false;
   while (true) {
     try {
       sent = await runWithInactivityTimeout(rc, `model(${node.id})`, (signal) => sendModelTurn(rc, provider, node.id, req.prompt, signal));
@@ -104,6 +105,13 @@ export async function executeModelTurn(
     } catch (e) {
       if (e instanceof InterruptedError) {
         return { ok: false, earlyOutcome: finishInterrupted(rc, e.message) };
+      }
+      if (e instanceof WatchdogTimeoutError && !stallRetried) {
+        // A stalled stream writes nothing before it completes, so the same turn can be sent again once.
+        stallRetried = true;
+        markDistinctProgress(rc);
+        appendEvent(db, runId, "loop.warn", { reason: "model_stall_retry", kind: "model_stall_retry", nodeId: node.id, error: e.message }, { actor: "kernel" });
+        continue;
       }
       if (e instanceof WatchdogTimeoutError) {
         return {
