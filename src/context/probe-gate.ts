@@ -1,6 +1,7 @@
 import type { TranscriptItem } from "../core/transcript.ts";
 import { cmdFacts } from "./fold/cmd-facts.ts";
 import { valueFacts } from "./fold/value-facts.ts";
+import { foundFile, foundText, foundValue, sharedBasenames, type TextProbe } from "./probe-match.ts";
 import { normalizeClaim } from "./source-check.ts";
 
 export type ProbeName = "file" | "failing_command" | "first_error" | "tests" | "next_step" | "value";
@@ -10,6 +11,7 @@ export interface ProbeSpec {
   value: string;
   passed?: number;
   failed?: number;
+  ambiguous?: boolean;
 }
 
 export interface ProbeResult {
@@ -55,6 +57,7 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   const results = new Map<string, Extract<TranscriptItem, { kind: "tool_result" }>>();
   for (const i of items) if (i.kind === "tool_result") results.set(i.toolCallId, i);
   const files: string[] = [];
+  const seenPaths: string[] = [];
   const lastRun = new Map<string, { command: string; failing: boolean; output: string; order: number }>();
   const valueRuns: { output: string; order: number }[] = [];
   let tests: ProbeSpec | null = null;
@@ -65,6 +68,10 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
     for (const c of i.toolCalls) {
       const args = rec(c.args);
       const res = results.get(c.id);
+      for (const k of ["path", "to", "from", "target"]) {
+        const v = str(args[k]);
+        if (v !== undefined) seenPaths.push(v.split("#")[0]!);
+      }
       if (WRITE_TOOLS.has(c.name) && res?.ok) {
         const path = str(args["path"]) ?? str(args["to"]);
         if (path !== undefined && !files.includes(path)) files.push(path);
@@ -88,7 +95,9 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
       }
     }
   }
-  const probes: ProbeSpec[] = files.slice(-MAX_FILE_PROBES).map((value) => ({ name: "file", value }));
+  const shared = sharedBasenames(seenPaths);
+  const baseOf = (p: string): string => normalizeClaim(p).split("/").filter((s) => s !== "").pop() ?? "";
+  const probes: ProbeSpec[] = files.slice(-MAX_FILE_PROBES).map((value) => ({ name: "file", value, ...(shared.has(baseOf(value)) ? { ambiguous: true } : {}) }));
   const failing = [...lastRun.values()].filter((r) => r.failing).sort((a, b) => b.order - a.order)[0];
   if (failing) {
     probes.push({ name: "failing_command", value: failing.command.slice(0, MAX_VALUE) });
@@ -112,58 +121,20 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
   return probes;
 }
 
-const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const DISAVOW = /\b(?:wrong|incorrect|invalid|not|instead|no longer|outdated|stale|bogus)\b|n't\b/;
-
-// A bare basename counts; a path naming another folder for that basename does not (#223).
-function foundFile(hay: string, path: string): boolean {
-  const segs = normalizeClaim(path).split("/").filter((s) => s !== "" && s !== ".");
-  const base = segs.pop();
-  if (base === undefined) return false;
-  if (segs.length === 0) return new RegExp(`(?<![a-z0-9_-])${esc(base)}(?![a-z0-9_-])`).test(hay);
-  const re = new RegExp(`(?<![a-z0-9_.-])((?:[a-z0-9_.@~-]+/)*)${esc(base)}(?![a-z0-9_-])`, "g");
-  for (const m of hay.matchAll(re)) {
-    const dirs = m[1]!.split("/").filter((s) => s !== "" && s !== ".");
-    if (dirs.length === 0) return true;
-    const tail = segs.slice(-dirs.length);
-    if (dirs.slice(-tail.length).join("/") === tail.join("/") && (tail.length === dirs.length || dirs.length > segs.length)) return true;
-  }
-  return false;
-}
-
-function clauseAt(hay: string, start: number, end: number): string {
-  const before = hay.slice(0, start);
-  const from = Math.max(before.lastIndexOf(". "), before.lastIndexOf(";"), before.lastIndexOf(",")) + 1;
-  const rest = hay.slice(end).search(/\. |\.$|[;,]/);
-  return hay.slice(from, rest < 0 ? hay.length : end + rest);
-}
-
 function countFound(hay: string, n: number, words: string): boolean {
   return new RegExp(String.raw`\b${n}\s+(?:tests?\s+)?(?:${words})\b`).test(hay);
-}
-
-function foundValue(hay: string, value: string): boolean {
-  const eq = value.indexOf("=");
-  if (eq < 0) return false;
-  const key = normalizeClaim(value.slice(0, eq));
-  const val = normalizeClaim(value.slice(eq + 1));
-  if (!key || !val) return false;
-  const re = new RegExp(`(?<![a-z0-9_])${esc(key)}(?:\\s*=\\s*|\\s*:\\s*|\\s+)${esc(val)}(?![A-Za-z0-9_])`, "g");
-  // A clause that disowns the value ("port=8080 is wrong") does not count as stating it (#223).
-  for (const m of hay.matchAll(re)) if (!DISAVOW.test(clauseAt(hay, m.index, m.index + m[0].length))) return true;
-  return false;
 }
 
 function found(hay: string, lines: readonly string[], p: ProbeSpec): boolean {
   switch (p.name) {
     case "file":
-      return foundFile(hay, p.value);
+      return lines.some((l) => foundFile(l, p.value, p.ambiguous === true));
     case "value":
       return lines.some((l) => foundValue(l, p.value));
     case "tests":
       return (p.passed === undefined || countFound(hay, p.passed, "pass|passed|passing")) && (p.failed === undefined || countFound(hay, p.failed, "fail|failed|failing|failures?"));
     default:
-      return hay.includes(normalizeClaim(p.value));
+      return lines.some((l) => foundText(l, p.value, p.name as TextProbe));
   }
 }
 
