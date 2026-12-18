@@ -74,6 +74,9 @@ export interface SentTurn {
   record: (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions) => void;
 }
 
+const TRUNCATED_REASONING_NOTE =
+  "Your previous reply hit the output token limit while reasoning and produced no text or tool call; you must answer directly or make one tool call.";
+
 export const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
 
 /** A long Retry-After means the quota window is spent; waiting it out inside a turn only trips the watchdog. */
@@ -383,6 +386,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
     ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
   };
+  const truncatedReasoningOnly = resp.truncated && resp.text === "" && proposals.length === 0 && resp.brokenCalls.length === 0;
   const assistant: TranscriptItem = buildAssistantItem(resp);
   const model = (sentBody.model as string | undefined) ?? undefined;
 
@@ -437,17 +441,19 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         { actor: "kernel" },
       );
       appendEvent(db, runId, "model.turn", modelTurnPayload, modelTurnOpts);
-      appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
-      appended.push(...outStored.items);
-      if (outStored.reasoningDropped && provider.capabilities.passBack === "omit-as-run") {
-        didScrubRewrite = true;
-        appendEvent(
-          db,
-          runId,
-          "transcript.rewrite",
-          { kind: "scrub_removal", reason: "dropped reasoning block containing a secret", supersedes: [], items: [] },
-          { actor: "kernel" },
-        );
+      if (!truncatedReasoningOnly) {
+        appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
+        appended.push(...outStored.items);
+        if (outStored.reasoningDropped && provider.capabilities.passBack === "omit-as-run") {
+          didScrubRewrite = true;
+          appendEvent(
+            db,
+            runId,
+            "transcript.rewrite",
+            { kind: "scrub_removal", reason: "dropped reasoning block containing a secret", supersedes: [], items: [] },
+            { actor: "kernel" },
+          );
+        }
       }
     });
     prefix.stored = true;
@@ -456,14 +462,17 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     if (didScrubRewrite) rc.usageMark = null;
     if (resp.usage) {
       if (!didScrubRewrite) {
+        // Cut-off reasoning was not appended to transcript, so exclude its outputTokens from the baseline.
         rc.usageMark = {
-          usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: resp.usage.outputTokens },
+          usage: { inputTokens: promptTokens ?? resp.usage.inputTokens, outputTokens: truncatedReasoningOnly ? 0 : resp.usage.outputTokens },
           atLength: transcript.length,
         };
       }
       noteBillingSource(rc, resp.usage.billingSource);
     }
-    rc.pendingNotes = [];
+    rc.pendingNotes = truncatedReasoningOnly
+      ? [{ source: "harness", item: { kind: "note", text: TRUNCATED_REASONING_NOTE } }]
+      : [];
   };
   return { turn, record };
 }
