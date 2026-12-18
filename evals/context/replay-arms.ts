@@ -22,7 +22,8 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
     carry: { env: {}, config: { codeGraph: { carryReads: true } } },
     recall: { env: {}, config: { codeGraph: { historyTools: true, contextTools: true } } },
   };
-  const setup = table[arm];
+  const picked = table[arm];
+  const setup = { ...picked, config: { ...picked.config, codeGraph: picked.config["codeGraph"] ?? {} } };
   // Block 2 forces summaries for every arm; set per arm so the grader's own `bun test` runs without the preload.
   if (process.env["M6_COMPACT_TARGET_FRACTION"] !== undefined) return { ...setup, env: { ...setup.env, BUN_OPTIONS: preload } };
   return setup;
