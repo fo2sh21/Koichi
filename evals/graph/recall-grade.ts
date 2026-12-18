@@ -2,15 +2,18 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { HISTORY_TOOL_NAMES } from "../../src/context/fold/chain.ts";
 import type { RecallRule, RecallSpec } from "./tasks.ts";
 
 export interface ToolCall {
   seq: number;
   tool: string;
   args: Record<string, unknown>;
+  afterFold?: boolean;
+  outputText?: string;
 }
 
-export type ItemStatus = "correct" | "loose" | "missing";
+export type ItemStatus = "correct" | "loose" | "missing" | "rederived";
 
 export interface RecallScore {
   items: Record<string, ItemStatus>;
@@ -32,14 +35,38 @@ export function fillValues(text: string, values: Record<string, string>): string
   });
 }
 
+function extractText(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map(extractText).join("\n");
+  if (typeof v === "object" && v !== null) return Object.values(v).map(extractText).join("\n");
+  return v === undefined || v === null ? "" : String(v);
+}
+
 export function toolCallsFromDb(db: Database, runIds: string[]): ToolCall[] {
   const out: ToolCall[] = [];
+  let folded = false;
   for (const runId of runIds) {
-    const rows = db.query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'tool.proposed' ORDER BY seq").all(runId) as { seq: number; payload: string }[];
+    const foldSeq = (db.query("SELECT min(seq) s FROM events WHERE run_id = ? AND kind = 'governor.compacted'").get(runId) as { s: number | null }).s;
+    const results = new Map<number, { seq: number; outputText: string }>();
+    for (const r of db.query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'tool.result' ORDER BY seq").all(runId) as { seq: number; payload: string }[]) {
+      const p = JSON.parse(r.payload) as { proposalId?: number; output?: unknown };
+      if (typeof p.proposalId === "number") results.set(p.proposalId, { seq: r.seq, outputText: extractText(p.output) });
+    }
+    const rows = db.query("SELECT id, seq, payload FROM events WHERE run_id = ? AND kind = 'tool.proposed' ORDER BY seq").all(runId) as { id: number; seq: number; payload: string }[];
     for (const r of rows) {
       const p = JSON.parse(r.payload) as { tool?: string; args?: Record<string, unknown> };
-      if (typeof p.tool === "string") out.push({ seq: r.seq, tool: p.tool, args: p.args ?? {} });
+      if (typeof p.tool !== "string") continue;
+      const res = results.get(r.id);
+      const afterFold = folded || (foldSeq !== null && (res?.seq ?? r.seq) > foldSeq);
+      out.push({
+        seq: r.seq,
+        tool: p.tool,
+        args: p.args ?? {},
+        ...(afterFold ? { afterFold: true } : {}),
+        ...(res ? { outputText: res.outputText } : {}),
+      });
     }
+    if (foldSeq !== null) folded = true;
   }
   return out;
 }
@@ -72,11 +99,19 @@ function itemStatus(answer: string, value: string, label: string | undefined): I
   return new RegExp(v, "i").test(answer) ? "loose" : "missing";
 }
 
+function isRederived(value: string, calls: ToolCall[]): boolean {
+  const re = new RegExp(esc(value), "i");
+  return calls.some((c) => c.afterFold === true && !HISTORY_TOOL_NAMES.has(c.tool) && c.outputText !== undefined && re.test(c.outputText));
+}
+
 export function scoreRecall(spec: RecallSpec, values: Record<string, string>, answer: string, calls: ToolCall[], wsDir?: string): RecallScore {
   const items: Record<string, ItemStatus> = {};
   const snippets: Record<string, string> = {};
   for (const item of spec.items) {
-    items[item.id] = itemStatus(answer, fillValues(item.value, values), item.label);
+    const value = fillValues(item.value, values);
+    let status = itemStatus(answer, value, item.label);
+    if (status !== "missing" && item.id === "beforeFix" && isRederived(value, calls)) status = "rederived";
+    items[item.id] = status;
     if (item.label !== undefined && items[item.id] !== "correct") {
       const m = new RegExp(`(?:${item.label})[^\\n]{0,100}`, "i").exec(answer);
       snippets[item.id] = m ? m[0] : "";
