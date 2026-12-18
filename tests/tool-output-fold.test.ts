@@ -120,8 +120,9 @@ describe("tool output fold", () => {
     const parsed = JSON.parse(content) as { content: string };
     expect(parsed.content.startsWith("[output spilled: ")).toBe(true);
     expect(parsed.content).toContain("y".repeat(10));
-    const ref = /full text in blob (\S+);/.exec(parsed.content)?.[1];
-    if (!ref) throw new Error("missing blob ref");
+    expect(parsed.content).toContain("output was truncated");
+    const ref = (db.query("SELECT hash FROM blob_store").all() as { hash: string }[]).map((r) => r.hash).find((h) => readDbBlob(db, h).toString("utf8").includes("y".repeat(100)));
+    if (!ref) throw new Error("missing spilled blob");
     expect(readDbBlob(db, ref).toString("utf8")).toContain("y".repeat(100));
   });
 

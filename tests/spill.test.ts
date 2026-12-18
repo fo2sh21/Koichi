@@ -10,7 +10,7 @@ describe("elide", () => {
     lines[200] = "warning: unused import";
     const out = elide(lines.join("\n"), "ref123");
     expect(out.split("\n")[0]!.startsWith("[output spilled: ")).toBe(true);
-    expect(out).toContain("blob ref123");
+    expect(out).toContain("output was truncated");
     expect(out).toContain("line 1 ");
     expect(out).toContain("line 30 ");
     expect(out).toContain("ERROR: build failed at step 3");
@@ -40,7 +40,7 @@ describe("elide", () => {
     expect(parsed.bytesRead).toBe(5);
     expect(parsed.truncated).toBe(false);
     expect(parsed.content.startsWith("[output spilled: ")).toBe(true);
-    expect(parsed.content).toContain("blob r9");
+    expect(parsed.content).toContain("output was truncated");
     expect(spill("plain " + numbered(400), "r9").startsWith("[output spilled: ")).toBe(true);
     expect(spill(JSON.stringify([numbered(400)]), "r9").startsWith("[output spilled: ")).toBe(true);
   });

@@ -66,8 +66,9 @@ describe("tool outputs in the transcript", () => {
     expect(parsed.content.startsWith("[output spilled: ")).toBe(true);
     expect(parsed.content).toContain("line 400 ");
     expect(typeof parsed.bytes_read).toBe("number");
-    const ref = /full text in blob (\S+);/.exec(parsed.content)?.[1];
-    if (!ref) throw new Error("missing blob ref");
+    expect(parsed.content).toContain("output was truncated");
+    const ref = (db.query("SELECT hash FROM blob_store").all() as { hash: string }[]).map((r) => r.hash).find((h) => readDbBlob(db, h).toString("utf8").includes("line 200 "));
+    if (!ref) throw new Error("missing spilled blob");
     const full = readDbBlob(db, ref).toString("utf8");
     expect(full).toContain("line 1 ");
     expect(full).toContain("line 200 ");
