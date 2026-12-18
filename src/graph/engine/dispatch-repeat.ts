@@ -55,6 +55,11 @@ function repeatCountFor(history: readonly RepeatEntry[]): number {
   return Math.max(identicalTailCount, twoStepCycleCount);
 }
 
+export function repeatWarningNote(toolName: string, count: number): string {
+  const times = count === 1 ? "1 time" : `${count} times`;
+  return `You have made the same ${toolName} call with the same result ${times}; repeating it will stop the run.`;
+}
+
 export function trackRepeatCall(input: {
   rc: RunContext;
   nodeId: string;
@@ -93,6 +98,10 @@ export function trackRepeatCall(input: {
         { actor: "kernel" },
       ),
     );
+    const text = repeatWarningNote(toolName, effectiveRepeat);
+    if (!rc.pendingNotes.some((e) => e.item.kind === "note" && e.item.text === text)) {
+      rc.pendingNotes.push({ source: "harness", item: { kind: "note", text } });
+    }
   } else if (effectiveRepeat <= 1) {
     markDistinctProgress(rc);
   }
