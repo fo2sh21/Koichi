@@ -12,8 +12,7 @@ import {
   type ToolDef,
 } from "./contracts.ts";
 import {
-  foldList,
-  foldNote,
+  foldArrayResult,
   isLinkLike,
   isSkippedDirName,
   matchesGlob,
@@ -160,15 +159,9 @@ export function runTsListDir(
 
 export function foldListDir(result: unknown, maxChars: number): unknown {
   if (typeof result !== "object" || result === null) return result;
-  const rec = result as Record<string, unknown> & { entries?: ListDirEntry[]; truncated?: boolean };
+  const rec = result as Record<string, unknown> & { entries?: ListDirEntry[] };
   if (!Array.isArray(rec.entries)) return result;
-  const { kept, omitted } = foldList(rec.entries, maxChars);
-  return {
-    ...rec,
-    entries: kept,
-    truncated: rec.truncated === true || omitted > 0,
-    ...(omitted > 0 ? { note: foldNote("entries", omitted) } : {}),
-  };
+  return foldArrayResult(rec, "entries", "entries", rec.entries, maxChars);
 }
 
 export const listDirTool: ToolDef = {

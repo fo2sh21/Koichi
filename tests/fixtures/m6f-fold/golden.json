@@ -1,7 +1,7 @@
 {
   "plain": {
     "request": {
-      "sha256": "a54a3d0f3e594576967084fc6b64518700d331f4304cf07e663f5757173b590f",
+      "sha256": "3a4be40d396badf8bff148bec538ea2d4bd938bcd04c15beb1fcce6c9e4dd5cd",
       "body": {
         "messages": [
           {
@@ -447,6 +447,7 @@
                     "type": "string"
                   },
                   "regex": {
+                    "description": "Treat pattern as a regular expression (defaults to false: literal search; set regex: true for regex syntax).",
                     "type": "boolean"
                   }
                 },
@@ -576,8 +577,8 @@
       "steps": [
         {
           "strategy": "summarize",
-          "tokensBefore": 3600,
-          "tokensAfter": 3230,
+          "tokensBefore": 3642,
+          "tokensAfter": 3272,
           "seq": 20
         }
       ],
@@ -586,8 +587,8 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "a54a3d0f3e594576967084fc6b64518700d331f4304cf07e663f5757173b590f",
-          "prefixRef": "f9229cd492b72e649fc2285130e5429624af0dd18e925a80f0d5ccf7553a4a9a",
+          "requestHash": "3a4be40d396badf8bff148bec538ea2d4bd938bcd04c15beb1fcce6c9e4dd5cd",
+          "prefixRef": "8d8bd4aa2d1b76c757d2bd5a1bffafc95e7a67bbf2c47fff67e5b696ce0cf161",
           "purpose": "summary"
         }
       ],
@@ -684,12 +685,12 @@
           "steps": [
             {
               "strategy": "summarize",
-              "tokensBefore": 3600,
-              "tokensAfter": 3230,
+              "tokensBefore": 3642,
+              "tokensAfter": 3272,
               "seq": 20
             }
           ],
-          "tokens": 3230,
+          "tokens": 3272,
           "underTarget": false
         }
       ],
@@ -749,7 +750,7 @@
   },
   "cards": {
     "request": {
-      "sha256": "6388d3d500435ce50806b5b9eea18b954470b9ea4f8b2459f395b5ca53d97c0f",
+      "sha256": "ad7a8bc2dba9ecd6f582da4dc2d5b6d5a26334a1997929d897b9425c6f5b62da",
       "body": {
         "messages": [
           {
@@ -1414,6 +1415,7 @@
                     "type": "string"
                   },
                   "regex": {
+                    "description": "Treat pattern as a regular expression (defaults to false: literal search; set regex: true for regex syntax).",
                     "type": "boolean"
                   }
                 },
@@ -1543,8 +1545,8 @@
       "steps": [
         {
           "strategy": "summarize",
-          "tokensBefore": 5145,
-          "tokensAfter": 4882,
+          "tokensBefore": 5187,
+          "tokensAfter": 4924,
           "seq": 20
         }
       ],
@@ -1553,8 +1555,8 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "6388d3d500435ce50806b5b9eea18b954470b9ea4f8b2459f395b5ca53d97c0f",
-          "prefixRef": "f2499fd4476679b9cfed9d0065b55a3957f3b35f19c07c859f3eb118f6006303",
+          "requestHash": "ad7a8bc2dba9ecd6f582da4dc2d5b6d5a26334a1997929d897b9425c6f5b62da",
+          "prefixRef": "1e8799595c31b8bc9df2bc87d441fdfd99c6f3124e4ef7d9a373e576039e82ae",
           "purpose": "summary"
         }
       ],
@@ -1651,12 +1653,12 @@
           "steps": [
             {
               "strategy": "summarize",
-              "tokensBefore": 5145,
-              "tokensAfter": 4882,
+              "tokensBefore": 5187,
+              "tokensAfter": 4924,
               "seq": 20
             }
           ],
-          "tokens": 4882,
+          "tokens": 4924,
           "underTarget": false
         }
       ],

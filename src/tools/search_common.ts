@@ -100,3 +100,21 @@ export function foldList<T>(items: readonly T[], maxChars: number): { kept: T[];
 export function foldNote(kind: string, omitted: number): string {
   return `... [${omitted} more ${kind} not shown] ...`;
 }
+
+export function foldArrayResult<T>(
+  rec: Record<string, unknown>,
+  field: string,
+  kind: string,
+  items: readonly T[],
+  maxChars: number,
+): Record<string, unknown> {
+  if (JSON.stringify(rec).length <= maxChars) return rec;
+  const shell = JSON.stringify({ ...rec, [field]: [], truncated: true, note: foldNote(kind, items.length) }).length;
+  const { kept, omitted } = foldList(items, Math.max(0, maxChars - (shell - 2)));
+  return {
+    ...rec,
+    [field]: kept,
+    truncated: rec.truncated === true || omitted > 0,
+    ...(omitted > 0 ? { note: foldNote(kind, omitted) } : {}),
+  };
+}

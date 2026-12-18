@@ -15,8 +15,7 @@ import {
 } from "./contracts.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
 import {
-  foldList,
-  foldNote,
+  foldArrayResult,
   hasBinaryHead,
   isLinkLike,
   isSkippedDirName,
@@ -32,7 +31,10 @@ export const searchCorpusInputSchema = z.strictObject({
   pattern: z.string().min(1).max(2000),
   path: z.string().optional(),
   glob: z.string().min(1).optional(),
-  regex: z.boolean().optional(),
+  regex: z
+    .boolean()
+    .optional()
+    .describe("Treat pattern as a regular expression (defaults to false: literal search; set regex: true for regex syntax)."),
   caseSensitive: z.boolean().optional(),
   maxMatches: z.number().int().min(1).max(2000).optional(),
 });
@@ -47,6 +49,7 @@ export interface SearchCorpusOutput {
   matches: SearchMatch[];
   truncated: boolean;
   engine: "rg" | "ts";
+  note?: string;
 }
 
 interface CheckedSearch {
@@ -226,15 +229,21 @@ function lineMatches(line: string, lineLower: string, compiled: CompiledPattern,
   return compiled.re!.test(line);
 }
 
+const REGEX_META = /[|*?+^$\\[\]()]|\{\d+(?:,\d*)?\}/;
+
 function finalizeMatches(
   matches: SearchMatch[],
-  maxMatches: number,
+  checked: Pick<CheckedSearch, "maxMatches" | "pattern" | "regex">,
   extraTruncated: boolean,
   engine: "rg" | "ts",
 ): SearchCorpusOutput {
   matches.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
-  const truncated = matches.length > maxMatches || extraTruncated;
-  return { matches: matches.slice(0, maxMatches), truncated, engine };
+  const truncated = matches.length > checked.maxMatches || extraTruncated;
+  const note =
+    matches.length === 0 && !checked.regex && REGEX_META.test(checked.pattern)
+      ? "Pattern was searched literally (default); set regex: true to enable regex syntax."
+      : undefined;
+  return { matches: matches.slice(0, checked.maxMatches), truncated, engine, ...(note ? { note } : {}) };
 }
 
 export function runTsSearch(
@@ -344,15 +353,9 @@ function filterRgMatches(
 
 export function foldSearchCorpus(result: unknown, maxChars: number): unknown {
   if (typeof result !== "object" || result === null) return result;
-  const rec = result as Record<string, unknown> & { matches?: SearchMatch[]; truncated?: boolean };
+  const rec = result as Record<string, unknown> & { matches?: SearchMatch[] };
   if (!Array.isArray(rec.matches)) return result;
-  const { kept, omitted } = foldList(rec.matches, maxChars);
-  return {
-    ...rec,
-    matches: kept,
-    truncated: rec.truncated === true || omitted > 0,
-    ...(omitted > 0 ? { note: foldNote("matches", omitted) } : {}),
-  };
+  return foldArrayResult(rec, "matches", "matches", rec.matches, maxChars);
 }
 
 export const searchCorpusTool: ToolDef = {
@@ -381,10 +384,10 @@ export const searchCorpusTool: ToolDef = {
     const rgRaw = tryRgSearch(checked.abs, ctx.projectRoot, checked);
     if (rgRaw !== null) {
       const filtered = filterRgMatches(rgRaw, checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
-      return finalizeMatches(filtered, checked.maxMatches, false, "rg");
+      return finalizeMatches(filtered, checked, false, "rg");
     }
     const ts = runTsSearch(checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
-    return finalizeMatches(ts.matches, checked.maxMatches, ts.byteCapHit, "ts");
+    return finalizeMatches(ts.matches, checked, ts.byteCapHit, "ts");
   },
   fold: (result, maxChars) => foldSearchCorpus(result, maxChars),
 };
