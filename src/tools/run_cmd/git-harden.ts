@@ -1,4 +1,5 @@
 import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../git/hardened.ts";
+import { lineEndingGitEnv } from "../git/identity.ts";
 import { gitDriverOverrides } from "../git/drivers.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf } from "./table.ts";
@@ -25,7 +26,10 @@ export async function hardenGitStageSpecs(
   if (gitRes.kind === "refused") throw new Error(gitRes.reason);
   if (gitRes.kind === "node-shim") throw new Error("git resolved to a batch shim, which is not supported");
   const emptyHooksDir = ensureEmptyHooksDir(opts.stateDir);
-  const env = hardenedGitEnv(opts.baseEnv, emptyHooksDir);
+  const env = {
+    ...hardenedGitEnv(opts.baseEnv, emptyHooksDir),
+    ...lineEndingGitEnv(gitRes.path, opts.cwd, emptyHooksDir, opts.projectRoot),
+  };
   const overrides = await gitDriverOverrides(gitRes.path, opts.cwd, env, emptyHooksDir);
   return specs.map((spec, i) =>
     gitAt.has(i) ? { ...spec, args: hardenGitArgs(spec.args, emptyHooksDir, overrides), env } : spec,
