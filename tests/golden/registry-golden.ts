@@ -6,7 +6,7 @@ export const WIRE_SCHEMA_GOLDEN = {
     '{"additionalProperties":false,"properties":{"content":{"type":"string"},"expectedMtimeMs":{"type":"number"},"expectedSha256":{"type":"string"},"mode":{"enum":["overwrite","create_only"],"type":"string"},"path":{"minLength":1,"type":"string"}},"required":["path","content"],"type":"object"}',
 } as const;
 
-export const DEFAULT_REGISTRY_VERSION = "983b2b8980a0b7d9172c77b5b64578630f5e9dd3632c0c4118b7b81f5d7d6a8a";
+export const DEFAULT_REGISTRY_VERSION = "26287649cceec9ec68cbcdbf18b580089eb5aec27028e61ffc6792fdfcc7c5e9";
 
 export const TOOL_FINGERPRINT_GOLDEN = {
   ask_user: "e2fc26af01b21c13ca06a5ed7f5bc8021df920340c3adc0c3fcb38cd1f61c1c9",
@@ -21,7 +21,7 @@ export const TOOL_FINGERPRINT_GOLDEN = {
   request_tool: "7059cbd2f5b3e55263d2bd2d4e1ceeb6ea4c3ab23b6d776faaa2a12aae5cc1a8",
   request_toolset: "27474097f667630111cc67eecd6f9fe7b764a824b94ee3853d88e1794318c5ef",
   run_cmd: "076b416c1c6c58370a661506cc67e6b3d38b77e5dcd6ec607fe3c0253a19e9bd",
-  search_corpus: "13e870765aa5be788a47bfc6939c95076465081306b50ada62579ceea4cbe623",
+  search_corpus: "19d2c788c14959990831344507b0f2fc3c4b1afee4e53e161be46be78e180d0d",
   todo: "588c94fb3cdfc020126c64d2e8a698e7d0cf65d22570ea222b08edb6d165b402",
   web_fetch: "a98efb208fe6ba9d4d8d2c241a6076a393c2e7f08f282913396880f4af625d2a",
   write_file: "2f511652a43bc187e716a5a599b99db4b0af5276ca586e6f10f2dfbc39421c49",
