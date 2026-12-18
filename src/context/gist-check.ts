@@ -38,12 +38,46 @@ export function digitTokens(text: string): string[] {
   return out;
 }
 
-function digitTokenSet(text: string): Set<string> {
-  return new Set(digitTokens(plainDigitText(text)).map((t) => t.toLowerCase()));
-}
-
 function plainDigitText(text: string): string {
   return text.replace(/(\d)[,_](?=\d)/g, "$1");
+}
+
+function digitParts(token: string): string[] {
+  return token
+    .toLowerCase()
+    .split(/[-_]+/)
+    .map((s) => s.replace(/^[.]+|[.]+$/g, ""))
+    .filter(Boolean);
+}
+
+function tokenIndex(text: string): { exact: Set<string>; words: Set<string> } {
+  const plain = plainDigitText(text);
+  const exact = new Set(digitTokens(plain).map((t) => t.toLowerCase()));
+  const words = new Set<string>();
+  for (const raw of plain.toLowerCase().split(/[^a-z0-9_.-]+/)) {
+    const token = raw.replace(/^[.-]+|[.-]+$/g, "");
+    if (token === "") continue;
+    words.add(token);
+    const segs = digitParts(token);
+    if (segs.length > 1 && segs.filter((s) => /\d/.test(s)).length <= 1) {
+      for (const s of segs) words.add(s);
+    }
+  }
+  return { exact, words };
+}
+
+function hasWord(words: Set<string>, word: string): boolean {
+  if (words.has(word)) return true;
+  if (words.has(`${word}s`) || words.has(`${word}es`)) return true;
+  return word.endsWith("s") && word.length > 2 && words.has(word.slice(0, -1));
+}
+
+function hasDigitToken(token: string, index: { exact: Set<string>; words: Set<string> }): boolean {
+  const key = token.toLowerCase();
+  if (index.exact.has(key) || index.words.has(key)) return true;
+  const segs = digitParts(key);
+  if (segs.length <= 1 || segs.filter((s) => /\d/.test(s)).length !== 1) return false;
+  return segs.every((s) => (/\d/.test(s) ? index.words.has(s) : hasWord(index.words, s)));
 }
 
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
@@ -66,12 +100,12 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
     if (retry !== null) {
       const second = sourceCheck(retry, input.pool);
       dropped = [...dropped, ...second.dropped.map((d) => ({ ...d, pass: 2 as const }))];
-      const retrySet = digitTokenSet(second.text);
-      const lost = digitTokens(plainDigitText(text)).filter((t) => !retrySet.has(t.toLowerCase())).slice(0, 20);
-      const firstSet = digitTokenSet(text);
-      const poolSet = digitTokenSet(input.pool.text);
+      const retryIndex = tokenIndex(second.text);
+      const lost = digitTokens(plainDigitText(text)).filter((t) => !hasDigitToken(t, retryIndex)).slice(0, 20);
+      const firstIndex = tokenIndex(text);
+      const poolIndex = tokenIndex(input.pool.text);
       const invented = digitTokens(plainDigitText(second.text))
-        .filter((t) => !firstSet.has(t.toLowerCase()) && !poolSet.has(t.toLowerCase()))
+        .filter((t) => !hasDigitToken(t, firstIndex) && !hasDigitToken(t, poolIndex))
         .slice(0, 20);
       if (lost.length === 0 && invented.length === 0) {
         resummarized = true;
