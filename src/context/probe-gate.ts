@@ -25,6 +25,7 @@ export type ResolveItem = (blobRef: string) => TranscriptItem | null;
 export const FACTS_HEADING = "## Facts from the run log";
 
 const EXIT_RE = /"?exitCode"?\s*[:=]\s*(-?\d+|null)/;
+const UNRUN_CMD_RE = /^(?:denied:|denied by (?:the user|an agent client)\b|not run:)/;
 const MAX_FILE_PROBES = 8;
 const MAX_VALUE_PROBES = 8;
 const MAX_VALUE = 300;
@@ -78,7 +79,9 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
       } else if (c.name === "run_cmd" && res) {
         const command = str(args["command"]) ?? str(args["cmd"]);
         if (command === undefined) continue;
-        const parsed = parseCmd(resultText(res, resolve));
+        const rawText = resultText(res, resolve);
+        if (!res.ok && UNRUN_CMD_RE.test(rawText.trimStart())) continue;
+        const parsed = parseCmd(rawText);
         const failing = !res.ok || (parsed.exitCode !== undefined && parsed.exitCode !== 0);
         const cur = order++;
         lastRun.set(normalizeClaim(command), { command, failing, output: parsed.output, order: cur });
