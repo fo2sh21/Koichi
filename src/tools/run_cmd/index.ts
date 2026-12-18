@@ -8,6 +8,7 @@ import {
   deriveValidate,
   isCriticalDeniedPath,
   isDotGitWritePath,
+  isFilesystemRootReal,
   isPolicyWritePath,
   isSecretPath,
   isSelfConfigWritePath,
@@ -16,11 +17,13 @@ import {
   type ResolvedTarget,
   type ToolDef,
 } from "../contracts.ts";
+import { isSecretAncestorPath, isWin32MsysCriticalPath, mapMsysWinPath } from "../path-policy.ts";
 import { readBackground, startBackground, stopBackground } from "./background.ts";
 import { channelDenyReason } from "./channel-deny.ts";
 import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand, stageWriteTargets } from "./classify.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
+import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
@@ -36,30 +39,6 @@ const GIT_REF_WRITERS = new Set([
   "prune",
   "filter-branch",
 ]);
-
-function stageOperandCandidates(argv: readonly string[]): string[] {
-  const out: string[] = [];
-  let endOfFlags = false;
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (endOfFlags) {
-      out.push(a);
-      continue;
-    }
-    if (a === "--") {
-      endOfFlags = true;
-      continue;
-    }
-    if (a.startsWith("--")) {
-      const eq = a.indexOf("=");
-      if (eq > 0) out.push(a.slice(eq + 1));
-      continue;
-    }
-    if (a.startsWith("-")) continue;
-    out.push(a);
-  }
-  return out;
-}
 
 function gitWritesRefs(argv: readonly string[]): boolean {
   if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return false;
@@ -164,12 +143,18 @@ function checkRunCmd(
   let cwdAutoRoot: string | undefined;
   if (rec.cwd !== undefined) {
     if (typeof rec.cwd !== "string" || rec.cwd.length === 0) return { reason: "cwd must be a non-empty string" };
-    const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], rec.cwd, opts?.autoTier === true ? { autoTier: true } : undefined);
+    if (isWin32MsysCriticalPath(rec.cwd)) return { reason: `critical OS/user path denied: ${rec.cwd}` };
+    const cwdMapped = mapMsysWinPath(rec.cwd);
+    const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], cwdMapped, opts?.autoTier === true ? { autoTier: true } : undefined);
     if (r.status === "escape" || r.status === "unreadable") {
       return { reason: `cwd escapes allowed roots: ${rec.cwd}` };
     }
     cwdAbs = r.status === "ok" ? r.abs : r.candidateAbs;
     if (r.autoRoot) cwdAutoRoot = r.autoRoot;
+    if (isCriticalDeniedPath(cwdAbs)) return { reason: `critical OS/user path denied: ${cwdAbs}` };
+    if (!containedIn(rootReal, cwdAbs) && isSecretPath(cwdAbs, opts?.stateDir)) {
+      return { reason: "secret path refused" };
+    }
   }
   const parsed = parseCommand(rec.command as string);
   const base = { inProjectRoot: containedIn(rootReal, cwdAbs), matchedRootReal: cwdAutoRoot ?? rootReal, ...(cwdAutoRoot ? { autoRoot: cwdAutoRoot } : {}) };
@@ -195,18 +180,40 @@ function checkRunCmd(
     const res = resolveExecutable(stage.argv[0]!, { projectRoot, env: process.env });
     if (res.kind === "refused") return { reason: res.reason };
     const exeBase = exeBaseOf(stage.argv[0]!);
+    const walkTargets = recursiveWalkTargets(exeBase, stage.argv);
+    if (walkTargets) {
+      for (const t of walkTargets) {
+        if (t.length === 0) continue;
+        const resolved = resolveOperandAbs(t, cwdAbs);
+        if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
+        if (t === "/" || t === "\\" || isFilesystemRootReal(resolved.abs)) {
+          return { reason: `recursive search over filesystem root refused: ${t}` };
+        }
+        if (isSecretPath(resolved.abs, opts?.stateDir)) return { reason: "secret path refused" };
+        if (isCriticalDeniedPath(resolved.abs)) return { reason: `critical OS/user path denied: ${resolved.abs}` };
+        if (isSecretAncestorPath(resolved.abs, { stateDir: opts?.stateDir, projectRoot })) {
+          return { reason: `recursive search over ancestor of secret/state path refused: ${t}` };
+        }
+      }
+    }
     const seen = new Set<string>();
     const writeAbs = new Set<string>();
     for (const t of stageWriteTargets(exeBase, stage.argv)) {
       if (t.length === 0) continue;
-      writeAbs.add(isAbsolute(t) ? resolve(t) : resolve(cwdAbs, t));
+      const resolved = resolveOperandAbs(t, cwdAbs);
+      if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
+      writeAbs.add(resolved.abs);
     }
-    const candidates = [...stageOperandCandidates(stage.argv), ...stageWriteTargets(exeBase, stage.argv)];
+    const candidates = [...stageOperandCandidates(exeBase, stage.argv), ...stageWriteTargets(exeBase, stage.argv)];
     for (const c of candidates) {
       if (c.length === 0 || seen.has(c)) continue;
       seen.add(c);
-      const abs = isAbsolute(c) ? c : resolve(cwdAbs, c);
-      if (isSecretPath(abs, opts?.stateDir) && !(writeAbs.has(resolve(abs)) && isPolicyWritePath(abs, projectRoot))) {
+      if (isWin32MsysCriticalPath(c)) return { reason: `critical OS/user path denied: ${c}` };
+      if (isWinSlashSwitch(exeBase, c)) continue;
+      const resolved = resolveOperandAbs(c, cwdAbs);
+      if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${c}` };
+      const abs = resolved.abs;
+      if (isSecretPath(abs, opts?.stateDir) && !(writeAbs.has(abs) && isPolicyWritePath(abs, projectRoot))) {
         return { reason: "secret path refused" };
       }
       if (isCriticalDeniedPath(abs)) return { reason: `critical OS/user path denied: ${abs}` };

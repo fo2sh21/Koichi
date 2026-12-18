@@ -9,6 +9,8 @@ import {
   type EffectClass,
 } from "../contracts.ts";
 import { inExtraRoot } from "../paths.ts";
+import { mapMsysWinPath } from "../path-policy.ts";
+import { stageReadPathOperands } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { isHarnessCli } from "./channel-deny.ts";
 import { classifyStage, exeBaseOf, gitSubcommand, grantArity, writesOutput } from "./table.ts";
@@ -38,8 +40,9 @@ function rootOf(projectRoot: string): string {
 }
 
 function resolveAgainst(projectRoot: string, cwd: string | undefined, p: string): string {
+  const mapped = mapMsysWinPath(p);
   const base = cwd === undefined ? projectRoot : isAbsolute(cwd) ? cwd : resolve(projectRoot, cwd);
-  return isAbsolute(p) ? p : resolve(base, p);
+  return isAbsolute(mapped) ? resolve(mapped) : resolve(base, mapped);
 }
 
 function isOutsideRoot(projectRoot: string, abs: string, extraRoots?: readonly string[]): boolean {
@@ -288,13 +291,16 @@ function stageOutsideWrite(
   for (const t of stageWriteTargets(exeBase, argv)) {
     if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots)) return true;
   }
+  for (const t of stageReadPathOperands(exeBase, argv)) {
+    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots)) return true;
+  }
   return false;
 }
 
 const HARNESS_BISECT = { effectClass: "opaque" as EffectClass, readOnly: false, runsProjectCode: true };
 
 export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Classification {
-  const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? unscrubHomeDir(ctx.cwd) : undefined;
+  const cwd = typeof ctx.cwd === "string" && ctx.cwd.length > 0 ? mapMsysWinPath(unscrubHomeDir(ctx.cwd)) : undefined;
   const cwdOutside = cwd !== undefined && isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, undefined, cwd), ctx.extraRoots);
   const parsed = parseCommand(text);
   if (!parsed.ok) {

@@ -121,6 +121,37 @@ export function isSecretPath(absPath: string, stateDir?: string): boolean {
   return canonicalAbs !== absPath && matchesSecretPathComponents(absPath);
 }
 
+function homeSecretDirs(): string[] {
+  const home = homeFallback();
+  const dirs: string[] = [join(home, APP_DIR, "keys")];
+  for (const seg of SECRET_DIR_SEGMENTS) dirs.push(join(home, seg));
+  dirs.push(join(home, ".docker"), join(home, ".config", "gcloud"), join(home, ".config", "gh"));
+  const keyOverride = process.env.KOICHI_KEY_DIR;
+  if (keyOverride && keyOverride.length > 0) dirs.push(keyOverride);
+  return dirs;
+}
+
+export function isSecretAncestorPath(
+  absPath: string,
+  opts?: { stateDir?: string; projectRoot?: string },
+): boolean {
+  const targetReal = safeCanonicalDir(absPath);
+  const rootReal = opts?.projectRoot ? safeCanonicalDir(opts.projectRoot) : undefined;
+  if (opts?.stateDir) {
+    const stateReal = safeCanonicalDir(opts.stateDir);
+    // Test suites sometimes place stateDir inside projectRoot; keep in-workspace walks working.
+    const bothInProject = rootReal !== undefined && containedIn(rootReal, targetReal) && containedIn(rootReal, stateReal);
+    if (!bothInProject && (containedIn(targetReal, stateReal) || containedIn(absPath, stateReal))) {
+      return true;
+    }
+  }
+  for (const dir of homeSecretDirs()) {
+    const dirReal = safeCanonicalDir(dir);
+    if (containedIn(targetReal, dirReal) || containedIn(absPath, dirReal)) return true;
+  }
+  return false;
+}
+
 export function canonicalFloorChecker(stateDir: string, projectRoot: string): (canonicalAbs: string) => boolean {
   const keyDirs = [join(homeFallback(), APP_DIR, "keys")];
   const keyOverride = process.env.KOICHI_KEY_DIR;
@@ -208,6 +239,7 @@ export function isDotGitWritePath(absPath: string): boolean {
 }
 
 const CRITICAL_DENY_PREFIXES_POSIX = ["/etc", "/usr", "/bin", "/sbin", "/lib", "/System", "/Library"];
+const CRITICAL_DENY_PREFIXES_WIN32_MSYS = ["/etc", "/usr", "/root", "/var", "/bin", "/sbin"];
 const CRITICAL_DENY_BASENAMES = new Set([
   ".bashrc",
   ".bash_profile",
@@ -216,8 +248,23 @@ const CRITICAL_DENY_BASENAMES = new Set([
   ".profile",
 ]);
 
+export function isWin32MsysCriticalPath(rawPath: string): boolean {
+  if (process.platform !== "win32") return false;
+  const lower = rawPath.replace(/\\/g, "/").toLowerCase();
+  return CRITICAL_DENY_PREFIXES_WIN32_MSYS.some((p) => lower === p || lower.startsWith(`${p}/`));
+}
+
+export function mapMsysWinPath(rawPath: string): string {
+  if (process.platform !== "win32") return rawPath;
+  const m = /^\/([a-zA-Z])(?:[\\/](.*))?$/.exec(rawPath);
+  if (!m) return rawPath;
+  const rest = (m[2] ?? "").replace(/\//g, "\\");
+  return `${m[1]!.toUpperCase()}:\\${rest}`;
+}
+
 export function isCriticalDeniedPath(absPath: string): boolean {
-  const normalized = absPath.replace(/\\/g, "/");
+  if (isWin32MsysCriticalPath(absPath)) return true;
+  const normalized = mapMsysWinPath(absPath).replace(/\\/g, "/");
   const lower = normalized.toLowerCase();
   const base = lower.split("/").pop() ?? "";
   if (CRITICAL_DENY_BASENAMES.has(base)) return true;
