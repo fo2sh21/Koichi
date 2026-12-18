@@ -149,6 +149,7 @@ export class RunContext {
   currentCaller?: Caller;
   lastProgressAtMs: number;
   lastStreamAtMs = 0;
+  stallRetryUsed = false;
   lastModelTurnSig: string | null = null;
   activeLease: AcquiredWorkspaceLease | null;
   transcript: TranscriptItem[] | null = null;

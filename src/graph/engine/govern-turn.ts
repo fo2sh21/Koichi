@@ -40,8 +40,11 @@ export async function governBeforeTurn(
   const cfg = governorConfig(rc);
   let run: CompactionRun;
   try {
-    run = await runWithInactivityTimeout(rc, `compaction(${nodeId})`, (signal) =>
-      runCompaction(rc, provider, nodeId, level, cfg, signal, check.tokens),
+    run = await runWithInactivityTimeout(
+      rc,
+      `compaction(${nodeId})`,
+      (signal) => runCompaction(rc, provider, nodeId, level, cfg, signal, check.tokens),
+      { freshWindow: true },
     );
   } catch (e) {
     if (e instanceof WatchdogTimeoutError) {

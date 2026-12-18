@@ -62,7 +62,18 @@ export async function executeModelTurn(
   const preBudget = checkBudgetBeforeTurn(rc, preTurnCursor, preTurnFrames);
   if (preBudget) return { ok: false, earlyOutcome: preBudget };
 
-  const preQuota = await checkQuotaBeforeTurn(rc, preTurnCursor, preTurnFrames);
+  let preQuota: GraphRunOutcome | null;
+  try {
+    preQuota = await runWithInactivityTimeout(
+      rc,
+      `quota(${node.id})`,
+      () => checkQuotaBeforeTurn(rc, preTurnCursor, preTurnFrames),
+      { freshWindow: true },
+    );
+  } catch (e) {
+    if (!(e instanceof WatchdogTimeoutError)) throw e;
+    preQuota = handleBreakerTrigger(rc, "no_progress", e.message, { nodeId: node.id, reason: e.message }, preTurnCursor, preTurnFrames);
+  }
   if (preQuota) return { ok: false, earlyOutcome: preQuota };
 
   const provider = opts.provider;
@@ -87,8 +98,11 @@ export async function executeModelTurn(
 
   let swapped: GraphRunOutcome | null;
   try {
-    swapped = await runWithInactivityTimeout(rc, `toolset-swap(${node.id})`, (signal) =>
-      maybeSwapToolsets(rc, provider, node.id, signal, preTurnCursor, preTurnFrames),
+    swapped = await runWithInactivityTimeout(
+      rc,
+      `toolset-swap(${node.id})`,
+      (signal) => maybeSwapToolsets(rc, provider, node.id, signal, preTurnCursor, preTurnFrames),
+      { freshWindow: true },
     );
   } catch (e) {
     if (!(e instanceof WatchdogTimeoutError)) throw e;
@@ -97,7 +111,6 @@ export async function executeModelTurn(
   if (swapped) return { ok: false, earlyOutcome: swapped };
 
   let sent: SentTurn;
-  let stallRetried = false;
   while (true) {
     try {
       sent = await runWithInactivityTimeout(rc, `model(${node.id})`, (signal) => sendModelTurn(rc, provider, node.id, req.prompt, signal));
@@ -106,10 +119,10 @@ export async function executeModelTurn(
       if (e instanceof InterruptedError) {
         return { ok: false, earlyOutcome: finishInterrupted(rc, e.message) };
       }
-      if (e instanceof WatchdogTimeoutError && !stallRetried) {
-        // A stalled stream writes nothing before it completes, so the same turn can be sent again once.
-        stallRetried = true;
+      if (e instanceof WatchdogTimeoutError && !rc.stallRetryUsed) {
+        // Persist across turns until real progress clears it, so repeated no-op turns cannot retry forever.
         markDistinctProgress(rc);
+        rc.stallRetryUsed = true;
         appendEvent(db, runId, "loop.warn", { reason: "model_stall_retry", kind: "model_stall_retry", nodeId: node.id, error: e.message }, { actor: "kernel" });
         continue;
       }

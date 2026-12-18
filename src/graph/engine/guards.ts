@@ -8,6 +8,7 @@ import type { ModelToolProposal } from "../nodes.ts";
 
 export function markDistinctProgress(rc: RunContext): void {
   rc.lastProgressAtMs = wallClock(); // operational (watchdog)
+  rc.stallRetryUsed = false;
 }
 
 // Stream activity keeps only the current call alive; it must not count as progress, or repeated no-op turns would never trip the watchdog.
@@ -54,15 +55,23 @@ export function handleBreakerTrigger(
 
 export const INACTIVITY_ABSOLUTE_FACTOR = 20;
 
-export async function runWithInactivityTimeout<T>(rc: RunContext, label: string, fn: (signal: AbortSignal) => Promise<T>, opts?: { idleMs?: number }): Promise<T> {
+export async function runWithInactivityTimeout<T>(
+  rc: RunContext,
+  label: string,
+  fn: (signal: AbortSignal) => Promise<T>,
+  opts?: { idleMs?: number; freshWindow?: boolean },
+): Promise<T> {
   const { watchdogMs } = rc;
   const idleMs = Math.max(watchdogMs, opts?.idleMs ?? 0);
-  const remainingMs = watchdogMs - (wallClock() - rc.lastProgressAtMs); // operational (watchdog)
+  const startMs = wallClock(); // operational (watchdog)
+  const fresh = opts?.freshWindow === true;
+  const remainingMs = fresh ? watchdogMs : watchdogMs - (startMs - rc.lastProgressAtMs); // operational (watchdog)
   if (remainingMs <= 0) {
     throw new WatchdogTimeoutError(`inactivity watchdog (${watchdogMs}ms) exceeded before ${label}`);
   }
   rc.lastStreamAtMs = 0;
-  const absoluteDeadlineMs = wallClock() + Math.max(watchdogMs * INACTIVITY_ABSOLUTE_FACTOR, idleMs);
+  const floorMs = fresh ? startMs : 0;
+  const absoluteDeadlineMs = startMs + Math.max(watchdogMs * INACTIVITY_ABSOLUTE_FACTOR, idleMs);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const abort = new AbortController();
   const external = rc.opts.signal;
@@ -87,7 +96,7 @@ export async function runWithInactivityTimeout<T>(rc: RunContext, label: string,
       new Promise<never>((_, reject) => {
         const fire = (): void => {
           const now = wallClock();
-          const idleLeft = idleMs - (now - Math.max(rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
+          const idleLeft = idleMs - (now - Math.max(floorMs, rc.lastProgressAtMs, rc.lastStreamAtMs)); // operational (watchdog)
           const left = Math.min(idleLeft, absoluteDeadlineMs - now);
           if (left > 0) {
             timer = setTimeout(fire, left);
