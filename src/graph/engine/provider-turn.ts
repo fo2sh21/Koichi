@@ -386,8 +386,11 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
     ...(control?.emitSubgraph ? { emitSubgraph: control.emitSubgraph } : {}),
   };
-  const truncatedReasoningOnly = resp.truncated && resp.text === "" && proposals.length === 0 && resp.brokenCalls.length === 0;
-  const assistant: TranscriptItem = buildAssistantItem(resp);
+  const truncatedReasoningOnly =
+    provider.capabilities.wire !== "anthropic" && resp.truncated && resp.text === "" && proposals.length === 0 && resp.brokenCalls.length === 0;
+  const assistant: TranscriptItem = truncatedReasoningOnly
+    ? { kind: "assistant", text: "", reasoning: [], toolCalls: [] }
+    : buildAssistantItem(resp);
   const model = (sentBody.model as string | undefined) ?? undefined;
 
   const record = (modelTurnPayload: Record<string, unknown>, modelTurnOpts: AppendOptions): void => {
@@ -441,19 +444,17 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         { actor: "kernel" },
       );
       appendEvent(db, runId, "model.turn", modelTurnPayload, modelTurnOpts);
-      if (!truncatedReasoningOnly) {
-        appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
-        appended.push(...outStored.items);
-        if (outStored.reasoningDropped && provider.capabilities.passBack === "omit-as-run") {
-          didScrubRewrite = true;
-          appendEvent(
-            db,
-            runId,
-            "transcript.rewrite",
-            { kind: "scrub_removal", reason: "dropped reasoning block containing a secret", supersedes: [], items: [] },
-            { actor: "kernel" },
-          );
-        }
+      appendEvent(db, runId, "transcript.append", { items: outStored.meta }, { actor: "kernel" });
+      appended.push(...outStored.items);
+      if (outStored.reasoningDropped && provider.capabilities.passBack === "omit-as-run") {
+        didScrubRewrite = true;
+        appendEvent(
+          db,
+          runId,
+          "transcript.rewrite",
+          { kind: "scrub_removal", reason: "dropped reasoning block containing a secret", supersedes: [], items: [] },
+          { actor: "kernel" },
+        );
       }
     });
     prefix.stored = true;
