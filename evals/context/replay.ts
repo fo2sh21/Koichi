@@ -101,24 +101,33 @@ async function continueFork(stateDir: string, fp: ForkPoint): Promise<{ forkSess
   }
 }
 
-function turnMetrics(stateDir: string, forkSessionId: string) {
+export function turnMetrics(stateDir: string, forkSessionId: string) {
   const db = new Database(join(stateDir, "harness.db"), { readonly: true });
   try {
     const started = db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.turn_started'").get(forkSessionId) as { payload: string } | null;
     const runId = started ? (JSON.parse(started.payload) as { runId: string }).runId : `${forkSessionId}-t1`;
     const one = (sql: string): number => ((db.query(sql).get(runId) as { n: number | null }).n ?? 0);
     const turns = db.query("SELECT tokens_in, payload FROM events WHERE run_id = ? AND kind = 'model.turn'").all(runId) as { tokens_in: number | null; payload: string }[];
+    const resps = db.query("SELECT tokens_in, cost_usd, payload FROM events WHERE run_id = ? AND kind = 'model.response'").all(runId) as { tokens_in: number | null; cost_usd: number | null; payload: string }[];
+    const summaries = resps.filter((r) => typeof (JSON.parse(r.payload) as { purpose?: unknown }).purpose === "string");
+    const summaryCalls = summaries.length;
+    const summaryTokensIn = summaries.reduce((s, r) => s + (r.tokens_in ?? (JSON.parse(r.payload) as { usage?: { inputTokens?: number } }).usage?.inputTokens ?? 0), 0);
+    const summaryCostUsd = summaries.reduce((s, r) => s + (r.cost_usd ?? 0), 0);
+    const turnTokensIn = turns.reduce((s, t) => s + (t.tokens_in ?? 0), 0);
+    const turnCostUsd = turns.reduce((s, t) => s + ((JSON.parse(t.payload) as { estimatedCostUsd?: number }).estimatedCostUsd ?? 0), 0);
     return {
       runId,
-      modelCalls: turns.length,
+      modelCalls: turns.length + summaryCalls,
+      summaryCalls,
       toolCalls: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'tool.result'"),
-      tokensIn: turns.reduce((s, t) => s + (t.tokens_in ?? 0), 0),
+      tokensIn: turnTokensIn + summaryTokensIn,
+      summaryTokensIn,
       peakTokensIn: turns.reduce((m, t) => Math.max(m, t.tokens_in ?? 0), 0),
-      costUsd: turns.reduce((s, t) => s + ((JSON.parse(t.payload) as { estimatedCostUsd?: number }).estimatedCostUsd ?? 0), 0),
+      costUsd: turnCostUsd + summaryCostUsd,
       compactions: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'governor.compacted'"),
       nudges: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'turn.open_todos_nudge'"),
       handoverItems: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'session.handover'"),
-      historyCalls: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'tool.result' AND (payload LIKE '%\"tool\":\"history_find\"%' OR payload LIKE '%\"tool\":\"history_expand\"%')"),
+      historyCalls: one("SELECT count(*) n FROM events WHERE run_id = ? AND kind = 'tool.result' AND json_valid(payload) AND json_extract(payload, '$.tool') IN ('history_find','history_expand','context_list','context_expand','context_fold','context_file')"),
       ...rereads(db, runId),
     };
   } finally {

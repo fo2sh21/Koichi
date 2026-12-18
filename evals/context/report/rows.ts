@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { HISTORY_TOOL_NAMES } from "../../../src/context/fold/chain.ts";
 import type { RunResult as DriftResult } from "../drift/run.ts";
 import type { RuleResult } from "../rules/run.ts";
 import { outcomeOf } from "../rules/report.ts";
@@ -27,8 +28,10 @@ export interface Row {
   costUsd?: number;
   wallMs?: number;
   modelCalls?: number;
+  summaryCalls?: number;
   toolCalls?: number;
   tokensIn?: number;
+  summaryTokensIn?: number;
   tokensCached?: number;
   peakTokensIn?: number;
   compactions?: number;
@@ -84,8 +87,10 @@ interface ReplayLine {
   success?: boolean;
   wallMs?: number;
   modelCalls?: number;
+  summaryCalls?: number;
   toolCalls?: number;
   tokensIn?: number;
+  summaryTokensIn?: number;
   peakTokensIn?: number;
   costUsd?: number;
   compactions?: number;
@@ -102,9 +107,9 @@ export function fromReplay(r: ReplayLine): Row {
   }
   return {
     source: "replay", group: "replay", arm: r.arm!, unit: r.turnRunId!, rep: r.rep!, success: r.success ?? false,
-    costUsd: r.costUsd, wallMs: r.wallMs, modelCalls: r.modelCalls, toolCalls: r.toolCalls, tokensIn: r.tokensIn,
-    peakTokensIn: r.peakTokensIn, compactions: r.compactions, historyCalls: r.historyCalls,
-    readsAfterFold: r.readsAfterFold, rereadsAfterFold: r.rereadsAfterFold, ...recallFields(r.recall),
+    costUsd: r.costUsd, wallMs: r.wallMs, modelCalls: r.modelCalls, summaryCalls: r.summaryCalls, toolCalls: r.toolCalls,
+    tokensIn: r.tokensIn, summaryTokensIn: r.summaryTokensIn, peakTokensIn: r.peakTokensIn, compactions: r.compactions,
+    historyCalls: r.historyCalls, readsAfterFold: r.readsAfterFold, rereadsAfterFold: r.rereadsAfterFold, ...recallFields(r.recall),
   };
 }
 
@@ -113,7 +118,7 @@ export function fromGraph(r: GraphResult): Row {
   return {
     source: "graph", group: "graph", arm: r.arm, unit: r.taskId, rep: r.runIndex, success: r.success, asked: r.endedOnAsk,
     costUsd: r.costUsd, wallMs: r.wallTimeMs, modelCalls: r.modelCalls, toolCalls: r.toolCalls, tokensIn: r.tokensIn,
-    tokensCached: r.tokensCached, historyCalls: (byTool["history_find"] ?? 0) + (byTool["history_expand"] ?? 0),
+    tokensCached: r.tokensCached, historyCalls: [...HISTORY_TOOL_NAMES].reduce((s, t) => s + (byTool[t] ?? 0), 0),
     ...recallFields(r.recall),
   };
 }

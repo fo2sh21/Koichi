@@ -1,7 +1,7 @@
 import type { Row } from "./rows.ts";
 import { bootstrapMean, mean, passAtK, type Interval } from "./stats.ts";
 
-export const MEAN_FIELDS = ["costUsd", "wallMs", "modelCalls", "toolCalls", "tokensIn", "peakTokensIn", "compactions", "historyCalls", "readsAfterFold", "rereadsAfterFold"] as const;
+export const MEAN_FIELDS = ["costUsd", "wallMs", "modelCalls", "summaryCalls", "toolCalls", "tokensIn", "summaryTokensIn", "peakTokensIn", "compactions", "historyCalls", "readsAfterFold", "rereadsAfterFold"] as const;
 export type MeanField = (typeof MEAN_FIELDS)[number];
 export const TOTAL_FIELDS = ["modelCalls", "finds", "zeroFinds", "expands", "wrongExpands", "tokensIn", "tokensOut"] as const;
 export type TotalField = (typeof TOTAL_FIELDS)[number];
