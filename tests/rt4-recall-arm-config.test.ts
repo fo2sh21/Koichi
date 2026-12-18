@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withTempConfig } from "../evals/graph/arms.ts";
-import { armSetup } from "../evals/context/replay-arms.ts";
+import { replayArmConfig } from "../evals/context/replay-arms.ts";
 
 test("recall arm config equals fold arm config plus historyTools and contextTools", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lane-d-cfg-"));
@@ -15,7 +15,7 @@ test("recall arm config equals fold arm config plus historyTools and contextTool
   try {
     const operator = join(dir, "operator.json");
     writeFileSync(operator, JSON.stringify({ codeGraph: { staleReads: true, carryReads: true, outlineFirstRead: false } }));
-    const read = (arm: "fold" | "recall") => withTempConfig(armSetup(arm, "C:/h").config, async (p) => JSON.parse(readFileSync(p, "utf8")), operator);
+    const read = (arm: "fold" | "recall") => withTempConfig(replayArmConfig(arm, "C:/h"), async (p) => JSON.parse(readFileSync(p, "utf8")), operator);
     const fold = await read("fold");
     const recall = await read("recall");
     console.log("fold codeGraph:", JSON.stringify(fold.codeGraph), " recall codeGraph:", JSON.stringify(recall.codeGraph));

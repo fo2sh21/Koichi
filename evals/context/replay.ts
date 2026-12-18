@@ -10,7 +10,7 @@ import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../g
 import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
 import { turnReports } from "./turn-reports.ts";
-import { armSetup, parseArms, type ReplayArm } from "./replay-arms.ts";
+import { armSetup, parseArms, replayArmConfig, type ReplayArm } from "./replay-arms.ts";
 
 export type { ReplayArm };
 
@@ -159,7 +159,8 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
   const started = Date.now();
   let keep = true;
   try {
-    const { env, config: armConfig } = armSetup(o.arm, HARNESS);
+    const { env } = armSetup(o.arm, HARNESS);
+    const armConfig = replayArmConfig(o.arm, HARNESS);
     const { forkSessionId, end } = await withTempConfig(armConfig, async (cfg) => {
       const saved = { ...process.env };
       Object.assign(process.env, env, { KOICHI_USER_CONFIG: cfg, KOICHI_KEY_DIR: join(stateDir, "keys") });
