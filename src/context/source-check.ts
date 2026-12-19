@@ -184,6 +184,13 @@ function pathSourced(path: string, hay: string): boolean {
   return false;
 }
 
+function errorSourced(claim: string, hay: string): boolean {
+  const parts = claim.split(/\.\.\.|…/);
+  if (parts.length === 1) return hay.includes(normalizeClaim(claim));
+  const fragments = parts.map(normalizeClaim).filter((f) => f.length >= 8);
+  return fragments.length > 0 && fragments.every((f) => hay.includes(f));
+}
+
 function checkLine(line: string, pool: SourcePool): DroppedClaim | null {
   const trimmed = line.trim();
   if (trimmed === "" || trimmed.startsWith("#")) return null;
@@ -195,7 +202,11 @@ function checkLine(line: string, pool: SourcePool): DroppedClaim | null {
   }
   const groups: [ClaimKind, string[]][] = [["path", claims.paths], ["command", claims.commands], ["error", claims.errors]];
   for (const [kind, list] of groups) {
-    const miss = list.find((c) => !(kind === "path" ? pathSourced(c, pool.text) : pool.text.includes(normalizeClaim(c))));
+    const miss = list.find((c) => {
+      if (kind === "path") return !pathSourced(c, pool.text);
+      if (kind === "error") return !errorSourced(c, pool.text);
+      return !pool.text.includes(normalizeClaim(c));
+    });
     if (miss !== undefined) return { kind, claim: miss, line: shown };
   }
   return null;
