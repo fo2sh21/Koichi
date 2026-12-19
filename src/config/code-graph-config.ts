@@ -21,6 +21,7 @@ export interface CodeGraphConfig {
   staleReads?: boolean;
   carryReads?: boolean;
   foldRanges?: boolean;
+  listCheck?: boolean;
   cleanFailures?: boolean;
   breakPoints?: boolean;
   lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
@@ -46,6 +47,7 @@ export interface EffectiveCodeGraph {
   staleReads?: true;
   carryReads?: true;
   foldRanges?: true;
+  listCheck?: true;
   cleanFailures?: true;
   breakPoints?: true;
   lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
@@ -84,8 +86,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin" | "staleReads" | "carryReads" | "foldRanges" | "cleanFailures" | "breakPoints";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin", "staleReads", "carryReads", "foldRanges", "cleanFailures", "breakPoints"]);
+type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin" | "staleReads" | "carryReads" | "foldRanges" | "listCheck" | "cleanFailures" | "breakPoints";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin", "staleReads", "carryReads", "foldRanges", "listCheck", "cleanFailures", "breakPoints"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -157,6 +159,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(enabled && graph?.staleReads === true ? { staleReads: true as const } : {}),
     ...(enabled && graph?.carryReads === true ? { carryReads: true as const } : {}),
     ...(enabled && graph?.foldRanges === true ? { foldRanges: true as const } : {}),
+    ...(enabled && graph?.listCheck === true ? { listCheck: true as const } : {}),
     ...(enabled && graph?.cleanFailures === true ? { cleanFailures: true as const } : {}),
     ...(enabled && graph?.breakPoints === true ? { breakPoints: true as const } : {}),
     lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },

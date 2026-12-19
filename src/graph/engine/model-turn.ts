@@ -9,6 +9,7 @@ import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime 
 import { dispatchBatch } from "./batch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { brokenResultText, noteTextToolCall } from "./mangled-calls.ts";
+import { nudgeListCheck } from "./list-check-nudge.ts";
 import { nudgeOpenTodos } from "./open-todo-nudge.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
@@ -189,7 +190,8 @@ export async function executeModelTurn(
   }
 
   const nudge = nudgeOpenTodos(rc, node.id, sent.turn);
-  const turnResp = nudge.turn;
+  const listNudge = nudge.turn === sent.turn ? nudgeListCheck(rc, node.id, sent.turn, req.prompt) : { turn: nudge.turn, apply: () => {} };
+  const turnResp = listNudge.turn;
   // A single-shot node has no next turn of its own, so a nudged stop re-runs the node.
   const rerun = !req.isLoopInline && turnResp !== sent.turn;
   const unknownCost = isUnknownTurnCost(turnResp.estimatedCostUsd, rc.opts.profile?.id);
@@ -210,6 +212,7 @@ export async function executeModelTurn(
   };
   withLogWriteRetry("model.turn", () => sent.record(turnPayload, turnOpts));
   nudge.apply();
+  listNudge.apply();
   if (turnResp.proposals.length === 0 && turnResp.brokenCalls.length === 0) rc.stepEnded = true;
   if (turnResp.proposals.length === 0) noteTextToolCall(rc, node.id, turnResp.text);
 
