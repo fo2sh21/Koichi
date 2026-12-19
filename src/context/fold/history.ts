@@ -67,7 +67,7 @@ function grepWindows(text: string, needle: string, around: number, cap: number):
   const parts: string[] = [];
   let matches = 0;
   let used = 0;
-  let lastEnd = -1;
+  let lastEnd = 0;
   for (let at = hay.indexOf(n); at !== -1; at = hay.indexOf(n, at + n.length)) {
     matches++;
     const from = Math.max(at - around, lastEnd);
