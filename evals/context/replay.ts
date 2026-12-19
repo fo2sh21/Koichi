@@ -5,7 +5,7 @@ import { chainHistory } from "../../src/context/fold/chain.ts";
 import { unscrubHomeDir } from "../../src/core/checkpoint-multipath.ts";
 import { connectDaemon } from "../../src/runtime/daemon-connect.ts";
 import { withTempConfig } from "../graph/arms.ts";
-import { realRun } from "../graph/repos.ts";
+import { realRun, type RunOut } from "../graph/repos.ts";
 import { loadRecallValues, consumedAt, scoreRecall, toolCallsFromDb } from "../graph/recall-grade.ts";
 import { loadTaskDir, resolveTestCmd, taskDirFor, type RecallSpec } from "../graph/tasks.ts";
 import { buildReplayWorkspace, removeWorkspace } from "./replay-workspace.ts";
@@ -139,6 +139,21 @@ export function replaySuccess(answerOk: boolean, testsOk: boolean, status: strin
   return answerOk && testsOk && status !== "ask" && status !== "failed";
 }
 
+export async function runTaskTests(
+  cmd: string[],
+  dir: string,
+  timeoutMs: number,
+  run: (argv: string[], cwd: string, timeoutMs?: number) => Promise<RunOut> = realRun,
+): Promise<{ testsOk: boolean; testTail: string; testsError?: true }> {
+  try {
+    const t = await run(resolveTestCmd(cmd, dir), dir, timeoutMs);
+    const testsOk = t.exitCode === 0;
+    return { testsOk, testTail: testsOk ? "" : (t.stdout + t.stderr).trim().slice(-600) };
+  } catch (e) {
+    return { testsOk: false, testTail: `test run failed to start: ${e instanceof Error ? e.message : e}`, testsError: true };
+  }
+}
+
 function rereads(db: Database, runId: string): { readsAfterFold: number; rereadsAfterFold: number } {
   const h = chainHistory(db, runId);
   const fold = h.events.find((e) => e.kind === "governor.compacted");
@@ -204,10 +219,12 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     });
     let testsOk = true;
     let testTail = "";
+    let testsError: true | undefined;
     if (ws.task.test?.cmd) {
-      const t = await realRun(resolveTestCmd(ws.task.test.cmd, ws.dir), ws.dir, (ws.task.test.timeoutSec ?? 120) * 1000);
-      testsOk = t.exitCode === 0;
-      if (!testsOk) testTail = (t.stdout + t.stderr).trim().slice(-600);
+      const t = await runTaskTests(ws.task.test.cmd, ws.dir, (ws.task.test.timeoutSec ?? 120) * 1000);
+      testsOk = t.testsOk;
+      testTail = t.testTail;
+      testsError = t.testsError;
     }
     const m = turnMetrics(stateDir, forkSessionId);
     const db = new Database(join(stateDir, "harness.db"), { readonly: true });
@@ -226,7 +243,7 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     return {
       tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, model: process.env["REPLAY_MODEL"] ?? "recorded", checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
       restored: ws.restored, removedFromBase: ws.removed, status: end.status, success,
-      answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m, ...(recallScore ? { recall: recallScore } : {}),
+      answerOk, testsOk, testTail, ...(testsError ? { testsError: true } : {}), wallMs: Date.now() - started, ...m, ...(recallScore ? { recall: recallScore } : {}),
     };
   } finally {
     removeWorkspace(ws);
