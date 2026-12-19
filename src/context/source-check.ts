@@ -35,6 +35,9 @@ const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|permission|permit\w*|
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
 const PATH_RE = /(?:[A-Za-z]:)?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
+const PLACEHOLDER_RE = /<[^>]+>/;
+const NEXT_HEADING_RE = /^##\s+next\b/i;
+const SECTION_HEADING_RE = /^##(?!#)\s+/;
 const QUOTE_RE = /"([^"\n]+)"/g;
 const BARE_FILE_RE = /^[\w.-]+\.[A-Za-z]\w{0,7}$/;
 const ERRORISH_RE = /\w(?:Error|Exception)\b|\b(?:error|errors|failed|failure|cannot|can't|not found|enoent|eacces|panic)\b/i;
@@ -141,7 +144,9 @@ export function lineClaims(line: string): Claims {
   const errors = new Set<string>();
   for (const m of clean.matchAll(TICK_RE)) {
     const span = m[1]!.trim();
-    if (isCommand(span)) commands.add(span);
+    if (isCommand(span)) {
+      if (!PLACEHOLDER_RE.test(span)) commands.add(span);
+    }
     else if (BARE_FILE_RE.test(span)) paths.add(span);
     else if (span.length >= 8 && ERRORISH_RE.test(span)) errors.add(span);
   }
@@ -191,7 +196,7 @@ function errorSourced(claim: string, hay: string): boolean {
   return fragments.length > 0 && fragments.every((f) => hay.includes(f));
 }
 
-function checkLine(line: string, pool: SourcePool): DroppedClaim | null {
+function checkLine(line: string, pool: SourcePool, inNext: boolean): DroppedClaim | null {
   const trimmed = line.trim();
   if (trimmed === "" || trimmed.startsWith("#")) return null;
   const claims = lineClaims(line);
@@ -200,7 +205,7 @@ function checkLine(line: string, pool: SourcePool): DroppedClaim | null {
     const miss = approvalSourced(line, claims, pool);
     if (miss !== null) return { kind: "approval", claim: miss, line: shown };
   }
-  const groups: [ClaimKind, string[]][] = [["path", claims.paths], ["command", claims.commands], ["error", claims.errors]];
+  const groups: [ClaimKind, string[]][] = [["path", claims.paths], ...(inNext ? [] : [["command", claims.commands] as [ClaimKind, string[]]]), ["error", claims.errors]];
   for (const [kind, list] of groups) {
     const miss = list.find((c) => {
       if (kind === "path") return !pathSourced(c, pool.text);
@@ -216,8 +221,11 @@ export function sourceCheck(summary: string, pool: SourcePool): { text: string; 
   const lines = summary.split("\n");
   const dropped: DroppedClaim[] = [];
   const kept: string[] = [];
+  let inNext = false;
   for (const line of lines) {
-    const d = checkLine(line, pool);
+    const trimmed = line.trim();
+    if (SECTION_HEADING_RE.test(trimmed)) inNext = NEXT_HEADING_RE.test(trimmed);
+    const d = checkLine(line, pool, inNext);
     if (d === null) kept.push(line);
     else dropped.push(d);
   }
