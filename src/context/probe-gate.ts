@@ -31,6 +31,7 @@ const MAX_VALUE_PROBES = 8;
 const MAX_VALUE = 300;
 
 const WRITE_TOOLS = new Set(["edit_file", "write_file", "hashline_edit", "move_path", "delete_path"]);
+const DATA_FILE_RE = /\.(?:yaml|yml|json|toml|ini|cfg|conf|properties)$/i;
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const rec = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
@@ -41,6 +42,21 @@ function resultText(item: Extract<TranscriptItem, { kind: "tool_result" }>, reso
     if (orig?.kind === "tool_result") return orig.content;
   }
   return item.content;
+}
+
+function parseRead(content: string): string {
+  try {
+    const v = JSON.parse(content) as unknown;
+    if (typeof v === "string") return v;
+    return str(rec(v)["content"]) ?? content;
+  } catch {
+    return content;
+  }
+}
+
+function isDataFile(path: string): boolean {
+  const base = path.split("#")[0]!.split(/[/\\]/).pop() ?? "";
+  return DATA_FILE_RE.test(base);
 }
 
 function parseCmd(content: string): { exitCode: number | null | undefined; output: string } {
@@ -90,6 +106,11 @@ export function deriveProbes(items: readonly TranscriptItem[], resolve?: Resolve
         if (f.passed !== undefined || f.failed !== undefined) {
           const counts = [f.passed !== undefined ? `${f.passed} pass` : null, f.failed !== undefined ? `${f.failed} fail` : null].filter((x) => x !== null);
           tests = { name: "tests", value: counts.join(", "), ...(f.passed !== undefined ? { passed: f.passed } : {}), ...(f.failed !== undefined ? { failed: f.failed } : {}) };
+        }
+      } else if (c.name === "read_file" && res?.ok) {
+        const path = str(args["path"]);
+        if (path !== undefined && isDataFile(path)) {
+          valueRuns.push({ output: parseRead(resultText(res, resolve)), order: order++ });
         }
       } else if (c.name === "todo" && Array.isArray(args["items"])) {
         const todo = (args["items"] as unknown[]).map(rec);

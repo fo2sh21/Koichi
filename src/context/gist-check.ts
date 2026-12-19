@@ -1,5 +1,5 @@
 import type { TranscriptItem } from "../core/transcript.ts";
-import { attachFacts, deriveProbes, factBullets, probeNote, runProbes, type ProbeResult, type ResolveItem } from "./probe-gate.ts";
+import { attachFacts, deriveProbes, factBullets, probeNote, runProbes, type ProbeName, type ProbeResult, type ResolveItem } from "./probe-gate.ts";
 import { sourceCheck, type DroppedClaim, type SourcePool } from "./source-check.ts";
 import { SummaryFailed } from "./summary.ts";
 
@@ -80,6 +80,8 @@ function hasDigitToken(token: string, index: { exact: Set<string>; words: Set<st
   return segs.every((s) => (/\d/.test(s) ? index.words.has(s) : hasWord(index.words, s)));
 }
 
+const RETRY_PROBES = new Set<ProbeName>(["file", "failing_command", "first_error", "value"]);
+
 export async function checkedGist(input: GistCheckInput): Promise<{ text: string; record: GistRecord }> {
   const probes = deriveProbes(input.items, input.resolve);
   const first = sourceCheck(await input.write(input.items, input.previous), input.pool);
@@ -90,7 +92,7 @@ export async function checkedGist(input: GistCheckInput): Promise<{ text: string
   let retryLost: string[] | undefined;
   let retryAdded: string[] | undefined;
   let missing = results.filter((r) => !r.found);
-  if (missing.length > 0) {
+  if (missing.some((r) => RETRY_PROBES.has(r.name))) {
     let retry: string | null = null;
     try {
       retry = await input.write([...input.items, { kind: "note", text: probeNote(missing) }], input.previous);
