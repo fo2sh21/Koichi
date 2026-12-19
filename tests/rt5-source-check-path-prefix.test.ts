@@ -14,7 +14,7 @@ const relativeItems: TranscriptItem[] = [
 
 const windowsEvent: SourceEvent = {
   kind: "tool.result",
-  payload: JSON.stringify({ output: { path: String.raw`C:\Users\dev\repo\src\x.ts` } }),
+  payload: JSON.stringify({ output: { path: String.raw`D:\work\repo\src\x.ts` } }),
 };
 
 describe("sourceCheck path suffix matching", () => {
