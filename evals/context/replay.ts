@@ -135,14 +135,43 @@ export function turnMetrics(stateDir: string, forkSessionId: string) {
   }
 }
 
+export function replaySuccess(answerOk: boolean, testsOk: boolean, status: string): boolean {
+  return answerOk && testsOk && status !== "ask" && status !== "failed";
+}
+
 function rereads(db: Database, runId: string): { readsAfterFold: number; rereadsAfterFold: number } {
   const h = chainHistory(db, runId);
   const fold = h.events.find((e) => e.kind === "governor.compacted");
   if (!fold) return { readsAfterFold: 0, rereadsAfterFold: 0 };
   const norm = (p: string) => p.replaceAll("\\", "/").toLowerCase();
-  const before = new Set(h.entries.filter((e) => e.kind === "read" && e.seq < fold.seq).map((e) => norm((e as { path: string }).path)));
-  const after = h.entries.filter((e) => e.kind === "read" && e.seq > fold.seq);
-  return { readsAfterFold: after.length, rereadsAfterFold: after.filter((e) => before.has(norm((e as { path: string }).path))).length };
+  const reads = h.entries
+    .filter((e): e is Extract<typeof e, { kind: "read" }> => e.kind === "read")
+    .map((e) => ({ seq: e.seq, path: e.path }));
+  const proposals = new Map<number, { tool?: string; args: Record<string, unknown> }>();
+  for (const e of h.events) {
+    if (e.kind !== "tool.proposed" && e.kind !== "tool.result") continue;
+    let p: Record<string, unknown>;
+    try {
+      p = JSON.parse(e.payload) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (e.kind === "tool.proposed") {
+      const args = typeof p["args"] === "object" && p["args"] !== null ? (p["args"] as Record<string, unknown>) : {};
+      proposals.set(e.id, { tool: typeof p["tool"] === "string" ? p["tool"] : undefined, args });
+      continue;
+    }
+    const prop = typeof p["proposalId"] === "number" ? proposals.get(p["proposalId"]) : undefined;
+    const tool = typeof p["tool"] === "string" ? p["tool"] : prop?.tool;
+    if (tool !== "read_symbol" || p["error"] !== undefined || p["ok"] === false) continue;
+    const handle = prop?.args["handle"];
+    if (typeof handle !== "string") continue;
+    const path = handle.split("#")[0];
+    if (path) reads.push({ seq: e.seq, path });
+  }
+  const before = new Set(reads.filter((r) => r.seq < fold.seq).map((r) => norm(r.path)));
+  const after = reads.filter((r) => r.seq > fold.seq);
+  return { readsAfterFold: after.length, rereadsAfterFold: after.filter((r) => before.has(norm(r.path))).length };
 }
 
 export async function replayOnce(o: { sourceState: string; turnRunId: string; arm: ReplayArm; rep: number; workDir: string; repo: string; taskId: string }) {
@@ -192,10 +221,11 @@ export async function replayOnce(o: { sourceState: string; turnRunId: string; ar
     }
     const lower = answer.toLowerCase();
     const answerOk = (ws.task.answer?.mustInclude ?? []).every((s) => lower.includes(s.toLowerCase()));
-    keep = !(answerOk && testsOk && end.status !== "ask");
+    const success = replaySuccess(answerOk, testsOk, end.status);
+    keep = !success;
     return {
       tag, turnRunId: o.turnRunId, arm: o.arm, rep: o.rep, model: process.env["REPLAY_MODEL"] ?? "recorded", checkpointId: fp.checkpointId, checkpointSeq: fp.checkpointSeq,
-      restored: ws.restored, removedFromBase: ws.removed, status: end.status, success: answerOk && testsOk && end.status !== "ask",
+      restored: ws.restored, removedFromBase: ws.removed, status: end.status, success,
       answerOk, testsOk, testTail, wallMs: Date.now() - started, ...m, ...(recallScore ? { recall: recallScore } : {}),
     };
   } finally {
