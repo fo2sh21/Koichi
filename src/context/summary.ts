@@ -16,7 +16,7 @@ export const SUMMARY_MAX_CHARS = 24_000;
 const BASE_INSTRUCTION = [
   "Stop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.",
   "Use exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.",
-  "Copy file paths, error messages and commands exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.",
+  "Copy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.",
 ].join("\n");
 
 export function summaryInstruction(previous?: string): string {

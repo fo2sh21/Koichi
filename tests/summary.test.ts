@@ -15,7 +15,7 @@ import {
 const BASE =
   "Stop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.\n" +
   "Use exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.\n" +
-  "Copy file paths, error messages and commands exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.";
+  "Copy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.";
 
 function validBody(): string {
   return [
