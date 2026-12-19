@@ -42,7 +42,6 @@ const NO_FILE_EFFECT = new Set([
   "request_toolset",
   "note_decision",
   "web_fetch",
-  "run_script",
   "history_find",
   "history_expand",
   "context_list",
