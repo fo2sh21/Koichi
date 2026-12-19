@@ -269,7 +269,7 @@ describe("context_file event replay", () => {
     }
   });
 
-  test("a failed run_cmd or any other non-read tool after the source gives exact:false", () => {
+  test("a failed run_cmd after the source gives exact:false; a read-only run_script does not taint", () => {
     const { root, rootReal, stateDir } = scratch();
     const db = openLog(":memory:");
     try {
@@ -285,7 +285,7 @@ describe("context_file event replay", () => {
       const out = contextFileTool.run({ path: "t.txt", at: sseq }, ctx) as Out;
       expect(out).toMatchObject({ found: true, content: "v\n", source: "events", exact: false });
       expect(out.note).toContain(`run_cmd at #${cseq}`);
-      expect(out.note).toContain(`run_script at #${sseq}`);
+      expect(out.note).not.toContain("run_script");
     } finally {
       db.close();
     }
