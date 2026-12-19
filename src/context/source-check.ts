@@ -33,7 +33,7 @@ const isApprovalClaim = (line: string): boolean => APPROVAL_RES.some((re) => re.
 const GRANT_VOCAB_RE = /^(?:approv|authori[sz]|permi|consent|allow|agree|confirm|grant|accept|okay|signed|owner|human|operator|review|maintain)/;
 const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|permission|permit\w*|you may|authori[sz]\w*)\b/i;
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
-const PATH_RE = /(?:[A-Za-z]:)?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
+const PATH_RE = /(?:[A-Za-z]:[\\/]?|~[\\/]|[\\/])?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
 const PLACEHOLDER_RE = /<[^>]+>/;
 const NEXT_HEADING_RE = /^##\s+next\b/i;
@@ -182,10 +182,24 @@ function approvalSourced(line: string, claims: Claims, pool: SourcePool): string
   return pool.approvals === "" && pool.userApprovals.length === 0 ? "no approval in the run log" : "no matching approval";
 }
 
+const PATH_SEGMENT_CHAR_RE = /[\w@.+-]/;
+const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.[\w@.+-])/;
+
 function pathSourced(path: string, hay: string): boolean {
   const parts = normalizeClaim(path).split("/").filter((p) => p !== "" && p !== ".");
-  const keep = Math.min(2, parts.length);
-  for (let i = 0; i <= parts.length - keep; i++) if (hay.includes(parts.slice(i).join("/"))) return true;
+  if (parts.length === 0) return false;
+  const absolute = /^(?:[a-z]:|~)$/i.test(parts[0]!) || normalizeClaim(path).startsWith("/");
+  const last = absolute ? Math.max(0, parts.length - 2) : 0;
+  for (let i = 0; i <= last; i++) if (boundedIn(parts.slice(i).join("/"), hay)) return true;
+  return false;
+}
+
+function boundedIn(claim: string, hay: string): boolean {
+  for (let at = hay.indexOf(claim); at !== -1; at = hay.indexOf(claim, at + 1)) {
+    const before = at > 0 ? hay[at - 1]! : "";
+    const after = hay.slice(at + claim.length);
+    if (!PATH_SEGMENT_CHAR_RE.test(before) && !PATH_CONTINUATION_RE.test(after)) return true;
+  }
   return false;
 }
 
