@@ -35,7 +35,8 @@ export function removeWorkspace(ws: Pick<ReplayWorkspace, "dir" | "junctions" | 
 
 const TEARDOWN_WAIT_MS = 15_000;
 const BUILD_WAIT_MS = 300_000;
-const BUSY = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"]);
+const MOVE_WAIT_MS = 30_000;
+const BUSY = new Set(["EBUSY", "EPERM", "ENOTEMPTY", "EACCES", "EFAULT"]);
 
 // Bun ignores rmSync's maxRetries and throws EBUSY at once, so a child still exiting used to fail every later rep of the fork.
 export function clearDir(dir: string, waitMs: number, rm: (d: string) => void = (d) => rmSync(d, { recursive: true, force: true }), sleep: (ms: number) => void = Bun.sleepSync): void {
@@ -46,6 +47,24 @@ export function clearDir(dir: string, waitMs: number, rm: (d: string) => void = 
       return;
     } catch (e) {
       if (!BUSY.has((e as NodeJS.ErrnoException).code ?? "") || Date.now() >= deadline) throw e;
+      sleep(1000);
+    }
+  }
+}
+
+export function moveIntoPlace(src: string, dest: string, rename: (s: string, d: string) => void = renameSync, sleep: (ms: number) => void = Bun.sleepSync): void {
+  const deadline = Date.now() + MOVE_WAIT_MS;
+  for (;;) {
+    try {
+      rename(src, dest);
+      return;
+    } catch (e) {
+      if (!BUSY.has((e as NodeJS.ErrnoException).code ?? "") || existsSync(dest) || Date.now() >= deadline) {
+        try {
+          clearDir(src, TEARDOWN_WAIT_MS, undefined, sleep);
+        } catch {}
+        throw e;
+      }
       sleep(1000);
     }
   }
@@ -75,7 +94,7 @@ async function restoreInto(repo: string, taskId: string, recordedDir: string, st
   const made = await createWorkspace(taskId, 0, { baseDir: base.dir, commit, shared: cfg?.shared ?? [], taskDir, wsSetup: cfg?.wsSetup ?? [] });
   for (const j of made.junctions) unlinkSync(j);
   mkdirSync(dirname(recordedDir), { recursive: true });
-  renameSync(made.dir, recordedDir);
+  moveIntoPlace(made.dir, recordedDir);
   const junctions = made.junctions.map((j) => join(recordedDir, j.slice(made.dir.length)));
   for (let i = 0; i < junctions.length; i++) {
     const target = join(base.dir, made.junctions[i]!.slice(made.dir.length));
