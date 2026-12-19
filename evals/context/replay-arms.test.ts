@@ -4,7 +4,7 @@ import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-
 
 describe("replay-arms", () => {
   test("REPLAY_ARMS order", () => {
-    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall"]);
+    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck"]);
   });
   test("nofold setup", () => {
     expect(armSetup("nofold", "C:\\h\\x")).toEqual({

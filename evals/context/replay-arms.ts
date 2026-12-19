@@ -1,4 +1,4 @@
-export const REPLAY_ARMS = ["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall"] as const;
+export const REPLAY_ARMS = ["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck"] as const;
 export type ReplayArm = (typeof REPLAY_ARMS)[number];
 export interface ArmSetup {
   env: Record<string, string>;
@@ -21,6 +21,8 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
     },
     carry: { env: {}, config: { codeGraph: { carryReads: true } } },
     recall: { env: {}, config: { codeGraph: { historyTools: true, contextTools: true } } },
+    ranges: { env: {}, config: { codeGraph: { foldRanges: true } } },
+    listcheck: { env: {}, config: { codeGraph: { listCheck: true } } },
   };
   const setup = table[arm];
   // Block 2 forces summaries for every arm; set per arm so the grader's own `bun test` runs without the preload.
