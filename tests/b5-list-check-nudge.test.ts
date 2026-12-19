@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import { effectiveCodeGraph, parseCodeGraph } from "../src/config/code-graph-config.ts";
 import { runGraph } from "../src/graph/executor.ts";
-import { LIST_CHECK_NOTE } from "../src/graph/engine/list-check-nudge.ts";
+import { LIST_CHECK_NOTE } from "../src/graph/engine/open-todo-nudge.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { OPENCODE_GO } from "../src/providers/profiles.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";

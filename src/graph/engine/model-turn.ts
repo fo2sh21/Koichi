@@ -9,8 +9,7 @@ import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime 
 import { dispatchBatch } from "./batch.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { brokenResultText, noteTextToolCall } from "./mangled-calls.ts";
-import { nudgeListCheck } from "./list-check-nudge.ts";
-import { nudgeOpenTodos } from "./open-todo-nudge.ts";
+import { nudgeListCheck, nudgeOpenTodos } from "./open-todo-nudge.ts";
 import { appendToolResult, isUnknownTurnCost, noteAppended, ProviderTurnError, sendModelTurn, type SentTurn } from "./provider-turn.ts";
 import { checkBudgetBeforeTurn, checkWatchdog, handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { checkQuotaBeforeTurn } from "./quota-check.ts";
