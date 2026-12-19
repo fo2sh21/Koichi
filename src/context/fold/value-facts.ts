@@ -14,11 +14,19 @@ export function isSecretFactName(name: string): boolean {
   return false;
 }
 
+const SKIP_LINE_RE = /^\s*(?:\d+ \||(?:Expected|Received):)/;
+
 export function valueFactCands(output: string): { fact: string; pos: number }[] {
   if (!output) return [];
   const re = /(?<![A-Za-z0-9_.\x2F\\-]|\p{Cf})([A-Za-z_](?:[A-Za-z0-9_.-]|\p{Cf})*)\s*[=:]\s*(-?\d+(?:\.\d+)?(?:[A-Za-z]+|%)?)(?=$|\s|[,;)\]}"']|\.(?!\w))/gu;
   const found: { key: string; value: string; pos: number }[] = [];
-  for (const m of output.matchAll(re)) found.push({ key: m[1]!, value: m[2]!, pos: m.index ?? 0 });
+  let offset = 0;
+  for (const line of output.split("\n")) {
+    const start = offset;
+    offset += line.length + 1;
+    if (SKIP_LINE_RE.test(line) || line.includes("[output spilled:")) continue;
+    for (const m of line.matchAll(re)) found.push({ key: m[1]!, value: m[2]!, pos: start + (m.index ?? 0) });
+  }
   const counts = new Map<string, number>();
   for (const f of found) counts.set(f.key, (counts.get(f.key) ?? 0) + 1);
   return found
