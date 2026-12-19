@@ -2,6 +2,7 @@ import { constants, copyFileSync, linkSync, readFileSync, renameSync, rmSync, wr
 import { randomUUID } from "node:crypto";
 
 const TRANSIENT = new Set(["EBUSY", "EPERM", "EFAULT", "EACCES", "ENOTEMPTY"]);
+const LINK_BUSY = new Set(["EBUSY", "EFAULT", "EACCES"]);
 const LINK_UNSUPPORTED = new Set(["EPERM", "ENOSYS", "ENOTSUP", "EOPNOTSUPP"]);
 const RELEASE_WAIT_MS = 10_000;
 const RELEASE_RETRY_MS = 50;
@@ -38,13 +39,13 @@ function removeWithRetry(path: string): void {
   }
 }
 
-function place(temp: string, lock: string): boolean {
+export function place(temp: string, lock: string, link = linkSync): boolean {
   try {
-    linkSync(temp, lock);
+    link(temp, lock);
     return true;
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code ?? "";
-    if (code === "EEXIST") return false;
+    if (code === "EEXIST" || LINK_BUSY.has(code)) return false;
     if (!LINK_UNSUPPORTED.has(code)) throw e;
   }
   try {
@@ -100,6 +101,7 @@ function tryTake(lock: string, owner: string, id: string): boolean {
   } catch {
     return false;
   }
+  if (content.trim() === owner) return true;
   const parsed = parseOwner(content);
   if (!parsed || alive(parsed.pid)) return false;
   breakStale(lock, content, id);
