@@ -30,7 +30,7 @@ function nextSentence(line: string, to: number): string {
   return stop < 0 ? rest : rest.slice(0, stop);
 }
 
-/** Whether the line around [start, end) says the matched fact is wrong or no longer holds (#223). */
+/** Whether the line around [start, end) says the matched fact is wrong or no longer holds. */
 export function disowned(line: string, start: number, end: number, extra?: RegExp): boolean {
   const { from, to } = clauseBounds(line, start, end);
   const clause = line.slice(from, to);
