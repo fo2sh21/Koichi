@@ -8,6 +8,7 @@ import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "
 import { compact, type CompactionResult } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import { appendFilesRead, CARRY_FILE_MAX_CHARS, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
+import { appendReadRanges, outlineSymbolsFromIndex, readRangesBlock, stripReadRanges } from "../../context/fold/read-ranges.ts";
 import { checkedGist } from "../../context/gist-check.ts";
 import { autoPinDecisions } from "../../context/ledger/auto-pin.ts";
 import type { GovernorConfig } from "../../context/governor.ts";
@@ -212,10 +213,16 @@ export async function runCompaction(
             (p) => statCarried(rc, p),
           ));
         }
+        if (rc.opts.codeGraph?.foldRanges === true) {
+          carded = appendReadRanges(carded, readRangesBlock(
+            chainHistory(rc.db, rc.runId).entries,
+            (p) => outlineSymbolsFromIndex(rc.opts.projectRoot, rc.opts.stateDir, p),
+          ));
+        }
         return tools.has("context_list") ? appendRecallPointer(carded) : carded;
       },
       summarize: async (items, previous, span) => {
-        const strip = (t: string) => stripUnresolvedVerifierErrors(stripFilesRead(stripHistoryCards(stripRecallPointer(t))));
+        const strip = (t: string) => stripUnresolvedVerifierErrors(stripReadRanges(stripFilesRead(stripHistoryCards(stripRecallPointer(t)))));
         const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
         const prev = previous === undefined ? undefined : strip(previous);
         const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
