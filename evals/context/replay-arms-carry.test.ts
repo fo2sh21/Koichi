@@ -11,4 +11,5 @@ test("carry arm turns on carryReads only", () => {
   expect(graph.carryReads).toBe(true);
   expect(graph.staleReads).toBeUndefined();
   expect(graph.historyTools).toBeUndefined();
+  expect(graph.contextTools).toBeUndefined();
 });

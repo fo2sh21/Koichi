@@ -24,10 +24,16 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
     ranges: { env: {}, config: { codeGraph: { foldRanges: true } } },
     listcheck: { env: {}, config: { codeGraph: { listCheck: true } } },
   };
-  const setup = table[arm];
+  const setup = pinRecall(table[arm]);
   // Block 2 forces summaries for every arm; set per arm so the grader's own `bun test` runs without the preload.
   if (process.env["M6_COMPACT_TARGET_FRACTION"] !== undefined) return { ...setup, env: { ...setup.env, BUN_OPTIONS: preload } };
   return setup;
+}
+// Recall tools are on by default; arms spell out the tools they were measured with so old blocks stay comparable.
+function pinRecall(setup: ArmSetup): ArmSetup {
+  const cg = (setup.config["codeGraph"] ?? {}) as Record<string, unknown>;
+  const pinned = cg["historyTools"] !== true ? { ...cg, historyTools: false } : cg["contextTools"] !== true ? { ...cg, contextTools: false } : cg;
+  return { ...setup, config: { ...setup.config, codeGraph: pinned } };
 }
 export function parseArms(list: string): ReplayArm[] {
   const known = REPLAY_ARMS.join(",");

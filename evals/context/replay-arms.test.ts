@@ -12,11 +12,11 @@ describe("replay-arms", () => {
         M6_EFFECTIVE_WINDOW: "1000000",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: {},
+      config: { codeGraph: { historyTools: false } },
     });
   });
   test("fold setup", () => {
-    expect(armSetup("fold", "C:\\h\\x")).toEqual({ env: {}, config: {} });
+    expect(armSetup("fold", "C:\\h\\x")).toEqual({ env: {}, config: { codeGraph: { historyTools: false } } });
   });
   test("recall setup turns on history and context tools", () => {
     const setup = armSetup("recall", "C:\\h\\x");
@@ -30,25 +30,25 @@ describe("replay-arms", () => {
   test("cards setup", () => {
     expect(armSetup("cards", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { historyTools: true } },
+      config: { codeGraph: { historyTools: true, contextTools: false } },
     });
   });
   test("stale setup", () => {
     expect(armSetup("stale", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { staleReads: true } },
+      config: { codeGraph: { staleReads: true, historyTools: false } },
     });
   });
   test("clean setup", () => {
     expect(armSetup("clean", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { cleanFailures: true } },
+      config: { codeGraph: { cleanFailures: true, historyTools: false } },
     });
   });
   test("breaks setup", () => {
     expect(armSetup("breaks", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { breakPoints: true } },
+      config: { codeGraph: { breakPoints: true, historyTools: false } },
     });
   });
   test("gist setup", () => {
@@ -57,13 +57,13 @@ describe("replay-arms", () => {
         M6_GIST_CHECK: "1",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: {},
+      config: { codeGraph: { historyTools: false } },
     });
   });
   test("trims setup", () => {
     expect(armSetup("trims", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true } },
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: false } },
     });
   });
   test("best setup", () => {
@@ -72,7 +72,7 @@ describe("replay-arms", () => {
         M6_GIST_CHECK: "1",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true } },
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true, contextTools: false } },
     });
   });
   test("codeGraph flags round-trip through parse and effective", () => {
