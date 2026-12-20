@@ -55,7 +55,7 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
       }
       if (!disp.result.ok) throw new Error(disp.result.error ?? `${tool} failed`);
       const seen = scrubSecrets(disp.result.output ?? null, new WeakSet<object>()) as unknown;
-      return typeof seen === "string" ? seen : JSON.stringify(seen ?? null);
+      return typeof seen === "string" ? seen : JSON.parse(JSON.stringify(seen ?? null));
     } finally {
       if (!early) {
         rc.consecutiveFailures = failures;
@@ -74,7 +74,7 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
     help(tool) {
       const def = registry.tools.get(tool);
       if (!def || !tools.includes(tool)) return `${tool} is not available in run_script. Tools: ${tools.join(", ")}`;
-      return `${tool}: ${def.description}\narguments (JSON schema): ${JSON.stringify(wireSchema(def))}\nreturns: a JSON string when the tool returns an object; use JSON.parse(...) to access fields`;
+      return `${tool}: ${def.description}\narguments (JSON schema): ${JSON.stringify(wireSchema(def))}\nreturns: the tool's result as a plain object (or a string for text results)`;
     },
     stopped: () => early,
     close: () => {

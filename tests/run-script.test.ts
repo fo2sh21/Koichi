@@ -82,7 +82,7 @@ describe("run_script (code mode, read-only profile)", () => {
   test("parallel inner reads all run as tagged script calls and only the printed text reaches the model", async () => {
     const code = `const files = ["a", "b", "c", "a", "b", "c"].map((n) => "src/" + n + ".ts");
 const bodies = await Promise.all(files.map((path) => tools.read_file({ path })));
-text("lengths " + bodies.map((b) => String(b).includes("-body")).join(","));`;
+text("lengths " + bodies.map((b) => JSON.stringify(b).includes("-body")).join(","));`;
     const { out, db, id, after } = await runWith(code);
     try {
       expect(out.status).toBe("succeeded");
