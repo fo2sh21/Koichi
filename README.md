@@ -48,6 +48,32 @@ Koichi reads its operator config from `~/.koichi/config.json` (override with `KO
 
 Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
 
+## Context settings
+
+When a run nears its soft window, Koichi folds old turns into short cards. The full history stays stored, and the recall tools let the model read any of it back word for word. These keys live under `codeGraph` in the operator config:
+
+| key | default | effect |
+|---|---|---|
+| `historyTools` | on | Adds `history_find` and `history_expand`: search the stored history and read any folded item back as it was. |
+| `contextTools` | on | Adds `context_list`, `context_expand`, `context_fold` and `context_file`: list what the window holds, unfold or fold items, and read a file into context. Needs `historyTools`. |
+| `foldRanges` / `listCheck` | off | Experimental: line ranges and symbols in fold cards, and a self-check nudge on "list every X" answers. Neither beat a plain fold on both test models. |
+
+Measured on six replayed tasks (Muse Ember 1.1, 1M window, 100k soft window, 12 runs per arm):
+
+| setup | recall of earlier values | input tokens, median run | cost |
+|---|---|---|---|
+| no folding, full window | 48/52 | 2.27M | $0.40 |
+| fold, recall tools off | 48/52 | 0.53M | $0.26 |
+| fold, recall tools on (default) | 52/52 | 0.31M | $0.16 |
+
+The one no-folding miss was a run that failed on an unrelated bug (since fixed), so the recall tools match the full window on accuracy rather than beat it. Fold alone loses values that were folded away and has to work them out again, sometimes wrongly; with the recall tools they are read back. To turn them off:
+
+```json
+{ "codeGraph": { "historyTools": false } }
+```
+
+The tools cost tokens on some models: on Muse Ember with a 200k window they used 1.17x the input tokens of a plain fold, while on DeepSeek V4.1 Flash they used 0.96x.
+
 ## Use
 
 ```sh

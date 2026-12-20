@@ -59,14 +59,14 @@ describe("fold history across a fork", () => {
 });
 
 describe("history tools switch", () => {
-  test("off by default, on with codeGraph.historyTools", () => {
-    const off = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
-    expect(off.tools.has("history_find")).toBe(false);
-    const warnings: string[] = [];
-    const on = codeGraphRegistry(effectiveCodeGraph(parseCodeGraph("cfg", { historyTools: true }, warnings), undefined));
-    expect(warnings).toEqual([]);
+  test("on by default, off with codeGraph.historyTools false", () => {
+    const on = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
     expect(on.tools.has("history_find")).toBe(true);
     expect(on.tools.has("history_expand")).toBe(true);
-    expect([...on.tools.keys()].filter((k) => !k.startsWith("history_"))).toEqual([...off.tools.keys()]);
+    const warnings: string[] = [];
+    const off = codeGraphRegistry(effectiveCodeGraph(parseCodeGraph("cfg", { historyTools: false }, warnings), undefined));
+    expect(warnings).toEqual([]);
+    expect(off.tools.has("history_find")).toBe(false);
+    expect([...on.tools.keys()].filter((k) => !k.startsWith("history_") && !k.startsWith("context_"))).toEqual([...off.tools.keys()]);
   });
 });

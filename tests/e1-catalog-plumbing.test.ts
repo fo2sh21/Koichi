@@ -33,7 +33,7 @@ describe("E1 tool catalog plumbing", () => {
 
     const cgBasic = effectiveCodeGraph({ enabled: true, outlineFirstRead: false }, undefined);
     const regBasic1 = catalog.forCodeGraph(cgBasic);
-    const regBasic2 = catalog.forCodeGraph({ enabled: true, outlineFirstRead: false });
+    const regBasic2 = catalog.forCodeGraph({ enabled: true, outlineFirstRead: false, historyTools: true, contextTools: true });
     expect(regBasic1).toBe(regBasic2);
     expect(regBasic1).not.toBe(customBase);
     expect(regBasic1.tools.has("custom_probe")).toBe(true);
@@ -55,7 +55,7 @@ describe("E1 tool catalog plumbing", () => {
     expect(regOutline).not.toBe(regBasic1);
     expect(regNoScript.version).not.toBe(regBasic1.version);
     expect(regHistory.version).not.toBe(regBasic1.version);
-    expect(regContextOnly).toBe(regBasic1);
+    expect(regContextOnly).toBe(catalog.forCodeGraph({ enabled: true, outlineFirstRead: false }));
     expect(regFull.tools.has("history_find")).toBe(true);
     expect(regFull.tools.has("context_list")).toBe(true);
     expect(regFull.tools.has("note_decision")).toBe(true);

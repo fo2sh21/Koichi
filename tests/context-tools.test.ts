@@ -110,15 +110,16 @@ describe("context_list and context_expand", () => {
 });
 
 describe("context tools switch", () => {
-  test("needs both historyTools and contextTools", () => {
+  test("on by default, and context tools need history tools", () => {
     const reg = (raw: Record<string, unknown>) => {
       const warnings: string[] = [];
       const r = codeGraphRegistry(effectiveCodeGraph(parseCodeGraph("cfg", raw, warnings), undefined));
       expect(warnings).toEqual([]);
       return r;
     };
-    expect(reg({ contextTools: true }).tools.has("context_list")).toBe(false);
-    expect(reg({ historyTools: true }).tools.has("context_list")).toBe(false);
+    expect(reg({}).tools.has("context_list")).toBe(true);
+    expect(reg({ historyTools: false }).tools.has("context_list")).toBe(false);
+    expect(reg({ contextTools: false }).tools.has("context_list")).toBe(false);
     const on = reg({ historyTools: true, contextTools: true });
     for (const t of ["context_list", "context_expand", "history_find"]) expect(on.tools.has(t)).toBe(true);
     for (const t of on.tools.values()) if (t.name.startsWith("context_")) expect(t.effectClass).toBe("read");
