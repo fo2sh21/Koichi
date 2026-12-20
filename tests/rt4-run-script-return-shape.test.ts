@@ -4,7 +4,6 @@ import { openLog } from "../src/core/event-log.ts";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { codeGraphRegistry } from "../src/tools/code-graph-registry.ts";
 
-// #288: scripts get object results as objects (r.matches.map works), so tools.help must not tell the model to JSON.parse.
 test("tools.help documents that tools.<name>() returns a plain object for object results", () => {
   const db = openLog(":memory:");
   try {
