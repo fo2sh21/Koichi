@@ -1,7 +1,7 @@
 {
   "plain": {
     "request": {
-      "sha256": "91f130e352a841cd55fcfd7a21174dc146f756e6884614f77e8434f9fe02f8ac",
+      "sha256": "5b02deeae94c793d7b2354462e8fd50f0b9d12672cbce21b22e398a09ae8fbf1",
       "body": {
         "messages": [
           {
@@ -67,7 +67,7 @@
             "role": "user"
           },
           {
-            "content": "<harness-note>\nStop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.\nUse exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.\nCopy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.\n</harness-note>",
+            "content": "<harness-note>\nStop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.\nUse exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.\nCopy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.\nKeep the whole summary under 24000 characters; if the earlier summary is already close, compress older detail first.\n</harness-note>",
             "role": "user"
           }
         ],
@@ -587,7 +587,7 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "91f130e352a841cd55fcfd7a21174dc146f756e6884614f77e8434f9fe02f8ac",
+          "requestHash": "5b02deeae94c793d7b2354462e8fd50f0b9d12672cbce21b22e398a09ae8fbf1",
           "prefixRef": "8d8bd4aa2d1b76c757d2bd5a1bffafc95e7a67bbf2c47fff67e5b696ce0cf161",
           "purpose": "summary"
         }
@@ -750,7 +750,7 @@
   },
   "cards": {
     "request": {
-      "sha256": "e593934f4d0d1c1e7d83971e6a4221630ff43ebf6086493c0778de191ce68c14",
+      "sha256": "6ffd6aea5dd76f68fc81bb6fc0b3d15cecb21610072ceaa42b44ec7182d9dfac",
       "body": {
         "messages": [
           {
@@ -816,7 +816,7 @@
             "role": "user"
           },
           {
-            "content": "<harness-note>\nStop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.\nUse exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.\nCopy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.\n</harness-note>",
+            "content": "<harness-note>\nStop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.\nUse exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.\nCopy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.\nKeep the whole summary under 24000 characters; if the earlier summary is already close, compress older detail first.\n</harness-note>",
             "role": "user"
           }
         ],
@@ -1555,7 +1555,7 @@
         {
           "nodeId": "loop-1",
           "provider": "stub",
-          "requestHash": "e593934f4d0d1c1e7d83971e6a4221630ff43ebf6086493c0778de191ce68c14",
+          "requestHash": "6ffd6aea5dd76f68fc81bb6fc0b3d15cecb21610072ceaa42b44ec7182d9dfac",
           "prefixRef": "1e8799595c31b8bc9df2bc87d441fdfd99c6f3124e4ef7d9a373e576039e82ae",
           "purpose": "summary"
         }

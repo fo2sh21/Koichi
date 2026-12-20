@@ -80,13 +80,17 @@ describe("summarize", () => {
       { stage: "retry", ok: true },
     ]);
     expect(seen).toHaveLength(2);
-    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[1]).not.toEqual(seen[0]);
+    const note = seen[1]!.at(-1)!;
+    expect(note.kind).toBe("note");
+    expect(note.kind === "note" ? note.text : "").toContain("boom");
   });
 
   test("tool call, invalid reply, then both halves succeed", async () => {
     const items: TranscriptItem[] = [user("start"), ...turn("c1"), ...turn("c2"), ...turn("c3")];
     const { send, seen } = scripted([
       { text: body("unused"), toolCalls: 1 },
+      { text: "not a summary", toolCalls: 0 },
       { text: "not a summary", toolCalls: 0 },
       ok("first"),
       ok("second"),
@@ -95,12 +99,13 @@ describe("summarize", () => {
     expect(out.text).toBe(body("second"));
     expect(out.attempts).toEqual([
       { stage: "whole", ok: false, reason: "called a tool" },
+      { stage: "whole", ok: false, reason: "missing section: Goal" },
       { stage: "retry", ok: false, reason: "missing section: Goal" },
       { stage: "first_half", ok: true },
       { stage: "second_half", ok: true },
     ]);
-    expect(seen).toHaveLength(4);
-    const last = seen[3]!;
+    expect(seen).toHaveLength(5);
+    const last = seen[4]!;
     const note = last[last.length - 1]!;
     expect(note.kind).toBe("note");
     expect(note.kind === "note" ? note.text : "").toContain(body("first"));
@@ -112,16 +117,18 @@ describe("summarize", () => {
       { text: "", toolCalls: 0, error: "e1" },
       { text: body("unused"), toolCalls: 2 },
       { text: "junk", toolCalls: 0 },
+      { text: "junk", toolCalls: 0 },
     ]);
     const failed = (await summarize(send, items).catch((e: unknown) => e)) as SummaryFailed;
     expect(failed).toBeInstanceOf(SummaryFailed);
-    expect(failed.message).toBe("summary failed after 3 attempts");
+    expect(failed.message).toBe("summary failed after 4 attempts");
     expect(failed.attempts).toEqual([
       { stage: "whole", ok: false, reason: "e1" },
       { stage: "retry", ok: false, reason: "called a tool" },
+      { stage: "retry", ok: false, reason: "missing section: Goal" },
       { stage: "first_half", ok: false, reason: "missing section: Goal" },
     ]);
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(4);
   });
 
   test("every stage fails, the second half last", async () => {

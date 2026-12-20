@@ -17,15 +17,22 @@ const BASE_INSTRUCTION = [
   "Stop working on the task. Write a summary of the conversation so far that replaces it; you will continue from the summary alone.",
   "Use exactly these sections, each as a level-2 Markdown heading in this order: Goal, Done, Decisions, Files touched, Failed attempts, Open problems, Next.",
   "Copy file paths, error messages, commands and exact values the task needs (codes, ids, names, numbers, settings read from files or outputs) exactly. Under Failed attempts, list what was tried and did not work, and why. Do not call any tool.",
+  `Keep the whole summary under ${SUMMARY_MAX_CHARS} characters; if the earlier summary is already close, compress older detail first.`,
 ].join("\n");
 
-export function summaryInstruction(previous?: string): string {
-  if (previous === undefined) return BASE_INSTRUCTION;
-  return `${BASE_INSTRUCTION}\n\nAn earlier summary already covers the start of the run. Merge the new work into it and keep everything in it that is still true:\n${previous}`;
+export function summaryInstruction(previous?: string, feedback?: string): string {
+  let out = BASE_INSTRUCTION;
+  if (previous !== undefined) {
+    out += `\n\nAn earlier summary already covers the start of the run. Merge the new work into it and keep everything in it that is still true:\n${previous}`;
+  }
+  if (feedback !== undefined) {
+    out += `\n\nYour previous attempt failed: ${feedback}. Reply again with the complete summary and fix that problem.`;
+  }
+  return out;
 }
 
-export function summaryRequestItems(items: readonly TranscriptItem[], previous?: string): TranscriptItem[] {
-  return [...items, { kind: "note", text: summaryInstruction(previous) }];
+export function summaryRequestItems(items: readonly TranscriptItem[], previous?: string, feedback?: string): TranscriptItem[] {
+  return [...items, { kind: "note", text: summaryInstruction(previous, feedback) }];
 }
 
 export type SummaryValidation = { ok: true; text: string } | { ok: false; reason: string };
@@ -138,29 +145,48 @@ export async function summarize(
   const attempts: SummaryAttempt[] = [];
   let stopped = false;
   let calledTool = false;
-  const attempt = async (stage: SummaryAttempt["stage"], part: readonly TranscriptItem[], prev?: string): Promise<string | null> => {
-    const req = summaryRequestItems(calledTool ? flattenForSummary(part) : part, prev);
+  let lastReason: string | undefined;
+  const attempt = async (
+    stage: SummaryAttempt["stage"],
+    part: readonly TranscriptItem[],
+    prev?: string,
+    feedback?: string,
+  ): Promise<string | null> => {
+    const req = summaryRequestItems(calledTool ? flattenForSummary(part) : part, prev, feedback);
     const reply = await send(req, stage, calledTool ? { noTools: true } : undefined);
     const res = classify(reply);
     if (reply.toolCalls > 0) calledTool = true;
     attempts.push(res.ok ? { stage, ok: true } : { stage, ok: false, reason: res.reason });
     if (reply.stop) stopped = true;
+    lastReason = res.ok ? undefined : res.reason;
     return res.ok ? res.text : null;
+  };
+  const stage = async (
+    name: SummaryAttempt["stage"],
+    part: readonly TranscriptItem[],
+    prev?: string,
+    feedback?: string,
+  ): Promise<string | null> => {
+    const usedNoTools = calledTool;
+    const first = await attempt(name, part, prev, feedback);
+    if (first !== null) return first;
+    if (usedNoTools || stopped || lastReason !== "called a tool") return null;
+    return attempt(name, part, prev, "called a tool; do not call any tool");
   };
   const fail = (): never => {
     throw new SummaryFailed(`summary failed after ${attempts.length} attempts`, [...attempts]);
   };
-  const whole = await attempt("whole", items, previous);
+  const whole = await stage("whole", items, previous);
   if (whole !== null) return { text: whole, attempts };
   if (stopped) return fail();
-  const retry = await attempt("retry", items, previous);
+  const retry = await stage("retry", items, previous, lastReason);
   if (retry !== null) return { text: retry, attempts };
   if (stopped) return fail();
   const split = splitAtTurn(items);
   if (split === null) return fail();
   const [first, second] = split;
-  const firstText = await attempt("first_half", first, previous);
+  const firstText = await stage("first_half", first, previous);
   if (firstText === null || stopped) return fail();
-  const secondText = await attempt("second_half", [first[0]!, ...second], firstText);
+  const secondText = await stage("second_half", [first[0]!, ...second], firstText);
   return secondText === null ? fail() : { text: secondText, attempts };
 }
