@@ -324,12 +324,14 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     }
   }
   const notes = rc.pendingNotes.length > 0 ? [...rc.pendingNotes] : [];
-  // Dedupe on a stable prefix: the stored transcript is home-redacted on ingest,
-  // so comparing the raw note text never matches a previously stored note.
-  const hasScratchNote =
-    transcript.some((i) => i.kind === "note" && i.text.startsWith("Scratch folder:")) ||
-    notes.some((e) => e.item.kind === "note" && e.item.text.startsWith("Scratch folder:"));
   const scratchNote = opts.scratchDir ? `Scratch folder: ${opts.scratchDir} — put throwaway files here, never in the project.` : undefined;
+  // The stored transcript is home-redacted on ingest, so also match its scrubbed form.
+  const scrubbedScratch = scratchNote ? scrubTranscriptItem({ kind: "note", text: scratchNote }).item : undefined;
+  const scratchTexts = new Set([scratchNote, scrubbedScratch?.kind === "note" ? scrubbedScratch.text : undefined].filter((t): t is string => t !== undefined));
+  const hasScratchNote =
+    scratchNote !== undefined &&
+    (transcript.some((i) => i.kind === "note" && scratchTexts.has(i.text)) ||
+      notes.some((e) => e.item.kind === "note" && scratchTexts.has(e.item.text)));
   if (scratchNote && !hasScratchNote) {
     notes.push({ source: "harness", item: { kind: "note", text: scratchNote } });
   }

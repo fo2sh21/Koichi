@@ -137,7 +137,9 @@ function carriedTranscript(db: Database, fromRunId: string, untilSeq?: number): 
   const loaded = rows.map((r) => ({ item: loadTranscriptItem(db, r.blob_ref), source: r.source }));
   const sourceOf = new Map<TranscriptItem, TranscriptSource>();
   for (const l of loaded) sourceOf.set(l.item, SOURCES.has(l.source) ? (l.source as TranscriptSource) : "harness");
-  return pairToolResults(loaded.map((l) => l.item)).items.map((item) => ({ source: sourceOf.get(item) ?? "tool", item }));
+  return pairToolResults(loaded.map((l) => l.item))
+    .items.filter((item) => !(item.kind === "note" && item.text.startsWith("Scratch folder:")))
+    .map((item) => ({ source: sourceOf.get(item) ?? "tool", item }));
 }
 
 export function buildHandoverSeed(db: Database, fromRunId: string, untilSeq?: number): HandoverSeed {
