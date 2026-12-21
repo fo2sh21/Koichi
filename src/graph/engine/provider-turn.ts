@@ -20,7 +20,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
-import { recordInstructionHashes, recordUserRules, syncFileRules } from "./ledger-hooks.ts";
+import { planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
 import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
@@ -339,7 +339,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const filesOn = opts.profile?.instructionFiles !== "off";
   const hasUserMessage = inputs.some((e) => e.source === "user" && e.item.kind === "user_text");
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
-  if (filesOn) syncFileRules(rc, files, hasUserMessage);
+  const filePlan = filesOn ? planFileRules(rc, files, hasUserMessage) : null;
   const mapEntries = await repoMapEntries(opts, seen);
   if (!filesOn) inputs.push(...mapEntries);
   else {
@@ -365,8 +365,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   if (scrubbedScratch && !hasScratchNote) {
     notes.push({ source: "harness", item: scrubbedScratch });
   }
-  notes.push(...ledgerEntries(rc, seen));
-  const relevance = takeRelevance(rc, inputs);
+  notes.push(...ledgerEntries(rc, seen, filePlan?.preview));
+  const relevance = takeRelevance(rc, inputs, filePlan?.preview);
   notes.push(...relevance.notes);
   if (!needsInstructionRewrite && notes.length > 0) inputs.push(...notes);
   const items = [
@@ -430,6 +430,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     const appended: TranscriptItem[] = [];
     let didScrubRewrite = false;
     withEventTransaction(db, () => {
+      filePlan?.commit();
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
         const inStored = ingestTranscriptItems(db, inputs);

@@ -1,7 +1,16 @@
 import { chainHops } from "../../context/fold/hops.ts";
 import { readInstructionFiles, type InstructionFile } from "../../context/instruction-files.ts";
 import { extractImperatives, extractUserRules, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
-import { addLedgerEntry, chainSeqOf, proposeLedgerEntry, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
+import { foldLedger, nextLedgerId, type LedgerEvent, type LedgerState } from "../../context/ledger/ledger.ts";
+import {
+  addLedgerEntry,
+  chainSeqOf,
+  ledgerEvents,
+  proposeLedgerEntry,
+  readLedger,
+  retireLedgerEntry,
+  type NewEntry,
+} from "../../context/ledger/store.ts";
 import { toolOutputRules } from "../../context/ledger/tool-rules.ts";
 import { appendEvent } from "../../core/event-log.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
@@ -78,13 +87,25 @@ export function recordUserRules(rc: Pick<RunContext, "db" | "runId" | "opts">, s
   });
 }
 
-export function syncFileRules(
+type FileRuleOp =
+  | { op: "retire"; id: string }
+  | { op: "add"; entry: NewEntry }
+  | { op: "propose"; entry: Omit<NewEntry, "source" | "confirmed"> };
+
+export interface FileRulePlan {
+  preview: LedgerState;
+  commit(): void;
+}
+
+export function planFileRules(
   rc: Pick<RunContext, "db" | "runId" | "opts">,
   files: readonly InstructionFile[],
   hasUserMessage = false,
-): void {
-  if (!ledgerEnabled(rc)) return;
+): FileRulePlan {
   const scope = { runId: rc.runId };
+  const state = readLedger(rc.db, scope);
+  const plan: FileRulePlan = { preview: state, commit() {} };
+  if (!ledgerEnabled(rc)) return plan;
   const last = lastInstructionHashes(rc);
   const curHashes = instructionFileHashes(files);
   const wanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, FILE_RULES_PER_FILE)]));
@@ -93,14 +114,25 @@ export function syncFileRules(
   for (const path of paths) {
     if (last === null || last[path] !== curHashes[path]) changed.add(path);
   }
-  if (changed.size === 0) return;
+  if (changed.size === 0) return plan;
+
+  const base = ledgerEvents(rc.db, scope);
+  let maxId = 0;
+  for (const e of base) if (e.id > maxId) maxId = e.id;
+  const planned: LedgerEvent[] = [];
+  const ops: FileRuleOp[] = [];
+  const preview = (): LedgerState => foldLedger([...base, ...planned]);
+  const stage = (kind: string, payload: object): void => {
+    planned.push({ id: maxId + planned.length + 1, kind, actor: "kernel", payload: JSON.stringify(payload) });
+  };
 
   if (hasUserMessage) {
-    for (const e of readLedger(rc.db, scope).active) {
+    for (const e of preview().active) {
       if (e.source !== "instruction_file" || e.confirmed) continue;
       const path = e.path ?? "";
       if (!changed.has(path) || (wanted.get(path)?.includes(e.text) ?? false)) continue;
-      retireLedgerEntry(rc.db, rc.runId, scope, e.id, "instruction_file");
+      ops.push({ op: "retire", id: e.id });
+      stage("constraint.retired", { id: e.id, by: "instruction_file" });
     }
   }
   let seq: number | undefined;
@@ -109,13 +141,38 @@ export function syncFileRules(
     if (!rules) continue;
     for (const text of rules) {
       seq ??= chainSeqOf(rc.db, rc.runId, lastSeq(rc));
+      const cur = preview();
       if (hasUserMessage) {
-        addLedgerEntry(rc.db, rc.runId, scope, { kind: "rule", text, source: "instruction_file", seq, path });
+        const entry: NewEntry = { kind: "rule", text, source: "instruction_file", seq, path };
+        if (cur.active.some((e) => e.kind === entry.kind && e.text === entry.text && e.source === entry.source && e.path === entry.path)) continue;
+        ops.push({ op: "add", entry });
+        stage("constraint.added", { id: nextLedgerId(cur), ...entry });
       } else {
-        proposeLedgerEntry(rc.db, rc.runId, scope, { kind: "rule", text, seq, path }, "instruction_file");
+        if (cur.everProposed.has(text) || cur.active.some((e) => e.text === text)) continue;
+        const entry = { kind: "rule" as const, text, seq, path };
+        ops.push({ op: "propose", entry });
+        stage("constraint.proposed", { id: nextLedgerId(cur), ...entry, source: "instruction_file" });
       }
     }
   }
+  return {
+    preview: preview(),
+    commit() {
+      for (const op of ops) {
+        if (op.op === "retire") retireLedgerEntry(rc.db, rc.runId, scope, op.id, "instruction_file");
+        else if (op.op === "add") addLedgerEntry(rc.db, rc.runId, scope, op.entry);
+        else proposeLedgerEntry(rc.db, rc.runId, scope, op.entry, "instruction_file");
+      }
+    },
+  };
+}
+
+export function syncFileRules(
+  rc: Pick<RunContext, "db" | "runId" | "opts">,
+  files: readonly InstructionFile[],
+  hasUserMessage = false,
+): void {
+  planFileRules(rc, files, hasUserMessage).commit();
 }
 
 function lastSeq(rc: Pick<RunContext, "db" | "runId">): number {

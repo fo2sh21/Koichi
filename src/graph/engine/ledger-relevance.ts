@@ -1,6 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { relative, sep } from "node:path";
-import { renderEntry } from "../../context/ledger/ledger.ts";
+import { renderEntry, type LedgerState } from "../../context/ledger/ledger.ts";
 import { isNotesFile, namedPaths, relevantEntries, type RelevanceHit } from "../../context/ledger/relevance.ts";
 import { readLedger } from "../../context/ledger/store.ts";
 import { appendEvent } from "../../core/event-log.ts";
@@ -28,8 +28,8 @@ function loadFile(rc: Rc, path: string): { rel: string; content: string } | null
   return { rel: relative(r.matchedRootReal, r.abs).split(sep).join("/"), content: buf.toString("utf8") };
 }
 
-function hitFor(rc: Rc, path: string, trigger: RelevanceHit["trigger"]): RelevanceHit | null {
-  const active = readLedger(rc.db, { runId: rc.runId }).active;
+function hitFor(rc: Rc, path: string, trigger: RelevanceHit["trigger"], ledger?: LedgerState): RelevanceHit | null {
+  const active = (ledger ?? readLedger(rc.db, { runId: rc.runId })).active;
   if (!active.some((e) => e.source !== "instruction_file")) return null;
   const file = loadFile(rc, path);
   if (file === null || (trigger === "read" && !isNotesFile(file.rel))) return null;
@@ -63,13 +63,13 @@ function loggedKeys(rc: Rc): Set<string> {
   return keys;
 }
 
-export function takeRelevance(rc: Rc, inputs: readonly TranscriptEntry[]): { notes: TranscriptEntry[]; hits: RelevanceHit[] } {
+export function takeRelevance(rc: Rc, inputs: readonly TranscriptEntry[], ledger?: LedgerState): { notes: TranscriptEntry[]; hits: RelevanceHit[] } {
   if (!ledgerEnabled(rc)) return { notes: [], hits: [] };
   const candidates = [...rc.pendingRelevance];
   for (const e of inputs) {
     if (e.source !== "user" || e.item.kind !== "user_text") continue;
     for (const p of namedPaths(e.item.text)) {
-      const hit = hitFor(rc, p, "prompt");
+      const hit = hitFor(rc, p, "prompt", ledger);
       if (hit) candidates.push(hit);
     }
   }
