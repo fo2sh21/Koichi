@@ -355,15 +355,15 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   }
   const notes = rc.pendingNotes.length > 0 ? [...rc.pendingNotes] : [];
   const scratchNote = opts.scratchDir ? `Scratch folder: ${opts.scratchDir} — put throwaway files here, never in the project.` : undefined;
-  // The stored transcript is home-redacted on ingest, so also match its scrubbed form.
+  // The stored transcript is home-redacted on ingest, so send and match the scrubbed form.
   const scrubbedScratch = scratchNote ? scrubTranscriptItem({ kind: "note", text: scratchNote }).item : undefined;
   const scratchTexts = new Set([scratchNote, scrubbedScratch?.kind === "note" ? scrubbedScratch.text : undefined].filter((t): t is string => t !== undefined));
   const hasScratchNote =
-    scratchNote !== undefined &&
+    scrubbedScratch !== undefined &&
     (transcript.some((i) => i.kind === "note" && scratchTexts.has(i.text)) ||
       notes.some((e) => e.item.kind === "note" && scratchTexts.has(e.item.text)));
-  if (scratchNote && !hasScratchNote) {
-    notes.push({ source: "harness", item: { kind: "note", text: scratchNote } });
+  if (scrubbedScratch && !hasScratchNote) {
+    notes.push({ source: "harness", item: scrubbedScratch });
   }
   notes.push(...ledgerEntries(rc, seen));
   const relevance = takeRelevance(rc, inputs);

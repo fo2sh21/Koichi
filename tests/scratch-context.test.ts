@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KERNEL_INSTRUCTIONS } from "../src/context/compiler.ts";
+import { scrubTranscriptItem } from "../src/core/transcript.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
@@ -44,7 +45,8 @@ describe("scratch model context", () => {
       expect(out.status).toBe("succeeded");
       expect(provider.requests.length).toBeGreaterThan(0);
       const firstBody = JSON.stringify(provider.requests[0]!.body);
-      expect(firstBody).toContain(JSON.stringify(scratchDir).slice(1, -1));
+      const sent = scrubTranscriptItem({ kind: "note", text: scratchDir }).item;
+      expect(firstBody).toContain(JSON.stringify(sent.kind === "note" ? sent.text : "").slice(1, -1));
       expect(firstBody).toContain(SCRATCH_SENTENCE);
     } finally {
       db.close();
