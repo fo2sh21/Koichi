@@ -42,6 +42,8 @@ function groups(rows: readonly LiveRow[], originOf: (r: LiveRow) => number | und
   return out;
 }
 
+const noteLabel = (label: string): string => label.replace(/\r?\n/g, " ").replaceAll("[", "(").replaceAll("]", ")");
+
 export interface StashResult {
   folded: number;
   refolded: number;
@@ -68,7 +70,8 @@ export function applyStashes(db: Database, runId: string): StashResult {
       const i = rows.findIndex((r) => r.item.kind === "tool_result" && ix.resultSeqByCall.get(r.item.toolCallId) === want);
       const r = rows[i];
       if (!r || i >= protectedFrom || replace.has(i) || r.item.kind !== "tool_result" || r.item.content.startsWith(STASH_MARK)) continue;
-      const content = `${STASH_MARK}output ${req.handle}${req.label ? `: ${req.label}` : ""}. context_expand("${req.handle}") shows it verbatim.]`;
+      const label = req.label ? noteLabel(req.label) : "";
+      const content = `${STASH_MARK}output ${req.handle}${label ? `: ${label}` : ""}. context_expand("${req.handle}") shows it verbatim.]`;
       replace.set(i, { source: "harness", item: { kind: "tool_result", toolCallId: r.item.toolCallId, ok: r.item.ok, content } });
       folded++;
       continue;
@@ -84,7 +87,8 @@ export function applyStashes(db: Database, runId: string): StashResult {
       const chars = run.reduce((a, g) => a + g.chars, 0);
       const span = `s${range.from}-${range.to}`;
       const name = req.target.kind === "s" ? span : `${req.handle} (${span})`;
-      const text = `${STASH_MARK}${name}${req.label ? `: ${req.label}` : ""}; ${tools.length} tool calls${tools.length > 0 ? ` (${[...new Set(tools)].join(", ")})` : ""}, ~${approxTokens(chars)} tokens. context_expand("${span}") shows it verbatim.]`;
+      const label = req.label ? noteLabel(req.label) : "";
+      const text = `${STASH_MARK}${name}${label ? `: ${label}` : ""}; ${tools.length} tool calls${tools.length > 0 ? ` (${[...new Set(tools)].join(", ")})` : ""}, ~${approxTokens(chars)} tokens. context_expand("${span}") shows it verbatim.]`;
       replace.set(run[0]!.start, { source: "harness", item: { kind: "note", text } });
       for (let x = run[0]!.start + 1; x <= run[run.length - 1]!.end; x++) replace.set(x, null);
       folded++;

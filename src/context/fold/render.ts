@@ -24,7 +24,7 @@ export function renderEntry(e: FoldEntry): string {
     case "approval":
       return `#${e.seq} approval ${cleanText(e.tool)} ${cleanText(e.by)}${e.reason !== undefined ? `: ${cleanText(e.reason)}` : ""}`;
     case "todo": {
-      const shown = e.items.slice(0, TODO_MAX_ITEMS).map((i) => `[${i.status}] ${cleanText(i.content).slice(0, 60)}`);
+      const shown = e.items.slice(0, TODO_MAX_ITEMS).map((i) => `[${i.status}] ${cleanText(i.content).replace(/\r?\n/g, " ").slice(0, 60)}`);
       const more = e.items.length > TODO_MAX_ITEMS ? ` (+${e.items.length - TODO_MAX_ITEMS} more)` : "";
       return `#${e.seq} todo ${shown.join("; ")}${more}`;
     }

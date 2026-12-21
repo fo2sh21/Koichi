@@ -83,10 +83,16 @@ export function historyCards(h: ChainHistory): string {
 
 const CARDS_OPEN = "<fold-cards>";
 const CARDS_CLOSE = "</fold-cards>";
+const FRAMED_TAGS: readonly (readonly [string, string])[] = [
+  [CARDS_OPEN, CARDS_CLOSE],
+  ["<recall-pointer>", "</recall-pointer>"],
+  ["<files-read>", "</files-read>"],
+  ["<read-ranges>", "</read-ranges>"],
+];
 
 export function appendHistoryCards(text: string, cards: string): string {
   if (cards.length === 0) return text;
-  const safe = escapeCarryFraming(cards, CARDS_OPEN, CARDS_CLOSE);
+  const safe = FRAMED_TAGS.reduce((body, [open, close]) => escapeCarryFraming(body, open, close), cards);
   return `${text}\n\n${CARDS_OPEN}\nEarlier tool actions, one line each. history_expand with a #seq shows the full output; history_find searches by kind, path or text.\n${safe}\n${CARDS_CLOSE}`;
 }
 
