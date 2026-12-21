@@ -74,6 +74,21 @@ The one no-folding miss was a run that failed on an unrelated bug (since fixed),
 
 The tools cost tokens on some models: on Muse Ember with a 200k window they used 1.17x the input tokens of a plain fold, while on DeepSeek V4.1 Flash they used 0.96x.
 
+### Soft window
+
+Folding is driven by the soft window, not the model's full window: Koichi suggests a fold at 45% of the soft window and forces one at 85%. The soft window is the smaller of the model's real window and `softWindow`, which defaults to 200k. A 1M-token model therefore folds at about 90k and 170k, so each call stays small and cheap. The model's real window still sets how much tool output a single result may hold. A model whose window is unknown still folds on the soft window.
+
+```json
+{
+  "context": { "softWindow": 200000 },
+  "providers": { "opencode-go": { "softWindow": 300000 } }
+}
+```
+
+`context.softWindow` applies to every provider; `providers.<name>.softWindow` overrides it for one. `providers.<name>.effectiveWindow` sets the model's real window when the catalog does not know it. `koichi doctor env` prints both windows and the fold points for the default provider.
+
+Every measured run used a soft window of 200k or less, and the 100k runs above kept full-window accuracy at a seventh of the input tokens. Larger soft windows are untested; they mean fewer folds but larger, costlier calls.
+
 ## Use
 
 ```sh
