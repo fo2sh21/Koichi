@@ -114,7 +114,20 @@ export function planFileRules(
   for (const path of paths) {
     if (last === null || last[path] !== curHashes[path]) changed.add(path);
   }
-  if (changed.size === 0) return plan;
+  const openProposalPaths = new Set(
+    state.proposed.filter((e) => e.source === "instruction_file").map((e) => e.path ?? ""),
+  );
+  const retireIds: string[] = [];
+  if (hasUserMessage) {
+    for (const e of state.active) {
+      if (e.source !== "instruction_file" || e.confirmed) continue;
+      const path = e.path ?? "";
+      if (wanted.get(path)?.includes(e.text) ?? false) continue;
+      if (!changed.has(path) && openProposalPaths.has(path)) continue;
+      retireIds.push(e.id);
+    }
+  }
+  if (changed.size === 0 && retireIds.length === 0) return plan;
 
   const base = ledgerEvents(rc.db, scope);
   let maxId = 0;
@@ -126,14 +139,9 @@ export function planFileRules(
     planned.push({ id: maxId + planned.length + 1, kind, actor: "kernel", payload: JSON.stringify(payload) });
   };
 
-  if (hasUserMessage) {
-    for (const e of preview().active) {
-      if (e.source !== "instruction_file" || e.confirmed) continue;
-      const path = e.path ?? "";
-      if (!changed.has(path) || (wanted.get(path)?.includes(e.text) ?? false)) continue;
-      ops.push({ op: "retire", id: e.id });
-      stage("constraint.retired", { id: e.id, by: "instruction_file" });
-    }
+  for (const id of retireIds) {
+    ops.push({ op: "retire", id });
+    stage("constraint.retired", { id, by: "instruction_file" });
   }
   let seq: number | undefined;
   for (const path of changed) {
