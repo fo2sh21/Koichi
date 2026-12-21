@@ -88,7 +88,8 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
       p = JSON.parse(row.payload) as Record<string, unknown>;
     } catch {}
     if (row.kind === "governor.compacted") {
-      fired = typeof p.tokens === "number" && Number.isFinite(p.tokens) && p.tokens >= 0 ? levelAfterCompaction(cfg, p.tokens) : 0;
+      const restored = typeof p.tokens === "number" && Number.isFinite(p.tokens) && p.tokens >= 0 ? levelAfterCompaction(cfg, p.tokens) : 0;
+      fired = restored === 3 ? 2 : restored;
       pending = 0;
       stepEnded = false;
     } else if (row.kind === "governor.level") {
