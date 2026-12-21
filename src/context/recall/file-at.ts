@@ -5,7 +5,7 @@ import { defaultReadTreeEntries } from "../../core/store/diff.ts";
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import { readObject } from "../../core/store/packs.ts";
 import { isSecretPath } from "../../tools/path-policy.ts";
-import { containedIn, rootRealOf } from "../../tools/paths.ts";
+import { containedIn, rootRealOf, sanitizePathInput, verifyCanonicalExistingChain } from "../../tools/paths.ts";
 import type { ChainHistory } from "../fold/chain.ts";
 import { fileFromEvents, type FileFromEvents } from "./file-from-events.ts";
 import { cleanText } from "./fts.ts";
@@ -97,9 +97,15 @@ function answerFromEvents(
 export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefined; projectRoot: string; path: string; at: number }): FileAt {
   const rootReal = rootRealOf(o.projectRoot);
   if (rootReal === null) return { ok: false, error: "project root is not available" };
-  const abs = resolve(rootReal, o.path);
+  if (!sanitizePathInput(o.path).ok) return { ok: false, error: "path must be inside the project" };
+  const rawAbs = resolve(rootReal, o.path);
+  const rawRel = relative(rootReal, rawAbs).replaceAll("\\", "/");
+  if (rawRel.length === 0 || rawRel.startsWith("..") || isAbsolute(rawRel) || !containedIn(rootReal, rawAbs)) return { ok: false, error: "path must be inside the project" };
+  const checked = verifyCanonicalExistingChain(rootReal, rawAbs);
+  if (!checked.ok) return { ok: false, error: "path must be inside the project" };
+  const abs = checked.canonicalTarget;
   const rel = relative(rootReal, abs).replaceAll("\\", "/");
-  if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel) || !containedIn(rootReal, abs)) return { ok: false, error: "path must be inside the project" };
+  if (rel.length === 0 || rel.startsWith("..") || isAbsolute(rel)) return { ok: false, error: "path must be inside the project" };
   if (isSecretPath(abs, o.stateDir)) return { ok: false, error: "secret paths are not recalled" };
   const missing = o.stateDir === undefined ? "checkpoint store is not available in this run" : `no checkpoint at or before #${o.at}`;
   const ck = o.stateDir === undefined ? undefined : checkpoints(h).filter((c) => c.seq <= o.at).pop();
