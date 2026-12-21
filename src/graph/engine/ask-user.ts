@@ -23,8 +23,7 @@ export function appendUserDenial(rc: RunContext, toolCallId: string, note: strin
   ];
   withEventTransaction(rc.db, () => {
     const stored = ingestTranscriptItems(rc.db, entries);
-    const event = appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
-    recordUserRules(rc, event.seq, entries, stored.items);
+    appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
     noteAppended(rc, stored.items);
   });
 }
