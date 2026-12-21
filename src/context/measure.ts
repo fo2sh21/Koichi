@@ -45,7 +45,7 @@ export function usageBaseline(db: Database, runId: string): { usage: Usage; afte
     .all(runId) as { seq: number; payload: string }[];
   for (const r of responses) {
     const payload = JSON.parse(r.payload) as { usage?: Usage; promptTokens?: unknown; purpose?: string };
-    if (payload.purpose === "summary") continue;
+    if (payload.purpose !== undefined) continue;
     const usage = payload.usage;
     if (!usage) continue;
     const rewrite = db.query("SELECT 1 AS one FROM events WHERE run_id = ? AND kind = 'transcript.rewrite' AND seq > ? LIMIT 1").get(runId, r.seq);
