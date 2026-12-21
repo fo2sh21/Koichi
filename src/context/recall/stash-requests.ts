@@ -40,9 +40,11 @@ function spanSelection(db: Database, h: ChainHistory, from: number, to: number) 
       resultsOf.set(r.callId, [...(resultsOf.get(r.callId) ?? []), i]);
     }
   });
+  const results = new Map(h.events.filter((e) => e.kind === "tool.result").map((e) => [e.seq, e]));
   const keep = new Set<number>();
   rows.forEach((r, i) => {
-    if (r.seq < from || r.seq > to) return;
+    const seq = r.kind === "tool_result" && results.has(r.seq - 1) ? r.seq - 1 : r.seq;
+    if (seq < from || seq > to) return;
     keep.add(i);
     const a = r.kind === "assistant" ? i : r.callId !== null ? asstOf.get(r.callId) : undefined;
     const it = a !== undefined ? items.get(a) : undefined;
@@ -50,7 +52,6 @@ function spanSelection(db: Database, h: ChainHistory, from: number, to: number) 
     keep.add(a);
     for (const c of it.toolCalls) for (const j of resultsOf.get(c.id) ?? []) keep.add(j);
   });
-  const results = new Map(h.events.filter((e) => e.kind === "tool.result").map((e) => [e.seq, e]));
   const indices = [...keep].sort((x, y) => x - y);
   return { rows, items, results, indices };
 }
