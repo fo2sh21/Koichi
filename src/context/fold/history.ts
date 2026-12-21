@@ -85,7 +85,10 @@ function grepWindows(text: string, needle: string, around: number, cap: number):
     if (to <= from) continue;
     const piece = `@${from}: ${text.slice(from, to)}`;
     const sepLen = parts.length > 0 ? SEP.length : 0;
-    if (used + sepLen + piece.length > cap) return { content: parts.join(SEP), matches, truncated: true };
+    if (used + sepLen + piece.length > cap) {
+      if (parts.length === 0) return { content: piece.slice(0, cap), matches, truncated: true };
+      return { content: parts.join(SEP), matches, truncated: true };
+    }
     parts.push(piece);
     used += sepLen + piece.length;
     lastEnd = to;
