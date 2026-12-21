@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync } from "node:fs";
 import { relative, sep } from "node:path";
+import { chainHops } from "../../context/fold/hops.ts";
 import { renderEntry, type LedgerState } from "../../context/ledger/ledger.ts";
 import { isNotesFile, namedPaths, relevantEntries, type RelevanceHit } from "../../context/ledger/relevance.ts";
 import { readLedger } from "../../context/ledger/store.ts";
@@ -54,11 +55,15 @@ export function relevanceNote(hit: RelevanceHit): string {
 }
 
 function loggedKeys(rc: Rc): Set<string> {
-  const rows = rc.db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'ledger.relevance'").all(rc.runId) as { payload: string }[];
   const keys = new Set<string>();
-  for (const { payload } of rows) {
-    const p = JSON.parse(payload) as { path: string; hash: string };
-    keys.add(`${p.path}\0${p.hash}`);
+  for (const hop of chainHops(rc.db, rc.runId)) {
+    const rows = rc.db
+      .query("SELECT payload FROM events WHERE run_id = ? AND seq < ? AND kind = 'ledger.relevance'")
+      .all(hop.runId, hop.until) as { payload: string }[];
+    for (const { payload } of rows) {
+      const p = JSON.parse(payload) as { path: string; hash: string };
+      keys.add(`${p.path}\0${p.hash}`);
+    }
   }
   return keys;
 }
