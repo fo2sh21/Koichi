@@ -6,6 +6,7 @@ import {
   type TranscriptItem,
   type TranscriptSource,
 } from "../../core/transcript.ts";
+import { governingWindow } from "../../context/governor.ts";
 import { escapeMarkers } from "../../context/markers.ts";
 import { SPILL_THRESHOLD, spill } from "../../context/spill.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
@@ -17,7 +18,7 @@ export function resolveOutputBudget(rc: RunContext): number {
   const configured = rc.opts.toolsOutputBudget;
   const base =
     typeof configured === "number" && Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_OUTPUT_BUDGET;
-  const w = rc.opts.profile?.governor?.effectiveWindow;
+  const w = rc.opts.profile?.governor ? governingWindow(rc.opts.profile.governor) : undefined;
   if (typeof w !== "number" || !Number.isFinite(w) || w <= 0) return base;
   return Math.min(base, Math.max(DEFAULT_OUTPUT_BUDGET, Math.floor(w * 4 * 0.1)));
 }
