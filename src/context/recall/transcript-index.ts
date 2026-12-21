@@ -6,6 +6,7 @@ export interface AppendRow {
   blobRef: string;
   kind: string;
   callId: string | null;
+  source: string;
 }
 
 export interface TranscriptIndex {
@@ -25,7 +26,7 @@ export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex 
     );
     const hopRows = db
       .query(
-        "SELECT t.seq AS seq, t.blob_ref AS blobRef, t.item_kind AS kind, t.tool_call_id AS callId FROM proj_transcript t JOIN events e ON e.run_id = t.run_id AND e.seq = t.seq WHERE t.run_id = ? AND t.seq < ? AND e.kind = 'transcript.append' ORDER BY t.seq, t.idx",
+        "SELECT t.seq AS seq, t.blob_ref AS blobRef, t.item_kind AS kind, t.tool_call_id AS callId, t.source AS source FROM proj_transcript t JOIN events e ON e.run_id = t.run_id AND e.seq = t.seq WHERE t.run_id = ? AND t.seq < ? AND e.kind = 'transcript.append' ORDER BY t.seq, t.idx",
       )
       .all(hop.runId, hop.until) as AppendRow[];
     for (const r of hopRows) {

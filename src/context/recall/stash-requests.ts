@@ -1,6 +1,7 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import type { ChainHistory } from "../fold/chain.ts";
+import type { FoldEvent } from "../fold/index-build.ts";
 import { cleanText } from "./fts.ts";
 import { foldRecords, oneLine, renderOutput } from "./handles.ts";
 import { transcriptIndex } from "./transcript-index.ts";
@@ -25,8 +26,7 @@ export function spanRange(h: ChainHistory, handle: Handle): { from: number; to: 
   return { from: folds[0]!.seqFrom, to: folds[folds.length - 1]!.seqTo };
 }
 
-// Snaps to whole call groups, the same unit applyStashes folds, so an expansion shows everything its stub replaced.
-export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, to: number): string {
+function spanSelection(db: Database, h: ChainHistory, from: number, to: number) {
   const { rows } = transcriptIndex(db, h);
   const items = new Map<number, TranscriptItem>();
   const asstOf = new Map<string, number>();
@@ -51,8 +51,29 @@ export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, 
     for (const c of it.toolCalls) for (const j of resultsOf.get(c.id) ?? []) keep.add(j);
   });
   const results = new Map(h.events.filter((e) => e.kind === "tool.result").map((e) => [e.seq, e]));
+  const indices = [...keep].sort((x, y) => x - y);
+  return { rows, items, results, indices };
+}
+
+export function spanResultTaint(db: Database, h: ChainHistory, from: number, to: number): { events: FoldEvent[]; hasExternalItem: boolean } {
+  const { rows, results, indices } = spanSelection(db, h, from, to);
+  const events: FoldEvent[] = [];
+  let hasExternalItem = false;
+  for (const i of indices) {
+    const r = rows[i]!;
+    if (r.kind !== "tool_result") continue;
+    if (r.source === "external") hasExternalItem = true;
+    const ev = results.get(r.seq - 1);
+    if (ev) events.push(ev);
+  }
+  return { events, hasExternalItem };
+}
+
+// Snaps to whole call groups, the same unit applyStashes folds, so an expansion shows everything its stub replaced.
+export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, to: number): string {
+  const { rows, items, results, indices } = spanSelection(db, h, from, to);
   const parts: string[] = [];
-  for (const i of [...keep].sort((x, y) => x - y)) {
+  for (const i of indices) {
     const r = rows[i]!;
     const item = items.get(i) ?? loadTranscriptItem(db, r.blobRef);
     if (item.kind === "assistant") {

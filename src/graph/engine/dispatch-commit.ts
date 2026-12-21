@@ -2,6 +2,7 @@ import { appendEvent, appendEventGuarded, cachedStatement, GuardRejected, withEv
 import { checkWritePathFence, recordFenceLost } from "../../core/lease.ts";
 import { writeManifest } from "../../core/state-dir.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolDef } from "../../tools/contracts.ts";
+import { recalledTaint, type TaintLookup } from "../../context/recall/taint.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { capEventOutput } from "./event-output-cap.ts";
@@ -25,8 +26,10 @@ export function commitToolResult(input: {
   proposalEventId: number;
   approvedEv: LogEvent;
   toolCallId: string | undefined;
-}): { resEv: LogEvent } | { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } {
-  const { rc, def, verdict, nodeId, toolName, args, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId } = input;
+  taintLookup?: TaintLookup;
+}): { resEv: LogEvent; external: boolean } | { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } {
+  const { rc, def, verdict, nodeId, toolName, args, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId, taintLookup } = input;
+  const external = toolOutputSource(def, args) === "external" || recalledTaint(rc.db, rc.runId, toolName, args, taintLookup) !== null;
   const { db, opts, runId, stateMap } = rc;
   const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
   const resultEffectClass = verdict.effectiveEffectClass ?? def.effectClass ?? "read";
@@ -79,7 +82,7 @@ export function commitToolResult(input: {
             return null;
           },
         );
-        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, toolOutputSource(def, args), def.fold) : [];
+        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, external ? "external" : "tool", def.fold) : [];
         return ev;
       }),
     );
@@ -135,5 +138,5 @@ export function commitToolResult(input: {
       earlyReturn: early,
     };
   }
-  return { resEv };
+  return { resEv, external };
 }

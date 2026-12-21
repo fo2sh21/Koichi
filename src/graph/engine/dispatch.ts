@@ -327,6 +327,10 @@ export async function dispatchSingleTool(
   const scriptCaller: ScriptCaller | undefined =
     toolName === "run_script" ? makeScriptCaller(rc, nodeId, toolCallId ?? `proposal-${proposalEventId}`) : undefined;
   const byScript = rc.currentCaller?.kind === "script";
+  const taintLookup = (tool: string, a: unknown): boolean => {
+    const t = rcRegistry(rc).tools.get(tool);
+    return t !== undefined && toolOutputSource(t, a) === "external";
+  };
   try {
     if (shouldCheckpointWorkspace(def, frozenArgs, opts.projectRoot, verdict.classification)) {
       await settleWorkspace(opts.projectRoot, opts.stateDir);
@@ -369,6 +373,8 @@ export async function dispatchSingleTool(
               signal: AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]),
               ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false && !byScript ? { seen: rc.seenReads } : {}),
               ...(scriptCaller ? { script: scriptCaller } : {}),
+              ...(byScript ? { inScript: true } : {}),
+              taintLookup,
             }),
           ),
       toolIdleBound(def, effectiveArgs),
@@ -547,6 +553,7 @@ export async function dispatchSingleTool(
     proposalEventId,
     approvedEv,
     toolCallId,
+    taintLookup,
   });
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
@@ -554,7 +561,7 @@ export async function dispatchSingleTool(
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
-  if (!byScript) proposeToolRules(rc, toolName, effectiveArgs, output, verdict.abs, verdict.effectiveEffectClass ?? def.effectClass, toolOutputSource(def, frozenArgs) === "external");
+  if (!byScript) proposeToolRules(rc, toolName, effectiveArgs, output, verdict.abs, verdict.effectiveEffectClass ?? def.effectClass, committed.external);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;

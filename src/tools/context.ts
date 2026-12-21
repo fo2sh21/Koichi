@@ -3,7 +3,8 @@ import { chainHistory, historyCardGroups } from "../context/fold/chain.ts";
 import { pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
-import { foldRequests, parseHandle, renderSpanVerbatim, spanRange } from "../context/recall/stash-requests.ts";
+import { foldRequests, parseHandle, renderSpanVerbatim, spanRange, spanResultTaint } from "../context/recall/stash-requests.ts";
+import { firstTaintedEvent, refusalForTaint } from "../context/recall/taint.ts";
 import { contextFileTool } from "./context-file.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
@@ -100,15 +101,28 @@ export const contextExpandTool: ToolDef = {
     if (target.kind === "o") {
       const o = outputs.find((x) => x.seq === target.seq);
       if (!o) return { found: false, handle };
+      if (ctx.inScript) {
+        const taint = firstTaintedEvent(h.events, [o.event], ctx.taintLookup);
+        if (taint !== null) throw refusalForTaint(taint);
+      }
       header = `${o.handle} ${o.label}`;
       text = renderOutput(o.event);
     } else if (target.kind === "f") {
       const picked = foldRecords(h).slice(target.from - 1, target.to);
       if (target.from < 1 || picked.length === 0) return { found: false, handle };
+      if (ctx.inScript) {
+        const taint = firstTaintedEvent(h.events, picked.flatMap((f) => f.events), ctx.taintLookup);
+        if (taint !== null) throw refusalForTaint(taint);
+      }
       const bySeq = new Map(outputs.map((o) => [o.seq, o]));
       header = `${handle} seq ${picked[0]!.seqFrom}-${picked[picked.length - 1]!.seqTo}`;
       text = picked.map((f) => renderFoldVerbatim(f, bySeq)).join("\n\n");
     } else {
+      if (ctx.inScript) {
+        const span = spanResultTaint(db, h, target.from, target.to);
+        const taint = firstTaintedEvent(h.events, span.events, ctx.taintLookup) ?? (span.hasExternalItem ? "external" : null);
+        if (taint !== null) throw refusalForTaint(taint);
+      }
       header = `${handle} seq ${target.from}-${target.to}`;
       text = renderSpanVerbatim(db, h, target.from, target.to);
       if (text.length === 0) return { found: false, handle };

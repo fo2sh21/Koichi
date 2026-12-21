@@ -3,6 +3,7 @@ import { chainHistory } from "../context/fold/chain.ts";
 import { historyExpand, historyFind } from "../context/fold/history.ts";
 import { renderEntry } from "../context/fold/render.ts";
 import { searchOutputs } from "../context/recall/fts.ts";
+import { firstTaintedSeq, refusalForTaint } from "../context/recall/taint.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
 const EXPAND_CAP = 6_000;
@@ -41,7 +42,13 @@ export const historyFindTool: ToolDef = {
     const { limit, ...filter } = args as z.infer<typeof historyFindInputSchema>;
     const h = history(ctx);
     const found = historyFind(h.entries, filter, limit ?? 20);
-    if (filter.text === undefined) return { matches: found.map(renderEntry) };
+    if (filter.text === undefined) {
+      if (ctx.inScript) {
+        const taint = firstTaintedSeq(h.events, found.map((e) => e.seq), ctx.taintLookup);
+        if (taint !== null) throw refusalForTaint(taint);
+      }
+      return { matches: found.map(renderEntry) };
+    }
     const kindSeqs = filter.kind === undefined ? null : new Set(h.entries.filter((e) => e.kind === filter.kind).map((e) => e.seq));
     const inRange = h.events.filter(
       (e) =>
@@ -49,7 +56,12 @@ export const historyFindTool: ToolDef = {
         (filter.seqTo === undefined || e.seq <= filter.seqTo) &&
         (kindSeqs === null || kindSeqs.has(e.seq)),
     );
-    const outputs = searchOutputs(ctx.log!, inRange, filter.text, limit ?? 20).map((o) => `#${o.seq} ${o.tool}: ${o.snippet}`);
+    const hits = searchOutputs(ctx.log!, inRange, filter.text, limit ?? 20);
+    if (ctx.inScript) {
+      const taint = firstTaintedSeq(h.events, [...found.map((e) => e.seq), ...hits.map((o) => o.seq)], ctx.taintLookup);
+      if (taint !== null) throw refusalForTaint(taint);
+    }
+    const outputs = hits.map((o) => `#${o.seq} ${o.tool}: ${o.snippet}`);
     return { matches: found.map(renderEntry), outputs };
   },
 };
@@ -66,7 +78,12 @@ export const historyExpandTool: ToolDef = {
   validate: deriveValidate(historyExpandInputSchema, () => null),
   run: (args, ctx) => {
     const { seq, offset, grep } = args as z.infer<typeof historyExpandInputSchema>;
-    const x = historyExpand(history(ctx).events, seq, EXPAND_CAP, {
+    const events = history(ctx).events;
+    if (ctx.inScript) {
+      const taint = firstTaintedSeq(events, [seq], ctx.taintLookup);
+      if (taint !== null) throw refusalForTaint(taint);
+    }
+    const x = historyExpand(events, seq, EXPAND_CAP, {
       ...(offset !== undefined ? { offset } : {}),
       ...(grep !== undefined ? { grep } : {}),
     });

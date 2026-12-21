@@ -81,6 +81,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   seen?: ReadonlyMap<string, readonly SeenSpan[]>;
   script?: ScriptHost;
+  inScript?: boolean;
+  taintLookup?: (tool: string, args: unknown) => boolean;
   log?: SqlDb;
 }
 
