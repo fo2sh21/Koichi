@@ -146,7 +146,6 @@ export function failRunWithReason(
   releaseActiveLeaseSafe(rc);
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
   if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
-    syncInstructionFilesAtEnd(rc);
     withLogWriteRetry("finishRun.failed", () =>
       finishRun(
         db,
