@@ -11,13 +11,52 @@ const SCOPED = new RegExp(
 );
 const MESSAGE_SCOPED = /\bbefore (?:any code|coding|writing (?:any )?code|(?:you|we) (?:write|code|start (?:coding|writing|implementing)))\b/i;
 const QUOTED = /"[^"]*"|“[^”]*”/g;
-const MULTILINE_QUOTED = /"[^"]*\n[^"]*"|“[^”]*\n[^”]*”/g;
 const FENCE_LINE = /^\s*(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
 const BULLET = /^(?:[-*+•]\s+|\d+[.)]\s+)/;
 const LABELLED = new RegExp(String.raw`${OPENER}(?:(?:ground rule|house rule|one rule for this work|rule for [^:;.!?]+|rule)\s*:\s*\S|(?:from now on|from here on)\b|going forward,)`, "i");
 const MIN_CHARS = 6;
 const MAX_CHARS = 400;
+
+function stripMultilineQuotes(lines: string[]): string[] {
+  const out: string[] = [];
+  let open: { quote: '"' | "“"; startOut: number; prefix: string } | null = null;
+  for (const line of lines) {
+    let pos = 0;
+    let buf = "";
+    while (pos < line.length) {
+      if (open !== null) {
+        const end = line.indexOf(open.quote === '"' ? '"' : "”", pos);
+        if (end < 0) break;
+        out.length = open.startOut;
+        if (open.prefix.trim()) out.push(open.prefix);
+        open = null;
+        pos = end + 1;
+        continue;
+      }
+      const nextStraight = line.indexOf('"', pos);
+      const nextCurly = line.indexOf("“", pos);
+      const isStraight = nextStraight >= 0 && (nextCurly < 0 || nextStraight < nextCurly);
+      const idx = isStraight ? nextStraight : nextCurly;
+      if (idx < 0) {
+        buf += line.slice(pos);
+        break;
+      }
+      const q: '"' | "“" = isStraight ? '"' : "“";
+      const end = line.indexOf(q === '"' ? '"' : "”", idx + 1);
+      if (end >= 0) {
+        buf += line.slice(pos, end + 1);
+        pos = end + 1;
+        continue;
+      }
+      open = { quote: q, startOut: out.length, prefix: buf + line.slice(pos, idx) };
+      buf = "";
+      break;
+    }
+    out.push(open === null ? buf : line);
+  }
+  return out;
+}
 
 function sentences(text: string): string[] {
   const kept: string[] = [];
@@ -37,7 +76,7 @@ function sentences(text: string): string[] {
     kept.push(raw);
   }
   const out: string[] = [];
-  for (const raw of kept.join("\n").replace(MULTILINE_QUOTED, "\n").split("\n")) {
+  for (const raw of stripMultilineQuotes(kept)) {
     for (const s of raw.split(/(?<=[.!?;])\s+/)) out.push(s.trim().replace(BULLET, "").trim());
   }
   return out;
