@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import type { ChainHistory } from "../fold/chain.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
+import { chainHops } from "../fold/hops.ts";
 import { cleanText } from "./fts.ts";
 import { foldRecords, oneLine, renderOutput } from "./handles.ts";
 import { transcriptIndex } from "./transcript-index.ts";
@@ -100,40 +101,48 @@ export interface FoldRequest {
 }
 
 export function foldRequests(db: Database, runId: string): FoldRequest[] {
-  const rows = db
-    .query("SELECT id, seq, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.result') AND payload LIKE '%context_fold%' ORDER BY seq")
-    .all(runId) as { id: number; seq: number; kind: string; payload: string }[];
-  const lastFold = db
-    .query("SELECT MAX(seq) AS seq FROM events WHERE run_id = ? AND kind = 'transcript.rewrite' AND payload LIKE '%\"kind\":\"fold\"%'")
-    .get(runId) as { seq: number | null };
+  const hops = chainHops(db, runId);
+  let lastFold: number | null = null;
+  for (const hop of hops) {
+    const row = db
+      .query("SELECT MAX(seq) AS seq FROM events WHERE run_id = ? AND seq < ? AND kind = 'transcript.rewrite' AND payload LIKE '%\"kind\":\"fold\"%'")
+      .get(hop.runId, hop.until) as { seq: number | null };
+    if (row.seq !== null) lastFold = Math.max(lastFold ?? -Infinity, hop.base + row.seq);
+  }
   const proposals = new Map<number, Record<string, unknown>>();
   const out: FoldRequest[] = [];
-  for (const r of rows) {
-    let p: Record<string, unknown>;
-    try {
-      p = JSON.parse(r.payload) as Record<string, unknown>;
-    } catch {
-      continue;
+  for (const hop of hops) {
+    const rows = db
+      .query("SELECT id, seq, kind, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('tool.proposed', 'tool.result') AND payload LIKE '%context_fold%' ORDER BY seq")
+      .all(hop.runId, hop.until) as { id: number; seq: number; kind: string; payload: string }[];
+    for (const r of rows) {
+      let p: Record<string, unknown>;
+      try {
+        p = JSON.parse(r.payload) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (p["tool"] !== "context_fold") continue;
+      if (r.kind === "tool.proposed") {
+        proposals.set(r.id, (p["args"] ?? {}) as Record<string, unknown>);
+        continue;
+      }
+      const args = typeof p["proposalId"] === "number" ? proposals.get(p["proposalId"]) : undefined;
+      const output = p["output"] as { queued?: unknown; handle?: unknown; span?: unknown } | undefined;
+      if (p["ok"] !== true || !args || output?.queued !== true || typeof output.handle !== "string") continue;
+      const target = parseHandle(output.handle);
+      if (target === null) continue;
+      const s = typeof output.span === "string" ? parseHandle(output.span) : null;
+      const seq = hop.base + r.seq;
+      out.push({
+        seq,
+        handle: output.handle,
+        target,
+        span: s !== null && s.kind === "s" ? { from: s.from, to: s.to } : null,
+        label: typeof args["label"] === "string" ? oneLine(cleanText(args["label"])) : "",
+        applied: lastFold !== null && lastFold > seq,
+      });
     }
-    if (p["tool"] !== "context_fold") continue;
-    if (r.kind === "tool.proposed") {
-      proposals.set(r.id, (p["args"] ?? {}) as Record<string, unknown>);
-      continue;
-    }
-    const args = typeof p["proposalId"] === "number" ? proposals.get(p["proposalId"]) : undefined;
-    const output = p["output"] as { queued?: unknown; handle?: unknown; span?: unknown } | undefined;
-    if (p["ok"] !== true || !args || output?.queued !== true || typeof output.handle !== "string") continue;
-    const target = parseHandle(output.handle);
-    if (target === null) continue;
-    const s = typeof output.span === "string" ? parseHandle(output.span) : null;
-    out.push({
-      seq: r.seq,
-      handle: output.handle,
-      target,
-      span: s !== null && s.kind === "s" ? { from: s.from, to: s.to } : null,
-      label: typeof args["label"] === "string" ? oneLine(cleanText(args["label"])) : "",
-      applied: lastFold.seq !== null && lastFold.seq > r.seq,
-    });
   }
   return out;
 }
