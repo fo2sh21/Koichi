@@ -6,7 +6,7 @@ import type { FallbackEntry } from "../providers/fallback.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
 import { loadPriceCatalog, lookupLimitsOrBundled, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
-import { DEFAULT_SOFT_WINDOW, windowFromLimits } from "../context/governor.ts";
+import { DEFAULT_SOFT_WINDOW, isValidSoftWindow, windowFromLimits } from "../context/governor.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
@@ -87,7 +87,8 @@ function withCatalogWindow(profile: DialectProfile, catalog: PriceCatalogSource,
 }
 
 function withSoftWindow(profile: DialectProfile, configured: number | undefined): DialectProfile {
-  const softWindow = configured ?? profile.governor?.softWindow ?? DEFAULT_SOFT_WINDOW;
+  const candidate = configured ?? profile.governor?.softWindow;
+  const softWindow = candidate !== undefined && isValidSoftWindow(candidate) ? candidate : DEFAULT_SOFT_WINDOW;
   return { ...profile, governor: { ...profile.governor, softWindow } };
 }
 

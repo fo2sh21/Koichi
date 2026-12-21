@@ -18,6 +18,11 @@ export type GovernorAction = "remind" | "compact_soon" | "compact_now";
 
 export const GOVERNOR_DEFAULTS = { reminderTokens: 200_000, soonFraction: 0.45, nowFraction: 0.85 } as const;
 export const DEFAULT_SOFT_WINDOW = 200_000;
+export const MIN_SOFT_WINDOW = 1000;
+
+export function isValidSoftWindow(n: number): boolean {
+  return Number.isSafeInteger(n) && n >= MIN_SOFT_WINDOW;
+}
 
 const ACTIONS: Record<1 | 2 | 3, GovernorAction> = { 1: "remind", 2: "compact_soon", 3: "compact_now" };
 
@@ -33,7 +38,7 @@ export function resolveGovernor(s: GovernorSettings = {}): GovernorConfig {
   const soonFraction = s.soonFraction ?? GOVERNOR_DEFAULTS.soonFraction;
   const nowFraction = s.nowFraction ?? GOVERNOR_DEFAULTS.nowFraction;
   if (s.effectiveWindow !== undefined && !positiveInt(s.effectiveWindow)) invalid("effectiveWindow");
-  if (s.softWindow !== undefined && !positiveInt(s.softWindow)) invalid("softWindow");
+  if (s.softWindow !== undefined && !isValidSoftWindow(s.softWindow)) invalid("softWindow");
   if (!positiveInt(reminderTokens)) invalid("reminderTokens");
   if (!fraction(soonFraction)) invalid("soonFraction");
   if (!fraction(nowFraction)) invalid("nowFraction");

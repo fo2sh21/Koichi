@@ -1,9 +1,11 @@
+import { isValidSoftWindow } from "../context/governor.ts";
+
 export interface ContextConfig {
   softWindow?: number;
 }
 
 export function parsePositiveWindow(path: string, key: string, raw: unknown): number {
-  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1) {
+  if (typeof raw !== "number" || !isValidSoftWindow(raw)) {
     throw new Error(`operator config ${path}: ${key} must be a positive integer`);
   }
   return raw;
