@@ -2,6 +2,7 @@ import { POWERSHELL_EXES } from "./keystore-tables.ts";
 import { unwrapOnce } from "./keystore-unwrap.ts";
 import { parseCommand } from "./parse.ts";
 import { exeBaseOf } from "./table.ts";
+import { isVercelExe } from "./vercel.ts";
 
 const POSIX_SHELLS = new Set(["sh", "bash", "zsh", "dash"]);
 const NPX_EXES = new Set(["npx", "bunx", "pnpx"]);
@@ -91,4 +92,13 @@ export function wrappedArgvs(argv: readonly string[]): string[][] {
   const out: string[][] = [];
   collect(argv, 0, out);
   return out;
+}
+
+export function commandTaintsOutput(command: string): boolean {
+  if (command.length === 0) return false;
+  const parsed = parseCommand(command);
+  if (!parsed.ok) return false;
+  return parsed.chain.stages.some((s) =>
+    [s.argv, ...wrappedArgvs(s.argv)].some((argv) => isVercelExe(exeBaseOf(argv[0] ?? ""))),
+  );
 }

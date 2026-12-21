@@ -1,7 +1,5 @@
 import type { SqlDb } from "../../core/sqlite.ts";
-import { parseCommand } from "../../tools/run_cmd/parse.ts";
-import { exeBaseOf } from "../../tools/run_cmd/table.ts";
-import { isVercelExe } from "../../tools/run_cmd/vercel.ts";
+import { commandTaintsOutput } from "../../tools/run_cmd/git-write-unwrap.ts";
 import { chainHistory, type ChainHistory } from "../fold/chain.ts";
 import { historyFind, type HistoryFilter } from "../fold/history.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
@@ -17,9 +15,7 @@ export function defaultTaintLookup(tool: string, args: unknown): boolean {
   if (STATIC_TAINT_TOOLS.has(tool)) return true;
   if (tool !== "run_cmd" || typeof args !== "object" || args === null) return false;
   const command = (args as Record<string, unknown>)["command"];
-  if (typeof command !== "string" || command.length === 0) return false;
-  const parsed = parseCommand(command);
-  return parsed.ok && parsed.chain.stages.some((s) => isVercelExe(exeBaseOf(s.argv[0] ?? "")));
+  return typeof command === "string" && commandTaintsOutput(command);
 }
 
 function parse(payload: string): Record<string, unknown> {

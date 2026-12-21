@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { gitDestroysWork } from "./git-destructive.ts";
-import { wrappedArgvs } from "./git-write-unwrap.ts";
+import { commandTaintsOutput, wrappedArgvs } from "./git-write-unwrap.ts";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import {
@@ -27,7 +27,6 @@ import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperand
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
-import { isVercelExe } from "./vercel.ts";
 
 const DENIED_GIT_WRITES = new Set(["commit", "push", "rebase"]);
 const GIT_REF_WRITERS = new Set([
@@ -275,10 +274,7 @@ export const runCmdTool: ToolDef = {
   taintsOutput: (args) => {
     if (typeof args !== "object" || args === null) return false;
     const command = (args as Record<string, unknown>).command;
-    if (typeof command !== "string" || command.length === 0) return false;
-    const parsed = parseCommand(command);
-    if (!parsed.ok) return false;
-    return parsed.chain.stages.some((s) => isVercelExe(exeBaseOf(s.argv[0] ?? "")));
+    return typeof command === "string" && commandTaintsOutput(command);
   },
   checkpointWorkspace: true,
   validate: deriveValidate(runCmdInputSchema, (args, projectRoot) => {
