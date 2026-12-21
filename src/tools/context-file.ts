@@ -2,6 +2,7 @@ import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
 import { pageText } from "../context/fold/history.ts";
 import { fileAtCheckpoint } from "../context/recall/file-at.ts";
+import { cleanText } from "../context/recall/fts.ts";
 import { deriveValidate, type ToolDef } from "./contracts.ts";
 
 const CAP = 6_000;
@@ -42,7 +43,7 @@ export const contextFileTool: ToolDef = {
       total: page.total,
       ...(page.matches !== undefined ? { matches: page.matches } : { from: page.offset, to: page.offset + page.content.length }),
       truncated: page.truncated,
-      content: page.content,
+      content: cleanText(page.content),
     };
   },
 };
