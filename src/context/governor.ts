@@ -37,7 +37,7 @@ export function resolveGovernor(s: GovernorSettings = {}): GovernorConfig {
   const reminderTokens = s.reminderTokens ?? GOVERNOR_DEFAULTS.reminderTokens;
   const soonFraction = s.soonFraction ?? GOVERNOR_DEFAULTS.soonFraction;
   const nowFraction = s.nowFraction ?? GOVERNOR_DEFAULTS.nowFraction;
-  if (s.effectiveWindow !== undefined && !positiveInt(s.effectiveWindow)) invalid("effectiveWindow");
+  if (s.effectiveWindow !== undefined && !isValidSoftWindow(s.effectiveWindow)) invalid("effectiveWindow");
   if (s.softWindow !== undefined && !isValidSoftWindow(s.softWindow)) invalid("softWindow");
   if (!positiveInt(reminderTokens)) invalid("reminderTokens");
   if (!fraction(soonFraction)) invalid("soonFraction");

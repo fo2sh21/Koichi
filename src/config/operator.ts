@@ -8,6 +8,7 @@ import { parseJsonc } from "./jsonc.ts";
 import { assertHttpsOrLoopback } from "./update-url.ts";
 import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
 import { parseCodeGraph, parseCodeMode, mergeCodeGraph, type CodeGraphConfig, type CodeModeConfig } from "./code-graph-config.ts";
+import { MIN_SOFT_WINDOW } from "../context/governor.ts";
 import { parseContextConfig, parsePositiveWindow, type ContextConfig } from "./context-config.ts";
 import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
 import { resolveReviewerConfig } from "../gateway/review/index.ts";
@@ -203,8 +204,8 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
           continue;
         }
         if (field === "effectiveWindow") {
-          if (typeof fieldValue !== "number" || !Number.isInteger(fieldValue) || fieldValue < 1) {
-            throw new Error(`operator config ${path}: providers.${name}.effectiveWindow must be a positive integer`);
+          if (typeof fieldValue !== "number" || !Number.isSafeInteger(fieldValue) || fieldValue < MIN_SOFT_WINDOW) {
+            throw new Error(`operator config ${path}: providers.${name}.effectiveWindow must be a safe integer >= 1000`);
           }
           stored.effectiveWindow = fieldValue;
           continue;

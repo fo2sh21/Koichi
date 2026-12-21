@@ -21,7 +21,12 @@ export function resolveCliLiveOptions(
       quota: ReturnType<typeof buildQuotaGate>;
     }
   | { ok: false; exitCode: number; output: string } {
-  const op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
+  let op: ReturnType<typeof loadCliOperatorConfig>;
+  try {
+    op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
+  } catch (e) {
+    return { ok: false, exitCode: 2, output: sanitizeCliText(e instanceof Error ? e.message : String(e)) };
+  }
   for (const w of op.warnings) console.error(sanitizeCliText(w));
   const primarySpec = flagProviders.length > 0 ? flagProviders[flagProviders.length - 1] : op.provider;
   const primaryId = splitSpec(primarySpec ?? "opencode-go").name;
