@@ -110,6 +110,7 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
 
 export function checkGovernor(rc: RunContext): GovernorCheck {
   let fired = rc.governorFired;
+  const restoredNow = fired === null;
   if (fired === null) {
     const restored = restoreGovernorFromLog(rc);
     fired = restored.fired;
@@ -119,6 +120,7 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
   }
   const tokens = governorTokens(rc);
   const d = decideLevel(governorConfig(rc), tokens, fired);
+  if (restoredNow && d.level < rc.governorPending) rc.governorPending = d.level;
   let action: GovernorAction | undefined;
   if (d.fire) {
     action = d.action;

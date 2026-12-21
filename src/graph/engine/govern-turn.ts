@@ -60,6 +60,7 @@ export async function governBeforeTurn(
     if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) return null;
     return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
   }
+  if (run.result.underTarget && run.result.steps.length === 0) rc.governorPending = 0;
   if (run.result.steps.length > 0) {
     markDistinctProgress(rc);
     resetGovernorStretch(rc);
