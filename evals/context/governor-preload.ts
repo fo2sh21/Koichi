@@ -5,7 +5,7 @@ const raw = process.env["M6_EFFECTIVE_WINDOW"];
 if (raw !== undefined) {
   const effectiveWindow = Number(raw);
   if (!Number.isInteger(effectiveWindow) || effectiveWindow <= 0) throw new Error(`M6_EFFECTIVE_WINDOW must be a positive integer, got ${raw}`);
-  (OPENCODE_GO as { governor?: { effectiveWindow: number } }).governor = { effectiveWindow };
+  (OPENCODE_GO as { governor?: { effectiveWindow: number; softWindow: number } }).governor = { effectiveWindow, softWindow: effectiveWindow };
 }
 
 const target = process.env["M6_COMPACT_TARGET_FRACTION"];

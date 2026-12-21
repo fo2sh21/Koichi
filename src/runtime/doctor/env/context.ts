@@ -8,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { connect } from "node:net";
 import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
-import { readConfigFile } from "../../../config/operator.ts";
+import { readConfigFile, type OperatorConfig } from "../../../config/operator.ts";
+import { windowView } from "./windows.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, type DialectProfile } from "../../../providers/profiles.ts";
 import type { SqlDb } from "../../../core/sqlite.ts";
 import type {
@@ -285,9 +286,11 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
   const configPath = deps.configPath ?? userConfigPathFor(deps.stateDir);
   const cfg = readConfigView(configPath);
   const providersByName: Record<string, { apiKey?: string; model?: string }> = {};
+  let fileConfig: OperatorConfig | undefined;
   if (cfg.found && cfg.parseError === null) {
     try {
       const file = readConfigFile(configPath);
+      fileConfig = file?.config;
       if (file?.config.providers) {
         for (const [name, entry] of Object.entries(file.config.providers)) providersByName[name] = entry;
       }
@@ -338,6 +341,10 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
     keyPresent,
     keyEnvName,
     defaultModel,
+    contextWindow: (name: string) => {
+      const profile = profileFor(name);
+      return profile ? windowView(deps.stateDir, fileConfig, profile, name, defaultModel(name)) : null;
+    },
     lock,
     ping,
     clients,

@@ -36,8 +36,8 @@ describe("model context windows", () => {
     expect(lookupLimits(catalog.catalog, "anthropic", "big")).toBeUndefined();
   });
 
-  test("the window reserves output, at most a quarter of the context, and is capped", () => {
-    expect(windowFromLimits({ context: 1_048_576, output: 131_072 })).toBe(200_000);
+  test("the window reserves output, at most a quarter of the context", () => {
+    expect(windowFromLimits({ context: 1_048_576, output: 131_072 })).toBe(917_504);
     expect(windowFromLimits({ context: 128_000, output: 16_000 })).toBe(112_000);
     expect(windowFromLimits({ context: 128_000, output: 16_000 }, 8_000)).toBe(120_000);
     expect(windowFromLimits({ context: 200_000, output: 64_000 })).toBe(150_000);
@@ -45,9 +45,9 @@ describe("model context windows", () => {
   });
 
   test("a resolved provider gets its model's window unless one is set", () => {
-    expect(resolve().governor?.effectiveWindow).toBe(200_000);
+    expect(resolve().governor?.effectiveWindow).toBe(917_504);
     expect(resolve({}, "small").governor?.effectiveWindow).toBe(112_000);
-    expect(resolve({}, "bare").governor).toBeUndefined();
+    expect(resolve({}, "bare").governor?.effectiveWindow).toBeUndefined();
     expect(resolve({ effectiveWindow: 40_000 }).governor?.effectiveWindow).toBe(40_000);
     expect(resolve({ effectiveWindow: 40_000 }, "bare").governor?.effectiveWindow).toBe(40_000);
   });
@@ -55,7 +55,7 @@ describe("model context windows", () => {
   test("a catalog without limits falls back to the bundled snapshot's limits", () => {
     const stale: PriceCatalogSource = { catalog: { "opencode-go": { models: { "muse-spark-1.3-contributor": { cost: COST } } } } as PriceCatalog, source: "cache" };
     const profile = resolveNamedProvider("opencode-go", { "opencode-go": { apiKey: "k" } }, { catalog: stale, model: "muse-spark-1.3-contributor", env: {} })!.profile;
-    expect(profile.governor?.effectiveWindow).toBe(200_000);
+    expect(profile.governor?.effectiveWindow).toBe(917_504);
   });
 
   test("operator config validates effectiveWindow", () => {

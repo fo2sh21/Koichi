@@ -6,7 +6,7 @@ import type { FallbackEntry } from "../providers/fallback.ts";
 import { createAnthropicProvider } from "../providers/anthropic.ts";
 import { createOpenAICompatProvider } from "../providers/openai-compat.ts";
 import { loadPriceCatalog, lookupLimitsOrBundled, type LoadedPriceCatalog } from "../providers/price-catalog.ts";
-import { windowFromLimits } from "../context/governor.ts";
+import { DEFAULT_SOFT_WINDOW, windowFromLimits } from "../context/governor.ts";
 import type { PriceCatalogSource } from "../providers/pricing.ts";
 import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, localProfile, resolveBaseUrlEnv, type DialectProfile } from "../providers/profiles.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
@@ -26,6 +26,7 @@ export interface ProviderPricingOptions {
   fetchImpl?: typeof fetch;
   nowMs?: () => number;
   random?: () => number;
+  softWindow?: number;
 }
 
 export interface RegistryPriceCatalogOptions {
@@ -83,6 +84,11 @@ function withCatalogWindow(profile: DialectProfile, catalog: PriceCatalogSource,
   if (profile.governor?.effectiveWindow !== undefined || model === undefined) return profile;
   const limit = lookupLimitsOrBundled(catalog.catalog, catalogProvider, model);
   return limit ? withWindow(profile, windowFromLimits(limit, profile.maxOutputTokens)) : profile;
+}
+
+function withSoftWindow(profile: DialectProfile, configured: number | undefined): DialectProfile {
+  const softWindow = configured ?? profile.governor?.softWindow ?? DEFAULT_SOFT_WINDOW;
+  return { ...profile, governor: { ...profile.governor, softWindow } };
 }
 
 export function profileFor(name: string, cfg: ProviderConfig | undefined): DialectProfile {
@@ -172,7 +178,7 @@ export function resolveNamedProvider(
   const catalog = pricingOpts?.catalog ?? loadPriceCatalog({ stateDir: pricingOpts?.stateDir ?? defaultStateDir(), fetchEnabled: false });
   const priceProviders = pricingOpts?.pricing?.providers;
   const catalogProvider = priceProviders && Object.hasOwn(priceProviders, name) ? priceProviders[name]! : calibrated.id;
-  const profile = withCatalogWindow(calibrated, catalog, catalogProvider, calibrationModel);
+  const profile = withSoftWindow(withCatalogWindow(calibrated, catalog, catalogProvider, calibrationModel), cfg?.softWindow ?? pricingOpts?.softWindow);
   const providerOpts = {
     ...(apiKey ? { apiKey } : {}),
     ...(baseUrl ? { baseUrl } : {}),

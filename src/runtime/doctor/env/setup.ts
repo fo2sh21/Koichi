@@ -1,4 +1,5 @@
 import type { EnvCheck, EnvContext } from "./types.ts";
+import { describeWindow } from "./windows.ts";
 
 const BUILT_IN_PROVIDERS = new Set(["opencode-go", "deepseek", "anthropic"]);
 
@@ -129,11 +130,12 @@ export function checkDefaultProvider(ctx: EnvContext): EnvCheck {
     };
   }
   const model = ctx.defaultModel(name);
+  const window = ctx.contextWindow?.(name);
   return {
     group: "setup",
     level: "ok",
     code: "default-provider",
-    message: `default provider '${name}' resolves${model ? ` (model ${model})` : ""}`,
+    message: `default provider '${name}' resolves${model ? ` (model ${model})` : ""}${window ? `; ${describeWindow(window)}` : ""}`,
   };
 }
 

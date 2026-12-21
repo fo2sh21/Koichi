@@ -31,7 +31,8 @@ export function resolveCliLiveOptions(
     : op.providers;
   let modelOpts: ReturnType<typeof liveModel>;
   try {
-    modelOpts = liveModel(providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir }, primarySpec);
+    const softWindow = op.softWindow;
+    modelOpts = liveModel(providers, op.fallback, { catalog: priceCatalog, pricing: op.pricing, stateDir, ...(softWindow !== undefined ? { softWindow } : {}) }, primarySpec);
   } catch (e) {
     return { ok: false, exitCode: 2, output: sanitizeCliText(e instanceof Error ? e.message : String(e)) };
   }

@@ -47,7 +47,7 @@ describe("live model from config", () => {
       clearEnv();
       const got = liveModel({ "opencode-go": { apiKey: "test-key", model: "m-config" } });
       expect(got.provider).toBeDefined();
-      expect(got.profile).toBe(OPENCODE_GO);
+      expect(got.profile).toEqual(withModelWindow(OPENCODE_GO, "m-config"));
       expect(got.model).toBe("m-config");
     } finally {
       restoreEnv(saved);

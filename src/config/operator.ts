@@ -8,6 +8,7 @@ import { parseJsonc } from "./jsonc.ts";
 import { assertHttpsOrLoopback } from "./update-url.ts";
 import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig, type PricingModelConfig } from "./pricing-config.ts";
 import { parseCodeGraph, parseCodeMode, mergeCodeGraph, type CodeGraphConfig, type CodeModeConfig } from "./code-graph-config.ts";
+import { parseContextConfig, parsePositiveWindow, type ContextConfig } from "./context-config.ts";
 import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
 import { resolveReviewerConfig } from "../gateway/review/index.ts";
 import type { ReviewerConfig } from "../gateway/review/index.ts";
@@ -28,6 +29,7 @@ export interface ProviderConfig {
   effort?: EffortLevel;
   maxOutputTokens?: number;
   effectiveWindow?: number;
+  softWindow?: number;
 }
 
 export interface QuotaSourceConfig {
@@ -65,6 +67,7 @@ export interface OperatorConfig {
   update?: UpdateConfig;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
+  context?: ContextConfig;
 }
 
 export interface ConfigFile {
@@ -136,7 +139,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "update" || key === "codeGraph" || key === "codeMode") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
       continue;
     }
     if (key === "$schema") {
@@ -204,6 +207,10 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
             throw new Error(`operator config ${path}: providers.${name}.effectiveWindow must be a positive integer`);
           }
           stored.effectiveWindow = fieldValue;
+          continue;
+        }
+        if (field === "softWindow") {
+          stored.softWindow = parsePositiveWindow(path, `providers.${name}.softWindow`, fieldValue);
           continue;
         }
         if (field === "maxOutputTokens") {
@@ -352,6 +359,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   }
   if ("codeGraph" in record) config.codeGraph = parseCodeGraph(path, record.codeGraph, warnings);
   if ("codeMode" in record) config.codeMode = parseCodeMode(path, record.codeMode, warnings);
+  if ("context" in record) config.context = parseContextConfig(path, record.context, warnings);
   return { path, text, config, warnings };
 }
 
@@ -372,6 +380,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let updateManifestUrl: string | undefined;
   let codeGraph: CodeGraphConfig | undefined;
   let codeMode: CodeModeConfig | undefined;
+  let context: ContextConfig | undefined;
   for (const layer of layers) {
     if (!layer) continue;
     if (layer.instructions) parts.push(layer.instructions);
@@ -426,6 +435,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     }
     if (layer.codeGraph !== undefined) codeGraph = mergeCodeGraph(codeGraph, layer.codeGraph);
     if (layer.codeMode !== undefined) codeMode = { ...codeMode, ...layer.codeMode };
+    if (layer.context !== undefined) context = { ...context, ...layer.context };
   }
   const out: OperatorConfig = {};
   if (parts.length > 0) out.instructions = parts.join("\n\n");
@@ -441,5 +451,6 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (updateManifestUrl !== undefined) out.update = { manifestUrl: updateManifestUrl };
   if (codeGraph !== undefined) out.codeGraph = codeGraph;
   if (codeMode !== undefined) out.codeMode = codeMode;
+  if (context !== undefined) out.context = context;
   return out;
 }

@@ -1,3 +1,5 @@
+import type { WindowView } from "./windows.ts";
+
 export type EnvLevel = "ok" | "warn" | "error";
 
 export type EnvGroup = "terminal" | "daemon" | "setup";
@@ -87,6 +89,7 @@ export interface EnvContext {
   keyPresent: (providerName: string) => boolean;
   keyEnvName: (providerName: string) => string | null;
   defaultModel: (providerName: string) => string | null;
+  contextWindow?: (providerName: string) => WindowView | null;
   lock: DaemonLockState;
   ping: DaemonPing;
   clients: ClientConsistency;

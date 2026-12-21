@@ -20,6 +20,7 @@ export interface CliOperatorConfig {
   reviewer?: ReviewerConfig;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
+  softWindow?: number;
   warnings: string[];
 }
 
@@ -62,6 +63,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string, kno
     ...(loaded.config.reviewer ? { reviewer: loaded.config.reviewer } : {}),
     ...(loaded.config.codeGraph ? { codeGraph: loaded.config.codeGraph } : {}),
     ...(loaded.config.codeMode ? { codeMode: loaded.config.codeMode } : {}),
+    ...(loaded.config.context?.softWindow !== undefined ? { softWindow: loaded.config.context.softWindow } : {}),
     warnings,
   };
 }
