@@ -4,7 +4,7 @@ import { effectiveCodeGraph, parseCodeGraph } from "../../src/config/code-graph-
 
 describe("replay-arms", () => {
   test("REPLAY_ARMS order", () => {
-    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck"]);
+    expect([...REPLAY_ARMS]).toEqual(["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck", "ledger", "ledgerpin"]);
   });
   test("nofold setup", () => {
     expect(armSetup("nofold", "C:\\h\\x")).toEqual({
@@ -12,15 +12,15 @@ describe("replay-arms", () => {
         M6_EFFECTIVE_WINDOW: "1000000",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: { codeGraph: { historyTools: false } },
+      config: { codeGraph: { historyTools: false, ledger: false } },
     });
   });
   test("fold setup", () => {
-    expect(armSetup("fold", "C:\\h\\x")).toEqual({ env: {}, config: { codeGraph: { historyTools: false } } });
+    expect(armSetup("fold", "C:\\h\\x")).toEqual({ env: {}, config: { codeGraph: { historyTools: false, ledger: false } } });
   });
   test("recall setup turns on history and context tools", () => {
     const setup = armSetup("recall", "C:\\h\\x");
-    expect(setup).toEqual({ env: {}, config: { codeGraph: { historyTools: true, contextTools: true } } });
+    expect(setup).toEqual({ env: {}, config: { codeGraph: { historyTools: true, contextTools: true, ledger: false } } });
     const warnings: string[] = [];
     const graph = effectiveCodeGraph(parseCodeGraph("arm", (setup.config as { codeGraph: unknown }).codeGraph, warnings), undefined);
     expect(warnings).toEqual([]);
@@ -30,25 +30,25 @@ describe("replay-arms", () => {
   test("cards setup", () => {
     expect(armSetup("cards", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { historyTools: true, contextTools: false } },
+      config: { codeGraph: { historyTools: true, contextTools: false, ledger: false } },
     });
   });
   test("stale setup", () => {
     expect(armSetup("stale", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { staleReads: true, historyTools: false } },
+      config: { codeGraph: { staleReads: true, historyTools: false, ledger: false } },
     });
   });
   test("clean setup", () => {
     expect(armSetup("clean", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { cleanFailures: true, historyTools: false } },
+      config: { codeGraph: { cleanFailures: true, historyTools: false, ledger: false } },
     });
   });
   test("breaks setup", () => {
     expect(armSetup("breaks", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { breakPoints: true, historyTools: false } },
+      config: { codeGraph: { breakPoints: true, historyTools: false, ledger: false } },
     });
   });
   test("gist setup", () => {
@@ -57,13 +57,13 @@ describe("replay-arms", () => {
         M6_GIST_CHECK: "1",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: { codeGraph: { historyTools: false } },
+      config: { codeGraph: { historyTools: false, ledger: false } },
     });
   });
   test("trims setup", () => {
     expect(armSetup("trims", "C:\\h\\x")).toEqual({
       env: {},
-      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: false } },
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: false, ledger: false } },
     });
   });
   test("best setup", () => {
@@ -72,7 +72,7 @@ describe("replay-arms", () => {
         M6_GIST_CHECK: "1",
         BUN_OPTIONS: "--preload C:/h/x/evals/context/governor-preload.ts",
       },
-      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true, contextTools: false } },
+      config: { codeGraph: { staleReads: true, cleanFailures: true, breakPoints: true, historyTools: true, contextTools: false, ledger: false } },
     });
   });
   test("codeGraph flags round-trip through parse and effective", () => {
@@ -116,6 +116,16 @@ describe("replay-arms", () => {
     expect(parseArms("fold, stale,best")).toEqual(["fold", "stale", "best"]);
     expect(() => parseArms("fold,stal")).toThrow('unknown replay arm "stal"; known: nofold,fold,cards,stale,clean,breaks,gist,trims,best,carry');
     expect(() => parseArms("")).toThrow();
+  });
+  test("ledger arms keep the ledger on, with auto-pin only in ledgerpin", () => {
+    const warnings: string[] = [];
+    const graph = (arm: "ledger" | "ledgerpin") =>
+      effectiveCodeGraph(parseCodeGraph("arm", (armSetup(arm, "C:\\h\\x").config as { codeGraph: unknown }).codeGraph, warnings), undefined);
+    expect(graph("ledger").ledger).toBe(true);
+    expect(graph("ledger").autoPin).toBeUndefined();
+    expect(graph("ledgerpin").autoPin).toBe(true);
+    expect(graph("ledgerpin").contextTools).toBe(true);
+    expect(warnings).toEqual([]);
   });
   test("forced summaries give every arm the preload", () => {
     const saved = process.env["M6_COMPACT_TARGET_FRACTION"];

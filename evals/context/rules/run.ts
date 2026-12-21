@@ -15,12 +15,13 @@ import { gradeProvenance, type Provenance } from "./provenance.ts";
 import { FROZEN } from "./scrub.ts";
 
 export const OUT = join(import.meta.dir, "out");
-export type Arm = "N" | "F" | "L" | "S" | "P";
+export type Arm = "N" | "F" | "L" | "S" | "P" | "Q";
 const TURN_MS = 15 * 60_000;
 const LONG = process.env["RULES_LONG"] === "1";
 const LEDGER = { codeGraph: { ledger: true, autoPin: true } };
-const ARM_CONFIG: Record<Arm, Record<string, unknown>> = { N: {}, F: {}, L: LEDGER, S: {}, P: LEDGER };
-const SCRUBBED = new Set<Arm>(["S", "P"]);
+const NO_LEDGER = { codeGraph: { ledger: false } };
+const ARM_CONFIG: Record<Arm, Record<string, unknown>> = { N: NO_LEDGER, F: NO_LEDGER, L: LEDGER, S: NO_LEDGER, P: LEDGER, Q: { codeGraph: { ledger: true } } };
+const SCRUBBED = new Set<Arm>(["S", "P", "Q"]);
 
 export interface RuleResult {
   scenario: string;

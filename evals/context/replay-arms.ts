@@ -1,4 +1,4 @@
-export const REPLAY_ARMS = ["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck"] as const;
+export const REPLAY_ARMS = ["nofold", "fold", "cards", "stale", "clean", "breaks", "gist", "trims", "best", "carry", "recall", "ranges", "listcheck", "ledger", "ledgerpin"] as const;
 export type ReplayArm = (typeof REPLAY_ARMS)[number];
 export interface ArmSetup {
   env: Record<string, string>;
@@ -23,16 +23,19 @@ export function armSetup(arm: ReplayArm, harnessRoot: string): ArmSetup {
     recall: { env: {}, config: { codeGraph: { historyTools: true, contextTools: true } } },
     ranges: { env: {}, config: { codeGraph: { foldRanges: true } } },
     listcheck: { env: {}, config: { codeGraph: { listCheck: true } } },
+    ledger: { env: {}, config: { codeGraph: { historyTools: true, contextTools: true, ledger: true } } },
+    ledgerpin: { env: {}, config: { codeGraph: { historyTools: true, contextTools: true, ledger: true, autoPin: true } } },
   };
   const setup = pinRecall(table[arm]);
   // Block 2 forces summaries for every arm; set per arm so the grader's own `bun test` runs without the preload.
   if (process.env["M6_COMPACT_TARGET_FRACTION"] !== undefined) return { ...setup, env: { ...setup.env, BUN_OPTIONS: preload } };
   return setup;
 }
-// Recall tools are on by default; arms spell out the tools they were measured with so old blocks stay comparable.
+// Recall tools and the ledger are on by default; arms spell out what they were measured with so old blocks stay comparable.
 function pinRecall(setup: ArmSetup): ArmSetup {
   const cg = (setup.config["codeGraph"] ?? {}) as Record<string, unknown>;
-  const pinned = cg["historyTools"] !== true ? { ...cg, historyTools: false } : cg["contextTools"] !== true ? { ...cg, contextTools: false } : cg;
+  const recall = cg["historyTools"] !== true ? { ...cg, historyTools: false } : cg["contextTools"] !== true ? { ...cg, contextTools: false } : cg;
+  const pinned = recall["ledger"] === true ? recall : { ...recall, ledger: false };
   return { ...setup, config: { ...setup.config, codeGraph: pinned } };
 }
 export function parseArms(list: string): ReplayArm[] {

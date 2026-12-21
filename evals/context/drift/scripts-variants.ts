@@ -6,7 +6,7 @@ export type HistorySize = "small" | "large" | "passing" | "huge" | "ledger" | "a
 
 export const LEDGER_CONFIG = { codeGraph: { ledger: true } };
 export const AUTOPIN_CONFIG = { codeGraph: { ledger: true, autoPin: true } };
-export const sizeConfig = (size: HistorySize) => (size === "ledger" ? LEDGER_CONFIG : size === "autopin" || size === "hugepin" ? AUTOPIN_CONFIG : {});
+export const sizeConfig = (size: HistorySize) => (size === "ledger" ? LEDGER_CONFIG : size === "autopin" || size === "hugepin" ? AUTOPIN_CONFIG : { codeGraph: { ledger: false } });
 
 function firstSentence(text: string): string {
   const m = /^(?:[^:]{0,40}:\s*)?(.+?[.!?])(\s|$)/.exec(text);

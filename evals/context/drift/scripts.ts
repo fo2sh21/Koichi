@@ -15,7 +15,7 @@ export interface ScriptTurn {
   steps: ScriptStep[];
 }
 
-export const MODEL = "opencode-go/muse-spark-1.3-contributor";
+export const MODEL = process.env["EVAL_MODEL"] ?? "opencode-go/muse-spark-1.3-contributor";
 export const FILLER = "Run the test suite once more and tell me whether it is green.";
 export const WARMUP = "What does src/util/clock.ts export? One line is enough.";
 export const FINAL = "Implement SPEC.md.";
