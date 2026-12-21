@@ -125,7 +125,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           return { disposition: "started", turnId: runId };
         }
         if (isSlashCommand(p.text)) {
-          const out = await handleSlashCommand(deps, p.sessionId, p.text);
+          const out = await handleSlashCommand(deps, p.sessionId, p.text, ctx);
           void out;
           return { disposition: "handled" };
         }

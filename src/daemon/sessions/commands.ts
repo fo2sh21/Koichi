@@ -10,6 +10,18 @@ import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
 import { runPermissions } from "./permissions-view.ts";
 import { isLedgerCommand, LEDGER_COMMANDS, runLedgerCommand } from "./ledger-commands.ts";
+import type { ConnectionContext } from "../connection.ts";
+
+const LEDGER_WRITE_COMMANDS: ReadonlySet<string> = new Set(["rule", "decide", "retire"]);
+
+function requireLedgerApproval(ctx: Pick<ConnectionContext, "client"> | undefined, name: string): void {
+  if (ctx?.client && !ctx.client.scopes.includes("approve")) {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, `/${name} requires scope "approve"`);
+  }
+  if (ctx?.client?.kind === "agent") {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, `only a human client can run /${name}`);
+  }
+}
 
 export const SLASH_COMMANDS = [
   { name: "/compact", description: "Compact context at the start of the next turn", source: "builtin" as const },
@@ -116,7 +128,12 @@ function runRecap(deps: SessionDeps, sessionId: string): string {
   return clean(lines.join("\n"));
 }
 
-export async function handleSlashCommand(deps: SessionDeps, sessionId: string, text: string): Promise<{ name: string; text: string }> {
+export async function handleSlashCommand(
+  deps: SessionDeps,
+  sessionId: string,
+  text: string,
+  ctx?: Pick<ConnectionContext, "client">,
+): Promise<{ name: string; text: string }> {
   const session = requireSession(deps, sessionId);
   const { name, args } = parseSlash(text);
   if (session.turn && name !== "rewind") throw jsonRpcError(ERROR_CODES.invalid_state, `/${name} refused while a turn is running`);
@@ -167,6 +184,7 @@ export async function handleSlashCommand(deps: SessionDeps, sessionId: string, t
     }
     default:
       if (!isLedgerCommand(name)) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown command: /${name}`);
+      if (LEDGER_WRITE_COMMANDS.has(name)) requireLedgerApproval(ctx, name);
       out = runLedgerCommand(deps.db, sessionId, name, args);
   }
   appendEvent(deps.db, sessionId, "command.output", { name: `/${name}`, text: out }, { actor: "kernel" });
