@@ -92,9 +92,10 @@ export function searchOutputs(db: SqlDb, events: readonly FoldEvent[], query: st
   for (const r of rows) {
     const e = byId.get(r.id);
     if (!e) continue;
-    const hay = r.text.toLowerCase();
+    const text = cleanText(r.text);
+    const hay = text.toLowerCase();
     if (!lower.every((t) => hay.includes(t))) continue;
-    hits.push({ seq: e.seq, tool: r.tool, snippet: snippet(r.text, tokens) });
+    hits.push({ seq: e.seq, tool: cleanText(r.tool), snippet: snippet(text, tokens) });
   }
   hits.sort((a, b) => a.seq - b.seq);
   return hits.slice(-limit);

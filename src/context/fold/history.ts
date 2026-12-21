@@ -1,3 +1,5 @@
+import { stripTerminalEscapes } from "../../core/scrub.ts";
+import { cleanText } from "../recall/fts.ts";
 import type { FoldEntry, FoldEvent } from "./index-build.ts";
 
 export interface HistoryFilter {
@@ -94,8 +96,41 @@ export function pageText(text: string, cap: number, opts: ExpandOptions = {}): P
   return { content: text.slice(offset, offset + cap), offset, total, truncated: offset + cap < total };
 }
 
+function stripEscapesDeep(v: unknown, state: { changed: boolean }): unknown {
+  if (typeof v === "string") {
+    const out = stripTerminalEscapes(v);
+    if (out !== v) state.changed = true;
+    return out;
+  }
+  if (Array.isArray(v)) return v.map((x) => stripEscapesDeep(x, state));
+  if (v !== null && typeof v === "object") {
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [k, val] of Object.entries(v)) {
+      const nk = stripTerminalEscapes(k);
+      if (nk !== k) state.changed = true;
+      out[nk] = stripEscapesDeep(val, state);
+    }
+    return out;
+  }
+  return v;
+}
+
+function cleanPayload(payload: string): string {
+  const scrubbed = cleanText(payload);
+  const trimmed = scrubbed.trim();
+  if (!/\\u00[0-9a-f]{2}/i.test(scrubbed)) return scrubbed;
+  if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) return scrubbed;
+  try {
+    const state = { changed: false };
+    const cleaned = stripEscapesDeep(JSON.parse(scrubbed), state);
+    return state.changed ? JSON.stringify(cleaned) : scrubbed;
+  } catch {
+    return scrubbed;
+  }
+}
+
 export function historyExpand(events: readonly FoldEvent[], seq: number, cap = 8_000, opts: ExpandOptions = {}): Expanded | null {
   const e = events.find((x) => x.seq === seq);
   if (!e) return null;
-  return { seq, kind: e.kind, ...pageText(e.payload, cap, opts) };
+  return { seq, kind: e.kind, ...pageText(cleanPayload(e.payload), cap, opts) };
 }
