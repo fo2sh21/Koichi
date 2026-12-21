@@ -17,7 +17,11 @@ const indexes = new WeakMap<SqlDb, Index>();
 const SNIPPET_AROUND = 90;
 const MIN_TRIGRAM = 3;
 
-export const cleanText = (s: string): string => stripTerminalEscapes(scrubStringWithFlag(s).out);
+export const cleanText = (s: string): string => {
+  const scrubbed = scrubStringWithFlag(s).out;
+  const stripped = stripTerminalEscapes(scrubbed);
+  return stripped === scrubbed ? stripped : scrubStringWithFlag(stripped).out;
+};
 
 function strings(v: unknown, out: string[]): void {
   if (typeof v === "string") out.push(v);

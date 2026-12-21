@@ -1,4 +1,4 @@
-import { stripTerminalEscapes } from "../../core/scrub.ts";
+import { scrubStringWithFlag, stripTerminalEscapes } from "../../core/scrub.ts";
 import { cleanText } from "../recall/fts.ts";
 import type { FoldEntry, FoldEvent } from "./index-build.ts";
 
@@ -135,7 +135,7 @@ function cleanPayload(payload: string): string {
   try {
     const state = { changed: false };
     const cleaned = stripEscapesDeep(JSON.parse(scrubbed), state);
-    return state.changed ? JSON.stringify(cleaned) : scrubbed;
+    return state.changed ? scrubStringWithFlag(JSON.stringify(cleaned)).out : scrubbed;
   } catch {
     return scrubbed;
   }
