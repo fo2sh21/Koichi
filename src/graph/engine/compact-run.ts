@@ -255,6 +255,7 @@ export async function runCompaction(
     rc.transcript = null;
     rc.stripThinkingBefore = null;
     rc.seenReads.clear();
+    rc.usageMark = null;
   }
   if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
     await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
