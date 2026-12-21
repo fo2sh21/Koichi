@@ -84,6 +84,7 @@ export async function runDoctorEnvCommand(
     stateDir: opts.stateDir,
     harnessRoot,
     configPath: userConfigPathFor(opts.stateDir),
+    projectRoot: opts.projectRoot,
     db: opts.db,
   });
   const checks = await runEnvChecks(ctx, { probe });

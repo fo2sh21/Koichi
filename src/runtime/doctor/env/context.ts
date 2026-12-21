@@ -9,6 +9,7 @@ import { connect } from "node:net";
 import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
 import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
+import { loadOperatorConfig } from "../../../config/trust.ts";
 import { windowView } from "./windows.ts";
 import type { DialectProfile } from "../../../providers/profiles.ts";
 import { profileFor as registryProfileFor, splitSpec } from "../../provider-registry.ts";
@@ -275,6 +276,7 @@ export interface RealEnvDeps {
   stateDir: string;
   harnessRoot: string;
   configPath?: string;
+  projectRoot?: string;
   db: SqlDb;
 }
 
@@ -283,16 +285,32 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
   const now = (): number => Date.now();
   const env: Record<string, string | undefined> = { ...process.env };
   const configPath = deps.configPath ?? userConfigPathFor(deps.stateDir);
-  const cfg = readConfigView(configPath);
+  let cfg = readConfigView(configPath);
   const providersByName: Record<string, ProviderConfig> = {};
   let fileConfig: OperatorConfig | undefined;
-  if (cfg.found && cfg.parseError === null) {
+  if (cfg.parseError === null) {
     try {
       const file = readConfigFile(configPath);
       fileConfig = file?.config;
       if (file?.config.providers) {
         for (const [name, entry] of Object.entries(file.config.providers)) providersByName[name] = entry;
       }
+    } catch {}
+  }
+  const projectRoot = deps.projectRoot;
+  if (projectRoot !== undefined && cfg.parseError === null) {
+    try {
+      const loaded = loadOperatorConfig({ stateDir: deps.stateDir, projectRoot, userPath: configPath });
+      fileConfig = loaded.config;
+      for (const name of Object.keys(providersByName)) delete providersByName[name];
+      if (loaded.config.providers) {
+        for (const [name, entry] of Object.entries(loaded.config.providers)) providersByName[name] = entry;
+      }
+      cfg = {
+        ...cfg,
+        providers: Object.keys(loaded.config.providers ?? {}),
+        defaultSpec: loaded.config.provider ?? null,
+      };
     } catch {}
   }
   const providerConfig = (name: string): ProviderConfig | undefined =>
