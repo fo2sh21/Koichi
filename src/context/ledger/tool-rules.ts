@@ -28,8 +28,11 @@ const THIRD_PARTY_PATTERN = new RegExp(
   `(?:^|[\\s"'/\\\\])(?:${[...UNTRUSTED_SEGMENTS].map(escapeRegExp).join("|")})(?=[\\s"'/\\\\]|$)`,
 );
 
+const INLINE_CODE_PATTERN =
+  /(?:^|[\s;&|(])(?:[^\s;&|(]*[/\\])?(?:bun|node|deno|python[\d.]*|py|ruby|perl|php|lua|sh|bash|zsh|dash|ksh|fish|cmd(?:\.exe)?|powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:-e|-c|-r|-p|--eval|--print|--command|eval|\/c|\/k|-command|-encodedcommand)(?=[\s"';&|)]|$)/i;
+
 export function commandNamesThirdParty(command: string): boolean {
-  return THIRD_PARTY_PATTERN.test(command.toLowerCase());
+  return INLINE_CODE_PATTERN.test(command) || THIRD_PARTY_PATTERN.test(command.toLowerCase());
 }
 
 export interface ToolOutputRulesInput {
