@@ -78,11 +78,11 @@ describe("note_decision quote check", () => {
     });
   });
 
-  test("off by default, on with codeGraph.ledger", () => {
-    const off = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
-    expect(off.tools.has("note_decision")).toBe(false);
+  test("on by default, off with codeGraph.ledger false", () => {
     const warnings: string[] = [];
-    const on = codeGraphRegistry(effectiveCodeGraph(parseCodeGraph("cfg", { ledger: true }, warnings), undefined));
+    const off = codeGraphRegistry(effectiveCodeGraph(parseCodeGraph("cfg", { ledger: false }, warnings), undefined));
+    expect(off.tools.has("note_decision")).toBe(false);
+    const on = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
     expect(warnings).toEqual([]);
     expect(on.tools.has("note_decision")).toBe(true);
     expect([...on.tools.keys()].filter((k) => k !== "note_decision")).toEqual([...off.tools.keys()]);

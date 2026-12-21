@@ -56,6 +56,8 @@ When a run nears its soft window, Koichi folds old turns into short cards. The f
 |---|---|---|
 | `historyTools` | on | Adds `history_find` and `history_expand`: search the stored history and read any folded item back as it was. |
 | `contextTools` | on | Adds `context_list`, `context_expand`, `context_fold` and `context_file`: list what the window holds, unfold or fold items, and read a file into context. Needs `historyTools`. |
+| `ledger` | on | Pins your standing rules and decisions outside compaction, so a summary can't drop them. Rules come from your messages ("never run npm here"), instruction files, `/rule` and `/decide`, and the model's `note_decision`. A rule seen only in tool output is proposed, never pinned without your OK. `/rules` lists them and `/retire` removes one. |
+| `autoPin` | off | Needs `ledger`. At each fold, asks the model to pin lasting rules from the history being folded. On Muse Ember it cost about 40% more and mostly pinned task details, so it stays off. |
 | `foldRanges` / `listCheck` | off | Experimental: line ranges and symbols in fold cards, and a self-check nudge on "list every X" answers. Neither beat a plain fold on both test models. |
 
 Measured on six replayed tasks (Muse Ember 1.1, 1M window, 100k soft window, 12 runs per arm):
@@ -71,6 +73,8 @@ The one no-folding miss was a run that failed on an unrelated bug (since fixed),
 ```json
 { "codeGraph": { "historyTools": false } }
 ```
+
+The ledger was measured on Muse Ember with rules scrubbed from the summary (26 runs per arm): no arm broke a rule, with or without it, and it added no measurable cost. Ember follows rules from the repo itself; the ledger is insurance for models that don't, and in an earlier drift test it was the only thing that recovered a decision the summary had dropped (4/4 with it, 0/5 without). To turn it off: `{ "codeGraph": { "ledger": false } }`.
 
 The tools cost tokens on some models: on Muse Ember with a 200k window they used 1.17x the input tokens of a plain fold, while on DeepSeek V4.1 Flash they used 0.96x.
 
