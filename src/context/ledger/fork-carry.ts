@@ -38,6 +38,9 @@ export function carryLedgerToFork(db: Database, fromSessionId: string, toSession
   const state = foldLedger(kept);
   for (const entry of state.active) appendEvent(db, toSessionId, "constraint.added", entry, { actor: "kernel" });
   for (const entry of state.proposed) appendEvent(db, toSessionId, "constraint.proposed", entry, { actor: "kernel" });
+  for (const entry of state.active) {
+    if (entry.confirmed === true) appendEvent(db, toSessionId, "constraint.confirmed", { id: entry.id, by: "user" }, { actor: "kernel" });
+  }
   const live = new Set([...state.active, ...state.proposed].map((e) => e.id));
   // The fork's turns still read the source runs up to the cut, so an entry retired on the source session must be retired again here.
   for (const id of state.everAdded) if (!live.has(id)) appendEvent(db, toSessionId, "constraint.retired", { id, by: "user" }, { actor: "kernel" });
