@@ -17,6 +17,11 @@ function scopeOf(deps: SessionDeps, sessionId: string): LedgerScope {
   return { sessionId, runId: latestTurnRun(deps.db, sessionId) };
 }
 
+function requireIdleTurn(deps: SessionDeps, sessionId: string): void {
+  const session = requireSession(deps, sessionId);
+  if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
+}
+
 function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
   const rows = db
     .query(
@@ -52,6 +57,7 @@ export function ledgerList(deps: SessionDeps, p: { sessionId: string }) {
 
 export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: string }, ctx?: Pick<ConnectionContext, "client">) {
   requireHumanClient(ctx);
+  requireIdleTurn(deps, p.sessionId);
   const scope = scopeOf(deps, p.sessionId);
   const state = readLedger(deps.db, scope);
   const cur = state.active.find((e) => e.id === p.id);
@@ -72,6 +78,7 @@ export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: stri
 
 export function ledgerConfirm(deps: SessionDeps, p: { sessionId: string; id: string }, ctx?: Pick<ConnectionContext, "client">) {
   requireHumanClient(ctx);
+  requireIdleTurn(deps, p.sessionId);
   const scope = scopeOf(deps, p.sessionId);
   const done = confirmLedgerEntry(deps.db, p.sessionId, scope, p.id);
   if (!done) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);

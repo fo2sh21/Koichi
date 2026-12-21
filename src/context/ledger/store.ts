@@ -78,7 +78,7 @@ export function retireLedgerEntry(
   const state = readLedger(db, scope);
   const cur = state.active.find((e) => e.id === id) ?? (by === "user" ? state.proposed.find((e) => e.id === id) : undefined);
   if (!cur) return null;
-  if (by === "instruction_file" && cur.source !== "instruction_file") return null;
+  if (by === "instruction_file" && (cur.source !== "instruction_file" || cur.confirmed)) return null;
   appendEvent(db, writeRunId, "constraint.retired", { id, by }, { actor: "kernel" });
   return cur;
 }
