@@ -15,6 +15,7 @@ import {
   type TranscriptItem,
 } from "../../core/transcript.ts";
 import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
+import { chainHops } from "../../context/fold/hops.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
@@ -300,6 +301,34 @@ function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt
   return entries;
 }
 
+function loggedToolCallIds(db: RunContext["db"], runId: string): Set<string> {
+  const ids = new Set<string>();
+  for (const hop of chainHops(db, runId)) {
+    const rows = db
+      .query(
+        "SELECT payload FROM events WHERE run_id = ? AND seq < ? AND actor = 'kernel' AND kind IN ('transcript.append', 'transcript.rewrite', 'transcript.seeded') AND payload LIKE '%toolCallId%'",
+      )
+      .all(hop.runId, hop.until) as { payload: string }[];
+    for (const r of rows) {
+      let items: unknown;
+      try {
+        items = (JSON.parse(r.payload) as { items?: unknown }).items;
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(items)) continue;
+      for (const raw of items) {
+        const m = raw as { toolCallId?: unknown; toolCallIds?: unknown };
+        if (typeof m.toolCallId === "string") ids.add(m.toolCallId);
+        if (Array.isArray(m.toolCallIds)) {
+          for (const id of m.toolCallIds) if (typeof id === "string") ids.add(id);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
   const { db, runId, opts } = rc;
   const transcript = runTranscript(rc);
@@ -351,8 +380,9 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
-  // Ids must differ per turn: a repeated generated id would pair a later result with an earlier call.
+  // Ids must differ per turn across the run chain: reusing a generated id after a fold aliases a new result to an old handle.
   const usedIds = collectToolCallIds(items);
+  for (const id of loggedToolCallIds(db, runId)) usedIds.add(id);
   let callTurn = items.filter((i) => i.kind === "assistant").length;
   while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
   const idPrefix = `call${callTurn}`;

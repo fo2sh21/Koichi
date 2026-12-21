@@ -34,7 +34,7 @@ export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex 
       const seq = hop.offset + r.seq;
       originByBlob.set(r.blobRef, seq);
       rows.push({ ...r, seq });
-      if (r.kind === "tool_result" && r.callId !== null && !resultSeqByCall.has(r.callId) && results.has(r.seq - 1)) {
+      if (r.kind === "tool_result" && r.callId !== null && results.has(r.seq - 1)) {
         resultSeqByCall.set(r.callId, seq - 1);
       }
     }
