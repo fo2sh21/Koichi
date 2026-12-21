@@ -1,30 +1,43 @@
 const OPENER = String.raw`^(?:(?:please|and|also|so|but|ok|okay|remember|no)[,:]?\s+)*`;
-const LEAD = new RegExp(String.raw`${OPENER}(?:always|never|don['’]t|do not|make sure|avoid|stop)\b`, "i");
+const LEAD = new RegExp(String.raw`${OPENER}(?:always|never(?!\s+mind\b)|don['’]t(?!\s+worry\b)|do not(?!\s+worry\b)|make sure|avoid|stop)\b`, "i");
 // "We cannot X" reports a problem (pasted tickets say it constantly); only "you cannot X" forbids something.
 const ADDRESSED = new RegExp(
   String.raw`${OPENER}(?:(?:you|we)\s+(?:must|mustn['’]t|should never|shall not|always|never|don['’]t|do not)|you\s+(?:cannot|can['’]t))\b`,
   "i",
 );
 const SCOPED = new RegExp(
-  String.raw`\b(?:yet|for now|until|at the moment|right now|today|this time|in this step|for this turn|before (?:any|we|you|coding|writing|starting|implementing)|just (?:tell|show|explain|answer|list|describe|report))\b|${OPENER}first\b`,
+  String.raw`\b(?:yet|for now|until|while|during|at the moment|right now|today|this time|in this step|for this turn|for this task|on this branch|in this PR|before (?:any|we|you|coding|writing|starting|implementing)|just (?:tell|show|explain|answer|list|describe|report))\b|${OPENER}first\b`,
   "i",
 );
 const MESSAGE_SCOPED = /\bbefore (?:any code|coding|writing (?:any )?code|(?:you|we) (?:write|code|start (?:coding|writing|implementing)))\b/i;
 const QUOTED = /"[^"]*"|“[^”]*”/g;
+const MULTILINE_QUOTED = /"[^"]*\n[^"]*"|“[^”]*\n[^”]*”/g;
+const FENCE_LINE = /^\s*(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
 const BULLET = /^(?:[-*+•]\s+|\d+[.)]\s+)/;
 const LABELLED = new RegExp(String.raw`${OPENER}(?:(?:ground rule|house rule|one rule for this work|rule for [^:;.!?]+|rule)\s*:\s*\S|(?:from now on|from here on)\b|going forward,)`, "i");
 const MIN_CHARS = 6;
 const MAX_CHARS = 400;
 
 function sentences(text: string): string[] {
-  const out: string[] = [];
-  let fenced = false;
+  const kept: string[] = [];
+  let fence: { char: string; len: number } | null = null;
   for (const raw of text.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(raw)) {
-      fenced = !fenced;
+    if (fence !== null) {
+      const close = raw.match(FENCE_CLOSE);
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.len) fence = null;
       continue;
     }
-    if (fenced) continue;
+    const open = raw.match(FENCE_LINE);
+    if (open) {
+      const marker = open[1]!;
+      if (!open[2]!.includes(marker)) fence = { char: marker[0]!, len: marker.length };
+      continue;
+    }
+    kept.push(raw);
+  }
+  const out: string[] = [];
+  for (const raw of kept.join("\n").replace(MULTILINE_QUOTED, "\n").split("\n")) {
     for (const s of raw.split(/(?<=[.!?;])\s+/)) out.push(s.trim().replace(BULLET, "").trim());
   }
   return out;
