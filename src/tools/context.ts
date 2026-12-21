@@ -168,6 +168,7 @@ export const contextFoldTool: ToolDef = {
       if (target.kind === "o" && !outputRecords(db, runId, h).some((o) => o.seq === target.seq)) return { queued: false, error: `no output ${handle}` };
       const range = spanRange(h, target);
       if (range === null) return { queued: false, error: `no fold ${handle}` };
+      if (target.kind !== "o" && range.from > last) return { queued: false, error: `nothing at or after #${range.from} yet` };
       if (target.kind !== "o") span = { from: range.from, to: Math.min(range.to, last) };
       name = handle.trim();
     } else {
