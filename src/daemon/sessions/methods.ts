@@ -210,8 +210,8 @@ export async function handleSessionMethod(
   if (method === "checkpoints.diff") return checkpointDiff(deps, params as { sessionId: string; checkpointId: string });
   if (method === "checkpoints.pin") return checkpointPin(deps, params as { sessionId: string; checkpointId: string; pinned: boolean });
   if (method === "ledger.list") return ledgerList(deps, params as { sessionId: string });
-  if (method === "ledger.remove") return ledgerRemove(deps, params as { sessionId: string; id: string });
-  if (method === "ledger.confirm") return ledgerConfirm(deps, params as { sessionId: string; id: string });
+  if (method === "ledger.remove") return ledgerRemove(deps, params as { sessionId: string; id: string }, ctx);
+  if (method === "ledger.confirm") return ledgerConfirm(deps, params as { sessionId: string; id: string }, ctx);
   if (method === "rewind.apply") {
     const p = params as {
       sessionId: string;

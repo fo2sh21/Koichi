@@ -2,8 +2,15 @@ import { confirmLedgerEntry, latestTurnRun, readLedger, retireLedgerEntry, type 
 import type { LedgerEntry } from "../../context/ledger/ledger.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
+import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
+
+function requireHumanClient(ctx: Pick<ConnectionContext, "client"> | undefined): void {
+  if (ctx?.client?.kind === "agent") {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, `only a human client can confirm or retire pinned entries`);
+  }
+}
 
 function scopeOf(deps: SessionDeps, sessionId: string): LedgerScope {
   requireSession(deps, sessionId);
@@ -43,7 +50,8 @@ export function ledgerList(deps: SessionDeps, p: { sessionId: string }) {
   return { sessionId: p.sessionId, entries };
 }
 
-export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: string }) {
+export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: string }, ctx?: Pick<ConnectionContext, "client">) {
+  requireHumanClient(ctx);
   const scope = scopeOf(deps, p.sessionId);
   const state = readLedger(deps.db, scope);
   const cur = state.active.find((e) => e.id === p.id);
@@ -62,7 +70,8 @@ export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: stri
   return { sessionId: p.sessionId, id: p.id };
 }
 
-export function ledgerConfirm(deps: SessionDeps, p: { sessionId: string; id: string }) {
+export function ledgerConfirm(deps: SessionDeps, p: { sessionId: string; id: string }, ctx?: Pick<ConnectionContext, "client">) {
+  requireHumanClient(ctx);
   const scope = scopeOf(deps, p.sessionId);
   const done = confirmLedgerEntry(deps.db, p.sessionId, scope, p.id);
   if (!done) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
