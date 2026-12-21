@@ -1,12 +1,14 @@
 import { storeDbBlob } from "../../core/db-blobs.ts";
 import { appendEvent, scrubSecrets } from "../../core/event-log.ts";
 import {
+  encodeTranscriptItem,
   ingestTranscriptItems,
   scrubTranscriptItem,
   type TranscriptItem,
   type TranscriptSource,
 } from "../../core/transcript.ts";
-import { governingWindow } from "../../context/governor.ts";
+import { GOVERNOR_DEFAULTS, governingWindow } from "../../context/governor.ts";
+import { BYTES_PER_TOKEN } from "../../context/measure.ts";
 import { escapeMarkers } from "../../context/markers.ts";
 import { SPILL_THRESHOLD, spill } from "../../context/spill.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
@@ -20,7 +22,28 @@ export function resolveOutputBudget(rc: RunContext): number {
     typeof configured === "number" && Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_OUTPUT_BUDGET;
   const w = rc.opts.profile?.governor ? governingWindow(rc.opts.profile.governor) : undefined;
   if (typeof w !== "number" || !Number.isFinite(w) || w <= 0) return base;
-  return Math.min(base, Math.max(DEFAULT_OUTPUT_BUDGET, Math.floor(w * 4 * 0.1)));
+  const soon = rc.opts.profile?.governor?.soonFraction ?? GOVERNOR_DEFAULTS.soonFraction;
+  return Math.min(base, Math.max(DEFAULT_OUTPUT_BUDGET, Math.floor(w * 4 * 0.1)), Math.floor(w * soon * BYTES_PER_TOKEN * 0.9));
+}
+
+function encodedItemBytes(toolCallId: string, ok: boolean, text: string): number {
+  return Buffer.byteLength(encodeTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }), "utf8");
+}
+
+function fitEncodedBudget(text: string, toolCallId: string, ok: boolean, budget: number): string {
+  if (encodedItemBytes(toolCallId, ok, text) <= budget) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (encodedItemBytes(toolCallId, ok, text.slice(0, mid)) <= budget) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo > 0) {
+    const code = text.charCodeAt(lo - 1);
+    if (code >= 0xd800 && code <= 0xdbff) lo--;
+  }
+  return text.slice(0, lo);
 }
 
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
@@ -34,7 +57,7 @@ export function appendToolResult(
 ): TranscriptItem[] {
   let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
   const budget = resolveOutputBudget(rc);
-  if (text.length > budget) {
+  if (encodedItemBytes(toolCallId, ok, text) > budget) {
     if (fold) {
       const scrubbed = scrubSecrets(content ?? null, new WeakSet<object>()) as unknown;
       let folded: unknown = scrubbed;
@@ -45,11 +68,11 @@ export function appendToolResult(
       }
       text = typeof folded === "string" ? folded : JSON.stringify(folded ?? null);
     }
-    if (text.length > budget) {
+    if (encodedItemBytes(toolCallId, ok, text) > budget) {
       const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
       if (scrubbed.kind === "tool_result") text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
     }
-    text = escapeMarkers(text);
+    text = fitEncodedBudget(escapeMarkers(text), toolCallId, ok, budget);
   }
   const stored = ingestTranscriptItems(rc.db, [{ source, item: { kind: "tool_result", toolCallId, ok, content: text } }]);
   appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });

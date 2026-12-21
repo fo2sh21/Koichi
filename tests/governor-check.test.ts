@@ -196,7 +196,7 @@ describe("governor level checks", () => {
   test("a small window skips level 1", async () => {
     const { db, rc } = setup("gov-small", { reminderTokens: 2000, effectiveWindow: 3000 });
     try {
-      await driveTurn(rc, "do the thing", [6000]);
+      await driveTurn(rc, "do the thing", [3000, 3000]);
       const check = checkGovernor(rc);
       expect(check.level).toBe(2);
       expect(check.compactLevel).toBe(2);

@@ -49,7 +49,8 @@ export function resolveGovernor(s: GovernorSettings = {}): GovernorConfig {
 }
 
 export function governingWindow(s: GovernorSettings): number | undefined {
-  const { effectiveWindow: real, softWindow: soft } = s;
+  const { effectiveWindow: real, softWindow: rawSoft } = s;
+  const soft = rawSoft === undefined ? undefined : isValidSoftWindow(rawSoft) ? rawSoft : DEFAULT_SOFT_WINDOW;
   if (real === undefined) return soft;
   return soft === undefined ? real : Math.min(real, soft);
 }
