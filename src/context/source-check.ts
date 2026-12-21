@@ -182,22 +182,34 @@ function approvalSourced(line: string, claims: Claims, pool: SourcePool): string
   return pool.approvals === "" && pool.userApprovals.length === 0 ? "no approval in the run log" : "no matching approval";
 }
 
-const PATH_SEGMENT_CHAR_RE = /[\w@.+-]/;
+const PATH_TOKEN_CHAR_RE = /[\w@.+\-/:~]/;
+const PATH_ROOT_RE = /^(?:[a-z]:\/|~\/|\/)/i;
 const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.(?=[\w@.+-])|\/[\w@.+-])/;
 
-function pathSourced(path: string, hay: string): boolean {
-  const parts = normalizeClaim(path).split("/").filter((p) => p !== "" && p !== ".");
-  if (parts.length === 0) return false;
-  const relative = /^(?:[a-z]:|~)$/i.test(parts[0]!) ? parts.slice(1) : parts;
-  if (relative.length === 0) return false;
-  return boundedIn(relative.join("/"), hay);
+function pathStartOk(hay: string, at: number, absolute: boolean, single: boolean): boolean {
+  if (at === 0) return true;
+  const before = hay[at - 1]!;
+  if (!PATH_TOKEN_CHAR_RE.test(before)) return true;
+  if (absolute || before !== "/") return false;
+  if (single) return true;
+  let start = at;
+  while (start > 0 && PATH_TOKEN_CHAR_RE.test(hay[start - 1]!)) start--;
+  const prefix = hay.slice(start, at);
+  if (PATH_ROOT_RE.test(prefix)) return true;
+  return prefix.split("/").filter((p) => p !== "" && p !== ".").length <= 1;
 }
 
-function boundedIn(claim: string, hay: string): boolean {
+function pathSourced(path: string, hay: string): boolean {
+  const normalized = normalizeClaim(path);
+  const root = normalized.match(PATH_ROOT_RE)?.[0] ?? "";
+  const parts = normalized.slice(root.length).split("/").filter((p) => p !== "" && p !== ".");
+  if (parts.length === 0) return false;
+  const claim = root + parts.join("/");
   for (let at = hay.indexOf(claim); at !== -1; at = hay.indexOf(claim, at + 1)) {
-    const before = at > 0 ? hay[at - 1]! : "";
+    const absolute = root !== "";
     const after = hay.slice(at + claim.length);
-    if (!PATH_SEGMENT_CHAR_RE.test(before) && !PATH_CONTINUATION_RE.test(after)) return true;
+    if (PATH_CONTINUATION_RE.test(after)) continue;
+    if (pathStartOk(hay, at, absolute, !absolute && parts.length === 1)) return true;
   }
   return false;
 }
