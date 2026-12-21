@@ -120,6 +120,11 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
   }
   const tokens = governorTokens(rc);
   const d = decideLevel(governorConfig(rc), tokens, fired);
+  const held = restoredNow ? levelAfterCompaction(governorConfig(rc), tokens) : fired;
+  if (restoredNow && held < fired) {
+    fired = held;
+    rc.governorFired = held;
+  }
   if (restoredNow && d.level < rc.governorPending) rc.governorPending = d.level;
   let action: GovernorAction | undefined;
   if (d.fire) {
