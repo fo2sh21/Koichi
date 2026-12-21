@@ -63,17 +63,25 @@ export interface ExpandOptions {
 
 const SEP = "\n...\n";
 
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function grepWindows(text: string, needle: string, around: number, cap: number): { content: string; matches: number; truncated: boolean } {
-  const hay = text.toLowerCase();
-  const n = needle.toLowerCase();
+  const re = new RegExp(escapeRegExp(needle), "gi");
   const parts: string[] = [];
   let matches = 0;
   let used = 0;
   let lastEnd = 0;
-  for (let at = hay.indexOf(n); at !== -1; at = hay.indexOf(n, at + n.length)) {
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
     matches++;
+    const at = m.index;
+    const len = m[0].length;
+    if (len === 0) {
+      re.lastIndex++;
+      continue;
+    }
     const from = Math.max(at - around, lastEnd);
-    const to = Math.min(text.length, at + n.length + around);
+    const to = Math.min(text.length, at + len + around);
     if (to <= from) continue;
     const piece = `@${from}: ${text.slice(from, to)}`;
     const sepLen = parts.length > 0 ? SEP.length : 0;
