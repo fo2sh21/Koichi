@@ -5,7 +5,7 @@ import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
 import { approxTokens, oneLine, STASH_MARK } from "./handles.ts";
 import { foldRequests, spanRange } from "./stash-requests.ts";
-import { transcriptIndex } from "./transcript-index.ts";
+import { resultOrigin, transcriptIndex } from "./transcript-index.ts";
 
 const EXPAND_TOOLS = new Set(["context_expand", "history_expand", "context_file"]);
 
@@ -57,7 +57,7 @@ export function applyStashes(db: Database, runId: string): StashResult {
   const requests = foldRequests(db, runId);
   const ix = transcriptIndex(db, h);
   const originOf = (r: LiveRow): number | undefined =>
-    r.item.kind === "tool_result" ? ix.resultSeqByCall.get(r.item.toolCallId) : r.item.kind === "assistant" ? ix.originByBlob.get(r.blobRef) : undefined;
+    r.item.kind === "tool_result" ? resultOrigin(ix, r.blobRef, r.item.toolCallId) : r.item.kind === "assistant" ? ix.originByBlob.get(r.blobRef) : undefined;
   const gs = groups(rows, originOf);
   const protectedFrom = gs.length > 0 ? gs[gs.length - 1]!.start : rows.length;
   const replace = new Map<number, TranscriptEntry | null>();
@@ -67,7 +67,7 @@ export function applyStashes(db: Database, runId: string): StashResult {
   for (const req of requests) {
     if (req.target.kind === "o") {
       const want = req.target.seq;
-      const i = rows.findIndex((r) => r.item.kind === "tool_result" && ix.resultSeqByCall.get(r.item.toolCallId) === want);
+      const i = rows.findIndex((r) => r.item.kind === "tool_result" && resultOrigin(ix, r.blobRef, r.item.toolCallId) === want);
       const r = rows[i];
       if (!r || i >= protectedFrom || replace.has(i) || r.item.kind !== "tool_result" || r.item.content.startsWith(STASH_MARK)) continue;
       const label = req.label ? noteLabel(req.label) : "";

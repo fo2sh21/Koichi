@@ -12,13 +12,19 @@ export interface AppendRow {
 export interface TranscriptIndex {
   rows: AppendRow[];
   resultSeqByCall: Map<string, number>;
+  resultSeqByBlob: Map<string, number>;
   originByBlob: Map<string, number>;
+}
+
+export function resultOrigin(ix: TranscriptIndex, blobRef: string, callId: string): number | undefined {
+  return ix.resultSeqByBlob.get(blobRef) ?? ix.resultSeqByCall.get(callId);
 }
 
 // A fork carries its source's items in one append at its start, so an item's origin is its first append in the oldest hop, and only an append right after a tool.result names that result.
 export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex {
   const rows: AppendRow[] = [];
   const resultSeqByCall = new Map<string, number>();
+  const resultSeqByBlob = new Map<string, number>();
   const originByBlob = new Map<string, number>();
   for (let hi = 0; hi < h.hops.length; hi++) {
     const hop = h.hops[hi]!;
@@ -49,8 +55,9 @@ export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex 
       rows.push({ ...r, seq });
       if (r.kind === "tool_result" && r.callId !== null && results.has(r.seq - 1)) {
         resultSeqByCall.set(r.callId, seq - 1);
+        resultSeqByBlob.set(r.blobRef, seq - 1);
       }
     }
   }
-  return { rows, resultSeqByCall, originByBlob };
+  return { rows, resultSeqByCall, resultSeqByBlob, originByBlob };
 }

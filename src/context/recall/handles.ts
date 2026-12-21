@@ -3,7 +3,7 @@ import { segment, type ChainHistory } from "../fold/chain.ts";
 import { buildFoldCard, type FoldEvent } from "../fold/index-build.ts";
 import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
-import { transcriptIndex } from "./transcript-index.ts";
+import { resultOrigin, transcriptIndex, type TranscriptIndex } from "./transcript-index.ts";
 
 export type OutputStatus = "live" | "masked" | "spilled" | "folded";
 
@@ -73,11 +73,11 @@ export function renderOutput(e: FoldEvent): string {
   return cleanText(parts.join("\n"));
 }
 
-function liveStatus(resultSeqByCall: ReadonlyMap<string, number>, rows: readonly LiveRow[]): Map<number, OutputStatus> {
+function liveStatus(ix: TranscriptIndex, rows: readonly LiveRow[]): Map<number, OutputStatus> {
   const status = new Map<number, OutputStatus>();
   for (const r of rows) {
     if (r.item.kind !== "tool_result") continue;
-    const seq = resultSeqByCall.get(r.item.toolCallId);
+    const seq = resultOrigin(ix, r.blobRef, r.item.toolCallId);
     if (seq === undefined) continue;
     const s: OutputStatus = r.item.content.startsWith(STASH_MARK) ? "folded" : r.item.masked ? "masked" : r.item.content.includes(SPILL_MARK) ? "spilled" : "live";
     status.set(seq, s);
@@ -87,7 +87,7 @@ function liveStatus(resultSeqByCall: ReadonlyMap<string, number>, rows: readonly
 
 export function outputRecords(db: Database, runId: string, h: ChainHistory, rows: readonly LiveRow[] = liveRows(db, runId)): OutputRecord[] {
   const proposals = new Map<number, { tool: string; args: Record<string, unknown> }>();
-  const status = liveStatus(transcriptIndex(db, h).resultSeqByCall, rows);
+  const status = liveStatus(transcriptIndex(db, h), rows);
   const out: OutputRecord[] = [];
   for (const e of h.events) {
     const p = parse(e);
