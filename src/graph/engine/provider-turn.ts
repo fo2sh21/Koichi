@@ -19,7 +19,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
-import { recordUserRules, syncFileRules } from "./ledger-hooks.ts";
+import { recordInstructionHashes, recordUserRules, syncFileRules } from "./ledger-hooks.ts";
 import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
@@ -308,8 +308,9 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let needsInstructionRewrite = false;
   const seen = [...transcript, ...inputs.map((e) => e.item)];
   const filesOn = opts.profile?.instructionFiles !== "off";
+  const hasUserMessage = inputs.some((e) => e.source === "user" && e.item.kind === "user_text");
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
-  if (filesOn) syncFileRules(rc, files);
+  if (filesOn) syncFileRules(rc, files, hasUserMessage);
   const mapEntries = await repoMapEntries(opts, seen);
   if (!filesOn) inputs.push(...mapEntries);
   else {
@@ -420,6 +421,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
           appended.push(...noteStored.items);
         }
       }
+      if (filesOn) recordInstructionHashes(rc, files);
       logRelevance(rc, relevance.hits);
       for (const f of resp.fallbacks) appendEvent(db, runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
       for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });

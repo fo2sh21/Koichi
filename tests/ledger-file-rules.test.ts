@@ -24,7 +24,7 @@ describe("rules from instruction files", () => {
     expect(pinned).not.toContain("set by the user");
 
     writeFileSync(join(root, "AGENTS.md"), "# Rules\n- Always run the typecheck.\n");
-    await turn(rc(), undefined);
+    await turn(rc(), "I trimmed AGENTS.md, carry on.");
     expect(texts()).toEqual(["instruction_file:AGENTS.md:Always run the typecheck."]);
   });
 

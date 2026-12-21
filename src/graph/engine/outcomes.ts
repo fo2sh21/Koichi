@@ -4,6 +4,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts";
 import { defaultStateDir, writeManifest } from "../../core/state-dir.ts";
 import { verifyCompletionIntegrity } from "../verifier.ts";
+import { syncInstructionFilesAtEnd } from "./ledger-hooks.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { cloneFramesList, cloneSubStackFrame, stampUncompletedFramesIfDone, type RunContext } from "./run-context.ts";
 import type { CursorFrame, GraphRunOutcome, PendingProposalState, PendingSubgraphState, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
@@ -145,6 +146,7 @@ export function failRunWithReason(
   releaseActiveLeaseSafe(rc);
   const row = db.query("SELECT status FROM runs WHERE id = ?").get(runId) as { status: string } | null;
   if (row && !["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"].includes(row.status)) {
+    syncInstructionFilesAtEnd(rc);
     withLogWriteRetry("finishRun.failed", () =>
       finishRun(
         db,
@@ -196,6 +198,7 @@ export function finishDoneUnverified(
 ): GraphRunOutcome {
   const { db, runId, stateMap } = rc;
   releaseActiveLeaseSafe(rc);
+  syncInstructionFilesAtEnd(rc);
   withLogWriteRetry("finishRun.done_unverified", () =>
     finishRun(
       db,
@@ -252,6 +255,7 @@ export function completeRunOrAwaitUnverified(
   if (todoDetail) return finishDoneUnverified(rc, "open_todos", [], todoDetail);
 
   releaseActiveLeaseSafe(rc);
+  syncInstructionFilesAtEnd(rc);
   withLogWriteRetry("finishRun.completed", () =>
     finishRun(
       db,

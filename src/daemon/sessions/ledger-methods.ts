@@ -63,7 +63,7 @@ export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: stri
     }
     throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
   }
-  if (cur.source === "instruction_file") {
+  if (cur.source === "instruction_file" && !cur.confirmed) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `${p.id} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
   }
   retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user");

@@ -54,10 +54,16 @@ export function addLedgerEntry(db: Database, writeRunId: string, scope: LedgerSc
   return { entry: full, added: true };
 }
 
-export function proposeLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, entry: Omit<NewEntry, "source" | "confirmed">): LedgerEntry | null {
+export function proposeLedgerEntry(
+  db: Database,
+  writeRunId: string,
+  scope: LedgerScope,
+  entry: Omit<NewEntry, "source" | "confirmed">,
+  source: "tool_output" | "instruction_file" = "tool_output",
+): LedgerEntry | null {
   const state = readLedger(db, scope);
   if (state.everProposed.has(entry.text) || state.active.some((e) => e.text === entry.text)) return null;
-  const full: LedgerEntry = { id: nextLedgerId(state), ...entry, source: "tool_output" };
+  const full: LedgerEntry = { id: nextLedgerId(state), ...entry, source };
   appendEvent(db, writeRunId, "constraint.proposed", full, { actor: "kernel" });
   return full;
 }

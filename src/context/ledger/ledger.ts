@@ -75,7 +75,7 @@ export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
       active.set(entry.id, entry);
     } else if (e.kind === "constraint.proposed") {
       const entry = asEntry(p);
-      if (entry === null || entry.source !== "tool_output" || everAdded.has(entry.id)) continue;
+      if (entry === null || (entry.source !== "tool_output" && entry.source !== "instruction_file") || everAdded.has(entry.id)) continue;
       everAdded.add(entry.id);
       everProposed.add(entry.text);
       const { confirmed: _, ...open } = entry;
@@ -84,7 +84,7 @@ export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
       if (p.by === "user" && proposed.delete(p.id)) continue;
       const cur = active.get(p.id);
       if (cur === undefined) continue;
-      if (p.by === "user" || (p.by === "instruction_file" && cur.source === "instruction_file")) active.delete(p.id);
+      if (p.by === "user" || (p.by === "instruction_file" && cur.source === "instruction_file" && !cur.confirmed)) active.delete(p.id);
     } else if (e.kind === "constraint.confirmed" && typeof p.id === "string" && p.by === "user") {
       const open = proposed.get(p.id);
       if (open !== undefined) {
@@ -116,7 +116,9 @@ function provenance(e: LedgerEntry): string {
     case "slash":
       return `set by the user with /${e.kind === "rule" ? "rule" : "decide"}; only the user retires it`;
     case "instruction_file":
-      return `from the project file ${e.path ?? "?"}; it changes when the file changes`;
+      return e.confirmed
+        ? `from the project file ${e.path ?? "?"} and confirmed by the user; only the user retires it`
+        : `from the project file ${e.path ?? "?"}; it changes when the file changes`;
     case "tool_output":
       return `found in ${e.path ?? "a tool result"} and confirmed by the user; only the user retires it`;
   }
