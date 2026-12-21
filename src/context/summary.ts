@@ -171,7 +171,7 @@ export async function summarize(
     const first = await attempt(name, part, prev, feedback);
     if (first !== null) return first;
     if (usedNoTools || stopped || lastReason !== "called a tool") return null;
-    return attempt(name, part, prev, "called a tool; do not call any tool");
+    return attempt(name, part, prev, feedback ? `called a tool; do not call any tool (and earlier: ${feedback})` : "called a tool; do not call any tool");
   };
   const fail = (): never => {
     throw new SummaryFailed(`summary failed after ${attempts.length} attempts`, [...attempts]);
