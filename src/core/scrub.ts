@@ -105,6 +105,8 @@ export function containsLoadedSecret(text: string): boolean {
 }
 
 const MAX_DECODE_BYTES = 1_048_576;
+const DECODE_CHUNK_CHARS = 200_000;
+const DECODE_OVERLAP_CHARS = 4_096;
 
 function isHexDigit(code: number): boolean {
   return (
@@ -180,7 +182,34 @@ function mergeSpans(spans: Span[]): Span[] {
   return out;
 }
 
-function findSecretSpans(text: string, prevIsWord: boolean): Span[] {
+function collectDecodedSpans(text: string, base: number, out: Span[]): void {
+  for (const s of encodedSecretSpans(text, SECRET_VALUE_PATTERNS, loadedSecrets, MAX_DECODE_BYTES)) {
+    out.push({ start: base + s.start, end: base + s.end });
+  }
+  const view = percentDecodeMapped(text);
+  if (view === null) return;
+  for (const re of SECRET_VALUE_PATTERNS) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(view.decoded)) !== null) {
+      if (m[0].length === 0) {
+        re.lastIndex++;
+        continue;
+      }
+      out.push({ start: base + view.startOf[m.index]!, end: base + view.endOf[m.index + m[0].length - 1]! });
+    }
+  }
+  for (const secret of loadedSecrets) {
+    let pos = 0;
+    while ((pos = view.decoded.indexOf(secret, pos)) !== -1) {
+      const end = pos + secret.length;
+      out.push({ start: base + view.startOf[pos]!, end: base + view.endOf[end - 1]! });
+      pos = end;
+    }
+  }
+}
+
+function findSecretSpans(text: string, prevIsWord: boolean, chunkLarge = false): Span[] {
   const spans: Span[] = [];
   // Prepending "_" preserves \b behavior across stream chunk cuts without matching any SECRET_VALUE_PATTERNS prefix.
   const probe = prevIsWord ? `_${text}` : text;
@@ -204,27 +233,16 @@ function findSecretSpans(text: string, prevIsWord: boolean): Span[] {
       pos += secret.length;
     }
   }
-  spans.push(...encodedSecretSpans(text, SECRET_VALUE_PATTERNS, loadedSecrets, MAX_DECODE_BYTES));
-  const view = percentDecodeMapped(text);
-  if (view !== null) {
-    for (const re of SECRET_VALUE_PATTERNS) {
-      re.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(view.decoded)) !== null) {
-        if (m[0].length === 0) {
-          re.lastIndex++;
-          continue;
-        }
-        spans.push({ start: view.startOf[m.index]!, end: view.endOf[m.index + m[0].length - 1]! });
-      }
-    }
-    for (const secret of loadedSecrets) {
-      let pos = 0;
-      while ((pos = view.decoded.indexOf(secret, pos)) !== -1) {
-        const end = pos + secret.length;
-        spans.push({ start: view.startOf[pos]!, end: view.endOf[end - 1]! });
-        pos = end;
-      }
+  if (!chunkLarge || (text.length <= MAX_DECODE_BYTES && Buffer.byteLength(text, "utf8") <= MAX_DECODE_BYTES)) {
+    collectDecodedSpans(text, 0, spans);
+  } else {
+    const overlap = Math.min(DECODE_CHUNK_CHARS, Math.max(DECODE_OVERLAP_CHARS, maxLoadedSecretLength * 2));
+    for (let pos = 0; pos < text.length; pos += DECODE_CHUNK_CHARS) {
+      let winStart = Math.max(0, pos - overlap);
+      let winEnd = Math.min(text.length, pos + DECODE_CHUNK_CHARS + overlap);
+      if (winStart > 0 && text.charCodeAt(winStart) >= 0xdc00 && text.charCodeAt(winStart) <= 0xdfff) winStart--;
+      if (winEnd < text.length && text.charCodeAt(winEnd - 1) >= 0xd800 && text.charCodeAt(winEnd - 1) <= 0xdbff) winEnd++;
+      collectDecodedSpans(text.slice(winStart, winEnd), winStart, spans);
     }
   }
   return mergeSpans(spans);
@@ -254,8 +272,8 @@ function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Span[] {
   return spans;
 }
 
-function collectAllSpans(text: string, prevIsWord: boolean): { spans: ReplacementSpan[]; hasSecret: boolean } {
-  const secretSpans = findSecretSpans(text, prevIsWord);
+function collectAllSpans(text: string, prevIsWord: boolean, chunkLarge = false): { spans: ReplacementSpan[]; hasSecret: boolean } {
+  const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
   const homeSpans = findHomeDirSpans(text, secretSpans);
   if (secretSpans.length === 0 && homeSpans.length === 0) {
     return { spans: [], hasSecret: false };
@@ -344,6 +362,12 @@ function walkJsonValue(
     return out;
   }
   return node;
+}
+
+export function scrubStringLarge(value: string): string {
+  const { spans } = collectAllSpans(value, false, true);
+  if (spans.length === 0) return value;
+  return renderPrefix(value, spans, value.length);
 }
 
 export function scrubStringWithFlag(value: string): { out: string; matchedSecretValue: boolean } {

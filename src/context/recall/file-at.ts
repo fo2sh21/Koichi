@@ -7,8 +7,16 @@ import { readObject } from "../../core/store/packs.ts";
 import { isSecretPath } from "../../tools/path-policy.ts";
 import { containedIn, rootRealOf, sanitizePathInput, verifyCanonicalExistingChain } from "../../tools/paths.ts";
 import type { ChainHistory } from "../fold/chain.ts";
+import { scrubStringLarge, stripTerminalEscapes } from "../../core/scrub.ts";
 import { fileFromEvents, type FileFromEvents } from "./file-from-events.ts";
 import { cleanText } from "./fts.ts";
+
+function cleanFileText(text: string): string {
+  if (text.length <= 1_048_576 && Buffer.byteLength(text, "utf8") <= 1_048_576) return cleanText(text);
+  const first = scrubStringLarge(text);
+  const stripped = stripTerminalEscapes(first);
+  return stripped === first ? first : scrubStringLarge(stripped);
+}
 
 export type FileAt =
   | { ok: false; error: string }
@@ -90,7 +98,7 @@ function answerFromEvents(
   const source: "checkpoint" | "events" = o.base !== undefined && (from === undefined || from <= o.base.seq) ? "checkpoint" : "events";
   const existed = content !== null;
   const text = content ?? "";
-  const baseOut = { path: o.rel, existed, content: cleanText(text), changedSince: changedOf(text, existed, o.now), source, exact: ev.exact };
+  const baseOut = { path: o.rel, existed, content: cleanFileText(text), changedSince: changedOf(text, existed, o.now), source, exact: ev.exact };
   if (ev.exact) {
     return o.ck === undefined ? { ok: true, ...baseOut } : { ok: true, checkpoint: o.ck, ...baseOut };
   }
@@ -145,7 +153,7 @@ export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefi
       ok: true,
       ...base,
       existed: true,
-      content: cleanText(text),
+      content: cleanFileText(text),
       changedSince: now === null ? "deleted" : now === entry.hash ? "unchanged" : "changed",
       source: "checkpoint",
       exact: true,
