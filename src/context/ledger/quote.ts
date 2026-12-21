@@ -46,7 +46,9 @@ const endsAt = (text: string, i: number): boolean => text[i] === "\n" || (/[.!?;
 export function enclosingSentences(text: string, quote: string): string | null {
   const words = quote.trim().split(/\s+/).filter((w) => w !== "");
   if (words.length === 0) return null;
-  const m = new RegExp(words.map(escapeRe).join("\\s+")).exec(text);
+  const lead = /^[\p{L}\p{N}_]/u.test(words[0]!) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const trail = /[\p{L}\p{N}_]$/u.test(words[words.length - 1]!) ? "(?![\\p{L}\\p{N}_])" : "";
+  const m = new RegExp(`${lead}${words.map(escapeRe).join("\\s+")}${trail}`, "u").exec(text);
   if (m === null) return null;
   let start = m.index;
   while (start > 0 && !endsAt(text, start - 1)) start--;
