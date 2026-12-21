@@ -159,6 +159,7 @@ export class RunContext {
   usageMark: { usage: Usage; atLength: number } | null = null;
   governorFired: GovernorLevel | null = null;
   governorPending: GovernorLevel = 0;
+  emptyCompactionMark: number | null = null;
   stepEnded = false;
   pendingNotes: TranscriptEntry[] = [];
   pendingRelevance: RelevanceHit[] = [];

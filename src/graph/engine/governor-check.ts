@@ -108,6 +108,13 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
   return { fired, pending, stepEnded };
 }
 
+export function transcriptMark(rc: RunContext): number {
+  const row = rc.db
+    .query("SELECT MAX(seq) AS seq FROM events WHERE run_id = ? AND kind IN ('transcript.append', 'transcript.rewrite')")
+    .get(rc.runId) as { seq: number | null } | null;
+  return row?.seq ?? 0;
+}
+
 export function checkGovernor(rc: RunContext): GovernorCheck {
   let fired = rc.governorFired;
   const restoredNow = fired === null;
@@ -136,6 +143,7 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
   }
   const pending = rc.governorPending;
   let compactLevel: GovernorLevel = pending === 2 || pending === 3 ? pending : pending === 1 && rc.stepEnded ? 1 : 0;
+  if (compactLevel >= 2 && rc.emptyCompactionMark !== null && rc.emptyCompactionMark === transcriptMark(rc)) compactLevel = 0;
   if (compactLevel === 2 && rc.opts.codeGraph?.breakPoints === true && shouldDeferCompaction(rc, tokens)) {
     compactLevel = 0;
   }

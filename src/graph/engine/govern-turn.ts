@@ -2,7 +2,7 @@ import { appendEvent, budgetWindowStatus } from "../../core/event-log.ts";
 import { decideLevel, isWindowTight, levelAfterCompaction } from "../../context/governor.ts";
 import type { Provider } from "../../providers/types.ts";
 import { runCompaction, type CompactionRun } from "./compact-run.ts";
-import { checkGovernor, governorConfig, resetGovernorStretch } from "./governor-check.ts";
+import { checkGovernor, governorConfig, resetGovernorStretch, transcriptMark } from "./governor-check.ts";
 import { handleBreakerTrigger, markDistinctProgress, runWithInactivityTimeout } from "./guards.ts";
 import { WatchdogTimeoutError } from "./log-retry.ts";
 import { failRunWithReason, saveCursorAndPause } from "./outcomes.ts";
@@ -61,6 +61,7 @@ export async function governBeforeTurn(
     return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
   }
   if (run.result.underTarget && run.result.steps.length === 0) rc.governorPending = 0;
+  rc.emptyCompactionMark = run.result.steps.length === 0 && !run.result.underTarget ? transcriptMark(rc) : null;
   if (run.result.steps.length > 0) {
     markDistinctProgress(rc);
     resetGovernorStretch(rc);
