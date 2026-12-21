@@ -50,7 +50,13 @@ function treeHash(stateDir: string, treeRef: string, rel: string): { kind: strin
   const parts = rel.split("/");
   let hash = treeRef;
   for (let i = 0; i < parts.length; i++) {
-    const entry = read(hash).find((e) => e.name === parts[i]);
+    const entries = read(hash);
+    let entry = entries.find((e) => e.name === parts[i]);
+    if (!entry && process.platform === "win32") {
+      const lower = parts[i]!.toLowerCase();
+      const matches = entries.filter((e) => e.name.toLowerCase() === lower);
+      if (matches.length === 1) entry = matches[0];
+    }
     if (!entry) return null;
     if (i === parts.length - 1) return { kind: entry.kind, hash: entry.hash };
     if (entry.kind !== "t" || entry.hash === null) return null;

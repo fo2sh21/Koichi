@@ -20,7 +20,20 @@ export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex 
   const rows: AppendRow[] = [];
   const resultSeqByCall = new Map<string, number>();
   const originByBlob = new Map<string, number>();
-  for (const hop of h.hops) {
+  for (let hi = 0; hi < h.hops.length; hi++) {
+    const hop = h.hops[hi]!;
+    let carriedSeq: number | null = null;
+    if (hi > 0) {
+      const handover = db
+        .query("SELECT seq FROM events WHERE run_id = ? AND kind = 'session.handover' AND actor = 'kernel' AND seq < ? ORDER BY seq LIMIT 1")
+        .get(hop.runId, hop.until) as { seq: number } | null;
+      if (handover !== null) {
+        const prev = db
+          .query("SELECT MAX(seq) AS seq FROM events WHERE run_id = ? AND kind = 'transcript.append' AND seq < ?")
+          .get(hop.runId, handover.seq) as { seq: number | null };
+        carriedSeq = prev.seq;
+      }
+    }
     const results = new Set(
       (db.query("SELECT seq FROM events WHERE run_id = ? AND kind = 'tool.result' AND seq < ?").all(hop.runId, hop.until) as { seq: number }[]).map((r) => r.seq),
     );
@@ -30,9 +43,9 @@ export function transcriptIndex(db: Database, h: ChainHistory): TranscriptIndex 
       )
       .all(hop.runId, hop.until) as AppendRow[];
     for (const r of hopRows) {
-      if (originByBlob.has(r.blobRef)) continue;
+      if (carriedSeq !== null && r.seq === carriedSeq && originByBlob.has(r.blobRef)) continue;
       const seq = hop.offset + r.seq;
-      originByBlob.set(r.blobRef, seq);
+      if (!originByBlob.has(r.blobRef)) originByBlob.set(r.blobRef, seq);
       rows.push({ ...r, seq });
       if (r.kind === "tool_result" && r.callId !== null && results.has(r.seq - 1)) {
         resultSeqByCall.set(r.callId, seq - 1);
