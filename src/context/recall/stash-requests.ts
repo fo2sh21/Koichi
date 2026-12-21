@@ -77,7 +77,7 @@ export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, 
     const r = rows[i]!;
     const item = items.get(i) ?? loadTranscriptItem(db, r.blobRef);
     if (item.kind === "assistant") {
-      const calls = item.toolCalls.map((c) => `-> ${c.name} ${JSON.stringify(c.args ?? {}).slice(0, 300)}`);
+      const calls = item.toolCalls.map((c) => `-> ${c.name} ${cleanText(JSON.stringify(c.args ?? {})).slice(0, 300)}`);
       parts.push([`#${r.seq} assistant${item.text.length > 0 ? `: ${item.text}` : ""}`, ...calls].join("\n"));
     } else if (item.kind === "tool_result") {
       const ev = results.get(r.seq - 1);
