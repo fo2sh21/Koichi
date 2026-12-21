@@ -35,7 +35,8 @@ const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|permission|permit\w*|
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
 const PATH_RE = /(?:[A-Za-z]:[\\/]?|~[\\/]|[\\/])?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
-const PLACEHOLDER_RE = /<[A-Za-z0-9_-]+(?: +[A-Za-z0-9_-]+)*>/;
+const PLACEHOLDER_RE = /<[A-Za-z0-9_./:\\-]+(?: +[A-Za-z0-9_./:\\-]+)*>/;
+const EXECUTION_CLAIM_RE = /\b(?:ran|running|executed|invoked|succeeded|succeeds|passed|passes|failed|fails|completed|finished|exited|returned|printed|wrote|created|deleted|removed|installed|built|verified|tested|attempted|tried|successfully)\b/i;
 const NEXT_HEADING_RE = /^##\s+next(?:\s+steps)?\s*:?\s*$/i;
 const SECTION_HEADING_RE = /^##(?!#)\s+/;
 const QUOTE_RE = /"([^"\n]+)"/g;
@@ -139,13 +140,14 @@ interface Claims {
 
 export function lineClaims(line: string): Claims {
   const clean = line.replace(URL_RE, " ");
+  const executing = EXECUTION_CLAIM_RE.test(line);
   const paths = new Set<string>();
   const commands = new Set<string>();
   const errors = new Set<string>();
   for (const m of clean.matchAll(TICK_RE)) {
     const span = m[1]!.trim();
     if (isCommand(span)) {
-      if (!PLACEHOLDER_RE.test(span)) commands.add(span);
+      if (executing || !PLACEHOLDER_RE.test(span)) commands.add(span);
     }
     else if (BARE_FILE_RE.test(span)) paths.add(span);
     else if (span.length >= 8 && ERRORISH_RE.test(span)) errors.add(span);
