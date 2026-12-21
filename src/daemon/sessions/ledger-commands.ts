@@ -32,7 +32,7 @@ export function runLedgerCommand(db: Database, sessionId: string, name: string, 
   if (name === "retire") {
     if (args === "") throw jsonRpcError(ERROR_CODES.invalid_params, "/retire needs an id: /retire <id>");
     const cur = readLedger(db, scope).active.find((e) => e.id === args);
-    if (cur?.source === "instruction_file") {
+    if (cur?.source === "instruction_file" && !cur.confirmed) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `${args} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
     }
     const gone = retireLedgerEntry(db, sessionId, scope, args, "user");
