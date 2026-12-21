@@ -26,6 +26,7 @@ let maxLoadedSecretLength = 0;
 
 const HOME_DIR = homedir();
 const HOME_DIR_LOWER = HOME_DIR ? HOME_DIR.toLowerCase() : "";
+const HOME_DIR_FWD_LOWER = HOME_DIR_LOWER.replaceAll("\\", "/");
 
 interface Span {
   start: number;
@@ -252,15 +253,17 @@ function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Span[] {
   if (!HOME_DIR) return [];
   const spans: Span[] = [];
   const win = process.platform === "win32";
-  const needle = win ? HOME_DIR_LOWER : HOME_DIR;
+  const needles = win && HOME_DIR_FWD_LOWER !== HOME_DIR_LOWER ? [HOME_DIR_LOWER, HOME_DIR_FWD_LOWER] : [win ? HOME_DIR_LOWER : HOME_DIR];
   const haystack = win ? text.toLowerCase() : text;
   const scanRange = (from: number, to: number) => {
-    let idx = from;
-    while (idx + HOME_DIR.length <= to) {
-      const hit = haystack.indexOf(needle, idx);
-      if (hit === -1 || hit + HOME_DIR.length > to) break;
-      spans.push({ start: hit, end: hit + HOME_DIR.length });
-      idx = hit + HOME_DIR.length;
+    for (const needle of needles) {
+      let idx = from;
+      while (idx + HOME_DIR.length <= to) {
+        const hit = haystack.indexOf(needle, idx);
+        if (hit === -1 || hit + HOME_DIR.length > to) break;
+        spans.push({ start: hit, end: hit + HOME_DIR.length });
+        idx = hit + HOME_DIR.length;
+      }
     }
   };
   let cursor = 0;
@@ -269,7 +272,7 @@ function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Span[] {
     cursor = s.end;
   }
   if (cursor < text.length) scanRange(cursor, text.length);
-  return spans;
+  return needles.length > 1 && spans.length > 1 ? mergeSpans(spans) : spans;
 }
 
 function collectAllSpans(text: string, prevIsWord: boolean, chunkLarge = false): { spans: ReplacementSpan[]; hasSecret: boolean } {
