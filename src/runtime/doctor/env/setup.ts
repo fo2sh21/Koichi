@@ -1,7 +1,6 @@
 import type { EnvCheck, EnvContext } from "./types.ts";
 import { describeWindow } from "./windows.ts";
-
-const BUILT_IN_PROVIDERS = new Set(["opencode-go", "deepseek", "anthropic"]);
+import { BUILT_IN, splitSpec } from "../../provider-registry.ts";
 
 function parseVersion(v: string): [number, number, number] | null {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
@@ -108,8 +107,8 @@ export function checkDefaultProvider(ctx: EnvContext): EnvCheck {
     };
   }
   const spec = cfg.defaultSpec ?? "opencode-go";
-  const name = spec.split("/")[0] ?? spec;
-  const known = cfg.providers.includes(name) || BUILT_IN_PROVIDERS.has(name);
+  const { name } = splitSpec(spec);
+  const known = cfg.providers.includes(name) || Object.hasOwn(BUILT_IN, name);
   if (!known) {
     return {
       group: "setup",

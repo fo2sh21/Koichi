@@ -8,9 +8,10 @@ import { dirname, join, resolve } from "node:path";
 import { connect } from "node:net";
 import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
-import { readConfigFile, type OperatorConfig } from "../../../config/operator.ts";
+import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
 import { windowView } from "./windows.ts";
-import { ANTHROPIC, DEEPSEEK, OPENCODE_GO, type DialectProfile } from "../../../providers/profiles.ts";
+import type { DialectProfile } from "../../../providers/profiles.ts";
+import { profileFor as registryProfileFor, splitSpec } from "../../provider-registry.ts";
 import type { SqlDb } from "../../../core/sqlite.ts";
 import type {
   ClientConsistency,
@@ -25,8 +26,6 @@ import type {
 
 const CLIENTS_RUN_ID = "daemon-clients";
 const PING_TIMEOUT_MS = 1500;
-
-const BUILT_IN: Record<string, DialectProfile> = { "opencode-go": OPENCODE_GO, deepseek: DEEPSEEK, anthropic: ANTHROPIC };
 
 export function userConfigPathFor(stateDir: string): string {
   return process.env[USER_CONFIG_ENV] || join(dirname(resolve(stateDir)), "config.json");
@@ -285,7 +284,7 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
   const env: Record<string, string | undefined> = { ...process.env };
   const configPath = deps.configPath ?? userConfigPathFor(deps.stateDir);
   const cfg = readConfigView(configPath);
-  const providersByName: Record<string, { apiKey?: string; model?: string }> = {};
+  const providersByName: Record<string, ProviderConfig> = {};
   let fileConfig: OperatorConfig | undefined;
   if (cfg.found && cfg.parseError === null) {
     try {
@@ -296,23 +295,29 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
       }
     } catch {}
   }
+  const providerConfig = (name: string): ProviderConfig | undefined =>
+    Object.hasOwn(providersByName, name) ? providersByName[name] : undefined;
   const profileFor = (name: string): DialectProfile | null => {
-    if (Object.hasOwn(BUILT_IN, name)) return BUILT_IN[name]!;
-    const entry = providersByName[name];
-    if (!entry) return null;
-    return { ...OPENCODE_GO, id: name, keyRequired: false };
+    try {
+      return registryProfileFor(name, providerConfig(name));
+    } catch {
+      return null;
+    }
   };
   const keyEnvName = (name: string): string | null => profileFor(name)?.apiKeyEnv ?? null;
   const keyPresent = (name: string): boolean => {
     const profile = profileFor(name);
     if (!profile) return false;
-    const entry = providersByName[name];
+    const entry = providerConfig(name);
     if (entry?.apiKey) return true;
     const envName = profile.apiKeyEnv;
     return envName ? (env[envName] ?? "").length > 0 : false;
   };
+  const defaultSpec = fileConfig?.provider ? splitSpec(fileConfig.provider) : null;
   const defaultModel = (name: string): string | null => {
-    const entry = providersByName[name];
+    if (defaultSpec && defaultSpec.name === name && defaultSpec.model) return defaultSpec.model;
+    if (name === "opencode-go" && env.OPENCODE_GO_MODEL) return env.OPENCODE_GO_MODEL;
+    const entry = providerConfig(name);
     if (entry?.model) return entry.model;
     return profileFor(name)?.defaultModel ?? null;
   };
