@@ -183,7 +183,7 @@ function approvalSourced(line: string, claims: Claims, pool: SourcePool): string
 }
 
 const PATH_SEGMENT_CHAR_RE = /[\w@.+-]/;
-const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.[\w@.+-])/;
+const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.(?=[\w@.+-])|\/[\w@.+-])/;
 
 function pathSourced(path: string, hay: string): boolean {
   const parts = normalizeClaim(path).split("/").filter((p) => p !== "" && p !== ".");
