@@ -57,7 +57,7 @@ export const contextListTool: ToolDef = {
       out.folds = foldRecords(h)
         .slice(-n)
         .map((f) => `${f.handle} seq ${f.seqFrom}-${f.seqTo} ${tok(f.chars)}: ${f.label}`);
-      const merged = historyCardGroups(h).filter((g) => g.from !== g.to);
+      const merged = historyCardGroups(h).filter((g) => g.from !== g.to).slice(-n);
       if (merged.length > 0) {
         out.merged = merged.map((g) => {
           const members = Array.from({ length: g.to - g.from + 1 }, (_, k) => `f${g.from + k}`).join(" ");

@@ -2,6 +2,7 @@ import { cleanText } from "../recall/fts.ts";
 import type { FoldCard, FoldEntry } from "./index-build.ts";
 
 const short = (h: string | null): string => (h === null ? "-" : h.slice(0, 8));
+const TODO_MAX_ITEMS = 10;
 
 function testCounts(e: { passed?: number; failed?: number }): string {
   if (e.passed === undefined && e.failed === undefined) return "";
@@ -22,8 +23,11 @@ export function renderEntry(e: FoldEntry): string {
       return `#${e.seq} verifier ${e.ok ? "passed" : "failed"} ${e.paths.length} paths`;
     case "approval":
       return `#${e.seq} approval ${cleanText(e.tool)} ${cleanText(e.by)}${e.reason !== undefined ? `: ${cleanText(e.reason)}` : ""}`;
-    case "todo":
-      return `#${e.seq} todo ${e.items.map((i) => `[${i.status}] ${cleanText(i.content).slice(0, 60)}`).join("; ")}`;
+    case "todo": {
+      const shown = e.items.slice(0, TODO_MAX_ITEMS).map((i) => `[${i.status}] ${cleanText(i.content).slice(0, 60)}`);
+      const more = e.items.length > TODO_MAX_ITEMS ? ` (+${e.items.length - TODO_MAX_ITEMS} more)` : "";
+      return `#${e.seq} todo ${shown.join("; ")}${more}`;
+    }
     case "checkpoint":
       return `#${e.seq} checkpoint ${cleanText(e.label)}`;
   }
