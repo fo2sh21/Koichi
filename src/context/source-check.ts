@@ -188,10 +188,9 @@ const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.[\w@.+-])/;
 function pathSourced(path: string, hay: string): boolean {
   const parts = normalizeClaim(path).split("/").filter((p) => p !== "" && p !== ".");
   if (parts.length === 0) return false;
-  const absolute = /^(?:[a-z]:|~)$/i.test(parts[0]!) || normalizeClaim(path).startsWith("/");
-  const last = absolute ? Math.max(0, parts.length - 2) : 0;
-  for (let i = 0; i <= last; i++) if (boundedIn(parts.slice(i).join("/"), hay)) return true;
-  return false;
+  const relative = /^(?:[a-z]:|~)$/i.test(parts[0]!) ? parts.slice(1) : parts;
+  if (relative.length === 0) return false;
+  return boundedIn(relative.join("/"), hay);
 }
 
 function boundedIn(claim: string, hay: string): boolean {

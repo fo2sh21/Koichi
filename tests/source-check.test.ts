@@ -5,8 +5,8 @@ import { buildSourcePool, sourceCheck, type SourceEvent } from "../src/context/s
 const ev = (kind: string, payload: unknown): SourceEvent => ({ kind, payload: JSON.stringify(payload) });
 
 const events: SourceEvent[] = [
-  ev("tool.proposed", { tool: "read_file", args: { path: "src\context\spill.ts" } }),
-  ev("tool.result", { tool: "read_file", output: { path: "D:\proj\src\context\spill.ts", content: "x" } }),
+  ev("tool.proposed", { tool: "read_file", args: { path: String.raw`src\context\spill.ts` } }),
+  ev("tool.result", { tool: "read_file", output: { path: String.raw`D:\proj\src\context\spill.ts`, content: "x" } }),
   ev("tool.proposed", { tool: "run_cmd", args: { command: "bun test tests/spill.test.ts" } }),
   ev("tool.result", { tool: "run_cmd", output: { exitCode: 1, output: "error: expected 3 but got 4\n 1 fail" } }),
   ev("tool.approved", { tool: "delete_path", args: { path: "build/old.db" }, humanApprovalId: null }),
