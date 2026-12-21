@@ -49,7 +49,7 @@ function canonicalizeNearestAncestor(p: string): string {
   return missing.length > 0 ? join(realBase, ...missing) : realBase;
 }
 
-function safeCanonicalAbs(absPath: string): string {
+export function safeCanonicalAbs(absPath: string): string {
   if (!isAbsolute(absPath)) return absPath;
   try {
     return canonicalizeNearestAncestor(absPath);

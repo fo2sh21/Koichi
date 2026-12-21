@@ -1,4 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
+import { safeCanonicalAbs } from "../../tools/path-policy.ts";
+import { unwrapOnce } from "../../tools/run_cmd/keystore-unwrap.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 
@@ -102,14 +104,84 @@ export function ruleMatcher(text: string): RuleMatcher | null {
 }
 
 const RUNNERS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "bunx", "pnpx", "deno", "make", "just", "task"]);
+const GIT_VALUED_GLOBALS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
+
+function stripRuleWrappers(argv: readonly string[]): readonly string[] {
+  let cur: readonly string[] = argv;
+  for (let depth = 0; depth < 8 && cur.length > 0; depth++) {
+    const exe = exeBaseOf(cur[0] ?? "");
+    const rest = cur.slice(1);
+    if (exe === "command") {
+      let i = 0;
+      let lookupOnly = false;
+      while (i < rest.length) {
+        const a = rest[i]!;
+        if (a === "--") { i++; break; }
+        if (a === "-v" || a === "-V") { lookupOnly = true; break; }
+        if (a.startsWith("-") && a.length > 1) {
+          if (/^-[p]*[vV]/.test(a)) { lookupOnly = true; break; }
+          i++;
+          continue;
+        }
+        break;
+      }
+      if (lookupOnly || i >= rest.length) return cur;
+      cur = rest.slice(i);
+      continue;
+    }
+    if (exe === "exec") {
+      let i = 0;
+      while (i < rest.length) {
+        const a = rest[i]!;
+        if (a === "--") { i++; break; }
+        if (a === "-a") { i += 2; continue; }
+        if (a.startsWith("-") && a.length > 1) { i++; continue; }
+        break;
+      }
+      if (i >= rest.length) return cur;
+      cur = rest.slice(i);
+      continue;
+    }
+    if (exe === "nohup") {
+      let i = 0;
+      if (rest[i] === "--") i++;
+      if (i >= rest.length) return cur;
+      cur = rest.slice(i);
+      continue;
+    }
+    const next = unwrapOnce(cur);
+    if (!next || next.length === 0) return cur;
+    cur = next;
+  }
+  return cur;
+}
+
+function gitArgs(args: readonly string[]): readonly string[] {
+  let i = 0;
+  while (i < args.length) {
+    const a = args[i]!;
+    if (a === "--") return args.slice(i + 1);
+    if (GIT_VALUED_GLOBALS.has(a)) { i += 2; continue; }
+    if (a.startsWith("-")) { i++; continue; }
+    break;
+  }
+  return args.slice(i);
+}
 
 function startsWith(argv: readonly string[], p: readonly string[]): boolean {
   return p.length > 0 && p.length <= argv.length && p.every((t, i) => argv[i] === t);
 }
 
-function stageBreaks(argv: readonly string[], p: readonly string[]): boolean {
+function stageBreaks(rawArgv: readonly string[], p: readonly string[]): boolean {
+  const argv = stripRuleWrappers(rawArgv);
   const exe = exeBaseOf(argv[0] ?? "");
-  if (exe === exeBaseOf(p[0]!) && (p.length === 1 || startsWith(argv.slice(1), p.slice(1)))) return true;
+  const pExe = exeBaseOf(p[0]!);
+  if (exe === pExe) {
+    if (p.length === 1) return true;
+    const args = exe === "git" ? gitArgs(argv.slice(1)) : argv.slice(1);
+    const pArgs = pExe === "git" ? gitArgs(p.slice(1)) : p.slice(1);
+    if (startsWith(args, pArgs)) return true;
+  }
   if (!RUNNERS.has(exe)) return false;
   const rest = argv[1] === "run" ? argv.slice(2) : argv.slice(1);
   return startsWith(rest, p);
@@ -122,10 +194,21 @@ export interface ProposedCall {
   writePaths: readonly string[];
 }
 
-function relPath(root: string, p: string): string | null {
-  const rel = relative(resolve(root), resolve(root, p)).replace(/\\/g, "/");
+function relFrom(root: string, target: string): string | null {
+  const rel = relative(root, target).replace(/\\/g, "/");
   if (rel.startsWith("..") || isAbsolute(rel)) return null;
   return process.platform === "win32" ? rel.toLowerCase() : rel;
+}
+
+function relPaths(root: string, p: string): string[] {
+  const absRoot = resolve(root);
+  const absTarget = resolve(root, p);
+  const out: string[] = [];
+  const raw = relFrom(absRoot, absTarget);
+  if (raw !== null) out.push(raw);
+  const canon = relFrom(safeCanonicalAbs(absRoot), safeCanonicalAbs(absTarget));
+  if (canon !== null && !out.includes(canon)) out.push(canon);
+  return out;
 }
 
 function under(rel: string, rule: string): boolean {
@@ -147,8 +230,8 @@ export function ruleBreach(m: RuleMatcher, call: ProposedCall): string | null {
   }
   if (m.kind === "path") {
     for (const p of call.writePaths) {
-      const rel = relPath(call.projectRoot, p);
-      const hit = rel === null ? undefined : m.paths.find((r) => under(rel, r));
+      const rels = relPaths(call.projectRoot, p);
+      const hit = m.paths.find((r) => rels.some((rel) => under(rel, r)));
       if (hit) return `${call.tool} on ${p} is under forbidden path ${hit}`;
     }
     return null;
