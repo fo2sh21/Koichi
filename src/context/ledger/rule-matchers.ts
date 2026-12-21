@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
-import { unwrapOnce } from "../../tools/run_cmd/keystore-unwrap.ts";
+import { shellInlineScript, unwrapOnce } from "../../tools/run_cmd/keystore-unwrap.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 
@@ -104,56 +104,127 @@ export function ruleMatcher(text: string): RuleMatcher | null {
 }
 
 const RUNNERS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "bunx", "pnpx", "deno", "make", "just", "task"]);
-const GIT_VALUED_GLOBALS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
+const RUNNER_VALUE_FLAGS = new Set([
+  "-C",
+  "--dir",
+  "--cwd",
+  "--prefix",
+  "-w",
+  "--workspace",
+  "--filter",
+  "-F",
+  "--config",
+  "--cache",
+  "--store-dir",
+  "--registry",
+  "--env-file",
+  "-f",
+  "--file",
+  "--makefile",
+  "--directory",
+  "-d",
+  "--justfile",
+  "-j",
+  "--jobs",
+  "--shell",
+  "--tsconfig",
+  "--preload",
+  "-r",
+  "--require",
+  "--mode",
+  "-p",
+  "--package",
+]);
+const GIT_VALUED_GLOBALS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+  "--exec-path",
+  "--attr-source",
+]);
 
-function stripRuleWrappers(argv: readonly string[]): readonly string[] {
-  let cur: readonly string[] = argv;
-  for (let depth = 0; depth < 8 && cur.length > 0; depth++) {
-    const exe = exeBaseOf(cur[0] ?? "");
-    const rest = cur.slice(1);
-    if (exe === "command") {
-      let i = 0;
-      let lookupOnly = false;
-      while (i < rest.length) {
-        const a = rest[i]!;
-        if (a === "--") { i++; break; }
-        if (a === "-v" || a === "-V") { lookupOnly = true; break; }
-        if (a.startsWith("-") && a.length > 1) {
-          if (/^-[p]*[vV]/.test(a)) { lookupOnly = true; break; }
-          i++;
-          continue;
-        }
-        break;
+function unwrapRuleOnce(cur: readonly string[]): readonly string[] | null {
+  const exe = exeBaseOf(cur[0] ?? "");
+  const rest = cur.slice(1);
+  if (exe === "command") {
+    let i = 0;
+    let lookupOnly = false;
+    while (i < rest.length) {
+      const a = rest[i]!;
+      if (a === "--") { i++; break; }
+      if (a === "-v" || a === "-V") { lookupOnly = true; break; }
+      if (a.startsWith("-") && a.length > 1) {
+        if (/^-[p]*[vV]/.test(a)) { lookupOnly = true; break; }
+        i++;
+        continue;
       }
-      if (lookupOnly || i >= rest.length) return cur;
-      cur = rest.slice(i);
-      continue;
+      break;
     }
-    if (exe === "exec") {
-      let i = 0;
-      while (i < rest.length) {
-        const a = rest[i]!;
-        if (a === "--") { i++; break; }
-        if (a === "-a") { i += 2; continue; }
-        if (a.startsWith("-") && a.length > 1) { i++; continue; }
-        break;
+    if (lookupOnly || i >= rest.length) return null;
+    return rest.slice(i);
+  }
+  if (exe === "exec") {
+    let i = 0;
+    while (i < rest.length) {
+      const a = rest[i]!;
+      if (a === "--") { i++; break; }
+      if (a === "-a") { i += 2; continue; }
+      if (a.startsWith("-") && a.length > 1) { i++; continue; }
+      break;
+    }
+    return i < rest.length ? rest.slice(i) : null;
+  }
+  if (exe === "nohup") {
+    let i = 0;
+    if (rest[i] === "--") i++;
+    return i < rest.length ? rest.slice(i) : null;
+  }
+  const next = unwrapOnce(cur);
+  return next && next.length > 0 ? next : null;
+}
+
+function collectRuleArgvs(rawArgv: readonly string[], depth = 0, out: (readonly string[])[] = []): (readonly string[])[] {
+  if (rawArgv.length === 0 || depth > 8) return out;
+  let cur: readonly string[] = rawArgv;
+  for (let step = 0; step < 8 && cur.length > 0; step++) {
+    out.push(cur);
+    const script = shellInlineScript(cur);
+    if (script !== null) {
+      const parsed = parseCommand(script);
+      if (parsed.ok) {
+        for (const s of parsed.chain.stages) collectRuleArgvs(s.argv, depth + 1, out);
+        return out;
       }
-      if (i >= rest.length) return cur;
-      cur = rest.slice(i);
-      continue;
     }
-    if (exe === "nohup") {
-      let i = 0;
-      if (rest[i] === "--") i++;
-      if (i >= rest.length) return cur;
-      cur = rest.slice(i);
-      continue;
-    }
-    const next = unwrapOnce(cur);
-    if (!next || next.length === 0) return cur;
+    const next = unwrapRuleOnce(cur);
+    if (!next || next.length === 0) break;
     cur = next;
   }
-  return cur;
+  return out;
+}
+
+function skipRunnerFlags(args: readonly string[]): number {
+  let i = 0;
+  while (i < args.length) {
+    const a = args[i]!;
+    if (a === "--") return i + 1;
+    if (RUNNER_VALUE_FLAGS.has(a)) { i += 2; continue; }
+    if (a.startsWith("-") && a.length > 1) { i++; continue; }
+    break;
+  }
+  return i;
+}
+
+function runnerArgs(args: readonly string[]): readonly string[] {
+  let i = skipRunnerFlags(args);
+  if (args[i] === "run" || args[i] === "run-script") {
+    i = i + 1 + skipRunnerFlags(args.slice(i + 1));
+  }
+  return args.slice(i);
 }
 
 function gitArgs(args: readonly string[]): readonly string[] {
@@ -172,8 +243,7 @@ function startsWith(argv: readonly string[], p: readonly string[]): boolean {
   return p.length > 0 && p.length <= argv.length && p.every((t, i) => argv[i] === t);
 }
 
-function stageBreaks(rawArgv: readonly string[], p: readonly string[]): boolean {
-  const argv = stripRuleWrappers(rawArgv);
+function directBreaks(argv: readonly string[], p: readonly string[]): boolean {
   const exe = exeBaseOf(argv[0] ?? "");
   const pExe = exeBaseOf(p[0]!);
   if (exe === pExe) {
@@ -183,8 +253,11 @@ function stageBreaks(rawArgv: readonly string[], p: readonly string[]): boolean 
     if (startsWith(args, pArgs)) return true;
   }
   if (!RUNNERS.has(exe)) return false;
-  const rest = argv[1] === "run" ? argv.slice(2) : argv.slice(1);
-  return startsWith(rest, p);
+  return startsWith(runnerArgs(argv.slice(1)), p);
+}
+
+function stageBreaks(rawArgv: readonly string[], p: readonly string[]): boolean {
+  return collectRuleArgvs(rawArgv).some((argv) => directBreaks(argv, p));
 }
 
 export interface ProposedCall {
@@ -231,7 +304,10 @@ export function ruleBreach(m: RuleMatcher, call: ProposedCall): string | null {
   if (m.kind === "path") {
     for (const p of call.writePaths) {
       const rels = relPaths(call.projectRoot, p);
-      const hit = m.paths.find((r) => rels.some((rel) => under(rel, r)));
+      const hit = m.paths.find((r) => {
+        const ruleRels = relPaths(call.projectRoot, r);
+        return rels.some((rel) => ruleRels.some((rr) => under(rel, rr)));
+      });
       if (hit) return `${call.tool} on ${p} is under forbidden path ${hit}`;
     }
     return null;

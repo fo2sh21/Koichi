@@ -1,3 +1,5 @@
+import { parseCommand } from "./parse.ts";
+import { matchPowerShellParam } from "./powershell-flags.ts";
 import { exeBaseOf } from "./table.ts";
 import {
   POWERSHELL_EXES,
@@ -9,8 +11,126 @@ import {
   XARGS_VALUE_FLAGS,
 } from "./keystore-tables.ts";
 
+export const POSIX_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
+const ENV_VALUE_FLAGS = new Set([
+  "-u",
+  "--unset",
+  "-C",
+  "--chdir",
+  "-a",
+  "--argv0",
+  "--block-signal",
+  "--default-signal",
+  "--ignore-signal",
+]);
+
 function isEnvAssignment(a: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(a);
+}
+
+function psFlagName(a: string): string {
+  return a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
+}
+
+function psAttachedValue(a: string): string | null {
+  const m = /^[/-]+[^:=]+[:=](.+)$/.exec(a);
+  return m ? m[1]! : null;
+}
+
+function parseSplitTokens(payload: string): string[] {
+  const parsed = parseCommand(payload);
+  if (parsed.ok && parsed.chain.stages.length > 0) return parsed.chain.stages[0]!.argv;
+  return payload.split(/\s+/).filter((t) => t.length > 0);
+}
+
+function unwrapEnv(rest: readonly string[]): string[] | null {
+  const queue = [...rest];
+  let i = 0;
+  let splits = 0;
+  while (i < queue.length) {
+    const a = queue[i]!;
+    if (a === "--") {
+      i++;
+      while (i < queue.length && isEnvAssignment(queue[i]!)) i++;
+      break;
+    }
+    if (a === "-S" || a === "--split-string" || /^-[A-Za-z]+S$/.test(a)) {
+      if (i + 1 >= queue.length || ++splits > 4) return null;
+      queue.splice(i, 2, ...parseSplitTokens(queue[i + 1]!));
+      continue;
+    }
+    if (a.startsWith("--split-string=")) {
+      if (++splits > 4) return null;
+      queue.splice(i, 1, ...parseSplitTokens(a.slice("--split-string=".length)));
+      continue;
+    }
+    if (a.startsWith("-S") && a.length > 2) {
+      if (++splits > 4) return null;
+      queue.splice(i, 1, ...parseSplitTokens(a.slice(2)));
+      continue;
+    }
+    if (a.startsWith("--") && a.includes("=")) {
+      i++;
+      continue;
+    }
+    if (ENV_VALUE_FLAGS.has(a)) {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      i++;
+      continue;
+    }
+    if (isEnvAssignment(a)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i < queue.length ? queue.slice(i) : null;
+}
+
+export function shellInlineScript(argv: readonly string[]): string | null {
+  const exe = exeBaseOf(argv[0] ?? "");
+  const rest = argv.slice(1);
+  if (exe === "cmd") {
+    const at = rest.findIndex((a) => /^[/-][ck]$/i.test(a));
+    if (at < 0 || at + 1 >= rest.length) return null;
+    return rest.slice(at + 1).join(" ");
+  }
+  if (POSIX_SHELLS.has(exe)) {
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      if (a === "--") break;
+      if (a === "-o" || a === "+o") {
+        i++;
+        continue;
+      }
+      if (exe === "fish" && a.startsWith("--command=")) return a.slice("--command=".length);
+      if (exe === "fish" && a === "--command") return i + 1 < rest.length ? rest[i + 1]! : null;
+      if (/^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return i + 1 < rest.length ? rest[i + 1]! : null;
+      if ((a.startsWith("-") || a.startsWith("+")) && a.length > 1) continue;
+      break;
+    }
+    return null;
+  }
+  if (POWERSHELL_EXES.has(exe)) {
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      if (!/^[/-]/.test(a)) break;
+      const param = matchPowerShellParam(psFlagName(a));
+      if (param === null) continue;
+      if (param.name === "command") {
+        const val = psAttachedValue(a);
+        if (val !== null) return [val, ...rest.slice(i + 1)].join(" ");
+        return i + 1 < rest.length ? rest.slice(i + 1).join(" ") : null;
+      }
+      if (param.name === "file" || param.name === "encodedcommand" || param.name === "encodedarguments") return null;
+      if (param.takesValue && psAttachedValue(a) === null) i++;
+    }
+    return null;
+  }
+  return null;
 }
 
 function splitInlineScript(tail: readonly string[]): string[] {
@@ -120,23 +240,31 @@ function unwrapWrapper(exe: string, rest: readonly string[]): string[] | null {
 export function unwrapOnce(argv: readonly string[]): string[] | null {
   const exe = exeBaseOf(argv[0] ?? "");
   const rest = argv.slice(1);
-  if (exe === "cmd") {
-    const at = rest.findIndex((a) => /^[/-][ck]$/i.test(a));
-    if (at < 0 || at + 1 >= rest.length) return null;
-    return splitInlineScript(rest.slice(at + 1));
-  }
-  if (exe === "sh" || exe === "bash") {
-    const at = rest.indexOf("-c");
-    if (at < 0 || at + 1 >= rest.length) return null;
-    return splitInlineScript(rest.slice(at + 1));
-  }
-  if (POWERSHELL_EXES.has(exe)) {
-    const at = rest.findIndex((a) => /^[/-](command|c)$/i.test(a));
-    if (at < 0 || at + 1 >= rest.length) return null;
-    return splitInlineScript(rest.slice(at + 1));
-  }
+  const script = shellInlineScript(argv);
+  if (script !== null) return script.length > 0 ? splitInlineScript([script]) : null;
+  if (exe === "cmd" || POSIX_SHELLS.has(exe) || POWERSHELL_EXES.has(exe)) return null;
   if (exe === "busybox") {
     return rest.length > 0 ? [...rest] : null;
+  }
+  if (exe === "time") {
+    let i = 0;
+    while (i < rest.length) {
+      const a = rest[i]!;
+      if (a === "--") {
+        i++;
+        break;
+      }
+      if (a === "-f" || a === "--format" || a === "-o" || a === "--output") {
+        i += 2;
+        continue;
+      }
+      if (a.startsWith("-") && a.length > 1) {
+        i++;
+        continue;
+      }
+      break;
+    }
+    return i < rest.length ? [...rest.slice(i)] : null;
   }
   if (exe === "pkexec") {
     const i = skipWrapperFlags(rest, 0);
@@ -153,29 +281,7 @@ export function unwrapOnce(argv: readonly string[]): string[] | null {
     return i < rest.length ? [...rest.slice(i)] : null;
   }
   if (exe === "env") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") {
-        i++;
-        while (i < rest.length && isEnvAssignment(rest[i]!)) i++;
-        break;
-      }
-      if (a === "-u" || a === "--unset" || a === "-C" || a === "--chdir" || a === "-S" || a === "--split-string") {
-        i += 2;
-        continue;
-      }
-      if (a.startsWith("-") && !a.includes("=")) {
-        i++;
-        continue;
-      }
-      if (isEnvAssignment(a)) {
-        i++;
-        continue;
-      }
-      break;
-    }
-    return i < rest.length ? [...rest.slice(i)] : null;
+    return unwrapEnv(rest);
   }
   if (exe === "nice") {
     let i = 0;
