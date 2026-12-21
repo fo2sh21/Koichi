@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "./hops.ts";
 import { buildFoldCard, type FoldEntry, type FoldEvent } from "./index-build.ts";
 import { cardGroups, fitCards, type CardGroup } from "./merge.ts";
-import { escapeCarryFraming } from "./read-carry.ts";
+import { escapeAllFraming } from "./read-carry.ts";
 import { renderCard } from "./render.ts";
 
 export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand", "context_list", "context_expand", "context_fold", "context_file"]);
@@ -83,16 +83,10 @@ export function historyCards(h: ChainHistory): string {
 
 const CARDS_OPEN = "<fold-cards>";
 const CARDS_CLOSE = "</fold-cards>";
-const FRAMED_TAGS: readonly (readonly [string, string])[] = [
-  [CARDS_OPEN, CARDS_CLOSE],
-  ["<recall-pointer>", "</recall-pointer>"],
-  ["<files-read>", "</files-read>"],
-  ["<read-ranges>", "</read-ranges>"],
-];
 
 export function appendHistoryCards(text: string, cards: string): string {
   if (cards.length === 0) return text;
-  const safe = FRAMED_TAGS.reduce((body, [open, close]) => escapeCarryFraming(body, open, close), cards);
+  const safe = escapeAllFraming(cards);
   return `${text}\n\n${CARDS_OPEN}\nEarlier tool actions, one line each. history_expand with a #seq shows the full output; history_find searches by kind, path or text.\n${safe}\n${CARDS_CLOSE}`;
 }
 

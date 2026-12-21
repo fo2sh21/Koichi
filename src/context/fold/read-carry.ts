@@ -78,9 +78,20 @@ export function escapeCarryFraming(content: string, open: string, close: string)
   return content.split(open).join(esc(open)).split(close).join(esc(close));
 }
 
+const FRAMED_TAGS: readonly (readonly [string, string])[] = [
+  ["<fold-cards>", "</fold-cards>"],
+  ["<recall-pointer>", "</recall-pointer>"],
+  ["<files-read>", "</files-read>"],
+  ["<read-ranges>", "</read-ranges>"],
+];
+
+export function escapeAllFraming(content: string): string {
+  return FRAMED_TAGS.reduce((body, [open, close]) => escapeCarryFraming(body, open, close), content);
+}
+
 export function appendFilesRead(text: string, block: string): string {
   if (block === "") return text;
-  const safe = escapeCarryFraming(block, OPEN, CLOSE);
+  const safe = escapeAllFraming(block);
   return `${text}\n\n${OPEN}\nCurrent content of files you read before this summary, newest first. It is up to date now; do not read these files again unless you change them.\n${safe}\n${CLOSE}`;
 }
 

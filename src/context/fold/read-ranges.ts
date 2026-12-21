@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { relOf } from "../../index/eligible.ts";
 import { indexServiceFor } from "../../index/services.ts";
 import type { FoldEntry } from "./index-build.ts";
-import { escapeCarryFraming } from "./read-carry.ts";
+import { escapeAllFraming } from "./read-carry.ts";
 
 export const RANGES_MAX_FILES = 40;
 export const RANGES_MAX_SYMBOLS = 12;
@@ -99,7 +99,7 @@ export function outlineSymbolsFromIndex(projectRoot: string, stateDir: string | 
 
 export function appendReadRanges(text: string, block: string): string {
   if (block === "") return text;
-  const safe = escapeCarryFraming(block, OPEN, CLOSE);
+  const safe = escapeAllFraming(block);
   return `${text}\n\n${OPEN}\n${safe}\n${CLOSE}`;
 }
 
