@@ -33,6 +33,20 @@ function scope(ctx: ToolContext) {
   return { db: ctx.log, runId: ctx.runId, h: chainHistory(ctx.log, ctx.runId) };
 }
 
+function foldsBySummarizing(h: ReturnType<typeof chainHistory>): boolean {
+  for (let i = h.events.length - 1; i >= 0; i--) {
+    const e = h.events[i]!;
+    if (e.kind !== "model.request") continue;
+    try {
+      const p = JSON.parse(e.payload) as { passBack?: unknown };
+      return p.passBack === "omit-as-run";
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 const tok = (chars: number): string => {
   const t = approxTokens(chars);
   return t >= 1000 ? `~${(t / 1000).toFixed(1)}k tok` : `~${t} tok`;
@@ -71,7 +85,9 @@ export const contextListTool: ToolDef = {
         .slice(-n)
         .map((o) => `${o.handle} ${o.status} ${tok(o.chars)}: ${o.label}`);
     }
-    const stashed = foldRequests(db, runId).slice(-n);
+    const stashed = foldRequests(db, runId)
+      .filter((r) => !foldsBySummarizing(h) || r.applied)
+      .slice(-n);
     if (stashed.length > 0) {
       out.stashed = stashed.map((r) => `${r.span ? `s${r.span.from}-${r.span.to}` : r.handle} ${r.applied ? "applied" : "pending"}: ${r.label}`);
     }
@@ -159,6 +175,7 @@ export const contextFoldTool: ToolDef = {
     const { handle, seqFrom, seqTo, label } = args as z.infer<typeof contextFoldInputSchema>;
     if ((handle !== undefined) === (seqFrom !== undefined || seqTo !== undefined)) return { queued: false, error: "give either handle or seqFrom and seqTo" };
     const { db, runId, h } = scope(ctx);
+    if (foldsBySummarizing(h)) return { queued: false, error: "this provider folds by summarizing; context_fold is not available" };
     const last = h.events.length > 0 ? h.events[h.events.length - 1]!.seq : -1;
     let name: string;
     let span: { from: number; to: number } | null = null;

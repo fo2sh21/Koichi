@@ -97,6 +97,7 @@ export function summarySender(rc: RunContext, provider: Provider, nodeId: string
           ...(model ? { model } : {}),
           requestHash,
           ...(sessionId ? { sessionId } : {}),
+          ...(provider.capabilities.passBack === "omit-as-run" ? { passBack: provider.capabilities.passBack } : {}),
           prefixRef: prefix.ref,
           purpose: opts?.purpose ?? "summary",
         },

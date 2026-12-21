@@ -459,7 +459,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         db,
         runId,
         "model.request",
-        { nodeId, provider: hop?.to ?? provider.id, ...(model ? { model } : {}), requestHash, ...(sessionId ? { sessionId } : {}), prefixRef: prefix.ref },
+        { nodeId, provider: hop?.to ?? provider.id, ...(model ? { model } : {}), requestHash, ...(sessionId ? { sessionId } : {}), ...(provider.capabilities.passBack === "omit-as-run" ? { passBack: provider.capabilities.passBack } : {}), prefixRef: prefix.ref },
         { actor: "kernel" },
       );
       const outStored = ingestTranscriptItems(db, [{ source: "model", item: assistant }]);
