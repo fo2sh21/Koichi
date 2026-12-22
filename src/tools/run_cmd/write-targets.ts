@@ -4,6 +4,7 @@ import { mapMsysWinPath } from "../path-policy.ts";
 import { parseCommand, type ParsedStage } from "./parse.ts";
 import { exeBaseOf } from "./table.ts";
 import { shellInlineScript, unwrapDirect } from "./keystore-unwrap.ts";
+import { ENV_LONG_VALUE_FLAGS, ENV_SHORT_VALUE_FLAGS, START_SKIP_FLAGS, START_VALUE_FLAGS, WRAPPER_SPECS } from "./unwrap-tables.ts";
 import { programWriteTargets, unwrapPackageRunner, type RawWriteTarget } from "./write-programs.ts";
 
 const MAX_UNWRAP_DEPTH = 5;
@@ -13,14 +14,128 @@ export interface RunCmdWriteTarget {
   wholeTree: boolean;
 }
 
-function resolveTarget(base: string, target: string): string {
-  const mapped = mapMsysWinPath(unscrubHomeDir(target));
-  return isAbsolute(mapped) ? resolve(mapped) : resolve(base, mapped);
+type Cwd = string | null;
+
+const PS_COMMON_VALUE = new Set([
+  "erroraction",
+  "ea",
+  "warningaction",
+  "wa",
+  "informationaction",
+  "infa",
+  "errorvariable",
+  "ev",
+  "warningvariable",
+  "wv",
+  "informationvariable",
+  "iv",
+  "outvariable",
+  "ov",
+  "outbuffer",
+  "ob",
+  "pipelinevariable",
+  "pv",
+]);
+
+function separateUnquotedParens(text: string): string {
+  let out = "";
+  let quote: "'" | '"' | null = null;
+  let escaped = false;
+  for (const ch of text) {
+    if (quote === "'") {
+      out += ch;
+      if (ch === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') quote = null;
+      continue;
+    }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === "(" || ch === ")") {
+      out += ` ${ch} `;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
 }
 
-function changeDir(argv: readonly string[], cwd: string): string | null {
+function isUnknownDir(dir: string): boolean {
+  return dir.includes("$") || dir.includes("`") || /%[A-Za-z0-9_]+%/.test(dir);
+}
+
+function resolveTarget(base: Cwd, target: string): Cwd {
+  const mapped = mapMsysWinPath(unscrubHomeDir(target));
+  if (isAbsolute(mapped)) return resolve(mapped);
+  if (base === null) return null;
+  return resolve(base, mapped);
+}
+
+function dirTarget(cwd: Cwd, dir: string): Cwd {
+  if (isUnknownDir(dir)) return null;
+  return resolveTarget(cwd, dir);
+}
+
+function setLocationDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+  let named: string | undefined;
+  let positional: string | undefined;
+  let stack = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") continue;
+    if (a.startsWith("-") && a.length > 1) {
+      const body = a.slice(1);
+      const colon = body.indexOf(":");
+      const name = (colon >= 0 ? body.slice(0, colon) : body).toLowerCase();
+      const attached = colon >= 0 ? body.slice(colon + 1) : undefined;
+      const isPath =
+        name === "path" || name === "literalpath" || (name.length >= 3 && ("path".startsWith(name) || "literalpath".startsWith(name)));
+      if (isPath) {
+        if (attached !== undefined) named = attached;
+        else if (i + 1 < argv.length) named = argv[++i]!;
+        else return null;
+        continue;
+      }
+      if (name === "stack") {
+        stack = true;
+        continue;
+      }
+      if (PS_COMMON_VALUE.has(name)) {
+        if (attached === undefined && i + 1 < argv.length) i++;
+        continue;
+      }
+      continue;
+    }
+    if (positional === undefined) positional = a;
+  }
+  if (stack) return null;
+  const dir = named ?? positional;
+  if (dir === undefined) return undefined;
+  return dirTarget(cwd, dir);
+}
+
+function changeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   const exe = exeBaseOf(argv[0] ?? "");
-  if (exe !== "cd" && exe !== "pushd") return null;
+  if (exe === "set-location" || exe === "sl" || exe === "chdir") return setLocationDir(argv, cwd);
+  if (exe !== "cd" && exe !== "pushd") return undefined;
   let end = false;
   let dir: string | undefined;
   for (let i = 1; i < argv.length; i++) {
@@ -38,39 +153,223 @@ function changeDir(argv: readonly string[], cwd: string): string | null {
     if (a.startsWith("-") && a.length > 1 && exe === "cd" && /^-[LPe@]+$/.test(a)) continue;
     if (a.length > 0) dir = a;
   }
-  if (dir === undefined) return null;
-  return resolveTarget(cwd, dir);
+  if (dir === undefined) return undefined;
+  return dirTarget(cwd, dir);
 }
 
-function addTargets(raws: readonly RawWriteTarget[], cwd: string, out: RunCmdWriteTarget[]): void {
+function envChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+  let dir: string | undefined;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    if (a === "--") break;
+    if (a.startsWith("--")) {
+      if (a === "--help" || a === "--version") return undefined;
+      if (a === "--chdir") {
+        if (i + 1 >= argv.length) return null;
+        dir = argv[i + 1];
+        i += 2;
+        continue;
+      }
+      if (a.startsWith("--chdir=")) {
+        dir = a.slice("--chdir=".length);
+        i++;
+        continue;
+      }
+      if (a.includes("=")) {
+        i++;
+        continue;
+      }
+      i += ENV_LONG_VALUE_FLAGS.has(a) ? 2 : 1;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      let consumed = false;
+      for (let j = 1; j < a.length; j++) {
+        const ch = a[j]!;
+        if (ch === "C") {
+          if (j === a.length - 1) {
+            if (i + 1 >= argv.length) return null;
+            dir = argv[i + 1];
+            i += 2;
+          } else {
+            dir = a.slice(j + 1);
+            i++;
+          }
+          consumed = true;
+          break;
+        }
+        if (ENV_SHORT_VALUE_FLAGS.has(ch)) {
+          i += j === a.length - 1 ? 2 : 1;
+          consumed = true;
+          break;
+        }
+      }
+      if (!consumed) i++;
+      continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  if (dir === undefined) return undefined;
+  if (dir.length === 0) return null;
+  return dirTarget(cwd, dir);
+}
+
+function sudoChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+  const spec = WRAPPER_SPECS.sudo;
+  let dir: string | undefined;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    if (a === "--") break;
+    if (a.startsWith("--")) {
+      if (a === "--chdir") {
+        if (i + 1 >= argv.length) return null;
+        dir = argv[i + 1];
+        i += 2;
+        continue;
+      }
+      if (a.startsWith("--chdir=")) {
+        dir = a.slice("--chdir=".length);
+        i++;
+        continue;
+      }
+      if (a.includes("=")) {
+        i++;
+        continue;
+      }
+      i += spec?.long.has(a) ? 2 : 1;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      let consumed = false;
+      for (let j = 1; j < a.length; j++) {
+        const ch = a[j]!;
+        if (ch === "D") {
+          if (j === a.length - 1) {
+            if (i + 1 >= argv.length) return null;
+            dir = argv[i + 1];
+            i += 2;
+          } else {
+            dir = a.slice(j + 1);
+            i++;
+          }
+          consumed = true;
+          break;
+        }
+        if (spec?.short.has(ch)) {
+          i += j === a.length - 1 ? 2 : 1;
+          consumed = true;
+          break;
+        }
+      }
+      if (!consumed) i++;
+      continue;
+    }
+    break;
+  }
+  if (dir === undefined) return undefined;
+  if (dir.length === 0) return null;
+  return dirTarget(cwd, dir);
+}
+
+function startChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+  let dir: string | undefined;
+  let i = 1;
+  while (i < argv.length) {
+    const a = argv[i]!;
+    const lower = a.toLowerCase();
+    if (!a.startsWith("/") && (a.length === 0 || /\s/.test(a))) {
+      i++;
+      continue;
+    }
+    if (lower === "/d") {
+      if (i + 1 >= argv.length) return null;
+      dir = argv[i + 1];
+      i += 2;
+      continue;
+    }
+    if (lower.startsWith("/d") && lower.length > 2) {
+      dir = a.slice(2);
+      i++;
+      continue;
+    }
+    if (START_SKIP_FLAGS.has(lower)) {
+      i++;
+      continue;
+    }
+    if (START_VALUE_FLAGS.has(lower)) {
+      i += 2;
+      continue;
+    }
+    if (lower.startsWith("/affinity:") || lower.startsWith("/node:") || lower.startsWith("/machine:")) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  if (dir === undefined) return undefined;
+  if (dir.length === 0) return null;
+  return dirTarget(cwd, dir);
+}
+
+function wrapperChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+  const exe = exeBaseOf(argv[0] ?? "");
+  if (exe === "env") return envChangeDir(argv, cwd);
+  if (exe === "sudo") return sudoChangeDir(argv, cwd);
+  if (exe === "start") return startChangeDir(argv, cwd);
+  return undefined;
+}
+
+function addTargets(raws: readonly RawWriteTarget[], cwd: Cwd, out: RunCmdWriteTarget[]): void {
   for (const raw of raws) {
     if (raw.path.length === 0) continue;
     const base = raw.base === undefined ? cwd : resolveTarget(cwd, raw.base);
-    out.push({ path: resolveTarget(base, raw.path), wholeTree: raw.wholeTree });
+    const path = resolveTarget(base, raw.path);
+    if (path === null) continue;
+    out.push({ path, wholeTree: raw.wholeTree });
   }
 }
 
 function collectStages(
   stages: readonly ParsedStage[],
-  cwdIn: string,
+  cwdIn: Cwd,
   depth: number,
   out: RunCmdWriteTarget[],
-): string {
+): Cwd {
   let cwd = cwdIn;
+  const saved: Cwd[] = [];
   for (const stage of stages) {
-    cwd = collectArgv(stage.argv, cwd, depth, out);
+    const argv = stage.argv;
+    let start = 0;
+    let end = argv.length;
+    while (start < end && argv[start] === "(") {
+      saved.push(cwd);
+      start++;
+    }
+    let closes = 0;
+    while (end > start && argv[end - 1] === ")") {
+      closes++;
+      end--;
+    }
+    if (start < end) cwd = collectArgv(argv.slice(start, end), cwd, depth, out);
+    for (let i = 0; i < closes && saved.length > 0; i++) cwd = saved.pop()!;
   }
   return cwd;
 }
 
-function collectArgv(argv: readonly string[], cwd: string, depth: number, out: RunCmdWriteTarget[]): string {
+function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, out: RunCmdWriteTarget[]): Cwd {
   if (argv.length === 0 || depth >= MAX_UNWRAP_DEPTH) return cwd;
   const nextCwd = changeDir(argv, cwd);
-  if (nextCwd !== null) return nextCwd;
+  if (nextCwd !== undefined) return nextCwd;
 
   const script = shellInlineScript(argv);
   if (script !== null) {
-    const parsed = parseCommand(script);
+    const parsed = parseCommand(separateUnquotedParens(script));
     if (parsed.ok) {
       collectStages(parsed.chain.stages, cwd, depth + 1, out);
     } else {
@@ -78,13 +377,14 @@ function collectArgv(argv: readonly string[], cwd: string, depth: number, out: R
     }
     return cwd;
   }
-  collectUnwrapped(argv, cwd, depth, out, argv.some((a) => a.includes("(")));
+  const wrappedCwd = wrapperChangeDir(argv, cwd);
+  collectUnwrapped(argv, wrappedCwd === undefined ? cwd : wrappedCwd, depth, out, argv.some((a) => a.includes("(")));
   return cwd;
 }
 
 function collectUnwrapped(
   argv: readonly string[],
-  cwd: string,
+  cwd: Cwd,
   depth: number,
   out: RunCmdWriteTarget[],
   scanStartingCwd: boolean,
@@ -113,7 +413,7 @@ function collectUnwrapped(
 export function runCmdWriteTargetDetails(args: unknown, projectRoot: string): RunCmdWriteTarget[] {
   const rec = (args ?? {}) as Record<string, unknown>;
   if (typeof rec.command !== "string") return [];
-  const parsed = parseCommand(rec.command);
+  const parsed = parseCommand(separateUnquotedParens(rec.command));
   if (!parsed.ok) return [];
   const cwd = typeof rec.cwd === "string" && rec.cwd.length > 0 ? mapMsysWinPath(unscrubHomeDir(rec.cwd)) : undefined;
   const base = cwd === undefined ? resolve(projectRoot) : isAbsolute(cwd) ? resolve(cwd) : resolve(projectRoot, cwd);
