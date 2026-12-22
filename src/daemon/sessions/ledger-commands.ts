@@ -1,5 +1,5 @@
 import { renderLedger } from "../../context/ledger/ledger.ts";
-import { addLedgerEntry, latestTurnRun, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
+import { addLedgerEntry, ledgerScopeForSession, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -24,7 +24,7 @@ function nextSeq(db: Database, runId: string): number {
 }
 
 export function runLedgerCommand(db: Database, sessionId: string, name: string, args: string): string {
-  const scope = { sessionId, runId: latestTurnRun(db, sessionId) };
+  const scope = ledgerScopeForSession(db, sessionId);
   if (name === "rules") {
     const text = renderLedger(readLedger(db, scope).active);
     return text === "" ? "No pinned rules or decisions." : text;

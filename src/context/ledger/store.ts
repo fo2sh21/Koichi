@@ -1,4 +1,5 @@
 import { appendEvent } from "../../core/event-log.ts";
+import { sessionBranches, type BranchSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "../fold/hops.ts";
 import { foldLedger, nextLedgerId, type LedgerEntry, type LedgerEvent, type LedgerState } from "./ledger.ts";
@@ -8,11 +9,17 @@ export function sessionOfRun(db: Database, runId: string): string | null {
   return row?.run_id ?? null;
 }
 
+export function activeBranchSpans(db: Database, sessionId: string): readonly BranchSpan[] {
+  return sessionBranches(db, sessionId)[0]?.spans ?? [];
+}
+
+export function activeTurnSpan(db: Database, sessionId: string): BranchSpan | null {
+  const spans = activeBranchSpans(db, sessionId);
+  return spans.length === 0 ? null : spans[spans.length - 1]!;
+}
+
 export function latestTurnRun(db: Database, sessionId: string): string | null {
-  const row = db.query("SELECT turn_run_id FROM proj_session_runs WHERE run_id = ? ORDER BY turn DESC LIMIT 1").get(sessionId) as {
-    turn_run_id: string;
-  } | null;
-  return row?.turn_run_id ?? null;
+  return activeTurnSpan(db, sessionId)?.runId ?? null;
 }
 
 const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND seq < ? AND kind IN ('constraint.added', 'constraint.retired', 'constraint.confirmed', 'constraint.proposed')";
@@ -20,6 +27,16 @@ const SELECT = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND
 export interface LedgerScope {
   runId?: string | null;
   sessionId?: string | null;
+  untilSeq?: number;
+}
+
+export function ledgerScopeForSession(db: Database, sessionId: string): LedgerScope {
+  const head = activeTurnSpan(db, sessionId);
+  return {
+    sessionId,
+    runId: head?.runId ?? null,
+    ...(head?.untilSeq === undefined ? {} : { untilSeq: head.untilSeq }),
+  };
 }
 
 export function ledgerEvents(db: Database, scope: LedgerScope): LedgerEvent[] {
@@ -28,7 +45,9 @@ export function ledgerEvents(db: Database, scope: LedgerScope): LedgerEvent[] {
   if (sessionId) out.push(...(db.query(SELECT).all(sessionId, Number.MAX_SAFE_INTEGER) as LedgerEvent[]));
   if (scope.runId) {
     for (const hop of chainHops(db, scope.runId)) {
-      if (hop.runId !== sessionId) out.push(...(db.query(SELECT).all(hop.runId, hop.until) as LedgerEvent[]));
+      if (hop.runId === sessionId) continue;
+      const until = hop.runId === scope.runId && scope.untilSeq !== undefined ? Math.min(hop.until, scope.untilSeq) : hop.until;
+      out.push(...(db.query(SELECT).all(hop.runId, until) as LedgerEvent[]));
     }
   }
   return out;

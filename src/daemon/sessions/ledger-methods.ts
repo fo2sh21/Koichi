@@ -1,5 +1,6 @@
-import { confirmLedgerEntry, latestTurnRun, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
+import { activeBranchSpans, confirmLedgerEntry, ledgerScopeForSession, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
 import type { LedgerEntry } from "../../context/ledger/ledger.ts";
+import { inSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
@@ -14,7 +15,7 @@ function requireHumanClient(ctx: Pick<ConnectionContext, "client"> | undefined):
 
 function scopeOf(deps: SessionDeps, sessionId: string): LedgerScope {
   requireSession(deps, sessionId);
-  return { sessionId, runId: latestTurnRun(deps.db, sessionId) };
+  return ledgerScopeForSession(deps.db, sessionId);
 }
 
 function requireIdleTurn(deps: SessionDeps, sessionId: string): void {
@@ -23,18 +24,21 @@ function requireIdleTurn(deps: SessionDeps, sessionId: string): void {
 }
 
 function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
-  const rows = db
-    .query(
-      "SELECT e.payload AS payload, r.turn AS turn FROM events e JOIN proj_session_runs r ON r.turn_run_id = e.run_id WHERE r.run_id = ? AND e.kind IN ('constraint.added', 'constraint.proposed') AND e.actor = 'kernel' ORDER BY e.id",
-    )
-    .all(sessionId) as { payload: string; turn: number }[];
   const out = new Map<string, number>();
-  for (const row of rows) {
-    try {
-      const id = (JSON.parse(row.payload) as { id?: unknown }).id;
-      if (typeof id === "string" && !out.has(id)) out.set(id, row.turn);
-    } catch {
-      continue;
+  for (const span of activeBranchSpans(db, sessionId)) {
+    const rows = db
+      .query(
+        "SELECT seq, payload FROM events WHERE run_id = ? AND kind IN ('constraint.added', 'constraint.proposed') AND actor = 'kernel' ORDER BY id",
+      )
+      .all(span.runId) as { seq: number; payload: string }[];
+    for (const row of rows) {
+      if (!inSpan(row.seq, span)) continue;
+      try {
+        const id = (JSON.parse(row.payload) as { id?: unknown }).id;
+        if (typeof id === "string" && !out.has(id)) out.set(id, span.turn);
+      } catch {
+        continue;
+      }
     }
   }
   return out;
