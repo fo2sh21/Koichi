@@ -222,6 +222,7 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
 
   const lease = acquireStoreShared(stateDir);
   const written: string[] = [];
+  let importedEvents = 0;
   try {
     return commit();
   } catch (e) {
@@ -260,9 +261,12 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     for (const b of rows.budgets) insertRow(db, "budgets", b, budgetCols);
     const eventCols = columns(db, "events");
     for (const e of rows.events) {
+      // Imported instruction hashes describe another machine's files and would hide local AGENTS.md changes.
+      if (e["kind"] === "ledger.instruction_hashes") continue;
       const rewritten = rewriteValue(JSON.parse(String(e["payload"])), remap);
       const payload = JSON.stringify(stripImportedConfirmation(String(e["kind"]), rewritten));
       insertRow(db, "events", { ...e, id: Number(e["id"]) + remap.eventDelta, parent_id: shift(e["parent_id"], remap.eventDelta), payload }, eventCols);
+      importedEvents++;
     }
     const ckptCols = columns(db, "checkpoints");
     for (const c of rows.checkpoints) {
@@ -300,7 +304,7 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
   return {
     sessionId: m.sessionId,
     projectRoot: root,
-    events: rows.events.length,
+    events: importedEvents,
     checkpoints: ckptIds.map((id) => ({ from: id, to: id + remap.ckptDelta })),
     objects: objects.size,
     grantsRevoked,
