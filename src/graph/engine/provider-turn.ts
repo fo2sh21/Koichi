@@ -325,7 +325,9 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let needsInstructionRewrite = false;
   const seen = [...transcript, ...inputs.map((e) => e.item)];
   const filesOn = opts.profile?.instructionFiles !== "off";
-  const hasUserMessage = hasHumanMessage(inputs, rc.opts.promptParts);
+  const rawPrompt = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : "";
+  const turnParts = promptPartsFor(rawPrompt, rc.opts.promptParts);
+  const hasUserMessage = hasHumanMessage(inputs, turnParts ?? rc.opts.promptParts);
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
   const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
   const mapEntries = await repoMapEntries(opts, seen);
@@ -420,8 +422,6 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       filePlan?.commit();
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
-        const rawPrompt = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : "";
-        const turnParts = promptPartsFor(rawPrompt, rc.opts.promptParts);
         const inStored = ingestTranscriptItems(db, inputs, turnParts);
         const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         recordUserRules(rc, inEvent.seq, inputs, inStored.items, turnParts);
