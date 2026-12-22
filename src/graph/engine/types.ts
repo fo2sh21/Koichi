@@ -99,6 +99,8 @@ export interface PersistedGraphState {
   pendingToolsets?: string[];
   /** Swapped-in toolsets; absent on older blobs, read as empty. */
   activeToolsets?: string[];
+  /** Who wrote each piece of the entry prompt; kept across pauses so agent text stays marked on resume. */
+  promptParts?: PromptPart[];
   cursor: {
     currentNodeId: string | null;
     frames: CursorFrame[];

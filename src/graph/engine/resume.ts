@@ -614,7 +614,8 @@ export async function resumeGraph(
     withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "user"));
     persisted = seedV1Transcript(db, persisted);
     leaseHandedOff = true;
-    return await executeFromState(db, desugared, persisted, opts, {
+    const resumeOpts = opts.promptParts === undefined && persisted.promptParts !== undefined ? { ...opts, promptParts: persisted.promptParts } : opts;
+    return await executeFromState(db, desugared, persisted, resumeOpts, {
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
       askAnswer,

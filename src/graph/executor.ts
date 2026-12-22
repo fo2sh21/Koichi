@@ -101,6 +101,7 @@ export async function runGraph(
       ...(handoverSeed?.todo && handoverSeed.todo.length > 0 ? { todo: handoverSeed.todo.map((t) => ({ ...t })) } : {}),
       ...(handoverSeed?.providerSessionId !== undefined ? { sessionId: handoverSeed.providerSessionId } : {}),
       ...(handoverSeed && handoverSeed.activeToolsets.length > 0 ? { activeToolsets: [...handoverSeed.activeToolsets] } : {}),
+      ...(opts.promptParts && opts.promptParts.length > 0 ? { promptParts: opts.promptParts.map((p) => ({ text: p.text, origin: p.origin })) } : {}),
       cursor: {
         currentNodeId: desugared.entryNodeId,
         frames: [],
