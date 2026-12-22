@@ -12,7 +12,7 @@ import { boundObservations } from "./observations.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
-import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, PersistedGraphState, SubgraphStackFrame } from "./types.ts";
+import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, PersistedGraphState, PromptOrigin, SubgraphStackFrame } from "./types.ts";
 import type { SeenReads } from "../../tools/seen-reads.ts";
 import type { RelevanceHit } from "../../context/ledger/relevance.ts";
 
@@ -110,6 +110,7 @@ export interface ResumeContext {
   humanApprovalId?: string;
   amendmentApproved?: boolean;
   askAnswer?: unknown;
+  answerOrigin?: PromptOrigin;
   denyNote?: string;
   heldLease?: AcquiredWorkspaceLease | null;
   /** The caller already holds the run process lock; executeFromState still releases it. */
@@ -145,6 +146,7 @@ export class RunContext {
   singleUseApprovalId: string | undefined;
   singleUseAmendmentApproved: boolean;
   singleUseAskAnswer: unknown;
+  readonly answerOrigin: PromptOrigin;
   singleUseDenyNote: string | undefined;
   currentCaller?: Caller;
   lastProgressAtMs: number;
@@ -199,6 +201,7 @@ export class RunContext {
     this.singleUseApprovalId = resumeCtx.humanApprovalId;
     this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved);
     this.singleUseAskAnswer = resumeCtx.askAnswer;
+    this.answerOrigin = resumeCtx.answerOrigin ?? "human";
     this.singleUseDenyNote = resumeCtx.denyNote;
     this.activeSubgraphs = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
     this.repeatedWarnCap = opts.repeatedCallWarn ?? 3;

@@ -59,14 +59,12 @@ export function maybeRecordAskUserAnswer(
       item: { kind: "tool_result", toolCallId, ok: true, content: ASK_USER_ANSWER_CONTENT },
     });
   }
-  entries.push({
-    source: "user",
-    item: { kind: "user_text", text: typeof answer === "string" ? answer : JSON.stringify(answer ?? null) },
-  });
+  const text = typeof answer === "string" ? answer : JSON.stringify(answer ?? null);
+  entries.push({ source: "user", item: { kind: "user_text", text } });
   withEventTransaction(rc.db, () => {
     const stored = ingestTranscriptItems(rc.db, entries);
     const event = appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
-    recordUserRules(rc, event.seq, entries, stored.items);
+    recordUserRules(rc, event.seq, entries, stored.items, [{ text, origin: rc.answerOrigin }]);
     noteAppended(rc, stored.items);
   });
   rc.consecutiveFailures = 0;

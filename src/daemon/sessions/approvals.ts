@@ -1,5 +1,6 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
+import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
@@ -36,6 +37,7 @@ type ResumeOpts = {
   denyHuman?: boolean;
   rejectUnverified?: true;
   answer?: unknown;
+  answerOrigin?: PromptOrigin;
 };
 
 function resumeWaitingTurn(deps: SessionDeps, session: SessionRecord, askId: string, resumeOpts: ResumeOpts): void {
@@ -197,7 +199,7 @@ export async function respondAskUser(
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   logAnswer(deps, turn.runId, params.askId, "answered", provenance);
   session.answeredAsks.add(params.askId);
-  resumeWaitingTurn(deps, session, params.askId, { answer: params.answer });
+  resumeWaitingTurn(deps, session, params.askId, { answer: params.answer, answerOrigin: provenance.human ? "human" : "agent" });
   return { accepted: true };
 }
 

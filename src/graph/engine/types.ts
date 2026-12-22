@@ -196,6 +196,8 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   approveAmendment?: boolean;
   humanApprovalId?: string;
   answer?: unknown;
+  /** Who wrote `answer`; an agent's answer never becomes a user rule. */
+  answerOrigin?: PromptOrigin;
   ackDrift?: boolean;
   ackRegistryChange?: boolean;
   rejectUnverified?: boolean;

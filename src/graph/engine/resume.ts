@@ -618,6 +618,7 @@ export async function resumeGraph(
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
       askAnswer,
+      ...(opts.answerOrigin !== undefined ? { answerOrigin: opts.answerOrigin } : {}),
       ...(denyNote !== undefined ? { denyNote } : {}),
       heldLease,
       runLockHeld: Boolean(opts.stateDir),

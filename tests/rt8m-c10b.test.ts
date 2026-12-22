@@ -35,7 +35,7 @@ function clientCtx(kind: "human" | "agent"): ConnectionContext {
   } as unknown as ConnectionContext;
 }
 
-function setup() {
+function setup(reply: () => ReturnType<typeof stubTurn> = () => stubTurn({ text: "done" })) {
   const base = mkdtempSync(join(tmpdir(), "rt8m-c10b-"));
   dirs.push(base);
   const prevCfg = process.env.KOICHI_USER_CONFIG;
@@ -55,7 +55,7 @@ function setup() {
     db,
     stateDir,
     catalog: defaultCatalog(),
-    providerFactory: () => createStubProvider(() => stubTurn({ text: "done" })),
+    providerFactory: () => createStubProvider(reply),
   } as DispatcherOptions);
   const rec = sessions.create({ projectRoot: root, mode: "build" });
   const cleanup = () => {
@@ -172,6 +172,32 @@ describe("C-10b btw/steer authority provenance", () => {
       await turn.settled;
     } finally {
       cleanup();
+    }
+  });
+
+  test("an ask_user answer becomes a rule only when a human gave it", async () => {
+    for (const kind of ["agent", "human"] as const) {
+      let calls = 0;
+      const { db, rec, dispatcher, cleanup } = setup(() =>
+        calls++ === 0
+          ? stubTurn({ calls: [{ id: "q1", name: "ask_user", args: { question: "Which?", options: ["A", "B"] } }] })
+          : stubTurn({ text: "done" }),
+      );
+      try {
+        await dispatcher.handle("prompt", { sessionId: rec.sessionId, text: "go" }, clientCtx("human"));
+        const turn = rec.turn!;
+        await turn.settled;
+        expect(turn.pendingAsk?.kind).toBe("ask_user");
+        turn.execBase.codeGraph = effectiveCodeGraph({ ledger: true }, undefined);
+        const ctx = clientCtx(kind);
+        ctx.client!.scopes = ["read", "operate", "approve"];
+        await dispatcher.handle("askUser.respond", { sessionId: rec.sessionId, askId: turn.pendingAsk!.askId, answer: "Never run bun test." }, ctx);
+        await turn.settled;
+        const rules = readLedger(db, { runId: turn.runId }).active.map((e) => e.text);
+        expect(rules).toEqual(kind === "human" ? ["Never run bun test."] : []);
+      } finally {
+        cleanup();
+      }
     }
   });
 });
