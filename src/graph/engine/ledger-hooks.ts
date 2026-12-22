@@ -12,7 +12,7 @@ import {
   type NewEntry,
 } from "../../context/ledger/store.ts";
 import { toolOutputRules } from "../../context/ledger/tool-rules.ts";
-import { appendEvent } from "../../core/event-log.ts";
+import { appendEvent, scrubSecrets } from "../../core/event-log.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
@@ -124,7 +124,7 @@ export function planFileRules(
   if (!ledgerEnabled(rc)) return plan;
   const last = lastInstructionHashes(rc);
   const curHashes = instructionFileHashes(files);
-  const wanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, FILE_RULES_PER_FILE)]));
+  const wanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, FILE_RULES_PER_FILE).map((t) => String(scrubSecrets(t)))]));
   const paths = new Set([...Object.keys(last ?? {}), ...Object.keys(curHashes)]);
   const changed = new Set<string>();
   for (const path of paths) {
