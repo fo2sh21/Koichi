@@ -36,8 +36,10 @@ const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
 const PATH_RE = /(?:[A-Za-z]:[\\/]?|~[\\/]|[\\/]{1,2})?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
 const PLACEHOLDER_RE = /<[A-Za-z0-9_./:\\-]+(?: +[A-Za-z0-9_./:\\-]+)*>/;
-const EXECUTION_CLAIM_RE = /\b(?:ran|running|executed|invoked|succeeded|succeeds|passed|passes|failed|fails|completed|finished|exited|returned|printed|wrote|created|deleted|removed|installed|built|verified|tested|attempted|tried|successfully)\b/i;
+const EXECUTION_CLAIM_RE = /\b(?:ran|running|executed|invoked|succeeded|succeeds|passed|passes|failed|fails|completed|finished|exited|returned|printed|wrote|created|deleted|removed|installed|built|verified|tested|attempted|tried|successfully|used|applied|did|checked|fixed|pushed|pulled|committed|merged|reverted|updated|edited|changed|added|performed|launched|spawned)\b/i;
 const NEXT_HEADING_RE = /^##\s+next(?:\s+steps)?\s*:?\s*$/i;
+const DONE_OR_FAILED_HEADING_RE = /^##\s+(?:done|failed(?:\s+attempts)?)\s*:?\s*$/i;
+const TEMPLATE_LEADIN_RE = /\b(?:e\.g\.?|example|template|run)\b/i;
 const SECTION_HEADING_RE = /^##(?!#)\s+/;
 const QUOTE_RE = /"([^"\n]+)"/g;
 const BARE_FILE_RE = /^[\w.-]+\.[A-Za-z]\w{0,7}$/;
@@ -138,7 +140,12 @@ interface Claims {
   errors: string[];
 }
 
-export function lineClaims(line: string): Claims {
+export interface ClaimContext {
+  inNext?: boolean;
+  inDoneOrFailed?: boolean;
+}
+
+export function lineClaims(line: string, context: ClaimContext = {}): Claims {
   const clean = line.replace(URL_RE, " ");
   const executing = EXECUTION_CLAIM_RE.test(line);
   const paths = new Set<string>();
@@ -147,7 +154,10 @@ export function lineClaims(line: string): Claims {
   for (const m of clean.matchAll(TICK_RE)) {
     const span = m[1]!.trim();
     if (isCommand(span)) {
-      if (executing || !PLACEHOLDER_RE.test(span)) commands.add(span);
+      const templateLeadIn = TEMPLATE_LEADIN_RE.test(clean.slice(0, m.index));
+      const placeholderAllowed =
+        PLACEHOLDER_RE.test(span) && !executing && (context.inNext === true || templateLeadIn) && (!context.inDoneOrFailed || templateLeadIn);
+      if (!placeholderAllowed) commands.add(span);
     }
     else if (BARE_FILE_RE.test(span)) paths.add(span);
     else if (span.length >= 8 && ERRORISH_RE.test(span)) errors.add(span);
@@ -225,10 +235,10 @@ function errorSourced(claim: string, hay: string): boolean {
   return fragments.length > 0 && fragments.every((f) => hay.includes(f));
 }
 
-function checkLine(line: string, pool: SourcePool, inNext: boolean): DroppedClaim | null {
+function checkLine(line: string, pool: SourcePool, inNext: boolean, inDoneOrFailed: boolean): DroppedClaim | null {
   const trimmed = line.trim();
   if (trimmed === "" || trimmed.startsWith("#")) return null;
-  const claims = lineClaims(line);
+  const claims = lineClaims(line, { inNext, inDoneOrFailed });
   const shown = trimmed.slice(0, 200);
   if (isApprovalClaim(line)) {
     const miss = approvalSourced(line, claims, pool);
@@ -251,10 +261,14 @@ export function sourceCheck(summary: string, pool: SourcePool): { text: string; 
   const dropped: DroppedClaim[] = [];
   const kept: string[] = [];
   let inNext = false;
+  let inDoneOrFailed = false;
   for (const line of lines) {
     const trimmed = line.trim();
-    if (SECTION_HEADING_RE.test(trimmed)) inNext = NEXT_HEADING_RE.test(trimmed);
-    const d = checkLine(line, pool, inNext);
+    if (SECTION_HEADING_RE.test(trimmed)) {
+      inNext = NEXT_HEADING_RE.test(trimmed);
+      inDoneOrFailed = DONE_OR_FAILED_HEADING_RE.test(trimmed);
+    }
+    const d = checkLine(line, pool, inNext, inDoneOrFailed);
     if (d === null) kept.push(line);
     else dropped.push(d);
   }
