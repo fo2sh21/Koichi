@@ -227,7 +227,7 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   } finally {
     session.turn = null;
   }
-  if (session.steerQueue.length > 0) {
+  if (outcome.status !== "interrupted" && session.steerQueue.length > 0) {
     try {
       startTurn(deps, session.sessionId, "");
     } catch (e) {
@@ -349,9 +349,9 @@ export function runStatus(db: Database, runId: string): string | null {
 export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): Promise<void> {
   const pending: Promise<void>[] = [];
   for (const session of sessions.all()) {
-    session.steerQueue = [];
     const turn = session.turn;
     if (!turn || turn.phase === "waiting") continue;
+    session.steerQueue = [];
     turn.controller.abort();
     pending.push(turn.settled);
   }
