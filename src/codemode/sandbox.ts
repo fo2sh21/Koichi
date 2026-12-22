@@ -1,3 +1,4 @@
+import { redactBoundarySecrets } from "../core/scrub.ts";
 import type { ScriptHost } from "../tools/contracts.ts";
 import { workerUrl } from "../runtime/compiled.ts";
 import { CODE_MODE_CAPS } from "./profile.ts";
@@ -54,7 +55,8 @@ function render(value: unknown): string {
 
 export function foldOutput(text: string, max: number = CODE_MODE_CAPS.outputChars): string {
   if (text.length <= max) return text;
-  return `${text.slice(0, max)}\n[output folded: ${text.length - max} more characters not shown; print less]`;
+  const head = redactBoundarySecrets(text, max);
+  return `${head}\n[output folded: ${text.length - max} more characters not shown; print less]`;
 }
 
 export async function runScript(code: string, host: ScriptHost, signal?: AbortSignal): Promise<string> {

@@ -294,19 +294,45 @@ function walkJsonValue(
   return node;
 }
 
+function scrubStringLargeWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
+  const { spans, hasSecret } = collectAllSpans(value, false, true);
+  if (spans.length === 0) return { out: value, matchedSecretValue: false };
+  return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
+}
+
 export function scrubStringLarge(value: string): string {
-  const { spans } = collectAllSpans(value, false, true);
-  if (spans.length === 0) return value;
-  return renderPrefix(value, spans, value.length);
+  return scrubStringLargeWithFlag(value).out;
+}
+
+/** Redacts any secret span straddling `cut`, keeping the returned prefix length <= `cut`. */
+export function redactBoundarySecrets(fullText: string, cut: number): string {
+  if (cut <= 0) return "";
+  if (cut >= fullText.length) return fullText;
+  const look = Math.max(4096, maxLoadedSecretLength * 3 + 1024);
+  let winStart = Math.max(0, cut - look);
+  let winEnd = Math.min(fullText.length, cut + look);
+  if (winStart > 0 && fullText.charCodeAt(winStart) >= 0xdc00 && fullText.charCodeAt(winStart) <= 0xdfff) winStart--;
+  if (winEnd < fullText.length && fullText.charCodeAt(winEnd - 1) >= 0xd800 && fullText.charCodeAt(winEnd - 1) <= 0xdbff) winEnd++;
+  const prevIsWord = winStart > 0 && /\w/.test(fullText[winStart - 1]!);
+  const straddling = findSecretSpans(fullText.slice(winStart, winEnd), prevIsWord, true)
+    .map((s) => ({ start: winStart + s.start, end: winStart + s.end }))
+    .filter((s) => s.start < cut && s.end > cut);
+  if (straddling.length === 0) return fullText.slice(0, cut);
+  const first = straddling[0]!;
+  const marker = "[REDACTED:VALUE]";
+  if (cut - first.start >= marker.length) {
+    return `${fullText.slice(0, first.start)}${marker}`;
+  }
+  return fullText.slice(0, first.start);
 }
 
 export function scrubStringWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
+  const byteLen = value.length > MAX_JSON_SCRUB_BYTES ? value.length : Buffer.byteLength(value, "utf8");
+  if (byteLen > MAX_JSON_SCRUB_BYTES) {
+    return scrubStringLargeWithFlag(value);
+  }
   const trimmed = value.trim();
-  if (
-    (trimmed.startsWith("{") || trimmed.startsWith("[")) &&
-    value.length <= MAX_JSON_SCRUB_BYTES &&
-    Buffer.byteLength(value, "utf8") <= MAX_JSON_SCRUB_BYTES
-  ) {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     let parsed: unknown;
     let ok = false;
     try {
