@@ -20,7 +20,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
-import { planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
+import { firstInstructionCall, hasHumanMessage, planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
 import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
@@ -325,9 +325,9 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   let needsInstructionRewrite = false;
   const seen = [...transcript, ...inputs.map((e) => e.item)];
   const filesOn = opts.profile?.instructionFiles !== "off";
-  const hasUserMessage = inputs.some((e) => e.source === "user" && e.item.kind === "user_text");
+  const hasUserMessage = hasHumanMessage(inputs, rc.opts.promptParts);
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
-  const filePlan = filesOn ? planFileRules(rc, files, hasUserMessage) : null;
+  const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
   const mapEntries = await repoMapEntries(opts, seen);
   if (!filesOn) inputs.push(...mapEntries);
   else {

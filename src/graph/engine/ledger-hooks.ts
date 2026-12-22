@@ -27,6 +27,14 @@ export function ledgerEnabled(rc: Pick<RunContext, "opts">): boolean {
   return rc.opts.codeGraph?.ledger === true;
 }
 
+export function hasHumanMessage(inputs: readonly TranscriptEntry[], promptParts?: readonly PromptPart[]): boolean {
+  if (!inputs.some((e) => e.source === "user" && e.item.kind === "user_text")) return false;
+  if (promptParts?.some((p) => p.origin === "agent") === true) {
+    return promptParts.some((p) => p.origin === "human" && p.text.trim() !== "");
+  }
+  return true;
+}
+
 export function instructionFileHashes(files: readonly InstructionFile[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const f of files) out[f.path] = sha256Hex(f.content);
@@ -65,6 +73,10 @@ function lastInstructionHashes(rc: Pick<RunContext, "db" | "runId">): Record<str
   return null;
 }
 
+export function firstInstructionCall(rc: Pick<RunContext, "db" | "runId">, transcript: readonly TranscriptItem[]): boolean {
+  return lastInstructionHashes(rc) === null && !transcript.some((i) => i.kind === "assistant");
+}
+
 export function recordInstructionHashes(rc: Pick<RunContext, "db" | "runId" | "opts">, files: readonly InstructionFile[]): void {
   if (!ledgerEnabled(rc)) return;
   const hashes = instructionFileHashes(files);
@@ -75,7 +87,7 @@ export function recordInstructionHashes(rc: Pick<RunContext, "db" | "runId" | "o
 export function syncInstructionFilesAtEnd(rc: Pick<RunContext, "db" | "runId" | "opts">): void {
   if (!ledgerEnabled(rc) || rc.opts.profile?.instructionFiles === "off") return;
   const files = readInstructionFiles(rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
-  syncFileRules(rc, files, false);
+  syncFileRules(rc, files, { add: false, retire: false });
   recordInstructionHashes(rc, files);
 }
 
@@ -118,11 +130,18 @@ export interface FileRulePlan {
   commit(): void;
 }
 
+export interface FileRulePermissions {
+  add: boolean;
+  retire: boolean;
+}
+
 export function planFileRules(
   rc: Pick<RunContext, "db" | "runId" | "opts">,
   files: readonly InstructionFile[],
-  hasUserMessage = false,
+  permissions: boolean | FileRulePermissions = false,
 ): FileRulePlan {
+  const mayAdd = typeof permissions === "boolean" ? permissions : permissions.add;
+  const mayRetire = typeof permissions === "boolean" ? permissions : permissions.retire;
   const scope = { runId: rc.runId };
   const state = readLedger(rc.db, scope);
   const plan: FileRulePlan = { preview: state, commit() {} };
@@ -143,7 +162,7 @@ export function planFileRules(
     if (last === null || last[path] !== curHashes[path]) changed.add(path);
   }
   const retireIds: string[] = [];
-  if (hasUserMessage) {
+  if (mayRetire) {
     for (const e of state.active) {
       if (e.source !== "instruction_file" || e.confirmed) continue;
       const path = e.path ?? "";
@@ -176,7 +195,7 @@ export function planFileRules(
     for (const text of rules) {
       seq ??= chainSeqOf(rc.db, rc.runId, lastSeq(rc));
       const cur = preview();
-      if (hasUserMessage) {
+      if (mayAdd) {
         const entry: NewEntry = { kind: "rule", text, source: "instruction_file", seq, path };
         if (cur.active.some((e) => e.kind === entry.kind && e.text === entry.text && e.source === entry.source && e.path === entry.path)) continue;
         ops.push({ op: "add", entry });
@@ -204,9 +223,9 @@ export function planFileRules(
 export function syncFileRules(
   rc: Pick<RunContext, "db" | "runId" | "opts">,
   files: readonly InstructionFile[],
-  hasUserMessage = false,
+  permissions: boolean | FileRulePermissions = false,
 ): void {
-  planFileRules(rc, files, hasUserMessage).commit();
+  planFileRules(rc, files, permissions).commit();
 }
 
 function lastSeq(rc: Pick<RunContext, "db" | "runId">): number {
