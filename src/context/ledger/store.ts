@@ -1,4 +1,4 @@
-import { appendEvent } from "../../core/event-log.ts";
+import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
 import { sessionBranches, type BranchSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "../fold/hops.ts";
@@ -65,12 +65,14 @@ export function chainSeqOf(db: Database, runId: string, seq: number): number {
 export type NewEntry = Omit<LedgerEntry, "id">;
 
 export function addLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, entry: NewEntry): { entry: LedgerEntry; added: boolean } {
-  const state = readLedger(db, scope);
-  const same = state.active.find((e) => e.kind === entry.kind && e.text === entry.text && e.source === entry.source && e.path === entry.path);
-  if (same) return { entry: same, added: false };
-  const full: LedgerEntry = { id: nextLedgerId(state), ...entry };
-  appendEvent(db, writeRunId, "constraint.added", full, { actor: "kernel" });
-  return { entry: full, added: true };
+  return withEventTransaction(db, () => {
+    const state = readLedger(db, scope);
+    const same = state.active.find((e) => e.kind === entry.kind && e.text === entry.text && e.source === entry.source && e.path === entry.path);
+    if (same) return { entry: same, added: false };
+    const full: LedgerEntry = { id: nextLedgerId(state), ...entry };
+    appendEvent(db, writeRunId, "constraint.added", full, { actor: "kernel" });
+    return { entry: full, added: true };
+  });
 }
 
 export function proposeLedgerEntry(
@@ -80,11 +82,13 @@ export function proposeLedgerEntry(
   entry: Omit<NewEntry, "source" | "confirmed">,
   source: "tool_output" | "instruction_file" = "tool_output",
 ): LedgerEntry | null {
-  const state = readLedger(db, scope);
-  if (state.everProposed.has(entry.text) || state.active.some((e) => e.text === entry.text)) return null;
-  const full: LedgerEntry = { id: nextLedgerId(state), ...entry, source };
-  appendEvent(db, writeRunId, "constraint.proposed", full, { actor: "kernel" });
-  return full;
+  return withEventTransaction(db, () => {
+    const state = readLedger(db, scope);
+    if (state.everProposed.has(entry.text) || state.active.some((e) => e.text === entry.text)) return null;
+    const full: LedgerEntry = { id: nextLedgerId(state), ...entry, source };
+    appendEvent(db, writeRunId, "constraint.proposed", full, { actor: "kernel" });
+    return full;
+  });
 }
 
 export function retireLedgerEntry(
