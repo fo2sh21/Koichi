@@ -17,7 +17,7 @@ import {
   type ToolContext,
   type ToolDef,
 } from "../contracts.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "../run_cmd/exec.ts";
+import { foldRunCmd, RAW_OUTPUT_CAP, RAW_OUTPUT_LOOKAHEAD, renderCapturedBounded } from "../run_cmd/exec.ts";
 import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
 import { isDotGitSegment, listStagedAsync, listStagedSync, stagedEntryRefusal } from "./commit-screen.ts";
 import { gitDriverOverrides } from "./drivers.ts";
@@ -176,8 +176,9 @@ function runGitInvocation(
     let outBytes = 0;
     let combinedBytes = 0;
     const appendCapped = (chunks: Buffer[], chunk: Buffer, current: number): number => {
-      if (current >= RAW_OUTPUT_CAP) return current;
-      const room = RAW_OUTPUT_CAP - current;
+      const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+      if (current >= limit) return current;
+      const room = limit - current;
       chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
       return current + Math.min(room, chunk.length);
     };
@@ -192,8 +193,8 @@ function runGitInvocation(
     child.on("close", (code) => {
       resolve({
         exitCode: code,
-        stdout: renderCapturedText(Buffer.concat(outChunks).toString("utf8")),
-        output: renderCapturedText(Buffer.concat(combinedChunks).toString("utf8")),
+        stdout: renderCapturedBounded(Buffer.concat(outChunks)),
+        output: renderCapturedBounded(Buffer.concat(combinedChunks)),
       });
     });
   });

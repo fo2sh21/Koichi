@@ -10,6 +10,7 @@ import {
   saveDetachedRecords,
   type BgRecord,
 } from "./bg-store.ts";
+import { bgRingAppend, bgRingOutputText } from "./bg-ring.ts";
 import { classifyCommand } from "./classify.ts";
 import { childEnv, scratchChildEnv } from "./env.ts";
 import { vercelEnv } from "./vercel.ts";
@@ -81,23 +82,6 @@ function newHandle(): string {
   for (;;) {
     const handle = `bg-${randomBytes(9).toString("hex")}`;
     if (!liveByHandle.has(handle)) return handle;
-  }
-}
-
-function ringAppend(entry: BgLive, chunk: Buffer): void {
-  entry.totalBytes += chunk.length;
-  entry.chunks.push(chunk);
-  entry.keptBytes += chunk.length;
-  while (entry.keptBytes > BG_RING_CAP) {
-    const first = entry.chunks[0]!;
-    const excess = entry.keptBytes - BG_RING_CAP;
-    if (entry.chunks.length > 1 && first.length <= excess) {
-      entry.chunks.shift();
-      entry.keptBytes -= first.length;
-    } else {
-      entry.chunks[0] = first.subarray(excess);
-      entry.keptBytes -= excess;
-    }
   }
 }
 
@@ -261,9 +245,9 @@ async function wireBgChildren(entry: BgLive, children: ChildProcess[]): Promise<
   }
   for (let i = 0; i < children.length; i++) {
     const child = children[i]!;
-    child.stderr?.on("data", (chunk: Buffer) => ringAppend(entry, chunk));
+    child.stderr?.on("data", (chunk: Buffer) => bgRingAppend(entry, chunk, BG_RING_CAP));
     if (i === children.length - 1) {
-      child.stdout?.on("data", (chunk: Buffer) => ringAppend(entry, chunk));
+      child.stdout?.on("data", (chunk: Buffer) => bgRingAppend(entry, chunk, BG_RING_CAP));
     } else {
       const next = children[i + 1]!.stdin;
       child.stdout?.on("data", (chunk: Buffer) => {
@@ -331,7 +315,7 @@ export function readBackground(args: unknown, ctx: ToolContext): BgReadResult {
   const handle = rec.readHandle;
   if (typeof handle !== "string" || handle.length === 0) throw new Error("readHandle must be a non-empty string");
   const entry = lookupBgHandle(handle, ctx);
-  const output = renderCapturedText(Buffer.concat(entry.chunks).toString("utf8"));
+  const output = renderCapturedText(bgRingOutputText(entry, BG_RING_CAP));
   const tail = typeof rec.tail === "number" ? rec.tail : BG_DEFAULT_TAIL;
   const lines = output.split("\n");
   const sliced =

@@ -13,7 +13,7 @@ import {
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
 import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, screenGhOperands } from "./gh-files.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedText } from "./run_cmd/exec.ts";
+import { foldRunCmd, RAW_OUTPUT_CAP, RAW_OUTPUT_LOOKAHEAD, renderCapturedBounded } from "./run_cmd/exec.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
 import { resolveNodeBin } from "./run_cmd/node-bin.ts";
@@ -269,8 +269,9 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
   let keptBytes = 0;
   const append = (chunk: Buffer) => {
     totalBytes += chunk.length;
-    if (keptBytes >= RAW_OUTPUT_CAP) return;
-    const room = RAW_OUTPUT_CAP - keptBytes;
+    const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+    if (keptBytes >= limit) return;
+    const room = limit - keptBytes;
     chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
     keptBytes += Math.min(room, chunk.length);
   };
@@ -329,8 +330,7 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
     throw spawnError instanceof Error ? spawnError : new Error(String(spawnError));
   }
 
-  const raw = Buffer.concat(chunks).toString("utf8");
-  const output = renderCapturedText(raw);
+  const output = renderCapturedBounded(Buffer.concat(chunks));
   const truncated = totalBytes > RAW_OUTPUT_CAP;
   if (timedOut) {
     return { exitCode: null, output, truncated, timedOut: true };

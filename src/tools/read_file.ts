@@ -71,7 +71,7 @@ export function fitJson(content: string, cap: number): string {
     if (Buffer.byteLength(JSON.stringify(clean(content.slice(0, mid))), "utf8") <= cap) lo = mid;
     else hi = mid - 1;
   }
-  return clean(content.slice(0, lo));
+  return clean(redactBoundarySecrets(content, lo));
 }
 
 function readPdfBounded(fd: number, totalSize: number, cap: number): { content: string; bytesRead: number; truncated: boolean } {
@@ -92,7 +92,8 @@ function readPdfBounded(fd: number, totalSize: number, cap: number): { content: 
   let end = Math.min(cap, buf.length);
   while (end > 0 && end < buf.length && (buf[end]! & 0xc0) === 0x80) end--;
   if (end < buf.length && end > 0 && (buf[end - 1]! & 0xc0) === 0xc0) end--;
-  return { content: fitJson(buf.subarray(0, end).toString("utf8"), 262144), bytesRead: end, truncated: true };
+  const cutChars = buf.subarray(0, end).toString("utf8").length;
+  return { content: fitJson(redactBoundarySecrets(full, cutChars), 262144), bytesRead: end, truncated: true };
 }
 
 export function readBounded(

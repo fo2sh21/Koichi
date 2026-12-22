@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { InterruptedError } from "../../graph/engine/log-retry.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { redactBoundarySecrets } from "../../core/scrub.ts";
 import { stripTerminalEscapes } from "../../core/scrub-probe.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
@@ -37,6 +38,7 @@ export interface ChainOpts {
 }
 
 export const RAW_OUTPUT_CAP = 1 << 20;
+export const RAW_OUTPUT_LOOKAHEAD = 4096;
 const STALL_CHECK_MS = 100;
 
 interface Sink {
@@ -49,8 +51,9 @@ interface Sink {
 function appendChunk(sink: Sink, chunk: Buffer): void {
   sink.totalBytes += chunk.length;
   sink.lastOutputAt = performance.now();
-  if (sink.keptBytes >= RAW_OUTPUT_CAP) return;
-  const room = RAW_OUTPUT_CAP - sink.keptBytes;
+  const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+  if (sink.keptBytes >= limit) return;
+  const room = limit - sink.keptBytes;
   sink.chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
   sink.keptBytes += Math.min(room, chunk.length);
 }
@@ -67,9 +70,20 @@ export function renderCapturedText(raw: string): string {
   return scrubSecrets(stripTerminalEscapes(collapseCarriageReturns(raw))) as string;
 }
 
+export function renderCapturedBounded(buf: Buffer, cap: number = RAW_OUTPUT_CAP): string {
+  if (buf.length <= cap) return renderCapturedText(buf.toString("utf8"));
+  let boundary = cap;
+  while (boundary > 0 && (buf[boundary]! & 0xc0) === 0x80) boundary--;
+  const splitChar = boundary < cap;
+  const text = buf.toString("utf8");
+  const cutChars = buf.subarray(0, boundary).toString("utf8").length;
+  const prefix = redactBoundarySecrets(text, cutChars);
+  const raw = splitChar && prefix === text.slice(0, cutChars) ? prefix + "�" : prefix;
+  return renderCapturedText(raw);
+}
+
 function finishOutput(sink: Sink): { output: string; truncated: boolean } {
-  const raw = Buffer.concat(sink.chunks).toString("utf8");
-  return { output: renderCapturedText(raw), truncated: sink.totalBytes > RAW_OUTPUT_CAP };
+  return { output: renderCapturedBounded(Buffer.concat(sink.chunks)), truncated: sink.totalBytes > RAW_OUTPUT_CAP };
 }
 
 function stageDone(child: ChildProcess): Promise<number | null> {
