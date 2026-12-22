@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readDbBlob } from "../../core/db-blobs.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { scrubStringWithFlag } from "../../core/scrub.ts";
 import { sessionTurnRuns } from "../../core/session-projections.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { existingStateSubdir, readBlob, readManifest, sha256Hex } from "../../core/state-dir.ts";
@@ -73,12 +74,74 @@ export function isText(buf: Buffer): boolean {
   return !buf.includes(0) && Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
 
+const OPAQUE_HEX_KEYS = ["signature", "redactedData", "thoughtSignature"] as const;
+
+function scrubDbBlobText(raw: string): string {
+  if (!raw.includes('"opaqueHex"')) return String(scrubSecrets(raw));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return String(scrubSecrets(raw));
+  }
+  if (parsed === null || typeof parsed !== "object" || (parsed as Record<string, unknown>).kind !== "assistant") {
+    return String(scrubSecrets(raw));
+  }
+  const reasoning = (parsed as { reasoning?: unknown }).reasoning;
+  if (!Array.isArray(reasoning)) return String(scrubSecrets(raw));
+  const saved: { idx: number; key: (typeof OPAQUE_HEX_KEYS)[number]; val: string }[] = [];
+  for (let i = 0; i < reasoning.length; i++) {
+    const block = reasoning[i];
+    if (block === null || typeof block !== "object") continue;
+    const hex = (block as { opaqueHex?: unknown }).opaqueHex;
+    if (hex === null || typeof hex !== "object" || Array.isArray(hex)) continue;
+    const rec = hex as Record<string, unknown>;
+    for (const key of OPAQUE_HEX_KEYS) {
+      const v = rec[key];
+      if (typeof v === "string" && (v.length === 0 || /^(?:[0-9a-fA-F]{2})+$/.test(v))) {
+        saved.push({ idx: i, key, val: v });
+        rec[key] = "";
+      }
+    }
+  }
+  if (saved.length === 0) return String(scrubSecrets(raw));
+  const scrubbedText = String(scrubSecrets(JSON.stringify(parsed)));
+  try {
+    const out = JSON.parse(scrubbedText) as { reasoning?: unknown[] };
+    if (Array.isArray(out.reasoning)) {
+      for (const s of saved) {
+        const block = out.reasoning[s.idx] as { opaqueHex?: Record<string, unknown> } | undefined;
+        if (block?.opaqueHex) block.opaqueHex[s.key] = s.val;
+      }
+      const restored = JSON.stringify(out);
+      // Keep original bytes when nothing outside opaqueHex changed so the blob hash stays stable.
+      return restored === raw ? raw : restored;
+    }
+  } catch {}
+  return scrubbedText;
+}
+
+function scrubManifestValue(value: unknown, key?: string): unknown {
+  // Keep projectRootReal verbatim so bundle import can remap old roots on restore.
+  if (key === "projectRootReal" && typeof value === "string") return value;
+  if (typeof value === "string") return scrubStringWithFlag(value).out;
+  if (Array.isArray(value)) return value.map((item) => scrubManifestValue(item));
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = scrubManifestValue(v, k);
+    }
+    return out;
+  }
+  return value;
+}
+
 // Binary blobs (images) pass through untouched; a scrubbed text blob gets a new hash, and so does every text blob naming it.
 function scrubDbBlobs(raw: ReadonlyMap<string, Buffer>): { blobs: Map<string, Buffer>; rehashed: Map<string, string> } {
   const blobs = new Map<string, Buffer>();
   const texts = new Map<string, string>();
   for (const [h, buf] of raw) {
-    if (isText(buf)) texts.set(h, String(scrubSecrets(buf.toString("utf8"))));
+    if (isText(buf)) texts.set(h, scrubDbBlobText(buf.toString("utf8")));
     else blobs.set(h, buf);
   }
   const rehashed = new Map<string, string>();
@@ -177,6 +240,22 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
   }
 
   const { blobs: dbBlobs, rehashed } = scrubDbBlobs(dbRaw);
+  const scrubbedManifests: Record<string, string> = {};
+  for (const [h, rawText] of Object.entries(manifests)) {
+    let text = rawText;
+    try {
+      const parsed = JSON.parse(rawText);
+      const scrubbed = scrubManifestValue(parsed);
+      const replaced = replaceHashes(scrubbed, rehashed).value;
+      const candidate = JSON.stringify(replaced);
+      if (candidate !== rawText) text = candidate;
+    } catch {
+      text = String(scrubSecrets(rawText));
+    }
+    const nh = sha256Hex(Buffer.from(text, "utf8"));
+    scrubbedManifests[nh] = text;
+    if (nh !== h) rehashed.set(h, nh);
+  }
   const events = rows.events.map((e, i) => ({ ...e, payload: JSON.stringify(replaceHashes(payloads[i], rehashed).value) }));
   const index: BundleManifest["objects"] = [];
   const parts: Buffer[] = [];
@@ -190,7 +269,7 @@ export function buildSessionBundle(db: SqlDb, stateDir: string, sessionId: strin
   const files: Record<(typeof BUNDLE_FILES)[number], Buffer> = {
     "session.json": Buffer.from(JSON.stringify({ ...rows, events }), "utf8"),
     "objects.bin": Buffer.concat(parts),
-    "manifests.json": Buffer.from(JSON.stringify(manifests), "utf8"),
+    "manifests.json": Buffer.from(JSON.stringify(scrubbedManifests), "utf8"),
     "dbblobs.json": Buffer.from(JSON.stringify(Object.fromEntries([...dbBlobs].map(([h, b]) => [h, b.toString("base64")]))), "utf8"),
   };
   const manifest: BundleManifest = {
