@@ -21,7 +21,8 @@ import { applySessionAllow } from "./approvals.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
 import { rewindMemory } from "../../core/rewind-memory.ts";
-import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord } from "./store.ts";
+import { runWasSetUp } from "./run-setup.ts";
+import { SessionStore, type ActiveTurn, type PendingAsk, type SessionRecord, type UnsentPrompt } from "./store.ts";
 
 export interface SessionDeps {
   db: Database;
@@ -203,6 +204,21 @@ export function logTurnEnded(deps: SessionDeps, session: SessionRecord, runId: s
     deps.sessions.get(session.sessionId);
   }
 }
+function restoreUnsent(deps: SessionDeps, session: SessionRecord, turn: ActiveTurn): boolean {
+  const unsent = turn.unsent;
+  if (!unsent || runWasSetUp(deps.db, turn.runId)) return false;
+  session.btwNotes = [...unsent.notes, ...session.btwNotes];
+  session.steerQueue = [...unsent.steers, ...session.steerQueue];
+  if (unsent.message) session.steerQueue.push(unsent.message);
+  if (unsent.compact) {
+    session.pendingCompact = true;
+    try {
+      appendEvent(deps.db, session.sessionId, "session.compact_requested", {}, { actor: "kernel" });
+    } catch {}
+  }
+  return true;
+}
+
 export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: string, outcome: GraphRunOutcome): void {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
@@ -227,7 +243,8 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   } finally {
     session.turn = null;
   }
-  if (outcome.status !== "interrupted" && session.steerQueue.length > 0) {
+  const restored = restoreUnsent(deps, session, turn);
+  if (!restored && outcome.status !== "interrupted" && session.steerQueue.length > 0) {
     try {
       startTurn(deps, session.sessionId, "");
     } catch (e) {
@@ -292,6 +309,7 @@ async function runTurn(
       } finally {
         session.turn = null;
       }
+      restoreUnsent(deps, session, turn);
     }
   }
 }
@@ -324,13 +342,19 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
   const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}) };
+  const unsent: UnsentPrompt = {
+    notes: session.btwNotes.map((n) => ({ ...n })),
+    steers: session.steerQueue.map((s) => ({ ...s })),
+    compact: forceCompaction,
+    message: extraText.length > 0 ? { text: extraText, origin: extraOrigin } : null,
+  };
   const begun = deps.sessions.beginTurn(sessionId);
   session.btwNotes = [];
   session.steerQueue = [];
   session.pendingCompact = false;
   const runId = begun.runId;
   const controller = new AbortController();
-  const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
+  const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, unsent, settled: Promise.resolve() };
   session.turn = turn;
   const memory = turnRewindMemory(deps, sessionId, runId, begun);
   turn.settled = Promise.resolve().then(() => runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq, memory));

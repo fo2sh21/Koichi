@@ -15,6 +15,7 @@ import type { GraphExecutorOptions, PromptPart } from "../../graph/engine/types.
 import type { GrantRecord } from "../../gateway/grants.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
+import { runCanHandover } from "./run-setup.ts";
 import { removeScratchDir } from "./scratch.ts";
 
 export type SessionMode = "plan" | "build" | "smart" | "auto";
@@ -37,6 +38,13 @@ export interface SessionAllow {
   human: boolean;
 }
 
+export interface UnsentPrompt {
+  notes: PromptPart[];
+  steers: PromptPart[];
+  compact: boolean;
+  message: PromptPart | null;
+}
+
 export interface ActiveTurn {
   runId: string;
   controller: AbortController;
@@ -44,6 +52,8 @@ export interface ActiveTurn {
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
   needsExecBase?: boolean;
+  /** Prompt inputs cleared when this turn started, restorable if setup never completed. */
+  unsent?: UnsentPrompt;
   settled: Promise<void>;
 }
 
@@ -315,11 +325,11 @@ export class SessionStore implements SessionResolver {
         if (p.fileOp === true && typeof p.runId === "string") fileOpRuns.add(p.runId);
       } catch {}
     }
-    const prev =
-      sessionTurnRuns(this.db, sessionId)
-        .map((t) => t.runId)
-        .reverse()
-        .find((id) => !fileOpRuns.has(id) && this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(id) !== null) ?? null;
+    const candidates = sessionTurnRuns(this.db, sessionId)
+      .map((t) => t.runId)
+      .reverse()
+      .filter((id) => !fileOpRuns.has(id) && this.db.query("SELECT 1 AS one FROM runs WHERE id = ?").get(id) !== null);
+    const prev = candidates.find((id) => runCanHandover(this.db, id)) ?? candidates[0] ?? null;
     let handoverFrom = prev;
     let handoverUntilSeq: number | undefined;
     try {
