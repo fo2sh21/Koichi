@@ -356,6 +356,9 @@ function collectStages(
       closes++;
       end--;
     }
+    const inner = argv.slice(start, end);
+    const opened = inner.filter((x) => x === "(").length - inner.filter((x) => x === ")").length;
+    for (let i = 0; i < opened; i++) saved.push(cwd);
     if (start < end) cwd = collectArgv(argv.slice(start, end), cwd, depth, out);
     for (let i = 0; i < closes && saved.length > 0; i++) cwd = saved.pop()!;
   }

@@ -31,6 +31,8 @@ test("write targets resolve subshell stages and wrapper directory flags", () => 
     for (const command of [
       `sh -c "cd src/legacy; (rm a.ts)"`,
       `sh -c "(cd src/legacy && rm a.ts)"`,
+      `pwsh -NoP -Command "(cd src/legacy; echo (date); rm a.ts)"`,
+      `sh -c "cd src/legacy && (cd .. && (cd ..) && ls); rm a.ts"`,
       `env -C src/legacy rm a.ts`,
       `env --chdir=src/legacy touch new.ts`,
       `sudo -D src/legacy rm a.ts`,
