@@ -474,7 +474,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
           finishReason: resp.finishReason,
           parsedVia: resp.parsedVia,
           ...(resp.usage ? { usage: resp.usage } : {}),
-          ...(promptTokens !== undefined ? { promptTokens } : {}),
+          ...(promptTokens !== undefined ? { promptTokens } : {}), ...(truncatedReasoningOnly ? { baselineOutputTokens: 0 } : {}),
         },
         { actor: "kernel" },
       );

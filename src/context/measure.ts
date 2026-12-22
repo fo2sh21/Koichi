@@ -44,7 +44,7 @@ export function usageBaseline(db: Database, runId: string): { usage: Usage; afte
     .query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'model.response' ORDER BY seq DESC")
     .all(runId) as { seq: number; payload: string }[];
   for (const r of responses) {
-    const payload = JSON.parse(r.payload) as { usage?: Usage; promptTokens?: unknown; purpose?: string };
+    const payload = JSON.parse(r.payload) as { usage?: Usage; promptTokens?: unknown; baselineOutputTokens?: unknown; purpose?: string };
     if (payload.purpose !== undefined) continue;
     const usage = payload.usage;
     if (!usage) continue;
@@ -56,7 +56,9 @@ export function usageBaseline(db: Database, runId: string): { usage: Usage; afte
     if (!append) return null;
     const inputTokens =
       typeof payload.promptTokens === "number" && Number.isFinite(payload.promptTokens) ? payload.promptTokens : usage.inputTokens;
-    return { usage: { inputTokens, outputTokens: usage.outputTokens }, afterSeq: append.seq };
+    const outputTokens =
+      typeof payload.baselineOutputTokens === "number" && Number.isFinite(payload.baselineOutputTokens) ? payload.baselineOutputTokens : usage.outputTokens;
+    return { usage: { inputTokens, outputTokens }, afterSeq: append.seq };
   }
   return null;
 }
