@@ -72,16 +72,17 @@ export function reminderNote(cfg: GovernorConfig): TranscriptEntry {
   };
 }
 
-function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending: GovernorLevel; stepEnded: boolean } {
+function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending: GovernorLevel; stepEnded: boolean; emptyMark: number | null } {
   const rows = rc.db
     .query(
-      "SELECT seq, kind, payload FROM events WHERE run_id = ? AND kind IN ('governor.level', 'governor.compacted', 'governor.compaction_failed', 'checkpoint.created', 'model.turn') ORDER BY seq ASC",
+      "SELECT seq, kind, payload FROM events WHERE run_id = ? AND kind IN ('governor.level', 'governor.compacted', 'governor.compaction_failed', 'governor.compaction_empty', 'checkpoint.created', 'model.turn') ORDER BY seq ASC",
     )
     .all(rc.runId) as { seq: number; kind: string; payload: string }[];
   const cfg = governorConfig(rc);
   let fired: GovernorLevel = 0;
   let pending: GovernorLevel = 0;
   let stepEnded = false;
+  let emptyMark: number | null = null;
   for (const row of rows) {
     let p: Record<string, unknown> = {};
     try {
@@ -92,6 +93,9 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
       fired = restored === 3 ? 2 : restored;
       pending = 0;
       stepEnded = false;
+      emptyMark = null;
+    } else if (row.kind === "governor.compaction_empty") {
+      if (typeof p.mark === "number" && Number.isFinite(p.mark)) emptyMark = p.mark;
     } else if (row.kind === "governor.level") {
       if (p.level === 1 || p.level === 2 || p.level === 3) {
         if (p.level > fired) fired = p.level;
@@ -105,7 +109,7 @@ function restoreGovernorFromLog(rc: RunContext): { fired: GovernorLevel; pending
       stepEnded = p.proposalCount === 0 && (p.brokenCallCount ?? 0) === 0;
     }
   }
-  return { fired, pending, stepEnded };
+  return { fired, pending, stepEnded, emptyMark };
 }
 
 export function transcriptMark(rc: RunContext): number {
@@ -123,6 +127,7 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
     fired = restored.fired;
     rc.governorFired = restored.fired;
     rc.governorPending = restored.pending;
+    rc.emptyCompactionMark = restored.emptyMark;
     if (restored.stepEnded) rc.stepEnded = true;
   }
   const tokens = governorTokens(rc);
@@ -143,7 +148,7 @@ export function checkGovernor(rc: RunContext): GovernorCheck {
   }
   const pending = rc.governorPending;
   let compactLevel: GovernorLevel = pending === 2 || pending === 3 ? pending : pending === 1 && rc.stepEnded ? 1 : 0;
-  if (compactLevel >= 2 && rc.emptyCompactionMark !== null && rc.emptyCompactionMark === transcriptMark(rc)) compactLevel = 0;
+  if (compactLevel >= 1 && rc.emptyCompactionMark !== null && rc.emptyCompactionMark === transcriptMark(rc)) compactLevel = 0;
   if (compactLevel === 2 && rc.opts.codeGraph?.breakPoints === true && shouldDeferCompaction(rc, tokens)) {
     compactLevel = 0;
   }

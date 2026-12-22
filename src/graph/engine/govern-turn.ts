@@ -61,7 +61,9 @@ export async function governBeforeTurn(
     return stop(rc, "context_overflow", `summary failed after ${run.attempts.length} attempts`, { nodeId, attempts: run.attempts }, cursor, frames);
   }
   if (run.result.underTarget && run.result.steps.length === 0) rc.governorPending = 0;
-  rc.emptyCompactionMark = run.result.steps.length === 0 && !run.result.underTarget ? transcriptMark(rc) : null;
+  const emptyMark = run.result.steps.length === 0 && !run.result.underTarget ? transcriptMark(rc) : null;
+  rc.emptyCompactionMark = emptyMark;
+  if (emptyMark !== null) appendEvent(rc.db, rc.runId, "governor.compaction_empty", { nodeId, mark: emptyMark }, { actor: "kernel" });
   if (run.result.steps.length > 0) {
     markDistinctProgress(rc);
     resetGovernorStretch(rc);
