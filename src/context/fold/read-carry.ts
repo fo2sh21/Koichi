@@ -99,14 +99,27 @@ export function escapeAllFraming(content: string): string {
 }
 
 export function stripLastFramedBlock(text: string, tag: string): string {
-  const openRe = new RegExp(`<${tag}(?=[\\s/>])[^<>]*>`, "gi");
-  let last: RegExpMatchArray | null = null;
-  for (const m of text.matchAll(openRe)) last = m;
-  if (last === null || last.index === undefined) return text;
-  const close = new RegExp(`</${tag}\\s*>`, "i").exec(text.slice(last.index));
-  if (close === null) return text;
-  const end = last.index + close.index + close[0].length;
-  return text.slice(0, last.index).replace(/\n+$/, "") + text.slice(end).replace(/^\n+/, "");
+  const tokenRe = new RegExp(`<${tag}(?=[\\s/>])[^<>]*>|</${tag}\\s*>`, "gi");
+  let open: number | null = null;
+  let last: { start: number; end: number } | null = null;
+  for (const m of text.matchAll(tokenRe)) {
+    const idx = m.index;
+    if (idx === undefined) continue;
+    if (m[0][1] === "/") {
+      if (open !== null) {
+        last = { start: open, end: idx + m[0].length };
+        open = null;
+      }
+      continue;
+    }
+    if (idx === 0 || (idx >= 2 && text[idx - 1] === "\n" && text[idx - 2] === "\n")) open = idx;
+  }
+  if (last === null) return text;
+  const suffix = text.slice(last.end);
+  const trimmed = suffix.replace(/^\s+/, "");
+  const nextBlock = /^<(?:fold-cards|recall-pointer|files-read|read-ranges)(?=[\s/>])/i.test(trimmed);
+  if (trimmed !== "" && !nextBlock && !trimmed.startsWith("## Unresolved verifier errors")) return text;
+  return text.slice(0, last.start).replace(/\n+$/, "") + suffix.replace(/^\n+/, "");
 }
 
 export function appendFilesRead(text: string, block: string): string {

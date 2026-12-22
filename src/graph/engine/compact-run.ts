@@ -239,7 +239,7 @@ export async function runCompaction(
         return tools.has("context_list") ? appendRecallPointer(carded) : carded;
       },
       summarize: async (items, previous, span) => {
-        const strip = (t: string) => stripUnresolvedVerifierErrors(stripReadRanges(stripFilesRead(stripHistoryCards(stripRecallPointer(t)))));
+        const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(stripFilesRead(stripReadRanges(stripRecallPointer(t)))));
         const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
         const prev = previous === undefined ? undefined : strip(previous);
         const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
