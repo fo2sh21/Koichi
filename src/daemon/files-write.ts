@@ -68,8 +68,12 @@ export async function handleFilesWrite(
       });
     } catch (e) {
       if (session.turn?.runId === runId) {
-        logTurnEnded(deps, session, runId, "error");
-        session.turn = null;
+        try {
+          logTurnEnded(deps, session, runId, "error");
+        } catch {
+        } finally {
+          session.turn = null;
+        }
       }
       throw e instanceof Error ? e : jsonRpcError(ERROR_CODES.internal_error, "files.write failed");
     }

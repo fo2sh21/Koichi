@@ -204,8 +204,11 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     applySessionAllow(deps, session);
     return;
   }
-  logTurnEnded(deps, session, runId, outcome.status);
-  session.turn = null;
+  try {
+    logTurnEnded(deps, session, runId, outcome.status);
+  } finally {
+    session.turn = null;
+  }
   if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
 }
 
@@ -257,8 +260,13 @@ async function runTurn(
     settleTurn(deps, session, runId, outcome);
   } catch {
     if (session.turn?.runId === runId) {
-      logTurnEnded(deps, session, runId, "error");
-      session.turn = null;
+      try {
+        logTurnEnded(deps, session, runId, "error");
+      } catch {
+        // Nobody awaits a turn, so a throw here would be an unhandled rejection.
+      } finally {
+        session.turn = null;
+      }
     }
   }
 }
@@ -289,9 +297,9 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
   session.pendingCompact = false;
+  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const begun = deps.sessions.beginTurn(sessionId);
   const runId = begun.runId;
-  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
@@ -332,8 +340,11 @@ export function interruptTurn(deps: SessionDeps, sessionId: string): void {
       closeOpenToolCalls(deps.db, turn.runId);
       finishRun(deps.db, turn.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
     } catch {}
-    logTurnEnded(deps, session, turn.runId, "interrupted");
-    session.turn = null;
+    try {
+      logTurnEnded(deps, session, turn.runId, "interrupted");
+    } finally {
+      session.turn = null;
+    }
     if (session.steerQueue.length > 0) startTurn(deps, sessionId, "");
   }
 }
