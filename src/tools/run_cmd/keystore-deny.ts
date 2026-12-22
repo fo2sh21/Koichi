@@ -83,6 +83,33 @@ function powershellScriptPath(rest: readonly string[]): string | null {
 
 const SCRIPT_SCAN_MAX_BYTES = 1024 * 1024;
 
+interface PathStat {
+  file: boolean;
+  size: number;
+}
+
+interface ScanCache {
+  stats: Map<string, PathStat | null>;
+  scans: Map<string, boolean>;
+  candidates: Map<string, string | null>;
+  scriptScans: Map<string, string[]>;
+}
+
+function newScanCache(): ScanCache {
+  return { stats: new Map(), scans: new Map(), candidates: new Map(), scriptScans: new Map() };
+}
+
+function statPath(abs: string, cache: ScanCache): PathStat | null {
+  if (cache.stats.has(abs)) return cache.stats.get(abs)!;
+  let result: PathStat | null = null;
+  try {
+    const st = statSync(abs);
+    result = { file: st.isFile(), size: st.size };
+  } catch {}
+  cache.stats.set(abs, result);
+  return result;
+}
+
 function decodeScriptBytes(buf: Buffer): string {
   if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString("utf16le");
   if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
@@ -95,31 +122,41 @@ function decodeScriptBytes(buf: Buffer): string {
   return buf.toString("utf8");
 }
 
-function scanScriptBytes(abs: string, match: (text: string) => boolean, overCap = true): boolean {
-  try {
-    if (statSync(abs).size > SCRIPT_SCAN_MAX_BYTES) return overCap;
-  } catch {
-    return false;
+function scanScriptBytes(
+  abs: string,
+  match: (text: string) => boolean,
+  overCap: boolean,
+  cache: ScanCache,
+  kind: string,
+): boolean {
+  const key = `${kind}:${overCap ? "over" : "under"}:${abs}`;
+  if (cache.scans.has(key)) return cache.scans.get(key)!;
+  let result = false;
+  const st = statPath(abs, cache);
+  if (st === null) {
+    result = false;
+  } else if (st.size > SCRIPT_SCAN_MAX_BYTES) {
+    result = overCap;
+  } else {
+    try {
+      result = match(decodeScriptBytes(readFileSync(abs)));
+    } catch {
+      result = false;
+    }
   }
-  try {
-    return match(decodeScriptBytes(readFileSync(abs)));
-  } catch {
-    return false;
-  }
+  cache.scans.set(key, result);
+  return result;
 }
 
 function powershellScriptMatch(text: string): boolean {
   return POWERSHELL_NEEDLES.some((n) => normalizePowerShellText(text).includes(n));
 }
 
-function scriptHasNeedle(path: string, cwdAbs: string | undefined): boolean {
+function scriptHasNeedle(path: string, cwdAbs: string | undefined, cache: ScanCache): boolean {
   const abs = isAbsolute(path) || cwdAbs === undefined ? path : resolve(cwdAbs, path);
   for (const candidate of /\.ps1$/i.test(abs) ? [abs] : [abs, abs + ".ps1"]) {
-    if (scanScriptBytes(candidate, powershellScriptMatch)) return true;
-    try {
-      statSync(candidate);
-      return false;
-    } catch {}
+    if (scanScriptBytes(candidate, powershellScriptMatch, true, cache, "powershell")) return true;
+    if (statPath(candidate, cache) !== null) return false;
   }
   return false;
 }
@@ -131,40 +168,90 @@ function isScriptRunner(exe: string): boolean {
 const PRELOAD_VALUE_FLAGS = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--preload"]);
 const PYTHON_LONG_VALUE_FLAGS = new Set(["--check-hash-based-pycs"]);
 
-function scriptCandidate(a: string, cwdAbs: string | undefined): string | null {
-  if (SCRIPT_EXT.test(a)) return a;
-  try {
+function scriptCandidate(a: string, cwdAbs: string | undefined, cache: ScanCache): string | null {
+  if (cache.candidates.has(a)) return cache.candidates.get(a)!;
+  let result: string | null = null;
+  if (SCRIPT_EXT.test(a)) {
+    result = a;
+  } else {
     const abs = isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a);
-    if (statSync(abs).isFile()) return a;
-  } catch {}
-  return null;
+    if (statPath(abs, cache)?.file) result = a;
+  }
+  cache.candidates.set(a, result);
+  return result;
 }
 
-function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: string | undefined): string[] {
+function interpreterScriptsOf(
+  exe: string,
+  rest: readonly string[],
+  cwdAbs: string | undefined,
+  cache: ScanCache,
+): string[] {
   if (!isScriptRunner(exe)) return [];
+  const scanKey = `${exe}:${JSON.stringify(rest)}`;
+  if (cache.scriptScans.has(scanKey)) return cache.scriptScans.get(scanKey)!;
   const isPython = exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe);
   const out: string[] = [];
   const take = (value: string | undefined): boolean => {
-    const candidate = value === undefined ? null : scriptCandidate(value, cwdAbs);
+    const candidate = value === undefined ? null : scriptCandidate(value, cwdAbs, cache);
     if (candidate !== null) out.push(candidate);
     return candidate !== null;
   };
+  let testFiles = false;
+  let bunSubcommand = false;
+  let bunPackage = false;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a === "--") {
-      take(rest[i + 1]);
+      if (testFiles) {
+        for (let k = i + 1; k < rest.length; k++) take(rest[k]);
+      } else {
+        take(rest[i + 1]);
+      }
+      cache.scriptScans.set(scanKey, out);
       return out;
     }
-    if (a === "-") return out;
+    if (a === "-") {
+      cache.scriptScans.set(scanKey, out);
+      return out;
+    }
     if (!a.startsWith("-")) {
-      if (exe === "deno" && a === "eval") return out;
-      if (take(a)) return out;
+      if (exe === "deno" && a === "eval") {
+        cache.scriptScans.set(scanKey, out);
+        return out;
+      }
+      if (bunPackage) {
+        bunPackage = false;
+        continue;
+      }
+      if (exe === "bun" && !bunSubcommand) {
+        bunSubcommand = true;
+        if (a === "x") {
+          bunPackage = true;
+          continue;
+        }
+        if (a === "test") {
+          testFiles = true;
+          continue;
+        }
+      }
+      if (testFiles) {
+        take(a);
+        continue;
+      }
+      if (take(a)) {
+        cache.scriptScans.set(scanKey, out);
+        return out;
+      }
       continue;
     }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = eq < 0 ? a : a.slice(0, eq);
-      if (name === "--eval" || name === "--print") return out;
+      if (name === "--eval" || name === "--print") {
+        cache.scriptScans.set(scanKey, out);
+        return out;
+      }
       if (eq >= 0) {
         if (PRELOAD_VALUE_FLAGS.has(name)) take(a.slice(eq + 1));
         continue;
@@ -172,6 +259,10 @@ function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: stri
       if (PRELOAD_VALUE_FLAGS.has(name)) {
         take(rest[i + 1]);
         i++;
+        continue;
+      }
+      if (name === "--test") {
+        testFiles = true;
         continue;
       }
       const valueFlags = isPython ? PYTHON_LONG_VALUE_FLAGS : exe === "deno" ? DENO_LONG_VALUE_FLAGS : NODE_LONG_VALUE_FLAGS;
@@ -182,7 +273,10 @@ function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: stri
       let consumedNext = false;
       for (let j = 1; j < a.length; j++) {
         const ch = a[j]!;
-        if (ch === "c" || ch === "m") return out;
+        if (ch === "c" || ch === "m") {
+          cache.scriptScans.set(scanKey, out);
+          return out;
+        }
         if (ch === "W" || ch === "X") {
           if (j === a.length - 1) consumedNext = true;
           break;
@@ -203,7 +297,10 @@ function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: stri
     let consumedNext = false;
     for (let j = 1; j < a.length; j++) {
       const ch = a[j]!;
-      if (ch === "e" || ch === "p") return out;
+      if (ch === "e" || ch === "p") {
+        cache.scriptScans.set(scanKey, out);
+        return out;
+      }
       if (ch === "r") {
         if (j === a.length - 1) {
           take(rest[i + 1]);
@@ -220,6 +317,7 @@ function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: stri
     }
     if (consumedNext) i++;
   }
+  cache.scriptScans.set(scanKey, out);
   return out;
 }
 
@@ -238,7 +336,7 @@ export function keystoreRawDenyReason(command: string): string | null {
   return null;
 }
 
-function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | null {
+function keystoreDenyDirect(argv: readonly string[], cwdAbs: string | undefined, cache: ScanCache): string | null {
   if (argv.length === 0) return null;
   const exe = exeBaseOf(argv[0]!);
   const rest = argv.slice(1);
@@ -259,9 +357,9 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
     if (powershellEncoded(rest)) return KEYSTORE_REASON;
     if (powershellStdinScript(rest)) return KEYSTORE_REASON;
     const script = powershellScriptPath(rest);
-    if (script !== null && scriptHasNeedle(script, cwdAbs)) return KEYSTORE_REASON;
+    if (script !== null && scriptHasNeedle(script, cwdAbs, cache)) return KEYSTORE_REASON;
     const invoked = powershellCallScriptPath(rest);
-    if (invoked !== null && scriptHasNeedle(invoked, cwdAbs)) return KEYSTORE_REASON;
+    if (invoked !== null && scriptHasNeedle(invoked, cwdAbs, cache)) return KEYSTORE_REASON;
     const text = normalizePowerShellText(rest.join(" "));
     if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
     return null;
@@ -283,16 +381,17 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
   if (code !== null && inlineCodeNeedleHit(code)) {
     return KEYSTORE_REASON;
   }
-  for (const scriptArg of interpreterScriptsOf(exe, rest, cwdAbs)) {
+  for (const scriptArg of interpreterScriptsOf(exe, rest, cwdAbs, cache)) {
     const abs = isAbsolute(scriptArg) || cwdAbs === undefined ? scriptArg : resolve(cwdAbs, scriptArg);
-    if (scanScriptBytes(abs, inlineCodeNeedleHit, false)) return KEYSTORE_REASON;
+    if (scanScriptBytes(abs, inlineCodeNeedleHit, false, cache, "inline")) return KEYSTORE_REASON;
   }
   return null;
 }
 
 export function keystoreDenyReason(argv: readonly string[], cwdAbs?: string): string | null {
+  const cache = newScanCache();
   for (const candidate of [argv, ...wrappedArgvs(argv)]) {
-    const reason = keystoreDenyDirect(candidate, cwdAbs);
+    const reason = keystoreDenyDirect(candidate, cwdAbs, cache);
     if (reason !== null) return reason;
   }
   return null;
