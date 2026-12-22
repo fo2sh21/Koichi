@@ -3,14 +3,20 @@ import { appendEvent, finishRun } from "../../core/event-log.ts";
 import { findOpenEffectApprovals } from "../../core/open-approvals.ts";
 import type { SessionDeps } from "./turns.ts";
 import { extractPendingAsk, runStatus, turnExecBase } from "./turns.ts";
+import type { SessionRecord } from "./store.ts";
 
 export function recoverSessions(deps: SessionDeps): void {
   for (const session of deps.sessions.all()) {
     if (session.turn) continue;
     const latest = session.runIds.at(-1);
     if (!latest) continue;
-    const status = runStatus(deps.db, latest);
     try {
+      for (const runId of session.runIds.slice(0, -1)) sweepStaleRun(deps, session, runId);
+    } catch (e) {
+      logRecoveryFailure(session.sessionId, e);
+    }
+    try {
+      const status = runStatus(deps.db, latest);
       if (status === "paused") {
         const pendingAsk = extractPendingAsk(deps.db, latest);
         if (pendingAsk) {
@@ -30,9 +36,36 @@ export function recoverSessions(deps: SessionDeps): void {
       }
     } catch (e) {
       endOrphaned(deps.db, latest);
-      console.error(`session recovery failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+      logRecoveryFailure(session.sessionId, e);
     }
   }
+}
+
+function logRecoveryFailure(sessionId: string, e: unknown): void {
+  console.error(`session recovery failed for ${sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+}
+
+function sweepStaleRun(deps: SessionDeps, session: SessionRecord, runId: string): void {
+  const status = runStatus(deps.db, runId);
+  if (status !== "paused" && status !== "running" && status !== "proposed" && status !== "approved") return;
+  if (status === "paused" && runStillReferenced(deps, session, runId)) return;
+  endOrphaned(deps.db, runId);
+}
+
+function runStillReferenced(deps: SessionDeps, session: SessionRecord, runId: string): boolean {
+  if (runId === session.sessionId || session.envelopeRun === runId) return true;
+  const child = deps.db.query("SELECT 1 AS x FROM runs WHERE parent_run_id = ? LIMIT 1").get(runId);
+  if (child) return true;
+  const rows = deps.db
+    .query("SELECT payload FROM events WHERE run_id <> ? AND kind IN ('session.handover', 'session.rewound', 'session.forked')")
+    .all(runId) as { payload: string }[];
+  for (const row of rows) {
+    try {
+      const rec = JSON.parse(row.payload) as Record<string, unknown>;
+      if (rec["runId"] === runId || rec["fromRunId"] === runId) return true;
+    } catch {}
+  }
+  return false;
 }
 
 function endOrphaned(db: Database, runId: string): void {
