@@ -37,6 +37,11 @@ export function ledgerBreach(
       if (target.wholeTree) treePaths.push(shown);
     }
   }
+  if (toolName === "delete_path" || toolName === "move_path") {
+    const rec = (args ?? {}) as Record<string, unknown>;
+    const src = toolName === "delete_path" ? rec.path : rec.from;
+    if (typeof src === "string") treePaths.push(src);
+  }
   const call = { tool: toolName, args, projectRoot: rc.opts.projectRoot, writePaths };
   for (const entry of active) {
     if (entry.kind !== "rule" || entry.confirmed !== true) continue;
