@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readDbBlob } from "../../core/db-blobs.ts";
-import { scrubSecrets } from "../../core/event-log.ts";
-import { scrubStringWithFlag } from "../../core/scrub.ts";
+import { isSecretKeyName, scrubSecrets } from "../../core/event-log.ts";
+import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag } from "../../core/scrub.ts";
 import { sessionTurnRuns } from "../../core/session-projections.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { existingStateSubdir, readBlob, readManifest, sha256Hex } from "../../core/state-dir.ts";
@@ -129,7 +129,19 @@ function scrubManifestValue(value: unknown, key?: string): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = scrubManifestValue(v, k);
+      let nk = scrubSecretValuesOnlyWithFlag(k).out;
+      if (Object.prototype.hasOwnProperty.call(out, nk)) {
+        let n = 2;
+        while (Object.prototype.hasOwnProperty.call(out, `${nk}__${n}`)) n++;
+        nk = `${nk}__${n}`;
+      }
+      if ((isSecretKeyName(nk) || isSecretKeyName(k)) && typeof v === "string") {
+        out[nk] = "[REDACTED]";
+      } else if (k === "projectRootReal" && typeof v === "string") {
+        out[nk] = v;
+      } else {
+        out[nk] = scrubManifestValue(v, k);
+      }
     }
     return out;
   }

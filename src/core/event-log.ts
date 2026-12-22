@@ -1281,7 +1281,7 @@ function scrubSecretValuesWithFlag(s: string): { out: string; matchedSecretValue
   return scrubStringWithFlag(s);
 }
 
-function isSecretKeyName(key: string): boolean {
+export function isSecretKeyName(key: string): boolean {
   const lower = key.toLowerCase();
   if (TELEMETRY_SAFE_KEYS.has(lower)) return false;
   return SECRET_SUBSTRINGS.some((s) => lower.includes(s));
