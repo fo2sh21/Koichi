@@ -433,7 +433,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       filePlan?.commit();
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
-        const inStored = ingestTranscriptItems(db, inputs);
+        const inStored = ingestTranscriptItems(db, inputs, rc.opts.promptParts);
         const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         recordUserRules(rc, inEvent.seq, inputs, inStored.items, rc.opts.promptParts);
         appended.push(...inStored.items);

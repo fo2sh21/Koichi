@@ -90,12 +90,13 @@ export function recordUserRules(
 ): void {
   if (!ledgerEnabled(rc)) return;
   const fromAgent = promptParts?.some((p) => p.origin === "agent") === true;
+  const text = fromAgent ? humanText(promptParts!) : "";
   let chainSeq: number | undefined;
   entries.forEach((entry, i) => {
     const item = stored[i];
     if (entry.source !== "user" || item?.kind !== "user_text") return;
-    const text = fromAgent ? humanText(promptParts!) : item.text;
-    for (const rule of extractUserRules(text, USER_RULES_PER_MESSAGE)) {
+    const body = fromAgent ? text : item.text;
+    for (const rule of extractUserRules(body, USER_RULES_PER_MESSAGE)) {
       chainSeq ??= chainSeqOf(rc.db, rc.runId, seq);
       addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text: rule, source: "user_message", seq: chainSeq });
     }

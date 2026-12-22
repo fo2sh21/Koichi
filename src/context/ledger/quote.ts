@@ -11,6 +11,7 @@ interface AppendMeta {
   itemKind?: unknown;
   source?: unknown;
   blobRef?: unknown;
+  humanText?: unknown;
 }
 
 export function chainUserMessages(db: Database, runId: string): UserMessage[] {
@@ -29,7 +30,12 @@ export function chainUserMessages(db: Database, runId: string): UserMessage[] {
       if (!Array.isArray(items)) continue;
       const texts: string[] = [];
       for (const m of items) {
-        if (m?.itemKind !== "user_text" || m.source !== "user" || typeof m.blobRef !== "string") continue;
+        if (m?.itemKind !== "user_text" || m.source !== "user") continue;
+        if (typeof m.humanText === "string") {
+          if (m.humanText !== "") texts.push(m.humanText);
+          continue;
+        }
+        if (typeof m.blobRef !== "string") continue;
         const item = loadTranscriptItem(db, m.blobRef);
         if (item.kind === "user_text") texts.push(item.text);
       }

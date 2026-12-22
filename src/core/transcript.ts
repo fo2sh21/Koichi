@@ -3,6 +3,7 @@ import { appendEvent, scrubSecrets, withEventTransaction, type LogEvent } from "
 import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue } from "./state-dir.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
+import type { PromptPart } from "../graph/engine/types.ts";
 
 export type ReasoningField = "reasoning_content" | "reasoning" | "thinking" | "redacted_thinking";
 
@@ -186,6 +187,7 @@ export interface TranscriptItemMeta {
   blobRef: string;
   toolCallId?: string;
   toolCallIds?: string[];
+  humanText?: string;
 }
 
 export interface StoredTranscriptItems {
@@ -196,12 +198,25 @@ export interface StoredTranscriptItems {
 }
 
 /** Call inside the event transaction that logs the items, so blobs and events commit together. */
-export function ingestTranscriptItems(db: Database, entries: readonly TranscriptEntry[]): StoredTranscriptItems {
+export function ingestTranscriptItems(
+  db: Database,
+  entries: readonly TranscriptEntry[],
+  promptParts?: readonly PromptPart[],
+): StoredTranscriptItems {
   for (const { source, item } of entries) {
     if (!ALLOWED_SOURCES[item.kind]?.includes(source)) throw new Error(`transcript item ${item.kind} cannot come from source ${source}`);
     if (item.kind === "attachment" && (!item.name || /[/\\]/.test(item.name) || item.name === "." || item.name === "..")) {
       throw new Error(`attachment name must be a base name: ${item.name}`);
     }
+  }
+  let human: string | undefined;
+  if (promptParts?.some((p) => p.origin === "agent") === true) {
+    const text = promptParts
+      .filter((p) => p.origin === "human")
+      .map((p) => p.text)
+      .join("\n\n");
+    const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
+    human = scrubbed.kind === "user_text" ? scrubbed.text : "";
   }
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
   entries.forEach(({ source, item: raw }, idx) => {
@@ -212,15 +227,56 @@ export function ingestTranscriptItems(db: Database, entries: readonly Transcript
     const meta: TranscriptItemMeta = { idx, role: roleOf(s.item), itemKind: s.item.kind, source, blobRef };
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
+    if (human !== undefined && s.item.kind === "user_text" && source === "user") meta.humanText = human;
     out.items.push(s.item);
     out.meta.push(meta);
   });
   return out;
 }
 
-export function appendTranscript(db: Database, runId: string, entries: readonly TranscriptEntry[]): { event: LogEvent; stored: StoredTranscriptItems } {
+function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: string): void {
+  const wanted = new Set<string>();
+  for (const m of meta) {
+    if (m.itemKind === "user_text" && m.source === "user" && m.humanText === undefined) wanted.add(m.blobRef);
+  }
+  if (wanted.size === 0) return;
+  const rows = db
+    .query("SELECT payload FROM events WHERE run_id = ? AND actor = 'kernel' AND kind = 'transcript.append' ORDER BY seq")
+    .all(fromRunId) as { payload: string }[];
+  const human = new Set<string>();
+  const found = new Map<string, string>();
+  for (const r of rows) {
+    let items: unknown;
+    try {
+      items = (JSON.parse(r.payload) as { items?: unknown }).items;
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(items)) continue;
+    for (const raw of items) {
+      const m = raw as { itemKind?: unknown; source?: unknown; blobRef?: unknown; humanText?: unknown };
+      if (m?.itemKind !== "user_text" || m.source !== "user" || typeof m.blobRef !== "string" || !wanted.has(m.blobRef)) continue;
+      if (typeof m.humanText === "string") found.set(m.blobRef, m.humanText);
+      else human.add(m.blobRef);
+    }
+  }
+  for (const m of meta) {
+    if (m.itemKind !== "user_text" || m.source !== "user" || m.humanText !== undefined) continue;
+    if (human.has(m.blobRef)) continue;
+    const text = found.get(m.blobRef);
+    if (text !== undefined) m.humanText = text;
+  }
+}
+
+export function appendTranscript(
+  db: Database,
+  runId: string,
+  entries: readonly TranscriptEntry[],
+  fromRunId?: string,
+): { event: LogEvent; stored: StoredTranscriptItems } {
   return withEventTransaction(db, () => {
     const stored = ingestTranscriptItems(db, entries);
+    if (fromRunId !== undefined) restoreHumanText(db, stored.meta, fromRunId);
     const event = appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
     return { event, stored };
   });

@@ -204,7 +204,7 @@ export function appendHandover(
   toPin: HandoverPin,
   cut?: { seq: number },
 ): { transcriptRefs: string[] } {
-  const transcriptRefs = seed.items.length > 0 ? appendTranscript(db, runId, seed.items).stored.meta.map((m) => m.blobRef) : [];
+  const transcriptRefs = seed.items.length > 0 ? appendTranscript(db, runId, seed.items, fromRunId).stored.meta.map((m) => m.blobRef) : [];
   appendEvent(
     db,
     runId,
