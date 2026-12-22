@@ -258,12 +258,6 @@ export async function runCompaction(
     rc.seenReads.clear();
     rc.usageMark = null;
   }
-  if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
-    await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
-      const reply = await sender([{ kind: "user_text", text: prompt }], undefined, { noTools: true, purpose: "auto_pin" });
-      return reply.error !== undefined || reply.stop === true ? null : reply.text;
-    });
-  }
   let rotated: string | undefined;
   if (result.steps.some((s) => s.strategy === "summarize") && rc.opts.profile?.sessionHeader) {
     rotated = newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
@@ -277,6 +271,12 @@ export async function runCompaction(
       { nodeId, level, steps: result.steps, tokens: result.tokens, underTarget: result.underTarget, ...(rotated ? { sessionId: rotated } : {}) },
       { actor: "kernel" },
     );
+  }
+  if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
+    await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
+      const reply = await sender([{ kind: "user_text", text: prompt }], undefined, { noTools: true, purpose: "auto_pin" });
+      return reply.error !== undefined || reply.stop === true ? null : reply.text;
+    });
   }
   return rotated ? { ok: true, result, sessionId: rotated } : { ok: true, result };
 }
