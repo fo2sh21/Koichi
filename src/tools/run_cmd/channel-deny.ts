@@ -1,8 +1,9 @@
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, posix, resolve } from "node:path";
 import { APP_DIR } from "../../core/app-name.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
+import { wrappedArgvs } from "./keystore-unwrap.ts";
 import { exeBaseOf } from "./table.ts";
 
 function endpointFor(stateDir: string | undefined): string | null {
@@ -20,15 +21,15 @@ function namesLiveEndpoint(token: string, endpoint: string): boolean {
 }
 
 function isHarnessCliScript(token: string): boolean {
-  const norm = token.replace(/\\/g, "/");
-  return norm.endsWith("src/runtime/cli.ts");
+  const norm = posix.normalize(token.replace(/\\/g, "/")).toLowerCase();
+  return norm === "src/runtime/cli.ts" || norm.endsWith("/src/runtime/cli.ts");
 }
 
 export function isHarnessCli(argv: readonly string[]): boolean {
   if (argv.length === 0) return false;
   const exe = exeBaseOf(argv[0]!);
   if (exe === "koichi") return true;
-  if (exe === "bun" || exe === "node") {
+  if (exe === "bun" || exe === "node" || exe === "deno") {
     return argv.slice(1).some((t) => isHarnessCliScript(t));
   }
   return false;
@@ -70,24 +71,27 @@ export function channelDenyReason(
 ): string | null {
   const liveDir = ctx.stateDir ?? defaultStateDir();
   const endpoint = endpointFor(ctx.stateDir);
-  for (const token of argv) {
-    if (endpoint && namesLiveEndpoint(token, endpoint)) {
-      return "run_cmd may not name the live daemon endpoint";
+  const candidates = [argv, ...wrappedArgvs(argv)];
+  for (const candidate of candidates) {
+    for (const token of candidate) {
+      if (endpoint && namesLiveEndpoint(token, endpoint)) {
+        return "run_cmd may not name the live daemon endpoint";
+      }
+      if (namesLivePipe(token)) {
+        return "run_cmd may not name the live daemon endpoint";
+      }
     }
-    if (namesLivePipe(token)) {
-      return "run_cmd may not name the live daemon endpoint";
+    if (isHarnessCli(candidate)) {
+      const explicit = explicitStateDir(candidate);
+      if (explicit === undefined) {
+        return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+      }
+      const resolved = isAbsolute(explicit) ? explicit : resolve(ctx.cwdAbs, explicit);
+      if (sameDir(resolved, liveDir)) {
+        return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+      }
+      if (candidate === argv) return null;
     }
-  }
-  if (isHarnessCli(argv)) {
-    const explicit = explicitStateDir(argv);
-    if (explicit === undefined) {
-      return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
-    }
-    const candidate = isAbsolute(explicit) ? explicit : resolve(ctx.cwdAbs, explicit);
-    if (sameDir(candidate, liveDir)) {
-      return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
-    }
-    return null;
   }
   return keystoreDenyReason(argv, ctx.cwdAbs);
 }
