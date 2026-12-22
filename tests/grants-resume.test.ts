@@ -127,7 +127,7 @@ describe("grants resume: run grant on resume", () => {
       const done = await resumeGraph(db, "run-grant", { ...common, humanApprovalId: "a3" });
       expect(done.status).toBe("succeeded");
       expect(readFileSync(join(ext, "b.txt"), "utf8")).toBe("b");
-      expect(evts(db, "run-grant", "grant.recorded")).toHaveLength(1);
+      expect(evts(db, "run-grant", "grant.recorded")).toHaveLength(0);
       expect(payloads(db, "run-grant", "ask.resolved")[0]).toEqual({ humanApprovalId: "a1" });
       const approved = payloads(db, "run-grant", "tool.approved");
       expect(approved).toHaveLength(2);

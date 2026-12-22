@@ -131,7 +131,7 @@ describe("handover follow-ups: provenance, grants, toolsets, old logs", () => {
       const done1 = await resumeGraph(db, "grant-1", { ...common, provider: firstProvider, humanApprovalId: "a2" });
       expect(done1.status).toBe("succeeded");
       expect(readFileSync(join(ext, "a.txt"), "utf8")).toBe("a");
-      expect(readRun(db, "grant-1").filter((e) => e.kind === "grant.recorded")).toHaveLength(1);
+      expect(readRun(db, "grant-1").filter((e) => e.kind === "grant.recorded")).toHaveLength(0);
       const secondProvider = scripted([
         { proposals: [{ tool: "write_file", args }] },
         { finalAnswer: "done", stopReason: "completed" },

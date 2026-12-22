@@ -103,7 +103,7 @@ export function denyPendingAsk(db: Database, runId: string, pending: PendingProp
 export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): GrantRecord | null {
   const registry = ctx.registry;
   const { args, verdict } = pendingCheck(db, runId, pending, ctx);
-  if (verdict.verdict === "deny") return null;
+  if (verdict.verdict === "deny" || verdict.classification?.outsideWrite === true) return null;
   const rc: LedgerBreachContext = {
     db,
     runId,
