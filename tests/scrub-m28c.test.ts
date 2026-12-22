@@ -243,7 +243,7 @@ describe("JSON leaf scrubbing", () => {
     const hugeOut = scrubSecrets(huge) as string;
     expect(hugeOut).not.toContain(skVal);
     expect(hugeOut).toContain("[REDACTED:VALUE]");
-    expect(hugeOut).toContain('"db_password":"hunter2"');
+    expect(hugeOut).toContain('"db_password":"[REDACTED]"');
 
     const withProto = '{"__proto__":{"db_password":"hunter2"},"ok":"v"}';
     expect(scrubSecrets(withProto)).toBe('{"__proto__":{"db_password":"[REDACTED]"},"ok":"v"}');

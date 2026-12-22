@@ -295,7 +295,9 @@ function walkJsonValue(
 }
 
 function scrubStringLargeWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
-  const { spans, hasSecret } = collectAllSpans(value, false, true);
+  const trimmed = value.trimStart();
+  const isJsonLike = trimmed.startsWith("{") || trimmed.startsWith("[");
+  const { spans, hasSecret } = collectAllSpans(value, false, true, isJsonLike);
   if (spans.length === 0) return { out: value, matchedSecretValue: false };
   return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
 }
