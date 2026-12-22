@@ -362,8 +362,18 @@ export function scrubStringWithFlag(value: string): { out: string; matchedSecret
         matchedSecretValue: state.secretSuspect,
       };
     }
+    const { spans, hasSecret } = collectAllSpans(value, false, false, true, true);
+    if (spans.length === 0) return { out: value, matchedSecretValue: false };
+    return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
   }
   return scrubValueWithFlag(value);
+}
+
+export function scrubJsonFieldsInText(value: string): string {
+  if (!value.includes('"') || !value.includes(':')) return value;
+  const { spans } = collectAllSpans(value, false, false, true, true);
+  if (spans.length === 0) return value;
+  return renderPrefix(value, spans, value.length);
 }
 
 export const StreamScrubber = createStreamScrubberClass({
