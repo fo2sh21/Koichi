@@ -10,6 +10,7 @@ import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
 import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
 import { loadOperatorConfig } from "../../../config/trust.ts";
+import { scrubSecrets } from "../../../core/event-log.ts";
 import { windowView } from "./windows.ts";
 import type { DialectProfile } from "../../../providers/profiles.ts";
 import { profileFor as registryProfileFor, splitSpec } from "../../provider-registry.ts";
@@ -311,7 +312,10 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
         providers: Object.keys(loaded.config.providers ?? {}),
         defaultSpec: loaded.config.provider ?? null,
       };
-    } catch {}
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      cfg = { ...cfg, parseError: String(scrubSecrets(message)) };
+    }
   }
   const providerConfig = (name: string): ProviderConfig | undefined =>
     Object.hasOwn(providersByName, name) ? providersByName[name] : undefined;
