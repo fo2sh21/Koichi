@@ -2,7 +2,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "../fold/hops.ts";
 import { foldLedger, type LedgerEvent } from "./ledger.ts";
-import { chainSeqOf, ledgerEvents } from "./store.ts";
+import { activeBranchSpans, chainSeqOf, ledgerEvents } from "./store.ts";
 
 export interface ForkPoint {
   runId: string;
@@ -43,8 +43,9 @@ export function carryLedgerToFork(db: Database, fromSessionId: string, toSession
     if (e.id < at.eventId) byId.set(e.id, e);
   }
   const seen = new Set<string>();
+  const activeRuns = new Set(activeBranchSpans(db, fromSessionId).map((s) => s.runId));
   for (const runId of [at.runId, ...sourceRuns(db, fromSessionId)]) {
-    if (seen.has(runId) || !lineageIncludesFork(db, runId, at)) continue;
+    if (seen.has(runId) || !activeRuns.has(runId) || !lineageIncludesFork(db, runId, at)) continue;
     seen.add(runId);
     for (const e of db.query(ADDED_FROM).all(runId, at.eventId) as LedgerEvent[]) {
       if (quotesBeforeFork(e, forkSeq)) byId.set(e.id, e);
