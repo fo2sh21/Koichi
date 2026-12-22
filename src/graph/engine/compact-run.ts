@@ -263,7 +263,7 @@ export async function runCompaction(
       onStep: (steps, tokens) => { committed = { steps: [...steps], tokens }; },
     });
   } catch (e) {
-    if (committed && committed.steps.some((s) => s.strategy === "summarize")) logCompacted(committed.steps, committed.tokens);
+    if (committed && committed.steps.length > 0) logCompacted(committed.steps, committed.tokens);
     if (e instanceof SummaryFailed) {
       appendEvent(rc.db, rc.runId, "governor.compaction_failed", { nodeId, level, attempts: e.attempts }, { actor: "kernel" });
       return { ok: false, reason: "summary_failed", attempts: e.attempts };

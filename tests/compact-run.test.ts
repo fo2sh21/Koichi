@@ -210,7 +210,10 @@ describe("compact-run", () => {
     expect(provider.requests).toHaveLength(9);
     const failed = summaryEvents(db, "summary-fail", "governor.compaction_failed");
     expect(failed).toHaveLength(1);
-    expect(summaryEvents(db, "summary-fail", "governor.compacted")).toHaveLength(0);
+    const compacted = summaryEvents(db, "summary-fail", "governor.compacted");
+    expect(compacted).toHaveLength(1);
+    const steps = compacted[0]!.payload.steps as { strategy: string }[];
+    expect(steps.map((s) => s.strategy)).toEqual(["mask"]);
     const kinds = readRun(db, "summary-fail").filter((e) => e.kind === "transcript.rewrite").map((e) => (JSON.parse(e.payload) as { kind: string }).kind);
     expect(kinds).toContain("mask");
     expect(kinds).not.toContain("compaction");
