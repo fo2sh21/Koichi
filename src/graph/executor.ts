@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
-import { appendEvent, setRunStatus, startRun, sweepOrphans } from "../core/event-log.ts";
+import { appendEvent, setRunStatus, startRun, sweepOrphans, withEventTransaction } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
 import { settleWorkspace } from "./engine/model-written.ts";
@@ -11,6 +11,9 @@ import { DESUGAR_VERSION } from "./desugar-version.ts";
 import { evaluatePlanGate, pinInitialConstraints } from "./gate.ts";
 import { appendHandover, buildHandoverSeed } from "../core/handover.ts";
 import { createCheckpoint } from "../core/checkpoints.ts";
+import { ingestTranscriptItems, scrubTranscriptItem, type TranscriptEntry } from "../core/transcript.ts";
+import { recordUserRules } from "./engine/ledger-hooks.ts";
+import { entryPromptOf, undeliveredInput } from "./engine/undelivered-input.ts";
 import { type GraphManifestSpec } from "./nodes.ts";
 
 export type {
@@ -76,13 +79,26 @@ export async function runGraph(
       ? withLogWriteRetry("handover.seed", () => buildHandoverSeed(db, opts.handover!.fromRunId, opts.handover!.untilSeq))
       : null;
     if (handoverSeed && opts.handover) {
-      if (opts.handover.note) handoverSeed.items.push({ source: "harness", item: { kind: "note", text: opts.handover.note } });
+      const carried = undeliveredInput(db, opts.stateDir, opts.handover.fromRunId, opts.handover.untilSeq);
+      const ownPrompt = entryPromptOf(manifest);
+      const ownScrubbed = ownPrompt !== undefined ? scrubTranscriptItem({ kind: "user_text", text: ownPrompt }).item : undefined;
+      const carry = carried && !(ownScrubbed?.kind === "user_text" && ownScrubbed.text === carried.item.text) ? carried : null;
+      if (opts.handover.note && !carry) handoverSeed.items.push({ source: "harness", item: { kind: "note", text: opts.handover.note } });
       const cut = opts.handover.untilSeq === undefined ? undefined : { seq: opts.handover.untilSeq };
       withLogWriteRetry("session.handover", () =>
-        appendHandover(db, runId, opts.handover!.fromRunId, handoverSeed, {
-          snapshotHash: desugared.registrySnapshot.snapshotHash,
-          registryVersion: desugared.registrySnapshot.registryVersion ?? null,
-        }, cut),
+        withEventTransaction(db, () => {
+          appendHandover(db, runId, opts.handover!.fromRunId, handoverSeed, {
+            snapshotHash: desugared.registrySnapshot.snapshotHash,
+            registryVersion: desugared.registrySnapshot.registryVersion ?? null,
+          }, cut);
+          if (carry) {
+            const entries: TranscriptEntry[] = [{ source: "user", item: carry.item }];
+            if (opts.handover!.note) entries.push({ source: "harness", item: { kind: "note", text: opts.handover!.note } });
+            const stored = ingestTranscriptItems(db, entries, carry.parts);
+            const ev = appendEvent(db, runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
+            recordUserRules({ db, runId, opts }, ev.seq, entries, stored.items, carry.parts);
+          }
+        }),
       );
     }
     withLogWriteRetry("pinInitialConstraints", () => pinInitialConstraints(db, runId, desugared.constraints));
