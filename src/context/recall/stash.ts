@@ -48,12 +48,17 @@ function callsByRow(rows: readonly LiveRow[]): Map<number, { name: string; args:
     const r = rows[i]!;
     if (r.item.kind !== "assistant") continue;
     const calls = r.item.toolCalls;
-    const ids = new Set(calls.map((c) => c.id));
+    const unused = new Map<string, typeof calls>();
+    for (const call of calls) {
+      const list = unused.get(call.id);
+      if (list) list.push(call);
+      else unused.set(call.id, [call]);
+    }
     let end = i;
     while (end + 1 < rows.length) {
       const next = rows[end + 1]!.item;
-      if (next.kind !== "tool_result" || !ids.has(next.toolCallId)) break;
-      const call = calls.find((c) => c.id === next.toolCallId);
+      if (next.kind !== "tool_result" || !unused.has(next.toolCallId)) break;
+      const call = unused.get(next.toolCallId)!.shift();
       if (call) out.set(end + 1, { name: call.name, args: call.args });
       end++;
     }
