@@ -176,9 +176,11 @@ describe("rt8 private key bodies are scrubbed", () => {
     const sc = new StreamScrubber();
     const wrappedNoise = `${h}\n${("A".repeat(64) + "\n").repeat(4000)}`;
     const streamStarted = performance.now();
-    let emitted = 0;
-    for (let k = 0; k < wrappedNoise.length; k += 256) emitted += sc.push(wrappedNoise.slice(k, k + 256)).length;
-    expect(emitted).toBeGreaterThan(wrappedNoise.length / 2);
+    let emitted = "";
+    for (let k = 0; k < wrappedNoise.length; k += 256) emitted += sc.push(wrappedNoise.slice(k, k + 256));
+    emitted += sc.flush();
+    expect(emitted).toContain("[REDACTED:VALUE]");
+    expect(emitted).not.toContain("A".repeat(16));
     expect(performance.now() - streamStarted).toBeLessThan(5000);
   });
 });

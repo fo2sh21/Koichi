@@ -1,6 +1,9 @@
 import { HOME_DIR } from "./scrub-home.ts";
 import type { JsonHoldInfo } from "./scrub-json-fields.ts";
 import type { PatternHoldInfo } from "./scrub-pattern-hold.ts";
+import { PemHold, findUnclosedPemHeader } from "./scrub-pem-hold.ts";
+
+const PEM_MARKER = "[REDACTED:VALUE]";
 
 const DEFAULT_STREAM_TAIL = 128;
 const MAX_HOLD_CHARS = 64 * 1024;
@@ -84,12 +87,16 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
   return class StreamScrubber {
     private buf = "";
     private prevIsWord = false;
-    private hold: HoldState | PatternHoldState | null = null;
+    private hold: HoldState | PatternHoldState | PemHold | null = null;
     private heldPrevIsWord = false;
 
     push(chunk: string): string {
       if (chunk.length === 0) return "";
-      if (this.hold) return this.hold.kind === "json" ? this.feedHold(chunk) : this.feedPatternHold(chunk);
+      if (this.hold) {
+        if (this.hold.kind === "json") return this.feedHold(chunk);
+        if (this.hold.kind === "pattern") return this.feedPatternHold(chunk);
+        return this.feedPemHold(chunk);
+      }
       this.buf += chunk;
       // Cover 9x expansion for doubly percent-encoded loaded secrets.
       const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength() * 9, HOME_DIR.length);
@@ -106,6 +113,15 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       if (cut <= 0) return "";
 
       const { spans, holdFrom, hold } = deps.collectAllSpans(this.buf, this.prevIsWord);
+      const pem = findUnclosedPemHeader(this.buf);
+      if (pem && pem.start < cut && !(hold && hold.kind !== "pattern" && holdFrom !== undefined && holdFrom !== null && holdFrom < cut)) {
+        const out = deps.renderPrefix(this.buf, spans, pem.start);
+        const prevBefore = pem.start > 0 ? /\w/.test(this.buf[pem.start - 1]!) : this.prevIsWord;
+        const seg = this.buf.slice(pem.start + pem.length);
+        this.buf = "";
+        this.prevIsWord = prevBefore;
+        return out + PEM_MARKER + this.enterPemHold(seg);
+      }
       if (hold && holdFrom !== undefined && holdFrom !== null && holdFrom < cut) {
         const out = deps.renderPrefix(this.buf, spans, holdFrom);
         const prevBefore = holdFrom > 0 ? /\w/.test(this.buf[holdFrom - 1]!) : this.prevIsWord;
@@ -131,6 +147,26 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       this.prevIsWord = /\w/.test(this.buf[cut - 1]!);
       this.buf = this.buf.slice(cut);
       return out;
+    }
+
+    private enterPemHold(seg: string): string {
+      const hold = new PemHold();
+      const res = hold.feed(seg);
+      if (!res.done) {
+        this.hold = hold;
+        return "";
+      }
+      this.prevIsWord = res.out.length > 0 ? /\w/.test(res.out[res.out.length - 1]!) : false;
+      return res.out + (res.remaining ? this.push(res.remaining) : "");
+    }
+
+    private feedPemHold(chunk: string): string {
+      const hold = this.hold as PemHold;
+      const res = hold.feed(chunk);
+      if (!res.done) return res.out;
+      this.hold = null;
+      this.prevIsWord = res.out.length > 0 ? /\w/.test(res.out[res.out.length - 1]!) : false;
+      return res.out + (res.remaining ? this.push(res.remaining) : "");
     }
 
     private enterHold(seg: string, rel: number, hold: JsonHoldInfo, prevBefore: boolean): string {
@@ -233,6 +269,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         this.hold = null;
         this.buf = "";
         this.prevIsWord = false;
+        if (h.kind === "pem") return h.flush();
         if (h.skipping) return "";
         if (h.kind === "pattern") return "[REDACTED:VALUE]";
         return h.header + "[REDACTED]";
