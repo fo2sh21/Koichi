@@ -6,7 +6,8 @@ export interface JsonFieldReplacement {
 
 export interface JsonHoldInfo {
   valueStart: number;
-  kind: "string" | "array" | "object";
+  kind: "string" | "array" | "object" | "ws";
+  keyPrefix?: string;
 }
 
 interface Frame {
@@ -77,9 +78,13 @@ export function scanJsonSecretFieldValues(
       i = keyRes.end;
       continue;
     }
+    const colon = j;
     j = skipWs(text, j + 1);
     if (j >= n) {
-      if (!atEnd) holdFrom = quote;
+      if (!atEnd) {
+        holdFrom = quote;
+        hold = { valueStart: j, kind: "ws", keyPrefix: text.slice(quote, colon + 1) };
+      }
       break;
     }
     const ch = text.charCodeAt(j);

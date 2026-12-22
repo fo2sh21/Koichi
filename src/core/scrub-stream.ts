@@ -41,6 +41,13 @@ interface HoldState {
   parser: HoldParser;
   skipping: boolean;
   closeEmit: string;
+  stripPrefixLen: number;
+}
+
+interface WsHoldState {
+  kind: "ws";
+  keyPrefix: string;
+  prevIsWordBefore: boolean;
 }
 
 interface PatternHoldState {
@@ -87,13 +94,14 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
   return class StreamScrubber {
     private buf = "";
     private prevIsWord = false;
-    private hold: HoldState | PatternHoldState | PemHold | null = null;
+    private hold: HoldState | WsHoldState | PatternHoldState | PemHold | null = null;
     private heldPrevIsWord = false;
 
     push(chunk: string): string {
       if (chunk.length === 0) return "";
       if (this.hold) {
         if (this.hold.kind === "json") return this.feedHold(chunk);
+        if (this.hold.kind === "ws") return this.feedWsHold(chunk);
         if (this.hold.kind === "pattern") return this.feedPatternHold(chunk);
         return this.feedPemHold(chunk);
       }
@@ -123,9 +131,16 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         return out + PEM_MARKER + this.enterPemHold(seg);
       }
       if (hold && holdFrom !== undefined && holdFrom !== null && holdFrom < cut) {
-        const out = deps.renderPrefix(this.buf, spans, holdFrom);
         const prevBefore = holdFrom > 0 ? /\w/.test(this.buf[holdFrom - 1]!) : this.prevIsWord;
         const seg = this.buf.slice(holdFrom);
+        if (hold.kind === "ws") {
+          const fullOut = deps.renderPrefix(this.buf, spans, this.buf.length);
+          this.buf = "";
+          this.prevIsWord = false;
+          this.hold = { kind: "ws", keyPrefix: hold.keyPrefix ?? "", prevIsWordBefore: prevBefore };
+          return fullOut;
+        }
+        const out = deps.renderPrefix(this.buf, spans, holdFrom);
         this.buf = "";
         this.prevIsWord = prevBefore;
         if (hold.kind === "pattern") return out + this.enterPatternHold(seg, hold);
@@ -188,6 +203,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         parser,
         skipping: false,
         closeEmit: isString ? '"' : "",
+        stripPrefixLen: 0,
       };
       if (seg.length > MAX_HOLD_CHARS) {
         this.hold.chunks = [];
@@ -197,6 +213,45 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         return header + "[REDACTED]";
       }
       return "";
+    }
+
+    private feedWsHold(chunk: string): string {
+      const h = this.hold as WsHoldState;
+      let i = 0;
+      while (i < chunk.length) {
+        const c = chunk.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+        else break;
+      }
+      const wsOut = chunk.slice(0, i);
+      if (i === chunk.length) return wsOut;
+      const ch = chunk[i]!;
+      if (ch === '"' || ch === "{" || ch === "[") {
+        const isString = ch === '"';
+        const kind: HoldParser["kind"] = isString ? "string" : ch === "{" ? "object" : "array";
+        const parser: HoldParser = {
+          kind,
+          escape: false,
+          inString: false,
+          stack: kind === "string" ? [] : [kind === "array" ? "]" : "}"],
+        };
+        this.heldPrevIsWord = false;
+        this.hold = {
+          kind: "json",
+          header: h.keyPrefix + (isString ? '"' : ""),
+          chunks: [h.keyPrefix + ch],
+          len: 1,
+          parser,
+          skipping: false,
+          closeEmit: isString ? '"' : "",
+          stripPrefixLen: h.keyPrefix.length,
+        };
+        const rest = chunk.slice(i + 1);
+        return wsOut + (rest ? this.feedHold(rest) : "");
+      }
+      this.hold = null;
+      this.prevIsWord = false;
+      return wsOut + this.push(chunk.slice(i));
     }
 
     private enterPatternHold(seg: string, hold: PatternHoldInfo): string {
@@ -241,7 +296,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       }
       const consumed = closeIndex === -1 ? chunk.length : closeIndex + 1;
       if (h.len + consumed > MAX_HOLD_CHARS) {
-        const emitted = h.header + "[REDACTED]";
+        const emitted = h.header.slice(h.stripPrefixLen) + "[REDACTED]";
         h.chunks = [];
         h.len = 0;
         h.skipping = true;
@@ -257,7 +312,16 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       const fullHeld = h.chunks.join("");
       this.hold = null;
       const { spans } = deps.collectAllSpans(fullHeld, this.heldPrevIsWord);
-      const emitted = deps.renderPrefix(fullHeld, spans, fullHeld.length);
+      let emitted: string;
+      if (h.stripPrefixLen > 0) {
+        const plen = h.stripPrefixLen;
+        const shifted = spans
+          .filter((s) => s.start >= plen)
+          .map((s) => ({ ...s, start: s.start - plen, end: s.end - plen }));
+        emitted = deps.renderPrefix(fullHeld.slice(plen), shifted, fullHeld.length - plen);
+      } else {
+        emitted = deps.renderPrefix(fullHeld, spans, fullHeld.length);
+      }
       this.prevIsWord = emitted.length > 0 ? /\w/.test(emitted[emitted.length - 1]!) : this.heldPrevIsWord;
       const suffix = chunk.slice(closeIndex + 1);
       return emitted + (suffix ? this.push(suffix) : "");
@@ -270,9 +334,10 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         this.buf = "";
         this.prevIsWord = false;
         if (h.kind === "pem") return h.flush();
+        if (h.kind === "ws") return "";
         if (h.skipping) return "";
         if (h.kind === "pattern") return "[REDACTED:VALUE]";
-        return h.header + "[REDACTED]";
+        return h.header.slice(h.stripPrefixLen) + "[REDACTED]";
       }
       if (this.buf.length === 0) {
         this.prevIsWord = false;
