@@ -289,6 +289,24 @@ function under(rel: string, rule: string): boolean {
   return rel === r || rel.startsWith(`${r}/`);
 }
 
+function covers(treeRel: string, ruleRel: string): boolean {
+  if (treeRel === "") return true;
+  return ruleRel === treeRel || ruleRel.startsWith(`${treeRel}/`);
+}
+
+export function ruleTreeBreach(m: RuleMatcher, call: ProposedCall, treePaths: readonly string[]): string | null {
+  if (m.kind !== "path") return null;
+  for (const p of treePaths) {
+    const rels = relPaths(call.projectRoot, p);
+    const hit = m.paths.find((r) => {
+      const ruleRels = relPaths(call.projectRoot, r);
+      return rels.some((rel) => ruleRels.some((rr) => covers(rel, rr)));
+    });
+    if (hit) return `${call.tool} on ${p} contains forbidden path ${hit}`;
+  }
+  return null;
+}
+
 export function ruleBreach(m: RuleMatcher, call: ProposedCall): string | null {
   const args = (call.args ?? {}) as Record<string, unknown>;
   if (m.kind === "command") {

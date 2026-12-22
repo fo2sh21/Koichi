@@ -1,10 +1,18 @@
+import { isAbsolute, relative } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
 import type { LedgerEntry } from "../../context/ledger/ledger.ts";
-import { ruleBreach, ruleMatcher, type RuleMatcher } from "../../context/ledger/rule-matchers.ts";
+import { ruleBreach, ruleMatcher, ruleTreeBreach, type RuleMatcher } from "../../context/ledger/rule-matchers.ts";
 import { readLedger } from "../../context/ledger/store.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
+import { runCmdWriteTargetDetails } from "../../tools/run_cmd/write-targets.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+
+function displayPath(projectRoot: string, abs: string): string {
+  const rel = relative(projectRoot, abs).replace(/\\/g, "/");
+  if (rel === "") return ".";
+  return rel.length > 0 && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel) ? rel : abs;
+}
 
 export function ledgerBreach(
   rc: RunContext,
@@ -21,11 +29,20 @@ export function ledgerBreach(
       if (typeof v === "string") writePaths.push(v);
     }
   }
+  const treePaths: string[] = [];
+  if (toolName === "run_cmd") {
+    for (const target of runCmdWriteTargetDetails(args, rc.opts.projectRoot)) {
+      const shown = displayPath(rc.opts.projectRoot, target.path);
+      writePaths.push(shown);
+      if (target.wholeTree) treePaths.push(shown);
+    }
+  }
+  const call = { tool: toolName, args, projectRoot: rc.opts.projectRoot, writePaths };
   for (const entry of active) {
     if (entry.kind !== "rule" || entry.confirmed !== true) continue;
     const matcher = ruleMatcher(entry.text);
     if (matcher === null) continue;
-    const detail = ruleBreach(matcher, { tool: toolName, args, projectRoot: rc.opts.projectRoot, writePaths });
+    const detail = ruleBreach(matcher, call) ?? (treePaths.length > 0 ? ruleTreeBreach(matcher, call, treePaths) : null);
     if (detail !== null) return { entry, matcher, detail };
   }
   return null;
