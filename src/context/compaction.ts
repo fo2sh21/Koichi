@@ -24,6 +24,8 @@ export interface CompactionDeps {
   stash?: () => number | undefined;
   staleReads?: () => number | undefined;
   cleanFailures?: () => number | undefined;
+  /** Called with the steps and token count committed so far after each rewrite. */
+  onStep?: (steps: readonly CompactionStep[], tokens: number) => void;
 }
 
 export interface CompactionStep {
@@ -102,6 +104,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
   const steps: CompactionStep[] = [];
   let tokens = Math.max(measureLive(db, runId, deps.prefixBytes), deps.initialTokens ?? 0);
   if (tokens <= deps.target) return { steps, tokens, underTarget: true };
+  const committed = (): void => { deps.onStep?.([...steps], tokens); };
   for (const strategy of deps.strategies ?? STRATEGIES) {
     if (tokens <= deps.target) break;
     if (strategy === "stash") {
@@ -113,6 +116,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
         steps.push({ strategy: "stash", tokensBefore: tokens, tokensAfter: after, seq });
         tokens = after;
+        committed();
       }
     } else if (strategy === "stale_reads") {
       if (!deps.staleReads) continue;
@@ -123,6 +127,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
         steps.push({ strategy: "stale_reads", tokensBefore: tokens, tokensAfter: after, seq });
         tokens = after;
+        committed();
       }
     } else if (strategy === "clean_failures") {
       if (!deps.cleanFailures) continue;
@@ -133,6 +138,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const after = Math.max(afterLive, tokens - Math.max(0, beforeLive - afterLive));
         steps.push({ strategy: "clean_failures", tokensBefore: tokens, tokensAfter: after, seq });
         tokens = after;
+        committed();
       }
     } else if (strategy === "mask") {
       const beforeMaskLive = measureLive(db, runId, deps.prefixBytes);
@@ -142,6 +148,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const after = Math.max(afterLive, tokens - Math.max(0, beforeMaskLive - afterLive));
         steps.push({ strategy: "mask", tokensBefore: tokens, tokensAfter: after, seq: masked.event.seq });
         tokens = after;
+        committed();
       }
     } else {
       const applySummarize = async (tail: number): Promise<boolean> => {
@@ -177,6 +184,7 @@ export async function compact(db: Database, runId: string, deps: CompactionDeps)
         const after = measureLive(db, runId, deps.prefixBytes);
         steps.push({ strategy: "summarize", tokensBefore: tokens, tokensAfter: after, seq: event.seq, ...(gist ? { gist } : {}) });
         tokens = after;
+        committed();
         return plan.kept.length > 0;
       };
       const keptAny = await applySummarize(keepTail);

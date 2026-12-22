@@ -5,7 +5,7 @@ import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
-import { compact, type CompactionResult } from "../../context/compaction.ts";
+import { compact, type CompactionResult, type CompactionStep } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import { appendFilesRead, CARRY_FILE_MAX_CHARS, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
 import { appendReadRanges, outlineSymbolsFromIndex, readRangesBlock, stripReadRanges } from "../../context/fold/read-ranges.ts";
@@ -185,6 +185,22 @@ export async function runCompaction(
 ): Promise<CompactionRun> {
   const sender = summarySender(rc, provider, nodeId, signal);
   let result: CompactionResult;
+  let committed: { steps: CompactionStep[]; tokens: number } | undefined;
+  const logCompacted = (steps: readonly CompactionStep[], tokens: number): string | undefined => {
+    let rotated: string | undefined;
+    if (steps.some((s) => s.strategy === "summarize") && rc.opts.profile?.sessionHeader) {
+      rotated = newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
+      rc.sessionId = rotated;
+    }
+    appendEvent(
+      rc.db,
+      rc.runId,
+      "governor.compacted",
+      { nodeId, level, steps, tokens, underTarget: tokens <= compactionTarget(cfg), ...(rotated ? { sessionId: rotated } : {}) },
+      { actor: "kernel" },
+    );
+    return rotated;
+  };
   try {
     // Masking edits earlier tool results and a kept tail replays old thinking: both void Anthropic signatures.
     const appendOnly = provider.capabilities.passBack === "omit-as-run";
@@ -244,8 +260,10 @@ export async function runCompaction(
         });
         return { text, gist: record };
       },
+      onStep: (steps, tokens) => { committed = { steps: [...steps], tokens }; },
     });
   } catch (e) {
+    if (committed && committed.steps.some((s) => s.strategy === "summarize")) logCompacted(committed.steps, committed.tokens);
     if (e instanceof SummaryFailed) {
       appendEvent(rc.db, rc.runId, "governor.compaction_failed", { nodeId, level, attempts: e.attempts }, { actor: "kernel" });
       return { ok: false, reason: "summary_failed", attempts: e.attempts };
@@ -258,20 +276,7 @@ export async function runCompaction(
     rc.seenReads.clear();
     rc.usageMark = null;
   }
-  let rotated: string | undefined;
-  if (result.steps.some((s) => s.strategy === "summarize") && rc.opts.profile?.sessionHeader) {
-    rotated = newSessionId(rc.opts.random ?? (() => entropySeed() / 2 ** 32));
-    rc.sessionId = rotated;
-  }
-  if (result.steps.length > 0) {
-    appendEvent(
-      rc.db,
-      rc.runId,
-      "governor.compacted",
-      { nodeId, level, steps: result.steps, tokens: result.tokens, underTarget: result.underTarget, ...(rotated ? { sessionId: rotated } : {}) },
-      { actor: "kernel" },
-    );
-  }
+  const rotated = result.steps.length > 0 ? logCompacted(result.steps, result.tokens) : undefined;
   if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
     await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
       const reply = await sender([{ kind: "user_text", text: prompt }], undefined, { noTools: true, purpose: "auto_pin" });
