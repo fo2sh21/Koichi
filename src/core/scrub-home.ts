@@ -6,8 +6,35 @@ export interface Span {
 }
 
 export const HOME_DIR = homedir();
-const HOME_DIR_LOWER = HOME_DIR ? HOME_DIR.toLowerCase() : "";
-const HOME_DIR_FWD_LOWER = HOME_DIR_LOWER.replaceAll("\\", "/");
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function isHomeNameChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code === 45 ||
+    code === 46
+  );
+}
+
+function buildWinHomeRegex(homeDir: string): RegExp | null {
+  const parts = homeDir.split(/[/\\]+/).filter((p) => p.length > 0);
+  if (parts.length < 2) return null;
+  const sep = String.raw`[/\\]`;
+  if (/^[A-Za-z]:$/.test(parts[0]!)) {
+    const drive = escapeRe(parts[0]![0]!);
+    const restParts = parts.slice(1).map(escapeRe);
+    const winBody = `${drive}:${sep}${restParts.join(sep)}`;
+    const msysBody = `(?<![A-Za-z0-9_])/${drive}/${restParts.join("/")}`;
+    return new RegExp(`(?:${winBody}|${msysBody})(?![A-Za-z0-9_.-])`, "gi");
+  }
+  return new RegExp(`${parts.map(escapeRe).join(sep)}(?![A-Za-z0-9_.-])`, "gi");
+}
+
+const WIN_HOME_RE = process.platform === "win32" && HOME_DIR ? buildWinHomeRegex(HOME_DIR) : null;
 
 export function mergeSpans(spans: Span[]): Span[] {
   if (spans.length <= 1) return spans;
@@ -28,21 +55,34 @@ export function mergeSpans(spans: Span[]): Span[] {
 export function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Span[] {
   if (!HOME_DIR) return [];
   const spans: Span[] = [];
-  const win = process.platform === "win32";
-  const needles =
-    win && HOME_DIR_FWD_LOWER !== HOME_DIR_LOWER
-      ? [HOME_DIR_LOWER, HOME_DIR_FWD_LOWER]
-      : [win ? HOME_DIR_LOWER : HOME_DIR];
-  const haystack = win ? text.toLowerCase() : text;
   const scanRange = (from: number, to: number) => {
-    for (const needle of needles) {
-      let idx = from;
-      while (idx + HOME_DIR.length <= to) {
-        const hit = haystack.indexOf(needle, idx);
-        if (hit === -1 || hit + HOME_DIR.length > to) break;
-        spans.push({ start: hit, end: hit + HOME_DIR.length });
-        idx = hit + HOME_DIR.length;
+    if (WIN_HOME_RE !== null) {
+      const slice = from === 0 && to === text.length ? text : text.slice(from, to);
+      WIN_HOME_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = WIN_HOME_RE.exec(slice)) !== null) {
+        if (m[0].length === 0) {
+          WIN_HOME_RE.lastIndex++;
+          continue;
+        }
+        const start = from + m.index;
+        const end = start + m[0].length;
+        // Guard against a boundary cut inside the slice matching a prefix of a longer sibling folder name.
+        if (end < text.length && isHomeNameChar(text.charCodeAt(end))) continue;
+        if (from > 0 && m.index === 0 && slice.startsWith("/") && isHomeNameChar(text.charCodeAt(from - 1))) continue;
+        spans.push({ start, end });
       }
+      return;
+    }
+    let idx = from;
+    while (idx + HOME_DIR.length <= to) {
+      const hit = text.indexOf(HOME_DIR, idx);
+      if (hit === -1 || hit + HOME_DIR.length > to) break;
+      const end = hit + HOME_DIR.length;
+      if (end === text.length || !isHomeNameChar(text.charCodeAt(end))) {
+        spans.push({ start: hit, end });
+      }
+      idx = end;
     }
   };
   let cursor = 0;
@@ -51,5 +91,5 @@ export function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Sp
     cursor = s.end;
   }
   if (cursor < text.length) scanRange(cursor, text.length);
-  return needles.length > 1 && spans.length > 1 ? mergeSpans(spans) : spans;
+  return spans;
 }
