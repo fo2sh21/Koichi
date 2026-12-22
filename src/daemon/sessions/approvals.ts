@@ -143,13 +143,14 @@ export async function respondApproval(
   }
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
-  ensureTurnExecBase(deps, session, turn);
-  if (params.decision !== "deny" && isHumanOnlyAsk(pend) && !provenance.human) {
+  const humanOnly = isHumanOnlyAsk(pend);
+  if (params.decision !== "deny" && humanOnly && !provenance.human) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
     } catch {}
     refuseNonHuman(params, provenance);
   }
+  if (params.decision !== "deny") ensureTurnExecBase(deps, session, turn);
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
     if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) {
