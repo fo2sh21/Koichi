@@ -194,7 +194,7 @@ export function pinnedSession(rc: RunContext): string {
       continue;
     }
     if (typeof payload.sessionId !== "string" || payload.sessionId === "") continue;
-    if (row.kind === "model.request" && payload.purpose === "summary") {
+    if (row.kind === "model.request" && typeof payload.purpose === "string" && payload.purpose !== "") {
       fallback ??= payload.sessionId;
       continue;
     }

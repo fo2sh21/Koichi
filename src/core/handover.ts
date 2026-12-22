@@ -78,7 +78,7 @@ function providerSessionFromEvents(events: { kind: string; payload: string }[]):
       const sid = typeof p?.sessionId === "string" && p.sessionId !== "" ? p.sessionId : undefined;
       if (!sid) continue;
       if (e.kind === "governor.compacted") return { providerSessionId: sid, compactionSessionId: sid };
-      if (p?.purpose === "summary") fallback ??= sid;
+      if (typeof p?.purpose === "string" && p.purpose !== "") fallback ??= sid;
       else return { providerSessionId: sid, compactionSessionId: null };
     }
   }
