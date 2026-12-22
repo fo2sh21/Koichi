@@ -53,7 +53,10 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
         early = disp.earlyReturn;
         throw new Error("the run was paused; the script was stopped");
       }
-      if (!disp.result.ok) throw new Error(disp.result.error ?? `${tool} failed`);
+      if (!disp.result.ok) {
+        const error = scrubSecrets(disp.result.error ?? `${tool} failed`, new WeakSet<object>()) as string;
+        throw new Error(error);
+      }
       const seen = scrubSecrets(disp.result.output ?? null, new WeakSet<object>()) as unknown;
       return typeof seen === "string" ? seen : JSON.parse(JSON.stringify(seen ?? null));
     } finally {
