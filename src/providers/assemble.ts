@@ -7,6 +7,7 @@ import type { AssembledResponse, BrokenToolCall, CallOrderEntry, FallbackHop, Fi
 export interface AssembleOptions {
   toolNames: readonly string[];
   idPrefix?: string;
+  usedIds?: ReadonlySet<string>;
   onDelta?: (e: StreamEvent) => void;
 }
 
@@ -158,6 +159,7 @@ export async function assembleResponse(stream: AsyncIterable<StreamEvent>, opts:
     finishReason,
     toolNames: opts.toolNames,
     idPrefix: opts.idPrefix,
+    usedIds: opts.usedIds,
   });
   const callBlocks = parsed.entries.filter((e) => e.kind === "call").map((e) => e.block);
   const order = hasBlockIndices ? buildOrder(sortedReasoning, unindexedReasoning.size, firstTextBlock, text !== "", callBlocks) : undefined;

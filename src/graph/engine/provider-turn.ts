@@ -388,8 +388,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const idPrefix = `call${callTurn}`;
   const sink = rc.opts.onDelta ? scrubbedDeltaSink(nodeId, rc.opts.onDelta) : undefined;
   const resp = await assembleResponse(provider.send(req, signal), {
-    toolNames: req.toolNames,
-    idPrefix,
+    toolNames: req.toolNames, idPrefix, usedIds,
     onDelta: (e) => {
       markStreamActivity(rc);
       sink?.(e);

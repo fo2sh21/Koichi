@@ -39,6 +39,8 @@ export interface ParseInput {
   toolNames: readonly string[];
   /** Prefix for generated ids; ids only need to be unique within one assistant turn. */
   idPrefix?: string;
+  /** Tool call ids already used earlier in the run chain; a colliding candidate gets a suffix. */
+  usedIds?: ReadonlySet<string>;
 }
 
 export interface ParsedCallEntry {
@@ -172,7 +174,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   const calls: TranscriptToolCall[] = [];
   const broken: BrokenToolCall[] = [];
   const entries: ParsedCallEntry[] = [];
-  const seenIds = new Set<string>();
+  const seenIds = new Set<string>(input.usedIds);
   const baseIds = cands.map((c, i) => capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`));
   const reservedIds = new Set(baseIds);
   let truncatedCall = false;
