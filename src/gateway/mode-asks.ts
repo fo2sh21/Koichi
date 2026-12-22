@@ -28,7 +28,7 @@ export interface ModeAskInput {
 
 export function checkAlwaysAsk(input: ModeAskInput): AskBranchResult | null {
   const cls = (): Classification =>
-    finalClassification(input.def, input.baseClassification, input.grantInput.effectiveEffectClass);
+    finalClassification(input.def, input.baseClassification, input.grantInput.effectiveEffectClass, input.inProjectRoot);
   const webGet = input.grantInput.effectiveEffectClass === "network_call" && input.baseClassification?.readOnly === true;
   if (!ALWAYS_ASK_EFFECT_CLASSES.has(input.grantInput.effectiveEffectClass) || webGet) return null;
   if (!input.humanApprovalId) {
@@ -67,6 +67,7 @@ export function checkIrreversible(input: ModeAskInput): AskBranchResult | null {
       input.def,
       input.baseClassification,
       input.grantInput.effectiveEffectClass,
+      input.inProjectRoot,
     );
     return {
       verdict: {
@@ -109,7 +110,7 @@ export function runModeAsks(input: ModeAskInput): AskBranchResult | null {
 
 export function checkOutsideRoot(input: ModeAskInput): AskBranchResult | null {
   const cls = (): Classification =>
-    finalClassification(input.def, input.baseClassification, input.grantInput.effectiveEffectClass);
+    finalClassification(input.def, input.baseClassification, input.grantInput.effectiveEffectClass, input.inProjectRoot);
   const outsideReason = (classification: Classification): string => {
     const abs = input.grantInput.abs;
     const where =

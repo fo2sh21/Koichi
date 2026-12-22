@@ -160,7 +160,7 @@ export function checkPermissionTable(input: {
   reversibility: Reversibility;
   autoRoot: string | undefined;
 }): PermissionGate {
-  const classification = finalClassification(input.def, input.baseClassification, input.effectiveEffectClass);
+  const classification = finalClassification(input.def, input.baseClassification, input.effectiveEffectClass, input.inProjectRoot);
   const policyAsk = checkPolicyFileAsk({
     tool: input.tool,
     def: input.def,

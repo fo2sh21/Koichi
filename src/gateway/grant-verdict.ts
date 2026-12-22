@@ -12,6 +12,7 @@ export interface GrantAllowInput {
   db?: Database;
   runId?: string;
   projectGrants?: ProjectGrants;
+  commandWritesOutside: boolean;
   abs: string | undefined;
   inProjectRoot: boolean;
   matchedRootReal: string | undefined;
@@ -27,8 +28,9 @@ export function grantSourceFor(input: GrantAllowInput, classification: Classific
       ? matchingGrant(input.db, input.runId, input.registry, input.tool, input.args, classification)
       : undefined;
   if (granted) return { grantEventId: granted.eventId };
+  // An approved policy file may cover outside-root file edits by tool name; a run grant may not.
   const index = input.projectGrants
-    ? matchingPolicyGrant(input.projectGrants.grants, input.tool, input.args, classification)
+    ? matchingPolicyGrant(input.projectGrants.grants, input.tool, input.args, { ...classification, outsideWrite: input.commandWritesOutside })
     : undefined;
   return index === undefined ? undefined : { policyGrant: { sha256: input.projectGrants!.sha256, index } };
 }

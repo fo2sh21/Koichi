@@ -268,7 +268,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     if (reason) return { verdict: "deny", reason };
   }
   if (opts.db && opts.runId) {
-    const seenClassification = finalClassification(def, baseClassification, effectiveEffectClass);
+    const seenClassification = finalClassification(def, baseClassification, effectiveEffectClass, inProjectRoot);
     const seenHash = argHash(tool, args);
     if (deniedHash(opts.db, opts.runId, seenClassification.grantKey, seenHash)) {
       const denial = denialNote(opts.db, opts.runId, seenClassification.grantKey, seenHash);
@@ -308,9 +308,9 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     tool,
     args,
     registry: opts.registry,
-    db: opts.db,
-    runId: opts.runId,
+    db: opts.db, runId: opts.runId,
     projectGrants: opts.projectGrants,
+    commandWritesOutside: baseClassification?.outsideWrite === true,
     abs: resolvedAbs,
     inProjectRoot,
     matchedRootReal,
@@ -349,7 +349,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
         amendmentApproved: opts.amendmentApproved,
         abs: resolvedAbs,
         matchedRootReal,
-        classification: finalClassification(def, baseClassification, effectiveEffectClass),
+        classification: finalClassification(def, baseClassification, effectiveEffectClass, inProjectRoot),
         reversibility,
       },
       ALLOW_ALL,
@@ -393,7 +393,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     inProjectRoot,
     matchedRootReal,
     effectiveEffectClass,
-    classification: finalClassification(def, baseClassification, effectiveEffectClass),
+    classification: finalClassification(def, baseClassification, effectiveEffectClass, inProjectRoot),
     reversibility,
     ...(autoApprovedBy ? { autoApprovedBy } : {}),
     ...(tableAllow ? { permission: tableAllow } : {}),

@@ -38,19 +38,22 @@ export function finalClassification(
   def: ToolDef,
   base: Classification | undefined,
   finalClass: EffectClass,
+  inProjectRoot: boolean,
 ): Classification {
+  const outsideWrite = def.tier === "write" && !inProjectRoot;
   if (base) {
     return {
       ...base,
       effectClass: finalClass,
       readOnly: finalClass === "read" ? base.readOnly : false,
+      outsideWrite: base.outsideWrite || outsideWrite,
     };
   }
   return {
     effectClass: finalClass,
     readOnly: finalClass === "read",
     grantKey: def.name,
-    outsideWrite: false,
+    outsideWrite,
     runsProjectCode: false,
   };
 }

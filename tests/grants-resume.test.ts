@@ -107,7 +107,7 @@ describe("grants resume: deny on resume", () => {
 });
 
 describe("grants resume: run grant on resume", () => {
-  test("grantScope run approves the pending call and later outside-root calls ride the grant", async () => {
+  test("grantScope run approves the pending call and the next outside-root call asks again", async () => {
     const { root, ext, stateDir, db } = setup("run-grant");
     try {
       const provider = createStubProvider([
@@ -120,17 +120,20 @@ describe("grants resume: run grant on resume", () => {
       expect(paused.status).toBe("paused");
       const res = await resumeGraph(db, "run-grant", { ...common, humanApprovalId: "a1", grantScope: "run" });
       expect(res.status).toBe("paused");
-      const done = await resumeGraph(db, "run-grant", { ...common, humanApprovalId: "a2" });
-      expect(done.status).toBe("succeeded");
       expect(readFileSync(join(ext, "a.txt"), "utf8")).toBe("a");
+      const again = await resumeGraph(db, "run-grant", { ...common, humanApprovalId: "a2" });
+      expect(again.status).toBe("paused");
+      expect(evts(db, "run-grant", "grant.denied")).toHaveLength(0);
+      const done = await resumeGraph(db, "run-grant", { ...common, humanApprovalId: "a3" });
+      expect(done.status).toBe("succeeded");
       expect(readFileSync(join(ext, "b.txt"), "utf8")).toBe("b");
       expect(evts(db, "run-grant", "grant.recorded")).toHaveLength(1);
       expect(payloads(db, "run-grant", "ask.resolved")[0]).toEqual({ humanApprovalId: "a1" });
       const approved = payloads(db, "run-grant", "tool.approved");
       expect(approved).toHaveLength(2);
       expect("grantEventId" in approved[0]!).toBe(false);
-      expect(typeof approved[1]!.grantEventId).toBe("number");
-      expect(payloads(db, "run-grant", "run.paused").map((p) => p.reason)).toEqual(["awaiting-ask", "awaiting-ask"]);
+      expect("grantEventId" in approved[1]!).toBe(false);
+      expect(payloads(db, "run-grant", "run.paused").map((p) => p.reason)).toEqual(["awaiting-ask", "awaiting-ask", "awaiting-ask"]);
       expect(verifyProjections(db, "run-grant").ok).toBe(true);
     } finally {
       db.close();

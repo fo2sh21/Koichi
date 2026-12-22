@@ -68,7 +68,7 @@ const baseClassification: Classification = {
 };
 
 describe("grant chain: outside-root matching", () => {
-  test("a run grant allows an outside-root write and stamps grantEventId on the verdict", () => {
+  test("a bare run grant still asks for an outside-root write and stamps no grantEventId", () => {
     const { root, ext, db } = setup("run-grant");
     try {
       const args = outsideWriteArgs(ext, "hello");
@@ -80,9 +80,11 @@ describe("grant chain: outside-root matching", () => {
         "user",
       );
       const verdict = check("write_file", args, outsideOpts(root, ext, db));
-      expect(verdict.verdict).toBe("allow");
-      expect(verdict.reason).toBe("build-tier");
-      expect(verdict.grantEventId).toBe(ev.id);
+      expect(verdict.verdict).toBe("ask");
+      expect(verdict.reason).toBe(`outside-root write requires approval: ${args.path} is outside the project root`);
+      expect(verdict.grantEventId).toBeUndefined();
+      expect(verdict.classification?.outsideWrite).toBe(true);
+      expect(typeof ev.id).toBe("number");
     } finally {
       db.close();
     }
@@ -141,7 +143,7 @@ describe("grant chain: outside-root matching", () => {
       const ev = recordGrant(
         db,
         "r",
-        { scope: "run", tool: "write_file", grantKey: "write_file", taint: false, registryVersion: defaultRegistry().version },
+        { scope: "run", tool: "write_file", grantKey: "write_file", argHash: argHash("write_file", args), taint: false, registryVersion: defaultRegistry().version },
         "user",
       );
       expect(check("write_file", args, outsideOpts(root, ext, db)).verdict).toBe("allow");
@@ -157,8 +159,8 @@ describe("grant chain: outside-root matching", () => {
   test("a denied hash denies the same call even with a matching grant, but not different arguments", () => {
     const { root, ext, db } = setup("denied-hash");
     try {
-      const denied = outsideWriteArgs(ext, "hello");
-      const fresh = outsideWriteArgs(ext, "other");
+      const denied = { path: join(root, "note.txt"), content: "hello" };
+      const fresh = { path: join(root, "other.txt"), content: "other" };
       recordGrant(
         db,
         "r",
@@ -222,9 +224,9 @@ describe("grant chain: outside-root matching", () => {
       const registry = createRegistry([tool]);
       const args = { path: join(ext, "note.txt") };
       const opts = { ...outsideOpts(root, ext, db), registry };
-      recordGrant(db, "r", { scope: "run", tool: "coderun", grantKey: "coderun-key", taint: false, registryVersion: registry.version }, "user");
+      recordGrant(db, "r", { scope: "run", tool: "coderun", grantKey: "coderun-key", argHash: argHash("coderun", args), taint: false, registryVersion: registry.version }, "user");
       expect(check("coderun", args, opts).verdict).toBe("ask");
-      recordGrant(db, "r", { scope: "run", tool: "coderun", grantKey: "coderun-key", taint: true, registryVersion: registry.version }, "user");
+      recordGrant(db, "r", { scope: "run", tool: "coderun", grantKey: "coderun-key", argHash: argHash("coderun", args), taint: true, registryVersion: registry.version }, "user");
       expect(check("coderun", args, opts).verdict).toBe("allow");
     } finally {
       db.close();
@@ -325,7 +327,7 @@ describe("grant chain: outside-root matching", () => {
       recordGrant(
         db,
         "r",
-        { scope: "run", tool: "write_file", grantKey: "write_file", taint: false, registryVersion: defaultRegistry().version },
+        { scope: "run", tool: "write_file", grantKey: "write_file", argHash: argHash("write_file", args), taint: false, registryVersion: defaultRegistry().version },
         "user",
       );
       rebuildRunProjections(db, "r");

@@ -278,7 +278,7 @@ describe("project grants in check()", () => {
       const ev = recordGrant(
         db,
         "r",
-        { scope: "run", tool: "write_file", grantKey: "write_file", taint: false, registryVersion: defaultRegistry().version },
+        { scope: "run", tool: "write_file", grantKey: "write_file", argHash: argHash("write_file", args), taint: false, registryVersion: defaultRegistry().version },
         "user",
       );
       const verdict = check("write_file", args, {
