@@ -1,4 +1,4 @@
-import { appendEvent } from "../core/event-log.ts";
+import { appendEvent, scrubSecrets } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { isPidAlive } from "../core/state-dir.ts";
 import {
@@ -10,7 +10,7 @@ import {
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
 
 function entryStatus(record: BgRecord): { handle: string; pid: number; runId: string; command: string; alive: boolean } {
-  return { handle: record.handle, pid: record.pid, runId: record.runId, command: record.command, alive: isPidAlive(record.pid) };
+  return { handle: record.handle, pid: record.pid, runId: record.runId, command: scrubSecrets(record.command) as string, alive: isPidAlive(record.pid) };
 }
 
 export async function runProcsCommand(
