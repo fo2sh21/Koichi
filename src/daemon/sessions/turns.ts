@@ -248,16 +248,16 @@ async function runTurn(
 ): Promise<void> {
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
-  const planEnvelope = session.mode === "build" && session.envelopeRun ? carriedEnvelope(deps.db, session.envelopeRun) : undefined;
-  const manifest = buildReActGraph({
-    id: runId,
-    tier: session.mode === "auto" ? "auto" : "direct",
-    ...(planEnvelope ? { planEnvelope } : {}),
-    prompt: text,
-    verify: { verifierKind: "effects_hash" },
-  });
-  manifest.edges = [...manifest.edges, { from: "verify-1", to: "stop-1", when: "fail" }];
   try {
+    const planEnvelope = session.mode === "build" && session.envelopeRun ? carriedEnvelope(deps.db, session.envelopeRun) : undefined;
+    const manifest = buildReActGraph({
+      id: runId,
+      tier: session.mode === "auto" ? "auto" : "direct",
+      ...(planEnvelope ? { planEnvelope } : {}),
+      prompt: text,
+      verify: { verifierKind: "effects_hash" },
+    });
+    manifest.edges = [...manifest.edges, { from: "verify-1", to: "stop-1", when: "fail" }];
     const outcome = await runGraph(deps.db, runId, manifest, {
       ...turn.execBase,
       ...(previousRunId
@@ -333,7 +333,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
   session.turn = turn;
   const memory = turnRewindMemory(deps, sessionId, runId, begun);
-  turn.settled = runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq, memory);
+  turn.settled = Promise.resolve().then(() => runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq, memory));
   return runId;
 }
 
