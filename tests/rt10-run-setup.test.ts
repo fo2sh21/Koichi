@@ -167,4 +167,50 @@ describe("rt10 run setup restore and handover", () => {
       db.close();
     }
   });
+
+  for (const window of ["before setup", "after setup"] as const) {
+    test(`a turn that dies ${window} reaches the model once, and is not repeated later`, async () => {
+      let sends = 0;
+      const good = createStubProvider(() => stubTurn({ text: "answer" }));
+      const provider: StubProvider = {
+        ...good,
+        async *send(req, signal) {
+          sends++;
+          if (window === "after setup" && sends === 1) {
+            yield { type: "error", kind: "auth", message: "401", fallbackEligible: false, attempts: 1 };
+            return;
+          }
+          yield* good.send(req, signal);
+        },
+      };
+      const { db, sessions, deps, rec: created } = setup(() => provider);
+      const rec = sessions.create({ projectRoot: created.projectRoot, mode: "auto" });
+      try {
+        rec.btwNotes.push({ text: "NOTE-1", origin: "human" });
+        rec.steerQueue.push({ text: "STEER-1", origin: "human" });
+        startTurn(deps, rec.sessionId, "PROMPT-1");
+        const settled = rec.turn!.settled;
+        if (window === "before setup") {
+          const orig = db.transaction.bind(db);
+          (db as { transaction: typeof db.transaction }).transaction = (() => {
+            (db as { transaction: typeof db.transaction }).transaction = orig;
+            throw new Error("setup failed");
+          }) as typeof db.transaction;
+        }
+        await settled;
+        expect(good.requests).toHaveLength(0);
+
+        for (const text of ["PROMPT-2", "PROMPT-3"]) {
+          startTurn(deps, rec.sessionId, text);
+          await rec.turn!.settled;
+          const wire = JSON.stringify(good.requests.at(-1));
+          for (const mark of ["NOTE-1", "STEER-1", "PROMPT-1", text]) {
+            expect(wire.split(mark).length - 1, `${mark} in the ${text} request`).toBe(1);
+          }
+        }
+      } finally {
+        db.close();
+      }
+    });
+  }
 });
