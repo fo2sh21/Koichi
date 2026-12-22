@@ -16,6 +16,7 @@ import type { ToolDef } from "../../tools/contracts.ts";
 import type { RunContext } from "./run-context.ts";
 
 export const DEFAULT_OUTPUT_BUDGET = SPILL_THRESHOLD;
+const MAX_VERBATIM_TOOL_CALL_ID_LENGTH = 512;
 
 export function resolveOutputBudget(rc: RunContext): number {
   const configured = rc.opts.toolsOutputBudget;
@@ -61,6 +62,12 @@ function compactSpillStub(chars: number, handle: string | undefined): string {
     : `[output spilled: ${chars} chars; context_expand can recall it]`;
 }
 
+function tightSpillStub(chars: number, handle: string | undefined, toolCallId: string, ok: boolean, budget: number): string {
+  const full = compactSpillStub(chars, handle);
+  if (encodedItemBytes(toolCallId, ok, full) <= budget) return full;
+  return handle ? `spilled:${handle}` : "spilled";
+}
+
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
 export function appendToolResult(
   rc: RunContext,
@@ -71,9 +78,13 @@ export function appendToolResult(
   fold?: ToolDef["fold"],
 ): TranscriptItem[] {
   const budget = resolveOutputBudget(rc);
-  // A call logged before ids were capped at parse keeps its long id, or its result would no longer pair with it.
-  const toolCallId = encodedItemBytes(rawToolCallId, ok, "") > budget ? capToolCallId(rawToolCallId) : rawToolCallId;
+  // A small overrun is better than an unpaired result, but a huge id from an old log must not grow the window without limit.
+  const toolCallId =
+    rawToolCallId.length > MAX_VERBATIM_TOOL_CALL_ID_LENGTH && encodedItemBytes(rawToolCallId, ok, "") > budget
+      ? capToolCallId(rawToolCallId)
+      : rawToolCallId;
   let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
+  let keepOverflow = false;
   if (encodedItemBytes(toolCallId, ok, text) > budget) {
     if (fold) {
       const scrubbed = scrubSecrets(content ?? null, new WeakSet<object>()) as unknown;
@@ -90,12 +101,17 @@ export function appendToolResult(
       if (scrubbed.kind === "tool_result") {
         text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
         if (encodedItemBytes(toolCallId, ok, escapeMarkers(text)) > budget) {
-          const stub = compactSpillStub(scrubbed.content.length, latestToolResultHandle(rc));
-          text = `${stub}\n${scrubbed.content.slice(0, budget)}`;
+          const stub = tightSpillStub(scrubbed.content.length, latestToolResultHandle(rc), toolCallId, ok, budget);
+          if (encodedItemBytes(toolCallId, ok, stub) > budget) {
+            text = stub;
+            keepOverflow = true;
+          } else {
+            text = `${stub}\n${scrubbed.content.slice(0, budget)}`;
+          }
         }
       }
     }
-    text = fitEncodedBudget(escapeMarkers(text), toolCallId, ok, budget);
+    if (!keepOverflow) text = fitEncodedBudget(escapeMarkers(text), toolCallId, ok, budget);
   }
   const stored = ingestTranscriptItems(rc.db, [{ source, item: { kind: "tool_result", toolCallId, ok, content: text } }]);
   appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });

@@ -4,8 +4,28 @@ import type { BrokenToolCall, FinishReason, ParsedVia } from "./types.ts";
 
 export const MAX_TOOL_CALL_ID_LENGTH = 64;
 
+// Control characters expand to JSON escapes on disk and in requests; cap the serialized size so an id cannot outgrow a tight output budget.
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+
+function encodedIdBytes(id: string): number {
+  return Buffer.byteLength(JSON.stringify(id), "utf8") - 2;
+}
+
+function trimEncodedId(id: string, maxBytes: number): string {
+  if (encodedIdBytes(id) <= maxBytes) return id;
+  let out = "";
+  let used = 0;
+  for (const ch of id) {
+    const bytes = encodedIdBytes(ch);
+    if (used + bytes > maxBytes) break;
+    out += ch;
+    used += bytes;
+  }
+  return out;
+}
+
 export function capToolCallId(id: string): string {
-  return id.length <= MAX_TOOL_CALL_ID_LENGTH ? id : id.slice(0, MAX_TOOL_CALL_ID_LENGTH);
+  return trimEncodedId(id.replace(CONTROL_CHARS, "_"), MAX_TOOL_CALL_ID_LENGTH);
 }
 
 function claimToolCallId(base: string, seen: Set<string>, reserved: ReadonlySet<string>): string {
@@ -15,7 +35,7 @@ function claimToolCallId(base: string, seen: Set<string>, reserved: ReadonlySet<
   }
   for (let n = 2; ; n++) {
     const suffix = `_${n}`;
-    const prefix = base.slice(0, Math.max(0, MAX_TOOL_CALL_ID_LENGTH - suffix.length));
+    const prefix = trimEncodedId(base, Math.max(0, MAX_TOOL_CALL_ID_LENGTH - suffix.length));
     const candidate = `${prefix}${suffix}`;
     if (!seen.has(candidate) && !reserved.has(candidate)) {
       seen.add(candidate);
