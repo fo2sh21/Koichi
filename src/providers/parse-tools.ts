@@ -8,6 +8,22 @@ export function capToolCallId(id: string): string {
   return id.length <= MAX_TOOL_CALL_ID_LENGTH ? id : id.slice(0, MAX_TOOL_CALL_ID_LENGTH);
 }
 
+function claimToolCallId(base: string, seen: Set<string>, reserved: ReadonlySet<string>): string {
+  if (!seen.has(base)) {
+    seen.add(base);
+    return base;
+  }
+  for (let n = 2; ; n++) {
+    const suffix = `_${n}`;
+    const prefix = base.slice(0, Math.max(0, MAX_TOOL_CALL_ID_LENGTH - suffix.length));
+    const candidate = `${prefix}${suffix}`;
+    if (!seen.has(candidate) && !reserved.has(candidate)) {
+      seen.add(candidate);
+      return candidate;
+    }
+  }
+}
+
 export interface NativeCall {
   index: number;
   id?: string;
@@ -156,11 +172,15 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   const calls: TranscriptToolCall[] = [];
   const broken: BrokenToolCall[] = [];
   const entries: ParsedCallEntry[] = [];
+  const seenIds = new Set<string>();
+  const baseIds = cands.map((c, i) => capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`));
+  const reservedIds = new Set(baseIds);
   let truncatedCall = false;
   cands.forEach((c, i) => {
     const isLast = i === cands.length - 1;
-    const id = capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`);
-    const idGenerated = !(c.id && c.id.length > 0);
+    const supplied = c.id && c.id.length > 0 ? c.id : undefined;
+    const id = claimToolCallId(baseIds[i]!, seenIds, reservedIds);
+    const idGenerated = supplied === undefined;
     const args = parseArgs(c.args);
     if (truncated && isLast && (c.partial || !args.ok || typeof c.name !== "string")) {
       truncatedCall = true;
