@@ -56,6 +56,7 @@ function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void)
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { markStreamActivity } from "./guards.ts";
+import { hasDeliveredUserText, promptPartsFor } from "./prompt-parts.ts";
 
 export interface KernelTurn {
   proposals: ModelToolProposal[];
@@ -275,25 +276,12 @@ function attachmentEntries(rc: RunContext, transcript: readonly TranscriptItem[]
   return entries;
 }
 
-function hasDeliveredPrompt(rc: RunContext, transcript: readonly TranscriptItem[], item: TranscriptItem & { kind: "user_text" }): boolean {
-  const handover = rc.db
-    .query("SELECT seq FROM events WHERE run_id = ? AND kind = 'session.handover' ORDER BY seq LIMIT 1")
-    .get(rc.runId) as { seq: number } | null;
-  if (!handover && transcript.some((i) => i.kind === "user_text" && i.text === item.text)) return true;
-  const blobRef = sha256Hex(Buffer.from(encodeTranscriptItem(item), "utf8"));
-  return (
-    rc.db
-      .query("SELECT 1 AS one FROM proj_transcript WHERE run_id = ? AND item_kind = 'user_text' AND blob_ref = ? AND seq > ? LIMIT 1")
-      .get(rc.runId, blobRef, handover?.seq ?? -1) !== null
-  );
-}
-
 function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt: string | undefined): TranscriptEntry[] {
   const entries: TranscriptEntry[] = [];
   const text = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : undefined;
   if (text !== undefined) {
     const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
-    if (scrubbed.kind === "user_text" && !hasDeliveredPrompt(rc, transcript, scrubbed)) {
+    if (scrubbed.kind === "user_text" && !hasDeliveredUserText(rc.db, rc.runId, scrubbed, transcript)) {
       entries.push({ source: "user", item: scrubbed });
     }
   }
@@ -432,9 +420,11 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       filePlan?.commit();
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
-        const inStored = ingestTranscriptItems(db, inputs, rc.opts.promptParts);
+        const rawPrompt = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : "";
+        const turnParts = promptPartsFor(rawPrompt, rc.opts.promptParts);
+        const inStored = ingestTranscriptItems(db, inputs, turnParts);
         const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
-        recordUserRules(rc, inEvent.seq, inputs, inStored.items, rc.opts.promptParts);
+        recordUserRules(rc, inEvent.seq, inputs, inStored.items, turnParts);
         appended.push(...inStored.items);
       }
       if (needsInstructionRewrite) {
