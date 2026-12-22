@@ -2,7 +2,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { wrappedArgvs } from "../../tools/run_cmd/keystore-unwrap.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
-import { exeBaseOf } from "../../tools/run_cmd/table.ts";
+import { exeBaseOf, GIT_VALUED_GLOBALS } from "../../tools/run_cmd/table.ts";
 
 export type RuleMatcher =
   | { kind: "command"; commands: string[][] }
@@ -134,17 +134,6 @@ const RUNNER_VALUE_FLAGS = new Set([
   "--mode",
   "-p",
   "--package",
-]);
-const GIT_VALUED_GLOBALS = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--super-prefix",
-  "--config-env",
-  "--exec-path",
-  "--attr-source",
 ]);
 
 function collectRuleArgvs(rawArgv: readonly string[]): (readonly string[])[] {

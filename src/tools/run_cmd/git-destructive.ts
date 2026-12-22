@@ -1,8 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { exeBaseOf } from "./table.ts";
-
-const VALUED_GLOBALS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
+import { exeBaseOf, GIT_VALUED_GLOBALS } from "./table.ts";
 
 function shortFlagHas(args: readonly string[], ch: string): boolean {
   return args.some((a) => /^-[A-Za-z]+$/.test(a) && a.includes(ch));
@@ -80,7 +78,7 @@ export function gitDestroysWork(argv: readonly string[], cwdAbs: string): boolea
   while (i < argv.length) {
     const a = argv[i]!;
     if (a === "--") return false;
-    if (VALUED_GLOBALS.has(a)) {
+    if (GIT_VALUED_GLOBALS.has(a)) {
       if (a === "-C" && argv[i + 1] !== undefined) gitCwd = resolve(gitCwd, argv[i + 1]!);
       i += 2;
       continue;

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GIT_VALUED_GLOBALS } from "../run_cmd/table.ts";
 
 const STRIPPED_GIT_ENV = new Set([
   "GIT_CONFIG_PARAMETERS",
@@ -21,17 +22,6 @@ const PINNED_GIT_ENV = new Set([
   "GIT_CONFIG_NOSYSTEM",
   "GIT_CONFIG_GLOBAL",
   "GIT_TERMINAL_PROMPT",
-]);
-
-const GIT_VALUED_GLOBAL_OPTS = new Set([
-  "-C",
-  "-c",
-  "--git-dir",
-  "--work-tree",
-  "--namespace",
-  "--super-prefix",
-  "--config-env",
-  "--exec-path",
 ]);
 
 const DIFF_READ_SUBCOMMANDS = new Set(["diff", "log", "show"]);
@@ -107,7 +97,7 @@ function findGitSubcommandIndex(args: readonly string[]): number {
   while (i < args.length) {
     const a = args[i]!;
     if (a === "--") return -1;
-    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+    if (GIT_VALUED_GLOBALS.has(a)) {
       i += 2;
       continue;
     }
@@ -128,7 +118,7 @@ function findModelConfigOverride(args: readonly string[], end: number): string |
     if (a === "-c" || (a.startsWith("-c") && a.length > 2) || a === "--config-env" || a.startsWith("--config-env=")) {
       return a;
     }
-    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+    if (GIT_VALUED_GLOBALS.has(a)) {
       i += 2;
       continue;
     }

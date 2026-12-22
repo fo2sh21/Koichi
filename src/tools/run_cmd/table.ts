@@ -94,14 +94,28 @@ export function grantArity(exeBase: string): number {
   return GRANT_ARITY_2.has(exeBase) ? 2 : 1;
 }
 
+export const GIT_VALUED_GLOBALS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+  "--exec-path",
+  "--attr-source",
+]);
+
 export function gitSubcommand(rest: string[]): string[] {
   const out = [...rest];
   while (out.length > 0) {
     const a = out[0]!;
-    if (a === "-C" || a === "-c" || a === "--git-dir" || a === "--work-tree") {
-      out.splice(0, 2);
-    } else if (a.startsWith("--git-dir=") || a.startsWith("--work-tree=")) {
+    if (a === "--") {
       out.splice(0, 1);
+      break;
+    }
+    if (GIT_VALUED_GLOBALS.has(a)) {
+      out.splice(0, 2);
     } else if (a.startsWith("-")) {
       out.splice(0, 1);
     } else {
@@ -114,8 +128,9 @@ export function gitSubcommand(rest: string[]): string[] {
 function gitHasConfigOverride(rest: string[]): boolean {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
+    if (a === "--") return false;
     if (a === "-c" || (a.startsWith("-c") && a.length > 2) || a.startsWith("--config-env")) return true;
-    if (a === "-C" || a === "--git-dir" || a === "--work-tree") i++;
+    if (GIT_VALUED_GLOBALS.has(a)) i++;
     else if (!a.startsWith("-")) return false;
   }
   return false;

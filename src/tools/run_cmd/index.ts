@@ -26,7 +26,7 @@ import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
-import { exeBaseOf, gitSubcommand, isGitConfigRead } from "./table.ts";
+import { exeBaseOf, GIT_VALUED_GLOBALS, gitSubcommand, isGitConfigRead } from "./table.ts";
 
 const DENIED_GIT_WRITES = new Set(["commit", "push", "rebase"]);
 const GIT_REF_WRITERS = new Set([
@@ -46,8 +46,6 @@ function gitWritesRefs(argv: readonly string[]): boolean {
   if (GIT_REF_WRITERS.has(sub[0]!)) return true;
   return sub[0] === "config" && !isGitConfigRead(sub);
 }
-const GIT_VALUED_GLOBAL_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"]);
-
 function gitConfigOverrideReason(argv: readonly string[]): string | null {
   if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
   let i = 1;
@@ -57,7 +55,7 @@ function gitConfigOverrideReason(argv: readonly string[]): string | null {
     if (a === "-c" || (a.startsWith("-c") && a.length > 2) || a === "--config-env" || a.startsWith("--config-env=")) {
       return "git -c and --config-env overrides are not allowed in run_cmd; ask the user instead";
     }
-    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+    if (GIT_VALUED_GLOBALS.has(a)) {
       i += 2;
       continue;
     }
@@ -76,7 +74,7 @@ function deniedGitWriteReason(argv: readonly string[]): string | null {
   while (i < argv.length) {
     const a = argv[i]!;
     if (a === "--") return null;
-    if (GIT_VALUED_GLOBAL_OPTS.has(a)) {
+    if (GIT_VALUED_GLOBALS.has(a)) {
       i += 2;
       continue;
     }
