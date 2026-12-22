@@ -11,7 +11,7 @@ import { SessionStore } from "../src/daemon/sessions/store.ts";
 import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
 import { REGISTRY } from "../src/protocol/registry.ts";
 
-const NOTE = "(no longer in AGENTS.md; stays until you answer the proposal)";
+const NOTE = "(no longer in AGENTS.md; retires with your next message)";
 
 function withProject(fn: (deps: SessionDeps, sid: string, turnRun: string, root: string, db: ReturnType<typeof openLog>) => void): void {
   const base = mkdtempSync(join(tmpdir(), "rt8m-c04-"));

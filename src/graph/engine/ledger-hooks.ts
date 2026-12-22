@@ -130,16 +130,12 @@ export function planFileRules(
   for (const path of paths) {
     if (last === null || last[path] !== curHashes[path]) changed.add(path);
   }
-  const openProposalPaths = new Set(
-    state.proposed.filter((e) => e.source === "instruction_file").map((e) => e.path ?? ""),
-  );
   const retireIds: string[] = [];
   if (hasUserMessage) {
     for (const e of state.active) {
       if (e.source !== "instruction_file" || e.confirmed) continue;
       const path = e.path ?? "";
       if (wanted.get(path)?.includes(e.text) ?? false) continue;
-      if (!changed.has(path) && openProposalPaths.has(path)) continue;
       retireIds.push(e.id);
     }
   }

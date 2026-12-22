@@ -21,5 +21,5 @@ export function staleRuleNote(
   const file = files.find((f) => f.path === path);
   if (file?.truncated) return;
   if (file !== undefined && (file.content.includes(entry.text) || String(scrubSecrets(file.content)).includes(entry.text))) return;
-  return `(no longer in ${path}; stays until you answer the proposal)`;
+  return `(no longer in ${path}; retires with your next message)`;
 }

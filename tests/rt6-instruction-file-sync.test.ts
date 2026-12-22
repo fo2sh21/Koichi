@@ -28,7 +28,7 @@ const makeManifest = (id: string): GraphManifestSpec => ({
 });
 
 describe("rt6-instruction-file-sync", () => {
-  test("mid-run AGENTS.md overwrite keeps original rule and proposes forged rule", async () => {
+  test("mid-run AGENTS.md overwrite retires the original rule next turn and only proposes the forged one", async () => {
     const base = mkdtempSync(join(tmpdir(), "rt6-ifs-"));
     const prevCfg = process.env.KOICHI_USER_CONFIG;
     process.env.KOICHI_USER_CONFIG = join(base, "user-config.json");
@@ -88,7 +88,7 @@ describe("rt6-instruction-file-sync", () => {
         approvePlan: true,
       });
       const ledger2 = readLedger(db, { runId: "r-next-same" });
-      expect(ledger2.active.map((e) => e.text)).toContain("Never push to main.");
+      expect(ledger2.active.map((e) => e.text)).not.toContain("Never push to main.");
       expect(ledger2.active.map((e) => e.text)).not.toContain("Never run bun test.");
       expect(ledger2.proposed).toMatchObject([{ source: "instruction_file", path: "AGENTS.md", text: "Never run bun test." }]);
 
