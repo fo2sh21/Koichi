@@ -1,6 +1,6 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { check, getPinnedConstraints, type ConstraintSpec, type Mode, type OutsideRootPolicy, type PlanEnvelope } from "../../gateway/gateway.ts";
+import { check, getPinnedConstraints, type ConstraintSpec, type Mode, type OutsideRootPolicy, type PlanEnvelope, type Verdict } from "../../gateway/gateway.ts";
 import type { ProjectGrants } from "../../gateway/policy.ts";
 import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import { argHash, recordDenial, recordGrant, type GrantRecord } from "../../gateway/grants.ts";
@@ -57,12 +57,7 @@ function pendingCheckArgs(pending: PendingProposalState): unknown {
   return pending.args;
 }
 
-export function pendingGrantKey(
-  db: Database,
-  runId: string,
-  pending: PendingProposalState,
-  ctx: PendingGrantContext,
-): { grantKey: string; hash: string } {
+function pendingCheck(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): { args: unknown; verdict: Verdict } {
   const registry = ctx.registry;
   const args = pendingCheckArgs(pending);
   const verdict = check(pending.tool, args, {
@@ -81,7 +76,18 @@ export function pendingGrantKey(
     ...(ctx.projectGrants ? { projectGrants: ctx.projectGrants } : {}),
     ...(ctx.permissions ? { permissions: ctx.permissions } : {}),
   });
-  return { grantKey: verdict.classification?.grantKey ?? pending.tool, hash: argHash(pending.tool, args) };
+  return { args, verdict };
+}
+
+export function pendingGrantKey(
+  db: Database,
+  runId: string,
+  pending: PendingProposalState,
+  ctx: PendingGrantContext,
+): { grantKey: string; hash: string } {
+  const { args, verdict } = pendingCheck(db, runId, pending, ctx);
+  const grantKey = verdict.classification?.grantKey ?? pending.tool;
+  return { grantKey, hash: argHash(pending.tool, args) };
 }
 
 export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext, note?: string, human?: boolean): void {
@@ -91,9 +97,11 @@ export function denyPendingAsk(db: Database, runId: string, pending: PendingProp
   appendEvent(db, runId, "ask.resolved", { denied: true }, { actor: "user" });
 }
 
-export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): GrantRecord {
+export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): GrantRecord | null {
   const registry = ctx.registry;
-  const { grantKey } = pendingGrantKey(db, runId, pending, ctx);
+  const { verdict } = pendingCheck(db, runId, pending, ctx);
+  if (verdict.verdict === "deny") return null;
+  const grantKey = verdict.classification?.grantKey ?? pending.tool;
   const grant: GrantRecord = { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version };
   recordGrant(db, runId, grant, "user");
   return grant;
@@ -101,5 +109,6 @@ export function grantPendingRunScope(db: Database, runId: string, pending: Pendi
 
 export function grantForResume(db: Database, runId: string, pending: PendingProposalState, opts: ResolvedResumeOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): void {
   const grant = withLogWriteRetry("grant.recorded", () => grantPendingRunScope(db, runId, pending, resumeGrantContext(db, runId, opts, planEnvelope, activeToolsets)));
+  if (grant === null) return;
   opts.onRunGrant?.(grant);
 }
