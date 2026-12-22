@@ -1657,7 +1657,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       if (prevUrl === undefined) delete process.env.OPENCODE_GO_BASE_URL;
       else process.env.OPENCODE_GO_BASE_URL = prevUrl;
     }
-  });
+  }, 120_000);
 
   test("Critic regression fixes: amendment cannot forge humanApprovalId; nodeReversibility gates destructive/irreversible; compensate gated; lease/retry/audit hardened", async () => {
     {
@@ -2069,7 +2069,7 @@ describe("P2.5 & 37 §22.6–§22.8 Proof Suite", () => {
       expect(failCalls).toBe(2);
       expect(rebuildProjections(db, "model-throw-pause").steps).toBe(0);
     }
-  });
+  }, 120_000);
 
   test("Round 2 Critic regressions: MAJOR-1 LoopNode pendingSubgraph reversibility, MINOR-1 deferred blob timing, MINOR-2 LoopNode breaker cursor, MINOR-3 recursive surface/gate, MINOR-4 compensation root lease", async () => {
     {

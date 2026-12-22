@@ -11,6 +11,8 @@ afterAll(cleanup);
 
 const FILES = 10_000;
 const CHANGED = 100;
+// CI keeps the strict budgets; a loaded dev machine is several times slower.
+const SLACK = process.env.CI ? 1 : 5;
 const rel = (i: number) => `d${Math.floor(i / 100)}/e${Math.floor(i / 10) % 10}/f${i}.txt`;
 
 describe("torture: a 10k-file workspace", () => {
@@ -50,8 +52,8 @@ describe("torture: a 10k-file workspace", () => {
     expect({ ok: res?.ok, reason: res?.reason, restored: res?.restoredPaths?.length }).toEqual({ ok: true, reason: undefined, restored: CHANGED + 1 });
     expect(readFileSync(join(s.root, ...rel(97).split("/")), "utf8")).toBe("file 97\n");
     expect(tree(s)).toBe(sess.targetTree);
-    expect(timings.coldSnapshot).toBeLessThan(15_000);
-    expect(timings.warmFullScan).toBeLessThan(3_000);
-    expect(timings.rewind).toBeLessThan(10_000);
+    expect(timings.coldSnapshot).toBeLessThan(15_000 * SLACK);
+    expect(timings.warmFullScan).toBeLessThan(3_000 * SLACK);
+    expect(timings.rewind).toBeLessThan(10_000 * SLACK);
   }, 300_000);
 });

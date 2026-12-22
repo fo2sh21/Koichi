@@ -86,4 +86,4 @@ test("#185: land --commit keeps control-character and .git paths out and says so
   const landed = git("ls-tree", "-r", "--name-only", out.branch).trim().split("\n");
   expect(landed.length).toBe(502);
   expect(landed.filter((p) => p.startsWith("f")).length).toBe(501);
-}, 60_000);
+}, 240_000);

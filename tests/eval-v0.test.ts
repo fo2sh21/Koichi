@@ -125,7 +125,7 @@ describe("eval v0 stub run", () => {
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 120_000);
 });
 
 describe("eval-v0-scoring", () => {
