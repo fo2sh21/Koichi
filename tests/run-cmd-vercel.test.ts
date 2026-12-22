@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import { compilePrefix } from "../src/context/compiler.ts";
 import { openLog, startRun } from "../src/core/event-log.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
@@ -246,7 +247,7 @@ describe("vercelEnv and child env", () => {
     const fgEnv = (JSON.parse(fg.output) as { env: Record<string, string> }).env;
     expect(fgEnv.AGENT_BROWSER_SESSION).toBe("run-fg-run-1");
     expect(fgEnv.AGENT_DESKTOP_SESSION).toBe("run-fg-run-1");
-    expect(fgEnv.AGENT_DESKTOP_HOME).toBe(join(resolve(stateDir), "vercel", "desktop"));
+    expect(fgEnv.AGENT_DESKTOP_HOME).toBe(scrubStringWithFlag(join(resolve(stateDir), "vercel", "desktop")).out);
 
     const started = (await runCmdTool.run({ command: "agent-desktop snapshot", background: "run" }, { projectRoot: root, stateDir, runId: "bg/run:2" })) as BgStartResult;
     const deadline = Date.now() + 10_000;
@@ -259,7 +260,7 @@ describe("vercelEnv and child env", () => {
     }
     const bgEnv = (JSON.parse(readRes.output) as { env: Record<string, string> }).env;
     expect(bgEnv.AGENT_DESKTOP_SESSION).toBe("run-bg-run-2");
-    expect(bgEnv.AGENT_BROWSER_DOWNLOAD_PATH).toBe(join(resolve(stateDir), "vercel", "downloads"));
+    expect(bgEnv.AGENT_BROWSER_DOWNLOAD_PATH).toBe(scrubStringWithFlag(join(resolve(stateDir), "vercel", "downloads")).out);
   });
 });
 

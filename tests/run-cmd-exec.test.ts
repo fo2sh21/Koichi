@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import { dirname, join } from "node:path";import type { RunCmdResult } from "../src/tools/run_cmd/exec.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
 
@@ -167,7 +168,7 @@ describe("run_cmd execution", () => {
       expect(r.exitCode).toBe(0);
       const env = JSON.parse(r.output) as Record<string, string>;
       const pathKey = Object.keys(env).find((k) => (process.platform === "win32" ? k.toUpperCase() : k) === "PATH");
-      expect(pathKey ? env[pathKey] : undefined).toBe(bin);
+      expect(pathKey ? env[pathKey] : undefined).toBe(scrubStringWithFlag(bin).out);
       expect(env.TERM).toBe("dumb");
       expect(env.NO_COLOR).toBe("1");
       expect(env.GIT_TERMINAL_PROMPT).toBe("0");

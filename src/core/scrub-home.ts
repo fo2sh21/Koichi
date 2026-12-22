@@ -23,7 +23,8 @@ function isHomeNameChar(code: number): boolean {
 function buildWinHomeRegex(homeDir: string): RegExp | null {
   const parts = homeDir.split(/[/\\]+/).filter((p) => p.length > 0);
   if (parts.length < 2) return null;
-  const sep = String.raw`[/\\]`;
+  // JSON text doubles each backslash, and JSON inside JSON doubles it again.
+  const sep = String.raw`(?:\\{1,8}|/)`;
   if (/^[A-Za-z]:$/.test(parts[0]!)) {
     const drive = escapeRe(parts[0]![0]!);
     const restParts = parts.slice(1).map(escapeRe);

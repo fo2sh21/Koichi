@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import type { RunCmdResult } from "../src/tools/run_cmd/exec.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
 
@@ -55,12 +56,13 @@ describe("scratch run_cmd child env", () => {
     const r = await childEnvDump({}, { scratchDir: scratch });
     expect(r.exitCode).toBe(0);
     const env = JSON.parse(r.output) as Record<string, string | undefined>;
-    expect(env["KOICHI_SCRATCH"]).toBe(scratch);
+    const shown = scrubStringWithFlag(scratch).out;
+    expect(env["KOICHI_SCRATCH"]).toBe(shown);
     if (process.platform === "win32") {
-      expect(env["TMP"]).toBe(scratch);
-      expect(env["TEMP"]).toBe(scratch);
+      expect(env["TMP"]).toBe(shown);
+      expect(env["TEMP"]).toBe(shown);
     } else {
-      expect(env["TMPDIR"]).toBe(scratch);
+      expect(env["TMPDIR"]).toBe(shown);
     }
   });
 
@@ -70,8 +72,8 @@ describe("scratch run_cmd child env", () => {
     const env = JSON.parse(r.output) as Record<string, string | undefined>;
     expect(env["KOICHI_SCRATCH"]).toBeUndefined();
     if (process.platform === "win32") {
-      expect(env["TMP"]).toBe(process.env.TMP);
-      expect(env["TEMP"]).toBe(process.env.TEMP);
+      expect(env["TMP"]).toBe(scrubStringWithFlag(process.env.TMP!).out);
+      expect(env["TEMP"]).toBe(scrubStringWithFlag(process.env.TEMP!).out);
     } else {
       expect(env["TMPDIR"]).toBeUndefined();
     }

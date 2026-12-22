@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import { check } from "../src/gateway/chain.ts";
 import { classifyGh, ghTool, type GhResult } from "../src/tools/gh.ts";
 import { createRegistry } from "../src/tools/registry.ts";
@@ -218,7 +219,7 @@ describe("gh tool execution", () => {
       secret: string;
     };
     expect(parsed.argv).toEqual(["pr", "view", "1", "--json", "title"]);
-    expect(parsed.cwd).toBe(join(root, "sub"));
+    expect(parsed.cwd).toBe(scrubStringWithFlag(join(root, "sub")).out);
     expect(parsed.promptDisabled).toBe("1");
     expect(parsed.secret).toBe("[REDACTED:VALUE]");
   });

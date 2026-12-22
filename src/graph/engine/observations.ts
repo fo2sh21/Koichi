@@ -1,9 +1,14 @@
+import { scrubStringWithFlag } from "../../core/scrub.ts";
+
 export const OBSERVATIONS_PROVISIONAL = { maxEntries: 50, maxOutputChars: 2_000 } as const;
 
 function cutText(text: string): string | null {
   const max = OBSERVATIONS_PROVISIONAL.maxOutputChars;
   if (text.length <= max) return null;
-  return `${text.slice(0, max)}\n[… ${text.length - max} more characters]`;
+  // Scrub before cutting: a cut can split a secret or home path so that it no longer matches.
+  const clean = scrubStringWithFlag(text).out;
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max)}\n[… ${clean.length - max} more characters]`;
 }
 
 function cutOutput(v: unknown): string | null {

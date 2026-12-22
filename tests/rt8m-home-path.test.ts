@@ -1,6 +1,30 @@
 import { expect, test } from "bun:test";
 import { homedir } from "node:os";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import { scrubStringWithFlag } from "../src/core/scrub.ts";
+
+test("Windows JSON-escaped home path is redacted inside JSON and serialized event payloads", () => {
+  if (process.platform !== "win32") return;
+  const hd = homedir();
+  const escaped = hd.replaceAll("\\", "\\\\");
+  const input = JSON.stringify({ path: `${hd}\\secret.txt` });
+  const out = scrubStringWithFlag(input).out;
+  expect(out).not.toContain(escaped);
+  expect(out).toBe('{"path":"~\\\\secret.txt"}');
+  expect(scrubStringWithFlag(out).out).toBe(out);
+
+  const nested = JSON.stringify({ body: input });
+  expect(scrubStringWithFlag(nested).out).not.toContain(hd.split("\\").pop()!);
+
+  const db = openLog(":memory:");
+  try {
+    startRun(db, "r");
+    const ev = appendEvent(db, "r", "tool.result", { tool: "read_file", ok: true, output: { stdout: input } }, { actor: "tool" });
+    expect(ev.payload).not.toContain(hd.split("\\").pop()!);
+  } finally {
+    db.close();
+  }
+});
 
 test("mixed-slash and MSYS Windows home paths are redacted", () => {
   if (process.platform !== "win32") return;
