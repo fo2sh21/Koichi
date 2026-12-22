@@ -40,6 +40,9 @@ const EXECUTION_CLAIM_RE = /\b(?:ran|running|executed|invoked|succeeded|succeeds
 const NEXT_HEADING_RE = /^##\s+next(?:\s+steps)?\s*:?\s*$/i;
 const DONE_OR_FAILED_HEADING_RE = /^##\s+(?:done|failed(?:\s+attempts)?)\s*:?\s*$/i;
 const TEMPLATE_LEADIN_RE = /\b(?:e\.g\.?|example|template|run)\b/i;
+const EXPLICIT_TEMPLATE_LEADIN_RE = /\b(?:e\.g\.?|example|template)\b/i;
+const RUN_FOR_EACH_LEADIN_RE = /^\s*(?:(?:[-*+•]|\d+[.)])\s*)?run\s*$/i;
+const FOR_EACH_SUFFIX_RE = /^\s*for each\b/i;
 const SECTION_HEADING_RE = /^##(?!#)\s+/;
 const QUOTE_RE = /"([^"\n]+)"/g;
 const BARE_FILE_RE = /^[\w.-]+\.[A-Za-z]\w{0,7}$/;
@@ -154,9 +157,16 @@ export function lineClaims(line: string, context: ClaimContext = {}): Claims {
   for (const m of clean.matchAll(TICK_RE)) {
     const span = m[1]!.trim();
     if (isCommand(span)) {
-      const templateLeadIn = TEMPLATE_LEADIN_RE.test(clean.slice(0, m.index));
+      const leadIn = clean.slice(0, m.index);
+      const after = clean.slice(m.index + m[0].length);
+      const templateLeadIn = TEMPLATE_LEADIN_RE.test(leadIn);
+      const explicitTemplateLeadIn = EXPLICIT_TEMPLATE_LEADIN_RE.test(leadIn);
+      const runForEachLeadIn = RUN_FOR_EACH_LEADIN_RE.test(leadIn) && FOR_EACH_SUFFIX_RE.test(after);
       const placeholderAllowed =
-        PLACEHOLDER_RE.test(span) && !executing && (context.inNext === true || templateLeadIn) && (!context.inDoneOrFailed || templateLeadIn);
+        PLACEHOLDER_RE.test(span) &&
+        !executing &&
+        (context.inNext === true || templateLeadIn) &&
+        (!context.inDoneOrFailed || explicitTemplateLeadIn || runForEachLeadIn);
       if (!placeholderAllowed) commands.add(span);
     }
     else if (BARE_FILE_RE.test(span)) paths.add(span);
