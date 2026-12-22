@@ -5,8 +5,16 @@ import { ruleBreach, ruleMatcher, ruleTreeBreach, type RuleMatcher } from "../..
 import { readLedger } from "../../context/ledger/store.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { runCmdWriteTargetDetails } from "../../tools/run_cmd/write-targets.ts";
+import { activeRegistry } from "../../tools/toolsets.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
-import { rcRegistry, type RunContext } from "./run-context.ts";
+import type { RunContext } from "./run-context.ts";
+
+export interface LedgerBreachContext {
+  db: RunContext["db"];
+  runId: RunContext["runId"];
+  opts: Pick<RunContext["opts"], "projectRoot" | "registry">;
+  activeToolsets?: readonly string[];
+}
 
 function displayPath(projectRoot: string, abs: string): string {
   const rel = relative(projectRoot, abs).replace(/\\/g, "/");
@@ -15,12 +23,12 @@ function displayPath(projectRoot: string, abs: string): string {
 }
 
 export function ledgerBreach(
-  rc: RunContext,
+  rc: LedgerBreachContext,
   toolName: string,
   args: unknown,
 ): { entry: LedgerEntry; matcher: RuleMatcher; detail: string } | null {
   const active = readLedger(rc.db, { runId: rc.runId }).active;
-  const def = rcRegistry(rc).tools.get(toolName);
+  const def = activeRegistry(rc.opts.registry, rc.activeToolsets).tools.get(toolName);
   const writePaths: string[] = [];
   if (def !== undefined && def.tier !== "read") {
     const rec = (args ?? {}) as Record<string, unknown>;

@@ -9,6 +9,7 @@ import type { ToolRegistry } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck } from "../../tools/write_file.ts";
 import type { PendingProposalState, ResolvedResumeOptions, ResumeGraphOptions } from "./types.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
+import { ledgerBreach, type LedgerBreachContext } from "./ledger-gate.ts";
 
 export interface PendingGrantContext {
   mode: Mode;
@@ -22,6 +23,7 @@ export interface PendingGrantContext {
   projectGrants?: ProjectGrants;
   permissions?: MergedPermissions;
   constraints?: readonly ConstraintSpec[];
+  activeToolsets?: readonly string[];
 }
 
 export function resumeGrantContext(db: Database, runId: string, opts: ResolvedResumeOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): PendingGrantContext {
@@ -37,6 +39,7 @@ export function resumeGrantContext(db: Database, runId: string, opts: ResolvedRe
     ...(opts.permissions ? { permissions: opts.permissions } : {}),
     planEnvelope,
     constraints: getPinnedConstraints(db, runId),
+    ...(activeToolsets ? { activeToolsets } : {}),
   };
 }
 
@@ -99,8 +102,15 @@ export function denyPendingAsk(db: Database, runId: string, pending: PendingProp
 
 export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): GrantRecord | null {
   const registry = ctx.registry;
-  const { verdict } = pendingCheck(db, runId, pending, ctx);
+  const { args, verdict } = pendingCheck(db, runId, pending, ctx);
   if (verdict.verdict === "deny") return null;
+  const rc: LedgerBreachContext = {
+    db,
+    runId,
+    opts: { projectRoot: ctx.projectRoot, registry },
+    ...(ctx.activeToolsets ? { activeToolsets: ctx.activeToolsets } : {}),
+  };
+  if (ledgerBreach(rc, pending.tool, args) !== null) return null;
   const grantKey = verdict.classification?.grantKey ?? pending.tool;
   const grant: GrantRecord = { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version };
   recordGrant(db, runId, grant, "user");
