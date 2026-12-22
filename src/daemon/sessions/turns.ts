@@ -46,6 +46,10 @@ export function requireSession(deps: SessionDeps, sessionId: string): SessionRec
   return session;
 }
 
+export function assertNotBusy(session: SessionRecord): void {
+  if (session.busy) throw jsonRpcError(ERROR_CODES.invalid_state, `session ${session.sessionId} is restoring files`);
+}
+
 export function sessionRegistry(deps: Pick<SessionDeps, "catalog">, session: SessionRecord | null | undefined): ToolRegistry {
   return session?.registry ?? deps.catalog.base;
 }
@@ -301,6 +305,7 @@ function turnRewindMemory(
 
 export function startTurn(deps: SessionDeps, sessionId: string, extraText: string, extraOrigin: PromptOrigin = "human"): string | null {
   const session = requireSession(deps, sessionId);
+  assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
   const built = buildPrompt(session, extraText, extraOrigin);
   const text = built.text;
@@ -358,6 +363,5 @@ export function interruptTurn(deps: SessionDeps, sessionId: string): void {
     } finally {
       session.turn = null;
     }
-    if (session.steerQueue.length > 0) startTurn(deps, sessionId, "");
   }
 }

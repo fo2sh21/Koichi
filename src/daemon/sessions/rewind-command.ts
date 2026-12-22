@@ -4,11 +4,12 @@ import { restoreSessionToCheckpoint } from "../../core/store/user-restore.ts";
 import { formatFlags, HONESTY_SENTENCE, type IrreversibleFlag } from "../../core/irreversible-flags.ts";
 import { sessionTurnRuns } from "../../core/session-projections.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
+import type { SessionRecord } from "./store.ts";
 import { restoreLaterRunWrites } from "./rewind-files.ts";
 import { dropAuthorityOffPath } from "./rewind-authority.ts";
 import { sessionBranches } from "../../core/session-branches.ts";
 import { jsonRpcError } from "./errors.ts";
-import { requireSession, sessionRegistry, type SessionDeps } from "./turns.ts";
+import { assertNotBusy, requireSession, sessionRegistry, type SessionDeps } from "./turns.ts";
 
 export type RewindMode = "both" | "conversation" | "files";
 
@@ -67,6 +68,7 @@ export async function runRewind(
   opts: RewindOptions = {},
 ): Promise<string> {
   const session = requireSession(deps, sessionId);
+  assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "/rewind refused while a turn is running");
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");
   const checkpointId = Number(args);
@@ -80,6 +82,23 @@ export async function runRewind(
   if (ckpt.expired_at !== null) throw jsonRpcError(ERROR_CODES.invalid_state, `Rewind blocked: checkpoint ${args} expired`);
   const mode = opts.mode ?? "both";
   if (mode === "conversation") return rewindConversation(deps, sessionId, checkpointId, ckpt, opts.report);
+  session.busy = true;
+  try {
+    return await restoreFilesAndRewind(deps, session, sessionId, checkpointId, ckpt, mode, opts);
+  } finally {
+    session.busy = false;
+  }
+}
+
+async function restoreFilesAndRewind(
+  deps: SessionDeps,
+  session: SessionRecord,
+  sessionId: string,
+  checkpointId: number,
+  ckpt: { run_id: string; event_id: number },
+  mode: "both" | "files",
+  opts: RewindOptions,
+): Promise<string> {
   const before = sessionBranches(deps.db, sessionId).length;
   const journaled = await restoreSessionToCheckpoint(deps.db, sessionId, checkpointId, {
     projectRoot: session.projectRoot,

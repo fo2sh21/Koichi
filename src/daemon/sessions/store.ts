@@ -66,6 +66,7 @@ export interface SessionRecord {
   grantAsks: Map<GrantRecord, string>;
   envelopeRun?: string;
   pendingCompact: boolean;
+  busy: boolean;
   lastRead: number;
   lastTurnEnd: number;
   /** The registry of the session's latest turn; asks and rewinds judge its tools by it. */
@@ -111,6 +112,7 @@ function blankRecord(sessionId: string): SessionRecord {
     sessionGrants: [],
     grantAsks: new Map(),
     pendingCompact: false,
+    busy: false,
     lastRead: 0,
     lastTurnEnd: 0,
   };

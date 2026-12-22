@@ -5,7 +5,7 @@ import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireApproveScope, toSession } from "./methods.ts";
 import { runRewind, type RewindReport } from "./rewind-command.ts";
-import { requireSession, type SessionDeps } from "./turns.ts";
+import { assertNotBusy, requireSession, type SessionDeps } from "./turns.ts";
 
 export interface ForkParams {
   sessionId: string;
@@ -24,6 +24,7 @@ function carriedTokens(deps: SessionDeps, runIds: readonly string[], eventId: nu
 export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: ForkParams): Promise<Record<string, unknown>> {
   const src = requireSession(deps, p.sessionId);
   if (src.mode === "auto") requireApproveScope(ctx);
+  assertNotBusy(src);
   if (src.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "fork refused while a turn is running");
   if (!/^\d+$/.test(p.checkpointId)) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown checkpoint: ${p.checkpointId}`);
   const checkpointId = Number(p.checkpointId);

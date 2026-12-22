@@ -8,7 +8,7 @@ import { checkReadPath } from "../tools/read_file.ts";
 import { clientReadHash } from "./client-reads.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ActiveTurn } from "./sessions/store.ts";
-import { logTurnEnded, requireSession, settleTurn, turnExecBase, type SessionDeps } from "./sessions/turns.ts";
+import { assertNotBusy, logTurnEnded, requireSession, settleTurn, turnExecBase, type SessionDeps } from "./sessions/turns.ts";
 
 function askError(askId: string): Error {
   return Object.assign(jsonRpcError(ERROR_CODES.invalid_state, `awaiting approval ${askId}`), { data: { askId } });
@@ -38,6 +38,7 @@ export async function handleFilesWrite(
   const parsed = FilesWriteParams.safeParse(params);
   if (!parsed.success) throw jsonRpcError(ERROR_CODES.invalid_params, `invalid files.write params: ${parsed.error.message}`);
   const session = requireSession(deps, parsed.data.sessionId);
+  assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
   const checked = checkReadPath({ path: parsed.data.path }, session.projectRoot, { stateDir: deps.stateDir });
   const seenHash = "abs" in checked ? clientReadHash(deps.db, session.sessionId, ctx, checked.abs) : undefined;
