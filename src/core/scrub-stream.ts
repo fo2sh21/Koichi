@@ -149,13 +149,21 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       if (holdFrom !== undefined && holdFrom !== null && holdFrom < cut) {
         cut = holdFrom;
       }
-      let straddles = false;
-      let lastSpanEnd = 0;
       for (const s of spans) {
-        if (s.start < cut && s.end > cut) straddles = true;
-        if (s.end > lastSpanEnd) lastSpanEnd = s.end;
+        if (s.start < cut && s.end > cut) {
+          if (s.end === this.buf.length) {
+            cut = s.start;
+            break;
+          }
+          cut = s.end;
+        }
       }
-      if (straddles) cut = Math.max(cut, lastSpanEnd);
+      if (holdFrom !== undefined && holdFrom !== null && holdFrom < cut) {
+        cut = holdFrom;
+      }
+      if (pem && pem.start < cut) {
+        cut = pem.start;
+      }
       if (cut <= 0) return "";
 
       const out = deps.renderPrefix(this.buf, spans, cut);
