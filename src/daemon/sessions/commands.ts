@@ -186,7 +186,7 @@ export async function handleSlashCommand(
     default:
       if (!isLedgerCommand(name)) throw jsonRpcError(ERROR_CODES.invalid_params, `unknown command: /${name}`);
       if (LEDGER_WRITE_COMMANDS.has(name)) requireLedgerApproval(ctx, name);
-      out = runLedgerCommand(deps.db, sessionId, name, args);
+      out = runLedgerCommand(deps.db, sessionId, name, args, { projectRoot: session.projectRoot, stateDir: deps.stateDir });
   }
   appendEvent(deps.db, sessionId, "command.output", { name: `/${name}`, text: out }, { actor: "kernel" });
   return { name: `/${name}`, text: out };

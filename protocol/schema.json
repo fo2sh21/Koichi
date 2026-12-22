@@ -2355,6 +2355,9 @@
                   ],
                   "type": "string"
                 },
+                "note": {
+                  "type": "string"
+                },
                 "path": {
                   "type": "string"
                 },
@@ -2376,6 +2379,9 @@
                     "tool_output"
                   ],
                   "type": "string"
+                },
+                "stale": {
+                  "type": "boolean"
                 },
                 "text": {
                   "type": "string"

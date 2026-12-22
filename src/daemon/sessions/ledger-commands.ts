@@ -1,9 +1,11 @@
-import { renderLedger } from "../../context/ledger/ledger.ts";
+import { renderEntry, renderLedger } from "../../context/ledger/ledger.ts";
 import { addLedgerEntry, ledgerScopeForSession, readLedger, retireLedgerEntry } from "../../context/ledger/store.ts";
+import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { jsonRpcError } from "./errors.ts";
+import { staleRuleNote, type StaleRuleOptions } from "./ledger-staleness.ts";
 
 export const LEDGER_COMMANDS = [
   { name: "/rule", description: "Pin a rule for this session, word for word: /rule <text>", source: "builtin" as const },
@@ -23,10 +25,48 @@ function nextSeq(db: Database, runId: string): number {
   return (row.m ?? -1) + 1;
 }
 
-export function runLedgerCommand(db: Database, sessionId: string, name: string, args: string): string {
+function sessionProjectRoot(db: Database, sessionId: string): string | undefined {
+  const row = db
+    .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.created' ORDER BY id DESC LIMIT 1")
+    .get(sessionId) as { payload?: unknown } | null;
+  if (row === null || typeof row.payload !== "string") return;
+  try {
+    const p = JSON.parse(row.payload) as { projectRoot?: unknown };
+    return typeof p.projectRoot === "string" ? unscrubHomeDir(p.projectRoot) : undefined;
+  } catch {
+    return;
+  }
+}
+
+function renderRulesForUser(
+  db: Database,
+  scope: ReturnType<typeof ledgerScopeForSession>,
+  opts: StaleRuleOptions,
+): string {
+  const state = readLedger(db, scope);
+  if (state.active.length === 0) return "";
+  const header = renderLedger(state.active).split("\n").slice(0, -state.active.length);
+  const lines = state.active.map((e) => {
+    const note = staleRuleNote(e, state, opts);
+    return note === undefined ? renderEntry(e) : `${renderEntry(e)} ${note}`;
+  });
+  return [...header, ...lines].join("\n");
+}
+
+export function runLedgerCommand(
+  db: Database,
+  sessionId: string,
+  name: string,
+  args: string,
+  opts?: StaleRuleOptions,
+): string {
   const scope = ledgerScopeForSession(db, sessionId);
   if (name === "rules") {
-    const text = renderLedger(readLedger(db, scope).active);
+    const staleOpts: StaleRuleOptions = {
+      projectRoot: opts?.projectRoot ?? sessionProjectRoot(db, sessionId),
+      stateDir: opts?.stateDir,
+    };
+    const text = renderRulesForUser(db, scope, staleOpts);
     return text === "" ? "No pinned rules or decisions." : text;
   }
   if (name === "retire") {

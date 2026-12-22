@@ -6,6 +6,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
+import { staleRuleNote } from "./ledger-staleness.ts";
 
 function requireHumanClient(ctx: Pick<ConnectionContext, "client"> | undefined): void {
   if (ctx?.client?.kind === "agent") {
@@ -45,12 +46,19 @@ function pinnedTurns(db: Database, sessionId: string): Map<string, number> {
 }
 
 export function ledgerList(deps: SessionDeps, p: { sessionId: string }) {
-  const scope = scopeOf(deps, p.sessionId);
+  const session = requireSession(deps, p.sessionId);
+  const scope = ledgerScopeForSession(deps.db, p.sessionId);
   const turns = pinnedTurns(deps.db, p.sessionId);
   const state = readLedger(deps.db, scope);
-  const entries: Array<LedgerEntry & { turn?: number; proposed?: true }> = state.active.map((e) => {
+  const staleOpts = { projectRoot: session.projectRoot, stateDir: deps.stateDir };
+  const entries: Array<LedgerEntry & { turn?: number; proposed?: true; note?: string; stale?: true }> = state.active.map((e) => {
     const turn = turns.get(e.id);
-    return turn === undefined ? e : { ...e, turn };
+    const note = staleRuleNote(e, state, staleOpts);
+    return {
+      ...e,
+      ...(turn === undefined ? {} : { turn }),
+      ...(note === undefined ? {} : { note, stale: true as const }),
+    };
   });
   for (const e of state.proposed) {
     const turn = turns.get(e.id);

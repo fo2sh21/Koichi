@@ -14,6 +14,8 @@ export const LedgerEntry = z.strictObject({
   topic: z.string().optional(),
   confirmed: z.boolean().optional(),
   proposed: z.boolean().optional(),
+  stale: z.boolean().optional(),
+  note: z.string().optional(),
 });
 
 export const LedgerListParams = z.strictObject({ sessionId: SessionId });
