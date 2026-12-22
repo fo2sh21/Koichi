@@ -13,6 +13,9 @@ export function sanitizeLine(s: string): string {
     out = s;
   }
   out = sanitizeText(out);
+  try {
+    out = String(scrubSecrets(out));
+  } catch {}
   out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
   if (out.length > 120) out = out.slice(0, 117) + "...";
   return out;

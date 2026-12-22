@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { DaemonClient } from "../../client/types.ts";
 import { sanitizeText } from "../../client/sanitize.ts";
+import { scrubSecretValuesOnlyWithFlag } from "../../core/scrub.ts";
 import { readCredentialFile, type Credential } from "../../daemon/auth/credential.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { connectDaemon } from "../daemon-connect.ts";
@@ -14,10 +15,14 @@ export interface ExecIO {
   stderr(data: string): void;
 }
 
+function cleanOutputText(text: string): string {
+  return scrubSecretValuesOnlyWithFlag(sanitizeText(text)).out;
+}
+
 function plainIo(io: ExecIO, rawStdout: boolean): ExecIO {
   return {
-    stdout: (d) => io.stdout(rawStdout ? d : sanitizeText(d)),
-    stderr: (d) => io.stderr(sanitizeText(d)),
+    stdout: (d) => io.stdout(rawStdout ? d : cleanOutputText(d)),
+    stderr: (d) => io.stderr(cleanOutputText(d)),
   };
 }
 
@@ -63,7 +68,7 @@ async function handleAsk(
 export function deniedStderrLine(item: Record<string, unknown> | null | undefined): string | null {
   if (!item || item["type"] !== "ask.resolved" || item["decision"] !== "denied") return null;
   if (typeof item["reason"] !== "string" || item["reason"].length === 0) return null;
-  return `denied: ${sanitizeText(String(item["reason"]))}\n`;
+  return `denied: ${cleanOutputText(String(item["reason"]))}\n`;
 }
 
 async function finishTurn(

@@ -1,3 +1,5 @@
+import { isStrippedFormatCodePoint } from "./text-sanitize.ts";
+
 export interface ProbeView {
   text: string;
   startOf: number[];
@@ -5,7 +7,8 @@ export interface ProbeView {
 }
 
 const NEEDS_TERMINAL_STRIP_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
-const NEEDS_PROBE_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u034f\u180e\u200b-\u200d\u2060\ufeff]|\r(?!\n)/;
+const NEEDS_PROBE_RE =
+  /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufe00-\ufe0f\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|\r(?!\n)/u;
 
 function isControlToStrip(code: number): boolean {
   return (
@@ -14,19 +17,6 @@ function isControlToStrip(code: number): boolean {
     code === 0x0c ||
     (code >= 0x0e && code <= 0x1f) ||
     (code >= 0x7f && code <= 0x9f)
-  );
-}
-
-function isInvisibleFormatChar(code: number): boolean {
-  return (
-    code === 0x00ad ||
-    code === 0x034f ||
-    code === 0x180e ||
-    code === 0x200b ||
-    code === 0x200c ||
-    code === 0x200d ||
-    code === 0x2060 ||
-    code === 0xfeff
   );
 }
 
@@ -130,6 +120,16 @@ function escapeEndAt(text: string, i: number, st: TermState): number {
   return -1;
 }
 
+function probeEscapeEndAt(text: string, i: number, st: TermState): number {
+  const end = escapeEndAt(text, i, st);
+  if (end !== i + 1 || i + 1 >= text.length || text.charCodeAt(i) !== 0x1b) return end;
+  const next = text.charCodeAt(i + 1);
+  // Unterminated string introducers and CSI keep escapeEndAt's introducer-only result.
+  if (next === 0x5b || next === 0x5d || next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) return end;
+  if (next >= 0x20 && next <= 0x7e && !isAsciiAlnum(next)) return i + 2;
+  return end;
+}
+
 export function stripTerminalEscapes(text: string): string {
   if (!NEEDS_TERMINAL_STRIP_RE.test(text)) return text;
   const n = text.length;
@@ -174,13 +174,15 @@ export function buildCleanProbe(text: string): ProbeView | null {
   };
 
   while (i < n) {
+    const cp = text.codePointAt(i)!;
+    const len = cp > 0xffff ? 2 : 1;
     const c = text.charCodeAt(i);
     let skipEnd = -1;
     if (isControlToStrip(c)) {
-      const escEnd = escapeEndAt(text, i, st);
+      const escEnd = probeEscapeEndAt(text, i, st);
       skipEnd = escEnd !== -1 ? escEnd : i + 1;
-    } else if (isInvisibleFormatChar(c)) {
-      skipEnd = i + 1;
+    } else if (isStrippedFormatCodePoint(cp) || cp === 0x034f) {
+      skipEnd = i + len;
     } else if (c === 0x0d && !(i + 1 < n && text.charCodeAt(i + 1) === 0x0a)) {
       // Only a lone \r is stripped; \r\n stays intact so adjacent lines never join into one match.
       skipEnd = i + 1;
@@ -191,7 +193,7 @@ export function buildCleanProbe(text: string): ProbeView | null {
       i = skipEnd;
       keepFrom = i;
     } else {
-      i++;
+      i += len;
     }
   }
   if (!changed) return null;
