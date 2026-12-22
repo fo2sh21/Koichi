@@ -4,6 +4,11 @@ export interface JsonFieldReplacement {
   replacement: string;
 }
 
+export interface JsonHoldInfo {
+  valueStart: number;
+  kind: "string" | "array" | "object";
+}
+
 interface Frame {
   kind: "object" | "array";
   underSecret: boolean;
@@ -50,11 +55,12 @@ export function scanJsonSecretFieldValues(
   isSecretKey: (key: string) => boolean,
   isHarmless: (key: string, value: string) => boolean = () => false,
   atEnd = false,
-): { spans: JsonFieldReplacement[]; holdFrom: number | null } {
+): { spans: JsonFieldReplacement[]; holdFrom: number | null; hold: JsonHoldInfo | null } {
   const spans: JsonFieldReplacement[] = [];
   const n = text.length;
-  if (!text.includes('"') || !text.includes(":")) return { spans, holdFrom: null };
+  if (!text.includes('"') || !text.includes(":")) return { spans, holdFrom: null, hold: null };
   let holdFrom: number | null = null;
+  let hold: JsonHoldInfo | null = null;
   let i = 0;
 
   while (i < n) {
@@ -86,6 +92,7 @@ export function scanJsonSecretFieldValues(
           break;
         }
         holdFrom = quote;
+        hold = { valueStart: j, kind: "string" };
         break;
       }
       const redacted = valRes.unescaped === "[REDACTED]" || valRes.unescaped === "[REDACTED:VALUE]";
@@ -169,6 +176,7 @@ export function scanJsonSecretFieldValues(
           break;
         }
         holdFrom = quote;
+        hold = { valueStart: j, kind: ch === 123 ? "object" : "array" };
         break;
       }
       i = k;
@@ -177,5 +185,5 @@ export function scanJsonSecretFieldValues(
     i = j + 1;
   }
 
-  return { spans, holdFrom };
+  return { spans, holdFrom, hold };
 }

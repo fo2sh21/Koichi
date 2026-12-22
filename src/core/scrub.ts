@@ -1,7 +1,8 @@
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
-import { scanJsonSecretFieldValues } from "./scrub-json-fields.ts";
+import { scanJsonSecretFieldValues, type JsonHoldInfo } from "./scrub-json-fields.ts";
+import { findPatternHold, type PatternHoldInfo } from "./scrub-pattern-hold.ts";
 import { buildCleanProbe, stripTerminalEscapes } from "./scrub-probe.ts";
 import { createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
 
@@ -184,20 +185,29 @@ function collectAllSpans(
   chunkLarge = false,
   includeJsonFields = false,
   atEnd = false,
-): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null } {
+): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null; hold: JsonHoldInfo | PatternHoldInfo | null } {
   const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
   let jsonSpans: ReplacementSpan[] = [];
   let holdFrom: number | null = null;
+  let hold: JsonHoldInfo | PatternHoldInfo | null = null;
   if (includeJsonFields) {
     const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd);
     holdFrom = scanned.holdFrom;
+    hold = scanned.hold;
     jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
+  }
+  if (hold === null && secretSpans.some((s) => s.end === text.length)) {
+    const patternHold = findPatternHold(text, prevIsWord);
+    if (patternHold) {
+      hold = patternHold;
+      holdFrom = patternHold.start;
+    }
   }
   const maskedForHome =
     jsonSpans.length > 0 ? mergeSpans([...secretSpans, ...jsonSpans.map((s) => ({ start: s.start, end: s.end }))]) : secretSpans;
   const homeSpans = findHomeDirSpans(text, maskedForHome);
   if (secretSpans.length === 0 && jsonSpans.length === 0 && homeSpans.length === 0) {
-    return { spans: [], hasSecret: false, holdFrom };
+    return { spans: [], hasSecret: false, holdFrom, hold };
   }
   const combined: ReplacementSpan[] = [
     ...secretSpans.map((s) => ({ ...s, replacement: "[REDACTED:VALUE]" })),
@@ -205,7 +215,7 @@ function collectAllSpans(
     ...homeSpans.map((s) => ({ ...s, replacement: "~" })),
   ];
   combined.sort((a, b) => a.start - b.start);
-  return { spans: combined, hasSecret: secretSpans.length > 0, holdFrom };
+  return { spans: combined, hasSecret: secretSpans.length > 0, holdFrom, hold };
 }
 
 function renderPrefix(text: string, spans: readonly ReplacementSpan[], limit: number): string {
