@@ -148,17 +148,47 @@ export interface ClaimContext {
   inDoneOrFailed?: boolean;
 }
 
+const WORD_CHAR_RE = /\w/;
+
+function leadInSince(text: string): string {
+  let start = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote !== null) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    const apostrophe = c === "'" && WORD_CHAR_RE.test(text[i - 1] ?? "");
+    if ((c === '"' || c === "'") && !apostrophe && text.indexOf(c, i + 1) !== -1) {
+      quote = c;
+      continue;
+    }
+    if (c === ";") {
+      start = i + 1;
+    } else if (c === ".") {
+      if (WORD_CHAR_RE.test(text[i - 1] ?? "") && WORD_CHAR_RE.test(text[i + 1] ?? "")) continue;
+      if (/(?:^|[^\w])(?:e\.g|i\.e)$/i.test(text.slice(0, i))) continue;
+      start = i + 1;
+    }
+  }
+  return text.slice(start);
+}
+
 export function lineClaims(line: string, context: ClaimContext = {}): Claims {
   const clean = line.replace(URL_RE, " ");
   const executing = EXECUTION_CLAIM_RE.test(line);
   const paths = new Set<string>();
   const commands = new Set<string>();
   const errors = new Set<string>();
+  let previousTickEnd = 0;
   for (const m of clean.matchAll(TICK_RE)) {
     const span = m[1]!.trim();
+    const tickEnd = m.index + m[0].length;
     if (isCommand(span)) {
-      const leadIn = clean.slice(0, m.index);
-      const after = clean.slice(m.index + m[0].length);
+      const leadIn = leadInSince(clean.slice(previousTickEnd, m.index));
+      const after = clean.slice(tickEnd);
       const templateLeadIn = TEMPLATE_LEADIN_RE.test(leadIn);
       const explicitTemplateLeadIn = EXPLICIT_TEMPLATE_LEADIN_RE.test(leadIn);
       const runForEachLeadIn = RUN_FOR_EACH_LEADIN_RE.test(leadIn) && FOR_EACH_SUFFIX_RE.test(after);
@@ -171,6 +201,7 @@ export function lineClaims(line: string, context: ClaimContext = {}): Claims {
     }
     else if (BARE_FILE_RE.test(span)) paths.add(span);
     else if (span.length >= 8 && ERRORISH_RE.test(span)) errors.add(span);
+    previousTickEnd = tickEnd;
   }
   for (const m of clean.matchAll(QUOTE_RE)) {
     const span = m[1]!.trim();
