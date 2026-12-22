@@ -11,6 +11,7 @@ import { GOVERNOR_DEFAULTS, governingWindow } from "../../context/governor.ts";
 import { BYTES_PER_TOKEN } from "../../context/measure.ts";
 import { escapeMarkers } from "../../context/markers.ts";
 import { SPILL_THRESHOLD, spill } from "../../context/spill.ts";
+import { capToolCallId } from "../../providers/parse-tools.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -46,15 +47,30 @@ function fitEncodedBudget(text: string, toolCallId: string, ok: boolean, budget:
   return text.slice(0, lo);
 }
 
+function latestToolResultHandle(rc: RunContext): string | undefined {
+  const row = rc.db.query("SELECT seq, kind FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1").get(rc.runId) as
+    | { seq?: unknown; kind?: unknown }
+    | null
+    | undefined;
+  return row && row.kind === "tool.result" && typeof row.seq === "number" ? `o${row.seq}` : undefined;
+}
+
+function compactSpillStub(chars: number, handle: string | undefined): string {
+  return handle
+    ? `[output spilled: ${chars} chars; context_expand("${handle}") shows it]`
+    : `[output spilled: ${chars} chars; context_expand can recall it]`;
+}
+
 /** Call inside the transaction that logs the tool.result, so the result and its transcript item commit together. */
 export function appendToolResult(
   rc: RunContext,
-  toolCallId: string,
+  rawToolCallId: string,
   ok: boolean,
   content: unknown,
   source: TranscriptSource = "tool",
   fold?: ToolDef["fold"],
 ): TranscriptItem[] {
+  const toolCallId = capToolCallId(rawToolCallId);
   let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
   const budget = resolveOutputBudget(rc);
   if (encodedItemBytes(toolCallId, ok, text) > budget) {
@@ -70,7 +86,13 @@ export function appendToolResult(
     }
     if (encodedItemBytes(toolCallId, ok, text) > budget) {
       const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
-      if (scrubbed.kind === "tool_result") text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
+      if (scrubbed.kind === "tool_result") {
+        text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
+        if (encodedItemBytes(toolCallId, ok, escapeMarkers(text)) > budget) {
+          const stub = compactSpillStub(scrubbed.content.length, latestToolResultHandle(rc));
+          text = `${stub}\n${scrubbed.content.slice(0, budget)}`;
+        }
+      }
     }
     text = fitEncodedBudget(escapeMarkers(text), toolCallId, ok, budget);
   }

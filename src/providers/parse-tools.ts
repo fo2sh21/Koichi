@@ -2,6 +2,12 @@
 import type { TranscriptToolCall } from "../core/transcript.ts";
 import type { BrokenToolCall, FinishReason, ParsedVia } from "./types.ts";
 
+export const MAX_TOOL_CALL_ID_LENGTH = 64;
+
+export function capToolCallId(id: string): string {
+  return id.length <= MAX_TOOL_CALL_ID_LENGTH ? id : id.slice(0, MAX_TOOL_CALL_ID_LENGTH);
+}
+
 export interface NativeCall {
   index: number;
   id?: string;
@@ -153,7 +159,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   let truncatedCall = false;
   cands.forEach((c, i) => {
     const isLast = i === cands.length - 1;
-    const id = c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`;
+    const id = capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`);
     const idGenerated = !(c.id && c.id.length > 0);
     const args = parseArgs(c.args);
     if (truncated && isLast && (c.partial || !args.ok || typeof c.name !== "string")) {
