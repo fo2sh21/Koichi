@@ -19,8 +19,8 @@ import { dirname, join, resolve } from "node:path";
 import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
 import { hasObject as hasPackObject, readObject as readPackObject } from "./store/packs.ts";
 import { isZombiePid } from "./pid-zombie.ts";
-import { containsLoadedSecret } from "./scrub.ts";
-import { containedIn, SECRET_VALUE_PATTERNS, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
+import { hasSecretValue } from "./scrub.ts";
+import { containedIn, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
 const realpath = realpathSync.native;
 export const MAX_BLOB_BYTES = 1_048_576; // must match MAX_WRITE_BYTES
@@ -145,12 +145,7 @@ export function sha256Hex(input: string | Buffer): string {
 }
 
 export function containsSecretValue(text: string): boolean {
-  if (containsLoadedSecret(text)) return true;
-  for (const re of SECRET_VALUE_PATTERNS) {
-    re.lastIndex = 0;
-    if (re.test(text)) return true;
-  }
-  return false;
+  return hasSecretValue(text);
 }
 
 export interface AtomicFsOps {

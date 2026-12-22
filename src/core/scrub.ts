@@ -1,6 +1,7 @@
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
-import { encodedSecretSpans } from "./scrub-encoded.ts";
+import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
+import { scanJsonSecretFieldValues } from "./scrub-json-fields.ts";
 import { buildCleanProbe, stripTerminalEscapes } from "./scrub-probe.ts";
 import { createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
 
@@ -99,56 +100,8 @@ const MAX_DECODE_BYTES = 1_048_576;
 const DECODE_CHUNK_CHARS = 200_000;
 const DECODE_OVERLAP_CHARS = 4_096;
 
-function isHexDigit(code: number): boolean {
-  return (
-    (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)
-  );
-}
-
-interface DecodedView {
-  decoded: string;
-  startOf: number[];
-  endOf: number[];
-}
-
-function percentDecodeMapped(text: string): DecodedView | null {
-  if (!text.includes("%")) return null;
-  if (text.length > MAX_DECODE_BYTES || Buffer.byteLength(text, "utf8") > MAX_DECODE_BYTES) return null;
-  const bytes: number[] = [];
-  let decoded = "";
-  const startOf: number[] = [];
-  const endOf: number[] = [];
-  let i = 0;
-  const n = text.length;
-  let changed = false;
-  const pushChunk = (chunk: string, start: number, end: number) => {
-    for (let k = 0; k < chunk.length; k++) {
-      startOf.push(start);
-      endOf.push(end);
-    }
-    decoded += chunk;
-  };
-  while (i < n) {
-    const c = text.charCodeAt(i)!;
-    if (c === 37 && i + 2 < n && isHexDigit(text.charCodeAt(i + 1)!) && isHexDigit(text.charCodeAt(i + 2)!)) {
-      const start = i;
-      bytes.length = 0;
-      while (i + 2 < n && text.charCodeAt(i)! === 37 && isHexDigit(text.charCodeAt(i + 1)!) && isHexDigit(text.charCodeAt(i + 2)!)) {
-        bytes.push(parseInt(text.slice(i + 1, i + 3), 16));
-        i += 3;
-      }
-      pushChunk(Buffer.from(bytes).toString("utf8"), start, i);
-      changed = true;
-    } else {
-      pushChunk(text[i]!, i, i + 1);
-      i++;
-    }
-  }
-  return changed ? { decoded, startOf, endOf } : null;
-}
-
 export function tryPercentDecodeOnce(text: string): string | null {
-  return percentDecodeMapped(text)?.decoded ?? null;
+  return percentDecodeMapped(text, MAX_DECODE_BYTES)?.decoded ?? null;
 }
 
 export function containsLoadedSecretOrEncoded(text: string): boolean {
@@ -192,27 +145,6 @@ function collectDecodedSpans(text: string, base: number, out: Span[]): void {
   for (const s of encodedSecretSpans(text, SECRET_VALUE_PATTERNS, loadedSecrets, MAX_DECODE_BYTES)) {
     out.push({ start: base + s.start, end: base + s.end });
   }
-  const view = percentDecodeMapped(text);
-  if (view === null) return;
-  for (const re of SECRET_VALUE_PATTERNS) {
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(view.decoded)) !== null) {
-      if (m[0].length === 0) {
-        re.lastIndex++;
-        continue;
-      }
-      out.push({ start: base + view.startOf[m.index]!, end: base + view.endOf[m.index + m[0].length - 1]! });
-    }
-  }
-  for (const secret of loadedSecrets) {
-    let pos = 0;
-    while ((pos = view.decoded.indexOf(secret, pos)) !== -1) {
-      const end = pos + secret.length;
-      out.push({ start: base + view.startOf[pos]!, end: base + view.endOf[end - 1]! });
-      pos = end;
-    }
-  }
 }
 
 function collectDecodedPass(text: string, chunkLarge: boolean, spans: Span[]): void {
@@ -250,18 +182,38 @@ function findSecretSpans(text: string, prevIsWord: boolean, chunkLarge = false):
   return mergeSpans(spans);
 }
 
-function collectAllSpans(text: string, prevIsWord: boolean, chunkLarge = false): { spans: ReplacementSpan[]; hasSecret: boolean } {
+/** Shared detection check across plain, encoded (up to 2 levels), and escape/control-split forms. */
+export function hasSecretValue(text: string): boolean {
+  return findSecretSpans(text, false).length > 0;
+}
+
+function collectAllSpans(
+  text: string,
+  prevIsWord: boolean,
+  chunkLarge = false,
+  includeJsonFields = false,
+): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null } {
   const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
-  const homeSpans = findHomeDirSpans(text, secretSpans);
-  if (secretSpans.length === 0 && homeSpans.length === 0) {
-    return { spans: [], hasSecret: false };
+  let jsonSpans: ReplacementSpan[] = [];
+  let holdFrom: number | null = null;
+  if (includeJsonFields) {
+    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName);
+    holdFrom = scanned.holdFrom;
+    jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
+  }
+  const maskedForHome =
+    jsonSpans.length > 0 ? mergeSpans([...secretSpans, ...jsonSpans.map((s) => ({ start: s.start, end: s.end }))]) : secretSpans;
+  const homeSpans = findHomeDirSpans(text, maskedForHome);
+  if (secretSpans.length === 0 && jsonSpans.length === 0 && homeSpans.length === 0) {
+    return { spans: [], hasSecret: false, holdFrom };
   }
   const combined: ReplacementSpan[] = [
     ...secretSpans.map((s) => ({ ...s, replacement: "[REDACTED:VALUE]" })),
+    ...jsonSpans,
     ...homeSpans.map((s) => ({ ...s, replacement: "~" })),
   ];
   combined.sort((a, b) => a.start - b.start);
-  return { spans: combined, hasSecret: secretSpans.length > 0 };
+  return { spans: combined, hasSecret: secretSpans.length > 0, holdFrom };
 }
 
 function renderPrefix(text: string, spans: readonly ReplacementSpan[], limit: number): string {
@@ -375,7 +327,7 @@ export function scrubStringWithFlag(value: string): { out: string; matchedSecret
 }
 
 export const StreamScrubber = createStreamScrubberClass({
-  collectAllSpans: (text, prevIsWord) => collectAllSpans(text, prevIsWord),
+  collectAllSpans: (text, prevIsWord) => collectAllSpans(text, prevIsWord, false, true),
   renderPrefix,
   getMaxLoadedSecretLength: () => maxLoadedSecretLength,
 });

@@ -9,7 +9,10 @@ export interface ReplacementSpan {
 }
 
 export interface StreamScrubberDeps {
-  collectAllSpans: (text: string, prevIsWord: boolean) => { spans: ReplacementSpan[]; hasSecret: boolean };
+  collectAllSpans: (
+    text: string,
+    prevIsWord: boolean,
+  ) => { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom?: number | null };
   renderPrefix: (text: string, spans: readonly ReplacementSpan[], limit: number) => string;
   getMaxLoadedSecretLength: () => number;
 }
@@ -22,7 +25,8 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
     push(chunk: string): string {
       if (chunk.length === 0) return "";
       this.buf += chunk;
-      const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength(), HOME_DIR.length);
+      // Cover 3x expansion for percent-encoded loaded secrets.
+      const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength() * 3, HOME_DIR.length);
       if (this.buf.length <= tailLen) return "";
 
       let cut = this.buf.length - tailLen;
@@ -35,7 +39,10 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       }
       if (cut <= 0) return "";
 
-      const { spans } = deps.collectAllSpans(this.buf, this.prevIsWord);
+      const { spans, holdFrom } = deps.collectAllSpans(this.buf, this.prevIsWord);
+      if (holdFrom !== undefined && holdFrom !== null && holdFrom < cut) {
+        cut = holdFrom;
+      }
       for (const s of spans) {
         if (s.start < cut && s.end > cut) {
           cut = s.start;
