@@ -126,6 +126,15 @@ export function gitSubcommand(rest: string[]): string[] {
   return out;
 }
 
+function gitHasUnsafeLeadingGlobal(rest: string[]): boolean {
+  for (const a of rest) {
+    if (!a.startsWith("-")) return false;
+    if (a === "--no-pager" || a === "-P") continue;
+    return true;
+  }
+  return true;
+}
+
 function gitHasConfigOverride(rest: string[]): boolean {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
@@ -292,7 +301,7 @@ export function classifyStage(argv: string[]): StageClass {
   }
   if (isPython(exe) && inlineCodeOf(exe, rest) !== null) return RUNS_CODE;
   if (rest.length === 1 && VERSION_FLAGS.has(rest[0]!)) return READONLY;
-  if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-")) return OPAQUE;
+  if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-") && gitHasUnsafeLeadingGlobal(rest)) return OPAQUE;
   if (exe === "git" && gitHasConfigOverride(rest)) return OPAQUE;
   if (exe === "git" && gitSubcommand(rest)[0] === "push") return EXTERNAL;
   if (exe === "gh") return EXTERNAL;
@@ -329,7 +338,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "git") {
     const sub = gitSubcommand(rest);
     if (sub[0] === "config") {
-      return isGitConfigRead(rest) ? READONLY : SELF_CONFIG;
+      return isGitConfigRead(sub) ? READONLY : SELF_CONFIG;
     }
     if (
       sub[0] === "commit" ||

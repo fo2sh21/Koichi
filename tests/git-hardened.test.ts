@@ -214,17 +214,22 @@ describe("run_cmd hardened git execution", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  test("run_cmd denies git write subcommands with a hint and marks global options opaque", () => {
+  test("run_cmd denies git write subcommands with a hint and keeps unsafe global options opaque", () => {
     for (const cmd of [
       "git -C . status",
       "git --git-dir=.git status",
       "git --work-tree=. status",
       "git --exec-path=/tmp status",
-      "git --no-pager log",
+      "git --no-pager --exec-path=/tmp status",
     ]) {
       const c = classifyCommand(cmd, { projectRoot: repo });
       expect(c.effectClass).toBe("opaque");
       expect(c.readOnly).toBe(false);
+    }
+    for (const cmd of ["git --no-pager log", "git -P log", "git --no-pager status"]) {
+      const c = classifyCommand(cmd, { projectRoot: repo });
+      expect(c.effectClass).toBe("process_spawn");
+      expect(c.readOnly).toBe(true);
     }
 
     const commitV = check("run_cmd", { command: "git commit -m hi" }, { registry: defaultRegistry(), mode: "build", projectRoot: repo });
