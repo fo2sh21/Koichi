@@ -3,7 +3,7 @@ import { segment, type ChainHistory } from "../fold/chain.ts";
 import { buildFoldCard, type FoldEvent } from "../fold/index-build.ts";
 import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
-import { resultOrigin, transcriptIndex, type TranscriptIndex } from "./transcript-index.ts";
+import { resultOrigin, rowResultOrigin, transcriptIndex, type TranscriptIndex } from "./transcript-index.ts";
 
 export type OutputStatus = "live" | "masked" | "spilled" | "folded";
 
@@ -77,7 +77,7 @@ function liveStatus(ix: TranscriptIndex, rows: readonly LiveRow[]): Map<number, 
   const status = new Map<number, OutputStatus>();
   for (const r of rows) {
     if (r.item.kind !== "tool_result") continue;
-    const seq = resultOrigin(ix, r.blobRef, r.item.toolCallId);
+    const seq = rowResultOrigin(ix, r) ?? resultOrigin(ix, r.blobRef, r.item.toolCallId);
     if (seq === undefined) continue;
     const s: OutputStatus = r.item.content.startsWith(STASH_MARK) ? "folded" : r.item.masked ? "masked" : r.item.content.includes(SPILL_MARK) ? "spilled" : "live";
     status.set(seq, s);

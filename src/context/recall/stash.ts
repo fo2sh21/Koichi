@@ -5,7 +5,7 @@ import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
 import { approxTokens, oneLine, STASH_MARK } from "./handles.ts";
 import { foldRequests, spanRange } from "./stash-requests.ts";
-import { resultOrigin, transcriptIndex } from "./transcript-index.ts";
+import { resultOrigin, rowResultOrigin, transcriptIndex } from "./transcript-index.ts";
 
 const EXPAND_TOOLS = new Set(["context_expand", "history_expand", "context_file"]);
 
@@ -42,6 +42,26 @@ function groups(rows: readonly LiveRow[], originOf: (r: LiveRow) => number | und
   return out;
 }
 
+function callsByRow(rows: readonly LiveRow[]): Map<number, { name: string; args: unknown }> {
+  const out = new Map<number, { name: string; args: unknown }>();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    if (r.item.kind !== "assistant") continue;
+    const calls = r.item.toolCalls;
+    const ids = new Set(calls.map((c) => c.id));
+    let end = i;
+    while (end + 1 < rows.length) {
+      const next = rows[end + 1]!.item;
+      if (next.kind !== "tool_result" || !ids.has(next.toolCallId)) break;
+      const call = calls.find((c) => c.id === next.toolCallId);
+      if (call) out.set(end + 1, { name: call.name, args: call.args });
+      end++;
+    }
+    i = end;
+  }
+  return out;
+}
+
 const noteLabel = (label: string): string => label.replace(/\r?\n/g, " ").replaceAll("[", "(").replaceAll("]", ")");
 
 export interface StashResult {
@@ -57,17 +77,20 @@ export function applyStashes(db: Database, runId: string): StashResult {
   const requests = foldRequests(db, runId);
   const ix = transcriptIndex(db, h);
   const originOf = (r: LiveRow): number | undefined =>
-    r.item.kind === "tool_result" ? resultOrigin(ix, r.blobRef, r.item.toolCallId) : r.item.kind === "assistant" ? ix.originByBlob.get(r.blobRef) : undefined;
+    r.item.kind === "tool_result"
+      ? (rowResultOrigin(ix, r) ?? resultOrigin(ix, r.blobRef, r.item.toolCallId))
+      : r.item.kind === "assistant"
+        ? ix.originByBlob.get(r.blobRef)
+        : undefined;
   const gs = groups(rows, originOf);
   const protectedFrom = gs.length > 0 ? gs[gs.length - 1]!.start : rows.length;
   const replace = new Map<number, TranscriptEntry | null>();
-  const calls = new Map<string, { name: string; args: unknown }>();
-  for (const r of rows) if (r.item.kind === "assistant") for (const c of r.item.toolCalls) calls.set(c.id, { name: c.name, args: c.args });
+  const rowCalls = callsByRow(rows);
   let folded = 0;
   for (const req of requests) {
     if (req.target.kind === "o") {
       const want = req.target.seq;
-      const i = rows.findIndex((r) => r.item.kind === "tool_result" && resultOrigin(ix, r.blobRef, r.item.toolCallId) === want);
+      const i = rows.findIndex((r) => r.item.kind === "tool_result" && originOf(r) === want);
       const r = rows[i];
       if (!r || i >= protectedFrom || replace.has(i) || r.item.kind !== "tool_result" || r.item.content.startsWith(STASH_MARK)) continue;
       const label = req.label ? noteLabel(req.label) : "";
@@ -98,7 +121,7 @@ export function applyStashes(db: Database, runId: string): StashResult {
   let refolded = 0;
   rows.forEach((r, i) => {
     if (i >= protectedFrom || replace.has(i) || r.item.kind !== "tool_result" || r.item.content.startsWith(STASH_MARK)) return;
-    const call = calls.get(r.item.toolCallId);
+    const call = rowCalls.get(i);
     if (!call || !EXPAND_TOOLS.has(call.name)) return;
     const args = (call.args ?? {}) as Record<string, unknown>;
     const what = typeof args["handle"] === "string" ? args["handle"] : typeof args["seq"] === "number" ? `#${args["seq"]}` : typeof args["path"] === "string" ? args["path"] : "";

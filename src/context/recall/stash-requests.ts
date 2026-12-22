@@ -1,3 +1,4 @@
+import { stripTerminalEscapes } from "../../core/scrub.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import type { ChainHistory } from "../fold/chain.ts";
@@ -30,16 +31,32 @@ export function spanRange(h: ChainHistory, handle: Handle): { from: number; to: 
 function spanSelection(db: Database, h: ChainHistory, from: number, to: number) {
   const { rows } = transcriptIndex(db, h);
   const items = new Map<number, TranscriptItem>();
-  const asstOf = new Map<string, number>();
-  const resultsOf = new Map<string, number[]>();
+  const ownerOfResult = new Map<number, number>();
+  const resultsOfAssistant = new Map<number, number[]>();
+  let active: number | null = null;
+  let activeIds: Set<string> | null = null;
   rows.forEach((r, i) => {
     if (r.kind === "assistant") {
       const it = loadTranscriptItem(db, r.blobRef);
       items.set(i, it);
-      if (it.kind === "assistant") for (const c of it.toolCalls) asstOf.set(c.id, i);
-    } else if (r.kind === "tool_result" && r.callId !== null) {
-      resultsOf.set(r.callId, [...(resultsOf.get(r.callId) ?? []), i]);
+      if (it.kind === "assistant") {
+        active = i;
+        activeIds = new Set(it.toolCalls.map((c) => c.id));
+      } else {
+        active = null;
+        activeIds = null;
+      }
+      return;
     }
+    if (r.kind === "tool_result" && r.callId !== null && active !== null && activeIds?.has(r.callId)) {
+      ownerOfResult.set(i, active);
+      const list = resultsOfAssistant.get(active) ?? [];
+      list.push(i);
+      resultsOfAssistant.set(active, list);
+      return;
+    }
+    active = null;
+    activeIds = null;
   });
   const results = new Map(h.events.filter((e) => e.kind === "tool.result").map((e) => [e.seq, e]));
   const keep = new Set<number>();
@@ -47,11 +64,11 @@ function spanSelection(db: Database, h: ChainHistory, from: number, to: number) 
     const seq = r.kind === "tool_result" && results.has(r.seq - 1) ? r.seq - 1 : r.seq;
     if (seq < from || seq > to) return;
     keep.add(i);
-    const a = r.kind === "assistant" ? i : r.callId !== null ? asstOf.get(r.callId) : undefined;
+    const a = r.kind === "assistant" ? i : r.kind === "tool_result" ? ownerOfResult.get(i) : undefined;
     const it = a !== undefined ? items.get(a) : undefined;
     if (a === undefined || it?.kind !== "assistant") return;
     keep.add(a);
-    for (const c of it.toolCalls) for (const j of resultsOf.get(c.id) ?? []) keep.add(j);
+    for (const j of resultsOfAssistant.get(a) ?? []) keep.add(j);
   });
   const indices = [...keep].sort((x, y) => x - y);
   return { rows, items, results, indices };
@@ -71,6 +88,21 @@ export function spanResultTaint(db: Database, h: ChainHistory, from: number, to:
   return { events, hasExternalItem };
 }
 
+function stripArgEscapes(v: unknown): unknown {
+  if (typeof v === "string") return stripTerminalEscapes(v);
+  if (Array.isArray(v)) return v.map(stripArgEscapes);
+  if (v !== null && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[stripTerminalEscapes(k)] = stripArgEscapes(val);
+    return out;
+  }
+  return v;
+}
+
+function cleanArgs(args: unknown): string {
+  return cleanText(JSON.stringify(stripArgEscapes(args ?? {})));
+}
+
 // Snaps to whole call groups, the same unit applyStashes folds, so an expansion shows everything its stub replaced.
 export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, to: number): string {
   const { rows, items, results, indices } = spanSelection(db, h, from, to);
@@ -79,7 +111,7 @@ export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, 
     const r = rows[i]!;
     const item = items.get(i) ?? loadTranscriptItem(db, r.blobRef);
     if (item.kind === "assistant") {
-      const calls = item.toolCalls.map((c) => `-> ${c.name} ${cleanText(JSON.stringify(c.args ?? {})).slice(0, 300)}`);
+      const calls = item.toolCalls.map((c) => `-> ${c.name} ${cleanArgs(c.args).slice(0, 300)}`);
       parts.push([`#${r.seq} assistant${item.text.length > 0 ? `: ${item.text}` : ""}`, ...calls].join("\n"));
     } else if (item.kind === "tool_result") {
       const ev = results.get(r.seq - 1);
