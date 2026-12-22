@@ -112,8 +112,6 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
 export function buildPrompt(session: SessionRecord, extra: string, extraOrigin: PromptOrigin = "human"): { text: string; parts: PromptPart[] } {
   const notes = session.btwNotes.map((n) => ({ ...n, text: `<btw>\n${n.text}\n</btw>` }));
   const steers = session.steerQueue;
-  session.btwNotes = [];
-  session.steerQueue = [];
   const chunks = notes.map((n) => n.text);
   if (steers.length > 0) chunks.push(steers.map((s) => s.text).join("\n"));
   if (extra.length > 0) chunks.push(extra);
@@ -204,12 +202,24 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     applySessionAllow(deps, session);
     return;
   }
+  let failure: unknown;
+  let failed = false;
   try {
     logTurnEnded(deps, session, runId, outcome.status);
+  } catch (e) {
+    failure = e;
+    failed = true;
   } finally {
     session.turn = null;
   }
-  if (session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
+  if (session.steerQueue.length > 0) {
+    try {
+      startTurn(deps, session.sessionId, "");
+    } catch (e) {
+      console.error(`follow-up turn failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (failed) throw failure;
 }
 
 async function runTurn(
@@ -297,9 +307,11 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
-  session.pendingCompact = false;
   const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}) };
   const begun = deps.sessions.beginTurn(sessionId);
+  session.btwNotes = [];
+  session.steerQueue = [];
+  session.pendingCompact = false;
   const runId = begun.runId;
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, settled: Promise.resolve() };
