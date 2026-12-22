@@ -48,6 +48,12 @@ Koichi reads its operator config from `~/.koichi/config.json` (override with `KO
 
 Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
 
+## Limits of the command checks
+
+Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
+
+`run_cmd` is not a sandbox. For files or credentials that must never be touched, use operating system permissions or a container, and keep approvals on for commands.
+
 ## Context settings
 
 When a run nears its soft window, Koichi folds old turns into short cards. The full history stays stored, and the recall tools let the model read any of it back word for word. These keys live under `codeGraph` in the operator config:
