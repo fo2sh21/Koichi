@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { relOf } from "../../index/eligible.ts";
 import { indexServiceFor } from "../../index/services.ts";
 import type { FoldEntry } from "./index-build.ts";
-import { escapeAllFraming } from "./read-carry.ts";
+import { escapeAllFraming, stripLastFramedBlock } from "./read-carry.ts";
 
 export const RANGES_MAX_FILES = 40;
 export const RANGES_MAX_SYMBOLS = 12;
@@ -104,5 +104,5 @@ export function appendReadRanges(text: string, block: string): string {
 }
 
 export function stripReadRanges(text: string): string {
-  return text.replace(/\n*<read-ranges>[\s\S]*?<\/read-ranges>\n*/g, "");
+  return stripLastFramedBlock(text, "read-ranges");
 }

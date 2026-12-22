@@ -73,20 +73,40 @@ export function filesReadBlock(
   return parts.join("\n");
 }
 
-export function escapeCarryFraming(content: string, open: string, close: string): string {
-  const esc = (tag: string): string => tag.replace("<", "<\\");
-  return content.split(open).join(esc(open)).split(close).join(esc(close));
+const FRAMED_NAMES = ["fold-cards", "recall-pointer", "files-read", "read-ranges"];
+
+function framingPattern(names: readonly string[]): RegExp {
+  const alt = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return new RegExp(`<\\/?(?:${alt})\\b[^>]*>`, "gi");
 }
 
-const FRAMED_TAGS: readonly (readonly [string, string])[] = [
-  ["<fold-cards>", "</fold-cards>"],
-  ["<recall-pointer>", "</recall-pointer>"],
-  ["<files-read>", "</files-read>"],
-  ["<read-ranges>", "</read-ranges>"],
-];
+const FRAMING_ANY = framingPattern(FRAMED_NAMES);
+
+function escapeMatches(content: string, re: RegExp): string {
+  return content.replace(re, (m) => `<\\${m.slice(1)}`);
+}
+
+export function escapeCarryFraming(content: string, open: string, close: string): string {
+  const names = [open, close]
+    .map((tag) => /^<\/?\s*([a-z0-9-]+)/i.exec(tag)?.[1] ?? tag)
+    .filter((name, i, all) => all.indexOf(name) === i);
+  return escapeMatches(content, framingPattern(names));
+}
 
 export function escapeAllFraming(content: string): string {
-  return FRAMED_TAGS.reduce((body, [open, close]) => escapeCarryFraming(body, open, close), content);
+  FRAMING_ANY.lastIndex = 0;
+  return escapeMatches(content, FRAMING_ANY);
+}
+
+export function stripLastFramedBlock(text: string, tag: string): string {
+  const openRe = new RegExp(`<${tag}(?=[\\s/>])[^>]*>`, "gi");
+  let last: RegExpMatchArray | null = null;
+  for (const m of text.matchAll(openRe)) last = m;
+  if (last === null || last.index === undefined) return text;
+  const close = new RegExp(`</${tag}\\s*>`, "i").exec(text.slice(last.index));
+  if (close === null) return text;
+  const end = last.index + close.index + close[0].length;
+  return text.slice(0, last.index).replace(/\n+$/, "") + text.slice(end).replace(/^\n+/, "");
 }
 
 export function appendFilesRead(text: string, block: string): string {
@@ -96,5 +116,5 @@ export function appendFilesRead(text: string, block: string): string {
 }
 
 export function stripFilesRead(text: string): string {
-  return text.replace(/\n*<files-read>[\s\S]*?<\/files-read>\n*/g, "");
+  return stripLastFramedBlock(text, "files-read");
 }

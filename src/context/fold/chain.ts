@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "./hops.ts";
 import { buildFoldCard, type FoldEntry, type FoldEvent } from "./index-build.ts";
 import { cardGroups, fitCards, type CardGroup } from "./merge.ts";
-import { escapeAllFraming } from "./read-carry.ts";
+import { escapeAllFraming, stripLastFramedBlock } from "./read-carry.ts";
 import { renderCard } from "./render.ts";
 
 export const HISTORY_TOOL_NAMES: ReadonlySet<string> = new Set(["history_find", "history_expand", "context_list", "context_expand", "context_fold", "context_file"]);
@@ -91,5 +91,5 @@ export function appendHistoryCards(text: string, cards: string): string {
 }
 
 export function stripHistoryCards(text: string): string {
-  return text.replace(/\n*<fold-cards>[\s\S]*?<\/fold-cards>\n*/g, "");
+  return stripLastFramedBlock(text, "fold-cards");
 }
