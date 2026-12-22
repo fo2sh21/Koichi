@@ -73,6 +73,7 @@ test("every interpreter form in the scan probe is classified", () => {
     writeFileSync(join(proj, "safe.js"), "1\n", "utf8");
     writeFileSync(join(proj, "deno.json"), "{}\n", "utf8");
     mkdirSync(join(proj, "sub"));
+    writeFileSync(join(proj, "sub", "inner.js"), bad, "utf8");
     const cases: [string, boolean][] = [
       ["node evil.js", true],
       ["node --inspect-port 9229 evil.js", true],
@@ -90,7 +91,8 @@ test("every interpreter form in the scan probe is classified", () => {
       ["node --require ./safe.js evil.js", true],
       ["bun run evil.js", true],
       ["bun evil.js", true],
-      ["bun --cwd sub evil.js", true],
+      ["bun --cwd sub evil.js", false],
+      ["bun --cwd sub inner.js", true],
       ["bun --cwd . run evil.js", true],
       ["bun -c bunfig evil.js", true],
       ["bun --config bunfig evil.js", true],

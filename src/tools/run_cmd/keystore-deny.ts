@@ -169,15 +169,16 @@ const PRELOAD_VALUE_FLAGS = new Set(["-r", "--require", "--import", "--loader", 
 const PYTHON_LONG_VALUE_FLAGS = new Set(["--check-hash-based-pycs"]);
 
 function scriptCandidate(a: string, cwdAbs: string | undefined, cache: ScanCache): string | null {
-  if (cache.candidates.has(a)) return cache.candidates.get(a)!;
+  const key = `${cwdAbs ?? ""}\0${a}`;
+  if (cache.candidates.has(key)) return cache.candidates.get(key)!;
   let result: string | null = null;
+  const abs = isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a);
   if (SCRIPT_EXT.test(a)) {
-    result = a;
-  } else {
-    const abs = isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a);
-    if (statPath(abs, cache)?.file) result = a;
+    result = abs;
+  } else if (statPath(abs, cache)?.file) {
+    result = abs;
   }
-  cache.candidates.set(a, result);
+  cache.candidates.set(key, result);
   return result;
 }
 
@@ -192,8 +193,9 @@ function interpreterScriptsOf(
   if (cache.scriptScans.has(scanKey)) return cache.scriptScans.get(scanKey)!;
   const isPython = exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe);
   const out: string[] = [];
+  let cwd = cwdAbs;
   const take = (value: string | undefined): boolean => {
-    const candidate = value === undefined ? null : scriptCandidate(value, cwdAbs, cache);
+    const candidate = value === undefined ? null : scriptCandidate(value, cwd, cache);
     if (candidate !== null) out.push(candidate);
     return candidate !== null;
   };
@@ -240,6 +242,7 @@ function interpreterScriptsOf(
           testFiles = true;
           continue;
         }
+        if (a === "run") continue;
       }
       if (testFiles) {
         take(a);
@@ -257,6 +260,14 @@ function interpreterScriptsOf(
       if (name === "--eval" || name === "--print") {
         inlineMode = true;
         if (eq < 0) i++;
+        continue;
+      }
+      if (name === "--cwd") {
+        const dir = eq < 0 ? rest[i + 1] : a.slice(eq + 1);
+        if (eq < 0) i++;
+        if (dir !== undefined && dir.length > 0) {
+          cwd = isAbsolute(dir) ? dir : cwd === undefined ? resolve(dir) : resolve(cwd, dir);
+        }
         continue;
       }
       if (eq >= 0) {
