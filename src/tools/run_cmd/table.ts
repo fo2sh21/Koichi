@@ -230,15 +230,19 @@ const TSC_WRITE_FLAGS = new Set([
   "--declarationdir",
   "--tsbuildinfofile",
   "--generatetrace",
+  "--generatecpuprofile",
   "--incremental",
   "--out",
 ]);
 
+const BUN_INERT_FLAGS = new Set(["--bun", "--smol", "--silent"]);
+
 function isTscReadOnly(args: readonly string[]): boolean {
-  if (!args.some((a) => a.toLowerCase() === "--noemit")) return false;
+  const noEmit = args.findIndex((a) => /^--?noemit$/i.test(a));
+  if (noEmit < 0 || args[noEmit + 1]?.toLowerCase() === "false") return false;
   return !args.some((a) => {
     if (writesOutput("tsc", a)) return true;
-    const lower = a.toLowerCase();
+    const lower = a.toLowerCase().replace(/^-(?=[a-z]{2})/, "--");
     const flag = lower.startsWith("--") && lower.includes("=") ? lower.slice(0, lower.indexOf("=")) : lower;
     return TSC_WRITE_FLAGS.has(flag);
   });
@@ -260,7 +264,8 @@ export function classifyStage(argv: string[]): StageClass {
     if (rest[bunSub] === "x") {
       const afterX = rest.slice(bunSub + 1);
       const target = afterX[0];
-      if (target !== undefined && exeBaseOf(target) === "tsc" && isTscReadOnly(afterX.slice(1))) {
+      const inert = rest.slice(0, bunSub).every((a) => BUN_INERT_FLAGS.has(a));
+      if (inert && target !== undefined && exeBaseOf(target) === "tsc" && isTscReadOnly(afterX.slice(1))) {
         return READONLY;
       }
       return OPAQUE;
