@@ -200,9 +200,14 @@ function interpreterScriptsOf(
   let testFiles = false;
   let bunSubcommand = false;
   let bunPackage = false;
+  let inlineMode = false;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a === "--") {
+      if (inlineMode) {
+        cache.scriptScans.set(scanKey, out);
+        return out;
+      }
       if (testFiles) {
         for (let k = i + 1; k < rest.length; k++) take(rest[k]);
       } else {
@@ -220,6 +225,7 @@ function interpreterScriptsOf(
         cache.scriptScans.set(scanKey, out);
         return out;
       }
+      if (inlineMode) continue;
       if (bunPackage) {
         bunPackage = false;
         continue;
@@ -249,8 +255,9 @@ function interpreterScriptsOf(
       const eq = a.indexOf("=");
       const name = eq < 0 ? a : a.slice(0, eq);
       if (name === "--eval" || name === "--print") {
-        cache.scriptScans.set(scanKey, out);
-        return out;
+        inlineMode = true;
+        if (eq < 0) i++;
+        continue;
       }
       if (eq >= 0) {
         if (PRELOAD_VALUE_FLAGS.has(name)) take(a.slice(eq + 1));
@@ -298,8 +305,9 @@ function interpreterScriptsOf(
     for (let j = 1; j < a.length; j++) {
       const ch = a[j]!;
       if (ch === "e" || ch === "p") {
-        cache.scriptScans.set(scanKey, out);
-        return out;
+        inlineMode = true;
+        if (j === a.length - 1) i++;
+        break;
       }
       if (ch === "r") {
         if (j === a.length - 1) {

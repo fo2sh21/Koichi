@@ -149,32 +149,64 @@ function isHarmlessLongWord(exe: string, a: string): boolean {
 function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
   const longValues = exe === "deno" ? DENO_LONG_VALUE_FLAGS : NODE_LONG_VALUE_FLAGS;
   const spec = exe === "bun" ? BUN_SHORT : exe === "deno" ? DENO_SHORT : NODE_SHORT;
+  const parts: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (a === "--" || a === "-") return null;
-    if (a === "--eval" || a === "--print") return rest.slice(i + 1).join(" ");
-    if (a.startsWith("--eval=")) return a.slice("--eval=".length);
-    if (a.startsWith("--print=")) return a.slice("--print=".length);
+    if (a === "--" || a === "-") break;
+    if (a === "--eval" || a === "--print") {
+      if (i + 1 < rest.length) parts.push(rest[++i]!);
+      continue;
+    }
+    if (a.startsWith("--eval=")) {
+      parts.push(a.slice("--eval=".length));
+      continue;
+    }
+    if (a.startsWith("--print=")) {
+      parts.push(a.slice("--print=".length));
+      continue;
+    }
     if (a.startsWith("--")) {
       if (!a.includes("=") && longValues.has(a)) i++;
       continue;
     }
     if (a.startsWith("-")) {
       if (isHarmlessLongWord(exe, a)) continue;
+      if (exe !== "deno") {
+        for (let j = 1; j < a.length; j++) {
+          const ch = a[j]!;
+          if (ch === "e" || ch === "p") {
+            const tail = a.slice(j + 1);
+            if (tail.length === 0 || [...tail].every((c) => spec.code.has(c))) {
+              if (i + 1 < rest.length) parts.push(rest[++i]!);
+            } else {
+              parts.push(tail);
+            }
+            break;
+          }
+          if (ch === "r" || ch === "C") {
+            if (j === a.length - 1) i++;
+            break;
+          }
+        }
+        continue;
+      }
       const res = scanShort(rest, i, spec);
-      if (res.stop) return null;
-      if (res.code !== undefined) return res.code;
+      if (res.stop) break;
+      if (res.code !== undefined) parts.push(res.code);
       if (res.consumeNext) i++;
       continue;
     }
-    if (exe === "deno" && a === "eval") return rest.slice(i + 1).join(" ");
+    if (exe === "deno" && a === "eval") {
+      parts.push(rest.slice(i + 1).join(" "));
+      break;
+    }
     if ((exe === "bun" || exe === "deno") && a === "run") continue;
     // After a flag this parser does not know, the word may be that flag's value and not the script.
     const prev = rest[i - 1];
     if (prev !== undefined && prev.startsWith("-") && !prev.includes("=")) continue;
-    return null;
+    break;
   }
-  return null;
+  return parts.length > 0 ? parts.join("\n") : null;
 }
 
 function scanFlagInterpreter(exe: string, rest: readonly string[], spec: ShortSpec): string | null {
