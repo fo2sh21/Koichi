@@ -29,6 +29,8 @@ test("bun run and --cwd resolve script files before scanning for keystore access
       "bun --cwd=sub sub_evil.js",
       'bun --cwd sub -r ./sub_evil.js -e "1"',
       "bun --cwd sub run sub_evil.js",
+      "bun --preload ./sub_evil.js --cwd sub ./benign.js",
+      "bun -r ./sub_evil.js --cwd=sub ./benign.js",
     ];
     const bypassed: string[] = [];
     for (const command of denied) {
@@ -41,6 +43,7 @@ test("bun run and --cwd resolve script files before scanning for keystore access
       "bun run build",
       "bun --cwd sub run benign.js",
       "bun --cwd=sub benign.js",
+      "bun --preload ./benign.js --cwd sub ./benign.js",
       "node --cwd sub benign.js",
       'bun -e "console.log(1)"',
     ];

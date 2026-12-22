@@ -146,6 +146,11 @@ function isHarmlessLongWord(exe: string, a: string): boolean {
   return (exe === "node" || exe === "bun") && a === "-check";
 }
 
+// `node -p -r ./x.js` runs the preload, so a dash word after -e/-p is scanned as a flag too.
+export function isFlagWord(a: string | undefined): boolean {
+  return a !== undefined && a.length > 1 && a.startsWith("-");
+}
+
 function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
   const longValues = exe === "deno" ? DENO_LONG_VALUE_FLAGS : NODE_LONG_VALUE_FLAGS;
   const spec = exe === "bun" ? BUN_SHORT : exe === "deno" ? DENO_SHORT : NODE_SHORT;
@@ -154,7 +159,8 @@ function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
     const a = rest[i]!;
     if (a === "--" || a === "-") break;
     if (a === "--eval" || a === "--print") {
-      if (i + 1 < rest.length) parts.push(rest[++i]!);
+      if (i + 1 < rest.length) parts.push(rest[i + 1]!);
+      if (!isFlagWord(rest[i + 1])) i++;
       continue;
     }
     if (a.startsWith("--eval=")) {
@@ -177,7 +183,8 @@ function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
           if (ch === "e" || ch === "p") {
             const tail = a.slice(j + 1);
             if (tail.length === 0 || [...tail].every((c) => spec.code.has(c))) {
-              if (i + 1 < rest.length) parts.push(rest[++i]!);
+              if (i + 1 < rest.length) parts.push(rest[i + 1]!);
+              if (!isFlagWord(rest[i + 1])) i++;
             } else {
               parts.push(tail);
             }

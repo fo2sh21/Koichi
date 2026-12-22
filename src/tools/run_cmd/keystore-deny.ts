@@ -17,7 +17,7 @@ import {
 } from "./keystore-tables.ts";
 import { matchPowerShellParam } from "./powershell-flags.ts";
 import { wrappedArgvs } from "./keystore-unwrap.ts";
-import { DENO_LONG_VALUE_FLAGS, inlineCodeNeedleHit, inlineCodeOf, NODE_LONG_VALUE_FLAGS } from "./inline-code.ts";
+import { DENO_LONG_VALUE_FLAGS, inlineCodeNeedleHit, inlineCodeOf, isFlagWord, NODE_LONG_VALUE_FLAGS } from "./inline-code.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
 
@@ -199,6 +199,11 @@ function interpreterScriptsOf(
     if (candidate !== null) out.push(candidate);
     return candidate !== null;
   };
+  const preloads: string[] = [];
+  const takePreload = (value: string | undefined): void => {
+    if (value !== undefined) preloads.push(value);
+    take(value);
+  };
   let testFiles = false;
   let bunSubcommand = false;
   let bunPackage = false;
@@ -259,7 +264,7 @@ function interpreterScriptsOf(
       const name = eq < 0 ? a : a.slice(0, eq);
       if (name === "--eval" || name === "--print") {
         inlineMode = true;
-        if (eq < 0) i++;
+        if (eq < 0 && !isFlagWord(rest[i + 1])) i++;
         continue;
       }
       if (name === "--cwd") {
@@ -267,15 +272,16 @@ function interpreterScriptsOf(
         if (eq < 0) i++;
         if (dir !== undefined && dir.length > 0) {
           cwd = isAbsolute(dir) ? dir : cwd === undefined ? resolve(dir) : resolve(cwd, dir);
+          for (const p of preloads) take(p);
         }
         continue;
       }
       if (eq >= 0) {
-        if (PRELOAD_VALUE_FLAGS.has(name)) take(a.slice(eq + 1));
+        if (PRELOAD_VALUE_FLAGS.has(name)) takePreload(a.slice(eq + 1));
         continue;
       }
       if (PRELOAD_VALUE_FLAGS.has(name)) {
-        take(rest[i + 1]);
+        takePreload(rest[i + 1]);
         i++;
         continue;
       }
@@ -317,15 +323,15 @@ function interpreterScriptsOf(
       const ch = a[j]!;
       if (ch === "e" || ch === "p") {
         inlineMode = true;
-        if (j === a.length - 1) i++;
+        if (j === a.length - 1 && !isFlagWord(rest[i + 1])) i++;
         break;
       }
       if (ch === "r") {
         if (j === a.length - 1) {
-          take(rest[i + 1]);
+          takePreload(rest[i + 1]);
           consumedNext = true;
         } else {
-          take(a.slice(j + 1));
+          takePreload(a.slice(j + 1));
         }
         break;
       }

@@ -37,6 +37,9 @@ test("repeated inline flags and post-inline preloads cannot hide keystore reads"
       `node --eval="1" --loader=./evil.js`,
       `node -e "1" -r ./evil.js`,
       `node -p "1" --require=./evil.js`,
+      `node -p -r ./evil.js "1"`,
+      `node --print --require ./evil.js "1"`,
+      `node -p -e "${ksCall}"`,
     ];
     const bypassed: string[] = [];
     for (const command of denied) {
@@ -48,6 +51,8 @@ test("repeated inline flags and post-inline preloads cannot hide keystore reads"
     const allowed = [
       `node -e "console.log(1)"`,
       `node -p "1 + 1"`,
+      `node -p "-1"`,
+      `node -p -r ./benign.js "1"`,
       `node -pe "1 + 1"`,
       `bun -e "console.log(1)"`,
       `node --eval="1" --require=./benign.js`,
