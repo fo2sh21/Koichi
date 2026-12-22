@@ -181,17 +181,17 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         this.hold = hold;
         return "";
       }
-      this.prevIsWord = res.out.length > 0 ? /\w/.test(res.out[res.out.length - 1]!) : false;
-      return res.out + (res.remaining ? this.push(res.remaining) : "");
+      this.prevIsWord = false;
+      return res.replay ? this.push(res.replay) : "";
     }
 
     private feedPemHold(chunk: string): string {
       const hold = this.hold as PemHold;
       const res = hold.feed(chunk);
-      if (!res.done) return res.out;
+      if (!res.done) return "";
       this.hold = null;
-      this.prevIsWord = res.out.length > 0 ? /\w/.test(res.out[res.out.length - 1]!) : false;
-      return res.out + (res.remaining ? this.push(res.remaining) : "");
+      this.prevIsWord = false;
+      return res.replay ? this.push(res.replay) : "";
     }
 
     private enterHold(seg: string, rel: number, hold: JsonHoldInfo, prevBefore: boolean): string {
@@ -343,7 +343,11 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         this.hold = null;
         this.buf = "";
         this.prevIsWord = false;
-        if (h.kind === "pem") return h.flush();
+        if (h.kind === "pem") {
+          const replay = h.flush();
+          if (!replay) return "";
+          return this.push(replay) + this.flush();
+        }
         if (h.kind === "ws") return "";
         if (h.skipping) return "";
         if (h.kind === "pattern") return "[REDACTED:VALUE]";

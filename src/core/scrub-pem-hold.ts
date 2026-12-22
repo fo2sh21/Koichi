@@ -1,13 +1,14 @@
 const MAX_PEM_HOLD = 64 * 1024;
-const MAX_SKIP_LINE = 4096;
+const MAX_SEP_UNITS = 64;
+const MAX_META_LEN = 200;
+const MAX_META_COUNT = 4;
+const MAX_END_LEN = 128;
 
 const PEM_BEGIN_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 const PEM_END_ANY_RE = /-----END [A-Z ]*PRIVATE KEY-----/g;
-const PEM_END_FULL_RE = /^-----END [A-Z ]*PRIVATE KEY-----$/;
-const PEM_END_PREFIX_RE = /^-----END [A-Z ]*PRIVATE KEY-----/;
-const PEM_META_RE = /^(?:Proc-Type|DEK-Info):[^\r\n\\]{0,200}$/;
-const PEM_B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-const PEM_SAFE_CHARS_RE = /^[A-Za-z0-9+/=:,\- \t]*$/;
+const PEM_END_SUFFIX_RE = /-----END [A-Z ]*PRIVATE KEY-----$/;
+const END_PREFIX = "-----END ";
+const META_TARGETS = ["Proc-Type:", "DEK-Info:"] as const;
 
 export function findUnclosedPemHeader(text: string): { start: number; length: number } | null {
   PEM_END_ANY_RE.lastIndex = 0;
@@ -23,159 +24,338 @@ export function findUnclosedPemHeader(text: string): { start: number; length: nu
 }
 
 export interface PemHoldResult {
-  out: string;
   done: boolean;
-  remaining: string;
+  replay: string;
 }
 
-function endTokenEnd(line: string): number {
-  const lead = line.length - line.trimStart().length;
-  const trimmed = line.slice(lead);
-  const m = PEM_END_PREFIX_RE.exec(trimmed);
-  if (!m) return -1;
-  return lead + m[0].length;
+function isB64Char(c: number): boolean {
+  return (
+    (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) ||
+    (c >= 48 && c <= 57) ||
+    c === 43 ||
+    c === 47
+  );
 }
+
+function isSepWs(ch: string, c: number): boolean {
+  if (c < 128) return c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12;
+  return /\s/.test(ch);
+}
+
+type Phase = "sep" | "b64" | "meta_check" | "meta" | "end";
 
 export class PemHold {
   readonly kind = "pem" as const;
-  private line = "";
+  private phase: Phase = "sep";
   private pending = "";
   private pendingSensitive = false;
+  private tok = "";
+  private tokCoreLen = 0;
+  private tokEqCount = 0;
+  private sepUnits = 0;
   private hasChunk = false;
-  private onHeaderLine = true;
-  private skipping = false;
-  private len = 0;
+  private hasShort = false;
+  private metaCount = 0;
+  private metaTarget = 0;
+  private metaCheckLen = 0;
+  private metaHasDash = false;
+  private metaLen = 0;
+  private endLen = 0;
+  private endDashCount = 0;
   private backslashes = 0;
+  private len = 0;
+  private skipping = false;
+  private skipBuf = "";
+  private skipDashRun = 0;
 
   feed(chunk: string): PemHoldResult {
     for (let i = 0; i < chunk.length; i++) {
       const ch = chunk[i]!;
+      const c = ch.charCodeAt(0);
       this.len++;
+
       if (!this.skipping && this.len > MAX_PEM_HOLD) {
-        this.skipping = true;
-        this.pending = "";
-        this.pendingSensitive = false;
-        this.line = "";
-        this.backslashes = 0;
+        this.enterSkipping();
       }
+      if (this.skipping) {
+        this.skipBuf += ch;
+        if (this.skipBuf.length > 512) this.skipBuf = this.skipBuf.slice(-256);
+        if (c === 45) {
+          this.skipDashRun++;
+          if (this.skipDashRun === 5 && PEM_END_SUFFIX_RE.test(this.skipBuf)) {
+            this.skipBuf = "";
+            return { done: true, replay: chunk.slice(i + 1) };
+          }
+        } else {
+          this.skipDashRun = 0;
+        }
+        continue;
+      }
+
       if (this.backslashes > 0) {
-        if (ch === "r" || ch === "n") {
+        if (c === 114 || c === 110) {
           const delim = "\\".repeat(this.backslashes) + ch;
           this.backslashes = 0;
-          const res = this.endLine(this.line, delim);
-          this.line = "";
-          if (res) return { out: res.out, done: true, remaining: chunk.slice(i + 1) };
+          if (!this.handleEscapedNewline(delim)) {
+            return this.reject(delim, chunk.slice(i + 1));
+          }
           continue;
         }
-        if (ch === "\\") {
+        if (c === 92) {
           this.backslashes++;
           continue;
         }
-        this.line += "\\".repeat(this.backslashes);
+        const slashes = "\\".repeat(this.backslashes);
         this.backslashes = 0;
+        return this.reject(slashes + ch, chunk.slice(i + 1));
       }
-      if (ch === "\\") {
+      if (c === 92 && this.phase !== "end") {
         this.backslashes = 1;
         continue;
       }
-      if (ch === "\n" || ch === "\r") {
-        const res = this.endLine(this.line, ch);
-        this.line = "";
-        if (res) return { out: res.out, done: true, remaining: chunk.slice(i + 1) };
-        continue;
-      }
-      this.line += ch;
-      if (this.line.endsWith("PRIVATE KEY-----")) {
-        const trimmed = this.line.trimStart();
-        if (PEM_END_FULL_RE.test(trimmed)) {
-          this.pending = "";
-          return { out: "", done: true, remaining: chunk.slice(i + 1) };
+
+      if (this.phase === "sep") {
+        if (isSepWs(ch, c)) {
+          this.sepUnits++;
+          if (this.sepUnits > MAX_SEP_UNITS) return this.reject(ch, chunk.slice(i + 1));
+          this.pending += ch;
+          continue;
         }
+        if (this.sepUnits === 0) return this.reject(ch, chunk.slice(i + 1));
+        if (c === 45) {
+          this.phase = "end";
+          this.tok = ch;
+          this.endLen = 1;
+          this.endDashCount = 0;
+          continue;
+        }
+        if (!this.hasChunk && this.metaCount < MAX_META_COUNT && (c === 80 || c === 68)) {
+          this.phase = "meta_check";
+          this.metaTarget = c === 80 ? 0 : 1;
+          this.metaCheckLen = 1;
+          this.metaHasDash = false;
+          this.tok = ch;
+          continue;
+        }
+        if (isB64Char(c)) {
+          this.phase = "b64";
+          this.tok = ch;
+          this.tokCoreLen = 1;
+          this.tokEqCount = 0;
+          continue;
+        }
+        return this.reject(ch, chunk.slice(i + 1));
       }
-      if (this.skipping) {
-        if (this.line.length > MAX_SKIP_LINE) this.line = this.line.slice(-256);
+
+      if (this.phase === "b64") {
+        if (isB64Char(c)) {
+          if (this.tokEqCount > 0) return this.reject(ch, chunk.slice(i + 1));
+          this.tokCoreLen++;
+          this.tok += ch;
+          continue;
+        }
+        if (c === 61) {
+          if (this.tokEqCount >= 2 || this.tokCoreLen === 0) return this.reject(ch, chunk.slice(i + 1));
+          this.tokEqCount++;
+          this.tok += ch;
+          continue;
+        }
+        if (isSepWs(ch, c)) {
+          if (!this.finishB64Token(ch)) return this.reject(ch, chunk.slice(i + 1));
+          continue;
+        }
+        return this.reject(ch, chunk.slice(i + 1));
+      }
+
+      if (this.phase === "meta_check") {
+        const target = META_TARGETS[this.metaTarget]!;
+        if (ch === target[this.metaCheckLen]) {
+          this.tok += ch;
+          this.metaCheckLen++;
+          if (c === 45) this.metaHasDash = true;
+          if (this.metaCheckLen === target.length) {
+            this.phase = "meta";
+            this.metaLen = 0;
+          }
+          continue;
+        }
+        if (!this.metaHasDash && isB64Char(c)) {
+          this.phase = "b64";
+          this.tokCoreLen = this.metaCheckLen + 1;
+          this.tokEqCount = 0;
+          this.tok += ch;
+          continue;
+        }
+        if (!this.metaHasDash && c === 61) {
+          this.phase = "b64";
+          this.tokCoreLen = this.metaCheckLen;
+          this.tokEqCount = 1;
+          this.tok += ch;
+          continue;
+        }
+        if (!this.metaHasDash && isSepWs(ch, c)) {
+          this.tokCoreLen = this.metaCheckLen;
+          this.tokEqCount = 0;
+          if (!this.finishB64Token(ch)) return this.reject(ch, chunk.slice(i + 1));
+          continue;
+        }
+        return this.reject(ch, chunk.slice(i + 1));
+      }
+
+      if (this.phase === "meta") {
+        if (c === 13 || c === 10) {
+          this.metaCount++;
+          this.pending += this.tok + ch;
+          this.tok = "";
+          this.phase = "sep";
+          this.sepUnits = 1;
+          continue;
+        }
+        this.metaLen++;
+        if (this.metaLen > MAX_META_LEN) return this.reject(ch, chunk.slice(i + 1));
+        this.tok += ch;
         continue;
       }
-      if (this.partialLineInvalid()) {
-        const out = this.pending + this.line;
-        this.pending = "";
-        return { out, done: true, remaining: chunk.slice(i + 1) };
+
+      // phase === "end"
+      if (this.endLen < END_PREFIX.length) {
+        if (ch !== END_PREFIX[this.endLen]) return this.reject(ch, chunk.slice(i + 1));
+        this.tok += ch;
+        this.endLen++;
+        continue;
       }
+      if (this.endDashCount > 0) {
+        if (c !== 45) return this.reject(ch, chunk.slice(i + 1));
+        this.tok += ch;
+        this.endDashCount++;
+        if (this.endDashCount === 5) {
+          this.pending = "";
+          this.tok = "";
+          return { done: true, replay: chunk.slice(i + 1) };
+        }
+        continue;
+      }
+      if (this.endLen > MAX_END_LEN) return this.reject(ch, chunk.slice(i + 1));
+      if ((c >= 65 && c <= 90) || c === 32) {
+        this.tok += ch;
+        this.endLen++;
+        continue;
+      }
+      if (c === 45 && this.tok.endsWith("PRIVATE KEY")) {
+        this.tok += ch;
+        this.endDashCount = 1;
+        continue;
+      }
+      return this.reject(ch, chunk.slice(i + 1));
     }
-    return { out: "", done: false, remaining: "" };
+    return { done: false, replay: "" };
   }
 
   flush(): string {
     if (this.skipping) return "";
     const trailingSlashes = "\\".repeat(this.backslashes);
     this.backslashes = 0;
-    const raw = this.line + trailingSlashes;
-    this.line = "";
-    if (raw.length > 0) {
-      const res = this.endLine(raw, "");
-      if (res) return res.out;
-    }
-    if (this.pendingSensitive) return "";
-    const out = this.pending;
-    this.pending = "";
-    return out;
-  }
-
-  private partialLineInvalid(): boolean {
-    const s = this.line.trimStart();
-    if (s.length === 0) return false;
-    if (!PEM_SAFE_CHARS_RE.test(s)) return true;
-    if (!/[ \t]/.test(s)) return false;
-    return !(s.startsWith("Proc-Type:") || s.startsWith("DEK-Info:") || s.startsWith("-----END "));
-  }
-
-  private endLine(raw: string, delim: string): { out: string; done: true } | null {
-    if (this.skipping) {
-      const end = endTokenEnd(raw);
-      if (end !== -1) return { out: raw.slice(end) + delim, done: true };
-      return null;
-    }
-    if (this.onHeaderLine) {
-      this.onHeaderLine = false;
-      if (raw.trim().length === 0) {
-        this.pending += raw + delim;
-        return null;
-      }
-      const out = this.pending + raw + delim;
+    if (trailingSlashes.length > 0) {
+      const replay = this.pending + this.tok + trailingSlashes;
       this.pending = "";
-      return { out, done: true };
+      this.tok = "";
+      return replay;
     }
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) {
-      this.pending += raw + delim;
-      return null;
-    }
-    const end = endTokenEnd(raw);
-    if (end !== -1) {
-      this.pending = "";
-      return { out: raw.slice(end) + delim, done: true };
-    }
-    if (PEM_META_RE.test(trimmed)) {
-      this.pending = "";
-      this.pendingSensitive = false;
-      return null;
-    }
-    if (PEM_B64_RE.test(trimmed)) {
-      const coreLen = trimmed.replace(/=+$/, "").length;
-      if (coreLen >= 16) {
-        this.hasChunk = true;
+    if (this.phase === "b64") {
+      if (this.tokCoreLen >= 16 && !this.hasShort) {
         this.pending = "";
-        this.pendingSensitive = false;
-        return null;
+        this.tok = "";
+        return "";
       }
-      if (this.hasChunk) {
-        this.pending += raw + delim;
-        this.pendingSensitive = true;
-        return null;
+      if (this.hasChunk && !this.hasShort && this.tokCoreLen >= 1 && this.tokCoreLen <= 15) {
+        this.pending = "";
+        this.tok = "";
+        return "";
       }
     }
-    const out = this.pending + raw + delim;
+    if (this.phase === "sep" && this.pendingSensitive) {
+      this.pending = "";
+      this.tok = "";
+      return "";
+    }
+    const replay = this.pending + this.tok;
     this.pending = "";
-    return { out, done: true };
+    this.tok = "";
+    return replay;
+  }
+
+  private enterSkipping(): void {
+    this.skipping = true;
+    this.skipBuf = this.phase === "end" ? this.tok.slice(-256) : "";
+    this.skipDashRun = 0;
+    for (let j = this.skipBuf.length - 1; j >= 0 && this.skipBuf.charCodeAt(j) === 45; j--) {
+      this.skipDashRun++;
+    }
+    this.pending = "";
+    this.pendingSensitive = false;
+    this.tok = "";
+    this.backslashes = 0;
+  }
+
+  private handleEscapedNewline(delim: string): boolean {
+    if (this.phase === "sep") {
+      this.sepUnits++;
+      if (this.sepUnits > MAX_SEP_UNITS) return false;
+      this.pending += delim;
+      return true;
+    }
+    if (this.phase === "meta") {
+      this.metaCount++;
+      this.pending += this.tok + delim;
+      this.tok = "";
+      this.phase = "sep";
+      this.sepUnits = 1;
+      return true;
+    }
+    if (this.phase === "meta_check") {
+      if (this.metaHasDash) return false;
+      this.tokCoreLen = this.metaCheckLen;
+      this.tokEqCount = 0;
+      return this.finishB64Token(delim);
+    }
+    if (this.phase === "b64") {
+      return this.finishB64Token(delim);
+    }
+    return false;
+  }
+
+  private finishB64Token(delim: string): boolean {
+    if (this.hasShort) return false;
+    if (this.tokCoreLen >= 16) {
+      this.hasChunk = true;
+      this.pending = delim;
+      this.pendingSensitive = false;
+      this.tok = "";
+      this.tokCoreLen = 0;
+      this.tokEqCount = 0;
+      this.phase = "sep";
+      this.sepUnits = 1;
+      return true;
+    }
+    if (this.hasChunk && this.tokCoreLen >= 1) {
+      this.hasShort = true;
+      this.pending += this.tok + delim;
+      this.pendingSensitive = true;
+      this.tok = "";
+      this.tokCoreLen = 0;
+      this.tokEqCount = 0;
+      this.phase = "sep";
+      this.sepUnits = 1;
+      return true;
+    }
+    return false;
+  }
+
+  private reject(extra: string, remaining: string): PemHoldResult {
+    const replay = this.pending + this.tok + extra + remaining;
+    this.pending = "";
+    this.tok = "";
+    return { done: true, replay };
   }
 }
