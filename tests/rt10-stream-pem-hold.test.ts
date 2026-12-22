@@ -88,4 +88,19 @@ describe("streamed PEM hold replays rejected text and matches token grammar", ()
     expect(out).not.toContain("ZyXwVu98");
     expect(out).toEndWith("done");
   });
+
+  test("the last key line is dropped whatever character ends it, and with space-joined headers", () => {
+    for (const end of ['"', "'", ",", "\\", "\\x", ":", "===", ". done"]) {
+      for (const head of ["\n", "\nProc-Type: 4,ENCRYPTED\n", " Proc-Type: 4,ENCRYPTED DEK-Info: AES-128-CBC,00112233445566778899AABBCCDDEEFF  "]) {
+        const text = `KEY="${B}${head}${lines.slice(0, 3).join(head.endsWith("\n") ? "\n" : " ")}${end}`;
+        for (const size of [1, 7, 200, 1000]) {
+          for (const more of ["", " and later text"]) {
+            const out = streamBySize(text + more, size);
+            for (const l of lines.slice(0, 3)) expect(out).not.toContain(l.slice(0, 20));
+            expect(out).toEndWith(more);
+          }
+        }
+      }
+    }
+  });
 });

@@ -3,6 +3,7 @@ const MAX_SEP_UNITS = 64;
 const MAX_META_LEN = 200;
 const MAX_META_COUNT = 4;
 const MAX_END_LEN = 128;
+const MIN_CHUNK = 16;
 
 const PEM_BEGIN_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 const PEM_END_ANY_RE = /-----END [A-Z ]*PRIVATE KEY-----/g;
@@ -61,6 +62,7 @@ export class PemHold {
   private metaCheckLen = 0;
   private metaHasDash = false;
   private metaLen = 0;
+  private metaRun = 0;
   private endLen = 0;
   private endDashCount = 0;
   private backslashes = 0;
@@ -177,6 +179,7 @@ export class PemHold {
           if (this.metaCheckLen === target.length) {
             this.phase = "meta";
             this.metaLen = 0;
+            this.metaRun = 0;
           }
           continue;
         }
@@ -215,6 +218,20 @@ export class PemHold {
         this.metaLen++;
         if (this.metaLen > MAX_META_LEN) return this.reject(ch, chunk.slice(i + 1));
         this.tok += ch;
+        if (isB64Char(c)) {
+          if (++this.metaRun === MIN_CHUNK && /\s/.test(this.tok[this.tok.length - MIN_CHUNK - 1] ?? "")) {
+            // Space-joined key: no newline ends the header line, so the first key-length word does.
+            this.pending += this.tok.slice(0, -MIN_CHUNK);
+            this.tok = this.tok.slice(-MIN_CHUNK);
+            this.tokCoreLen = MIN_CHUNK;
+            this.tokEqCount = 0;
+            this.metaCount++;
+            this.metaRun = 0;
+            this.phase = "b64";
+          }
+        } else {
+          this.metaRun = 0;
+        }
         continue;
       }
 
@@ -257,9 +274,7 @@ export class PemHold {
     const trailingSlashes = "\\".repeat(this.backslashes);
     this.backslashes = 0;
     if (trailingSlashes.length > 0) {
-      const replay = this.pending + this.tok + trailingSlashes;
-      this.pending = "";
-      this.tok = "";
+      const replay = this.takeUnmatched() + trailingSlashes;
       return replay;
     }
     if (this.phase === "b64") {
@@ -353,9 +368,15 @@ export class PemHold {
   }
 
   private reject(extra: string, remaining: string): PemHoldResult {
-    const replay = this.pending + this.tok + extra + remaining;
+    return { done: true, replay: this.takeUnmatched() + extra + remaining };
+  }
+
+  // A key line of 16+ characters is already part of the key, whatever character ends it.
+  private takeUnmatched(): string {
+    const matched = this.phase === "b64" && this.tokCoreLen >= 16 && !this.hasShort;
+    const out = matched ? "" : this.pending + this.tok;
     this.pending = "";
     this.tok = "";
-    return { done: true, replay };
+    return out;
   }
 }
