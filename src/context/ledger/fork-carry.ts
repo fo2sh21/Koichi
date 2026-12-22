@@ -1,4 +1,5 @@
 import { appendEvent } from "../../core/event-log.ts";
+import { inSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { chainHops } from "../fold/hops.ts";
 import { foldLedger, type LedgerEvent } from "./ledger.ts";
@@ -33,7 +34,7 @@ function quotesBeforeFork(e: LedgerEvent, forkSeq: number): boolean {
   return (p.source === "user_message" || p.source === "note_decision" || p.source === "auto_extract") && typeof p.seq === "number" && p.seq <= forkSeq;
 }
 
-const ADDED_FROM = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND id >= ? AND kind = 'constraint.added'";
+const ADDED_FROM = "SELECT id, seq, kind, actor, payload FROM events WHERE run_id = ? AND id >= ? AND kind = 'constraint.added'";
 
 // Entries added after the fork point still carry when they quote a user message from before it (a later note_decision or auto_extract).
 export function carryLedgerToFork(db: Database, fromSessionId: string, toSessionId: string, at: ForkPoint): number {
@@ -43,12 +44,13 @@ export function carryLedgerToFork(db: Database, fromSessionId: string, toSession
     if (e.id < at.eventId) byId.set(e.id, e);
   }
   const seen = new Set<string>();
-  const activeRuns = new Set(activeBranchSpans(db, fromSessionId).map((s) => s.runId));
+  const spans = new Map(activeBranchSpans(db, fromSessionId).map((s) => [s.runId, s]));
   for (const runId of [at.runId, ...sourceRuns(db, fromSessionId)]) {
-    if (seen.has(runId) || !activeRuns.has(runId) || !lineageIncludesFork(db, runId, at)) continue;
+    const span = spans.get(runId);
+    if (!span || seen.has(runId) || !lineageIncludesFork(db, runId, at)) continue;
     seen.add(runId);
-    for (const e of db.query(ADDED_FROM).all(runId, at.eventId) as LedgerEvent[]) {
-      if (quotesBeforeFork(e, forkSeq)) byId.set(e.id, e);
+    for (const e of db.query(ADDED_FROM).all(runId, at.eventId) as (LedgerEvent & { seq: number })[]) {
+      if (inSpan(e.seq, span) && quotesBeforeFork(e, forkSeq)) byId.set(e.id, e);
     }
   }
   const state = foldLedger([...byId.values()]);
