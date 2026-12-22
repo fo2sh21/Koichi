@@ -209,7 +209,11 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   if (outcome.status === "paused") {
     turn.phase = "waiting";
     turn.pendingAsk = extractPendingAsk(deps.db, runId);
-    logTurnEnded(deps, session, runId, "paused");
+    try {
+      logTurnEnded(deps, session, runId, "paused");
+    } catch (e) {
+      console.error(`paused turn end log failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
+    }
     applySessionAllow(deps, session);
     return;
   }
