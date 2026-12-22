@@ -5,7 +5,7 @@ function isNodeLike(exe: string): boolean {
 }
 
 function isPythonLike(exe: string): boolean {
-  return exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe);
+  return exe === "python" || exe === "py" || exe === "pypy" || exe === "pypy3" || /^python3(\.\d+)?$/.test(exe);
 }
 
 export const NODE_LONG_VALUE_FLAGS = new Set([
@@ -48,10 +48,88 @@ export const DENO_LONG_VALUE_FLAGS = new Set([
   "--output",
 ]);
 
+interface ShortSpec {
+  code: ReadonlySet<string>;
+  value: ReadonlySet<string>;
+  attached: ReadonlySet<string>;
+  stop?: ReadonlySet<string>;
+}
+
+const chars = (s: string): ReadonlySet<string> => new Set(s.split(""));
+
+const NODE_SHORT: ShortSpec = {
+  code: chars("ep"),
+  value: chars("rC"),
+  attached: chars(""),
+};
+const BUN_SHORT: ShortSpec = {
+  code: chars("ep"),
+  value: chars("rC"),
+  attached: chars(""),
+};
+const DENO_SHORT: ShortSpec = {
+  code: chars(""),
+  value: chars("c"),
+  attached: chars(""),
+};
+const PYTHON_SHORT: ShortSpec = {
+  code: chars("c"),
+  value: chars("WX"),
+  attached: chars(""),
+  stop: chars("m"),
+};
+const RUBY_SHORT: ShortSpec = {
+  code: chars("e"),
+  value: chars("ICEr"),
+  attached: chars("FKTWix"),
+};
+const PERL_SHORT: ShortSpec = {
+  code: chars("eE"),
+  value: chars("I"),
+  attached: chars("CDFMdimx"),
+};
+const PHP_SHORT: ShortSpec = {
+  code: chars("r"),
+  value: chars("cdfzSt"),
+  attached: chars(""),
+};
+const LUA_SHORT: ShortSpec = {
+  code: chars("e"),
+  value: chars("l"),
+  attached: chars(""),
+};
+const OSASCRIPT_SHORT: ShortSpec = {
+  code: chars("e"),
+  value: chars("ls"),
+  attached: chars(""),
+};
+
 function tailJoin(head: string, rest: readonly string[], i: number): string {
   const tail = rest.slice(i + 1).join(" ");
   if (head.length === 0) return tail;
   return tail.length > 0 ? `${head} ${tail}` : head;
+}
+
+interface ShortAction {
+  code?: string;
+  consumeNext?: boolean;
+  stop?: boolean;
+}
+
+function scanShort(rest: readonly string[], i: number, spec: ShortSpec): ShortAction {
+  const a = rest[i]!;
+  if (a.length < 2 || !a.startsWith("-") || a.startsWith("--")) return {};
+  for (let j = 1; j < a.length; j++) {
+    const ch = a[j]!;
+    if (spec.stop?.has(ch)) return { stop: true };
+    if (spec.code.has(ch)) return { code: tailJoin(a.slice(j + 1), rest, i) };
+    if (spec.attached.has(ch)) break;
+    if (spec.value.has(ch)) {
+      if (j === a.length - 1) return { consumeNext: true };
+      break;
+    }
+  }
+  return {};
 }
 
 export function inlineCodeNeedleHit(code: string): boolean {
@@ -63,12 +141,18 @@ export function inlineCodeNeedleHit(code: string): boolean {
   return false;
 }
 
+function isHarmlessLongWord(exe: string, a: string): boolean {
+  if (a === "-version" || a === "-help") return true;
+  return (exe === "node" || exe === "bun") && a === "-check";
+}
+
 function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
   const longValues = exe === "deno" ? DENO_LONG_VALUE_FLAGS : NODE_LONG_VALUE_FLAGS;
+  const spec = exe === "bun" ? BUN_SHORT : exe === "deno" ? DENO_SHORT : NODE_SHORT;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a === "--" || a === "-") return null;
-    if (a === "--eval" || a === "--print" || a === "-e" || a === "-p") return rest.slice(i + 1).join(" ");
+    if (a === "--eval" || a === "--print") return rest.slice(i + 1).join(" ");
     if (a.startsWith("--eval=")) return a.slice("--eval=".length);
     if (a.startsWith("--print=")) return a.slice("--print=".length);
     if (a.startsWith("--")) {
@@ -76,25 +160,11 @@ function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
       continue;
     }
     if (a.startsWith("-")) {
-      if (exe === "deno") {
-        for (let j = 1; j < a.length; j++) {
-          if (a[j] === "c") {
-            if (j === a.length - 1) i++;
-            break;
-          }
-        }
-        continue;
-      }
-      let consumedNext = false;
-      for (let j = 1; j < a.length; j++) {
-        const ch = a[j]!;
-        if (ch === "e" || ch === "p") return tailJoin(a.slice(j), rest, i);
-        if (ch === "r" || ch === "C") {
-          if (j === a.length - 1) consumedNext = true;
-          break;
-        }
-      }
-      if (consumedNext) i++;
+      if (isHarmlessLongWord(exe, a)) continue;
+      const res = scanShort(rest, i, spec);
+      if (res.stop) return null;
+      if (res.code !== undefined) return res.code;
+      if (res.consumeNext) i++;
       continue;
     }
     if (exe === "deno" && a === "eval") return rest.slice(i + 1).join(" ");
@@ -107,113 +177,44 @@ function nodeInlineCode(exe: string, rest: readonly string[]): string | null {
   return null;
 }
 
-function pythonInlineCode(rest: readonly string[]): string | null {
+function scanFlagInterpreter(exe: string, rest: readonly string[], spec: ShortSpec): string | null {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     if (a === "--" || a === "-") return null;
     if (!a.startsWith("-")) return null;
-    if (a.startsWith("--")) continue;
-    let consumedNext = false;
-    for (let j = 1; j < a.length; j++) {
-      const ch = a[j]!;
-      if (ch === "c") return tailJoin(a.slice(j + 1), rest, i);
-      if (ch === "m") return null;
-      if (ch === "W" || ch === "X") {
-        if (j === a.length - 1) consumedNext = true;
-        break;
-      }
-    }
-    if (consumedNext) i++;
-  }
-  return null;
-}
-
-function rubyInlineCode(rest: readonly string[]): string | null {
-  const valueFlags = new Set(["I", "C", "E", "r"]);
-  const attachedFlags = new Set(["F", "K", "T", "W", "i", "x"]);
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (a === "--" || a === "-") return null;
-    if (!a.startsWith("-")) return null;
-    if (a.startsWith("--")) continue;
-    let consumedNext = false;
-    for (let j = 1; j < a.length; j++) {
-      const ch = a[j]!;
-      if (ch === "e") return tailJoin(a.slice(j + 1), rest, i);
-      if (attachedFlags.has(ch)) break;
-      if (valueFlags.has(ch)) {
-        if (j === a.length - 1) consumedNext = true;
-        break;
-      }
-    }
-    if (consumedNext) i++;
-  }
-  return null;
-}
-
-function perlInlineCode(rest: readonly string[]): string | null {
-  const valueFlags = new Set(["I"]);
-  const attachedFlags = new Set(["C", "D", "F", "M", "d", "i", "m", "x"]);
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (a === "--" || a === "-") return null;
-    if (!a.startsWith("-")) return null;
-    if (a.startsWith("--")) continue;
-    let consumedNext = false;
-    for (let j = 1; j < a.length; j++) {
-      const ch = a[j]!;
-      if (ch === "e" || ch === "E") return tailJoin(a.slice(j + 1), rest, i);
-      if (ch === "0") {
-        while (j + 1 < a.length && /[0-9]/.test(a[j + 1]!)) j++;
-        continue;
-      }
-      if (attachedFlags.has(ch)) break;
-      if (valueFlags.has(ch)) {
-        if (j === a.length - 1) consumedNext = true;
-        break;
-      }
-    }
-    if (consumedNext) i++;
-  }
-  return null;
-}
-
-function phpInlineCode(rest: readonly string[]): string | null {
-  const valueFlags = new Set(["-c", "-d", "-f", "-z", "-S", "-t"]);
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (a === "--" || a === "-") return null;
-    if (!a.startsWith("-")) return null;
-    if (a === "-r") return rest.slice(i + 1).join(" ");
-    if (a.startsWith("-r")) return tailJoin(a.slice(2), rest, i);
-    if (a.startsWith("--")) continue;
-    if (valueFlags.has(a)) {
+    if (a === "--check-hash-based-pycs") {
       i++;
       continue;
     }
-    if (a.length > 2 && valueFlags.has(a.slice(0, 2))) continue;
+    if (a.startsWith("--") || isHarmlessLongWord(exe, a)) continue;
+    const res = scanShort(rest, i, spec);
+    if (res.stop) return null;
+    if (res.code !== undefined) return res.code;
+    if (res.consumeNext) i++;
   }
   return null;
 }
 
-function luaInlineCode(rest: readonly string[]): string | null {
+function osascriptInlineCode(rest: readonly string[]): string | null {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (a === "--" || a === "-") return null;
+    if (a === "--") return null;
     if (!a.startsWith("-")) return null;
-    if (a === "-e") return rest.slice(i + 1).join(" ");
-    if (a.startsWith("-e")) return tailJoin(a.slice(2), rest, i);
-    if (a === "-l") i++;
+    if (a.startsWith("--") || isHarmlessLongWord("osascript", a)) continue;
+    const res = scanShort(rest, i, OSASCRIPT_SHORT);
+    if (res.code !== undefined) return res.code;
+    if (res.consumeNext) i++;
   }
   return null;
 }
 
 export function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
   if (isNodeLike(exe)) return nodeInlineCode(exe, rest);
-  if (isPythonLike(exe)) return pythonInlineCode(rest);
-  if (exe === "ruby") return rubyInlineCode(rest);
-  if (exe === "perl") return perlInlineCode(rest);
-  if (exe === "php") return phpInlineCode(rest);
-  if (exe === "lua") return luaInlineCode(rest);
+  if (isPythonLike(exe)) return scanFlagInterpreter(exe, rest, PYTHON_SHORT);
+  if (exe === "ruby") return scanFlagInterpreter(exe, rest, RUBY_SHORT);
+  if (exe === "perl") return scanFlagInterpreter(exe, rest, PERL_SHORT);
+  if (exe === "php") return scanFlagInterpreter(exe, rest, PHP_SHORT);
+  if (exe === "lua") return scanFlagInterpreter(exe, rest, LUA_SHORT);
+  if (exe === "osascript") return osascriptInlineCode(rest);
   return null;
 }

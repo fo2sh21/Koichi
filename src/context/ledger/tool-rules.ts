@@ -11,6 +11,7 @@ import {
   shellInlineScript,
   wrappedArgvs,
 } from "../../tools/run_cmd/keystore-unwrap.ts";
+import { inlineCodeOf } from "../../tools/run_cmd/inline-code.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { extractImperatives } from "./extract.ts";
@@ -45,40 +46,11 @@ const THIRD_PARTY_PATTERN = new RegExp(
 const INLINE_CODE_FALLBACK =
   /(?:^|[\s;&|(])(?:"?(?:[^\s;&|("]*[/\\])?(?:bun|node|deno)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-e|-p|--eval(?:=|\s)|--print(?:=|\s)|eval(?=\s))|"?(?:[^\s;&|("]*[/\\])?(?:python[\d.]*|pypy3?|py|ruby|perl|lua)(?:\.exe)?"?\s+(?:[^;&|]*\s)?-[A-Za-z]*[ecE]|"?(?:[^\s;&|("]*[/\\])?php(?:\.exe)?"?\s+(?:[^;&|]*\s)?-r|"?(?:[^\s;&|("]*[/\\])?osascript"?\s+(?:[^;&|]*\s)?-e|"?(?:[^\s;&|("]*[/\\])?(?:sh|bash|zsh|dash|ksh|fish|nu)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-[A-Za-z]*c[A-Za-z]*|--commands?(?:=|\s))|"?(?:[^\s;&|("]*[/\\])?cmd(?:\.exe)?"?\s+(?:[^;&|]*\s)?\/[ck]|"?(?:[^\s;&|("]*[/\\])?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:[^;&|]*\s)?[/-](?:c|command|ec|ea|e\w*))/i;
 
-const NODE_VALUE_FLAGS = new Set([
-  "-r",
-  "--require",
-  "--preload",
-  "--loader",
-  "--import",
-  "--env-file",
-  "--conditions",
-  "-C",
-  "--config",
-  "--tsconfig",
-  "--cwd",
-  "--watch-path",
-  "--inspect",
-  "--inspect-brk",
-  "--max-old-space-size",
-]);
-const PYTHON_VALUE_FLAGS = new Set(["-W", "-X", "--check-hash-based-pycs"]);
-const RUBY_VALUE_FLAGS = new Set(["-r", "-I", "-C", "-E", "-F", "-0", "-x", "-K"]);
-const PERL_VALUE_FLAGS = new Set(["-I", "-M", "-m", "-C", "-F", "-x"]);
-const PHP_VALUE_FLAGS = new Set(["-c", "-d", "-z", "-f", "-S", "-t"]);
-const OSASCRIPT_VALUE_FLAGS = new Set(["-l", "-s"]);
-const LUA_VALUE_FLAGS = new Set(["-l"]);
-
 function isPowerShellEncodedFlag(a: string): boolean {
   if (!/^[/-]/.test(a)) return false;
   const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
   if (POWERSHELL_ENCODED_ALIASES.has(flag)) return true;
   return flag.startsWith("e") && POWERSHELL_ENCODED_PARAMS.some((p) => p.startsWith(flag));
-}
-
-function hasShortInlineFlag(a: string, chars: string): boolean {
-  if (!a.startsWith("-") || a.startsWith("--") || a.length < 2) return false;
-  return chars.includes(a[1]!) || new RegExp(`^-[A-Za-z]*[${chars}]`).test(a);
 }
 
 function isInlineInterpreterStage(argv: readonly string[]): boolean {
@@ -100,51 +72,7 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
     }
     return false;
   }
-  if (exe === "node" || exe === "bun" || exe === "deno") {
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i]!;
-      if (a === "--") break;
-      if (a === "-e" || a === "--eval" || a.startsWith("--eval=") || a === "-p" || a === "--print" || a.startsWith("--print=")) {
-        return true;
-      }
-      if (a.startsWith("-") && !a.startsWith("--") && a.length > 2 && (a[1] === "e" || a[1] === "p")) return true;
-      if (NODE_VALUE_FLAGS.has(a)) { i++; continue; }
-      if (a.startsWith("-") && a.length > 1) continue;
-      return exe === "deno" && a === "eval";
-    }
-    return false;
-  }
-  if (exe === "python" || exe === "py" || exe === "pypy" || exe === "pypy3" || /^python3(\.\d+)?$/.test(exe)) {
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i]!;
-      if (a === "--" || a === "-m") break;
-      if (PYTHON_VALUE_FLAGS.has(a)) { i++; continue; }
-      if (a.length > 2 && PYTHON_VALUE_FLAGS.has(a.slice(0, 2))) continue;
-      if (a === "-c" || (a.startsWith("-c") && a.length > 2) || /^-[A-Za-z]*c/.test(a)) return true;
-      if (a.startsWith("-") && a.length > 1) continue;
-      break;
-    }
-    return false;
-  }
-  const table: Record<string, { inline: string; valueFlags: Set<string> }> = {
-    ruby: { inline: "e", valueFlags: RUBY_VALUE_FLAGS },
-    perl: { inline: "eE", valueFlags: PERL_VALUE_FLAGS },
-    php: { inline: "r", valueFlags: PHP_VALUE_FLAGS },
-    lua: { inline: "e", valueFlags: LUA_VALUE_FLAGS },
-    osascript: { inline: "e", valueFlags: OSASCRIPT_VALUE_FLAGS },
-  };
-  const spec = table[exe];
-  if (!spec) return false;
-  for (let i = 0; i < rest.length; i++) {
-    const a = rest[i]!;
-    if (a === "--") break;
-    if (spec.valueFlags.has(a)) { i++; continue; }
-    if (a.length > 2 && spec.valueFlags.has(a.slice(0, 2))) continue;
-    if (hasShortInlineFlag(a, spec.inline)) return true;
-    if (a.startsWith("-") && a.length > 1) continue;
-    break;
-  }
-  return false;
+  return inlineCodeOf(exe, rest) !== null;
 }
 
 function stageUsesInlineCode(rawArgv: readonly string[]): boolean {
