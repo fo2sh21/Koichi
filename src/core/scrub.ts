@@ -23,6 +23,7 @@ const JSON_SECRET_KEY_SUFFIXES = [
   "client_secret",
   "authorization",
   "cookie",
+  "access_tokens",
 ] as const;
 
 const loadedSecrets = new Set<string>();
@@ -182,12 +183,13 @@ function collectAllSpans(
   prevIsWord: boolean,
   chunkLarge = false,
   includeJsonFields = false,
+  atEnd = false,
 ): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null } {
   const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
   let jsonSpans: ReplacementSpan[] = [];
   let holdFrom: number | null = null;
   if (includeJsonFields) {
-    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel);
+    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd);
     holdFrom = scanned.holdFrom;
     jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
   }
@@ -242,7 +244,9 @@ export function scrubValueWithFlag(value: string): { out: string; matchedSecretV
 
 export function isJsonSecretFieldName(name: string): boolean {
   const lower = name.toLowerCase();
-  return JSON_SECRET_KEY_SUFFIXES.some((sfx) => lower.endsWith(sfx));
+  return JSON_SECRET_KEY_SUFFIXES.some(
+    (sfx) => lower.endsWith(sfx) || (sfx !== "token" && lower.endsWith(`${sfx}s`)),
+  );
 }
 
 // A "token" field often names a unit or type. Only these exact words are kept; anything else is treated as a secret.
@@ -353,7 +357,7 @@ export function scrubStringWithFlag(value: string): { out: string; matchedSecret
 }
 
 export const StreamScrubber = createStreamScrubberClass({
-  collectAllSpans: (text, prevIsWord) => collectAllSpans(text, prevIsWord, false, true),
+  collectAllSpans: (text, prevIsWord, atEnd) => collectAllSpans(text, prevIsWord, true, true, atEnd ?? false),
   renderPrefix,
   getMaxLoadedSecretLength: () => maxLoadedSecretLength,
 });

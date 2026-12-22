@@ -12,6 +12,7 @@ export interface StreamScrubberDeps {
   collectAllSpans: (
     text: string,
     prevIsWord: boolean,
+    atEnd?: boolean,
   ) => { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom?: number | null };
   renderPrefix: (text: string, spans: readonly ReplacementSpan[], limit: number) => string;
   getMaxLoadedSecretLength: () => number;
@@ -25,8 +26,8 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
     push(chunk: string): string {
       if (chunk.length === 0) return "";
       this.buf += chunk;
-      // Cover 3x expansion for percent-encoded loaded secrets.
-      const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength() * 3, HOME_DIR.length);
+      // Cover 9x expansion for doubly percent-encoded loaded secrets.
+      const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength() * 9, HOME_DIR.length);
       if (this.buf.length <= tailLen) return "";
 
       let cut = this.buf.length - tailLen;
@@ -62,7 +63,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         this.prevIsWord = false;
         return "";
       }
-      const { spans } = deps.collectAllSpans(this.buf, this.prevIsWord);
+      const { spans } = deps.collectAllSpans(this.buf, this.prevIsWord, true);
       const out = deps.renderPrefix(this.buf, spans, this.buf.length);
       this.buf = "";
       this.prevIsWord = false;

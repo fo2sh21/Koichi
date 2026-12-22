@@ -49,6 +49,7 @@ export function scanJsonSecretFieldValues(
   text: string,
   isSecretKey: (key: string) => boolean,
   isHarmless: (key: string, value: string) => boolean = () => false,
+  atEnd = false,
 ): { spans: JsonFieldReplacement[]; holdFrom: number | null } {
   const spans: JsonFieldReplacement[] = [];
   const n = text.length;
@@ -63,7 +64,7 @@ export function scanJsonSecretFieldValues(
     if (keyRes === null) break;
     let j = skipWs(text, keyRes.end);
     if (j >= n || text.charCodeAt(j) !== 58) {
-      i = keyRes.end;
+      i = quote + 1;
       continue;
     }
     if (!isSecretKey(keyRes.unescaped)) {
@@ -72,13 +73,18 @@ export function scanJsonSecretFieldValues(
     }
     j = skipWs(text, j + 1);
     if (j >= n) {
-      holdFrom = quote;
+      if (!atEnd) holdFrom = quote;
       break;
     }
     const ch = text.charCodeAt(j);
     if (ch === 34) {
       const valRes = readJsonStringEnd(text, j);
       if (valRes === null) {
+        if (atEnd) {
+          spans.push({ start: j + 1, end: n, replacement: "[REDACTED]" });
+          i = n;
+          break;
+        }
         holdFrom = quote;
         break;
       }
@@ -90,6 +96,7 @@ export function scanJsonSecretFieldValues(
       continue;
     }
     if (ch === 91 || ch === 123) {
+      const spanCountBefore = spans.length;
       const stack: Frame[] = [{ kind: ch === 123 ? "object" : "array", underSecret: true, expectKey: ch === 123, pendingKey: null }];
       let k = j + 1;
       let aborted = false;
@@ -155,6 +162,12 @@ export function scanJsonSecretFieldValues(
         k++;
       }
       if (aborted) {
+        if (atEnd) {
+          spans.length = spanCountBefore;
+          spans.push({ start: j, end: n, replacement: "[REDACTED]" });
+          i = n;
+          break;
+        }
         holdFrom = quote;
         break;
       }
