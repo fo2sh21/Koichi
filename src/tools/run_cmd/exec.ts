@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { InterruptedError } from "../../graph/engine/log-retry.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { stripTerminalEscapes } from "../../core/scrub-probe.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
 import { classifyCommand } from "./classify.ts";
@@ -37,7 +38,6 @@ export interface ChainOpts {
 
 export const RAW_OUTPUT_CAP = 1 << 20;
 const STALL_CHECK_MS = 100;
-const ANSI_PATTERN = /\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Z]/g;
 
 interface Sink {
   totalBytes: number;
@@ -64,7 +64,7 @@ export function collapseCarriageReturns(text: string): string {
 }
 
 export function renderCapturedText(raw: string): string {
-  return scrubSecrets(collapseCarriageReturns(raw).replace(ANSI_PATTERN, "")) as string;
+  return scrubSecrets(stripTerminalEscapes(collapseCarriageReturns(raw))) as string;
 }
 
 function finishOutput(sink: Sink): { output: string; truncated: boolean } {

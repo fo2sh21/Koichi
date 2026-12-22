@@ -24,8 +24,14 @@ export function buildSearchPhraseQuery(query: string): string {
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(" ");
 }
 
+function scrubAndStripTerminal(text: string): string {
+  const scrubbed = scrubStringWithFlag(text).out;
+  const stripped = stripTerminalEscapes(scrubbed);
+  return stripped === scrubbed ? stripped : scrubStringWithFlag(stripped).out;
+}
+
 export function cleanSearchSnippet(text: string): string {
-  return stripTerminalEscapes(text).slice(0, SEARCH_SNIPPET_MAX);
+  return scrubAndStripTerminal(text).slice(0, SEARCH_SNIPPET_MAX);
 }
 
 export function searchFtsAvailable(db: Database): boolean {
@@ -101,7 +107,7 @@ function indexItems(
     }
     const text = textForItemKind(ref.itemKind, raw);
     if (text === null) continue;
-    const scrubbed = stripTerminalEscapes(scrubStringWithFlag(text).out).trim();
+    const scrubbed = scrubAndStripTerminal(text).trim();
     if (scrubbed.length === 0) continue;
     ins.run(sessionId, eventId, runId, seq, ref.idx, scrubbed);
   }

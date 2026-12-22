@@ -1,11 +1,14 @@
-import { homedir } from "node:os";
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans } from "./scrub-encoded.ts";
+import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
+import { buildCleanProbe, stripTerminalEscapes } from "./scrub-probe.ts";
+import { createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
+
+export { stripTerminalEscapes };
 
 const MAX_JSON_SCRUB_BYTES = 1_048_576;
 const MIN_LOADED_SECRET_LENGTH = 8;
 const ENCODED_VARIANT_MIN_LENGTH = 12;
-const DEFAULT_STREAM_TAIL = 128;
 
 const JSON_SECRET_KEY_SUFFIXES = [
   "password",
@@ -23,19 +26,6 @@ const JSON_SECRET_KEY_SUFFIXES = [
 
 const loadedSecrets = new Set<string>();
 let maxLoadedSecretLength = 0;
-
-const HOME_DIR = homedir();
-const HOME_DIR_LOWER = HOME_DIR ? HOME_DIR.toLowerCase() : "";
-const HOME_DIR_FWD_LOWER = HOME_DIR_LOWER.replaceAll("\\", "/");
-
-interface Span {
-  start: number;
-  end: number;
-}
-
-interface ReplacementSpan extends Span {
-  replacement: string;
-}
 
 export function registerLoadedSecret(value: string): void {
   if (typeof value !== "string" || value.length < MIN_LOADED_SECRET_LENGTH || value.trim().length === 0) return;
@@ -167,20 +157,35 @@ export function containsLoadedSecretOrEncoded(text: string): boolean {
   return decoded !== null && containsLoadedSecret(decoded);
 }
 
-function mergeSpans(spans: Span[]): Span[] {
-  if (spans.length <= 1) return spans;
-  spans.sort((a, b) => a.start - b.start || b.end - a.end);
-  const out: Span[] = [spans[0]!];
-  for (let i = 1; i < spans.length; i++) {
-    const next = spans[i]!;
-    const cur = out[out.length - 1]!;
-    if (next.start < cur.end) {
-      if (next.end > cur.end) cur.end = next.end;
-    } else {
-      out.push(next);
+function collectDirectSpans(
+  text: string,
+  prevIsWord: boolean,
+  out: Span[],
+  map?: (start: number, end: number) => Span,
+): void {
+  // Prepending "_" preserves \b behavior across stream chunk cuts without matching any SECRET_VALUE_PATTERNS prefix.
+  const probe = prevIsWord ? `_${text}` : text;
+  const offset = prevIsWord ? 1 : 0;
+  for (const re of SECRET_VALUE_PATTERNS) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(probe)) !== null) {
+      const start = m.index - offset;
+      const end = start + m[0].length;
+      if (end > start && start >= 0) {
+        out.push(map ? map(start, end) : { start, end });
+      }
+      if (m[0].length === 0) re.lastIndex++;
     }
   }
-  return out;
+  for (const secret of loadedSecrets) {
+    let pos = 0;
+    while ((pos = text.indexOf(secret, pos)) !== -1) {
+      const end = pos + secret.length;
+      out.push(map ? map(pos, end) : { start: pos, end });
+      pos = end;
+    }
+  }
 }
 
 function collectDecodedSpans(text: string, base: number, out: Span[]): void {
@@ -210,69 +215,39 @@ function collectDecodedSpans(text: string, base: number, out: Span[]): void {
   }
 }
 
-function findSecretSpans(text: string, prevIsWord: boolean, chunkLarge = false): Span[] {
-  const spans: Span[] = [];
-  // Prepending "_" preserves \b behavior across stream chunk cuts without matching any SECRET_VALUE_PATTERNS prefix.
-  const probe = prevIsWord ? `_${text}` : text;
-  const offset = prevIsWord ? 1 : 0;
-  for (const re of SECRET_VALUE_PATTERNS) {
-    re.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(probe)) !== null) {
-      const start = m.index - offset;
-      const end = start + m[0].length;
-      if (end > start && start >= 0) {
-        spans.push({ start, end });
-      }
-      if (m[0].length === 0) re.lastIndex++;
-    }
-  }
-  for (const secret of loadedSecrets) {
-    let pos = 0;
-    while ((pos = text.indexOf(secret, pos)) !== -1) {
-      spans.push({ start: pos, end: pos + secret.length });
-      pos += secret.length;
-    }
-  }
+function collectDecodedPass(text: string, chunkLarge: boolean, spans: Span[]): void {
   if (!chunkLarge || (text.length <= MAX_DECODE_BYTES && Buffer.byteLength(text, "utf8") <= MAX_DECODE_BYTES)) {
     collectDecodedSpans(text, 0, spans);
-  } else {
-    const overlap = Math.min(DECODE_CHUNK_CHARS, Math.max(DECODE_OVERLAP_CHARS, maxLoadedSecretLength * 2));
-    for (let pos = 0; pos < text.length; pos += DECODE_CHUNK_CHARS) {
-      let winStart = Math.max(0, pos - overlap);
-      let winEnd = Math.min(text.length, pos + DECODE_CHUNK_CHARS + overlap);
-      if (winStart > 0 && text.charCodeAt(winStart) >= 0xdc00 && text.charCodeAt(winStart) <= 0xdfff) winStart--;
-      if (winEnd < text.length && text.charCodeAt(winEnd - 1) >= 0xd800 && text.charCodeAt(winEnd - 1) <= 0xdbff) winEnd++;
-      collectDecodedSpans(text.slice(winStart, winEnd), winStart, spans);
+    return;
+  }
+  const overlap = Math.min(DECODE_CHUNK_CHARS, Math.max(DECODE_OVERLAP_CHARS, maxLoadedSecretLength * 2));
+  for (let pos = 0; pos < text.length; pos += DECODE_CHUNK_CHARS) {
+    let winStart = Math.max(0, pos - overlap);
+    let winEnd = Math.min(text.length, pos + DECODE_CHUNK_CHARS + overlap);
+    if (winStart > 0 && text.charCodeAt(winStart) >= 0xdc00 && text.charCodeAt(winStart) <= 0xdfff) winStart--;
+    if (winEnd < text.length && text.charCodeAt(winEnd - 1) >= 0xd800 && text.charCodeAt(winEnd - 1) <= 0xdbff) winEnd++;
+    collectDecodedSpans(text.slice(winStart, winEnd), winStart, spans);
+  }
+}
+
+function findSecretSpans(text: string, prevIsWord: boolean, chunkLarge = false): Span[] {
+  const spans: Span[] = [];
+  collectDirectSpans(text, prevIsWord, spans);
+  collectDecodedPass(text, chunkLarge, spans);
+  const probeView = buildCleanProbe(text);
+  if (probeView !== null) {
+    const mapSpan = (start: number, end: number): Span => ({
+      start: probeView.startOf[start]!,
+      end: probeView.endOf[end - 1]!,
+    });
+    collectDirectSpans(probeView.text, prevIsWord, spans, mapSpan);
+    const probeDecoded: Span[] = [];
+    collectDecodedPass(probeView.text, chunkLarge, probeDecoded);
+    for (const s of probeDecoded) {
+      spans.push(mapSpan(s.start, s.end));
     }
   }
   return mergeSpans(spans);
-}
-
-function findHomeDirSpans(text: string, secretSpans: readonly Span[]): Span[] {
-  if (!HOME_DIR) return [];
-  const spans: Span[] = [];
-  const win = process.platform === "win32";
-  const needles = win && HOME_DIR_FWD_LOWER !== HOME_DIR_LOWER ? [HOME_DIR_LOWER, HOME_DIR_FWD_LOWER] : [win ? HOME_DIR_LOWER : HOME_DIR];
-  const haystack = win ? text.toLowerCase() : text;
-  const scanRange = (from: number, to: number) => {
-    for (const needle of needles) {
-      let idx = from;
-      while (idx + HOME_DIR.length <= to) {
-        const hit = haystack.indexOf(needle, idx);
-        if (hit === -1 || hit + HOME_DIR.length > to) break;
-        spans.push({ start: hit, end: hit + HOME_DIR.length });
-        idx = hit + HOME_DIR.length;
-      }
-    }
-  };
-  let cursor = 0;
-  for (const s of secretSpans) {
-    if (s.start > cursor) scanRange(cursor, s.start);
-    cursor = s.end;
-  }
-  if (cursor < text.length) scanRange(cursor, text.length);
-  return needles.length > 1 && spans.length > 1 ? mergeSpans(spans) : spans;
 }
 
 function collectAllSpans(text: string, prevIsWord: boolean, chunkLarge = false): { spans: ReplacementSpan[]; hasSecret: boolean } {
@@ -399,62 +374,8 @@ export function scrubStringWithFlag(value: string): { out: string; matchedSecret
   return scrubValueWithFlag(value);
 }
 
-export class StreamScrubber {
-  private buf = "";
-  private prevIsWord = false;
-
-  push(chunk: string): string {
-    if (chunk.length === 0) return "";
-    this.buf += chunk;
-    const tailLen = Math.max(DEFAULT_STREAM_TAIL, maxLoadedSecretLength, HOME_DIR.length);
-    if (this.buf.length <= tailLen) return "";
-
-    let cut = this.buf.length - tailLen;
-    if (cut > 0 && cut < this.buf.length) {
-      const prev = this.buf.charCodeAt(cut - 1);
-      const next = this.buf.charCodeAt(cut);
-      if (prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-        cut--;
-      }
-    }
-    if (cut <= 0) return "";
-
-    const { spans } = collectAllSpans(this.buf, this.prevIsWord);
-    for (const s of spans) {
-      if (s.start < cut && s.end > cut) {
-        cut = s.start;
-        break;
-      }
-    }
-    if (cut <= 0) return "";
-
-    const out = renderPrefix(this.buf, spans, cut);
-    this.prevIsWord = /\w/.test(this.buf[cut - 1]!);
-    this.buf = this.buf.slice(cut);
-    return out;
-  }
-
-  flush(): string {
-    if (this.buf.length === 0) {
-      this.prevIsWord = false;
-      return "";
-    }
-    const { spans } = collectAllSpans(this.buf, this.prevIsWord);
-    const out = renderPrefix(this.buf, spans, this.buf.length);
-    this.buf = "";
-    this.prevIsWord = false;
-    return out;
-  }
-}
-
-const OSC_RE = /\x1b\][^\x07\x1b\\]*(?:\x07|\x1b\\)/g;
-const CSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-const ESC_RE = /\x1b[()][0-2]|\x1b[()#%*+][0-9A-Za-z]|\x1b[0-9A-Za-z]/g;
-
-export function stripTerminalEscapes(text: string): string {
-  let out = text.replace(OSC_RE, "");
-  out = out.replace(CSI_RE, "");
-  out = out.replace(ESC_RE, "");
-  out = out.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-  return out;
-}
+export const StreamScrubber = createStreamScrubberClass({
+  collectAllSpans: (text, prevIsWord) => collectAllSpans(text, prevIsWord),
+  renderPrefix,
+  getMaxLoadedSecretLength: () => maxLoadedSecretLength,
+});
