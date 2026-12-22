@@ -72,6 +72,12 @@ export function foldLedger(events: readonly LedgerEvent[]): LedgerState {
       const entry = asEntry(p);
       if (entry === null || everAdded.has(entry.id)) continue;
       everAdded.add(entry.id);
+      if (entry.source === "tool_output" && entry.confirmed !== true) {
+        everProposed.add(entry.text);
+        const { confirmed: _, ...open } = entry;
+        proposed.set(entry.id, open);
+        continue;
+      }
       active.set(entry.id, entry);
     } else if (e.kind === "constraint.proposed") {
       const entry = asEntry(p);
@@ -120,7 +126,9 @@ function provenance(e: LedgerEntry): string {
         ? `from the project file ${e.path ?? "?"} and confirmed by the user; only the user retires it`
         : `from the project file ${e.path ?? "?"}; it changes when the file changes`;
     case "tool_output":
-      return `found in ${e.path ?? "a tool result"} and confirmed by the user; only the user retires it`;
+      return e.confirmed
+        ? `found in ${e.path ?? "a tool result"} and confirmed by the user; only the user retires it`
+        : `found in ${e.path ?? "a tool result"}; still waiting for the user to confirm it`;
   }
 }
 
