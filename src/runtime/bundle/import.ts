@@ -134,6 +134,19 @@ function checkDbBlobClosure(db: SqlDb, stateDir: string, ids: readonly string[],
   }
 }
 
+// Imported ledger entries keep their text and retirement state, never the source machine's confirmation.
+function stripImportedConfirmation(kind: string, payload: unknown): unknown {
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return payload;
+  const obj = payload as Record<string, unknown>;
+  if (kind === "constraint.added" || kind === "constraint.proposed") {
+    if (!("confirmed" in obj)) return payload;
+    const { confirmed: _, ...rest } = obj;
+    return rest;
+  }
+  if (kind === "constraint.confirmed") return { ...obj, by: "import" };
+  return payload;
+}
+
 // Reviewer verdicts cached on another machine must not approve calls here.
 function voidCachedReviews(db: SqlDb, rows: SessionRows, sessionId: string): void {
   for (const e of rows.events) {
@@ -247,7 +260,8 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     for (const b of rows.budgets) insertRow(db, "budgets", b, budgetCols);
     const eventCols = columns(db, "events");
     for (const e of rows.events) {
-      const payload = JSON.stringify(rewriteValue(JSON.parse(String(e["payload"])), remap));
+      const rewritten = rewriteValue(JSON.parse(String(e["payload"])), remap);
+      const payload = JSON.stringify(stripImportedConfirmation(String(e["kind"]), rewritten));
       insertRow(db, "events", { ...e, id: Number(e["id"]) + remap.eventDelta, parent_id: shift(e["parent_id"], remap.eventDelta), payload }, eventCols);
     }
     const ckptCols = columns(db, "checkpoints");

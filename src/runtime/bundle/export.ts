@@ -7,7 +7,7 @@ import type { SqlDb } from "../../core/sqlite.ts";
 import { existingStateSubdir, readBlob, readManifest, sha256Hex } from "../../core/state-dir.ts";
 import { hasObject, readObject, type ObjectKind } from "../../core/store/packs.ts";
 import { parseTree } from "../../core/store/tree.ts";
-import { collectRefs, identityRemap, replaceHashes, rewriteValue } from "./rewrite.ts";
+import { collectRefs, danglingRunLinks, identityRemap, replaceHashes, rewriteValue } from "./rewrite.ts";
 import { writeZip } from "./zip.ts";
 
 export const BUNDLE_FORMAT = "koichi-session-bundle";
@@ -109,7 +109,9 @@ export function danglingRefs(rows: SessionRows): string[] {
   const r = identityRemap(new Set(rows.events.map((e) => Number(e["id"]))), new Set(rows.checkpoints.map((c) => Number(c["id"]))));
   const runIds = new Set(rows.runs.map((x) => String(x["id"])));
   for (const e of rows.events) {
-    rewriteValue(JSON.parse(String(e["payload"])), r);
+    const payload = JSON.parse(String(e["payload"]));
+    rewriteValue(payload, r);
+    r.dangling.push(...danglingRunLinks(String(e["kind"]), payload, runIds));
     if (e["parent_id"] !== null && !r.events.has(Number(e["parent_id"]))) r.dangling.push(`parent_id=${String(e["parent_id"])}`);
   }
   for (const run of rows.runs) {

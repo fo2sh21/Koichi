@@ -97,3 +97,25 @@ export function collectRefs(v: unknown, out: Set<string>, key = ""): void {
 }
 
 export const PRE_RESTORE = /^PRE_RESTORE_(\d+)$/;
+
+const RUN_LINK_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["session.handover", ["fromRunId", "runId"]],
+  ["session.forked", ["fromSessionId", "runId"]],
+  ["session.turn_started", ["runId"]],
+  ["session.turn_ended", ["runId"]],
+  ["session.rewound", ["runId"]],
+  ["session.files_restored", ["runId"]],
+  ["session.rewind_memory", ["runId"]],
+]);
+
+export function danglingRunLinks(kind: string, payload: unknown, runIds: ReadonlySet<string>): string[] {
+  const keys = RUN_LINK_KEYS.get(kind);
+  if (!keys || payload === null || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const obj = payload as Record<string, unknown>;
+  const out: string[] = [];
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === "string" && !runIds.has(v)) out.push(`${k}=${v}`);
+  }
+  return out;
+}
