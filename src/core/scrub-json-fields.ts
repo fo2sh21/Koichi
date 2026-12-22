@@ -48,6 +48,7 @@ function readJsonStringEnd(text: string, start: number): { end: number; unescape
 export function scanJsonSecretFieldValues(
   text: string,
   isSecretKey: (key: string) => boolean,
+  isHarmless: (key: string, value: string) => boolean = () => false,
 ): { spans: JsonFieldReplacement[]; holdFrom: number | null } {
   const spans: JsonFieldReplacement[] = [];
   const n = text.length;
@@ -81,7 +82,8 @@ export function scanJsonSecretFieldValues(
         holdFrom = quote;
         break;
       }
-      if (valRes.unescaped !== "[REDACTED]" && valRes.unescaped !== "[REDACTED:VALUE]") {
+      const redacted = valRes.unescaped === "[REDACTED]" || valRes.unescaped === "[REDACTED:VALUE]";
+      if (!redacted && !isHarmless(keyRes.unescaped, valRes.unescaped)) {
         spans.push({ start: j + 1, end: valRes.end - 1, replacement: "[REDACTED]" });
       }
       i = valRes.end;

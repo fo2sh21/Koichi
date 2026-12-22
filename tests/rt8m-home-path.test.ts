@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
-import { scrubStringWithFlag } from "../src/core/scrub.ts";
+import { scrubStringLarge, scrubStringWithFlag, StreamScrubber } from "../src/core/scrub.ts";
 
 test("Windows JSON-escaped home path is redacted inside JSON and serialized event payloads", () => {
   if (process.platform !== "win32") return;
@@ -53,6 +53,15 @@ test("sibling folder sharing the home dir prefix is not corrupted", () => {
   expect(scrubStringWithFlag(`${hd}/project/index.ts`).out).toBe("~/project/index.ts");
 });
 
-test("existing JSON token-field redaction behavior is unchanged", () => {
-  expect(scrubStringWithFlag('{"token":"count"}').out).toBe('{"token":"[REDACTED]"}');
+test("a token field holding a plain label is kept, and real values are still redacted", () => {
+  const stream = (text: string): string => {
+    const s = new StreamScrubber();
+    return s.push(text) + s.flush();
+  };
+  for (const scrub of [(t: string) => scrubStringWithFlag(t).out, scrubStringLarge, stream]) {
+    expect(scrub('{"token":"count"}')).toBe('{"token":"count"}');
+    for (const hidden of ['{"token":"hunter2"}', '{"token":"Count"}', '{"password":"count"}', '{"secret":{"token":"count"}}']) {
+      expect(scrub(hidden)).toContain('"[REDACTED]"');
+    }
+  }
 });

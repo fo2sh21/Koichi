@@ -197,7 +197,7 @@ function collectAllSpans(
   let jsonSpans: ReplacementSpan[] = [];
   let holdFrom: number | null = null;
   if (includeJsonFields) {
-    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName);
+    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel);
     holdFrom = scanned.holdFrom;
     jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
   }
@@ -255,6 +255,13 @@ export function isJsonSecretFieldName(name: string): boolean {
   return JSON_SECRET_KEY_SUFFIXES.some((sfx) => lower.endsWith(sfx));
 }
 
+// A "token" field often names a unit or type. Only these exact words are kept; anything else is treated as a secret.
+const TOKEN_LABELS = new Set(["count", "total", "usage", "limit", "budget", "input", "output", "string", "number"]);
+
+function isTokenLabel(name: string, value: unknown): boolean {
+  return typeof value === "string" && TOKEN_LABELS.has(value) && name.toLowerCase().endsWith("token");
+}
+
 function walkJsonValue(
   node: unknown,
   underSecretField: boolean,
@@ -287,7 +294,8 @@ function walkJsonValue(
         nk = `${nk}__${n}`;
         state.changed = true;
       }
-      out[nk] = walkJsonValue(v, underSecretField || isJsonSecretFieldName(k) || isJsonSecretFieldName(nk), state);
+      const secretField = (isJsonSecretFieldName(k) || isJsonSecretFieldName(nk)) && !isTokenLabel(k, v);
+      out[nk] = walkJsonValue(v, underSecretField || secretField, state);
     }
     return out;
   }
