@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { scrubSecrets } from "../../core/event-log.ts";
+import { unscrubHomeDir } from "../home-path.ts";
 import { existingStateSubdir, initStateDir, writeTmpThenRename } from "../../core/state-dir.ts";
 
 export const BG_PROCESSES_FILE = "processes.json";
@@ -41,7 +42,7 @@ export function listDetachedProcesses(stateDirInput: string | undefined): BgReco
   try {
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isBgRecord);
+    return parsed.filter(isBgRecord).map((r) => ({ ...r, cwd: unscrubHomeDir(r.cwd) }));
   } catch {
     return [];
   }
@@ -49,7 +50,7 @@ export function listDetachedProcesses(stateDirInput: string | undefined): BgReco
 
 export function saveDetachedRecords(stateDirInput: string | undefined, records: BgRecord[]): void {
   const { stateDir } = initStateDir(stateDirInput);
-  const scrubbed = records.map((r) => ({ ...r, command: scrubSecrets(r.command) }));
+  const scrubbed = records.map((r) => ({ ...r, command: scrubSecrets(r.command), cwd: scrubSecrets(r.cwd) }));
   const data = Buffer.from(JSON.stringify(scrubbed, null, 2), "utf8");
   const tmp = join(stateDir, `.tmp-processes-${randomBytes(6).toString("hex")}`);
   writeTmpThenRename(tmp, join(stateDir, BG_PROCESSES_FILE), data, 0o600);
