@@ -77,7 +77,7 @@ const FRAMED_NAMES = ["fold-cards", "recall-pointer", "files-read", "read-ranges
 
 function framingPattern(names: readonly string[]): RegExp {
   const alt = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  return new RegExp(`<\\/?(?:${alt})\\b[^>]*>`, "gi");
+  return new RegExp(`<\\/?(?:${alt})\\b`, "gi");
 }
 
 const FRAMING_ANY = framingPattern(FRAMED_NAMES);
@@ -99,7 +99,7 @@ export function escapeAllFraming(content: string): string {
 }
 
 export function stripLastFramedBlock(text: string, tag: string): string {
-  const openRe = new RegExp(`<${tag}(?=[\\s/>])[^>]*>`, "gi");
+  const openRe = new RegExp(`<${tag}(?=[\\s/>])[^<>]*>`, "gi");
   let last: RegExpMatchArray | null = null;
   for (const m of text.matchAll(openRe)) last = m;
   if (last === null || last.index === undefined) return text;
