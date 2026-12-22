@@ -1,6 +1,7 @@
 import type { EffectClass } from "../contracts.ts";
 import { classifyVercelStage } from "./vercel.ts";
 import { inlineCodeOf } from "./inline-code.ts";
+import { bunSubcommandIndex } from "./unwrap-tables.ts";
 
 export interface StageClass {
   effectClass: EffectClass;
@@ -223,6 +224,26 @@ export function isGitConfigRead(rest: string[]): boolean {
   return false;
 }
 
+const TSC_WRITE_FLAGS = new Set([
+  "--outfile",
+  "--outdir",
+  "--declarationdir",
+  "--tsbuildinfofile",
+  "--generatetrace",
+  "--incremental",
+  "--out",
+]);
+
+function isTscReadOnly(args: readonly string[]): boolean {
+  if (!args.some((a) => a.toLowerCase() === "--noemit")) return false;
+  return !args.some((a) => {
+    if (writesOutput("tsc", a)) return true;
+    const lower = a.toLowerCase();
+    const flag = lower.startsWith("--") && lower.includes("=") ? lower.slice(0, lower.indexOf("=")) : lower;
+    return TSC_WRITE_FLAGS.has(flag);
+  });
+}
+
 function isWindowsTimeoutSleep(rest: string[]): boolean {
   return rest.length > 0 && rest.every((a) => /^\/(t|nobreak)$/i.test(a) || /^-?\d+$/.test(a));
 }
@@ -234,12 +255,16 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "agent-browser" || exe === "agent-desktop") {
     return classifyVercelStage(exe, rest);
   }
-  if (exe === "bun" && rest[0] === "x") {
-    const target = rest[1];
-    if (target !== undefined && exeBaseOf(target) === "tsc" && rest.slice(2).includes("--noEmit")) {
-      return READONLY;
+  if (exe === "bun") {
+    const bunSub = bunSubcommandIndex(rest);
+    if (rest[bunSub] === "x") {
+      const afterX = rest.slice(bunSub + 1);
+      const target = afterX[0];
+      if (target !== undefined && exeBaseOf(target) === "tsc" && isTscReadOnly(afterX.slice(1))) {
+        return READONLY;
+      }
+      return OPAQUE;
     }
-    return OPAQUE;
   }
   if (exe === "npm" && rest[0] === "exec") return OPAQUE;
   if (exe === "pnpm" && (rest[0] === "exec" || rest[0] === "dlx")) return OPAQUE;
@@ -330,6 +355,6 @@ export function classifyStage(argv: string[]): StageClass {
   }
   if (READONLY_TOOLS.has(exe)) return READONLY;
   if (exe === "find") return rest.some((a) => FIND_WRITE_FLAGS.has(a)) ? DEFAULT : READONLY;
-  if (exe === "tsc" && rest.includes("--noEmit")) return READONLY;
+  if (exe === "tsc" && isTscReadOnly(rest)) return READONLY;
   return DEFAULT;
 }
