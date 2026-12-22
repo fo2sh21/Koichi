@@ -17,7 +17,8 @@ import {
   type ToolContext,
   type ToolDef,
 } from "../contracts.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, RAW_OUTPUT_LOOKAHEAD, renderCapturedBounded } from "../run_cmd/exec.ts";
+import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedBounded } from "../run_cmd/exec.ts";
+import { secretBoundaryLookahead } from "../../core/scrub.ts";
 import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
 import { isDotGitSegment, listStagedAsync, listStagedSync, stagedEntryRefusal } from "./commit-screen.ts";
 import { gitDriverOverrides } from "./drivers.ts";
@@ -176,7 +177,7 @@ function runGitInvocation(
     let outBytes = 0;
     let combinedBytes = 0;
     const appendCapped = (chunks: Buffer[], chunk: Buffer, current: number): number => {
-      const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+      const limit = RAW_OUTPUT_CAP + secretBoundaryLookahead();
       if (current >= limit) return current;
       const room = limit - current;
       chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));

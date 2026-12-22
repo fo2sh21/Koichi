@@ -179,6 +179,14 @@ export function hasSecretValue(text: string): boolean {
   return findSecretSpans(text, false).length > 0;
 }
 
+export function findSecretValueSpans(text: string): Span[] {
+  return findSecretSpans(text, false);
+}
+
+export function secretBoundaryLookahead(): number {
+  return Math.max(4096, maxLoadedSecretLength * 3 + 1024);
+}
+
 function collectAllSpans(
   text: string,
   prevIsWord: boolean,
@@ -322,7 +330,7 @@ export function scrubStringLarge(value: string): string {
 export function redactBoundarySecrets(fullText: string, cut: number): string {
   if (cut <= 0) return "";
   if (cut >= fullText.length) return fullText;
-  const look = Math.max(4096, maxLoadedSecretLength * 3 + 1024);
+  const look = secretBoundaryLookahead();
   let winStart = Math.max(0, cut - look);
   let winEnd = Math.min(fullText.length, cut + look);
   if (winStart > 0 && fullText.charCodeAt(winStart) >= 0xdc00 && fullText.charCodeAt(winStart) <= 0xdfff) winStart--;

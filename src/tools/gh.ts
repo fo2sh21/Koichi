@@ -13,7 +13,8 @@ import {
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
 import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, screenGhOperands } from "./gh-files.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, RAW_OUTPUT_LOOKAHEAD, renderCapturedBounded } from "./run_cmd/exec.ts";
+import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedBounded } from "./run_cmd/exec.ts";
+import { secretBoundaryLookahead } from "../core/scrub.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
 import { resolveNodeBin } from "./run_cmd/node-bin.ts";
@@ -269,7 +270,7 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
   let keptBytes = 0;
   const append = (chunk: Buffer) => {
     totalBytes += chunk.length;
-    const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+    const limit = RAW_OUTPUT_CAP + secretBoundaryLookahead();
     if (keptBytes >= limit) return;
     const room = limit - keptBytes;
     chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));

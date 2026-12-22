@@ -9,12 +9,11 @@ import {
   type ToolDef,
   type ResolvedTarget,
 } from "./contracts.ts";
-import { redactBoundarySecrets } from "../core/scrub.ts";
+import { redactBoundarySecrets, secretBoundaryLookahead } from "../core/scrub.ts";
 import { notFoundReason } from "./path-suggest.ts";
 import { extractPdfPages, formatPdfPages, isPdfMagic } from "./pdf-text.ts";
 
 const MAX_BYTES = 65536;
-const SCRUB_LOOKAHEAD_BYTES = 4096;
 const PDF_MAX_RAW = 8 * 1024 * 1024;
 
 export const readFileInputSchema = z.strictObject({
@@ -111,8 +110,9 @@ export function readBounded(
     const magic = Buffer.alloc(5);
     const mn = readSync(fd, magic, 0, 5, 0);
     if (mn === 5 && isPdfMagic(magic)) return readPdfBounded(fd, fst.size, cap);
-    const buf = Buffer.alloc(cap + SCRUB_LOOKAHEAD_BYTES);
-    const n = readSync(fd, buf, 0, cap + SCRUB_LOOKAHEAD_BYTES, 0);
+    const readSize = cap + secretBoundaryLookahead();
+    const buf = Buffer.alloc(readSize);
+    const n = readSync(fd, buf, 0, readSize, 0);
     if (buf.subarray(0, Math.min(n, cap + 1)).includes(0)) throw new Error("binary file refused: NUL byte detected");
     const truncated = n > cap;
     const end = truncated ? trimCharBoundary(buf, cap, n) : n;

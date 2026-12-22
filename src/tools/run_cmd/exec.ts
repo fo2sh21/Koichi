@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { InterruptedError } from "../../graph/engine/log-retry.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
-import { redactBoundarySecrets } from "../../core/scrub.ts";
+import { redactBoundarySecrets, secretBoundaryLookahead } from "../../core/scrub.ts";
 import { stripTerminalEscapes } from "../../core/scrub-probe.ts";
 import type { ToolContext } from "../contracts.ts";
 import { resolveInAllowedRoots } from "../contracts.ts";
@@ -51,7 +51,7 @@ interface Sink {
 function appendChunk(sink: Sink, chunk: Buffer): void {
   sink.totalBytes += chunk.length;
   sink.lastOutputAt = performance.now();
-  const limit = RAW_OUTPUT_CAP + RAW_OUTPUT_LOOKAHEAD;
+  const limit = RAW_OUTPUT_CAP + secretBoundaryLookahead();
   if (sink.keptBytes >= limit) return;
   const room = limit - sink.keptBytes;
   sink.chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
