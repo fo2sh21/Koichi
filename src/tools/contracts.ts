@@ -45,6 +45,16 @@ export function isValidDeclaredEffectClass(declared: EffectClass, registryEffect
   return EFFECT_CLASS_RANK[declared] > EFFECT_CLASS_RANK[registryEffective];
 }
 
+// Body pieces need 16+ characters so prose after a header stays; the repeat limits bound what StreamScrubber holds back.
+const PEM_SEP = String.raw`(?:\s|\\+[rn]){1,64}`;
+const PEM_META = String.raw`(?:(?:Proc-Type|DEK-Info):[^\r\n\\]{0,200}${PEM_SEP}){0,4}`;
+const PEM_CHUNK = String.raw`[A-Za-z0-9+/]{16,16384}={0,2}`;
+const PEM_SHORT = String.raw`[A-Za-z0-9+/]{1,15}={0,2}`;
+const PEM_END = String.raw`-----END [A-Z ]*PRIVATE KEY-----`;
+const PEM_TAIL = `(?:${PEM_SEP}(?:(?:${PEM_SHORT}${PEM_SEP})?${PEM_END}|${PEM_SHORT}$))?`;
+const PEM_BODY = `(?:${PEM_SEP}${PEM_META}${PEM_CHUNK}(?:${PEM_SEP}${PEM_CHUNK}){0,400}${PEM_TAIL})?`;
+const PEM_PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----${PEM_BODY}`, "g");
+
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   // Dashed and underscored keys (sk-ant-, sk-proj-). \b keeps "task-12345678" and "ask-then-write" out;
   // the old unanchored sk- pattern refused writes containing them.
@@ -53,7 +63,7 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   /gh[pousr]_[A-Za-z0-9]{8,}/g,
   /github_pat_[A-Za-z0-9_]{20,}/g,
   /AKIA[0-9A-Z]{16}/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
+  PEM_PRIVATE_KEY,
   /\bxapp-\d-[A-Za-z0-9-]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{20,}/g,
   // Fixed length: npm_package_version and friends are ordinary env names.
