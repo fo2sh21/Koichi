@@ -1,5 +1,6 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { chainHops } from "../fold/hops.ts";
 import { foldLedger, type LedgerEvent } from "./ledger.ts";
 import { chainSeqOf, ledgerEvents } from "./store.ts";
 
@@ -22,20 +23,34 @@ function sourceSeq(payload: string): { source?: unknown; seq?: unknown } {
   }
 }
 
+function lineageIncludesFork(db: Database, runId: string, at: ForkPoint): boolean {
+  return chainHops(db, runId).some((h) => h.runId === at.runId && h.until > at.seq);
+}
+
+function quotesBeforeFork(e: LedgerEvent, forkSeq: number): boolean {
+  if (e.kind !== "constraint.added") return false;
+  const p = sourceSeq(e.payload);
+  return (p.source === "user_message" || p.source === "note_decision" || p.source === "auto_extract") && typeof p.seq === "number" && p.seq <= forkSeq;
+}
+
+const ADDED_FROM = "SELECT id, kind, actor, payload FROM events WHERE run_id = ? AND id >= ? AND kind = 'constraint.added'";
+
 // Entries added after the fork point still carry when they quote a user message from before it (a later note_decision or auto_extract).
 export function carryLedgerToFork(db: Database, fromSessionId: string, toSessionId: string, at: ForkPoint): number {
   const forkSeq = chainSeqOf(db, at.runId, at.seq);
   const byId = new Map<number, LedgerEvent>();
-  for (const runId of [at.runId, ...sourceRuns(db, fromSessionId)]) {
-    for (const e of ledgerEvents(db, { sessionId: fromSessionId, runId })) byId.set(e.id, e);
+  for (const e of ledgerEvents(db, { sessionId: fromSessionId, runId: at.runId })) {
+    if (e.id < at.eventId) byId.set(e.id, e);
   }
-  const kept = [...byId.values()].filter((e) => {
-    if (e.id < at.eventId) return true;
-    if (e.kind !== "constraint.added") return false;
-    const p = sourceSeq(e.payload);
-    return (p.source === "user_message" || p.source === "note_decision" || p.source === "auto_extract") && typeof p.seq === "number" && p.seq <= forkSeq;
-  });
-  const state = foldLedger(kept);
+  const seen = new Set<string>();
+  for (const runId of [at.runId, ...sourceRuns(db, fromSessionId)]) {
+    if (seen.has(runId) || !lineageIncludesFork(db, runId, at)) continue;
+    seen.add(runId);
+    for (const e of db.query(ADDED_FROM).all(runId, at.eventId) as LedgerEvent[]) {
+      if (quotesBeforeFork(e, forkSeq)) byId.set(e.id, e);
+    }
+  }
+  const state = foldLedger([...byId.values()]);
   for (const entry of state.active) appendEvent(db, toSessionId, "constraint.added", entry, { actor: "kernel" });
   for (const entry of state.proposed) appendEvent(db, toSessionId, "constraint.proposed", entry, { actor: "kernel" });
   for (const entry of state.active) {
