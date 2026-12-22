@@ -43,6 +43,7 @@ export interface ActiveTurn {
   phase: "running" | "waiting" | "resuming";
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
+  needsExecBase?: boolean;
   settled: Promise<void>;
 }
 

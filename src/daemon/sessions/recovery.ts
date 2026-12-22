@@ -1,6 +1,7 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { appendEvent, finishRun } from "../../core/event-log.ts";
 import { findOpenEffectApprovals } from "../../core/open-approvals.ts";
+import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import type { SessionDeps } from "./turns.ts";
 import { extractPendingAsk, runStatus, turnExecBase } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
@@ -18,24 +19,14 @@ export function recoverSessions(deps: SessionDeps): void {
     try {
       const status = runStatus(deps.db, latest);
       if (status === "paused") {
-        const pendingAsk = extractPendingAsk(deps.db, latest);
-        if (pendingAsk) {
-          session.turn = {
-            runId: latest,
-            controller: new AbortController(),
-            phase: "waiting",
-            pendingAsk,
-            execBase: turnExecBase(deps, session),
-            settled: Promise.resolve(),
-          };
-        } else {
-          endOrphaned(deps.db, latest);
-        }
+        recoverPausedLatest(deps, session, latest);
       } else if (status === "running" || status === "proposed" || status === "approved") {
         endOrphaned(deps.db, latest);
       }
     } catch (e) {
-      endOrphaned(deps.db, latest);
+      try {
+        if (runStatus(deps.db, latest) !== "paused") endOrphaned(deps.db, latest);
+      } catch {}
       logRecoveryFailure(session.sessionId, e);
     }
   }
@@ -50,6 +41,30 @@ function sweepStaleRun(deps: SessionDeps, session: SessionRecord, runId: string)
   if (status !== "paused" && status !== "running" && status !== "proposed" && status !== "approved") return;
   if (status === "paused" && runStillReferenced(deps, session, runId)) return;
   endOrphaned(deps.db, runId);
+}
+
+function recoverPausedLatest(deps: SessionDeps, session: SessionRecord, runId: string): void {
+  const pendingAsk = extractPendingAsk(deps.db, runId);
+  if (!pendingAsk) {
+    endOrphaned(deps.db, runId);
+    return;
+  }
+  let execBase: GraphExecutorOptions | undefined;
+  try {
+    execBase = turnExecBase(deps, session);
+  } catch (e) {
+    logRecoveryFailure(session.sessionId, e);
+  }
+  const turn = {
+    runId,
+    controller: new AbortController(),
+    phase: "waiting" as const,
+    pendingAsk,
+    execBase: execBase ?? ({} as GraphExecutorOptions),
+    ...(execBase ? {} : { needsExecBase: true }),
+    settled: Promise.resolve(),
+  };
+  session.turn = turn;
 }
 
 function runStillReferenced(deps: SessionDeps, session: SessionRecord, runId: string): boolean {

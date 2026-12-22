@@ -7,7 +7,7 @@ import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { alwaysAsks } from "./session-allow-rule.ts";
-import { extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
+import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
@@ -143,6 +143,7 @@ export async function respondApproval(
   }
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
+  ensureTurnExecBase(deps, session, turn);
   if (params.decision !== "deny" && isHumanOnlyAsk(pend) && !provenance.human) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
@@ -197,6 +198,7 @@ export async function respondAskUser(
   }
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
+  ensureTurnExecBase(deps, session, turn);
   logAnswer(deps, turn.runId, params.askId, "answered", provenance);
   session.answeredAsks.add(params.askId);
   resumeWaitingTurn(deps, session, params.askId, { answer: params.answer, answerOrigin: provenance.human ? "human" : "agent" });
@@ -211,6 +213,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   if (!allow || (isHumanOnlyAsk(pend) && !allow.human)) return false;
   const proposal = readProposalArgs(deps.db, pend.proposalEventId);
   if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) return false;
+  ensureTurnExecBase(deps, session, turn);
   const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };
   appendEvent(deps.db, turn.runId, "approval.answered", { askId: pend.askId, decision: "session", provenance, sessionAllowFrom: allow.askId }, { actor: "user" });
   session.answeredAsks.add(pend.askId);

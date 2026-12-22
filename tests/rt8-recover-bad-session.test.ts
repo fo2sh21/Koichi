@@ -6,7 +6,7 @@ import { openLog, startRun } from "../src/core/event-log.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
 import { recoverSessions } from "../src/daemon/sessions/recovery.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
-import { turnExecBase, startTurn, type SessionDeps } from "../src/daemon/sessions/turns.ts";
+import { interruptTurn, turnExecBase, startTurn, type SessionDeps } from "../src/daemon/sessions/turns.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
@@ -72,7 +72,7 @@ function runStatus(db: ReturnType<typeof openLog>, runId: string): string {
 }
 
 describe("rt8 recovery isolates bad paused sessions", () => {
-  test("removed model: bad session interrupted, healthy ask kept, older running interrupted, warning printed", async () => {
+  test("removed model: bad paused session waits with its ask, healthy ask kept, older running interrupted, warning printed", async () => {
     const { root, stateDir } = mk("rt8-rec-model-");
     const db = openLog(":memory:");
     const errors: string[] = [];
@@ -88,8 +88,10 @@ describe("rt8 recovery isolates bad paused sessions", () => {
 
       expect(() => recoverSessions(deps)).not.toThrow();
 
-      expect(runStatus(db, bad.runId)).toBe("interrupted");
-      expect(deps.sessions.get(bad.sessionId)?.turn).toBeNull();
+      expect(runStatus(db, bad.runId)).toBe("paused");
+      const badTurn = deps.sessions.get(bad.sessionId)?.turn;
+      expect(badTurn?.phase).toBe("waiting");
+      expect(badTurn?.pendingAsk?.askId).toMatch(/^p\d+$/);
       expect(runStatus(db, old.runId)).toBe("interrupted");
       const kept = deps.sessions.get(healthy.sessionId)?.turn;
       expect(kept?.phase).toBe("waiting");
@@ -103,6 +105,8 @@ describe("rt8 recovery isolates bad paused sessions", () => {
       deps.sessions.setModel(bad.sessionId, "");
       const fixed = deps.sessions.get(bad.sessionId)!;
       expect(() => turnExecBase(deps, fixed)).not.toThrow();
+      interruptTurn(deps, bad.sessionId);
+      expect(deps.sessions.get(bad.sessionId)?.turn).toBeNull();
       const withStub: SessionDeps = { ...deps, providerFactory: () => createStubProvider(() => stubTurn({ text: "ok" })) };
       const runId = startTurn(withStub, bad.sessionId, "hello again");
       expect(runId).not.toBeNull();
@@ -114,7 +118,7 @@ describe("rt8 recovery isolates bad paused sessions", () => {
     }
   });
 
-  test("invalid context.softWindow: recovery does not throw and the session is interrupted", () => {
+  test("invalid context.softWindow: recovery does not throw and the session waits with its ask", () => {
     const { stateDir, configPath } = mk("rt8-rec-window-");
     const cfg = JSON.stringify({ context: { softWindow: 500 } });
     writeFileSync(configPath, cfg);
@@ -129,8 +133,10 @@ describe("rt8 recovery isolates bad paused sessions", () => {
       const deps = depsFor(db, stateDir);
       const bad = addPaused(deps, join(stateDir, "unused"));
       expect(() => recoverSessions(deps)).not.toThrow();
-      expect(runStatus(db, bad.runId)).toBe("interrupted");
-      expect(deps.sessions.get(bad.sessionId)?.turn).toBeNull();
+      expect(runStatus(db, bad.runId)).toBe("paused");
+      const badTurn = deps.sessions.get(bad.sessionId)?.turn;
+      expect(badTurn?.phase).toBe("waiting");
+      expect(badTurn?.pendingAsk?.askId).toMatch(/^p\d+$/);
       const warning = errors.find((line) => line.includes(bad.sessionId));
       expect(warning).toBeDefined();
       expect(warning).toMatch(/softWindow/);
@@ -154,7 +160,7 @@ describe("rt8 recovery isolates bad paused sessions", () => {
       try {
         const daemon = await startDaemon({ stateDir, db, catalog: defaultCatalog(), stdio: true } as never);
         await daemon.close();
-        expect(runStatus(db, paused.runId)).toBe("interrupted");
+        expect(runStatus(db, paused.runId)).toBe("paused");
       } finally {
         try {
           db.close();

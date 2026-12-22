@@ -60,6 +60,13 @@ export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphEx
   return base;
 }
 
+export function ensureTurnExecBase(deps: SessionDeps, session: SessionRecord, turn: ActiveTurn): GraphExecutorOptions {
+  if (!turn.needsExecBase) return turn.execBase;
+  turn.execBase = turnExecBase(deps, session);
+  turn.needsExecBase = false;
+  return turn.execBase;
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
