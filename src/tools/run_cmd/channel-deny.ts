@@ -90,7 +90,6 @@ export function channelDenyReason(
       if (sameDir(resolved, liveDir)) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
       }
-      if (candidate === argv) return null;
     }
   }
   return keystoreDenyReason(argv, ctx.cwdAbs);
