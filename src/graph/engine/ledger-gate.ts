@@ -30,25 +30,32 @@ export function ledgerBreach(
   const active = readLedger(rc.db, { runId: rc.runId }).active;
   const def = activeRegistry(rc.opts.registry, rc.activeToolsets).tools.get(toolName);
   const writePaths: string[] = [];
+  const treePaths: string[] = [];
+  const pushUnique = (list: string[], seen: Set<string>, value: string): void => {
+    if (seen.has(value)) return;
+    seen.add(value);
+    list.push(value);
+  };
+  const seenWritePaths = new Set<string>();
+  const seenTreePaths = new Set<string>();
   if (def !== undefined && def.tier !== "read") {
     const rec = (args ?? {}) as Record<string, unknown>;
     for (const k of def.paths ?? []) {
       const v = rec[k];
-      if (typeof v === "string") writePaths.push(v);
+      if (typeof v === "string") pushUnique(writePaths, seenWritePaths, v);
     }
   }
-  const treePaths: string[] = [];
   if (toolName === "run_cmd") {
     for (const target of runCmdWriteTargetDetails(args, rc.opts.projectRoot)) {
       const shown = displayPath(rc.opts.projectRoot, target.path);
-      writePaths.push(shown);
-      if (target.wholeTree) treePaths.push(shown);
+      pushUnique(writePaths, seenWritePaths, shown);
+      if (target.wholeTree) pushUnique(treePaths, seenTreePaths, shown);
     }
   }
   if (toolName === "delete_path" || toolName === "move_path") {
     const rec = (args ?? {}) as Record<string, unknown>;
     const src = toolName === "delete_path" ? rec.path : rec.from;
-    if (typeof src === "string") treePaths.push(src);
+    if (typeof src === "string") pushUnique(treePaths, seenTreePaths, src);
   }
   const call = { tool: toolName, args, projectRoot: rc.opts.projectRoot, writePaths };
   for (const entry of active) {

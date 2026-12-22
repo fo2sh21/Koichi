@@ -98,8 +98,8 @@ function askScopeFor(category: PermCategory): AskScope {
   return "always_ask_class";
 }
 
-export function isPolicyFilePath(abs: string, projectRoot: string): boolean {
-  return isPolicyWritePath(abs, projectRoot);
+export function isPolicyFilePath(abs: string, projectRoot: string, memo?: Map<string, string>): boolean {
+  return isPolicyWritePath(abs, projectRoot, memo);
 }
 
 function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: string): boolean {
@@ -109,13 +109,14 @@ function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: stri
   const parsed = parseCommand(command);
   if (commandTextNamesPolicy(command, parsed.ok ? parsed.chain : undefined)) return true;
   if (!parsed.ok) return false;
+  const canonicalMemo = new Map<string, string>();
   for (const stage of parsed.chain.stages) {
     if (stage.argv.length === 0) continue;
     const exe = exeBaseOf(stage.argv[0] ?? "");
     for (const target of stageWriteTargets(exe, stage.argv)) {
       if (target.length === 0) continue;
       const abs = isAbsolute(target) ? resolve(target) : resolve(cwdAbs, target);
-      if (isPolicyFilePath(abs, projectRoot)) return true;
+      if (isPolicyFilePath(abs, projectRoot, canonicalMemo)) return true;
     }
   }
   return false;

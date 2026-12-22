@@ -36,8 +36,11 @@ const SECRET_BASENAMES = new Set([
 
 const SECRET_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".db", ".db-wal", ".db-shm"]);
 
-function canonicalizeNearestAncestor(p: string): string {
+function canonicalizeNearestAncestor(p: string, memo?: Map<string, string>): string {
   let cur = resolve(p);
+  const key = cur;
+  const direct = memo?.get(key);
+  if (direct !== undefined) return direct;
   const missing: string[] = [];
   while (!existsSync(cur)) {
     const parent = dirname(cur);
@@ -45,22 +48,31 @@ function canonicalizeNearestAncestor(p: string): string {
     missing.unshift(basename(cur));
     cur = parent;
   }
-  const realBase = realpath(cur);
-  return missing.length > 0 ? join(realBase, ...missing) : realBase;
+  let realBase = memo?.get(cur);
+  if (realBase === undefined) {
+    realBase = realpath(cur);
+    memo?.set(cur, realBase);
+  }
+  const result = missing.length > 0 ? join(realBase, ...missing) : realBase;
+  memo?.set(key, result);
+  return result;
 }
 
-export function safeCanonicalAbs(absPath: string): string {
+export function safeCanonicalAbs(absPath: string, memo?: Map<string, string>): string {
   if (!isAbsolute(absPath)) return absPath;
+  const key = resolve(absPath);
+  const direct = memo?.get(key);
+  if (direct !== undefined) return direct;
   try {
-    return canonicalizeNearestAncestor(absPath);
+    return canonicalizeNearestAncestor(absPath, memo);
   } catch {
     return absPath;
   }
 }
 
-function safeCanonicalDir(dir: string): string {
+function safeCanonicalDir(dir: string, memo?: Map<string, string>): string {
   try {
-    return canonicalizeNearestAncestor(dir);
+    return canonicalizeNearestAncestor(dir, memo);
   } catch {
     return resolve(dir);
   }
@@ -104,17 +116,17 @@ function matchesSecretPathComponents(targetPath: string): boolean {
   return false;
 }
 
-export function isSecretPath(absPath: string, stateDir?: string): boolean {
-  const canonicalAbs = safeCanonicalAbs(absPath);
+export function isSecretPath(absPath: string, stateDir?: string, memo?: Map<string, string>): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath, memo);
   if (stateDir) {
-    const stateReal = safeCanonicalDir(stateDir);
+    const stateReal = safeCanonicalDir(stateDir, memo);
     if (containedIn(stateReal, canonicalAbs) || containedIn(stateReal, absPath)) return true;
   }
   const keyDirs = [join(homeFallback(), APP_DIR, "keys")];
   const keyOverride = process.env.KOICHI_KEY_DIR;
   if (keyOverride && keyOverride.length > 0) keyDirs.push(keyOverride);
   for (const dir of keyDirs) {
-    const keyReal = safeCanonicalDir(dir);
+    const keyReal = safeCanonicalDir(dir, memo);
     if (containedIn(keyReal, canonicalAbs) || containedIn(keyReal, absPath)) return true;
   }
   if (matchesSecretPathComponents(canonicalAbs)) return true;
@@ -134,11 +146,12 @@ function homeSecretDirs(): string[] {
 export function isSecretAncestorPath(
   absPath: string,
   opts?: { stateDir?: string; projectRoot?: string },
+  memo?: Map<string, string>,
 ): boolean {
-  const targetReal = safeCanonicalDir(absPath);
-  const rootReal = opts?.projectRoot ? safeCanonicalDir(opts.projectRoot) : undefined;
+  const targetReal = safeCanonicalDir(absPath, memo);
+  const rootReal = opts?.projectRoot ? safeCanonicalDir(opts.projectRoot, memo) : undefined;
   if (opts?.stateDir) {
-    const stateReal = safeCanonicalDir(opts.stateDir);
+    const stateReal = safeCanonicalDir(opts.stateDir, memo);
     // Test suites sometimes place stateDir inside projectRoot; keep in-workspace walks working.
     const bothInProject = rootReal !== undefined && containedIn(rootReal, targetReal) && containedIn(rootReal, stateReal);
     if (!bothInProject && (containedIn(targetReal, stateReal) || containedIn(absPath, stateReal))) {
@@ -146,7 +159,7 @@ export function isSecretAncestorPath(
     }
   }
   for (const dir of homeSecretDirs()) {
-    const dirReal = safeCanonicalDir(dir);
+    const dirReal = safeCanonicalDir(dir, memo);
     if (containedIn(targetReal, dirReal) || containedIn(absPath, dirReal)) return true;
   }
   return false;
@@ -156,7 +169,7 @@ export function canonicalFloorChecker(stateDir: string, projectRoot: string): (c
   const keyDirs = [join(homeFallback(), APP_DIR, "keys")];
   const keyOverride = process.env.KOICHI_KEY_DIR;
   if (keyOverride && keyOverride.length > 0) keyDirs.push(keyOverride);
-  const dirs = [safeCanonicalDir(stateDir), ...keyDirs.map(safeCanonicalDir)];
+  const dirs = [safeCanonicalDir(stateDir), ...keyDirs.map((d) => safeCanonicalDir(d))];
   const policy = policyFilePaths(projectRoot).flatMap((p) => [p, safeCanonicalAbs(p)]);
   return (abs) =>
     dirs.some((d) => containedIn(d, abs)) || matchesSecretPathComponents(abs) || policy.some((p) => samePath(abs, p));
@@ -175,10 +188,10 @@ function samePath(a: string, b: string): boolean {
   return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
-export function isPolicyWritePath(absPath: string, projectRoot: string): boolean {
-  const cands = [resolve(absPath), safeCanonicalAbs(resolve(absPath))];
+export function isPolicyWritePath(absPath: string, projectRoot: string, memo?: Map<string, string>): boolean {
+  const cands = [resolve(absPath), safeCanonicalAbs(resolve(absPath), memo)];
   return policyFilePaths(projectRoot).some((p) => {
-    const targets = [p, safeCanonicalAbs(p)];
+    const targets = [p, safeCanonicalAbs(p, memo)];
     return cands.some((c) => targets.some((t) => samePath(c, t)));
   });
 }
@@ -197,9 +210,9 @@ export function matchesSelfConfigPathSuffix(targetPath: string): boolean {
   );
 }
 
-export function isSelfConfigPath(absPath: string, harnessRoot?: string): boolean {
-  const canonicalAbs = safeCanonicalAbs(absPath);
-  const harnessRootReal = harnessRoot ? safeCanonicalDir(harnessRoot) : undefined;
+export function isSelfConfigPath(absPath: string, harnessRoot?: string, memo?: Map<string, string>): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath, memo);
+  const harnessRootReal = harnessRoot ? safeCanonicalDir(harnessRoot, memo) : undefined;
   if (harnessRootReal && (containedIn(harnessRootReal, canonicalAbs) || containedIn(harnessRootReal, absPath))) {
     return true;
   }
@@ -217,9 +230,9 @@ function matchesSelfConfigWritePathSuffix(targetPath: string): boolean {
   return base === "agents.md" || base === "claude.md";
 }
 
-export function isSelfConfigWritePath(absPath: string, harnessRoot?: string): boolean {
-  if (isSelfConfigPath(absPath, harnessRoot)) return true;
-  const canonicalAbs = safeCanonicalAbs(absPath);
+export function isSelfConfigWritePath(absPath: string, harnessRoot?: string, memo?: Map<string, string>): boolean {
+  if (isSelfConfigPath(absPath, harnessRoot, memo)) return true;
+  const canonicalAbs = safeCanonicalAbs(absPath, memo);
   if (matchesSelfConfigWritePathSuffix(canonicalAbs)) return true;
   return canonicalAbs !== absPath && matchesSelfConfigWritePathSuffix(absPath);
 }
@@ -232,8 +245,8 @@ function matchesDotGitWriteSegments(targetPath: string): boolean {
   return parts.includes(".git");
 }
 
-export function isDotGitWritePath(absPath: string): boolean {
-  const canonicalAbs = safeCanonicalAbs(absPath);
+export function isDotGitWritePath(absPath: string, memo?: Map<string, string>): boolean {
+  const canonicalAbs = safeCanonicalAbs(absPath, memo);
   if (matchesDotGitWriteSegments(canonicalAbs)) return true;
   return canonicalAbs !== absPath && matchesDotGitWriteSegments(absPath);
 }

@@ -112,6 +112,17 @@ export type RunCmdArgs = {
 
 type CheckOk = ResolvedTarget & { inProjectRoot: boolean; matchedRootReal: string; autoRoot?: string };
 
+function uniqueStrings(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of values) {
+    if (seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
 function checkRunCmd(
   args: unknown,
   projectRoot: string,
@@ -120,6 +131,52 @@ function checkRunCmd(
   const rootReal = rootRealOf(projectRoot) ?? resolve(projectRoot);
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const rec = args as Record<string, unknown>;
+  const secretPathMemo = new Map<string, boolean>();
+  const secretAncestorMemo = new Map<string, boolean>();
+  const policyWriteMemo = new Map<string, boolean>();
+  const selfConfigWriteMemo = new Map<string, boolean>();
+  const dotGitWriteMemo = new Map<string, boolean>();
+  const canonicalMemo = new Map<string, string>();
+  const memoSecretPath = (abs: string): boolean => {
+    let hit = secretPathMemo.get(abs);
+    if (hit === undefined) {
+      hit = isSecretPath(abs, opts?.stateDir, canonicalMemo);
+      secretPathMemo.set(abs, hit);
+    }
+    return hit;
+  };
+  const memoSecretAncestor = (abs: string): boolean => {
+    let hit = secretAncestorMemo.get(abs);
+    if (hit === undefined) {
+      hit = isSecretAncestorPath(abs, { stateDir: opts?.stateDir, projectRoot }, canonicalMemo);
+      secretAncestorMemo.set(abs, hit);
+    }
+    return hit;
+  };
+  const memoPolicyWrite = (abs: string): boolean => {
+    let hit = policyWriteMemo.get(abs);
+    if (hit === undefined) {
+      hit = isPolicyWritePath(abs, projectRoot, canonicalMemo);
+      policyWriteMemo.set(abs, hit);
+    }
+    return hit;
+  };
+  const memoSelfConfigWrite = (abs: string): boolean => {
+    let hit = selfConfigWriteMemo.get(abs);
+    if (hit === undefined) {
+      hit = isSelfConfigWritePath(abs, opts?.harnessRoot, canonicalMemo);
+      selfConfigWriteMemo.set(abs, hit);
+    }
+    return hit;
+  };
+  const memoDotGitWrite = (abs: string): boolean => {
+    let hit = dotGitWriteMemo.get(abs);
+    if (hit === undefined) {
+      hit = isDotGitWritePath(abs, canonicalMemo);
+      dotGitWriteMemo.set(abs, hit);
+    }
+    return hit;
+  };
   const hasCommand = typeof rec.command === "string" && rec.command.length > 0;
   const hasRead = typeof rec.readHandle === "string" && rec.readHandle.length > 0;
   const hasStop = typeof rec.stopHandle === "string" && rec.stopHandle.length > 0;
@@ -149,7 +206,7 @@ function checkRunCmd(
     cwdAbs = r.status === "ok" ? r.abs : r.candidateAbs;
     if (r.autoRoot) cwdAutoRoot = r.autoRoot;
     if (isCriticalDeniedPath(cwdAbs)) return { reason: `critical OS/user path denied: ${cwdAbs}` };
-    if (!containedIn(rootReal, cwdAbs) && isSecretPath(cwdAbs, opts?.stateDir)) {
+    if (!containedIn(rootReal, cwdAbs) && memoSecretPath(cwdAbs)) {
       return { reason: "secret path refused" };
     }
   }
@@ -179,29 +236,31 @@ function checkRunCmd(
     const exeBase = exeBaseOf(stage.argv[0]!);
     const walkTargets = recursiveWalkTargets(exeBase, stage.argv);
     if (walkTargets) {
-      for (const t of walkTargets) {
+      for (const t of uniqueStrings(walkTargets)) {
         if (t.length === 0) continue;
         const resolved = resolveOperandAbs(t, cwdAbs);
         if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
         if (t === "/" || t === "\\" || isFilesystemRootReal(resolved.abs)) {
           return { reason: `recursive search over filesystem root refused: ${t}` };
         }
-        if (isSecretPath(resolved.abs, opts?.stateDir)) return { reason: "secret path refused" };
+        if (memoSecretPath(resolved.abs)) return { reason: "secret path refused" };
         if (isCriticalDeniedPath(resolved.abs)) return { reason: `critical OS/user path denied: ${resolved.abs}` };
-        if (isSecretAncestorPath(resolved.abs, { stateDir: opts?.stateDir, projectRoot })) {
+        if (memoSecretAncestor(resolved.abs)) {
           return { reason: `recursive search over ancestor of secret/state path refused: ${t}` };
         }
       }
     }
+    const writeTargets = uniqueStrings(stageWriteTargets(exeBase, stage.argv));
     const seen = new Set<string>();
+    const seenAbs = new Set<string>();
     const writeAbs = new Set<string>();
-    for (const t of stageWriteTargets(exeBase, stage.argv)) {
+    for (const t of writeTargets) {
       if (t.length === 0) continue;
       const resolved = resolveOperandAbs(t, cwdAbs);
       if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
       writeAbs.add(resolved.abs);
     }
-    const candidates = [...stageOperandCandidates(exeBase, stage.argv), ...stageWriteTargets(exeBase, stage.argv)];
+    const candidates = [...stageOperandCandidates(exeBase, stage.argv), ...writeTargets];
     for (const c of candidates) {
       if (c.length === 0 || seen.has(c)) continue;
       seen.add(c);
@@ -210,7 +269,9 @@ function checkRunCmd(
       const resolved = resolveOperandAbs(c, cwdAbs);
       if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${c}` };
       const abs = resolved.abs;
-      if (isSecretPath(abs, opts?.stateDir) && !(writeAbs.has(abs) && isPolicyWritePath(abs, projectRoot))) {
+      if (seenAbs.has(abs)) continue;
+      seenAbs.add(abs);
+      if (memoSecretPath(abs) && !(writeAbs.has(abs) && memoPolicyWrite(abs))) {
         return { reason: "secret path refused" };
       }
       if (isCriticalDeniedPath(abs)) return { reason: `critical OS/user path denied: ${abs}` };
@@ -219,10 +280,10 @@ function checkRunCmd(
       if (gitWritesRefs(stage.argv)) {
         selfConfig = true;
       } else {
-        for (const t of stageWriteTargets(exeBase, stage.argv)) {
+        for (const t of writeTargets) {
           if (t.length === 0) continue;
           const abs = isAbsolute(t) ? t : resolve(cwdAbs, t);
-          if (isSelfConfigWritePath(abs, opts?.harnessRoot) || isDotGitWritePath(abs)) {
+          if (memoSelfConfigWrite(abs) || memoDotGitWrite(abs)) {
             selfConfig = true;
             break;
           }

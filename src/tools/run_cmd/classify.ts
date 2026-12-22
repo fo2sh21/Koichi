@@ -45,15 +45,25 @@ function resolveAgainst(projectRoot: string, cwd: string | undefined, p: string)
   return isAbsolute(mapped) ? resolve(mapped) : resolve(base, mapped);
 }
 
-function isOutsideRoot(projectRoot: string, abs: string, extraRoots?: readonly string[]): boolean {
-  const rootReal = rootOf(projectRoot);
+function isOutsideRoot(
+  projectRoot: string,
+  abs: string,
+  extraRoots?: readonly string[],
+  rootReal?: string,
+  memo?: Map<string, boolean>,
+): boolean {
+  const cached = memo?.get(abs);
+  if (cached !== undefined) return cached;
+  const rootRealAbs = rootReal ?? rootOf(projectRoot);
   let target = abs;
   try {
     target = realpathSync.native(abs);
   } catch {
     target = abs;
   }
-  return !containedIn(rootReal, target) && !inExtraRoot(abs, extraRoots);
+  const result = !containedIn(rootRealAbs, target) && !inExtraRoot(abs, extraRoots);
+  memo?.set(abs, result);
+  return result;
 }
 
 function flagValue(flag: string, argv: string[], i: number): string | undefined {
@@ -273,7 +283,14 @@ export function flagWriteValues(exeBase: string, argv: string[]): string[] {
 }
 
 export function stageWriteTargets(exeBase: string, argv: string[]): string[] {
-  return [...flagWriteValues(exeBase, argv), ...positionalWriteTargets(exeBase, argv)];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of [...flagWriteValues(exeBase, argv), ...positionalWriteTargets(exeBase, argv)]) {
+    if (seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out;
 }
 
 function stageOutsideWrite(
@@ -282,17 +299,25 @@ function stageOutsideWrite(
   exeBase: string,
   argv: string[],
   extraRoots?: readonly string[],
+  rootReal?: string,
+  memo?: Map<string, boolean>,
 ): boolean {
+  const seen = new Set<string>();
+  const outside = (t: string): boolean => {
+    if (t.length === 0 || seen.has(t)) return false;
+    seen.add(t);
+    return isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots, rootReal, memo);
+  };
   if (isVercelExe(exeBase)) {
     for (const v of vercelOutsideWritePaths(exeBase, argv.slice(1))) {
-      if (isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, v), extraRoots)) return true;
+      if (outside(v)) return true;
     }
   }
   for (const t of stageWriteTargets(exeBase, argv)) {
-    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots)) return true;
+    if (outside(t)) return true;
   }
   for (const t of stageReadPathOperands(exeBase, argv)) {
-    if (t.length > 0 && isOutsideRoot(projectRoot, resolveAgainst(projectRoot, cwd, t), extraRoots)) return true;
+    if (outside(t)) return true;
   }
   return false;
 }
@@ -318,6 +343,8 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   let outsideWrite = cwdOutside;
   let runsProjectCode = false;
   let strictest = parsed.chain.stages[0]!.argv;
+  const rootReal = rootOf(ctx.projectRoot);
+  const outsideMemo = new Map<string, boolean>();
   for (const stage of parsed.chain.stages) {
     const sc = isHarnessCli(stage.argv) && stage.argv.includes("bisect") ? HARNESS_BISECT : classifyStage(stage.argv);
     if (EFFECT_CLASS_RANK[sc.effectClass] > EFFECT_CLASS_RANK[effectClass]) {
@@ -326,7 +353,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     }
     readOnly = readOnly && sc.readOnly;
     runsProjectCode = runsProjectCode || sc.runsProjectCode;
-    if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots)) {
+    if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots, rootReal, outsideMemo)) {
       outsideWrite = true;
     }
   }

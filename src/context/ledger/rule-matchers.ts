@@ -207,15 +207,20 @@ function relFrom(root: string, target: string): string | null {
   return process.platform === "win32" ? rel.toLowerCase() : rel;
 }
 
-function relPaths(root: string, p: string): string[] {
+function relPaths(root: string, p: string, canon: (p: string) => string): string[] {
   const absRoot = resolve(root);
   const absTarget = resolve(root, p);
   const out: string[] = [];
   const raw = relFrom(absRoot, absTarget);
   if (raw !== null) out.push(raw);
-  const canon = relFrom(safeCanonicalAbs(absRoot), safeCanonicalAbs(absTarget));
-  if (canon !== null && !out.includes(canon)) out.push(canon);
+  const canonOut = relFrom(canon(absRoot), canon(absTarget));
+  if (canonOut !== null && !out.includes(canonOut)) out.push(canonOut);
   return out;
+}
+
+function canonMemo(): (p: string) => string {
+  const cache = new Map<string, string>();
+  return (p) => safeCanonicalAbs(p, cache);
 }
 
 function under(rel: string, rule: string): boolean {
@@ -230,13 +235,18 @@ function covers(treeRel: string, ruleRel: string): boolean {
 
 export function ruleTreeBreach(m: RuleMatcher, call: ProposedCall, treePaths: readonly string[]): string | null {
   if (m.kind !== "path") return null;
+  const canon = canonMemo();
+  const ruleRels = m.paths.map((r) => relPaths(call.projectRoot, r, canon));
+  const seen = new Set<string>();
   for (const p of treePaths) {
-    const rels = relPaths(call.projectRoot, p);
-    const holdsProject = relPaths(resolve(call.projectRoot, p), call.projectRoot).length > 0;
-    const hit = m.paths.find((r) => {
-      const ruleRels = relPaths(call.projectRoot, r);
-      if (holdsProject && ruleRels.length > 0) return true;
-      return rels.some((rel) => ruleRels.some((rr) => covers(rel, rr)));
+    if (seen.has(p)) continue;
+    seen.add(p);
+    const rels = relPaths(call.projectRoot, p, canon);
+    const holdsProject = relPaths(resolve(call.projectRoot, p), call.projectRoot, canon).length > 0;
+    const hit = m.paths.find((_, idx) => {
+      const rr = ruleRels[idx]!;
+      if (holdsProject && rr.length > 0) return true;
+      return rels.some((rel) => rr.some((ruleRel) => covers(rel, ruleRel)));
     });
     if (hit) return `${call.tool} on ${p} contains forbidden path ${hit}`;
   }
@@ -256,11 +266,16 @@ export function ruleBreach(m: RuleMatcher, call: ProposedCall): string | null {
     return null;
   }
   if (m.kind === "path") {
+    const canon = canonMemo();
+    const ruleRels = m.paths.map((r) => relPaths(call.projectRoot, r, canon));
+    const seen = new Set<string>();
     for (const p of call.writePaths) {
-      const rels = relPaths(call.projectRoot, p);
-      const hit = m.paths.find((r) => {
-        const ruleRels = relPaths(call.projectRoot, r);
-        return rels.some((rel) => ruleRels.some((rr) => under(rel, rr)));
+      if (seen.has(p)) continue;
+      seen.add(p);
+      const rels = relPaths(call.projectRoot, p, canon);
+      const hit = m.paths.find((_, idx) => {
+        const rr = ruleRels[idx]!;
+        return rels.some((rel) => rr.some((ruleRel) => under(rel, ruleRel)));
       });
       if (hit) return `${call.tool} on ${p} is under forbidden path ${hit}`;
     }
