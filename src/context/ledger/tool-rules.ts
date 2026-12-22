@@ -4,9 +4,14 @@ import {
   POWERSHELL_ENCODED_PARAMS,
   POWERSHELL_EXES,
 } from "../../tools/run_cmd/keystore-tables.ts";
-import { POSIX_SHELLS, shellInlineScript, unwrapOnce } from "../../tools/run_cmd/keystore-unwrap.ts";
+import {
+  POSIX_SHELLS,
+  resolvePowerShellParam,
+  runnerScript,
+  shellInlineScript,
+  wrappedArgvs,
+} from "../../tools/run_cmd/keystore-unwrap.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
-import { matchPowerShellParam } from "../../tools/run_cmd/powershell-flags.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { extractImperatives } from "./extract.ts";
 
@@ -38,7 +43,7 @@ const THIRD_PARTY_PATTERN = new RegExp(
 );
 
 const INLINE_CODE_FALLBACK =
-  /(?:^|[\s;&|(])(?:"?(?:[^\s;&|("]*[/\\])?(?:bun|node|deno)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-e|-p|--eval(?:=|\s)|--print(?:=|\s)|eval(?=\s))|"?(?:[^\s;&|("]*[/\\])?(?:python[\d.]*|py|ruby|perl|lua)(?:\.exe)?"?\s+(?:[^;&|]*\s)?-[A-Za-z]*[ecE]|"?(?:[^\s;&|("]*[/\\])?php(?:\.exe)?"?\s+(?:[^;&|]*\s)?-r|"?(?:[^\s;&|("]*[/\\])?(?:sh|bash|zsh|dash|ksh|fish)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-[A-Za-z]*c[A-Za-z]*|--command(?:=|\s))|"?(?:[^\s;&|("]*[/\\])?cmd(?:\.exe)?"?\s+(?:[^;&|]*\s)?\/[ck]|"?(?:[^\s;&|("]*[/\\])?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:[^;&|]*\s)?[/-](?:c|command|ec|ea|e\w*))/i;
+  /(?:^|[\s;&|(])(?:"?(?:[^\s;&|("]*[/\\])?(?:bun|node|deno)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-e|-p|--eval(?:=|\s)|--print(?:=|\s)|eval(?=\s))|"?(?:[^\s;&|("]*[/\\])?(?:python[\d.]*|pypy3?|py|ruby|perl|lua)(?:\.exe)?"?\s+(?:[^;&|]*\s)?-[A-Za-z]*[ecE]|"?(?:[^\s;&|("]*[/\\])?php(?:\.exe)?"?\s+(?:[^;&|]*\s)?-r|"?(?:[^\s;&|("]*[/\\])?osascript"?\s+(?:[^;&|]*\s)?-e|"?(?:[^\s;&|("]*[/\\])?(?:sh|bash|zsh|dash|ksh|fish|nu)(?:\.exe)?"?\s+(?:[^;&|]*\s)?(?:-[A-Za-z]*c[A-Za-z]*|--commands?(?:=|\s))|"?(?:[^\s;&|("]*[/\\])?cmd(?:\.exe)?"?\s+(?:[^;&|]*\s)?\/[ck]|"?(?:[^\s;&|("]*[/\\])?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:[^;&|]*\s)?[/-](?:c|command|ec|ea|e\w*))/i;
 
 const NODE_VALUE_FLAGS = new Set([
   "-r",
@@ -61,6 +66,7 @@ const PYTHON_VALUE_FLAGS = new Set(["-W", "-X", "--check-hash-based-pycs"]);
 const RUBY_VALUE_FLAGS = new Set(["-r", "-I", "-C", "-E", "-F", "-0", "-x", "-K"]);
 const PERL_VALUE_FLAGS = new Set(["-I", "-M", "-m", "-C", "-F", "-x"]);
 const PHP_VALUE_FLAGS = new Set(["-c", "-d", "-z", "-f", "-S", "-t"]);
+const OSASCRIPT_VALUE_FLAGS = new Set(["-l", "-s"]);
 const LUA_VALUE_FLAGS = new Set(["-l"]);
 
 function isPowerShellEncodedFlag(a: string): boolean {
@@ -79,7 +85,8 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
   if (argv.length === 0) return false;
   const exe = exeBaseOf(argv[0]!);
   const rest = argv.slice(1);
-  if (POSIX_SHELLS.has(exe) || exe === "cmd") return shellInlineScript(argv) !== null;
+  if (POSIX_SHELLS.has(exe) || exe === "cmd" || exe === "nu") return shellInlineScript(argv) !== null;
+  if (runnerScript(argv) !== null) return true;
   if (POWERSHELL_EXES.has(exe)) {
     if (shellInlineScript(argv) !== null) return true;
     for (let i = 0; i < rest.length; i++) {
@@ -87,7 +94,7 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
       if (!/^[/-]/.test(a)) break;
       if (isPowerShellEncodedFlag(a)) return true;
       const flag = a.replace(/^[/-]+/, "").split(/[:=]/, 1)[0]!.toLowerCase();
-      const param = matchPowerShellParam(flag);
+      const param = resolvePowerShellParam(flag);
       if (param?.name === "file") return false;
       if (param?.takesValue && !/[:=]/.test(a)) i++;
     }
@@ -107,7 +114,7 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
     }
     return false;
   }
-  if (exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe)) {
+  if (exe === "python" || exe === "py" || exe === "pypy" || exe === "pypy3" || /^python3(\.\d+)?$/.test(exe)) {
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       if (a === "--" || a === "-m") break;
@@ -124,6 +131,7 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
     perl: { inline: "eE", valueFlags: PERL_VALUE_FLAGS },
     php: { inline: "r", valueFlags: PHP_VALUE_FLAGS },
     lua: { inline: "e", valueFlags: LUA_VALUE_FLAGS },
+    osascript: { inline: "e", valueFlags: OSASCRIPT_VALUE_FLAGS },
   };
   const spec = table[exe];
   if (!spec) return false;
@@ -139,42 +147,8 @@ function isInlineInterpreterStage(argv: readonly string[]): boolean {
   return false;
 }
 
-function unwrapForInlineCheck(argv: readonly string[]): readonly string[] | null {
-  const exe = exeBaseOf(argv[0] ?? "");
-  const rest = argv.slice(1);
-  if (exe === "command") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") { i++; break; }
-      if (/^-[p]*[vV]/.test(a)) return null;
-      if (a.startsWith("-") && a.length > 1) { i++; continue; }
-      break;
-    }
-    return i < rest.length ? rest.slice(i) : null;
-  }
-  if (exe === "exec" || exe === "nohup") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") { i++; break; }
-      if (exe === "exec" && a === "-a") { i += 2; continue; }
-      if (a.startsWith("-") && a.length > 1) { i++; continue; }
-      break;
-    }
-    return i < rest.length ? rest.slice(i) : null;
-  }
-  const next = unwrapOnce(argv);
-  return next && next.length > 0 ? next : null;
-}
-
 function stageUsesInlineCode(rawArgv: readonly string[]): boolean {
-  let cur: readonly string[] | null = rawArgv;
-  for (let depth = 0; depth < 8 && cur !== null; depth++) {
-    if (isInlineInterpreterStage(cur)) return true;
-    cur = unwrapForInlineCheck(cur);
-  }
-  return false;
+  return [rawArgv, ...wrappedArgvs(rawArgv)].some(isInlineInterpreterStage);
 }
 
 export function commandNamesThirdParty(command: string): boolean {

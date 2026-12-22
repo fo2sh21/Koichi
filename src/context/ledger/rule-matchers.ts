@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
-import { shellInlineScript, unwrapOnce } from "../../tools/run_cmd/keystore-unwrap.ts";
+import { wrappedArgvs } from "../../tools/run_cmd/keystore-unwrap.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 
@@ -147,64 +147,9 @@ const GIT_VALUED_GLOBALS = new Set([
   "--attr-source",
 ]);
 
-function unwrapRuleOnce(cur: readonly string[]): readonly string[] | null {
-  const exe = exeBaseOf(cur[0] ?? "");
-  const rest = cur.slice(1);
-  if (exe === "command") {
-    let i = 0;
-    let lookupOnly = false;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") { i++; break; }
-      if (a === "-v" || a === "-V") { lookupOnly = true; break; }
-      if (a.startsWith("-") && a.length > 1) {
-        if (/^-[p]*[vV]/.test(a)) { lookupOnly = true; break; }
-        i++;
-        continue;
-      }
-      break;
-    }
-    if (lookupOnly || i >= rest.length) return null;
-    return rest.slice(i);
-  }
-  if (exe === "exec") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") { i++; break; }
-      if (a === "-a") { i += 2; continue; }
-      if (a.startsWith("-") && a.length > 1) { i++; continue; }
-      break;
-    }
-    return i < rest.length ? rest.slice(i) : null;
-  }
-  if (exe === "nohup") {
-    let i = 0;
-    if (rest[i] === "--") i++;
-    return i < rest.length ? rest.slice(i) : null;
-  }
-  const next = unwrapOnce(cur);
-  return next && next.length > 0 ? next : null;
-}
-
-function collectRuleArgvs(rawArgv: readonly string[], depth = 0, out: (readonly string[])[] = []): (readonly string[])[] {
-  if (rawArgv.length === 0 || depth > 8) return out;
-  let cur: readonly string[] = rawArgv;
-  for (let step = 0; step < 8 && cur.length > 0; step++) {
-    out.push(cur);
-    const script = shellInlineScript(cur);
-    if (script !== null) {
-      const parsed = parseCommand(script);
-      if (parsed.ok) {
-        for (const s of parsed.chain.stages) collectRuleArgvs(s.argv, depth + 1, out);
-        return out;
-      }
-    }
-    const next = unwrapRuleOnce(cur);
-    if (!next || next.length === 0) break;
-    cur = next;
-  }
-  return out;
+function collectRuleArgvs(rawArgv: readonly string[]): (readonly string[])[] {
+  if (rawArgv.length === 0) return [];
+  return [rawArgv, ...wrappedArgvs(rawArgv)];
 }
 
 function skipRunnerFlags(args: readonly string[]): number {
@@ -221,7 +166,7 @@ function skipRunnerFlags(args: readonly string[]): number {
 
 function runnerArgs(args: readonly string[]): readonly string[] {
   let i = skipRunnerFlags(args);
-  if (args[i] === "run" || args[i] === "run-script") {
+  if (args[i] === "run" || args[i] === "run-script" || args[i] === "x" || args[i] === "exec" || args[i] === "dlx") {
     i = i + 1 + skipRunnerFlags(args.slice(i + 1));
   }
   return args.slice(i);

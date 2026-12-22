@@ -1,28 +1,26 @@
-import { parseCommand } from "./parse.ts";
 import { matchPowerShellParam } from "./powershell-flags.ts";
+import { POWERSHELL_EXES, WRAPPER_EXES } from "./keystore-tables.ts";
 import { exeBaseOf } from "./table.ts";
+import { runnerScript, unwrapPackageRunnerDirect } from "./unwrap-runners.ts";
 import {
-  POWERSHELL_EXES,
-  SCRIPT_FLAGS,
+  ENV_LONG_VALUE_FLAGS,
+  ENV_SHORT_VALUE_FLAGS,
+  MAX_UNWRAP_DEPTH,
+  MAX_UNWRAP_VISITS,
+  NU_VALUE_FLAGS,
+  PS_EXTRA_ALIASES,
+  SCRIPT_VALUE_FLAGS,
+  skipFlagged,
+  splitScriptStages,
   START_SKIP_FLAGS,
-  STRACE_VALUE_FLAGS,
-  WRAPPER_EXES,
-  WRAPPER_VALUE_FLAGS,
-  XARGS_VALUE_FLAGS,
-} from "./keystore-tables.ts";
+  START_VALUE_FLAGS,
+  tokenizeBestEffort,
+  WRAPPER_SPECS,
+} from "./unwrap-tables.ts";
 
+export { runnerScript };
 export const POSIX_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish"]);
-const ENV_VALUE_FLAGS = new Set([
-  "-u",
-  "--unset",
-  "-C",
-  "--chdir",
-  "-a",
-  "--argv0",
-  "--block-signal",
-  "--default-signal",
-  "--ignore-signal",
-]);
+const MAX_ENV_SPLITS = 4;
 
 function isEnvAssignment(a: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*=/.test(a);
@@ -37,13 +35,18 @@ function psAttachedValue(a: string): string | null {
   return m ? m[1]! : null;
 }
 
-function parseSplitTokens(payload: string): string[] {
-  const parsed = parseCommand(payload);
-  if (parsed.ok && parsed.chain.stages.length > 0) return parsed.chain.stages[0]!.argv;
-  return payload.split(/\s+/).filter((t) => t.length > 0);
+export function resolvePowerShellParam(flag: string): { name: string; takesValue: boolean } | null {
+  const lower = flag.toLowerCase();
+  return PS_EXTRA_ALIASES[lower] ?? matchPowerShellParam(lower);
 }
 
-function unwrapEnv(rest: readonly string[]): string[] | null {
+function parseSplitTokens(payload: string): string[] {
+  const stages = splitScriptStages(payload);
+  if (stages.length > 0) return stages[0]!;
+  return tokenizeBestEffort(payload);
+}
+
+function unwrapEnv(rest: readonly string[]): string[][] {
   const queue = [...rest];
   let i = 0;
   let splits = 0;
@@ -54,31 +57,48 @@ function unwrapEnv(rest: readonly string[]): string[] | null {
       while (i < queue.length && isEnvAssignment(queue[i]!)) i++;
       break;
     }
-    if (a === "-S" || a === "--split-string" || /^-[A-Za-z]+S$/.test(a)) {
-      if (i + 1 >= queue.length || ++splits > 4) return null;
+    if (a === "--split-string") {
+      if (i + 1 >= queue.length || ++splits > MAX_ENV_SPLITS) return [];
       queue.splice(i, 2, ...parseSplitTokens(queue[i + 1]!));
       continue;
     }
     if (a.startsWith("--split-string=")) {
-      if (++splits > 4) return null;
+      if (++splits > MAX_ENV_SPLITS) return [];
       queue.splice(i, 1, ...parseSplitTokens(a.slice("--split-string=".length)));
       continue;
     }
-    if (a.startsWith("-S") && a.length > 2) {
-      if (++splits > 4) return null;
-      queue.splice(i, 1, ...parseSplitTokens(a.slice(2)));
-      continue;
-    }
-    if (a.startsWith("--") && a.includes("=")) {
-      i++;
-      continue;
-    }
-    if (ENV_VALUE_FLAGS.has(a)) {
-      i += 2;
+    if (a.startsWith("--")) {
+      if (a.includes("=")) {
+        i++;
+        continue;
+      }
+      if (a === "--help" || a === "--version") return [];
+      i += ENV_LONG_VALUE_FLAGS.has(a) ? 2 : 1;
       continue;
     }
     if (a.startsWith("-") && a.length > 1) {
-      i++;
+      let spliced = false;
+      let consumed = false;
+      for (let j = 1; j < a.length; j++) {
+        const ch = a[j]!;
+        if (ch === "S") {
+          if (++splits > MAX_ENV_SPLITS) return [];
+          if (j === a.length - 1) {
+            if (i + 1 >= queue.length) return [];
+            queue.splice(i, 2, ...parseSplitTokens(queue[i + 1]!));
+          } else {
+            queue.splice(i, 1, ...parseSplitTokens(a.slice(j + 1)));
+          }
+          spliced = true;
+          break;
+        }
+        if (ENV_SHORT_VALUE_FLAGS.has(ch)) {
+          i += j === a.length - 1 ? 2 : 1;
+          consumed = true;
+          break;
+        }
+      }
+      if (!spliced && !consumed) i++;
       continue;
     }
     if (isEnvAssignment(a)) {
@@ -87,29 +107,58 @@ function unwrapEnv(rest: readonly string[]): string[] | null {
     }
     break;
   }
-  return i < queue.length ? queue.slice(i) : null;
+  return i < queue.length ? [queue.slice(i)] : [];
 }
 
 export function shellInlineScript(argv: readonly string[]): string | null {
   const exe = exeBaseOf(argv[0] ?? "");
   const rest = argv.slice(1);
   if (exe === "cmd") {
-    const at = rest.findIndex((a) => /^[/-][ck]$/i.test(a));
-    if (at < 0 || at + 1 >= rest.length) return null;
-    return rest.slice(at + 1).join(" ");
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      const m = /^[/-][ck]([\s\S]*)$/i.exec(a);
+      if (m) {
+        const attached = m[1]!;
+        if (attached.length > 0) return [attached, ...rest.slice(i + 1)].join(" ");
+        return i + 1 < rest.length ? rest.slice(i + 1).join(" ") : null;
+      }
+      if (!/^[/-]/.test(a)) break;
+    }
+    return null;
   }
   if (POSIX_SHELLS.has(exe)) {
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       if (a === "--") break;
-      if (a === "-o" || a === "+o") {
+      if (a === "-o" || a === "+o" || a === "-O" || a === "+O" || a === "--rcfile" || a === "--init-file") {
         i++;
         continue;
       }
       if (exe === "fish" && a.startsWith("--command=")) return a.slice("--command=".length);
-      if (exe === "fish" && a === "--command") return i + 1 < rest.length ? rest[i + 1]! : null;
+      if (exe === "fish" && (a === "--command" || a === "-C")) {
+        if (a === "-C") {
+          i++;
+          continue;
+        }
+        return i + 1 < rest.length ? rest[i + 1]! : null;
+      }
       if (/^-[A-Za-z]*c[A-Za-z]*$/.test(a)) return i + 1 < rest.length ? rest[i + 1]! : null;
       if ((a.startsWith("-") || a.startsWith("+")) && a.length > 1) continue;
+      break;
+    }
+    return null;
+  }
+  if (exe === "nu") {
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      if (a === "--") break;
+      if (a === "-c" || a === "--commands") return i + 1 < rest.length ? rest[i + 1]! : null;
+      if (a.startsWith("--commands=")) return a.slice("--commands=".length);
+      if (NU_VALUE_FLAGS.has(a)) {
+        i++;
+        continue;
+      }
+      if (a.startsWith("-") && a.length > 1) continue;
       break;
     }
     return null;
@@ -118,7 +167,9 @@ export function shellInlineScript(argv: readonly string[]): string | null {
     for (let i = 0; i < rest.length; i++) {
       const a = rest[i]!;
       if (!/^[/-]/.test(a)) break;
-      const param = matchPowerShellParam(psFlagName(a));
+      const name = psFlagName(a);
+      if (name === "help" || name === "h" || name === "?") return null;
+      const param = resolvePowerShellParam(name);
       if (param === null) continue;
       if (param.name === "command") {
         const val = psAttachedValue(a);
@@ -133,222 +184,187 @@ export function shellInlineScript(argv: readonly string[]): string | null {
   return null;
 }
 
-function splitInlineScript(tail: readonly string[]): string[] {
-  if (tail.length === 1 && /\s/.test(tail[0]!)) {
-    return tail[0]!.split(/\s+/).filter((t) => t.length > 0);
-  }
-  return [...tail];
-}
-
-function isFlagToken(a: string): boolean {
-  return a.startsWith("-") && a.length > 1;
-}
-
-function skipWrapperFlags(rest: readonly string[], from: number): number {
-  let i = from;
-  while (i < rest.length) {
+function unwrapScriptWrapper(rest: readonly string[], spec: NonNullable<(typeof WRAPPER_SPECS)[string]>): string[][] | null {
+  let seenUser = false;
+  for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
-    if (a === "--") return i + 1;
-    if (a === "-") {
-      i++;
-      continue;
+    if (a === "--") return null;
+    if (SCRIPT_VALUE_FLAGS.has(a)) return i + 1 < rest.length ? splitScriptStages(rest[i + 1]!) : [];
+    if (a.startsWith("--command=") || a.startsWith("--session-command=")) {
+      return splitScriptStages(a.slice(a.indexOf("=") + 1));
     }
     if (a.startsWith("--")) {
-      if (a.includes("=")) {
-        i++;
-        continue;
-      }
-      if (WRAPPER_VALUE_FLAGS.has(a)) i += 2;
-      else i++;
+      if (spec.long.has(a) && !a.includes("=")) i++;
       continue;
     }
-    if (isFlagToken(a)) {
-      if (WRAPPER_VALUE_FLAGS.has(a)) i += 2;
-      else i++;
+    if (a.startsWith("-") && a.length > 1) {
+      for (let j = 1; j < a.length; j++) {
+        if (spec.short.has(a[j]!)) {
+          if (j === a.length - 1) i++;
+          break;
+        }
+      }
+      continue;
+    }
+    if (!seenUser) {
+      seenUser = true;
       continue;
     }
     break;
   }
-  return i;
+  return null;
 }
 
-function skipStraceFlags(rest: readonly string[], from: number): number {
-  let i = from;
-  while (i < rest.length) {
-    const a = rest[i]!;
-    if (a === "--") return i + 1;
-    if (a === "-") {
-      i++;
-      continue;
-    }
-    if (a.startsWith("--")) {
-      if (a.includes("=")) {
-        i++;
-        continue;
-      }
-      if (STRACE_VALUE_FLAGS.has(a)) i += 2;
-      else i++;
-      continue;
-    }
-    if (isFlagToken(a)) {
-      if (STRACE_VALUE_FLAGS.has(a)) {
-        i += 2;
-        continue;
-      }
-      if (STRACE_VALUE_FLAGS.has(a.slice(0, 2))) {
-        i++;
-        continue;
-      }
-      i++;
-      continue;
-    }
-    break;
-  }
-  return i;
-}
-
-function unwrapWrapper(exe: string, rest: readonly string[]): string[] | null {
-  if (exe === "su") {
-    for (let i = 0; i < rest.length; i++) {
-      if (SCRIPT_FLAGS.has(rest[i]!)) return splitInlineScript(rest.slice(i + 1));
-    }
-    return null;
-  }
+function unwrapWrapper(exe: string, rest: readonly string[]): string[][] {
+  const spec = WRAPPER_SPECS[exe];
+  if (!spec) return [];
+  if (exe === "su") return unwrapScriptWrapper(rest, spec) ?? [];
   if (exe === "runuser") {
-    const tail = rest.slice(skipWrapperFlags(rest, 0));
-    for (let k = 0; k < tail.length; k++) {
-      if (SCRIPT_FLAGS.has(tail[k]!)) return splitInlineScript(tail.slice(k + 1));
-    }
-    return tail.length > 0 ? [...tail] : null;
+    const script = unwrapScriptWrapper(rest, spec);
+    if (script !== null) return script;
+    const i = skipFlagged(rest, 0, spec);
+    return i < rest.length ? [rest.slice(i)] : [];
   }
   if (exe === "sg") {
-    let i = skipWrapperFlags(rest, 0);
-    if (i < rest.length && !isFlagToken(rest[i]!)) i++;
-    if (SCRIPT_FLAGS.has(rest[i] ?? "")) return splitInlineScript(rest.slice(i + 1));
-    i = skipWrapperFlags(rest, i);
-    return i < rest.length ? [...rest.slice(i)] : null;
+    let i = skipFlagged(rest, 0, spec);
+    if (i < rest.length && !(rest[i]!.startsWith("-") && rest[i]!.length > 1)) i++;
+    if (SCRIPT_VALUE_FLAGS.has(rest[i] ?? "")) {
+      return i + 1 < rest.length ? splitScriptStages(rest[i + 1]!) : [];
+    }
+    i = skipFlagged(rest, i, spec);
+    return i < rest.length ? [rest.slice(i)] : [];
   }
   if (exe === "chroot") {
-    let i = skipWrapperFlags(rest, 0);
+    let i = skipFlagged(rest, 0, spec);
     if (i < rest.length) i++;
-    return i < rest.length ? [...rest.slice(i)] : null;
+    return i < rest.length ? [rest.slice(i)] : [];
   }
-  const i = skipWrapperFlags(rest, 0);
-  return i < rest.length ? [...rest.slice(i)] : null;
+  const i = skipFlagged(rest, 0, spec);
+  return i < rest.length ? [rest.slice(i)] : [];
+}
+
+function unwrapCommand(rest: readonly string[]): string[][] {
+  let i = 0;
+  while (i < rest.length) {
+    const a = rest[i]!;
+    if (a === "--") {
+      i++;
+      break;
+    }
+    if (a === "-v" || a === "-V" || /^-[p]*[vV]/.test(a)) return [];
+    if (a.startsWith("-") && a.length > 1) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i < rest.length ? [rest.slice(i)] : [];
+}
+
+function unwrapExec(rest: readonly string[]): string[][] {
+  let i = 0;
+  while (i < rest.length) {
+    const a = rest[i]!;
+    if (a === "--") {
+      i++;
+      break;
+    }
+    if (a === "-a") {
+      i += 2;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i < rest.length ? [rest.slice(i)] : [];
+}
+
+function unwrapStart(rest: readonly string[]): string[][] {
+  let i = 0;
+  while (i < rest.length) {
+    const lower = rest[i]!.toLowerCase();
+    if (START_SKIP_FLAGS.has(lower)) {
+      i++;
+      continue;
+    }
+    if (START_VALUE_FLAGS.has(lower)) {
+      i += 2;
+      continue;
+    }
+    if (lower.startsWith("/d") && lower.length > 2) {
+      i++;
+      continue;
+    }
+    if (lower.startsWith("/affinity:") || lower.startsWith("/node:") || lower.startsWith("/machine:")) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  if (i < rest.length && (rest[i]!.length === 0 || /\s/.test(rest[i]!))) i++;
+  return i < rest.length ? [rest.slice(i)] : [];
+}
+
+export function unwrapDirect(argv: readonly string[]): string[][] {
+  if (argv.length === 0) return [];
+  const exe = exeBaseOf(argv[0]!);
+  const rest = argv.slice(1);
+  const script = shellInlineScript(argv);
+  if (script !== null) return splitScriptStages(script);
+  if (exe === "cmd" || exe === "nu" || POSIX_SHELLS.has(exe) || POWERSHELL_EXES.has(exe)) return [];
+  const runScript = runnerScript(argv);
+  if (runScript !== null) return splitScriptStages(runScript);
+  const pkg = unwrapPackageRunnerDirect(exe, rest);
+  if (pkg !== null) return pkg;
+  if (exe === "command") return unwrapCommand(rest);
+  if (exe === "exec") return unwrapExec(rest);
+  if (exe === "nohup") {
+    let i = 0;
+    if (rest[i] === "--help" || rest[i] === "--version") return [];
+    if (rest[i] === "--") i++;
+    return i < rest.length ? [rest.slice(i)] : [];
+  }
+  if (exe === "busybox") {
+    if (rest.length === 0 || rest[0] === "--help" || rest[0] === "--list" || rest[0] === "--install") return [];
+    return [rest.slice(0)];
+  }
+  if (exe === "env") return unwrapEnv(rest);
+  if (exe === "start") return unwrapStart(rest);
+  if (exe === "timeout") {
+    let i = skipFlagged(rest, 0, WRAPPER_SPECS.timeout!);
+    if (i >= rest.length) return [];
+    i++;
+    return i < rest.length ? [rest.slice(i)] : [];
+  }
+  if (exe === "time" || exe === "pkexec" || exe === "strace" || exe === "ltrace" || exe === "nice" || exe === "xargs") {
+    const i = skipFlagged(rest, 0, WRAPPER_SPECS[exe]!);
+    return i < rest.length ? [rest.slice(i)] : [];
+  }
+  if (WRAPPER_EXES.has(exe)) return unwrapWrapper(exe, rest);
+  return [];
 }
 
 export function unwrapOnce(argv: readonly string[]): string[] | null {
-  const exe = exeBaseOf(argv[0] ?? "");
-  const rest = argv.slice(1);
-  const script = shellInlineScript(argv);
-  if (script !== null) return script.length > 0 ? splitInlineScript([script]) : null;
-  if (exe === "cmd" || POSIX_SHELLS.has(exe) || POWERSHELL_EXES.has(exe)) return null;
-  if (exe === "busybox") {
-    return rest.length > 0 ? [...rest] : null;
-  }
-  if (exe === "time") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") {
-        i++;
-        break;
-      }
-      if (a === "-f" || a === "--format" || a === "-o" || a === "--output") {
-        i += 2;
-        continue;
-      }
-      if (a.startsWith("-") && a.length > 1) {
-        i++;
-        continue;
-      }
-      break;
+  const inner = unwrapDirect(argv);
+  return inner.length > 0 ? inner[0]! : null;
+}
+
+export function wrappedArgvs(argv: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let visits = 0;
+  const walk = (cur: readonly string[], depth: number): void => {
+    if (depth >= MAX_UNWRAP_DEPTH || visits >= MAX_UNWRAP_VISITS) return;
+    for (const inner of unwrapDirect(cur)) {
+      if (inner.length === 0 || visits >= MAX_UNWRAP_VISITS) break;
+      if (inner.length === cur.length && inner.every((t, k) => t === cur[k])) continue;
+      visits++;
+      out.push(inner);
+      walk(inner, depth + 1);
     }
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "pkexec") {
-    const i = skipWrapperFlags(rest, 0);
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "strace" || exe === "ltrace") {
-    const i = skipStraceFlags(rest, 0);
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "start") {
-    let i = 0;
-    while (i < rest.length && START_SKIP_FLAGS.has(rest[i]!.toLowerCase())) i++;
-    if (i < rest.length && (rest[i]!.length === 0 || /\s/.test(rest[i]!))) i++;
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "env") {
-    return unwrapEnv(rest);
-  }
-  if (exe === "nice") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") {
-        i++;
-        break;
-      }
-      if (a === "-n" || a === "--adjustment") {
-        i += 2;
-        continue;
-      }
-      if (/^-n\S/.test(a) || a.startsWith("--adjustment=")) {
-        i++;
-        continue;
-      }
-      if (a.startsWith("-") && !a.includes("=")) {
-        i++;
-        continue;
-      }
-      break;
-    }
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "timeout") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") {
-        i++;
-        break;
-      }
-      if (a === "-s" || a === "--signal" || a === "-k" || a === "--kill-after") {
-        i += 2;
-        continue;
-      }
-      if (a.startsWith("-") || a.startsWith("/")) {
-        i++;
-        continue;
-      }
-      break;
-    }
-    if (i >= rest.length) return null;
-    i++;
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (exe === "xargs") {
-    let i = 0;
-    while (i < rest.length) {
-      const a = rest[i]!;
-      if (a === "--") {
-        i++;
-        break;
-      }
-      if (XARGS_VALUE_FLAGS.has(a)) {
-        i += 2;
-        continue;
-      }
-      if (a.startsWith("-") && !a.includes("=")) {
-        i++;
-        continue;
-      }
-      break;
-    }
-    return i < rest.length ? [...rest.slice(i)] : null;
-  }
-  if (WRAPPER_EXES.has(exe)) return unwrapWrapper(exe, rest);
-  return null;
+  };
+  walk(argv, 0);
+  return out;
 }
