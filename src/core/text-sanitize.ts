@@ -1,3 +1,5 @@
+import { createEscapeScanCache, endsInsideEscape, scanEscapeAt } from "./escape-grammar.ts";
+
 export function isStrippedFormatCodePoint(cp: number): boolean {
   return (
     (cp >= 0x200b && cp <= 0x200f) ||
@@ -24,71 +26,21 @@ export function sanitizeText(input: string): string {
   let out = "";
   let i = 0;
   const n = input.length;
+  const escCache = createEscapeScanCache();
   while (i < n) {
     const cp = input.codePointAt(i)!;
     const len = cp > 0xffff ? 2 : 1;
-    if (cp === 0x1b) {
-      const next = i + 1 < n ? input.charCodeAt(i + 1)! : -1;
-      if (next === 0x5b) {
-        i += 2;
-        while (i < n) {
-          const c = input.charCodeAt(i)!;
-          i++;
-          if (c >= 0x40 && c <= 0x7e) break;
-        }
+    if (cp === 0x1b || (cp >= 0x80 && cp <= 0x9f)) {
+      const match = scanEscapeAt(input, i, escCache);
+      if (match) {
+        if (endsInsideEscape(input, i, match)) break;
+        i = match.end;
         continue;
       }
-      if (next === 0x5d || next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) {
-        i += 2;
-        while (i < n) {
-          const c = input.charCodeAt(i)!;
-          if (c === 0x07 || c === 0x9c) {
-            i++;
-            break;
-          }
-          if (c === 0x1b && i + 1 < n && input.charCodeAt(i + 1) === 0x5c) {
-            i += 2;
-            break;
-          }
-          i++;
-        }
+      if (cp >= 0x80 && cp <= 0x9f) {
+        i += len;
         continue;
       }
-      if (next === -1) {
-        i++;
-        continue;
-      }
-      i += 2;
-      continue;
-    }
-    if (cp === 0x9b) {
-      i++;
-      while (i < n) {
-        const c = input.charCodeAt(i)!;
-        i++;
-        if (c >= 0x40 && c <= 0x7e) break;
-      }
-      continue;
-    }
-    if (cp === 0x90 || cp === 0x98 || cp === 0x9d || cp === 0x9e || cp === 0x9f) {
-      i++;
-      while (i < n) {
-        const c = input.charCodeAt(i)!;
-        if (c === 0x07 || c === 0x9c) {
-          i++;
-          break;
-        }
-        if (c === 0x1b && i + 1 < n && input.charCodeAt(i + 1) === 0x5c) {
-          i += 2;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (cp >= 0x80 && cp <= 0x9f) {
-      i += len;
-      continue;
     }
     if (cp === 0x0d) {
       if (i + 1 < n && input.charCodeAt(i + 1) === 0x0a) {

@@ -40,7 +40,9 @@ function stripEscapes(text: string): string {
 
 export function clean(text: string): string {
   const scrubbed = scrubSecrets(text);
-  return sanitizeText(stripEscapes(typeof scrubbed === "string" ? scrubbed : ""));
+  const sanitized = sanitizeText(stripEscapes(typeof scrubbed === "string" ? scrubbed : ""));
+  const rescrubbed = scrubSecrets(sanitized);
+  return typeof rescrubbed === "string" ? rescrubbed : "";
 }
 
 function cleanStrings(value: unknown): unknown {
