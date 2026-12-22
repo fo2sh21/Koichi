@@ -367,15 +367,22 @@ export function pairToolResults(items: readonly TranscriptItem[]): PairingReport
     out.push(it);
     i++;
     if (it.kind !== "assistant" || it.toolCalls.length === 0) continue;
-    const results = new Map<string, TranscriptItem & { kind: "tool_result" }>();
+    const results = new Map<string, (TranscriptItem & { kind: "tool_result" })[]>();
+    const remainingCalls = new Map<string, number>();
+    for (const c of it.toolCalls) remainingCalls.set(c.id, (remainingCalls.get(c.id) ?? 0) + 1);
     while (i < items.length && items[i].kind === "tool_result") {
       const r = items[i] as TranscriptItem & { kind: "tool_result" };
-      if (it.toolCalls.some((c) => c.id === r.toolCallId) && !results.has(r.toolCallId)) results.set(r.toolCallId, r);
-      else droppedOrphans++;
+      const remaining = remainingCalls.get(r.toolCallId) ?? 0;
+      if (remaining > 0) {
+        remainingCalls.set(r.toolCallId, remaining - 1);
+        const queue = results.get(r.toolCallId);
+        if (queue) queue.push(r);
+        else results.set(r.toolCallId, [r]);
+      } else droppedOrphans++;
       i++;
     }
     for (const c of it.toolCalls) {
-      const r = results.get(c.id);
+      const r = results.get(c.id)?.shift();
       if (r) out.push(r);
       else {
         synthesized.push(c.id);
