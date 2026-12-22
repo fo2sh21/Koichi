@@ -70,9 +70,10 @@ export function appendToolResult(
   source: TranscriptSource = "tool",
   fold?: ToolDef["fold"],
 ): TranscriptItem[] {
-  const toolCallId = capToolCallId(rawToolCallId);
-  let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
   const budget = resolveOutputBudget(rc);
+  // A call logged before ids were capped at parse keeps its long id, or its result would no longer pair with it.
+  const toolCallId = encodedItemBytes(rawToolCallId, ok, "") > budget ? capToolCallId(rawToolCallId) : rawToolCallId;
+  let text = typeof content === "string" ? content : JSON.stringify(content ?? null);
   if (encodedItemBytes(toolCallId, ok, text) > budget) {
     if (fold) {
       const scrubbed = scrubSecrets(content ?? null, new WeakSet<object>()) as unknown;

@@ -101,6 +101,17 @@ test("long toolCallId is capped so encoded empty tool_result fits resolved outpu
   }
 });
 
+test("a long id from an older log still pairs with its call when it fits the budget", () => {
+  const { db, rc } = makeRc("r332-old-id", { effectiveWindow: 200_000, soonFraction: 0.45, nowFraction: 0.85 });
+  try {
+    const longId = "c".repeat(200);
+    const item = appendToolResult(rc, longId, true, "hello")[0]!;
+    expect(item.kind === "tool_result" ? item.toolCallId : "").toBe(longId);
+  } finally {
+    db.close();
+  }
+});
+
 test("parseToolCalls caps over-long ids once for calls and broken calls", () => {
   const first = "z".repeat(200);
   const second = "y".repeat(200);
