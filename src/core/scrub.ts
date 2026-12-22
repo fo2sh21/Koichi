@@ -100,16 +100,6 @@ const MAX_DECODE_BYTES = 1_048_576;
 const DECODE_CHUNK_CHARS = 200_000;
 const DECODE_OVERLAP_CHARS = 4_096;
 
-export function tryPercentDecodeOnce(text: string): string | null {
-  return percentDecodeMapped(text, MAX_DECODE_BYTES)?.decoded ?? null;
-}
-
-export function containsLoadedSecretOrEncoded(text: string): boolean {
-  if (containsLoadedSecret(text)) return true;
-  const decoded = tryPercentDecodeOnce(text);
-  return decoded !== null && containsLoadedSecret(decoded);
-}
-
 function collectDirectSpans(
   text: string,
   prevIsWord: boolean,

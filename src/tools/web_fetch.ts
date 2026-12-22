@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { escapeMarkers } from "../context/markers.ts";
 import { scrubSecrets } from "../core/event-log.ts";
-import { containsLoadedSecretOrEncoded } from "../core/scrub.ts";
+import { hasSecretValue } from "../core/scrub.ts";
 import { safeFetch, validateFetchUrl, type SafeFetchOptions, type SafeFetchResult } from "../net/ssrf.ts";
 import { deriveValidate, type ToolDef } from "./contracts.ts";
 
@@ -234,7 +234,7 @@ export function createWebFetchTool(deps?: WebFetchDeps): ToolDef {
       const { url, maxChars = DEFAULT_MAX_CHARS, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS } = parsed.data;
       const validated = validateFetchUrl(url);
       if (!validated.ok) throw new Error(validated.reason);
-      if (containsLoadedSecretOrEncoded(url)) {
+      if (hasSecretValue(url)) {
         throw new Error("web_fetch refused: URL contains a secret value");
       }
 
