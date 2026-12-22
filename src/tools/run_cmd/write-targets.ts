@@ -3,7 +3,7 @@ import { unscrubHomeDir } from "../home-path.ts";
 import { mapMsysWinPath } from "../path-policy.ts";
 import { parseCommand, type ParsedStage } from "./parse.ts";
 import { exeBaseOf } from "./table.ts";
-import { shellInlineScript, unwrapOnce } from "./keystore-unwrap.ts";
+import { shellInlineScript, unwrapDirect } from "./keystore-unwrap.ts";
 import { programWriteTargets, unwrapPackageRunner, type RawWriteTarget } from "./write-programs.ts";
 
 const MAX_UNWRAP_DEPTH = 5;
@@ -68,26 +68,46 @@ function collectArgv(argv: readonly string[], cwd: string, depth: number, out: R
   const nextCwd = changeDir(argv, cwd);
   if (nextCwd !== null) return nextCwd;
 
-  const exe = exeBaseOf(argv[0]!);
   const script = shellInlineScript(argv);
   if (script !== null) {
     const parsed = parseCommand(script);
-    if (parsed.ok) collectStages(parsed.chain.stages, cwd, depth + 1, out);
+    if (parsed.ok) {
+      collectStages(parsed.chain.stages, cwd, depth + 1, out);
+    } else {
+      collectUnwrapped(argv, cwd, depth, out, argv.some((a) => a.includes("(")));
+    }
     return cwd;
   }
-
-  const viaRunner = unwrapPackageRunner(argv);
-  if (viaRunner !== null) {
-    const bin = viaRunner[0]!.replace(/(?!^)@[^/@]*$/, "");
-    collectArgv([bin, ...viaRunner.slice(1)], cwd, depth + 1, out);
-    return cwd;
-  }
-  addTargets(programWriteTargets(exe, argv), cwd, out);
-  const next = unwrapOnce(argv);
-  if (next !== null && next.length > 0) {
-    collectArgv(next, cwd, depth + 1, out);
-  }
+  collectUnwrapped(argv, cwd, depth, out, argv.some((a) => a.includes("(")));
   return cwd;
+}
+
+function collectUnwrapped(
+  argv: readonly string[],
+  cwd: string,
+  depth: number,
+  out: RunCmdWriteTarget[],
+  scanStartingCwd: boolean,
+): void {
+  const inner = unwrapDirect(argv);
+  let innerCwd = cwd;
+  for (const stage of inner) {
+    innerCwd = collectArgv(stage, innerCwd, depth + 1, out);
+  }
+  if (scanStartingCwd) {
+    for (const stage of inner) {
+      collectArgv(stage, cwd, depth + 1, out);
+    }
+  }
+  if (inner.length === 0) {
+    const viaRunner = unwrapPackageRunner(argv);
+    if (viaRunner !== null) {
+      const bin = viaRunner[0]!.replace(/(?!^)@[^/@]*$/, "");
+      collectArgv([bin, ...viaRunner.slice(1)], cwd, depth + 1, out);
+      return;
+    }
+  }
+  addTargets(programWriteTargets(exeBaseOf(argv[0]!), argv), cwd, out);
 }
 
 export function runCmdWriteTargetDetails(args: unknown, projectRoot: string): RunCmdWriteTarget[] {
