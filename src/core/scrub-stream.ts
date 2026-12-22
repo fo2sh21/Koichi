@@ -12,6 +12,7 @@ export interface ReplacementSpan {
   start: number;
   end: number;
   replacement: string;
+  contextStart?: number;
 }
 
 export interface StreamScrubberDeps {
@@ -150,8 +151,9 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
         cut = holdFrom;
       }
       for (const s of spans) {
-        if (s.start < cut && s.end > cut) {
-          if (s.end === this.buf.length) {
+        const ctxStart = s.contextStart ?? s.start;
+        if (ctxStart < cut && s.end > cut) {
+          if (s.end === this.buf.length && s.contextStart === undefined) {
             cut = s.start;
             break;
           }

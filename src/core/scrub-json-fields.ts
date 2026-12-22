@@ -2,6 +2,7 @@ export interface JsonFieldReplacement {
   start: number;
   end: number;
   replacement: string;
+  contextStart?: number;
 }
 
 export interface JsonHoldInfo {
@@ -92,7 +93,7 @@ export function scanJsonSecretFieldValues(
       const valRes = readJsonStringEnd(text, j);
       if (valRes === null) {
         if (atEnd) {
-          spans.push({ start: j + 1, end: n, replacement: "[REDACTED]" });
+          spans.push({ start: j + 1, end: n, replacement: "[REDACTED]", contextStart: quote });
           i = n;
           break;
         }
@@ -102,7 +103,7 @@ export function scanJsonSecretFieldValues(
       }
       const redacted = valRes.unescaped === "[REDACTED]" || valRes.unescaped === "[REDACTED:VALUE]";
       if (!redacted && !isHarmless(keyRes.unescaped, valRes.unescaped)) {
-        spans.push({ start: j + 1, end: valRes.end - 1, replacement: "[REDACTED]" });
+        spans.push({ start: j + 1, end: valRes.end - 1, replacement: "[REDACTED]", contextStart: quote });
       }
       i = valRes.end;
       continue;
@@ -166,7 +167,7 @@ export function scanJsonSecretFieldValues(
           if (top.kind === "object" && top.expectKey) {
             top.pendingKey = s.unescaped;
           } else if (top.underSecret && s.unescaped !== "[REDACTED]" && s.unescaped !== "[REDACTED:VALUE]") {
-            spans.push({ start: k + 1, end: s.end - 1, replacement: "[REDACTED]" });
+            spans.push({ start: k + 1, end: s.end - 1, replacement: "[REDACTED]", contextStart: quote });
           }
           k = s.end;
           continue;
@@ -176,7 +177,7 @@ export function scanJsonSecretFieldValues(
       if (aborted) {
         if (atEnd) {
           spans.length = spanCountBefore;
-          spans.push({ start: j, end: n, replacement: "[REDACTED]" });
+          spans.push({ start: j, end: n, replacement: "[REDACTED]", contextStart: quote });
           i = n;
           break;
         }
