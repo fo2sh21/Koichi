@@ -8,6 +8,7 @@ import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { SessionStore } from "./sessions/store.ts";
+import { promptOrigin } from "./sessions/provenance.ts";
 import { handleSessionMethod, isSessionMethod } from "./sessions/methods.ts";
 import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
@@ -120,7 +121,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         if (p.text.startsWith("//")) {
           const rec = requireSession(deps, p.sessionId);
           if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-          const runId = startTurn(deps, p.sessionId, p.text.slice(1));
+          const runId = startTurn(deps, p.sessionId, p.text.slice(1), promptOrigin(ctx));
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
           return { disposition: "started", turnId: runId };
         }
@@ -131,7 +132,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
         const rec = requireSession(deps, p.sessionId);
         if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-        const runId = startTurn(deps, p.sessionId, p.text);
+        const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
         if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
         return { disposition: "started", turnId: runId };
       }
@@ -144,16 +145,16 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         const p = params as { sessionId: string; text: string };
         const rec = requireSession(deps, p.sessionId);
         if (!rec.turn) {
-          const runId = startTurn(deps, p.sessionId, p.text);
+          const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
         } else {
-          rec.steerQueue.push(p.text);
+          rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx) });
         }
         return { sessionId: p.sessionId };
       }
       if (method === "turn.btw") {
         const p = params as { sessionId: string; text: string };
-        requireSession(deps, p.sessionId).btwNotes.push(p.text);
+        requireSession(deps, p.sessionId).btwNotes.push({ text: p.text, origin: promptOrigin(ctx) });
         return { sessionId: p.sessionId };
       }
       if (method === "approvals.respond") {

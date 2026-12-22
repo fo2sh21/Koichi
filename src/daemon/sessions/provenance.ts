@@ -1,5 +1,10 @@
 import type { ConnectionContext } from "../connection.ts";
+import type { PromptOrigin } from "../../graph/engine/types.ts";
 import type { PendingAsk } from "./store.ts";
+
+export function promptOrigin(ctx?: Pick<ConnectionContext, "client">): PromptOrigin {
+  return ctx?.client?.kind === "agent" ? "agent" : "human";
+}
 
 export interface AnswerProvenance {
   clientId: string | null;

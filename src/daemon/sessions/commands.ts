@@ -9,6 +9,7 @@ import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
 import { runPermissions } from "./permissions-view.ts";
+import { promptOrigin } from "./provenance.ts";
 import { isLedgerCommand, LEDGER_COMMANDS, runLedgerCommand } from "./ledger-commands.ts";
 import type { ConnectionContext } from "../connection.ts";
 
@@ -178,7 +179,7 @@ export async function handleSlashCommand(
     }
     case "btw": {
       if (args.length === 0) throw jsonRpcError(ERROR_CODES.invalid_params, "/btw needs text: /btw <text>");
-      requireSession(deps, sessionId).btwNotes.push(args);
+      requireSession(deps, sessionId).btwNotes.push({ text: args, origin: promptOrigin(ctx) });
       out = "Noted for the next turn.";
       break;
     }

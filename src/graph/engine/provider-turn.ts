@@ -435,7 +435,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       if (inputs.length > 0) {
         const inStored = ingestTranscriptItems(db, inputs);
         const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
-        recordUserRules(rc, inEvent.seq, inputs, inStored.items);
+        recordUserRules(rc, inEvent.seq, inputs, inStored.items, rc.opts.promptParts);
         appended.push(...inStored.items);
       }
       if (needsInstructionRewrite) {

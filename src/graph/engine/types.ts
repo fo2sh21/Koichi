@@ -120,6 +120,13 @@ export interface RunAttachment {
   content: Buffer;
 }
 
+export type PromptOrigin = "human" | "agent";
+
+export interface PromptPart {
+  text: string;
+  origin: PromptOrigin;
+}
+
 export interface GraphExecutorOptions {
   mode: Mode;
   projectRoot: string;
@@ -166,6 +173,8 @@ export interface GraphExecutorOptions {
   seedReadSet?: Record<string, string>;
   /** Compact once at the start of this run, even when the governor would stay quiet. Consumed by the first govern check. */
   forceCompaction?: boolean;
+  /** Who wrote each piece of the prompt; an agent's pieces never become user rules. Absent means all human. */
+  promptParts?: readonly PromptPart[];
   signal?: AbortSignal;
   onDelta?: (delta: ModelDelta) => void;
   smart?: boolean;

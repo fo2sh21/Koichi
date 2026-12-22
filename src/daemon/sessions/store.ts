@@ -11,7 +11,7 @@ import {
 } from "../../core/session-projections.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
-import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
+import type { GraphExecutorOptions, PromptPart } from "../../graph/engine/types.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
@@ -57,8 +57,8 @@ export interface SessionRecord {
   costUsd: number;
   runIds: string[];
   turn: ActiveTurn | null;
-  steerQueue: string[];
-  btwNotes: string[];
+  steerQueue: PromptPart[];
+  btwNotes: PromptPart[];
   turnSeq: number;
   answeredAsks: Set<string>;
   sessionAllows: Map<string, SessionAllow>;

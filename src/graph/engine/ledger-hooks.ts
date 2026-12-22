@@ -14,8 +14,9 @@ import {
 import { toolOutputRules } from "../../context/ledger/tool-rules.ts";
 import { appendEvent } from "../../core/event-log.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
-import type { TranscriptEntry, TranscriptItem } from "../../core/transcript.ts";
+import { scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../../core/transcript.ts";
 import type { RunContext } from "./run-context.ts";
+import type { PromptPart } from "./types.ts";
 
 export function ledgerEnabled(rc: Pick<RunContext, "opts">): boolean {
   return rc.opts.codeGraph?.ledger === true;
@@ -73,16 +74,30 @@ export function syncInstructionFilesAtEnd(rc: Pick<RunContext, "db" | "runId" | 
   recordInstructionHashes(rc, files);
 }
 
-// `stored` are the scrubbed items as logged; the raw entries carry only the source.
-export function recordUserRules(rc: Pick<RunContext, "db" | "runId" | "opts">, seq: number, entries: readonly TranscriptEntry[], stored: readonly TranscriptItem[]): void {
+function humanText(parts: readonly PromptPart[]): string {
+  const human = parts.filter((p) => p.origin === "human").map((p) => p.text);
+  const item = scrubTranscriptItem({ kind: "user_text", text: human.join("\n\n") }).item;
+  return item.kind === "user_text" ? item.text : "";
+}
+
+// `stored` are the scrubbed items as logged; the raw entries carry only the source. `promptParts` says who wrote each piece of the prompt.
+export function recordUserRules(
+  rc: Pick<RunContext, "db" | "runId" | "opts">,
+  seq: number,
+  entries: readonly TranscriptEntry[],
+  stored: readonly TranscriptItem[],
+  promptParts?: readonly PromptPart[],
+): void {
   if (!ledgerEnabled(rc)) return;
+  const fromAgent = promptParts?.some((p) => p.origin === "agent") === true;
   let chainSeq: number | undefined;
   entries.forEach((entry, i) => {
     const item = stored[i];
     if (entry.source !== "user" || item?.kind !== "user_text") return;
-    for (const text of extractUserRules(item.text, USER_RULES_PER_MESSAGE)) {
+    const text = fromAgent ? humanText(promptParts!) : item.text;
+    for (const rule of extractUserRules(text, USER_RULES_PER_MESSAGE)) {
       chainSeq ??= chainSeqOf(rc.db, rc.runId, seq);
-      addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text, source: "user_message", seq: chainSeq });
+      addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text: rule, source: "user_message", seq: chainSeq });
     }
   });
 }
