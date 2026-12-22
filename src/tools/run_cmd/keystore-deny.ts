@@ -16,7 +16,7 @@ import {
   SECURITY_READ_SUBCOMMANDS,
 } from "./keystore-tables.ts";
 import { matchPowerShellParam } from "./powershell-flags.ts";
-import { unwrapOnce } from "./keystore-unwrap.ts";
+import { wrappedArgvs } from "./keystore-unwrap.ts";
 import { DENO_LONG_VALUE_FLAGS, inlineCodeNeedleHit, inlineCodeOf, NODE_LONG_VALUE_FLAGS } from "./inline-code.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
@@ -291,11 +291,9 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
 }
 
 export function keystoreDenyReason(argv: readonly string[], cwdAbs?: string): string | null {
-  let inner: readonly string[] | null = argv;
-  for (let depth = 0; depth < 5 && inner !== null; depth++) {
-    const reason = keystoreDenyDirect(inner, cwdAbs);
+  for (const candidate of [argv, ...wrappedArgvs(argv)]) {
+    const reason = keystoreDenyDirect(candidate, cwdAbs);
     if (reason !== null) return reason;
-    inner = unwrapOnce(inner);
   }
   return null;
 }

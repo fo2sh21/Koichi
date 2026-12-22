@@ -230,10 +230,10 @@ function splitOutsideQuotes(script: string): string[] {
       start = i + 1;
       continue;
     }
-    if (c === "&" && src[i + 1] === "&") {
+    if (c === "&" && src[i + 1] !== ">" && src[i - 1] !== ">" && src[i - 1] !== "<") {
       const seg = src.slice(start, i).trim();
       if (seg.length > 0) parts.push(seg);
-      i++;
+      if (src[i + 1] === "&") i++;
       start = i + 1;
     }
   }
@@ -289,7 +289,24 @@ export function tokenizeBestEffort(stage: string): string[] {
   return out;
 }
 
+function stageProgram(argv: readonly string[]): string[] {
+  const out = [...argv];
+  while (out.length > 0) {
+    if (out[0]!.startsWith("(")) {
+      out[0] = out[0]!.replace(/^\(+/, "");
+      out[out.length - 1] = out[out.length - 1]!.replace(/\)+$/, "");
+      if (out[0] !== "") continue;
+    } else if (out[0] !== "{" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]!)) break;
+    out.shift();
+  }
+  return out;
+}
+
 export function splitScriptStages(script: string): string[][] {
+  return rawScriptStages(script).map(stageProgram).filter((argv) => argv.length > 0);
+}
+
+function rawScriptStages(script: string): string[][] {
   if (script.length === 0) return [];
   const parsed = parseCommand(script);
   if (parsed.ok) return parsed.chain.stages.map((s) => [...s.argv]);
