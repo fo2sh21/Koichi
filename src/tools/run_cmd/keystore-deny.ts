@@ -17,7 +17,7 @@ import {
 } from "./keystore-tables.ts";
 import { matchPowerShellParam } from "./powershell-flags.ts";
 import { unwrapOnce } from "./keystore-unwrap.ts";
-import { inlineCodeNeedleHit, inlineCodeOf as sharedInlineCodeOf } from "./inline-code.ts";
+import { DENO_LONG_VALUE_FLAGS, inlineCodeNeedleHit, inlineCodeOf, NODE_LONG_VALUE_FLAGS } from "./inline-code.ts";
 
 export const KEYSTORE_REASON = "run_cmd may not read the OS keystore";
 
@@ -128,22 +128,99 @@ function isScriptRunner(exe: string): boolean {
   return exe === "python" || exe === "py" || exe === "node" || exe === "bun" || exe === "deno" || /^python3(\.\d+)?$/.test(exe);
 }
 
-function interpreterScriptOf(exe: string, rest: readonly string[], cwdAbs: string | undefined): string | null {
-  if (!isScriptRunner(exe)) return null;
-  let endOfFlags = false;
-  for (const a of rest) {
-    if (!endOfFlags && a === "--") {
-      endOfFlags = true;
+const PRELOAD_VALUE_FLAGS = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--preload"]);
+const PYTHON_LONG_VALUE_FLAGS = new Set(["--check-hash-based-pycs"]);
+
+function scriptCandidate(a: string, cwdAbs: string | undefined): string | null {
+  if (SCRIPT_EXT.test(a)) return a;
+  try {
+    const abs = isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a);
+    if (statSync(abs).isFile()) return a;
+  } catch {}
+  return null;
+}
+
+function interpreterScriptsOf(exe: string, rest: readonly string[], cwdAbs: string | undefined): string[] {
+  if (!isScriptRunner(exe)) return [];
+  const isPython = exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe);
+  const out: string[] = [];
+  const take = (value: string | undefined): boolean => {
+    const candidate = value === undefined ? null : scriptCandidate(value, cwdAbs);
+    if (candidate !== null) out.push(candidate);
+    return candidate !== null;
+  };
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a === "--") {
+      take(rest[i + 1]);
+      return out;
+    }
+    if (a === "-") return out;
+    if (!a.startsWith("-")) {
+      if (exe === "deno" && a === "eval") return out;
+      if (take(a)) return out;
       continue;
     }
-    if (!endOfFlags && a.startsWith("-") && a.length > 1) continue;
-    if (SCRIPT_EXT.test(a)) return a;
-    try {
-      statSync(isAbsolute(a) || cwdAbs === undefined ? a : resolve(cwdAbs, a));
-      return a;
-    } catch {}
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      const name = eq < 0 ? a : a.slice(0, eq);
+      if (name === "--eval" || name === "--print") return out;
+      if (eq >= 0) {
+        if (PRELOAD_VALUE_FLAGS.has(name)) take(a.slice(eq + 1));
+        continue;
+      }
+      if (PRELOAD_VALUE_FLAGS.has(name)) {
+        take(rest[i + 1]);
+        i++;
+        continue;
+      }
+      const valueFlags = isPython ? PYTHON_LONG_VALUE_FLAGS : exe === "deno" ? DENO_LONG_VALUE_FLAGS : NODE_LONG_VALUE_FLAGS;
+      if (valueFlags.has(name)) i++;
+      continue;
+    }
+    if (isPython) {
+      let consumedNext = false;
+      for (let j = 1; j < a.length; j++) {
+        const ch = a[j]!;
+        if (ch === "c" || ch === "m") return out;
+        if (ch === "W" || ch === "X") {
+          if (j === a.length - 1) consumedNext = true;
+          break;
+        }
+      }
+      if (consumedNext) i++;
+      continue;
+    }
+    if (exe === "deno") {
+      for (let j = 1; j < a.length; j++) {
+        if (a[j] === "c") {
+          if (j === a.length - 1) i++;
+          break;
+        }
+      }
+      continue;
+    }
+    let consumedNext = false;
+    for (let j = 1; j < a.length; j++) {
+      const ch = a[j]!;
+      if (ch === "e" || ch === "p") return out;
+      if (ch === "r") {
+        if (j === a.length - 1) {
+          take(rest[i + 1]);
+          consumedNext = true;
+        } else {
+          take(a.slice(j + 1));
+        }
+        break;
+      }
+      if (ch === "C") {
+        if (j === a.length - 1) consumedNext = true;
+        break;
+      }
+    }
+    if (consumedNext) i++;
   }
-  return null;
+  return out;
 }
 
 function normalizePowerShellText(s: string): string {
@@ -158,23 +235,6 @@ export function keystoreRawDenyReason(command: string): string | null {
   const text = normalizePowerShellText(command);
   if (!powershellExeMentioned(text)) return null;
   if (POWERSHELL_NEEDLES.some((n) => text.includes(n))) return KEYSTORE_REASON;
-  return null;
-}
-
-function inlineCodeOf(exe: string, rest: readonly string[]): string | null {
-  if (exe === "bun" || exe === "node" || exe === "deno" || exe === "python" || exe === "py" || /^python3(\.\d+)?$/.test(exe)) {
-    return sharedInlineCodeOf(exe, rest);
-  }
-  if (exe === "ruby" || exe === "perl") {
-    for (let i = 0; i < rest.length; i++) {
-      const a = rest[i]!;
-      if (a === "-e" || (a.startsWith("-e") && a.length > 2) || (exe === "perl" && (a === "-E" || (a.startsWith("-E") && a.length > 2)))) {
-        const head = a.length > 2 ? `${a.slice(2)} ` : "";
-        return head + rest.slice(i + 1).join(" ");
-      }
-    }
-    return null;
-  }
   return null;
 }
 
@@ -223,8 +283,7 @@ function keystoreDenyDirect(argv: readonly string[], cwdAbs?: string): string | 
   if (code !== null && inlineCodeNeedleHit(code)) {
     return KEYSTORE_REASON;
   }
-  const scriptArg = interpreterScriptOf(exe, rest, cwdAbs);
-  if (scriptArg !== null) {
+  for (const scriptArg of interpreterScriptsOf(exe, rest, cwdAbs)) {
     const abs = isAbsolute(scriptArg) || cwdAbs === undefined ? scriptArg : resolve(cwdAbs, scriptArg);
     if (scanScriptBytes(abs, inlineCodeNeedleHit, false)) return KEYSTORE_REASON;
   }
