@@ -1,5 +1,10 @@
 import { chainHops } from "../../context/fold/hops.ts";
-import { readInstructionFiles, type InstructionFile } from "../../context/instruction-files.ts";
+import {
+  absentInstructionFileStatus,
+  readInstructionFiles,
+  type InstructionFile,
+  type InstructionFileStatus,
+} from "../../context/instruction-files.ts";
 import { extractImperatives, extractUserRules, FILE_RULES_PER_FILE, USER_RULES_PER_MESSAGE } from "../../context/ledger/extract.ts";
 import { foldLedger, nextLedgerId, type LedgerEvent, type LedgerState } from "../../context/ledger/ledger.ts";
 import {
@@ -124,7 +129,14 @@ export function planFileRules(
   if (!ledgerEnabled(rc)) return plan;
   const last = lastInstructionHashes(rc);
   const curHashes = instructionFileHashes(files);
+  const filesByPath = new Map(files.map((f) => [f.path, f]));
   const wanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, FILE_RULES_PER_FILE).map((t) => String(scrubSecrets(t)))]));
+  const fullWanted = new Map(files.map((f) => [f.path, extractImperatives(f.content, Number.POSITIVE_INFINITY).map((t) => String(scrubSecrets(t)))]));
+  const statusOf = (path: string): InstructionFileStatus => {
+    const f = filesByPath.get(path);
+    if (f) return f.status ?? (f.truncated ? "truncated" : "ok");
+    return absentInstructionFileStatus(rc.opts.projectRoot, path);
+  };
   const paths = new Set([...Object.keys(last ?? {}), ...Object.keys(curHashes)]);
   const changed = new Set<string>();
   for (const path of paths) {
@@ -135,7 +147,9 @@ export function planFileRules(
     for (const e of state.active) {
       if (e.source !== "instruction_file" || e.confirmed) continue;
       const path = e.path ?? "";
-      if (wanted.get(path)?.includes(e.text) ?? false) continue;
+      const status = statusOf(path);
+      if (status === "truncated" || status === "unreadable") continue;
+      if (status === "ok" && (fullWanted.get(path)?.includes(e.text) ?? false)) continue;
       retireIds.push(e.id);
     }
   }

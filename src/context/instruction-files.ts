@@ -1,12 +1,31 @@
+import { lstatSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { collectToolCallIds, scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../core/transcript.ts";
 import { readProjectFile } from "../tools/read_file.ts";
 
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
 
+export type InstructionFileStatus = "ok" | "truncated" | "missing" | "unreadable";
+
 export interface InstructionFile {
   path: string;
   content: string;
   truncated: boolean;
+  status?: InstructionFileStatus;
+}
+
+export function absentInstructionFileStatus(projectRoot: string, path: string): "missing" | "unreadable" {
+  try {
+    lstatSync(join(projectRoot, path));
+    return "unreadable";
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return "unreadable";
+    try {
+      return statSync(projectRoot).isDirectory() ? "missing" : "unreadable";
+    } catch {
+      return "unreadable";
+    }
+  }
 }
 
 export function readInstructionFiles(
@@ -16,7 +35,7 @@ export function readInstructionFiles(
   const out: InstructionFile[] = [];
   for (const path of INSTRUCTION_FILES) {
     const r = readProjectFile(projectRoot, path, opts);
-    if (r.ok) out.push({ path, content: r.content, truncated: r.truncated });
+    if (r.ok) out.push({ path, content: r.content, truncated: r.truncated, status: r.truncated ? "truncated" : "ok" });
   }
   return out;
 }
