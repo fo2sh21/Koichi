@@ -298,8 +298,10 @@ export function ruleTreeBreach(m: RuleMatcher, call: ProposedCall, treePaths: re
   if (m.kind !== "path") return null;
   for (const p of treePaths) {
     const rels = relPaths(call.projectRoot, p);
+    const holdsProject = relPaths(resolve(call.projectRoot, p), call.projectRoot).length > 0;
     const hit = m.paths.find((r) => {
       const ruleRels = relPaths(call.projectRoot, r);
+      if (holdsProject && ruleRels.length > 0) return true;
       return rels.some((rel) => ruleRels.some((rr) => covers(rel, rr)));
     });
     if (hit) return `${call.tool} on ${p} contains forbidden path ${hit}`;

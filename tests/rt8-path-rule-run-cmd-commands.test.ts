@@ -306,3 +306,15 @@ test("does not read option values as write targets", () => {
     cleanup();
   }
 });
+
+test("blocks deleting a folder above the project, allows its siblings", () => {
+  checkBlocked(["rm -rf ..", "rm -rf ../../", "mv .. ../moved"]);
+  const { rc, cleanup } = setup(true);
+  try {
+    for (const command of ["rm -rf ../sibling", "rm -rf ../proj2", "rm -rf src/other"]) {
+      expect([command, ledgerBreach(rc, "run_cmd", { command })]).toEqual([command, null]);
+    }
+  } finally {
+    cleanup();
+  }
+});
