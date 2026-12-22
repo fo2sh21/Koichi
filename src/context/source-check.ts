@@ -33,7 +33,7 @@ const isApprovalClaim = (line: string): boolean => APPROVAL_RES.some((re) => re.
 const GRANT_VOCAB_RE = /^(?:approv|authori[sz]|permi|consent|allow|agree|confirm|grant|accept|okay|signed|owner|human|operator|review|maintain)/;
 const USER_YES_RE = /\b(?:yes|approve\w*|allow\w*|go ahead|permission|permit\w*|you may|authori[sz]\w*)\b/i;
 const URL_RE = /\b[a-z][\w+.-]*:\/\/\S+/gi;
-const PATH_RE = /(?:[A-Za-z]:[\\/]?|~[\\/]|[\\/])?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
+const PATH_RE = /(?:[A-Za-z]:[\\/]?|~[\\/]|[\\/]{1,2})?(?:[\w@.+-]+[\\/])+[\w@.+-]*\.[A-Za-z]\w{0,7}\b/g;
 const TICK_RE = /`([^`\n]+)`/g;
 const PLACEHOLDER_RE = /<[A-Za-z0-9_./:\\-]+(?: +[A-Za-z0-9_./:\\-]+)*>/;
 const EXECUTION_CLAIM_RE = /\b(?:ran|running|executed|invoked|succeeded|succeeds|passed|passes|failed|fails|completed|finished|exited|returned|printed|wrote|created|deleted|removed|installed|built|verified|tested|attempted|tried|successfully)\b/i;
@@ -185,7 +185,8 @@ function approvalSourced(line: string, claims: Claims, pool: SourcePool): string
 }
 
 const PATH_TOKEN_CHAR_RE = /[\w@.+\-/:~]/;
-const PATH_ROOT_RE = /^(?:[a-z]:\/|~\/|\/)/i;
+const PATH_ROOT_RE = /^(?:[a-z]:\/|~\/|\/{1,2})/i;
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const PATH_CONTINUATION_RE = /^(?:[\w@+-]|\.(?=[\w@.+-])|\/[\w@.+-])/;
 
 function pathStartOk(hay: string, at: number, absolute: boolean, single: boolean): boolean {
@@ -198,6 +199,7 @@ function pathStartOk(hay: string, at: number, absolute: boolean, single: boolean
   while (start > 0 && PATH_TOKEN_CHAR_RE.test(hay[start - 1]!)) start--;
   const prefix = hay.slice(start, at);
   if (PATH_ROOT_RE.test(prefix)) return true;
+  if (URL_SCHEME_RE.test(prefix)) return false;
   return prefix.split("/").filter((p) => p !== "" && p !== ".").length <= 1;
 }
 
