@@ -1,7 +1,7 @@
 import type { PriceCatalog } from "../providers/price-catalog.ts";
 import { lookupModelPrices } from "../providers/pricing.ts";
 import { sanitizedWriteErr, sanitizeCliText } from "./cli-sanitize.ts";
-import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { loadCliConfigOrError } from "./cli-config.ts";
 import { loadRegistryPriceCatalog } from "./provider-registry.ts";
 
 export interface PricingCommandOptions {
@@ -31,7 +31,9 @@ function splitModelSpec(spec: string): { provider: string; model: string } {
 
 export async function runPricingRefreshCommand(opts: PricingCommandOptions): Promise<{ exitCode: number; output: string }> {
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
+  const loadedConfig = loadCliConfigOrError(opts.stateDir, opts.projectRoot, opts.knownTools);
+  if (!loadedConfig.ok) return { exitCode: loadedConfig.exitCode, output: loadedConfig.output };
+  const { op } = loadedConfig;
   for (const w of op.warnings) writeErr(w);
 
   let fetchFailed = false;
@@ -59,7 +61,9 @@ export async function runPricingRefreshCommand(opts: PricingCommandOptions): Pro
 export function runPricingShowCommand(spec: string, opts: PricingCommandOptions): { exitCode: number; output: string } {
   const { provider, model } = splitModelSpec(spec);
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
+  const loadedConfig = loadCliConfigOrError(opts.stateDir, opts.projectRoot, opts.knownTools);
+  if (!loadedConfig.ok) return { exitCode: loadedConfig.exitCode, output: loadedConfig.output };
+  const { op } = loadedConfig;
   for (const w of op.warnings) writeErr(w);
 
   const loaded = loadRegistryPriceCatalog({

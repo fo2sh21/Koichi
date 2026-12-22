@@ -1,5 +1,5 @@
 import type { QuotaBalance, QuotaReading, QuotaSource, QuotaWindow } from "../providers/quota-types.ts";
-import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { loadCliConfigOrError } from "./cli-config.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { splitSpec } from "./provider-registry.ts";
 import { buildQuotaGate, quotaChain } from "./quota-gate.ts";
@@ -40,7 +40,9 @@ export async function runQuotaCommand(
   },
   reader: QuotaReader = (source) => source.read(),
 ): Promise<{ exitCode: number; output: string }> {
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
+  const loadedConfig = loadCliConfigOrError(opts.stateDir, opts.projectRoot, opts.knownTools);
+  if (!loadedConfig.ok) return { exitCode: loadedConfig.exitCode, output: loadedConfig.output };
+  const { op } = loadedConfig;
   for (const w of op.warnings) console.error(sanitizeCliText(w));
   const outerEmit = opts.emitWarning;
   const emit = outerEmit === undefined ? undefined : (line: string) => outerEmit(sanitizeCliText(line));

@@ -1,7 +1,9 @@
 import { loadPriceCatalog } from "../providers/price-catalog.ts";
 import { BUILT_IN, profileFor } from "../runtime/provider-registry.ts";
-import { loadCliOperatorConfig } from "../runtime/operator-setup.ts";
+import { loadCliConfigOrError } from "../runtime/cli-config.ts";
 import { splitSpec } from "../runtime/provider-registry.ts";
+import { ERROR_CODES } from "../protocol/errors.ts";
+import { jsonRpcError } from "./sessions/errors.ts";
 
 export interface ModelsList {
   providers: { id: string; configured: boolean; defaultModel?: string; keyEnv?: string; models: string[] }[];
@@ -9,7 +11,9 @@ export interface ModelsList {
 }
 
 export function listModels(stateDir: string, projectRoot: string, knownTools: ReadonlySet<string>, env: Record<string, string | undefined> = process.env): ModelsList {
-  const op = loadCliOperatorConfig(stateDir, projectRoot, knownTools);
+  const loaded = loadCliConfigOrError(stateDir, projectRoot, knownTools);
+  if (!loaded.ok) throw jsonRpcError(ERROR_CODES.invalid_state, loaded.output);
+  const { op } = loaded;
   const configs = op.providers ?? {};
   const names = [...new Set([...Object.keys(BUILT_IN), ...Object.keys(configs)])];
   const catalog = loadPriceCatalog({ stateDir, fetchEnabled: false }).catalog;

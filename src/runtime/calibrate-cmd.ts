@@ -13,7 +13,7 @@ import { usageFieldsProbe } from "../calibrate/probes/usage-fields.ts";
 import { runProbes } from "../calibrate/runner.ts";
 import type { Probe, ProbeContext, ProbeResult } from "../calibrate/types.ts";
 import { resolveBaseUrlEnv } from "../providers/profiles.ts";
-import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { loadCliConfigOrError } from "./cli-config.ts";
 import { sanitizedWriteErr, sanitizeCliText } from "./cli-sanitize.ts";
 import { profileFor } from "./provider-registry.ts";
 
@@ -60,7 +60,9 @@ export async function runCalibrateCommand(
   }
 
   const writeErr = sanitizedWriteErr(opts.writeErr);
-  const op = loadCliOperatorConfig(opts.stateDir, opts.projectRoot, opts.knownTools);
+  const loadedConfig = loadCliConfigOrError(opts.stateDir, opts.projectRoot, opts.knownTools);
+  if (!loadedConfig.ok) return { exitCode: loadedConfig.exitCode, output: loadedConfig.output };
+  const { op } = loadedConfig;
   for (const w of op.warnings) writeErr(w);
 
   const cfg = op.providers && Object.hasOwn(op.providers, providerName) ? op.providers[providerName] : undefined;

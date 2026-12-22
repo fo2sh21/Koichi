@@ -1,5 +1,4 @@
-import { catalogExecOpts } from "../tools/code-graph-registry.ts";
-import { loadCliOperatorConfig } from "./operator-setup.ts";
+import { loadProjectRegistry } from "./cli-config.ts";
 import type { ToolCatalog } from "../tools/catalog.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
@@ -380,12 +379,6 @@ export function auditRun(
   };
 }
 
-/** Policy approvals are keyed to the registry this project's sessions get, so they match what turns load. */
-function projectRegistry(catalog: ToolCatalog, stateDir: string, projectRoot: string): ToolRegistry {
-  const op = loadCliOperatorConfig(stateDir, projectRoot, catalog.knownTools);
-  return catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry;
-}
-
 export async function runCli(argv: string[]): Promise<{ exitCode: number; output: unknown }> {
   const catalog = defaultCatalog();
   const args = [...argv];
@@ -413,10 +406,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const stateDir = getFlag("--state-dir") ?? defaultStateDir();
   // Audit, replay, doctor, and update must not create or migrate anything on their own.
   const readOnlyCmd =
-    args[0] === "audit" ||
-    args[0] === "replay" ||
-    args[0] === "doctor" ||
-    args[0] === "update" ||
+    ["audit", "replay", "doctor", "update"].includes(args[0] ?? "") ||
     (args[0] === "store" && args[1] === "verify" && !args.includes("--repair"));
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
@@ -500,7 +490,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     if (cmd === "audit") {
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts audit <runId> [--db path]");
-      const report = auditRun(db, runId, stateDir, projectRegistry(catalog, stateDir, projectRoot));
+      const reg = loadProjectRegistry(catalog, stateDir, projectRoot);
+      if (!reg.ok) return { exitCode: reg.exitCode, output: reg.output };
+      const report = auditRun(db, runId, stateDir, reg.registry);
       return { exitCode: report.ok ? 0 : 1, output: report };
     }
 
@@ -535,9 +527,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts checkpoint <runId> [--label name] [--db path] [--state-dir dir]");
       const label = getFlag("--label");
+      const reg = loadProjectRegistry(catalog, stateDir, projectRoot);
+      if (!reg.ok) return { exitCode: reg.exitCode, output: reg.output };
       const ckpt = createCheckpoint(db, runId, {
         label,
-        registry: projectRegistry(catalog, stateDir, projectRoot),
+        registry: reg.registry,
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
@@ -554,8 +548,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
           "usage: cli.ts rollback <runId> <ckptId> [--db path] [--state-dir dir] [--project-root dir] [--force] [--approval-id id]",
         );
       }
+      const reg = loadProjectRegistry(catalog, stateDir, projectRoot);
+      if (!reg.ok) return { exitCode: reg.exitCode, output: reg.output };
       const res = await rollbackToCheckpoint(db, runId, Number(ckptIdStr), {
-        registry: projectRegistry(catalog, stateDir, projectRoot),
+        registry: reg.registry,
         projectRoot,
         allowedRoots: outsideRootPolicy?.allowedRoots,
         stateDir,
@@ -682,7 +678,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "policy") {
-      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: projectRegistry(catalog, stateDir, projectRoot).version });
+      const reg = loadProjectRegistry(catalog, stateDir, projectRoot);
+      if (!reg.ok) return { exitCode: reg.exitCode, output: reg.output };
+      return runPolicyCommand(args.slice(1), { stateDir, projectRoot, registryVersion: reg.registry.version });
     }
 
     if (cmd === "procs") {
