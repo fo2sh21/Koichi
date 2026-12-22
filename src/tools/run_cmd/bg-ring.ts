@@ -6,18 +6,18 @@ import {
   secretBoundaryLookahead,
 } from "../../core/scrub.ts";
 import { findPatternHold } from "../../core/scrub-pattern-hold.ts";
+import { PemHold } from "../../core/scrub-pem-hold.ts";
 
 export const BG_RING_LOOKBACK = 8192;
 const REDACTED = "[REDACTED:VALUE]";
 const PEM_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
-const PEM_END = /-----END [A-Z ]*PRIVATE KEY-----/g;
 
 interface ActiveRedaction {
   startAbs: number;
   endAbs: number | null;
   kind: "closed" | "pattern" | "pem";
   allowed?: Set<number>;
-  tail?: string;
+  hold?: PemHold;
 }
 
 export interface BgRing {
@@ -43,20 +43,16 @@ function advanceActive(entry: BgRing, oldTotal: number, chunk: Buffer): void {
           break;
         }
       }
-    } else if (a.kind === "pem") {
-      const tail = a.tail ?? "";
-      const text = tail + chunk.toString("latin1");
-      const baseAbs = oldTotal - Buffer.byteLength(tail, "utf8");
-      PEM_END.lastIndex = 0;
-      const m = PEM_END.exec(text);
-      if (m) {
-        a.endAbs = baseAbs + m.index + m[0].length;
-        a.tail = undefined;
-      } else {
-        a.tail = text.slice(Math.max(0, text.length - 64));
-      }
+    } else if (a.hold) {
+      a.endAbs = feedKey(a.hold, chunk, oldTotal);
     }
   }
+}
+
+// latin1 keeps one character per byte, so the parser's leftover length gives the byte where the key ends.
+function feedKey(hold: PemHold, bytes: Buffer, startAbs: number): number | null {
+  const res = hold.feed(bytes.toString("latin1"));
+  return res.done ? startAbs + bytes.length - res.replay.length : null;
 }
 
 function hasCoveringActive(active: ActiveRedaction[], startAbs: number, endAbs: number | null): boolean {
@@ -65,25 +61,23 @@ function hasCoveringActive(active: ActiveRedaction[], startAbs: number, endAbs: 
   );
 }
 
-function detectActive(entry: BgRing, preText: string, preStartAbs: number, cutAbs: number): void {
-  const active = entry.active ?? (entry.active = []);
+function detectActive(active: ActiveRedaction[], pre: Buffer, preStartAbs: number, cutAbs: number): void {
+  const bytesText = pre.toString("latin1");
   PEM_BEGIN.lastIndex = 0;
   let m: RegExpExecArray | null;
-  while ((m = PEM_BEGIN.exec(preText)) !== null) {
-    const beginAbs = preStartAbs + byteOffset(preText, m.index);
-    if (beginAbs >= cutAbs) continue;
+  while ((m = PEM_BEGIN.exec(bytesText)) !== null) {
+    const beginAbs = preStartAbs + m.index;
+    if (beginAbs >= cutAbs) break;
     const afterBegin = m.index + m[0].length;
-    PEM_END.lastIndex = 0;
-    const em = PEM_END.exec(preText.slice(afterBegin));
-    let endAbs: number | null = null;
-    if (em) {
-      endAbs = preStartAbs + byteOffset(preText, afterBegin + em.index + em[0].length);
-      if (endAbs <= cutAbs) continue;
+    const hold = new PemHold();
+    const endAbs = feedKey(hold, pre.subarray(afterBegin), preStartAbs + afterBegin);
+    if ((endAbs === null || endAbs > cutAbs) && !hasCoveringActive(active, beginAbs, endAbs)) {
+      active.push({ startAbs: beginAbs, endAbs, kind: "pem", hold });
     }
-    if (!hasCoveringActive(active, beginAbs, endAbs)) {
-      active.push({ startAbs: beginAbs, endAbs, kind: "pem", ...(endAbs === null ? { tail: "" } : {}) });
-    }
+    if (endAbs === null) break;
+    PEM_BEGIN.lastIndex = Math.max(afterBegin, endAbs - preStartAbs);
   }
+  const preText = pre.toString("utf8");
   const spans = findSecretValueSpans(preText);
   const hold = findPatternHold(preText, false);
   const holdAbs =
@@ -105,50 +99,57 @@ function detectActive(entry: BgRing, preText: string, preStartAbs: number, cutAb
   }
 }
 
-export function bgRingAppend(entry: BgRing, chunk: Buffer, visibleCap: number): void {
-  const oldTotal = entry.totalBytes;
-  entry.totalBytes += chunk.length;
-  const oldKept = entry.keptBytes;
-  entry.chunks.push(chunk);
-  entry.keptBytes += chunk.length;
-  advanceActive(entry, oldTotal, chunk);
-  const limit = visibleCap + Math.max(BG_RING_LOOKBACK, secretBoundaryLookahead());
-  if (entry.keptBytes <= limit) return;
-  const preStartAbs = oldTotal - oldKept;
+function trimRing(entry: BgRing, limit: number): void {
   const excess = entry.keptBytes - limit;
+  if (excess <= 0) return;
+  const preStartAbs = entry.totalBytes - entry.keptBytes;
   const cutAbs = preStartAbs + excess;
-  const preText = Buffer.concat(entry.chunks).toString("utf8");
-  detectActive(entry, preText, preStartAbs, cutAbs);
+  detectActive((entry.active ??= []), Buffer.concat(entry.chunks), preStartAbs, cutAbs);
   let remaining = excess;
-  while (remaining > 0) {
-    const first = entry.chunks[0]!;
-    if (entry.chunks.length > 1 && first.length <= remaining) {
-      entry.chunks.shift();
-      remaining -= first.length;
-    } else {
-      entry.chunks[0] = first.subarray(remaining);
-      remaining = 0;
-    }
+  let drop = 0;
+  while (drop < entry.chunks.length - 1 && entry.chunks[drop]!.length <= remaining) {
+    remaining -= entry.chunks[drop]!.length;
+    drop++;
   }
-  entry.keptBytes -= excess;
+  entry.chunks.splice(0, drop);
+  entry.chunks[0] = entry.chunks[0]!.subarray(remaining);
+  entry.keptBytes = limit;
   if (entry.active) {
     entry.active = entry.active.filter((a) => a.endAbs === null || a.endAbs > cutAbs);
   }
 }
 
+function ringLimit(visibleCap: number): number {
+  return visibleCap + Math.max(BG_RING_LOOKBACK, secretBoundaryLookahead());
+}
+
+export function bgRingAppend(entry: BgRing, chunk: Buffer, visibleCap: number): void {
+  const oldTotal = entry.totalBytes;
+  entry.totalBytes += chunk.length;
+  entry.chunks.push(chunk);
+  entry.keptBytes += chunk.length;
+  advanceActive(entry, oldTotal, chunk);
+  const limit = ringLimit(visibleCap);
+  if (entry.keptBytes > limit * 2) trimRing(entry, limit);
+}
+
 export function bgRingOutputText(entry: BgRing, visibleCap: number): string {
+  trimRing(entry, ringLimit(visibleCap));
   const raw = Buffer.concat(entry.chunks);
   if (entry.totalBytes <= visibleCap || raw.length <= visibleCap) return scrubJsonFieldsInText(raw.toString("utf8"));
-  if (entry.active && entry.active.length > 0) {
-    const visibleStartAbs = entry.totalBytes - visibleCap;
-    const covering = entry.active.find((a) => a.endAbs === null || a.endAbs > visibleStartAbs);
-    if (covering && covering.startAbs <= visibleStartAbs) {
-      const endAbs = covering.endAbs;
-      if (endAbs === null || endAbs >= entry.totalBytes) return REDACTED;
-      const relEnd = endAbs - (entry.totalBytes - raw.length);
-      const remText = raw.subarray(relEnd).toString("utf8");
-      return REDACTED + scrubJsonFieldsInText(scrubSecretValuesOnlyWithFlag(remText).out);
-    }
+  const visibleStartAbs = entry.totalBytes - visibleCap;
+  const bufferStartAbs = entry.totalBytes - raw.length;
+  const active = [...(entry.active ?? [])];
+  detectActive(active, raw, bufferStartAbs, visibleStartAbs);
+  let coveredTo = -1;
+  for (const a of active) {
+    if (a.startAbs > visibleStartAbs) continue;
+    coveredTo = Math.max(coveredTo, a.endAbs ?? entry.totalBytes);
+  }
+  if (coveredTo >= entry.totalBytes) return REDACTED;
+  if (coveredTo > visibleStartAbs) {
+    const remText = raw.subarray(coveredTo - bufferStartAbs).toString("utf8");
+    return REDACTED + scrubJsonFieldsInText(scrubSecretValuesOnlyWithFlag(remText).out);
   }
   const byteCut = raw.length - visibleCap;
   let boundary = byteCut;
