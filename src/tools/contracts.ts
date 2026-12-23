@@ -122,6 +122,7 @@ export interface Classification {
   grantKey: string;
   outsideWrite: boolean;
   outsideReadOnly?: true;
+  alsoEffects?: readonly EffectClass[];
   runsProjectCode: boolean;
 }
 

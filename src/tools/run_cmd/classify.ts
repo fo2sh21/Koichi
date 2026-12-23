@@ -13,6 +13,7 @@ import { mapMsysWinPath } from "../path-policy.ts";
 import { stageReadPathOperands } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { isHarnessCli } from "./channel-deny.ts";
+import { outwardEffects } from "./outward-effects.ts";
 import { classifyStage, exeBaseOf, gitSubcommand, grantArity, writesOutput } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
 
@@ -343,6 +344,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   let outsideWrite = cwdOutside;
   let runsProjectCode = false;
   let strictest = parsed.chain.stages[0]!.argv;
+  const outward = new Set<EffectClass>();
   const rootReal = rootOf(ctx.projectRoot);
   const outsideMemo = new Map<string, boolean>();
   for (const stage of parsed.chain.stages) {
@@ -351,6 +353,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
       effectClass = sc.effectClass;
       strictest = stage.argv;
     }
+    for (const effect of outwardEffects(stage.argv)) outward.add(effect);
     readOnly = readOnly && sc.readOnly;
     runsProjectCode = runsProjectCode || sc.runsProjectCode;
     if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots, rootReal, outsideMemo)) {
@@ -361,11 +364,13 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   const grantKey = isVercelExe(strictestExe)
     ? vercelGrantKey(strictestExe, strictest.slice(1))
     : `run_cmd:${strictest.slice(0, grantArity(strictestExe)).join(" ")}`;
+  outward.delete(effectClass);
   return {
     effectClass,
     readOnly,
     grantKey,
     outsideWrite,
+    ...(outward.size > 0 ? { alsoEffects: [...outward] } : {}),
     ...(outsideWrite && readOnly && effectClass === "process_spawn" ? { outsideReadOnly: true as const } : {}),
     runsProjectCode,
   };

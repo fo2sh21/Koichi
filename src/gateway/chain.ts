@@ -206,6 +206,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
             ? { baseOutsideWrite: baseClassification.outsideWrite }
             : {}),
           ...(baseClassification?.outsideReadOnly ? { baseOutsideReadOnly: true as const } : {}),
+          ...(baseClassification?.alsoEffects ? { baseAlsoEffects: baseClassification.alsoEffects } : {}),
           inProjectRoot,
           reversibility,
         })

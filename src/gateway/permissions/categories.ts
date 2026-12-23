@@ -21,16 +21,12 @@ export interface CallFacts {
   inProjectRoot: boolean;
   outsideWrite: boolean;
   outsideReadOnly?: true;
+  alsoEffects?: readonly EffectClass[];
   reversibility: Reversibility;
 }
 
-export function categoriesFor(facts: CallFacts): PermCategory[] {
-  const out = new Set<PermCategory>();
-  if (facts.tier === "read" || facts.effectClass === "read") {
-    out.add(facts.inProjectRoot ? "readProject" : "readOutside");
-    return [...out];
-  }
-  switch (facts.effectClass) {
+function addEffect(out: Set<PermCategory>, effectClass: EffectClass, facts: CallFacts): void {
+  switch (effectClass) {
     case "file_write":
     case "git_commit":
       if (facts.inProjectRoot) out.add("writeProject");
@@ -58,6 +54,15 @@ export function categoriesFor(facts: CallFacts): PermCategory[] {
       out.add("harnessConfig");
       break;
   }
+}
+
+export function categoriesFor(facts: CallFacts): PermCategory[] {
+  const out = new Set<PermCategory>();
+  if (facts.tier === "read" || facts.effectClass === "read") {
+    out.add(facts.inProjectRoot ? "readProject" : "readOutside");
+    return [...out];
+  }
+  for (const effectClass of [facts.effectClass, ...(facts.alsoEffects ?? [])]) addEffect(out, effectClass, facts);
   if (!facts.inProjectRoot || facts.outsideWrite) out.add(facts.outsideReadOnly === true ? "readOutside" : "writeOutside");
   if (facts.reversibility === "irreversible") out.add("irreversible");
   return [...out];
