@@ -1,6 +1,7 @@
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
+import { joinSecretAndFieldSpans } from "./scrub-merge.ts";
 import { scanJsonSecretFieldValues, type JsonHoldInfo } from "./scrub-json-fields.ts";
 import { extendPemBody, secretEndAroundHeader } from "./scrub-pem-span.ts";
 import { findPatternHold, type PatternHoldInfo } from "./scrub-pattern-hold.ts";
@@ -197,16 +198,17 @@ function collectAllSpans(
   includeJsonFields = false,
   atEnd = false,
   collapseOver = Number.POSITIVE_INFINITY,
+  inProse = false,
 ): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null; hold: JsonHoldInfo | PatternHoldInfo | null } {
   const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
   let jsonSpans: ReplacementSpan[] = [];
   let holdFrom: number | null = null;
   let hold: JsonHoldInfo | PatternHoldInfo | null = null;
   if (includeJsonFields) {
-    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd, collapseOver);
+    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd, collapseOver, inProse);
     holdFrom = scanned.holdFrom;
     hold = scanned.hold;
-    jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
+    jsonSpans = scanned.spans;
   }
   if (hold === null && secretSpans.some((s) => s.end === text.length)) {
     const patternHold = findPatternHold(text, prevIsWord);
@@ -222,8 +224,7 @@ function collectAllSpans(
     return { spans: [], hasSecret: false, holdFrom, hold };
   }
   const combined: ReplacementSpan[] = [
-    ...secretSpans.map((s) => ({ ...s, replacement: "[REDACTED:VALUE]" })),
-    ...jsonSpans,
+    ...joinSecretAndFieldSpans(text, secretSpans, jsonSpans),
     ...homeSpans.map((s) => ({ ...s, replacement: "~" })),
   ];
   combined.sort((a, b) => a.start - b.start);
@@ -319,9 +320,7 @@ function walkJsonValue(
 }
 
 function scrubStringLargeWithFlag(value: string): { out: string; matchedSecretValue: boolean } {
-  const trimmed = value.trimStart();
-  const isJsonLike = trimmed.startsWith("{") || trimmed.startsWith("[");
-  const { spans, hasSecret } = collectAllSpans(value, false, true, isJsonLike);
+  const { spans, hasSecret } = collectAllSpans(value, false, true, true, true, Number.POSITIVE_INFINITY, !/^\s*[{[]/.test(value));
   if (spans.length === 0) return { out: value, matchedSecretValue: false };
   return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
 }
@@ -378,7 +377,9 @@ export function scrubStringWithFlag(value: string): { out: string; matchedSecret
     if (spans.length === 0) return { out: value, matchedSecretValue: false };
     return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
   }
-  return scrubValueWithFlag(value);
+  const { spans, hasSecret } = collectAllSpans(value, false, false, true, true, Number.POSITIVE_INFINITY, true);
+  if (spans.length === 0) return { out: value, matchedSecretValue: false };
+  return { out: renderPrefix(value, spans, value.length), matchedSecretValue: hasSecret };
 }
 
 export function scrubJsonFieldsInText(value: string): string {

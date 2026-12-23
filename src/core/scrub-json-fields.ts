@@ -51,6 +51,23 @@ function readJsonStringEnd(text: string, start: number): { end: number; unescape
   return null;
 }
 
+// In code, `cond ? "password" : "text"` and `case "token": {` look like fields but name no value.
+function isCodeLabel(text: string, quote: number, keyEnd: number, valueStart: number): boolean {
+  const before = text.slice(Math.max(0, quote - 64), quote).trimEnd();
+  const opensBlock = text.charCodeAt(valueStart) === 123;
+  return (opensBlock && /\bcase$/.test(before)) || (before.endsWith("?") && text.charCodeAt(keyEnd) !== 58);
+}
+
+function mergeSpans(spans: JsonFieldReplacement[]): JsonFieldReplacement[] {
+  const out: JsonFieldReplacement[] = [];
+  for (const span of spans.sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1];
+    if (last && span.start < last.end) last.end = Math.max(last.end, span.end);
+    else out.push(span);
+  }
+  return out;
+}
+
 /** Linear-time scan for JSON secret-field string values (also supports nested arrays/objects and stream holdback). */
 export function scanJsonSecretFieldValues(
   text: string,
@@ -58,6 +75,7 @@ export function scanJsonSecretFieldValues(
   isHarmless: (key: string, value: string) => boolean = () => false,
   atEnd = false,
   collapseOver = Number.POSITIVE_INFINITY,
+  inProse = false,
 ): { spans: JsonFieldReplacement[]; holdFrom: number | null; hold: JsonHoldInfo | null } {
   const spans: JsonFieldReplacement[] = [];
   const n = text.length;
@@ -65,6 +83,8 @@ export function scanJsonSecretFieldValues(
   let holdFrom: number | null = null;
   let hold: JsonHoldInfo | null = null;
   let i = 0;
+  let walked = 0;
+  const seenOpeners = new Set<number>();
 
   while (i < n) {
     const quote = text.indexOf('"', i);
@@ -76,7 +96,7 @@ export function scanJsonSecretFieldValues(
       i = quote + 1;
       continue;
     }
-    if (!isSecretKey(keyRes.unescaped)) {
+    if (!isSecretKey(keyRes.unescaped) || (inProse && isCodeLabel(text, quote, keyRes.end, skipWs(text, j + 1)))) {
       i = keyRes.end;
       continue;
     }
@@ -110,10 +130,19 @@ export function scanJsonSecretFieldValues(
       continue;
     }
     if (ch === 91 || ch === 123) {
+      if (seenOpeners.has(j)) {
+        i = j + 1;
+        continue;
+      }
+      if (atEnd && walked > 8 * n) {
+        spans.push({ start: j, end: n, replacement: "[REDACTED]", contextStart: quote });
+        break;
+      }
       const spanCountBefore = spans.length;
       const stack: Frame[] = [{ kind: ch === 123 ? "object" : "array", underSecret: true, expectKey: ch === 123, pendingKey: null }];
       let k = j + 1;
       let aborted = false;
+      let cutString = -1;
       while (k < n && stack.length > 0) {
         k = skipWs(text, k);
         if (k >= n) {
@@ -147,6 +176,7 @@ export function scanJsonSecretFieldValues(
           if (top.kind === "object") top.expectKey = false;
           continue;
         }
+        if (atEnd && (c === 123 || c === 91)) seenOpeners.add(k);
         if (c === 123) {
           const under = top.underSecret || (top.pendingKey !== null && isSecretKey(top.pendingKey));
           stack.push({ kind: "object", underSecret: under, expectKey: true, pendingKey: null });
@@ -163,6 +193,7 @@ export function scanJsonSecretFieldValues(
           const s = readJsonStringEnd(text, k);
           if (s === null) {
             aborted = true;
+            if (top.underSecret && !(top.kind === "object" && top.expectKey)) cutString = k;
             break;
           }
           if (top.kind === "object" && top.expectKey) {
@@ -174,6 +205,14 @@ export function scanJsonSecretFieldValues(
           continue;
         }
         k++;
+      }
+      if (inProse || (atEnd && !aborted)) {
+        if (cutString !== -1) spans.push({ start: cutString + 1, end: n, replacement: "[REDACTED]", contextStart: quote });
+        walked += k - j;
+        if (k - quote > collapseOver) spans.push({ start: j, end: k, replacement: "[REDACTED]", contextStart: quote });
+        // A stray quote can put the walk above out of step, so the fields inside are looked at again on their own.
+        i = j + 1;
+        continue;
       }
       if (aborted) {
         if (atEnd) {
@@ -196,5 +235,5 @@ export function scanJsonSecretFieldValues(
     i = j + 1;
   }
 
-  return { spans, holdFrom, hold };
+  return { spans: atEnd ? mergeSpans(spans) : spans, holdFrom, hold };
 }
