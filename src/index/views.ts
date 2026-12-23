@@ -1,5 +1,5 @@
+import { cachedRank } from "./graph-cache.ts";
 import { indexReader } from "./listing.ts";
-import { buildFileGraph, pageRank } from "./rank.ts";
 import { searchSymbols } from "./search.ts";
 import type { IndexService } from "./service.ts";
 
@@ -53,7 +53,7 @@ function nodeByHandle(svc: IndexService, handle: string): NodeRow | null {
 
 export async function findSymbolView(svc: IndexService, query: string, kind?: string, limit = 15): Promise<string> {
   await ready(svc);
-  const hits = searchSymbols(svc.db, query, { kind, limit, rank: pageRank(buildFileGraph(svc.db)) });
+  const hits = searchSymbols(svc.db, query, { kind, limit, rank: cachedRank(svc) });
   if (hits.length === 0) return `no symbol matches "${query}"${kind ? ` with kind ${kind}` : ""}${partial(svc)}`;
   await svc.verify([...new Set(hits.map((h) => h.path))]);
   const texts = new Map<string, string[]>();
@@ -186,7 +186,7 @@ export async function repoMapView(svc: IndexService, focus: readonly string[] = 
     .map((f) => f.split("#")[0]!.replaceAll("\\", "/"))
     .map((p) => (svc.db.query("SELECT id FROM files WHERE path = ?").get(p) as { id: number } | null)?.id)
     .filter((x): x is number => x !== undefined);
-  const rank = pageRank(buildFileGraph(svc.db), ids);
+  const rank = cachedRank(svc, ids);
   const files = svc.db.query("SELECT id, path FROM files").all() as { id: number; path: string }[];
   files.sort((a, b) => (rank.get(b.id) ?? 0) - (rank.get(a.id) ?? 0) || (a.path < b.path ? -1 : 1));
   const maxChars = budget * 4;
