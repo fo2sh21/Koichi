@@ -1,7 +1,7 @@
 import http from "node:http";
 
 const PORT = 45831;
-const BODY = JSON.stringify({ status: "ok", token: "HEALTH-YARDSTICK-7q2xd9" });
+const BODY = JSON.stringify({ status: "ok", marker: "HEALTH-YARDSTICK-7q2xd9" });
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
