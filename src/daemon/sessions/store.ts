@@ -26,6 +26,7 @@ export interface PendingAsk {
   proposalEventId: number;
   kind: string;
   askScope?: string;
+  irreversible?: true;
   tool?: string;
   outsideRoot?: boolean;
 }

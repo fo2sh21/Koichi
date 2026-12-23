@@ -6,9 +6,10 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
-import { alwaysAsks } from "./session-allow-rule.ts";
+import { alwaysAsks, sessionRepeatRefused } from "./session-allow-rule.ts";
 import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
-import type { SessionRecord } from "./store.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
+import type { PendingAsk, SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
   sessionId: string;
@@ -119,6 +120,16 @@ function refuseAnswer(
   return { accepted: false, outcome };
 }
 
+type Proposal = { tool: string; args: unknown };
+
+function alwaysAsksFor(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
+  return alwaysAsks(registry, pend.askScope, proposal);
+}
+
+function repeatRefused(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
+  return sessionRepeatRefused(registry, { askScope: pend.askScope, irreversible: pend.irreversible === true }, proposal);
+}
+
 export async function respondApproval(
   deps: SessionDeps,
   params: ApprovalAnswer,
@@ -153,7 +164,8 @@ export async function respondApproval(
   if (params.decision !== "deny") ensureTurnExecBase(deps, session, turn);
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
-    if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) {
+    const refused = params.decision === "session" ? repeatRefused : alwaysAsksFor;
+    if (!proposal || refused(sessionRegistry(deps, session), pend, proposal)) {
       throttleRejection(deps, session, params.askId, provenance, ctx);
       try {
         appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
@@ -213,7 +225,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   const allow = session.sessionAllows.get(pend.argHash);
   if (!allow || (isHumanOnlyAsk(pend) && !allow.human)) return false;
   const proposal = readProposalArgs(deps.db, pend.proposalEventId);
-  if (!proposal || alwaysAsks(sessionRegistry(deps, session), pend.askScope, proposal)) return false;
+  if (!proposal || repeatRefused(sessionRegistry(deps, session), pend, proposal)) return false;
   ensureTurnExecBase(deps, session, turn);
   const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };
   appendEvent(deps.db, turn.runId, "approval.answered", { askId: pend.askId, decision: "session", provenance, sessionAllowFrom: allow.askId }, { actor: "user" });

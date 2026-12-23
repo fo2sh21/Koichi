@@ -3,7 +3,7 @@ import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
 import { askTitle } from "./ask-title.ts";
-import { alwaysAsks } from "./sessions/session-allow-rule.ts";
+import { alwaysAsks, sessionRepeatRefused } from "./sessions/session-allow-rule.ts";
 
 export function scrubText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -179,6 +179,12 @@ function asksAlways(opts: ProjectOptions, payload: Record<string, unknown>, prop
   return opts.registry === undefined || alwaysAsks(opts.registry, strField(payload, "askScope"), proposal);
 }
 
+function repeatRefused(payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
+  if (opts.registry === undefined) return true;
+  const ask = { askScope: strField(payload, "askScope"), irreversible: payload["irreversible"] === true };
+  return sessionRepeatRefused(opts.registry, ask, proposal);
+}
+
 function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
   return reason !== "awaiting-amendment" && !asksAlways(opts, payload, proposal);
 }
@@ -224,7 +230,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
     if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal, opts)) item["grantable"] = false;
-    if (proposal && tool !== "ask_user" && asksAlways(opts, payload, proposal)) item["sessionAllowable"] = false;
+    if (proposal && tool !== "ask_user" && asksAlways(opts, payload, proposal)) item["sessionAllowable"] = !repeatRefused(payload, proposal, opts);
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

@@ -157,6 +157,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let reason = "";
   let tool: string | null = null;
   let askScope: string | null = null;
+  let irreversible = false;
   let inProjectRoot: boolean | null = null;
   let unverified: number[] = [];
   try {
@@ -164,6 +165,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     if (typeof rec["reason"] === "string") reason = rec["reason"];
     if (typeof rec["tool"] === "string") tool = rec["tool"];
     if (typeof rec["askScope"] === "string") askScope = rec["askScope"];
+    irreversible = rec["irreversible"] === true;
     if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
@@ -188,6 +190,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     proposalEventId: paused.parent_id,
     kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
     ...(askScope !== null ? { askScope } : {}),
+    ...(irreversible ? { irreversible: true as const } : {}),
     tool: proposal.tool,
     ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
   };
