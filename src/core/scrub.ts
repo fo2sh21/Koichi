@@ -2,9 +2,10 @@ import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
 import { scanJsonSecretFieldValues, type JsonHoldInfo } from "./scrub-json-fields.ts";
+import { extendPemBody } from "./scrub-pem-span.ts";
 import { findPatternHold, type PatternHoldInfo } from "./scrub-pattern-hold.ts";
 import { buildCleanProbe, stripTerminalEscapes } from "./scrub-probe.ts";
-import { createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
+import { MAX_HOLD_CHARS, createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
 
 export { stripTerminalEscapes };
 
@@ -116,7 +117,9 @@ function collectDirectSpans(
     let m: RegExpExecArray | null;
     while ((m = re.exec(probe)) !== null) {
       const start = m.index - offset;
-      const end = start + m[0].length;
+      const probeEnd = extendPemBody(probe, m.index, re.lastIndex);
+      re.lastIndex = probeEnd;
+      const end = probeEnd - offset;
       if (end > start && start >= 0) {
         out.push(map ? map(start, end) : { start, end });
       }
@@ -193,13 +196,14 @@ function collectAllSpans(
   chunkLarge = false,
   includeJsonFields = false,
   atEnd = false,
+  collapseOver = Number.POSITIVE_INFINITY,
 ): { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom: number | null; hold: JsonHoldInfo | PatternHoldInfo | null } {
   const secretSpans = findSecretSpans(text, prevIsWord, chunkLarge);
   let jsonSpans: ReplacementSpan[] = [];
   let holdFrom: number | null = null;
   let hold: JsonHoldInfo | PatternHoldInfo | null = null;
   if (includeJsonFields) {
-    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd);
+    const scanned = scanJsonSecretFieldValues(text, isJsonSecretFieldName, isTokenLabel, atEnd, collapseOver);
     holdFrom = scanned.holdFrom;
     hold = scanned.hold;
     jsonSpans = scanned.spans.filter((js) => !secretSpans.some((ss) => ss.start < js.end && ss.end > js.start));
@@ -385,7 +389,7 @@ export function scrubJsonFieldsInText(value: string): string {
 }
 
 export const StreamScrubber = createStreamScrubberClass({
-  collectAllSpans: (text, prevIsWord, atEnd) => collectAllSpans(text, prevIsWord, true, true, atEnd ?? false),
+  collectAllSpans: (text, prevIsWord, atEnd) => collectAllSpans(text, prevIsWord, true, true, atEnd ?? false, MAX_HOLD_CHARS),
   renderPrefix,
   getMaxLoadedSecretLength: () => maxLoadedSecretLength,
 });

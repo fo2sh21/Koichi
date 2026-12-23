@@ -6,7 +6,8 @@ import { PemHold, findUnclosedPemHeader } from "./scrub-pem-hold.ts";
 const PEM_MARKER = "[REDACTED:VALUE]";
 
 const DEFAULT_STREAM_TAIL = 128;
-const MAX_HOLD_CHARS = 64 * 1024;
+const LARGE_TAIL_CHARS = 16 * 1024;
+export const MAX_HOLD_CHARS = 64 * 1024;
 
 export interface ReplacementSpan {
   start: number;
@@ -97,6 +98,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
     private prevIsWord = false;
     private hold: HoldState | WsHoldState | PatternHoldState | PemHold | null = null;
     private heldPrevIsWord = false;
+    private scanAt = 0;
 
     push(chunk: string): string {
       if (chunk.length === 0) return "";
@@ -109,8 +111,14 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       this.buf += chunk;
       // Cover 9x expansion for doubly percent-encoded loaded secrets.
       const tailLen = Math.max(DEFAULT_STREAM_TAIL, deps.getMaxLoadedSecretLength() * 9, HOME_DIR.length);
-      if (this.buf.length <= tailLen) return "";
+      if (this.buf.length <= tailLen || this.buf.length < this.scanAt) return "";
+      const out = this.scanBuffer(tailLen);
+      // A long loaded secret makes the tail huge; rescanning all of it on every small push would be quadratic.
+      this.scanAt = tailLen > LARGE_TAIL_CHARS ? this.buf.length + tailLen : 0;
+      return out;
+    }
 
+    private scanBuffer(tailLen: number): string {
       let cut = this.buf.length - tailLen;
       if (cut > 0 && cut < this.buf.length) {
         const prev = this.buf.charCodeAt(cut - 1);

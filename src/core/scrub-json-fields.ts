@@ -57,6 +57,7 @@ export function scanJsonSecretFieldValues(
   isSecretKey: (key: string) => boolean,
   isHarmless: (key: string, value: string) => boolean = () => false,
   atEnd = false,
+  collapseOver = Number.POSITIVE_INFINITY,
 ): { spans: JsonFieldReplacement[]; holdFrom: number | null; hold: JsonHoldInfo | null } {
   const spans: JsonFieldReplacement[] = [];
   const n = text.length;
@@ -184,6 +185,10 @@ export function scanJsonSecretFieldValues(
         holdFrom = quote;
         hold = { valueStart: j, kind: ch === 123 ? "object" : "array" };
         break;
+      }
+      if (k - quote > collapseOver) {
+        spans.length = spanCountBefore;
+        spans.push({ start: j, end: k, replacement: "[REDACTED]", contextStart: quote });
       }
       i = k;
       continue;
