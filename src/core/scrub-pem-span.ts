@@ -2,9 +2,11 @@ import { PEM_PRIVATE_KEY } from "../tools/contracts.ts";
 
 const SEP = String.raw`(?:\s|\\+[rn]){1,64}`;
 const CHUNK_REST_RE = /[A-Za-z0-9+/]*={0,2}/y;
-const NEXT_CHUNK_RE = new RegExp(`${SEP}[A-Za-z0-9+/]{16,}={0,2}`, "y");
 const SHORT = String.raw`[A-Za-z0-9+/]{1,15}={0,2}`;
-const TAIL_RE = new RegExp(`${SEP}(?:(?:${SHORT}${SEP})?-----END [A-Z ]*PRIVATE KEY-----|${SHORT}$)`, "y");
+// A terminal re-wraps key lines into a long piece and up to two short ones; more would take in ordinary words.
+const SHORTS = `(?:${SHORT}${SEP}){0,2}`;
+const NEXT_CHUNK_RE = new RegExp(`${SEP}${SHORTS}[A-Za-z0-9+/]{16,}={0,2}`, "y");
+const TAIL_RE = new RegExp(`${SEP}(?:${SHORTS}-----END [A-Z ]*PRIVATE KEY-----|(?:${SHORT}${SEP})?${SHORT}(?=(?:${SEP})?$))`, "y");
 
 /** The private-key pattern stops after a bounded body, so a longer key is followed here up to its END line. */
 export function extendPemBody(text: string, start: number, end: number): number {

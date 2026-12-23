@@ -4,6 +4,7 @@ const MAX_META_LEN = 200;
 const MAX_META_COUNT = 4;
 const MAX_END_LEN = 128;
 const MIN_CHUNK = 16;
+const MAX_SHORTS = 2;
 
 const PEM_BEGIN_RE = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 const PEM_END_ANY_RE = /-----END [A-Z ]*PRIVATE KEY-----/g;
@@ -63,7 +64,7 @@ export class PemHold {
   private tokEqCount = 0;
   private sepUnits = 0;
   private hasChunk = false;
-  private hasShort = false;
+  private shorts = 0;
   private metaCount = 0;
   private metaTarget = 0;
   private metaCheckLen = 0;
@@ -291,24 +292,11 @@ export class PemHold {
       const replay = this.takeUnmatched() + trailingSlashes;
       return replay;
     }
-    if (this.phase === "b64" && (this.tokCoreLen >= 16 || this.headerShorts === 0)) {
-      if (this.tokCoreLen >= 16 && !this.hasShort) {
-        this.pending = "";
-        this.tok = "";
-        return "";
-      }
-      if (this.hasChunk && !this.hasShort && this.tokCoreLen >= 1 && this.tokCoreLen <= 15) {
-        this.pending = "";
-        this.tok = "";
-        return "";
-      }
-    }
-    if (this.phase === "sep" && this.pendingSensitive) {
-      this.pending = "";
-      this.tok = "";
-      return "";
-    }
-    const replay = this.pending + this.tok;
+    const inKey =
+      this.phase === "b64"
+        ? this.tokCoreLen >= MIN_CHUNK || (this.hasChunk && this.headerShorts + this.shorts < MAX_SHORTS)
+        : this.phase === "sep" && this.pendingSensitive;
+    const replay = inKey ? "" : this.pending + this.tok;
     this.pending = "";
     this.tok = "";
     return replay;
@@ -362,9 +350,9 @@ export class PemHold {
   }
 
   private finishB64Token(delim: string): boolean {
-    if (this.hasShort) return false;
-    if (this.tokCoreLen >= 16) {
+    if (this.tokCoreLen >= MIN_CHUNK) {
       this.hasChunk = true;
+      this.shorts = 0;
       this.headerShorts = 0;
       this.pending = delim;
       this.pendingSensitive = false;
@@ -375,12 +363,12 @@ export class PemHold {
       this.sepUnits = 1;
       return true;
     }
-    if (this.hasChunk && this.tokCoreLen >= 1) {
+    if (this.hasChunk && this.tokCoreLen >= 1 && this.shorts < MAX_SHORTS) {
       // Whole-text matching lets a space-joined header line run on over short words, so key lines may still follow.
       if (this.headerLeft >= 0) this.headerShorts++;
-      else this.hasShort = true;
+      else this.shorts++;
       this.pending += this.tok + delim;
-      this.pendingSensitive = this.headerShorts + (this.hasShort ? 1 : 0) === 1;
+      this.pendingSensitive = this.headerShorts + this.shorts <= MAX_SHORTS;
       this.tok = "";
       this.tokCoreLen = 0;
       this.tokEqCount = 0;
@@ -397,7 +385,7 @@ export class PemHold {
 
   // A key line of 16+ characters is already part of the key, whatever character ends it.
   private takeUnmatched(): string {
-    const matched = this.phase === "b64" && this.tokCoreLen >= 16 && !this.hasShort;
+    const matched = this.phase === "b64" && this.tokCoreLen >= MIN_CHUNK;
     const out = matched ? "" : this.pending + this.tok;
     this.pending = "";
     this.tok = "";
