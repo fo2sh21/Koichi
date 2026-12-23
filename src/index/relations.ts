@@ -2,7 +2,7 @@ import { fileStem } from "./extract.ts";
 import type { IndexService } from "./service.ts";
 
 const TEST_PATH = /(^|\/)(tests?|__tests__|specs?|tests-node)\/|\.(test|spec|nodetest)\.[cm]?[jt]sx?$|(^|\/)test_[^/]*\.py$|_test\.py$/i;
-const MAX_DEFS = 6;
+export const MAX_DEFS = 6;
 const MAX_LINES_SHOWN = 6;
 
 export function isTestPath(path: string): boolean {
@@ -30,7 +30,7 @@ export interface Usages {
   tests: Usage[];
 }
 
-function decode(blob: Uint8Array): number[] {
+export function lineNumbers(blob: Uint8Array): number[] {
   const view = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
   const out: number[] = [];
   for (let i = 0; i + 4 <= blob.byteLength; i += 4) out.push(view.getUint32(i, true));
@@ -41,21 +41,32 @@ async function ready(svc: IndexService): Promise<void> {
   if (svc.dirty) await svc.refresh();
 }
 
-export async function usagesOf(svc: IndexService, name: string): Promise<Usages | null> {
-  await ready(svc);
-  const defs = svc.db
+export function definitionsOf(svc: IndexService, name: string): Def[] {
+  return svc.db
     .query(
       `SELECT n.handle, f.path, n.start_line AS line, n.end_line AS endLine FROM nodes n JOIN names nm ON nm.id = n.name_id JOIN files f ON f.id = n.file_id
        WHERE nm.text = ? AND n.local = 0 AND f.stale = 0 ORDER BY f.path, n.start_line`,
     )
     .all(name) as Def[];
-  if (defs.length === 0 || defs.length > MAX_DEFS) return null;
-  const rows = svc.db
+}
+
+export function referencesTo(svc: IndexService, name: string): { id: number; path: string; lines: Uint8Array }[] {
+  return svc.db
     .query(
       `SELECT f.id, f.path, r.lines FROM refs r JOIN names nm ON nm.id = r.name_id JOIN files f ON f.id = r.file_id
        WHERE nm.text = ? AND f.stale = 0 ORDER BY f.path`,
     )
     .all(name) as { id: number; path: string; lines: Uint8Array }[];
+}
+
+export async function usagesOf(svc: IndexService, name: string): Promise<Usages | null> {
+  await ready(svc);
+  const defs = definitionsOf(svc, name);
+  if (defs.length === 0 || defs.length > MAX_DEFS) return null;
+  return usagesFrom(svc, name, defs, referencesTo(svc, name));
+}
+
+function usagesFrom(svc: IndexService, name: string, defs: Def[], rows: { id: number; path: string; lines: Uint8Array }[]): Usages {
   const defFiles = new Set(defs.map((d) => d.path));
   const defStems = new Set(defs.map((d) => fileStem(d.path)));
   const imports = svc.db.query("SELECT stem FROM file_imports WHERE file_id = ?");
@@ -65,7 +76,7 @@ export async function usagesOf(svc: IndexService, name: string): Promise<Usages 
   const byPath = new Map<string, Usage>();
   for (const r of rows) {
     const defLines = new Set(defs.filter((d) => d.path === r.path).map((d) => d.line));
-    const lines = decode(r.lines).filter((l) => !defLines.has(l));
+    const lines = lineNumbers(r.lines).filter((l) => !defLines.has(l));
     if (lines.length === 0) continue;
     const stems = new Set((imports.all(r.id) as { stem: string }[]).map((s) => s.stem));
     const byName = !defFiles.has(r.path) && ![...defStems].some((s) => stems.has(s));
@@ -79,7 +90,7 @@ export async function usagesOf(svc: IndexService, name: string): Promise<Usages 
   return { name, defs, callers: all.filter((u) => !isTestPath(u.path)), tests: all.filter((u) => isTestPath(u.path)) };
 }
 
-function lineList(lines: readonly number[]): string {
+export function lineList(lines: readonly number[]): string {
   const shown = lines.slice(0, MAX_LINES_SHOWN).join(",");
   return lines.length > MAX_LINES_SHOWN ? `L${shown} (+${lines.length - MAX_LINES_SHOWN})` : `L${shown}`;
 }

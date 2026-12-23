@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { manyDefinitionsView } from "../index/many-definitions.ts";
 import { renderUsages, usagesOf } from "../index/relations.ts";
 import { indexServiceFor } from "../index/services.ts";
 import { symbolsAt } from "../index/views.ts";
@@ -13,6 +14,11 @@ export function identifierOf(args: { pattern?: unknown; path?: unknown }): strin
   if (typeof args.path === "string" && (isAbsolute(args.path) || args.path.split(/[\\/]/).includes(".."))) return null;
   const p = args.pattern.replace(/^\\b/, "").replace(/\\b$/, "").replace(/\\?\($/, "");
   return IDENT.test(p) ? p : null;
+}
+
+function askingFile(args: unknown): string | undefined {
+  const path = (args as { path?: unknown }).path;
+  return typeof path === "string" ? path.replaceAll("\\", "/").replace(/^\.\//, "") : undefined;
 }
 
 function makeSearchCorpusSymbolsTool(relations: boolean, nav: boolean): ToolDef {
@@ -32,7 +38,8 @@ function makeSearchCorpusSymbolsTool(relations: boolean, nav: boolean): ToolDef 
         const matches = out.matches.map((m, i) => (syms[i] ? { ...m, symbol: syms[i] } : m));
         const name = relations ? identifierOf(args as { pattern?: unknown; path?: unknown }) : null;
         const u = name ? await usagesOf(svc, name) : null;
-        return u ? { usages: renderUsages(u), ...out, matches } : { ...out, matches };
+        const usages = u ? renderUsages(u) : name ? await manyDefinitionsView(svc, name, askingFile(args)) : null;
+        return usages ? { usages, ...out, matches } : { ...out, matches };
       } catch {
         return out;
       }
