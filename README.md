@@ -64,7 +64,7 @@ When a run nears its soft window, Koichi folds old turns into short cards. The f
 | `contextTools` | on | Adds `context_list`, `context_expand`, `context_fold` and `context_file`: list what the window holds, unfold or fold items, and read a file into context. Needs `historyTools`. |
 | `ledger` | on | Pins your standing rules and decisions outside compaction, so a summary can't drop them. Rules come from your messages ("never run npm here"), instruction files, `/rule` and `/decide`, and the model's `note_decision`. A rule seen only in tool output is proposed, never pinned without your OK. `/rules` lists them and `/retire` removes one. |
 | `autoPin` | off | Needs `ledger`. At each fold, asks the model to pin lasting rules from the history being folded. On Muse Ember it cost about 40% more and mostly pinned task details, so it stays off. |
-| `navTools` | on | The four code-graph tools `repo_map`, `find_symbol`, `outline` and `read_symbol`. With it off, large files still open as an outline, and searches still show who uses a symbol. `tools: false` turns all of that off. |
+| `navTools` | on | The four code-graph tools `repo_map`, `find_symbol`, `outline` and `read_symbol`. With it off, large files still open as an outline, and searches still show who uses a symbol. `tools: false` turns all of that off. `/graph on` and `/graph off` change it for one session. Setting `navTools: true` yourself also adds `dependents`, which lists what a change to a file or symbol can reach. |
 | `foldRanges` / `listCheck` | off | Experimental: line ranges and symbols in fold cards, and a self-check nudge on "list every X" answers. Neither beat a plain fold on both test models. |
 
 Measured on six replayed tasks (Muse Ember 1.1, 1M window, 100k soft window, 12 runs per arm):
@@ -113,6 +113,16 @@ koichi checkpoint diff <a> <b>  # what changed between two snapshots
 ```
 
 `koichi --help` lists the main flags; other subcommands include `run`, `resume`, `replay`, `audit`, `rollback`, `checkpoint`, `trust`, `grants`, `quota`, `pricing`, `index`, `procs`, `serve`, `update` and `doctor`.
+
+### Mapping tangled code
+
+`/graph` answers from the project's code index (TypeScript, JavaScript and Python) without a model call:
+
+- `/graph`: the most used files, import circles and the largest files.
+- `/graph <file or symbol>`: where it is defined, who uses it directly and one step further, what it uses, and which tests reach it. Matches made by name only are marked, and every shortened list says how much was left out.
+- `/graph on` and `/graph off`: give the agent the code-graph tools for this session, or take them away, from your next message. An approved project policy file is tied to the set of tools it was approved with, so it stops applying while the set differs; the command tells you when that happens.
+
+A report is shown to you and handed to the agent with your next message, marked as project data. Only a person can run `/graph`, and `on` and `off` need a client that may approve.
 
 ## Develop
 

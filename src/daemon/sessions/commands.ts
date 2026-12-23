@@ -10,6 +10,7 @@ import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
 import { runPermissions } from "./permissions-view.ts";
 import { promptOrigin } from "./provenance.ts";
+import { GRAPH_COMMAND, runGraphCommand } from "./graph-command.ts";
 import { isLedgerCommand, LEDGER_COMMANDS, runLedgerCommand } from "./ledger-commands.ts";
 import type { ConnectionContext } from "../connection.ts";
 
@@ -32,6 +33,7 @@ export const SLASH_COMMANDS = [
   { name: "/permissions", description: "Show the effective permissions table for this session", source: "builtin" as const },
   { name: "/recap", description: "Recap the last turn", source: "builtin" as const },
   { name: "/btw", description: "Note text for the next turn: /btw <text>", args: "<text>", source: "builtin" as const },
+  GRAPH_COMMAND,
   ...LEDGER_COMMANDS,
 ];
 
@@ -181,6 +183,10 @@ export async function handleSlashCommand(
       if (args.length === 0) throw jsonRpcError(ERROR_CODES.invalid_params, "/btw needs text: /btw <text>");
       requireSession(deps, sessionId).btwNotes.push({ text: args, origin: promptOrigin(ctx) });
       out = "Noted for the next turn.";
+      break;
+    }
+    case "graph": {
+      out = await runGraphCommand(deps, sessionId, args, ctx);
       break;
     }
     default:

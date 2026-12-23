@@ -705,6 +705,7 @@ const SESSION_EVENT_KINDS: ReadonlySet<string> = new Set([
   "session.deleted",
   "session.mode_changed",
   "session.model_changed",
+  "session.graph_changed",
   "session.turn_started",
   "session.turn_ended",
   "session.read",

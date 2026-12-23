@@ -10,6 +10,7 @@ import { appendTranscript } from "../src/core/transcript.ts";
 import { buildHandoverSeed } from "../src/core/handover.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
 import { forkSession } from "../src/daemon/sessions/fork.ts";
+import { readGraphSwitch, setGraphSwitch } from "../src/daemon/sessions/graph-switch.ts";
 import { runRewind } from "../src/daemon/sessions/rewind-command.ts";
 import type { SessionDeps } from "../src/daemon/sessions/turns.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
@@ -106,6 +107,17 @@ describe("sessions.fork", () => {
       const srcNext = s.sessions.beginTurn(s.src);
       expect(srcNext.previousRunId).toBe(s.t2);
       expect(srcNext.handoverUntilSeq).toBeUndefined();
+    } finally {
+      s.db.close();
+    }
+  });
+
+  test("a fork keeps the source session's /graph switch", async () => {
+    const s = await setup("graph");
+    try {
+      setGraphSwitch(s.db, s.src, true);
+      const out = (await forkSession(s.deps, ctx(["read", "operate"]), { sessionId: s.src, checkpointId: s.id, mode: "conversation" })) as { session: { sessionId: string } };
+      expect(readGraphSwitch(s.db, out.session.sessionId)).toBe(true);
     } finally {
       s.db.close();
     }

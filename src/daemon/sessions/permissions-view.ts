@@ -1,5 +1,4 @@
-import { effectiveCodeGraph } from "../../config/code-graph-config.ts";
-import { catalogExecOpts } from "../../tools/code-graph-registry.ts";
+import { sessionToolOpts } from "./graph-switch.ts";
 import { loadProjectPolicy, policyFilePath } from "../../gateway/policy.ts";
 import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
 import { mergePermissions, PERM_CATEGORIES, PERM_MODES, type MergedPermissions } from "../../gateway/permissions/config.ts";
@@ -21,7 +20,7 @@ export function resolveSessionPermissions(deps: SessionDeps, sessionId: string):
     session.effort ? { effort: session.effort } : undefined,
   );
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode)).registry.version);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, sessionToolOpts(deps, sessionId, live.op).registry.version);
   const policyNote =
     policy.status === "approved"
       ? `project policy approved (${policyFilePath(session.projectRoot)})`

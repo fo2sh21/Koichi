@@ -10,14 +10,13 @@ import type { GraphExecutorOptions, PromptOrigin, PromptPart } from "../../graph
 import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
-import { effectiveCodeGraph } from "../../config/code-graph-config.ts";
 import type { ToolCatalog } from "../../tools/catalog.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
-import { catalogExecOpts } from "../../tools/code-graph-registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
+import { sessionToolOpts } from "./graph-switch.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
 import { rewindMemory } from "../../core/rewind-memory.ts";
@@ -93,7 +92,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   }
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
-  const toolOpts = catalogExecOpts(deps.catalog, effectiveCodeGraph(live.op.codeGraph, live.op.codeMode));
+  const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, toolOpts.registry.version);
   const permissions = mergePermissions(
     DEFAULT_TABLE,

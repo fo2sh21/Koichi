@@ -3,6 +3,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
+import { carryGraphSwitch } from "./graph-switch.ts";
 import { requireApproveScope, toSession } from "./methods.ts";
 import { runRewind, type RewindReport } from "./rewind-command.ts";
 import { assertNotBusy, requireSession, type SessionDeps } from "./turns.ts";
@@ -51,6 +52,7 @@ export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: 
     { fromSessionId: p.sessionId, checkpointId, runId: ckpt.run_id, cutSeq: ckpt.seq },
     { actor: "kernel" },
   );
+  carryGraphSwitch(deps.db, p.sessionId, rec.sessionId);
   carryLedgerToFork(deps.db, p.sessionId, rec.sessionId, { runId: ckpt.run_id, eventId: ckpt.event_id, seq: ckpt.seq });
   return {
     session: toSession(rec),
