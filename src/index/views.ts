@@ -53,15 +53,21 @@ function nodeByHandle(svc: IndexService, handle: string): NodeRow | null {
 
 export async function findSymbolView(svc: IndexService, query: string, kind?: string, limit = 15): Promise<string> {
   await ready(svc);
-  const hits = searchSymbols(svc.db, query, { kind, limit, rank: cachedRank(svc) });
-  if (hits.length === 0) return `no symbol matches "${query}"${kind ? ` with kind ${kind}` : ""}${partial(svc)}`;
+  const known = kind === undefined || svc.db.query("SELECT 1 FROM nodes WHERE local = 0 AND kind = ? LIMIT 1").get(kind) !== null;
+  const note = known ? "" : `kind "${kind}" is not in this index (kinds: ${kindsOf(svc).join(", ")}); searched every kind\n`;
+  const hits = searchSymbols(svc.db, query, { kind: known ? kind : undefined, limit, rank: cachedRank(svc) });
+  if (hits.length === 0) return `${note}no symbol matches "${query}"${kind && known ? ` with kind ${kind}` : ""}${partial(svc)}`;
   await svc.verify([...new Set(hits.map((h) => h.path))]);
   const texts = new Map<string, string[]>();
   const out = hits.map((h) => {
     if (!texts.has(h.path)) texts.set(h.path, (fileText(svc, h.path) ?? "").split("\n"));
     return `${h.handle}  ${h.kind}  L${h.line}-${h.endLine}  ${signature(texts.get(h.path)!, h.line)}`;
   });
-  return out.join("\n") + partial(svc);
+  return note + out.join("\n") + partial(svc);
+}
+
+function kindsOf(svc: IndexService): string[] {
+  return (svc.db.query("SELECT DISTINCT kind FROM nodes WHERE local = 0 ORDER BY kind").all() as { kind: string }[]).map((r) => r.kind);
 }
 
 const IMPORT_START = /^\s*(import\b|from\s+\S+\s+import\b|export\s+(\*|\{[^}]*\}?|type\s+\{)[^;]*\bfrom\b|(const|let|var)\s+\S+\s*=\s*require\()/;
