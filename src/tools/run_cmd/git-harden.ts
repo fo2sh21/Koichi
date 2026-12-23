@@ -1,8 +1,8 @@
 import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../git/hardened.ts";
-import { lineEndingGitEnv } from "../git/identity.ts";
+import { lineEndingGitEnv, userGitEnv } from "../git/identity.ts";
 import { gitDriverOverrides } from "../git/drivers.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
-import { exeBaseOf } from "./table.ts";
+import { exeBaseOf, gitSubcommand } from "./table.ts";
 import type { StageSpec } from "./exec.ts";
 
 export interface GitHardenOpts {
@@ -10,6 +10,13 @@ export interface GitHardenOpts {
   cwd: string;
   baseEnv: Record<string, string>;
   stateDir?: string;
+}
+
+// A rebase that stops for a missing committer or an editor leaves the repo half rebased. The author is left alone: each commit keeps its own.
+function rebaseEnv(gitBin: string, emptyHooksDir: string, opts: GitHardenOpts): Record<string, string> {
+  const user = userGitEnv(gitBin, opts.cwd, emptyHooksDir, opts.projectRoot);
+  const committer = Object.fromEntries(Object.entries(user).filter(([key]) => key.startsWith("GIT_COMMITTER_")));
+  return { ...committer, GIT_EDITOR: ":" };
 }
 
 export async function hardenGitStageSpecs(
@@ -31,7 +38,13 @@ export async function hardenGitStageSpecs(
     ...lineEndingGitEnv(gitRes.path, opts.cwd, emptyHooksDir, opts.projectRoot),
   };
   const overrides = await gitDriverOverrides(gitRes.path, opts.cwd, env, emptyHooksDir);
-  return specs.map((spec, i) =>
-    gitAt.has(i) ? { ...spec, args: hardenGitArgs(spec.args, emptyHooksDir, overrides), env } : spec,
-  );
+  return specs.map((spec, i) => {
+    if (!gitAt.has(i)) return spec;
+    const rebase = gitSubcommand(rawArgv[i]!.slice(1))[0] === "rebase";
+    return {
+      ...spec,
+      args: hardenGitArgs(spec.args, emptyHooksDir, overrides),
+      env: rebase ? { ...env, ...rebaseEnv(gitRes.path, emptyHooksDir, opts) } : env,
+    };
+  });
 }
