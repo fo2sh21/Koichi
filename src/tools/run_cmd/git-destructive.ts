@@ -50,6 +50,12 @@ function restoreDestroys(args: readonly string[]): boolean {
   return !staged || worktree;
 }
 
+const PUSH_OVERWRITES = /^(--(force|de|m|pru)|[+:].)/;
+
+function pushDestroys(args: readonly string[]): boolean {
+  return args.some((a) => PUSH_OVERWRITES.test(a)) || shortFlagHas(args, "f") || shortFlagHas(args, "d");
+}
+
 function subDestroys(sub: string, args: readonly string[], gitCwd: string): boolean {
   switch (sub) {
     case "reset":
@@ -66,6 +72,12 @@ function subDestroys(sub: string, args: readonly string[], gitCwd: string): bool
       return stashDestroys(args);
     case "branch":
       return branchDestroys(args);
+    case "rebase":
+      return true;
+    case "push":
+    case "send-pack":
+    case "http-push":
+      return pushDestroys(args);
     default:
       return false;
   }

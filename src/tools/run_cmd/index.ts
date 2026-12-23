@@ -28,7 +28,6 @@ import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf, GIT_VALUED_GLOBALS, gitSubcommand, isGitConfigRead } from "./table.ts";
 
-const DENIED_GIT_WRITES = new Set(["commit", "push", "rebase"]);
 const GIT_REF_WRITERS = new Set([
   "update-ref",
   "symbolic-ref",
@@ -68,6 +67,11 @@ function gitConfigOverrideReason(argv: readonly string[]): string | null {
   return null;
 }
 
+// --exec hides a command from every other check here, and --interactive waits for an editor nobody can use.
+function rebaseRunsHiddenCommand(args: readonly string[]): boolean {
+  return args.some((a) => /^-[^-XsCS]*[xi]/.test(a) || /^--(ex|in|ed)/.test(a));
+}
+
 function deniedGitWriteReason(argv: readonly string[]): string | null {
   if (argv.length === 0 || exeBaseOf(argv[0]!) !== "git") return null;
   let i = 1;
@@ -82,8 +86,11 @@ function deniedGitWriteReason(argv: readonly string[]): string | null {
       i += 1;
       continue;
     }
-    if (!DENIED_GIT_WRITES.has(a)) return null;
-    return a === "commit" ? "git commit is denied in run_cmd; use the git_commit tool instead" : `git ${a} is denied in run_cmd; ask the user instead`;
+    if (a === "commit") return "git commit is denied in run_cmd; use the git_commit tool instead";
+    if (a === "rebase" && rebaseRunsHiddenCommand(argv.slice(i + 1))) {
+      return "git rebase --exec and --interactive are denied in run_cmd; rebase without them and run the command as its own step";
+    }
+    return null;
   }
   return null;
 }
@@ -228,6 +235,7 @@ function checkRunCmd(
     for (const inner of wrappedArgvs(stage.argv)) {
       const innerDeny = gitConfigOverrideReason(inner) ?? deniedGitWriteReason(inner);
       if (innerDeny) return { reason: innerDeny };
+      if (gitDestroysWork(inner, cwdAbs)) irreversible = true;
     }
     const channelDeny = channelDenyReason(stage.argv, { stateDir: opts?.stateDir, cwdAbs });
     if (channelDeny) return { reason: channelDeny };
