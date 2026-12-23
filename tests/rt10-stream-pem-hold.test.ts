@@ -57,6 +57,22 @@ describe("streamed PEM hold replays rejected text and matches token grammar", ()
     }
   });
 
+  test("a short word inside a space-joined key with a header line does not end the hold", () => {
+    for (const sep of [" ", "\t"]) {
+      const body = [lines[0]!, "Ab3dE7g", lines[1]!, lines[2]!];
+      const text = `see ${[B, "Proc-Type: 4,ENCRYPTED", "", ...body].join(sep)} and later text ${"w ".repeat(20000)}done`;
+      const whole = scrubStringWithFlag(text).out;
+      for (const size of [1, 7, 200]) {
+        const out = streamBySize(text, size);
+        for (const l of lines.slice(0, 3)) {
+          expect(whole).not.toContain(l.slice(0, 20));
+          expect(out).not.toContain(l.slice(0, 20));
+        }
+        expect(out).toEndWith("w done");
+      }
+    }
+  });
+
   test("60k single-line key body stays fast and is scrubbed", () => {
     const text = `${B}\n${"QUJD".repeat(15000)}\n${E} end`;
     const t0 = performance.now();

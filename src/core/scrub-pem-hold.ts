@@ -70,6 +70,8 @@ export class PemHold {
   private metaHasDash = false;
   private metaLen = 0;
   private metaRun = 0;
+  private headerLeft = -1;
+  private headerShorts = 0;
   private endLen = 0;
   private endDashCount = 0;
   private backslashes = 0;
@@ -125,6 +127,7 @@ export class PemHold {
       }
 
       if (this.phase === "sep") {
+        this.stepHeader(c);
         if (isSepWs(ch, c)) {
           this.sepUnits++;
           if (this.sepUnits > MAX_SEP_UNITS) return this.reject(ch, chunk.slice(i + 1));
@@ -160,18 +163,21 @@ export class PemHold {
       if (this.phase === "b64") {
         if (isB64Char(c)) {
           if (this.tokEqCount > 0) return this.reject(ch, chunk.slice(i + 1));
+          this.stepHeader(c);
           this.tokCoreLen++;
           this.tok += ch;
           continue;
         }
         if (c === 61) {
           if (this.tokEqCount >= 2 || this.tokCoreLen === 0) return this.reject(ch, chunk.slice(i + 1));
+          this.stepHeader(c);
           this.tokEqCount++;
           this.tok += ch;
           continue;
         }
         if (isSepWs(ch, c)) {
           if (!this.finishB64Token(ch)) return this.reject(ch, chunk.slice(i + 1));
+          this.stepHeader(c);
           continue;
         }
         return this.reject(ch, chunk.slice(i + 1));
@@ -234,6 +240,7 @@ export class PemHold {
             this.tokEqCount = 0;
             this.metaCount++;
             this.metaRun = 0;
+            this.headerLeft = MAX_META_LEN - this.metaLen;
             this.phase = "b64";
           }
         } else {
@@ -284,7 +291,7 @@ export class PemHold {
       const replay = this.takeUnmatched() + trailingSlashes;
       return replay;
     }
-    if (this.phase === "b64") {
+    if (this.phase === "b64" && (this.tokCoreLen >= 16 || this.headerShorts === 0)) {
       if (this.tokCoreLen >= 16 && !this.hasShort) {
         this.pending = "";
         this.tok = "";
@@ -322,6 +329,7 @@ export class PemHold {
 
   private handleEscapedNewline(delim: string): boolean {
     if (this.phase === "sep") {
+      this.headerLeft = -1;
       this.sepUnits++;
       if (this.sepUnits > MAX_SEP_UNITS) return false;
       this.pending += delim;
@@ -342,15 +350,22 @@ export class PemHold {
       return this.finishB64Token(delim);
     }
     if (this.phase === "b64") {
-      return this.finishB64Token(delim);
+      const ok = this.finishB64Token(delim);
+      this.headerLeft = -1;
+      return ok;
     }
     return false;
+  }
+
+  private stepHeader(c: number): void {
+    if (this.headerLeft >= 0) this.headerLeft = c === 13 || c === 10 ? -1 : this.headerLeft - 1;
   }
 
   private finishB64Token(delim: string): boolean {
     if (this.hasShort) return false;
     if (this.tokCoreLen >= 16) {
       this.hasChunk = true;
+      this.headerShorts = 0;
       this.pending = delim;
       this.pendingSensitive = false;
       this.tok = "";
@@ -361,9 +376,11 @@ export class PemHold {
       return true;
     }
     if (this.hasChunk && this.tokCoreLen >= 1) {
-      this.hasShort = true;
+      // Whole-text matching lets a space-joined header line run on over short words, so key lines may still follow.
+      if (this.headerLeft >= 0) this.headerShorts++;
+      else this.hasShort = true;
       this.pending += this.tok + delim;
-      this.pendingSensitive = true;
+      this.pendingSensitive = this.headerShorts + (this.hasShort ? 1 : 0) === 1;
       this.tok = "";
       this.tokCoreLen = 0;
       this.tokEqCount = 0;
