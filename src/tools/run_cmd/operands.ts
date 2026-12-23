@@ -178,8 +178,13 @@ export function resolveOperandAbs(raw: string, cwdAbs: string): { criticalMsys: 
   return { criticalMsys: false, abs };
 }
 
+const GIT_HISTORY_COMMANDS = new Set(["log", "shortlog", "rev-list", "show"]);
+const GIT_TEXT_FLAGS = new Set(["--grep", "--author", "--committer", "--since", "--until", "--after", "--before"]);
+const GIT_ATTACHED_TEXT_FLAGS = new Set([...GIT_TEXT_FLAGS, "--format", "--pretty"]);
+
 export function stageOperandCandidates(exeBase: string, argv: readonly string[]): string[] {
   const out: string[] = [];
+  const searchesHistory = exeBase === "git" && GIT_HISTORY_COMMANDS.has(argv[1] ?? "");
   let endOfFlags = false;
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -193,7 +198,8 @@ export function stageOperandCandidates(exeBase: string, argv: readonly string[])
     }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
-      if (eq > 0) out.push(a.slice(eq + 1));
+      if (searchesHistory && eq < 0 && GIT_TEXT_FLAGS.has(a)) i += 1;
+      if (eq > 0 && !(searchesHistory && GIT_ATTACHED_TEXT_FLAGS.has(a.slice(0, eq)))) out.push(a.slice(eq + 1));
       continue;
     }
     if (a.startsWith("-")) continue;
