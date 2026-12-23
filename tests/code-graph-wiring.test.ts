@@ -51,7 +51,7 @@ test("with the code graph off the registry, prefix and transcript are exactly as
 });
 
 test("with the code graph on, the model gets the map, the tools, outline-first reads, and read_symbol counts as a read", async () => {
-  const reg = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
+  const reg = codeGraphRegistry(effectiveCodeGraph({ repoMap: true }, undefined));
   expect([...reg.tools.keys()].filter((n) => ["find_symbol", "outline", "read_symbol", "repo_map"].includes(n)).sort()).toEqual(["find_symbol", "outline", "read_symbol", "repo_map"]);
   expect(reg.version).not.toBe(defaultRegistry().version);
   const { root, stateDir } = project();

@@ -34,9 +34,9 @@ function effective(o: Parameters<typeof setup>[0]) {
 }
 
 describe("codeGraph and codeMode settings", () => {
-  test("everything is on by default", () => {
+  test("everything but the navigation tools and the map is on by default", () => {
     const { eff } = effective({});
-    expect(eff).toEqual({ enabled: true, repoMap: false, outlineFirstRead: true, historyTools: true, ledger: true, contextTools: true, lsp: { enabled: true, servers: {} }, codeMode: true });
+    expect(eff).toEqual({ enabled: true, repoMap: false, outlineFirstRead: true, navTools: false, historyTools: true, ledger: true, contextTools: true, lsp: { enabled: true, servers: {} }, codeMode: true });
   });
 
   test("each layer can turn the graph and code mode off", () => {

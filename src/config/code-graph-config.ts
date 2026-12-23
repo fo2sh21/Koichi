@@ -146,7 +146,7 @@ export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warni
 export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: CodeModeConfig | undefined): EffectiveCodeGraph {
   const enabled = graph?.enabled ?? true;
   const tools = enabled && (graph?.tools ?? true);
-  const nav = tools && (graph?.navTools ?? true);
+  const nav = tools && (graph?.navTools ?? graph?.repoMap === true);
   return {
     enabled,
     ...(tools || !enabled ? {} : { tools: false as const }),

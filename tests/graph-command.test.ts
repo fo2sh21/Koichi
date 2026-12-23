@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { APP_DIR, USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
@@ -16,6 +17,7 @@ import { runGraph } from "../src/graph/executor.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { closeIndexServices, indexServiceFor } from "../src/index/services.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
+import { codeGraphRegistry } from "../src/tools/code-graph-registry.ts";
 import { scripted } from "./scripted-provider.ts";
 
 const NAV = ["repo_map", "find_symbol", "outline", "read_symbol", "dependents"];
@@ -183,4 +185,13 @@ test("a conversation carries on across off, on and off again", async () => {
     if (i === 2) expect(JSON.stringify(provider.requests[0]!.body)).toContain("core.ts#load");
     previous = `turn-${i}`;
   }
+});
+
+test("the navigation tools are off by default, and an explicit repoMap still brings them", () => {
+  const names = (cg: Parameters<typeof effectiveCodeGraph>[0]) => [...codeGraphRegistry(effectiveCodeGraph(cg, undefined)).tools.keys()];
+  for (const t of NAV) expect(names(undefined)).not.toContain(t);
+  const s = setup();
+  for (const t of NAV) expect(s.tools().tools.has(t)).toBe(false);
+  expect(names({ repoMap: true })).toContain("repo_map");
+  expect(names({ repoMap: true, navTools: false })).not.toContain("repo_map");
 });

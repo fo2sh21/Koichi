@@ -72,7 +72,7 @@ describe("run_script (code mode, read-only profile)", () => {
     expect(prefix).toContain("confidently plan several independent calls up front");
     expect(prefix).toContain("or you are not sure, call the tools one at a time");
     expect(prefix).toContain("read_file");
-    expect(scriptToolNames(on)).toEqual(["context_expand", "context_file", "context_fold", "context_list", "current_time", "find_symbol", "history_expand", "history_find", "list_dir", "note_decision", "outline", "read_file", "read_symbol", "repo_map", "search_corpus"]);
+    expect(scriptToolNames(on)).toEqual(["context_expand", "context_file", "context_fold", "context_list", "current_time", "history_expand", "history_find", "list_dir", "note_decision", "read_file", "search_corpus"]);
     expect(prefix).toContain(`Script tools: ${scriptToolNames(on).join(", ")}.`);
     const off = codeGraphRegistry(effectiveCodeGraph(undefined, { enabled: false }));
     expect(off.tools.has("run_script")).toBe(false);

@@ -105,14 +105,14 @@ test("compact listings put one directory per line", () => {
 
 test("relations, seenReads and compactListDir switch off one at a time", () => {
   const warnings: string[] = [];
-  const raw = parseCodeGraph("t", { relations: false, seenReads: false, compactListDir: false }, warnings);
+  const raw = parseCodeGraph("t", { navTools: true, relations: false, seenReads: false, compactListDir: false }, warnings);
   expect(warnings).toEqual([]);
   const cg = effectiveCodeGraph(raw, undefined);
   expect({ r: cg.relations, s: cg.seenReads, c: cg.compactListDir }).toEqual({ r: false, s: false, c: false });
   const reg = codeGraphRegistry(cg);
   expect(reg.tools.get("list_dir")).toBe(defaultRegistry().tools.get("list_dir")!);
   expect(reg.tools.get("search_corpus")).toBe(searchCorpusSymbolsPlainTool);
-  const on = codeGraphRegistry(effectiveCodeGraph(undefined, undefined));
+  const on = codeGraphRegistry(effectiveCodeGraph({ navTools: true }, undefined));
   expect(on.tools.get("search_corpus")).toBe(searchCorpusSymbolsTool);
   expect(on.tools.get("list_dir")!.description).toContain("One line per directory");
   const off = effectiveCodeGraph({ enabled: false }, undefined);

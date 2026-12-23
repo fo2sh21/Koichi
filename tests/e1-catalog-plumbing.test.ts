@@ -31,9 +31,9 @@ describe("E1 tool catalog plumbing", () => {
     expect(catalogExecOpts(catalog, undefined)).toEqual({ registry: customBase });
     expect(catalogExecOpts(catalog, effectiveCodeGraph({ enabled: false }, undefined))).toEqual({ registry: customBase });
 
-    const cgBasic = effectiveCodeGraph({ enabled: true, outlineFirstRead: false }, undefined);
+    const cgBasic = effectiveCodeGraph({ enabled: true, outlineFirstRead: false, navTools: true }, undefined);
     const regBasic1 = catalog.forCodeGraph(cgBasic);
-    const regBasic2 = catalog.forCodeGraph({ enabled: true, outlineFirstRead: false, historyTools: true, ledger: true, contextTools: true });
+    const regBasic2 = catalog.forCodeGraph({ enabled: true, outlineFirstRead: false, dependents: true, historyTools: true, ledger: true, contextTools: true });
     expect(regBasic1).toBe(regBasic2);
     expect(regBasic1).not.toBe(customBase);
     expect(regBasic1.tools.has("custom_probe")).toBe(true);
