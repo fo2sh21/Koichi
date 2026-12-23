@@ -8,10 +8,11 @@ import { noteDecisionTool } from "./note-decision.ts";
 import { makeReadFileRangeTool } from "./read-file-outline.ts";
 import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.ts";
 import { runScriptTool } from "./run_script.ts";
-import { searchCorpusSymbolsPlainTool, searchCorpusSymbolsTool } from "./search-corpus-symbols.ts";
+import { searchCorpusSymbols } from "./search-corpus-symbols.ts";
 
 export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
   tools?: boolean;
+  navTools?: boolean;
   relations?: boolean;
   definitions?: boolean;
   compactListDir?: boolean;
@@ -40,6 +41,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
     forCodeGraph(cg) {
       if (!cg?.enabled) return base;
       const tools = cg.tools ?? true;
+      const nav = tools && cg.navTools !== false;
       const outline = tools && cg.outlineFirstRead;
       const relations = tools && cg.relations !== false;
       const definitions = tools && cg.definitions === true;
@@ -48,15 +50,15 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
       const history = cg.historyTools === true;
       const ledger = cg.ledger === true;
       const context = history && cg.contextTools === true;
-      const key = `${tools ? "tools" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}:${script ? "script" : "noscript"}${history ? ":history" : ""}${ledger ? ":ledger" : ""}${context ? ":context" : ""}`;
+      const key = `${nav ? "tools" : tools ? "nonav" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}:${script ? "script" : "noscript"}${history ? ":history" : ""}${ledger ? ":ledger" : ""}${context ? ":context" : ""}`;
       let reg = built.get(key);
       if (!reg) {
-        const readFile = makeReadFileRangeTool({ outline, symbols: tools, relations, definitions });
-        const search = relations ? searchCorpusSymbolsTool : searchCorpusSymbolsPlainTool;
+        const readFile = makeReadFileRangeTool({ outline, symbols: tools, nav, relations, definitions });
+        const search = searchCorpusSymbols({ relations, nav });
         const swap = (d: ToolDef): ToolDef =>
           d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
         const swapped = [...base.tools.values()].map(swap);
-        reg = createRegistry([...swapped, ...(tools ? CODE_GRAPH_TOOLS : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
+        reg = createRegistry([...swapped, ...(nav ? CODE_GRAPH_TOOLS : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
         built.set(key, reg);
       }
       return reg;
@@ -65,7 +67,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
   return catalog;
 }
 
-const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
+const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, navTools: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
 
 let defaultCatalogInstance: ToolCatalog | undefined;
 

@@ -98,8 +98,9 @@ async function outlineOf(abs: string, ctx: ToolContext): Promise<string | null> 
 }
 
 const OUTLINE_NOTE = "Outline only. Read a symbol with read_symbol path#Name (or path#Class.method), a range with start_line/end_line, or the whole file with full: true.";
+const OUTLINE_NOTE_RANGES = "Outline only. Read the lines you need with start_line/end_line, or the whole file with full: true.";
 
-export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; relations?: boolean; definitions?: boolean }): ToolDef {
+export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; nav?: boolean; relations?: boolean; definitions?: boolean }): ToolDef {
   return {
     ...readFileTool,
     version: "1.1.0",
@@ -137,7 +138,7 @@ export function makeReadFileRangeTool(o: { outline: boolean; symbols: boolean; r
       }
       const outline = await outlineOf(t.abs, ctx).catch(() => null);
       if (outline === null) return plain;
-      return { path: args.path, abs: t.abs, size_at_check: t.size, outline: true, content: `${outline}\n${OUTLINE_NOTE}` };
+      return { path: args.path, abs: t.abs, size_at_check: t.size, outline: true, content: `${outline}\n${o.nav === false ? OUTLINE_NOTE_RANGES : OUTLINE_NOTE}` };
     },
   };
 }

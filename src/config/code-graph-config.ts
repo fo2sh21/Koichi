@@ -8,6 +8,7 @@ export interface LspServerConfig {
 export interface CodeGraphConfig {
   enabled?: boolean;
   tools?: boolean;
+  navTools?: boolean;
   repoMap?: boolean;
   outlineFirstRead?: boolean;
   relations?: boolean;
@@ -34,6 +35,7 @@ export interface CodeModeConfig {
 export interface EffectiveCodeGraph {
   enabled: boolean;
   tools?: false;
+  navTools?: false;
   repoMap: boolean;
   outlineFirstRead: boolean;
   relations?: false;
@@ -86,8 +88,8 @@ function parseServers(path: string, raw: unknown, warnings: string[]): Record<st
   return servers;
 }
 
-type BoolField = "enabled" | "tools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin" | "staleReads" | "carryReads" | "foldRanges" | "listCheck" | "cleanFailures" | "breakPoints";
-const BOOL_FIELDS = new Set<string>(["enabled", "tools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin", "staleReads", "carryReads", "foldRanges", "listCheck", "cleanFailures", "breakPoints"]);
+type BoolField = "enabled" | "tools" | "navTools" | "repoMap" | "outlineFirstRead" | "relations" | "definitions" | "seenReads" | "compactListDir" | "historyTools" | "ledger" | "contextTools" | "autoPin" | "staleReads" | "carryReads" | "foldRanges" | "listCheck" | "cleanFailures" | "breakPoints";
+const BOOL_FIELDS = new Set<string>(["enabled", "tools", "navTools", "repoMap", "outlineFirstRead", "relations", "definitions", "seenReads", "compactListDir", "historyTools", "ledger", "contextTools", "autoPin", "staleReads", "carryReads", "foldRanges", "listCheck", "cleanFailures", "breakPoints"]);
 
 export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): CodeGraphConfig {
   const out: CodeGraphConfig = {};
@@ -143,10 +145,12 @@ export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warni
 export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: CodeModeConfig | undefined): EffectiveCodeGraph {
   const enabled = graph?.enabled ?? true;
   const tools = enabled && (graph?.tools ?? true);
+  const nav = tools && (graph?.navTools ?? true);
   return {
     enabled,
     ...(tools || !enabled ? {} : { tools: false as const }),
-    repoMap: tools && (graph?.repoMap ?? false),
+    ...(tools && !nav ? { navTools: false as const } : {}),
+    repoMap: nav && (graph?.repoMap ?? false),
     outlineFirstRead: tools && (graph?.outlineFirstRead ?? true),
     ...(tools && graph?.relations === false ? { relations: false as const } : {}),
     ...(tools && graph?.definitions === true ? { definitions: true as const } : {}),

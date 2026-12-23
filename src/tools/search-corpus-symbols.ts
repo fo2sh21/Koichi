@@ -15,13 +15,14 @@ export function identifierOf(args: { pattern?: unknown; path?: unknown }): strin
   return IDENT.test(p) ? p : null;
 }
 
-function makeSearchCorpusSymbolsTool(relations: boolean): ToolDef {
+function makeSearchCorpusSymbolsTool(relations: boolean, nav: boolean): ToolDef {
+  const symbol = nav ? "the enclosing symbol handle for read_symbol" : "the enclosing symbol";
   return {
     ...searchCorpusTool,
     version: relations ? "1.2.0" : "1.1.0",
     description: relations
-      ? "Search workspace text for a literal or regex pattern, returning path, line, text, and the enclosing symbol handle for read_symbol. An exact symbol name also returns its definition, callers and tests."
-      : "Search workspace text for a literal or regex pattern, returning path, line, text, and the enclosing symbol handle for read_symbol.",
+      ? `Search workspace text for a literal or regex pattern, returning path, line, text, and ${symbol}. An exact symbol name also returns its definition, callers and tests.`
+      : `Search workspace text for a literal or regex pattern, returning path, line, text, and ${symbol}.`,
     run: async (args, ctx) => {
       const out = (await searchCorpusTool.run(args, ctx)) as { matches?: { path: string; line: number; text: string }[] };
       if (!ctx.stateDir || !Array.isArray(out?.matches) || out.matches.length === 0) return out;
@@ -39,5 +40,11 @@ function makeSearchCorpusSymbolsTool(relations: boolean): ToolDef {
   };
 }
 
-export const searchCorpusSymbolsTool = makeSearchCorpusSymbolsTool(true);
-export const searchCorpusSymbolsPlainTool = makeSearchCorpusSymbolsTool(false);
+export const searchCorpusSymbolsTool = makeSearchCorpusSymbolsTool(true, true);
+export const searchCorpusSymbolsPlainTool = makeSearchCorpusSymbolsTool(false, true);
+const withoutNav = { relations: makeSearchCorpusSymbolsTool(true, false), plain: makeSearchCorpusSymbolsTool(false, false) };
+
+export function searchCorpusSymbols(o: { relations: boolean; nav: boolean }): ToolDef {
+  if (o.nav) return o.relations ? searchCorpusSymbolsTool : searchCorpusSymbolsPlainTool;
+  return o.relations ? withoutNav.relations : withoutNav.plain;
+}
