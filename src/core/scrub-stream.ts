@@ -24,6 +24,7 @@ export interface StreamScrubberDeps {
   ) => { spans: ReplacementSpan[]; hasSecret: boolean; holdFrom?: number | null; hold?: JsonHoldInfo | PatternHoldInfo | null };
   renderPrefix: (text: string, spans: readonly ReplacementSpan[], limit: number) => string;
   getMaxLoadedSecretLength: () => number;
+  secretEndAroundHeader: (text: string, start: number) => number;
 }
 
 type HoldKind = JsonHoldInfo["kind"];
@@ -130,7 +131,7 @@ export function createStreamScrubberClass(deps: StreamScrubberDeps) {
       if (cut <= 0) return "";
 
       const { spans, holdFrom, hold } = deps.collectAllSpans(this.buf, this.prevIsWord);
-      const pem = findUnclosedPemHeader(this.buf);
+      const pem = findUnclosedPemHeader(this.buf, deps.secretEndAroundHeader);
       if (pem && pem.start < cut && !(hold && hold.kind !== "pattern" && holdFrom !== undefined && holdFrom !== null && holdFrom < cut)) {
         const out = deps.renderPrefix(this.buf, spans, pem.start);
         const prevBefore = pem.start > 0 ? /\w/.test(this.buf[pem.start - 1]!) : this.prevIsWord;

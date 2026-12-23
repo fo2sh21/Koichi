@@ -47,7 +47,7 @@ describe("a long loaded secret does not weaken the other checks", () => {
 
   test("streamed results are the same before and after a long secret loads", () => {
     checkFixtures();
-    const inner = `{"api_key":"${"Zq7".repeat(400)}"} plain words `;
+    const inner = `{"api_key":"${"Zq7".repeat(400)}"} ${BEGIN} plain words `;
     const secret = `LONGHEAD_${"Lw4".repeat(1300)}${inner}LONGTAIL_9981`;
     registerLoadedSecret(secret);
     checkFixtures();
@@ -55,6 +55,18 @@ describe("a long loaded secret does not weaken the other checks", () => {
       const pad = "words and more words ".repeat(6000);
       const out = stream(`${pad}${secret} then ${pad}`, size);
       expect(out).toBe(`${pad}[REDACTED:VALUE] then ${pad}`);
+    }
+  });
+
+  test("a short secret holding a key header leaves no tail behind", () => {
+    const secret = `Hd8x_start ${BEGIN} plain words TailPart_77`;
+    registerLoadedSecret(secret);
+    const key = `${BEGIN}\n${LINE}\n${LINE}\n${END}`;
+    for (const size of [13, 400, 5000]) {
+      for (const pad of ["ab ", "words here ".repeat(9000)]) {
+        const text = `${pad}${secret} then ${key} after ${pad}`;
+        expect(stream(text, size)).toBe(`${pad}[REDACTED:VALUE] then [REDACTED:VALUE] after ${pad}`);
+      }
     }
   });
 

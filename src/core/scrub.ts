@@ -2,7 +2,7 @@ import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
 import { scanJsonSecretFieldValues, type JsonHoldInfo } from "./scrub-json-fields.ts";
-import { extendPemBody } from "./scrub-pem-span.ts";
+import { extendPemBody, secretEndAroundHeader } from "./scrub-pem-span.ts";
 import { findPatternHold, type PatternHoldInfo } from "./scrub-pattern-hold.ts";
 import { buildCleanProbe, stripTerminalEscapes } from "./scrub-probe.ts";
 import { MAX_HOLD_CHARS, createStreamScrubberClass, type ReplacementSpan } from "./scrub-stream.ts";
@@ -392,4 +392,5 @@ export const StreamScrubber = createStreamScrubberClass({
   collectAllSpans: (text, prevIsWord, atEnd) => collectAllSpans(text, prevIsWord, true, true, atEnd ?? false, MAX_HOLD_CHARS),
   renderPrefix,
   getMaxLoadedSecretLength: () => maxLoadedSecretLength,
+  secretEndAroundHeader: (text, start) => secretEndAroundHeader(text, start, loadedSecrets),
 });

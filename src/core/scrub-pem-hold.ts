@@ -11,7 +11,10 @@ const PEM_END_SUFFIX_RE = /-----END [A-Z ]*PRIVATE KEY-----$/;
 const END_PREFIX = "-----END ";
 const META_TARGETS = ["Proc-Type:", "DEK-Info:"] as const;
 
-export function findUnclosedPemHeader(text: string): { start: number; length: number } | null {
+export function findUnclosedPemHeader(
+  text: string,
+  secretEndAround: (text: string, start: number) => number = () => -1,
+): { start: number; length: number } | null {
   PEM_END_ANY_RE.lastIndex = 0;
   let afterLastEnd = 0;
   let m: RegExpExecArray | null;
@@ -19,9 +22,13 @@ export function findUnclosedPemHeader(text: string): { start: number; length: nu
     afterLastEnd = m.index + m[0].length;
   }
   PEM_BEGIN_RE.lastIndex = afterLastEnd;
-  const h = PEM_BEGIN_RE.exec(text);
-  if (!h) return null;
-  return { start: h.index, length: h[0].length };
+  let h: RegExpExecArray | null;
+  while ((h = PEM_BEGIN_RE.exec(text)) !== null) {
+    const secretEnd = secretEndAround(text, h.index);
+    if (secretEnd === -1) return { start: h.index, length: h[0].length };
+    PEM_BEGIN_RE.lastIndex = secretEnd;
+  }
+  return null;
 }
 
 export interface PemHoldResult {

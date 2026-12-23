@@ -53,7 +53,7 @@ const PEM_SHORT = String.raw`[A-Za-z0-9+/]{1,15}={0,2}`;
 const PEM_END = String.raw`-----END [A-Z ]*PRIVATE KEY-----`;
 const PEM_TAIL = `(?:${PEM_SEP}(?:(?:${PEM_SHORT}${PEM_SEP})?${PEM_END}|${PEM_SHORT}$))?`;
 const PEM_BODY = `(?:${PEM_SEP}${PEM_META}${PEM_CHUNK}(?:${PEM_SEP}${PEM_CHUNK}){0,400}${PEM_TAIL})?`;
-const PEM_PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----${PEM_BODY}`, "g");
+export const PEM_PRIVATE_KEY = new RegExp(String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----${PEM_BODY}`, "g");
 
 export const SECRET_VALUE_PATTERNS: readonly RegExp[] = Object.freeze([
   // Dashed and underscored keys (sk-ant-, sk-proj-). \b keeps "task-12345678" and "ask-then-write" out;
