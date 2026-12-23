@@ -1,4 +1,5 @@
 import type { EffectClass } from "../contracts.ts";
+import { isGhRead } from "../gh-read.ts";
 import { classifyVercelStage } from "./vercel.ts";
 import { stageReadPathOperands } from "./operands.ts";
 import { inlineCodeOf } from "./inline-code.ts";
@@ -312,7 +313,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (exe === "git" && rest.length > 0 && rest[0]!.startsWith("-") && gitHasUnsafeLeadingGlobal(rest)) return OPAQUE;
   if (exe === "git" && gitHasConfigOverride(rest)) return OPAQUE;
   if (exe === "git" && gitSubcommand(rest)[0] === "push") return EXTERNAL;
-  if (exe === "gh") return EXTERNAL;
+  if (exe === "gh") return isGhRead(rest) ? NETWORK : EXTERNAL;
   if ((exe === "npm" || exe === "bun" || exe === "pnpm" || exe === "yarn") && rest[0] === "publish") return EXTERNAL;
   if (exe === "vercel" || exe === "netlify") return EXTERNAL;
   if ((exe === "wrangler" || exe === "firebase") && rest[0] === "deploy") return EXTERNAL;
