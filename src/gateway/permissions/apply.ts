@@ -72,6 +72,13 @@ function askedCategories(mode: PermMode, facts: CallFacts, merged: MergedPermiss
   return cats.filter((category) => category !== "network");
 }
 
+// A toolset only adds tools whose own calls are still checked one by one.
+function smartToolsetAllow(tool: string, args: unknown, mode: PermMode, merged: MergedPermissions | undefined): PermissionVerdictInfo | null {
+  if (mode !== "smart" || tool !== "request_toolset") return null;
+  if (merged !== undefined && merged.source.smart.harnessConfig !== "default") return null;
+  return { mode, category: "harnessConfig", value: "allow", source: "default" };
+}
+
 export function decidePermissionOverride(input: {
   tool: string;
   mode: PermMode;
@@ -198,6 +205,8 @@ export function checkPermissionTable(input: {
     ...(classification.alsoEffects ? { alsoEffects: classification.alsoEffects } : {}),
     reversibility: input.reversibility,
   };
+  const toolset = smartToolsetAllow(input.tool, input.args, permMode, input.merged);
+  if (toolset) return { pass: true, tableAllow: toolset, classification };
   const permOverride = decidePermissionOverride({ tool: input.tool, mode: permMode, merged: input.merged, facts });
   if (permOverride.kind === "deny") {
     return {
