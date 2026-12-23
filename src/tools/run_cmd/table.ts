@@ -1,3 +1,4 @@
+import { changesSystem } from "./system-commands.ts";
 import type { EffectClass } from "../contracts.ts";
 import { isGhRead } from "../gh-read.ts";
 import { classifyVercelStage } from "./vercel.ts";
@@ -85,6 +86,7 @@ const SELF_CONFIG: StageClass = { effectClass: "self_config", readOnly: false, r
 const EXTERNAL: StageClass = { effectClass: "external_service", readOnly: false, runsProjectCode: false };
 const NETWORK: StageClass = { effectClass: "network_call", readOnly: false, runsProjectCode: false };
 const RUNS_CODE: StageClass = { effectClass: "process_spawn", readOnly: false, runsProjectCode: true };
+const SYSTEM: StageClass = { effectClass: "persistent_effect", readOnly: false, runsProjectCode: false };
 const DEFAULT: StageClass = { effectClass: "process_spawn", readOnly: false, runsProjectCode: false };
 
 export function exeBaseOf(argv0: string): string {
@@ -274,6 +276,7 @@ export function classifyStage(argv: string[]): StageClass {
   if (argv.length === 0) return OPAQUE;
   const exe = exeBaseOf(argv[0]!);
   const rest = argv.slice(1);
+  if (changesSystem(exe, rest)) return SYSTEM;
   if (exe === "agent-browser" || exe === "agent-desktop") {
     return classifyVercelStage(exe, rest);
   }
