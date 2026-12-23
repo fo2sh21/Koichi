@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dependentsView } from "../index/dependents.ts";
 import { indexServiceFor } from "../index/services.ts";
 import { findSymbolView, outlineView, readSymbolView, repoMapView } from "../index/views.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
@@ -60,6 +61,17 @@ export const repoMapTool: ToolDef = {
     const a = args as z.infer<typeof repoMapInputSchema>;
     return repoMapView(service(ctx), a.focus ?? [], a.budget ?? 1500);
   },
+};
+
+export const dependentsInputSchema = z.strictObject({ target: handle });
+
+export const dependentsTool: ToolDef = {
+  ...readOnly,
+  name: "dependents",
+  description: "What depends on a file or symbol (path or path#Name): direct users, the files that use those, and tests. Check it before a change that others rely on.",
+  inputSchema: dependentsInputSchema,
+  validate: deriveValidate(dependentsInputSchema, () => null),
+  run: (args, ctx) => dependentsView(service(ctx), (args as z.infer<typeof dependentsInputSchema>).target),
 };
 
 export const CODE_GRAPH_TOOLS: readonly ToolDef[] = [repoMapTool, findSymbolTool, outlineTool, readSymbolTool];

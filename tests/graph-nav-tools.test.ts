@@ -8,19 +8,19 @@ import { defaultCatalog } from "../src/tools/catalog.ts";
 import { codeGraphRegistry } from "../src/tools/code-graph-registry.ts";
 import type { ToolContext } from "../src/tools/contracts.ts";
 
-const NAV = ["repo_map", "find_symbol", "outline", "read_symbol"];
+const NAV = ["repo_map", "find_symbol", "outline", "read_symbol", "dependents"];
 const dirs: string[] = [];
 afterAll(async () => {
   await closeIndexServices();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-test("navTools false drops the four navigation tools and the start map, nothing else", () => {
+test("navTools false drops the navigation tools and the start map, nothing else", () => {
   const on = effectiveCodeGraph({ navTools: true, repoMap: true }, undefined);
   const off = effectiveCodeGraph({ navTools: false, repoMap: true }, undefined);
   expect(on.navTools).toBeUndefined();
   expect(on.repoMap).toBe(true);
-  expect(off).toEqual({ ...on, navTools: false, repoMap: false });
+  expect(off).toEqual({ ...on, dependents: undefined, navTools: false, repoMap: false });
   const a = codeGraphRegistry(on);
   const b = codeGraphRegistry(off);
   expect([...a.tools.keys()].filter((t) => !b.tools.has(t)).sort()).toEqual([...NAV].sort());

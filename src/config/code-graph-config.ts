@@ -36,6 +36,7 @@ export interface EffectiveCodeGraph {
   enabled: boolean;
   tools?: false;
   navTools?: false;
+  dependents?: true;
   repoMap: boolean;
   outlineFirstRead: boolean;
   relations?: false;
@@ -150,6 +151,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     enabled,
     ...(tools || !enabled ? {} : { tools: false as const }),
     ...(tools && !nav ? { navTools: false as const } : {}),
+    ...(tools && graph?.navTools === true ? { dependents: true as const } : {}),
     repoMap: nav && (graph?.repoMap ?? false),
     outlineFirstRead: tools && (graph?.outlineFirstRead ?? true),
     ...(tools && graph?.relations === false ? { relations: false as const } : {}),

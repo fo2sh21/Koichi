@@ -35,6 +35,7 @@ const NO_FILE_EFFECT = new Set([
   "read_symbol",
   "find_symbol",
   "repo_map",
+  "dependents",
   "todo",
   "ask_user",
   "current_time",

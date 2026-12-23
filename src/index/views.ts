@@ -28,12 +28,12 @@ async function ready(svc: IndexService, paths: readonly string[] = []): Promise<
   if (paths.length > 0) await svc.verify(paths);
 }
 
-function partial(svc: IndexService): string {
+export function partial(svc: IndexService): string {
   const s = svc.lastFull;
   return s && s.refused > 0 ? `\n(indexed ${s.listed - s.refused} / ${s.listed} files)` : "";
 }
 
-function fileText(svc: IndexService, rel: string): string | null {
+export function fileText(svc: IndexService, rel: string): string | null {
   const r = indexReader(svc.root, { stateDir: svc.stateDir })(rel);
   return r.ok ? r.text : null;
 }
@@ -70,10 +70,10 @@ function kindsOf(svc: IndexService): string[] {
   return (svc.db.query("SELECT DISTINCT kind FROM nodes WHERE local = 0 ORDER BY kind").all() as { kind: string }[]).map((r) => r.kind);
 }
 
-const IMPORT_START = /^\s*(import\b|from\s+\S+\s+import\b|export\s+(\*|\{[^}]*\}?|type\s+\{)[^;]*\bfrom\b|(const|let|var)\s+\S+\s*=\s*require\()/;
+export const IMPORT_START = /^\s*(import\b|from\s+\S+\s+import\b|export\s+(\*|\{[^}]*\}?|type\s+\{)[^;]*\bfrom\b|(const|let|var)\s+\S+\s*=\s*require\()/;
 const SKIPPABLE = /^\s*($|\/\/|#|\/\*|\*)/;
 
-function importBlock(lines: readonly string[]): [number, number] | null {
+export function importBlock(lines: readonly string[]): [number, number] | null {
   let first = 0;
   let last = 0;
   let depth = 0;

@@ -1,5 +1,5 @@
 import type { EffectiveCodeGraph } from "../config/code-graph-config.ts";
-import { CODE_GRAPH_TOOLS } from "./code_graph.ts";
+import { CODE_GRAPH_TOOLS, dependentsTool } from "./code_graph.ts";
 import { CONTEXT_TOOLS } from "./context.ts";
 import type { ToolDef } from "./contracts.ts";
 import { HISTORY_TOOLS } from "./history.ts";
@@ -13,6 +13,7 @@ import { searchCorpusSymbols } from "./search-corpus-symbols.ts";
 export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
   tools?: boolean;
   navTools?: boolean;
+  dependents?: boolean;
   relations?: boolean;
   definitions?: boolean;
   compactListDir?: boolean;
@@ -42,6 +43,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
       if (!cg?.enabled) return base;
       const tools = cg.tools ?? true;
       const nav = tools && cg.navTools !== false;
+      const dependents = nav && cg.dependents === true;
       const outline = tools && cg.outlineFirstRead;
       const relations = tools && cg.relations !== false;
       const definitions = tools && cg.definitions === true;
@@ -50,7 +52,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
       const history = cg.historyTools === true;
       const ledger = cg.ledger === true;
       const context = history && cg.contextTools === true;
-      const key = `${nav ? "tools" : tools ? "nonav" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}:${script ? "script" : "noscript"}${history ? ":history" : ""}${ledger ? ":ledger" : ""}${context ? ":context" : ""}`;
+      const key = `${nav ? "tools" : tools ? "nonav" : "ranges"}:${outline ? "outline" : "plain"}:${relations ? "rel" : "norel"}:${definitions ? "defs" : "nodefs"}:${compact ? "compact" : "list"}:${script ? "script" : "noscript"}${history ? ":history" : ""}${ledger ? ":ledger" : ""}${context ? ":context" : ""}${dependents ? ":deps" : ""}`;
       let reg = built.get(key);
       if (!reg) {
         const readFile = makeReadFileRangeTool({ outline, symbols: tools, nav, relations, definitions });
@@ -58,7 +60,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
         const swap = (d: ToolDef): ToolDef =>
           d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
         const swapped = [...base.tools.values()].map(swap);
-        reg = createRegistry([...swapped, ...(nav ? CODE_GRAPH_TOOLS : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
+        reg = createRegistry([...swapped, ...(nav ? CODE_GRAPH_TOOLS : []), ...(dependents ? [dependentsTool] : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
         built.set(key, reg);
       }
       return reg;
@@ -67,7 +69,7 @@ export function createToolCatalog(base: ToolRegistry): ToolCatalog {
   return catalog;
 }
 
-const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, navTools: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
+const EVERY_TOOL: CodeGraphShape = { enabled: true, outlineFirstRead: true, tools: true, navTools: true, dependents: true, codeMode: true, historyTools: true, contextTools: true, ledger: true };
 
 let defaultCatalogInstance: ToolCatalog | undefined;
 
