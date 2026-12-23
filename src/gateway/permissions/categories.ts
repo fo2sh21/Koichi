@@ -21,6 +21,7 @@ export interface CallFacts {
   inProjectRoot: boolean;
   outsideWrite: boolean;
   outsideReadOnly?: true;
+  webRead?: true;
   alsoEffects?: readonly EffectClass[];
   reversibility: Reversibility;
 }

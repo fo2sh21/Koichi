@@ -64,6 +64,14 @@ function defaultSmartMerged(): MergedPermissions {
   return cachedSmartMerged;
 }
 
+// A plain web read is free in smart unless the person set the network cell; whatever else the call does still counts.
+function askedCategories(mode: PermMode, facts: CallFacts, merged: MergedPermissions | undefined): PermCategory[] {
+  const cats = categoriesFor(facts);
+  if (mode !== "smart" || facts.webRead !== true) return cats;
+  if (merged !== undefined && merged.source.smart.network !== "default") return cats;
+  return cats.filter((category) => category !== "network");
+}
+
 export function decidePermissionOverride(input: {
   tool: string;
   mode: PermMode;
@@ -72,7 +80,7 @@ export function decidePermissionOverride(input: {
 }): PermissionOverride {
   const merged = input.merged ?? (input.mode === "smart" ? defaultSmartMerged() : undefined);
   if (!merged) return { kind: "default" };
-  const cats = categoriesFor(input.facts);
+  const cats = askedCategories(input.mode, input.facts, merged);
   if (cats.length === 0) return { kind: "default" };
   const eff = decide(input.mode, cats, merged.table);
   const defTableMode: PermMode = input.mode === "smart" ? "build" : input.mode;
@@ -186,6 +194,7 @@ export function checkPermissionTable(input: {
     inProjectRoot: input.inProjectRoot,
     outsideWrite: classification.outsideWrite,
     ...(classification.outsideReadOnly ? { outsideReadOnly: true as const } : {}),
+    ...(input.effectiveEffectClass === "network_call" && input.baseClassification?.readOnly === true ? { webRead: true as const } : {}),
     ...(classification.alsoEffects ? { alsoEffects: classification.alsoEffects } : {}),
     reversibility: input.reversibility,
   };
@@ -210,8 +219,8 @@ export function checkPermissionTable(input: {
 }
 
 function defaultTableAllows(mode: PermMode, merged: MergedPermissions | undefined, facts: CallFacts): boolean {
-  const cats = categoriesFor(facts);
-  if (cats.length === 0) return false;
+  const cats = askedCategories(mode, facts, merged);
+  if (cats.length === 0) return facts.webRead === true;
   return decide(mode, cats, merged?.table ?? DEFAULT_TABLE).value === "allow";
 }
 
