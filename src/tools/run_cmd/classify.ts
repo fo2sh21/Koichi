@@ -366,6 +366,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     readOnly,
     grantKey,
     outsideWrite,
+    ...(outsideWrite && readOnly && effectClass === "process_spawn" ? { outsideReadOnly: true as const } : {}),
     runsProjectCode,
   };
 }

@@ -20,6 +20,7 @@ export interface CallFacts {
   readOnly: boolean;
   inProjectRoot: boolean;
   outsideWrite: boolean;
+  outsideReadOnly?: true;
   reversibility: Reversibility;
 }
 
@@ -57,7 +58,7 @@ export function categoriesFor(facts: CallFacts): PermCategory[] {
       out.add("harnessConfig");
       break;
   }
-  if (!facts.inProjectRoot || facts.outsideWrite) out.add("writeOutside");
+  if (!facts.inProjectRoot || facts.outsideWrite) out.add(facts.outsideReadOnly === true ? "readOutside" : "writeOutside");
   if (facts.reversibility === "irreversible") out.add("irreversible");
   return [...out];
 }

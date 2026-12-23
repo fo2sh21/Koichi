@@ -121,6 +121,7 @@ export interface Classification {
   readOnly: boolean;
   grantKey: string;
   outsideWrite: boolean;
+  outsideReadOnly?: true;
   runsProjectCode: boolean;
 }
 

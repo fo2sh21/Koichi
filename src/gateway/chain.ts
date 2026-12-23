@@ -205,6 +205,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
           ...(baseClassification?.outsideWrite !== undefined
             ? { baseOutsideWrite: baseClassification.outsideWrite }
             : {}),
+          ...(baseClassification?.outsideReadOnly ? { baseOutsideReadOnly: true as const } : {}),
           inProjectRoot,
           reversibility,
         })

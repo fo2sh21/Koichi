@@ -4,6 +4,7 @@ export function reviewerMayAnswer(verdict: Verdict): boolean {
   if (verdict.verdict !== "ask") return false;
   if (verdict.permission?.value !== "review") return false;
   if (verdict.askScope === "policy_file" || verdict.askScope === "amendment") return false;
-  if (verdict.askScope === "outside_root" && verdict.classification !== undefined && verdict.classification.readOnly === false) return false;
+  const cls = verdict.classification;
+  if (verdict.askScope === "outside_root" && cls !== undefined && cls.readOnly === false && cls.outsideReadOnly !== true) return false;
   return true;
 }

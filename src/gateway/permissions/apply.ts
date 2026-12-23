@@ -185,6 +185,7 @@ export function checkPermissionTable(input: {
     readOnly: classification.readOnly,
     inProjectRoot: input.inProjectRoot,
     outsideWrite: classification.outsideWrite,
+    ...(classification.outsideReadOnly ? { outsideReadOnly: true as const } : {}),
     reversibility: input.reversibility,
   };
   const permOverride = decidePermissionOverride({ tool: input.tool, mode: permMode, merged: input.merged, facts });
@@ -216,7 +217,7 @@ function defaultTableAllows(mode: PermMode, merged: MergedPermissions | undefine
 export function planWriteTablePasses(
   opts: { mode: Mode; autoTier?: boolean; smart?: boolean; permissions?: MergedPermissions },
   def: ToolDef,
-  facts: { effectiveEffectClass: EffectClass; baseReadOnly?: boolean; baseOutsideWrite?: boolean; inProjectRoot: boolean; reversibility: Reversibility },
+  facts: { effectiveEffectClass: EffectClass; baseReadOnly?: boolean; baseOutsideWrite?: boolean; baseOutsideReadOnly?: true; inProjectRoot: boolean; reversibility: Reversibility },
 ): boolean {
   if (!opts.permissions) return false;
   const outcome = decidePermissionOverride({
@@ -229,6 +230,7 @@ export function planWriteTablePasses(
       readOnly: facts.baseReadOnly ?? facts.effectiveEffectClass === "read",
       inProjectRoot: facts.inProjectRoot,
       outsideWrite: facts.baseOutsideWrite ?? false,
+      ...(facts.baseOutsideReadOnly ? { outsideReadOnly: true as const } : {}),
       reversibility: facts.reversibility,
     },
   });

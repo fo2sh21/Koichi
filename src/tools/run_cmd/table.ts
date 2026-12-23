@@ -1,5 +1,6 @@
 import type { EffectClass } from "../contracts.ts";
 import { classifyVercelStage } from "./vercel.ts";
+import { stageReadPathOperands } from "./operands.ts";
 import { inlineCodeOf } from "./inline-code.ts";
 import { bunSubcommandIndex } from "./unwrap-tables.ts";
 
@@ -153,6 +154,13 @@ export function writesOutput(exe: string, a: string): boolean {
     return !ONLY_MATCHING_O.has(exe);
   }
   return WRITING_ARGS.has(a) || [...WRITING_ARGS].some((f) => f.startsWith("--") && a.startsWith(`${f}=`));
+}
+
+// GNU sort accepts any unambiguous prefix of --output and -o inside a flag cluster; uniq writes its second operand.
+function filterWritesOrRuns(exe: string, rest: string[]): boolean {
+  if (exe === "sort") return rest.some((a) => /^-[bcCdfghimMnrRsuVz]*o/.test(a) || a.startsWith("--o") || a.startsWith("--co"));
+  if (exe === "uniq") return stageReadPathOperands(exe, [exe, ...rest]).length > 1;
+  return exe === "rg" && rest.some((a) => a.startsWith("--hostname-bin"));
 }
 
 function isPython(exe: string): boolean {
@@ -367,6 +375,7 @@ export function classifyStage(argv: string[]): StageClass {
   ) {
     return READONLY;
   }
+  if (filterWritesOrRuns(exe, rest)) return DEFAULT;
   if (READONLY_TOOLS.has(exe)) return READONLY;
   if (exe === "find") return rest.some((a) => FIND_WRITE_FLAGS.has(a)) ? DEFAULT : READONLY;
   if (exe === "tsc" && isTscReadOnly(rest)) return READONLY;

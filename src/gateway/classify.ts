@@ -42,8 +42,10 @@ export function finalClassification(
 ): Classification {
   const outsideWrite = def.tier === "write" && !inProjectRoot;
   if (base) {
+    const { outsideReadOnly, ...rest } = base;
     return {
-      ...base,
+      ...rest,
+      ...(outsideReadOnly === true && finalClass === "process_spawn" ? { outsideReadOnly } : {}),
       effectClass: finalClass,
       readOnly: finalClass === "read" ? base.readOnly : false,
       outsideWrite: base.outsideWrite || outsideWrite,
