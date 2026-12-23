@@ -13,6 +13,8 @@ export interface IndexStats {
   removed: number;
   refused: number;
   flagged: number;
+  tooLarge: number;
+  otherCode: Record<string, number>;
   ms: number;
 }
 
@@ -35,7 +37,7 @@ export async function indexRepo(db: SqlDb, root: string, opts: IndexOpts): Promi
   const started = performance.now();
   const listing = listIndexable(root, { stateDir: opts.stateDir, maxBytes: opts.maxBytes });
   const known = fileRows(db);
-  const stats: IndexStats = { listed: listing.files.length, unchanged: 0, indexed: 0, removed: 0, refused: 0, flagged: 0, ms: 0 };
+  const stats: IndexStats = { listed: listing.files.length, unchanged: 0, indexed: 0, removed: 0, refused: 0, flagged: 0, tooLarge: listing.skipped.size, otherCode: listing.otherCode, ms: 0 };
   const gen = inTransaction(db, () => nextGeneration(db));
   const read1 = indexReader(root, { stateDir: opts.stateDir, maxBytes: opts.maxBytes });
   const seen = new Set<string>();

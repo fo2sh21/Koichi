@@ -11,6 +11,13 @@ export const LANG_BY_EXT: Readonly<Record<string, string>> = {
   ".py": "python", ".pyi": "python",
 };
 
+const OTHER_CODE: Readonly<Record<string, string>> = {
+  ".go": "Go", ".rs": "Rust", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".swift": "Swift", ".dart": "Dart",
+  ".c": "C", ".h": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".cs": "C#", ".fs": "F#", ".m": "Objective-C", ".mm": "Objective-C",
+  ".rb": "Ruby", ".php": "PHP", ".lua": "Lua", ".pl": "Perl", ".r": "R", ".jl": "Julia", ".ex": "Elixir", ".exs": "Elixir", ".erl": "Erlang", ".hs": "Haskell",
+  ".ml": "OCaml", ".clj": "Clojure", ".zig": "Zig", ".vue": "Vue", ".svelte": "Svelte", ".sql": "SQL", ".sh": "shell", ".ps1": "PowerShell",
+};
+
 export const MAX_FILE_BYTES = 1_000_000;
 export const MAX_AVG_LINE = 300;
 export const FLOOR_DIRS = new Set([".git", APP_DIR, ...LEGACY_APP_DIRS].map((d) => d.toLowerCase()));
@@ -25,6 +32,8 @@ export interface ListedFile {
 export interface Listing {
   files: ListedFile[];
   skipped: { ignored: number; floor: number; link: number; size: number };
+  /** Files in languages the index cannot read, counted by language. */
+  otherCode: Record<string, number>;
 }
 
 export interface ListOpts {
@@ -53,7 +62,7 @@ export function langOf(rel: string): string | undefined {
 export function listIndexable(rootIn: string, opts: ListOpts): Listing {
   const root = canonical(rootIn);
   const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES;
-  const out: Listing = { files: [], skipped: { ignored: 0, floor: 0, link: 0, size: 0 } };
+  const out: Listing = { files: [], skipped: { ignored: 0, floor: 0, link: 0, size: 0 }, otherCode: {} };
   const floor = canonicalFloorChecker(opts.stateDir, root);
   const rootLayers: IgnoreLayer[] = [];
   const exclude = join(root, ".git", "info", "exclude");
@@ -90,7 +99,11 @@ export function listIndexable(rootIn: string, opts: ListOpts): Listing {
         continue;
       }
       const lang = langOf(rel);
-      if (lang === undefined) continue;
+      if (lang === undefined) {
+        const other = OTHER_CODE[extname(rel).toLowerCase()];
+        if (other !== undefined) out.otherCode[other] = (out.otherCode[other] ?? 0) + 1;
+        continue;
+      }
       let st;
       try {
         st = statSync(abs);
