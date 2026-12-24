@@ -45,6 +45,8 @@ test("a program Koichi cannot parse goes to the reviewer when it names an outsid
       "mytool dest=../other/x",
       `mytool ${g.outside.replaceAll("\\", "/")}/x`,
       "node ../other/x.js",
+      "node ../other/x.js src/runtime/cli.ts --state-dir ../other/s",
+      "node ../other/src/runtime/cli.ts --state-dir ../other/s",
       "python gen.py ../other/out.txt",
     ],
     REVIEW,

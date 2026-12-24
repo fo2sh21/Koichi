@@ -121,7 +121,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     runsProjectCode = runsProjectCode || sc.runsProjectCode;
     if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots, rootReal, outsideMemo)) {
       outsideWrite = true;
-    } else if (!sc.readOnly && !isHarnessCli(stage.argv)) {
+    } else if (!sc.readOnly) {
       outsideUnclear ||= unparsedPathArgs(exeBaseOf(stage.argv[0]!), stage.argv).some((p) =>
         isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, cwd, p), ctx.extraRoots, rootReal, outsideMemo));
     }
