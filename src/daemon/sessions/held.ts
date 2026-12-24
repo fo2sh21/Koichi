@@ -4,9 +4,10 @@ import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } fr
 import type { ConnectionContext } from "../connection.ts";
 import { askTitle } from "../ask-title.ts";
 import { clip, scrubText, toolTitle } from "../project-items.ts";
+import { detailBudget, heldDetail } from "./held-detail.ts";
 import { throttleRejection } from "./approvals.ts";
 import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
-import { drainHeld } from "./held-run.ts";
+import { drainHeld, exactArgs } from "./held-run.ts";
 import { buildProvenance } from "./provenance.ts";
 import type { SessionRecord } from "./store.ts";
 import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
@@ -31,6 +32,8 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     humanOnly: call.humanOnly,
     ...(call.irreversible ? { irreversible: true } : {}),
     ...(call.recheck ? { recheck: true } : {}),
+    // The log has only a hash for a large write; the exact call has its text.
+    detail: proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : "",
     state: running ? "running" : call.answer ? "approved" : "waiting",
   };
 }
@@ -39,7 +42,14 @@ export function listHeld(deps: SessionDeps, params: { sessionId: string }): { se
   const now = requireSession(deps, params.sessionId).turn?.runId;
   const running = (c: HeldCall): boolean => now !== undefined && c.startedIn === now;
   const held = readHeld(deps.db, params.sessionId).filter((c) => stillOpen(c) || running(c));
-  return { sessionId: params.sessionId, held: held.map((c) => toWire(deps, c, running(c))) };
+  const fit = detailBudget();
+  return {
+    sessionId: params.sessionId,
+    held: held.map((c) => {
+      const wire = toWire(deps, c, running(c));
+      return { ...wire, detail: fit(wire.detail) };
+    }),
+  };
 }
 
 export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: ConnectionContext): HeldRespondResult {

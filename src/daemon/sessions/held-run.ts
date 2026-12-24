@@ -9,7 +9,8 @@ import { readHeld, wireHeldId, type HeldCall } from "./held-log.ts";
 import type { ActiveTurn, SessionRecord } from "./store.ts";
 import { logTurnEnded, readProposalArgs, settleTurn, turnExecBase, type SessionDeps } from "./turns.ts";
 
-function exactArgs(deps: SessionDeps, call: HeldCall): unknown {
+/** Null when the stored call no longer matches what was held. */
+export function exactArgs(deps: SessionDeps, call: HeldCall): unknown {
   const recipe: HeldArgsRecipe = {
     argsFrom: call.payload["argsFrom"] === "staged" ? "staged" : call.payload["argsFrom"] === "home" ? "home" : "log",
     exactHash: String(call.payload["exactHash"]),
