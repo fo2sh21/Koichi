@@ -1,5 +1,5 @@
 import type { Verdict } from "../../gateway/chain-types.ts";
-import { gatherEvidence, reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
+import { gatherEvidence, reviewAttempts, reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
 import { pinnedSession } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -19,6 +19,8 @@ export async function reviewCall(
     provider: opts.provider,
     model: opts.model,
     ...(opts.reviewer ? { reviewer: opts.reviewer } : {}),
+    attempts: reviewAttempts(opts.reviewer, opts.model),
+    ...(opts.signal ? { signal: opts.signal } : {}),
     verdict,
     tool: call.tool,
     args: call.args,

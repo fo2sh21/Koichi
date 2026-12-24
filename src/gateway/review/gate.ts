@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
-import { askReviewer } from "./call.ts";
+import { askReviewer, type ReviewReply } from "./call.ts";
 import { renderEvidence, type ReviewEvidence } from "./evidence.ts";
 import { countRefusals, findCachedReview, logReviewed, type ReviewOutcome } from "./history.ts";
 import { buildReviewInput, callHashFor, latestPersonTextId, personMessages, type ReviewInputParts } from "./input.ts";
@@ -12,6 +12,8 @@ import { reviewTargetKey } from "./target.ts";
 
 export interface ReviewerConfig {
   model?: string;
+  /** Asked when `model` fails twice. Defaults to the run's own model. */
+  fallbackModel?: string;
   timeoutMs?: number;
   maxInputChars?: number;
 }
@@ -35,6 +37,10 @@ export function resolveReviewerConfig(raw: unknown): ReviewerConfig {
     if (typeof rec.model !== "string" || rec.model.length === 0) throw new Error("reviewer.model must be a non-empty string");
     out.model = rec.model;
   }
+  if (rec.fallbackModel !== undefined) {
+    if (typeof rec.fallbackModel !== "string" || rec.fallbackModel.length === 0) throw new Error("reviewer.fallbackModel must be a non-empty string");
+    out.fallbackModel = rec.fallbackModel;
+  }
   if (rec.timeoutMs !== undefined) {
     if (typeof rec.timeoutMs !== "number" || !Number.isFinite(rec.timeoutMs) || rec.timeoutMs < REVIEWER_TIMEOUT_MIN || rec.timeoutMs > REVIEWER_TIMEOUT_MAX) {
       throw new Error(`reviewer.timeoutMs must be a number between ${REVIEWER_TIMEOUT_MIN} and ${REVIEWER_TIMEOUT_MAX}`);
@@ -48,6 +54,13 @@ export function resolveReviewerConfig(raw: unknown): ReviewerConfig {
     out.maxInputChars = rec.maxInputChars;
   }
   return out;
+}
+
+/** The reviewer model, the same one again, then a different one if there is one. */
+export function reviewAttempts(reviewer: ReviewerConfig | undefined, runModel: string): string[] {
+  const first = reviewer?.model ?? runModel;
+  const second = reviewer?.fallbackModel ?? runModel;
+  return second === first ? [first, first] : [first, first, second];
 }
 
 /**
@@ -77,6 +90,9 @@ export async function runReviewer(input: {
   refusal?: RefusalMode;
   graphId?: string;
   evidence?: ReviewEvidence;
+  /** Models to ask in turn until one answers. */
+  attempts?: readonly string[];
+  signal?: AbortSignal;
 }): Promise<Verdict> {
   const { db, runId, sessionId, verdict, tool, args, todo, proposalEventId, evidence } = input;
   if (!reviewerMayAnswer(verdict)) return verdict;
@@ -132,16 +148,27 @@ export async function runReviewer(input: {
   if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
 
   const shown = evidence ? withEvidence(built, evidence, verdict, maxInputChars) : { text: built.fullText, needsAsked: false, needsCut: false };
-  const { parsed, failure, model, ...usage } = await askReviewer({
-    provider: input.provider,
-    model: reviewerModel,
-    text: shown.text,
-    timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
-    ...(input.headers ? { headers: input.headers } : {}),
-  });
-  const used = { ...usage, cacheHit: false };
-  if (failure !== undefined || !parsed) {
-    const reason = failure ?? "reviewer-unavailable";
+  const used = { ...spent };
+  let reply: ReviewReply | undefined;
+  for (const candidate of input.attempts ?? [reviewerModel]) {
+    if (input.signal?.aborted) break;
+    reply = await askReviewer({
+      provider: input.provider,
+      model: candidate,
+      text: shown.text,
+      timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
+      ...(input.headers ? { headers: input.headers } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    used.tokensIn += reply.tokensIn;
+    used.tokensOut += reply.tokensOut;
+    used.costUsd += reply.costUsd;
+    if (reply.parsed) break;
+  }
+  const model = reply?.model ?? reviewerModel;
+  const parsed = reply?.parsed;
+  if (!parsed) {
+    const reason = reply?.failure ?? "reviewer-unavailable";
     return { ...settle("ask", reason, model, used), reason };
   }
   const { verdict: answer, reason: why } = parsed as { verdict: ReviewOutcome; reason: string };

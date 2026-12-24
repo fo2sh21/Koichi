@@ -17,11 +17,13 @@ export async function askReviewer(input: {
   text: string;
   timeoutMs: number;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
 }): Promise<ReviewReply> {
   const { provider, model, text, timeoutMs, headers } = input;
   const reply: ReviewReply = { model, tokensIn: 0, tokensOut: 0, costUsd: 0 };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const stop = input.signal ? AbortSignal.any([ctrl.signal, input.signal]) : ctrl.signal;
   try {
     const body = {
       model,
@@ -32,7 +34,7 @@ export async function askReviewer(input: {
       temperature: 0,
       max_tokens: 2000,
     };
-    const resp = await assembleResponse(provider.send({ body, toolNames: [], ...(headers ? { headers } : {}) }, ctrl.signal), {
+    const resp = await assembleResponse(provider.send({ body, toolNames: [], ...(headers ? { headers } : {}) }, stop), {
       toolNames: [],
       idPrefix: "review",
     });
