@@ -66,6 +66,7 @@ const HELP_LINES = [
   "  / commands · @ file paths · esc closes any overlay",
   "  approval: 1/y allow once · 2 allow for this session · 3 deny · n deny with a reason",
   "           or type a message and press enter to deny with those instructions",
+  "  held calls: tab to the list · y/n for each · a yes to all · enter sends the answers",
   "commands",
   "  /new /sessions /model /effort /mode /rename /folder /diff /help /quit",
   "  plus the daemon's commands in the / palette",

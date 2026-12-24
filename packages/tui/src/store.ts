@@ -28,6 +28,7 @@ export class TuiStore {
   private byItem = new Map<string, Row>();
   private live = new Map<string, { turnId: string; stream: LiveStream; text: string }>();
   private asks = new Map<string, OpenAsk>();
+  private heldRev = 0;
   private runningTurnId?: string;
   private mode?: string;
   private model?: string;
@@ -56,6 +57,7 @@ export class TuiStore {
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
+    this.heldRev = 0;
     this.runningTurnId = undefined;
     this.pending = null;
     this.title = undefined;
@@ -71,6 +73,7 @@ export class TuiStore {
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
+    this.heldRev = 0;
     this.runningTurnId = undefined;
     this.pending = null;
     this.title = undefined;
@@ -94,6 +97,7 @@ export class TuiStore {
     return {
       rows: [...this.rows, ...this.pendingRows(), ...this.liveRows()],
       asks: [...this.asks.values()],
+      heldRev: this.heldRev,
       turnState: this.asks.size > 0 ? "waiting" : this.runningTurnId !== undefined ? "running" : this.pending !== null ? "starting" : "idle",
       ...(this.runningTurnId !== undefined ? { runningTurnId: this.runningTurnId } : {}),
       ...(this.mode !== undefined ? { mode: this.mode } : {}),
@@ -149,6 +153,7 @@ export class TuiStore {
         break;
       case "turn.ended":
         if (this.runningTurnId === item.turnId) this.runningTurnId = undefined;
+        if (this.heldRev > 0) this.heldRev++;
         if (this.pending !== null) {
           this.rows.push({ kind: "user", key: `${key}-u`, turnId: item.turnId, text: this.pending });
           this.pending = null;
@@ -205,6 +210,13 @@ export class TuiStore {
         if (item.decision === "denied") this.settleTool(item.askId.replace(/^p/, ""), "denied", item.reason);
         break;
       }
+      case "action.held":
+        this.heldRev++;
+        this.settleTool(item.itemId, "held");
+        break;
+      case "held.answered":
+        this.heldRev++;
+        break;
       case "verifier":
         this.rows.push({ kind: "verifier", key, turnId: item.turnId, passed: item.passed, detail: item.detail });
         break;

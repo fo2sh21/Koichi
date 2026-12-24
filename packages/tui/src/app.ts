@@ -19,6 +19,8 @@ import { createBanner } from "./views/banner.ts";
 import { createWelcome, renderMainPane } from "./views/welcome.ts";
 import { createStatus } from "./views/status.ts";
 import { createInput } from "./views/input.ts";
+import { HeldController } from "./held.ts";
+import { createHeldPanel } from "./views/held.ts";
 
 export interface RunTuiOptions {
   sessionId?: string;
@@ -114,8 +116,10 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
   const welcome = createWelcome(ctx, theme);
   const status = createStatus(ctx, theme);
   const approvals = createApprovals(ctx, theme);
+  const heldPanel = createHeldPanel(ctx, theme);
   let host!: OverlayHost;
   let asks!: AskController;
+  let held!: HeldController;
   let statusExtra: { text: string; until: number } | null = null;
   let lastPaint = 0;
   let paintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -132,6 +136,8 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     approvals.node.visible = !host.askFullOpen;
     renderMainPane(transcript, welcome, isDraftSid(sid), snap, view, renderer.width, welcomeCount);
     approvals.render(snap.asks, asks.viewState());
+    heldPanel.node.visible = !host.askFullOpen;
+    heldPanel.render(held.viewState());
     status.render(isDraftSid(sid) && snap.title === undefined ? { ...snap, title: NEW_SESSION_TITLE } : snap, renderer.width, asks.denyMode() ? "deny: type a reason" : statusExtra?.text);
     host.renderAll();
   };
@@ -163,6 +169,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     submitPrompt(text);
   }, theme);
   asks = new AskController({ client, store, input, sid: () => sid ?? "", paint: () => paint(), showFull: (ask) => host.openAskFull(ask) });
+  held = new HeldController({ client, store, input, sid: () => sid, paint: () => paint(), width: () => renderer.width, showFull: (ask) => host.openAskFull(ask), onKey: () => asks.noteKey() });
 
   const submitPrompt = (raw: string): void => {
     const expanded = host.prepareSubmit(raw);
@@ -228,6 +235,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     setSid: (next) => { sid = next; },
     resetForSession: () => {
       asks.reset();
+      held.reset();
       host.resetForSession();
       input.clear();
     },
@@ -267,7 +275,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
       }
       return undefined;
     },
-    mode: () => asks.mode(),
+    mode: () => (held.focused ? "blocked" : asks.mode()),
     size: () => ({ width: renderer.width, height: renderer.height }),
     notify: () => paint(),
   }, theme);
@@ -276,6 +284,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
   root.add(transcript.node);
   root.add(welcome.node);
   root.add(approvals.node);
+  root.add(heldPanel.node);
   root.add(host.node);
   root.add(input.container);
   root.add(status.node);
@@ -291,6 +300,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid ?? "");
     host.syncHistory(snap.rows);
     if (snap.asks.length > 0) host.closeOverlays();
+    held.sync();
     asks.syncFocus();
     const running = snap.turnState === "running" || snap.turnState === "waiting";
     if (turnWasRunning && !running) void actions.refresh().then(() => schedulePaint());
@@ -340,6 +350,10 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
       void chord().catch((e) => report("command", e)).finally(() => paint());
       return;
     }
+    if (!host.hasOverlay() && held.key(key)) {
+      paint();
+      return;
+    }
     if (key.name !== "escape" && host.handleKey(key)) {
       paint();
       return;
@@ -350,7 +364,10 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
         paint();
         return;
       }
-      if (host.handleKey(key)) return;
+      if (host.handleKey(key)) {
+        paint();
+        return;
+      }
       if (snap.turnState !== "idle") {
         if (isDraftSid(sid)) paint(draftNoteFor("interrupt"));
         else void client.request("turn.interrupt", { sessionId: sid }).catch((e) => report("interrupt", e));

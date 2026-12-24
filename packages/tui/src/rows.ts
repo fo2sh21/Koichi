@@ -128,6 +128,8 @@ export type Snapshot = TuiSnapshot;
 export interface TuiSnapshot {
   rows: Row[];
   asks: OpenAsk[];
+  /** Grows when the held list may have changed. 0 while the session has held nothing. */
+  heldRev: number;
   turnState: TurnState;
   runningTurnId?: string;
   mode?: string;

@@ -93,6 +93,11 @@ export class AskController {
     this.viewedFull.clear();
   }
 
+  /** Keys pressed elsewhere must not answer an ask that opens under them. */
+  noteKey(): void {
+    this.lastEditorKeyAt = Date.now();
+  }
+
   needsFullView(ask: OpenAsk): boolean {
     return isReasonTruncated(ask.reviewReason) || isDiffTruncated(ask.diffPreview);
   }
