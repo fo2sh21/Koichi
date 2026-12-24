@@ -16,7 +16,7 @@ import { isHarnessCli } from "./channel-deny.ts";
 import { outwardEffects } from "./outward-effects.ts";
 import { classifyStage, exeBaseOf, grantArity } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
-import { stageWriteTargets } from "./stage-write-targets.ts";
+import { gateWriteTargets } from "./write-programs.ts";
 
 export interface RunCmdClassifyContext {
   projectRoot: string;
@@ -75,7 +75,7 @@ function stageOutsideWrite(
       if (outside(v)) return true;
     }
   }
-  for (const t of stageWriteTargets(exeBase, argv)) {
+  for (const t of gateWriteTargets(exeBase, argv)) {
     if (outside(t)) return true;
   }
   for (const t of stageReadPathOperands(exeBase, argv)) {

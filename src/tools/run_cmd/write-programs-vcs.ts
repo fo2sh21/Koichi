@@ -211,7 +211,8 @@ export function tarTargets(argv: readonly string[]): RawWriteTarget[] {
   const files: string[] = [];
   const dirs: string[] = [];
   for (let i = 1; i < argv.length; i++) {
-    const a = i === 1 && /^[A-Za-z]+$/.test(argv[1]!) ? `-${argv[1]}` : argv[i]!;
+    const bundled = i === 1 && /^[A-Za-z]+$/.test(argv[1]!);
+    const a = bundled ? `-${argv[1]}` : argv[i]!;
     if (a === "--") break;
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
@@ -230,12 +231,12 @@ export function tarTargets(argv: readonly string[]): RawWriteTarget[] {
       if (ch === "c" || ch === "r" || ch === "u" || ch === "A") write = true;
       else if (ch === "x") extract = true;
       else if (ch === "f" || ch === "C") {
-        const val = j + 1 < body.length ? body.slice(j + 1) : argv[++i];
+        const val = !bundled && j + 1 < body.length ? body.slice(j + 1) : argv[++i];
         if (val !== undefined) {
           if (ch === "f") files.push(val);
           else dirs.push(val);
         }
-        break;
+        if (!bundled) break;
       }
     }
   }

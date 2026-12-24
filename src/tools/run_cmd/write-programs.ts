@@ -1,4 +1,5 @@
 import { stageWriteTargets } from "./stage-write-targets.ts";
+import { gawkTargets, perlTargets, sedTargets } from "./write-programs-inplace.ts";
 import { gitTargets, tarTargets } from "./write-programs-vcs.ts";
 
 export interface RawWriteTarget { path: string; wholeTree: boolean; base?: string; }
@@ -111,88 +112,6 @@ function scanHybrid(argv: readonly string[], opts: HybridOpts = {}): HybridScan 
     res.positionals.push(a);
   }
   return res;
-}
-
-function sedTargets(argv: readonly string[]): RawWriteTarget[] {
-  let inPlace = false;
-  let scriptFlag = false;
-  let end = false;
-  const pos: string[] = [];
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (end) {
-      pos.push(a);
-      continue;
-    }
-    if (a === "--") {
-      end = true;
-      continue;
-    }
-    if (a === "--in-place" || a.startsWith("--in-place=")) {
-      inPlace = true;
-      continue;
-    }
-    if (a === "--expression" || a === "--file") {
-      scriptFlag = true;
-      i++;
-      continue;
-    }
-    if (a.startsWith("--expression=") || a.startsWith("--file=")) {
-      scriptFlag = true;
-      continue;
-    }
-    if (a.startsWith("--")) continue;
-    if (a.startsWith("-") && a.length > 1) {
-      for (let j = 1; j < a.length; j++) {
-        const ch = a[j]!;
-        if (ch === "i") {
-          inPlace = true;
-          break;
-        }
-        if (ch === "e" || ch === "f") {
-          scriptFlag = true;
-          if (j === a.length - 1) i++;
-          break;
-        }
-      }
-      continue;
-    }
-    pos.push(a);
-  }
-  return inPlace ? plain(scriptFlag ? pos : pos.slice(1)) : [];
-}
-
-function perlTargets(argv: readonly string[]): RawWriteTarget[] {
-  let inPlace = false;
-  let inline = false;
-  let end = false;
-  const pos: string[] = [];
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (end || !a.startsWith("-") || a === "-") {
-      pos.push(a);
-      continue;
-    }
-    if (a === "--") {
-      end = true;
-      continue;
-    }
-    if (a.startsWith("--")) continue;
-    for (let j = 1; j < a.length; j++) {
-      const ch = a[j]!;
-      if ("MmIFCDx".includes(ch)) break;
-      if (ch === "i") {
-        inPlace = true;
-        break;
-      }
-      if (ch === "e" || ch === "E") {
-        inline = true;
-        if (j === a.length - 1) i++;
-        break;
-      }
-    }
-  }
-  return inPlace ? plain(inline ? pos : pos.slice(1)) : [];
 }
 
 function modeTargets(argv: readonly string[], shortFlags: ReadonlySet<string>, extra: ReadonlySet<string>): RawWriteTarget[] {
@@ -313,11 +232,14 @@ function psPathTargets(argv: readonly string[], wholeTree = false): RawWriteTarg
   return plain(named.length > 0 ? named : scan.positionals.slice(0, 1), wholeTree);
 }
 
+const stagePaths = (exe: string, argv: readonly string[]): RawWriteTarget[] => plain(stageWriteTargets(exe, [...argv]));
+
 export function programWriteTargets(exe: string, argv: readonly string[]): RawWriteTarget[] {
   if (exe === "git") return gitTargets(argv);
   if (exe === "tar") return tarTargets(argv);
   if (exe === "sed") return sedTargets(argv);
   if (exe === "perl") return perlTargets(argv);
+  if (exe === "gawk" || exe === "awk") return [...gawkTargets(argv), ...stagePaths(exe, argv)];
   if (exe === "truncate") return plain(scanHybrid(argv, { valued: set("-s --size -r --reference") }).positionals);
   if (exe === "mkdir" || exe === "md") {
     const scan = scanHybrid(argv, { valued: set("-m --mode --context") });
@@ -346,7 +268,15 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
     return psPathTargets(argv);
   }
   if (exe === "ren" || exe === "rename" || exe === "rename-item" || exe === "rni") return psPathTargets(argv, true);
-  return stageWriteTargets(exe, [...argv]).map((path) => ({ path, wholeTree: false }));
+  return stagePaths(exe, argv);
+}
+
+// Every path a stage may write, for permission checks. The two parsers read arguments differently, so neither may replace the other.
+// Git is left out: its paths depend on -C, which the first parser already reports.
+export function gateWriteTargets(exe: string, argv: string[]): string[] {
+  const out = new Set(stageWriteTargets(exe, argv));
+  if (exe !== "git") for (const t of programWriteTargets(exe, argv)) out.add(t.path);
+  return [...out];
 }
 
 const PKG_VALUED_FLAGS = set("-p --package -c --call --cwd -C --dir --prefix --config --cache --store-dir --registry --filter -F --workspace --mode --tsconfig --jobs -j");
