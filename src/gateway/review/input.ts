@@ -37,9 +37,10 @@ function pendingTodoText(todo: readonly TodoItem[] | undefined): string {
   return pending.length > 0 ? pending.map((t) => `- [${t.status}] ${t.content}`).join("\n") : "(no open todos)";
 }
 
-export function personMessages(db: Database, runId: string): UserMessage[] {
+// A graph started without a prompt gets "Task: <graph id>", which nobody typed.
+export function personMessages(db: Database, runId: string, graphId?: string): UserMessage[] {
   try {
-    return chainUserMessages(db, runId);
+    return chainUserMessages(db, runId).filter((m) => graphId === undefined || m.text !== `Task: ${graphId}`);
   } catch {
     return [];
   }

@@ -1404,6 +1404,7 @@
                   "verdict": {
                     "enum": [
                       "allow",
+                      "refuse",
                       "ask"
                     ],
                     "type": "string"

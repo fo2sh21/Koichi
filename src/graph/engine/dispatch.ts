@@ -14,7 +14,7 @@ import { recordToolReadSet } from "../../tools/read-set.ts";
 import { afterCodeGraphTool } from "./code-graph-hooks.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
-import { appendToolResult, noteAppended, pinnedSession } from "./provider-turn.ts";
+import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { WatchdogTimeoutError, InterruptedError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, failSingleToolDirect, finishInterrupted } from "./outcomes.ts";
 import { pushObservation } from "./observations.ts";
@@ -23,7 +23,7 @@ import type { CursorFrame, GraphRunOutcome, PendingProposalState } from "./types
 import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } from "./dispatch-pending.ts";
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
-import { reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
+import { reviewCall } from "./dispatch-review.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
@@ -172,23 +172,9 @@ export async function dispatchSingleTool(
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
   verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalEventId });
 
-  if (reviewerMayAnswer(verdict) && opts.provider && opts.model) {
-    verdict = await runReviewer({
-      db,
-      runId,
-      sessionId: opts.sessionId ?? runId,
-      provider: opts.provider,
-      model: opts.model,
-      ...(opts.reviewer ? { reviewer: opts.reviewer } : {}),
-      verdict,
-      tool: toolName,
-      args: frozenArgs,
-      todo: rc.todo,
-      nodeId,
-      proposalEventId,
-      ...reviewHeaders(rc),
-    });
-  }
+  verdict = await reviewCall(rc, verdict, {
+    nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
+  });
 
   const stageDeferredIfNeeded = (): void =>
     stageDeferredPayload({ rc, verdict, formatted, frozenArgs, proposalEventId, deferredResumeMeta });
@@ -681,9 +667,4 @@ export async function dispatchSingleTool(
     result: { ok: true, output, eventId: resEv.id },
   };
 }
-
-function reviewHeaders(rc: RunContext): { headers?: Record<string, string> } {
-  const header = rc.opts.profile?.sessionHeader;
-  const sessionId = header ? pinnedSession(rc) : undefined;
-  return header && sessionId ? { headers: { [header]: sessionId } } : {};
-}
+

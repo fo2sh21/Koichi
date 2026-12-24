@@ -3,7 +3,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import { encodeTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import type { PromptPart } from "./types.ts";
 
-export const NO_HUMAN_PARTS: readonly PromptPart[] = [{ text: "", origin: "agent" }];
+const NO_HUMAN_PARTS: readonly PromptPart[] = [{ text: "", origin: "agent" }];
 
 /**
  * Matches run-level `promptParts` against one raw prompt by in-order substring

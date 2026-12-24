@@ -31,7 +31,7 @@ export interface ToolEditInfo {
 }
 
 export interface ToolReview {
-  verdict: "allow" | "ask";
+  verdict: "allow" | "refuse" | "ask";
   reason: string;
 }
 

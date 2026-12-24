@@ -3,7 +3,8 @@ import type { OpenAsk, Row, ToolReview } from "./rows.ts";
 export function reviewLine(review: ToolReview): string {
   const first = (review.reason.split("\n")[0] ?? "").replace(/\s+/g, " ").trim();
   const clipped = first.length > 240 ? `${first.slice(0, 239)}…` : first;
-  return review.verdict === "allow" ? `auto-approved: ${clipped}` : `reviewer asked: ${clipped}`;
+  const label = { allow: "auto-approved", refuse: "reviewer refused", ask: "reviewer asked" }[review.verdict];
+  return `${label}: ${clipped}`;
 }
 
 export const REVIEW_REASON_MAX_LINES = 8;
@@ -28,7 +29,7 @@ export function reviewReasonLines(reason: string, maxLines: number = REVIEW_REAS
 export function applyReviewed(
   rowsByItem: Map<string, Row>,
   asks: Map<string, OpenAsk>,
-  item: { itemId: string; verdict: "allow" | "ask"; reason: string },
+  item: { itemId: string; verdict: ToolReview["verdict"]; reason: string },
 ): void {
   const row = rowsByItem.get(item.itemId);
   if (row !== undefined && row.kind === "tool") row.review = { verdict: item.verdict, reason: item.reason };

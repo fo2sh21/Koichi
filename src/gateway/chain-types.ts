@@ -65,6 +65,7 @@ export interface Verdict {
   policyGrant?: { sha256: string; index: number };
   planCarve?: string;
   autoRoot?: string;
+  refusedBy?: "reviewer";
   reviewReason?: string;
   reviewerModel?: string;
 }

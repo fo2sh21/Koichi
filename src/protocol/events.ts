@@ -129,7 +129,7 @@ export const ToolReviewed = z.strictObject({
   type: z.literal("tool.reviewed"),
   turnId: TurnId,
   itemId: ItemId,
-  verdict: z.enum(["allow", "ask"]),
+  verdict: z.enum(["allow", "refuse", "ask"]),
   reason: z.string().min(1).max(1024),
   model: z.string().min(1).max(256),
 });

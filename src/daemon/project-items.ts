@@ -361,7 +361,7 @@ export function projectToolReviewed(row: LogEvent, payload: Record<string, unkno
   const askId = strField(payload, "askId");
   const verdict = strField(payload, "verdict");
   const reason = strField(payload, "reason");
-  if (askId === null || (verdict !== "allow" && verdict !== "ask") || reason === null) return null;
+  if (askId === null || (verdict !== "allow" && verdict !== "refuse" && verdict !== "ask") || reason === null) return null;
   if (REVIEWED_SKIP_REASONS.has(reason)) return null;
   const proposalId = askId.split(":")[2];
   if (proposalId === undefined || !/^[0-9]+$/.test(proposalId)) return null;

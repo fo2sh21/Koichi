@@ -56,7 +56,7 @@ function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void)
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { markStreamActivity } from "./guards.ts";
-import { hasDeliveredUserText, NO_HUMAN_PARTS, promptPartsFor } from "./prompt-parts.ts";
+import { hasDeliveredUserText, promptPartsFor } from "./prompt-parts.ts";
 
 export interface KernelTurn {
   proposals: ModelToolProposal[];
@@ -327,8 +327,6 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const filesOn = opts.profile?.instructionFiles !== "off";
   const rawPrompt = prompt && prompt.trim() !== "" ? prompt : transcript.length === 0 ? `Task: ${rc.persisted.manifest.id}` : "";
   const turnParts = promptPartsFor(rawPrompt, rc.opts.promptParts);
-  const invented = transcript.length === 0 && !(prompt && prompt.trim() !== "");
-  const storedParts = invented ? NO_HUMAN_PARTS : turnParts;
   const hasUserMessage = hasHumanMessage(inputs, turnParts ?? rc.opts.promptParts);
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
   const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
@@ -424,7 +422,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       filePlan?.commit();
       if (!prefix.stored) storeDbBlob(db, prefix.bytes);
       if (inputs.length > 0) {
-        const inStored = ingestTranscriptItems(db, inputs, storedParts);
+        const inStored = ingestTranscriptItems(db, inputs, turnParts);
         const inEvent = appendEvent(db, runId, "transcript.append", { items: inStored.meta }, { actor: "kernel" });
         recordUserRules(rc, inEvent.seq, inputs, inStored.items, turnParts);
         appended.push(...inStored.items);

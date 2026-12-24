@@ -1,12 +1,12 @@
-import { appendEvent } from "../../core/event-log.ts";
-import { assembleResponse } from "../../providers/assemble.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
+import { askReviewer } from "./call.ts";
+import { countRefusals, findCachedReview, logReviewed, type ReviewOutcome } from "./history.ts";
 import { buildReviewInput, callHashFor, latestPersonTextId, personMessages } from "./input.ts";
-import { REVIEW_SYSTEM, parseReviewerText } from "./prompt.ts";
 import { reviewerMayAnswer } from "./scope.ts";
+import { reviewTargetKey } from "./target.ts";
 
 export interface ReviewerConfig {
   model?: string;
@@ -47,74 +47,13 @@ export function resolveReviewerConfig(raw: unknown): ReviewerConfig {
   return out;
 }
 
-interface CachedReview {
-  verdict: "allow" | "ask";
-  reason: string;
-  reviewerModel: string;
-}
-
-function findCachedReview(db: Database, sessionId: string, callHash: string): CachedReview | null {
-  let rows: { payload: string }[];
-  try {
-    rows = db
-      .query(
-        "SELECT payload FROM events WHERE kind = 'approval.reviewed' AND json_extract(payload, '$.sessionId') = ? AND json_extract(payload, '$.callHash') = ? AND json_extract(payload, '$.reason') <> 'reviewer-unavailable' ORDER BY id DESC LIMIT 1",
-      )
-      .all(sessionId, callHash) as { payload: string }[];
-  } catch {
-    return null;
-  }
-  if (rows.length === 0) return null;
-  try {
-    const payload = JSON.parse(rows[0].payload) as { verdict?: unknown; reason?: unknown; reviewerModel?: unknown };
-    if ((payload.verdict === "allow" || payload.verdict === "ask") && typeof payload.reason === "string" && typeof payload.reviewerModel === "string") {
-      return { verdict: payload.verdict, reason: payload.reason, reviewerModel: payload.reviewerModel };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-function logReviewed(input: {
-  db: Database;
-  runId: string;
-  askId: string;
-  sessionId: string;
-  callHash: string;
-  category: string;
-  verdict: "allow" | "ask";
-  reason: string;
-  reviewerModel: string;
-  tokensIn: number;
-  tokensOut: number;
-  costUsd: number;
-  cacheHit: boolean;
-}): void {
-  appendEvent(
-    input.db,
-    input.runId,
-    "approval.reviewed",
-    {
-      askId: input.askId,
-      sessionId: input.sessionId,
-      callHash: input.callHash,
-      category: input.category,
-      verdict: input.verdict,
-      reason: input.reason,
-      reviewerModel: input.reviewerModel,
-      tokensIn: input.tokensIn,
-      tokensOut: input.tokensOut,
-      cacheHit: input.cacheHit,
-    },
-    {
-      actor: "kernel",
-      tokensIn: input.tokensIn,
-      tokensOut: input.tokensOut,
-      costUsd: input.costUsd,
-    },
-  );
-}
+/**
+ * What a refusal turns into. "hold": the caller cannot read a reason, so a person decides.
+ * "hold-repeats": the agent gets the reason once per target, then a person decides.
+ * "keep": nobody is there to ask, so refusing stands until the run is clearly stuck.
+ */
+export type RefusalMode = "hold" | "hold-repeats" | "keep";
+const MAX_REFUSALS = 10;
 
 export async function runReviewer(input: {
   db: Database;
@@ -130,12 +69,15 @@ export async function runReviewer(input: {
   nodeId: string;
   proposalEventId: number | undefined;
   headers?: Record<string, string>;
+  projectRoot?: string;
+  refusal?: RefusalMode;
+  graphId?: string;
 }): Promise<Verdict> {
-  const { db, runId, sessionId, provider, verdict, tool, args, todo, nodeId, proposalEventId } = input;
-  void nodeId;
+  const { db, runId, sessionId, verdict, tool, args, todo, proposalEventId } = input;
   if (!reviewerMayAnswer(verdict)) return verdict;
-  const category = verdict.permission?.category ?? "always_ask_class";
-  const person = personMessages(db, runId);
+  const person = personMessages(db, runId, input.graphId);
+  const personKey = latestPersonTextId(person) ?? "none";
+  const targetKey = reviewTargetKey({ tool, args, abs: verdict.abs, projectRoot: input.projectRoot });
   const callHash = callHashFor({
     sessionId,
     tool,
@@ -144,101 +86,54 @@ export async function runReviewer(input: {
     effectClass: verdict.effectiveEffectClass ?? "unknown",
     abs: verdict.abs,
     todo,
-    latestPersonTextId: latestPersonTextId(person),
+    latestPersonTextId: personKey,
   });
-  const askId = `review:${runId}:${proposalEventId ?? 0}`;
-  const timeoutMs = input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT;
-  const maxInputChars = input.reviewer?.maxInputChars ?? REVIEWER_MAX_INPUT_DEFAULT;
   const reviewerModel = input.reviewer?.model ?? input.model;
+  const spent = { tokensIn: 0, tokensOut: 0, costUsd: 0, cacheHit: false };
+
+  const settle = (outcome: ReviewOutcome, given: string, model: string, usage: typeof spent): Verdict => {
+    let result = outcome;
+    let reason = given;
+    if (outcome === "refuse") {
+      const mode = input.refusal ?? "hold";
+      const past = countRefusals(db, sessionId, personKey, targetKey);
+      if (mode === "hold") result = "ask";
+      else if (past.total >= MAX_REFUSALS) [result, reason] = ["ask", `refused ${past.total} calls already: ${given}`];
+      else if (mode === "hold-repeats" && past.sameTarget > 0) [result, reason] = ["ask", `refused twice: ${given}`];
+    }
+    logReviewed({
+      db, runId, sessionId, callHash, personKey, targetKey,
+      askId: `review:${runId}:${proposalEventId ?? 0}`,
+      category: verdict.permission?.category ?? "always_ask_class",
+      verdict: result, reason, reviewerModel: model,
+      ...usage,
+    });
+    const reviewed = { ...verdict, reviewReason: reason, reviewerModel: model };
+    if (result === "allow") return { ...reviewed, verdict: "allow", autoApprovedBy: "reviewer" };
+    if (result === "refuse") return { ...reviewed, verdict: "deny", refusedBy: "reviewer", reason: `the reviewer refused this call: ${reason}` };
+    return { ...reviewed, verdict: "ask" };
+  };
 
   const cached = findCachedReview(db, sessionId, callHash);
-  if (cached) {
-    logReviewed({
-      db, runId, askId, sessionId, callHash, category,
-      verdict: cached.verdict, reason: cached.reason, reviewerModel: cached.reviewerModel,
-      tokensIn: 0, tokensOut: 0, costUsd: 0, cacheHit: true,
-    });
-    if (cached.verdict === "allow") {
-      return { ...verdict, verdict: "allow", autoApprovedBy: "reviewer", reviewReason: cached.reason, reviewerModel: cached.reviewerModel };
-    }
-    return { ...verdict, verdict: "ask", reviewReason: cached.reason, reviewerModel: cached.reviewerModel };
-  }
+  if (cached) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
 
-  const built = buildReviewInput({ db, runId, tool, args, verdict, todo, maxInputChars, person });
-  if ("oversize" in built) {
-    logReviewed({
-      db, runId, askId, sessionId, callHash, category,
-      verdict: "ask", reason: "reviewer-oversize", reviewerModel,
-      tokensIn: 0, tokensOut: 0, costUsd: 0, cacheHit: false,
-    });
-    return { ...verdict, verdict: "ask", reason: "reviewer-oversize", reviewReason: "reviewer-oversize", reviewerModel };
-  }
-
-  let text = "";
-  let tokensIn = 0;
-  let tokensOut = 0;
-  let costUsd = 0;
-  let failed = false;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const resp = await assembleResponse(
-      provider.send(
-        {
-          body: {
-            model: reviewerModel,
-            messages: [
-              { role: "system", content: REVIEW_SYSTEM },
-              { role: "user", content: built.fullText },
-            ],
-            temperature: 0,
-            max_tokens: 2000,
-          },
-          toolNames: [],
-          ...(input.headers ? { headers: input.headers } : {}),
-        },
-        ctrl.signal,
-      ),
-      { toolNames: [], idPrefix: "review" },
-    );
-    if (resp.error) {
-      failed = true;
-    } else {
-      text = resp.text;
-      tokensIn = resp.usage?.inputTokens ?? 0;
-      tokensOut = resp.usage?.outputTokens ?? 0;
-      costUsd = resp.usage?.priceUsd ?? resp.usage?.providerCostUsd ?? 0;
-      if (text.trim().length === 0) failed = true;
-    }
-  } catch {
-    failed = true;
-  } finally {
-    clearTimeout(timer);
-  }
-  if (failed) {
-    logReviewed({
-      db, runId, askId, sessionId, callHash, category,
-      verdict: "ask", reason: "reviewer-unavailable", reviewerModel,
-      tokensIn, tokensOut, costUsd, cacheHit: false,
-    });
-    return { ...verdict, verdict: "ask", reason: "reviewer-unavailable", reviewReason: "reviewer-unavailable", reviewerModel };
-  }
-  const parsed = parseReviewerText(text);
-  if (!parsed.ok) {
-    logReviewed({
-      db, runId, askId, sessionId, callHash, category,
-      verdict: "ask", reason: "reviewer-unparseable", reviewerModel,
-      tokensIn, tokensOut, costUsd, cacheHit: false,
-    });
-    return { ...verdict, verdict: "ask", reason: "reviewer-unparseable", reviewReason: "reviewer-unparseable", reviewerModel };
-  }
-  logReviewed({
-    db, runId, askId, sessionId, callHash, category,
-    verdict: parsed.verdict!, reason: parsed.reason!, reviewerModel,
-    tokensIn, tokensOut, costUsd, cacheHit: false,
+  const built = buildReviewInput({
+    db, runId, tool, args, verdict, todo, person,
+    maxInputChars: input.reviewer?.maxInputChars ?? REVIEWER_MAX_INPUT_DEFAULT,
   });
-  if (parsed.verdict === "allow") {
-    return { ...verdict, verdict: "allow", autoApprovedBy: "reviewer", reviewReason: parsed.reason, reviewerModel };
+  if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
+
+  const { parsed, failure, model, ...usage } = await askReviewer({
+    provider: input.provider,
+    model: reviewerModel,
+    text: built.fullText,
+    timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
+    ...(input.headers ? { headers: input.headers } : {}),
+  });
+  const used = { ...usage, cacheHit: false };
+  if (failure !== undefined || !parsed) {
+    const reason = failure ?? "reviewer-unavailable";
+    return { ...settle("ask", reason, model, used), reason };
   }
-  return { ...verdict, verdict: "ask", reviewReason: parsed.reason, reviewerModel };
+  return settle(parsed.verdict!, parsed.reason!, model, used);
 }

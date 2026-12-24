@@ -110,6 +110,7 @@ export function handleGateVerdict(input: {
           tool: toolName,
           reason: verdict.reason,
           ...(verdict.permission ? { permission: verdict.permission } : {}),
+          ...(verdict.refusedBy ? { refusedBy: verdict.refusedBy } : {}),
           ...scriptCaller,
         },
         { parentId: proposalEventId, actor: "kernel" },
@@ -125,8 +126,11 @@ export function handleGateVerdict(input: {
         noteAppended(rc, items);
       }
     }
-    rc.consecutiveFailures++;
     pushObservation(observations, { tool: toolName, ok: false, denied: true, error: verdict.reason });
+    if (verdict.refusedBy === "reviewer") {
+      return { result: { ok: false, denied: true, error: verdict.reason, eventId: deniedEv.id } };
+    }
+    rc.consecutiveFailures++;
     const directFail = byScript ? null : failSingleToolDirect(rc, nodeId, verdict.reason, deniedEv.id);
     if (directFail) {
       return {
