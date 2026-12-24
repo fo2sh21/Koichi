@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ERROR_CODES } from "./errors.ts";
 import { ClientAttachedParams, ClientDetachedParams, DeltaParams, EventParams, ExportChunkParams, ExportDoneParams } from "./events.ts";
+import { HeldListParams, HeldListResult, HeldRespondParams, HeldRespondResult } from "./held.ts";
 import { LedgerConfirmParams, LedgerConfirmResult, LedgerListParams, LedgerListResult, LedgerRemoveParams, LedgerRemoveResult } from "./ledger.ts";
 import { ModelsListParams, ModelsListResult } from "./models.ts";
 import {
@@ -144,6 +145,8 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "turn.redo": { params: TurnRedoParams, result: TurnRedoResult, direction: "request" },
   "turn.editLast": { params: TurnEditLastParams, result: TurnEditLastResult, direction: "request" },
   "approvals.respond": { params: ApprovalsRespondParams, result: ApprovalsRespondResult, direction: "request" },
+  "held.list": { params: HeldListParams, result: HeldListResult, direction: "request" },
+  "held.respond": { params: HeldRespondParams, result: HeldRespondResult, direction: "request" },
   "askUser.respond": { params: AskUserRespondParams, result: AskUserRespondResult, direction: "request" },
   "commands.list": { params: CommandsListParams, result: CommandsListResult, direction: "request" },
   "models.list": { params: ModelsListParams, result: ModelsListResult, direction: "request" },

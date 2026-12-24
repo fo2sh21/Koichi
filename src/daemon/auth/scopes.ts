@@ -27,6 +27,8 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "turn.redo": "operate",
   "turn.editLast": "operate",
   "approvals.respond": "approve",
+  "held.list": "read",
+  "held.respond": "approve",
   "askUser.respond": "approve",
   "commands.list": "read",
   "models.list": "read",

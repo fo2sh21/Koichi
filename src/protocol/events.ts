@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AskId, Attachment, ClientId, ClientKind, Cursor, Effort, ItemId, Mode, SessionId, TurnId } from "./common.ts";
+import { ActionHeld, HeldAnswered } from "./held.ts";
 
 export const TurnStarted = z.strictObject({
   type: z.literal("turn.started"),
@@ -159,6 +160,8 @@ export const EventItem = z.discriminatedUnion("type", [
   ToolReviewed,
   AskOpened,
   AskResolved,
+  ActionHeld,
+  HeldAnswered,
   Verifier,
   Compaction,
   SessionUpdated,

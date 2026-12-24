@@ -88,7 +88,7 @@ const REJECT_WINDOW_MS = 60_000;
 const REJECT_BUDGET = 30;
 const rejectCounts = new WeakMap<ConnectionContext, { start: number; count: number }>();
 
-function throttleRejection(deps: SessionDeps, session: SessionRecord, askId: string, provenance: AnswerProvenance, ctx: ConnectionContext): void {
+export function throttleRejection(deps: SessionDeps, session: SessionRecord, askId: string, provenance: AnswerProvenance, ctx: ConnectionContext): void {
   const now = Date.now();
   let entry = rejectCounts.get(ctx);
   if (!entry || now - entry.start > REJECT_WINDOW_MS) {

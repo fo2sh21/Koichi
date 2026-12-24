@@ -659,6 +659,7 @@ const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
   "tool.approved",
   "tool.denied",
   "action.held",
+  "held.started",
   "self_config_blocked",
   "approval.reviewed",
   "node.entered",
@@ -685,7 +686,7 @@ const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([
   "run.interrupted",
 ]);
 
-const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked"]);
+const USER_ONLY_KINDS: ReadonlySet<string> = new Set(["grant.recorded", "grant.denied", "grant.revoked", "held.answered"]);
 
 const CLIENT_EVENT_KINDS: ReadonlySet<string> = new Set([
   "client.paired",

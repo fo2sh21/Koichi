@@ -54,7 +54,7 @@ function askIdFor(row: LogEvent, payload: Record<string, unknown>): string {
   return `e${row.id}`;
 }
 
-function toolTitle(tool: string, args: unknown): string {
+export function toolTitle(tool: string, args: unknown): string {
   if (tool === "run_cmd" && typeof args === "object" && args !== null) {
     const command = (args as Record<string, unknown>)["command"];
     if (typeof command === "string" && command.trim().length > 0) {

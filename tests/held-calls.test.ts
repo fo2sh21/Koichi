@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, readRun, scrubSecrets } from "../src/core/event-log.ts";
+import { appendEvent, readRun, scrubSecrets, setRunStatus, startRun } from "../src/core/event-log.ts";
 import { argHash } from "../src/gateway/grants.ts";
 import type { HoldAsk } from "../src/graph/engine/dispatch-hold.ts";
 import { reviewerRun } from "./reviewer-run-fixture.ts";
@@ -78,10 +78,12 @@ test("a large write is held with its content kept aside", async () => {
 });
 
 test("asking again after the person's no is refused, and after a yes it points at the first one", async () => {
+  startRun(fx.db, "sess");
+  setRunStatus(fx.db, "sess", "paused", "kernel");
   const answer = (decision: "yes" | "no", run = "r1") => (): boolean => {
     const held = readRun(fx.db, run).find((e) => e.kind === "action.held");
-    if (held && fx.payloads(run, "held.answered").length === 0) {
-      appendEvent(fx.db, run, "held.answered", { heldId: held.id, decision }, { actor: "user" });
+    if (held && fx.payloads("sess", "held.answered").every((p) => p.heldId !== held.id)) {
+      appendEvent(fx.db, "sess", "held.answered", { heldId: held.id, decision }, { actor: "user" });
     }
     return true;
   };

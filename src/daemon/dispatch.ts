@@ -7,6 +7,8 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
+import { listHeld, respondHeld } from "./sessions/held.ts";
+import type { HeldRespondParams } from "../protocol/held.ts";
 import { SessionStore } from "./sessions/store.ts";
 import { promptOrigin } from "./sessions/provenance.ts";
 import { handleSessionMethod, isSessionMethod } from "./sessions/methods.ts";
@@ -164,6 +166,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           ctx,
         );
       }
+      if (method === "held.list") return listHeld(deps, params as { sessionId: string });
+      if (method === "held.respond") return respondHeld(deps, params as HeldRespondParams, ctx);
       if (method === "askUser.respond") {
         return respondAskUser(deps, params as { sessionId: string; askId: string; answer: string; via?: string }, ctx);
       }

@@ -1,0 +1,75 @@
+import { appendEvent } from "../../core/event-log.ts";
+import type { HoldAsk } from "../../graph/engine/dispatch-hold.ts";
+import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
+import type { ConnectionContext } from "../connection.ts";
+import { askTitle } from "../ask-title.ts";
+import { clip, scrubText, toolTitle } from "../project-items.ts";
+import { throttleRejection } from "./approvals.ts";
+import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
+import { buildProvenance } from "./provenance.ts";
+import type { SessionRecord } from "./store.ts";
+import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
+
+/** Smart mode parks asks for the end, except a call the person already allowed for the session: that one runs at once. */
+export function smartOpts(session: SessionRecord): { smart?: true; holdAsks?: (ask: HoldAsk) => boolean } {
+  if (!isSmartMode(session)) return {};
+  return { smart: true, holdAsks: (ask) => !session.sessionAllows.has(ask.argHash) };
+}
+
+function toWire(deps: SessionDeps, call: HeldCall): HeldAction {
+  const proposal = readProposalArgs(deps.db, call.proposalId);
+  const scope = typeof call.payload["askScope"] === "string" ? call.payload["askScope"] : undefined;
+  return {
+    heldId: wireHeldId(call.id),
+    turnId: call.runId,
+    itemId: String(call.proposalId),
+    tool: clip(call.tool, 256),
+    title: clip(askTitle(call.tool, proposal ? toolTitle(call.tool, proposal.args) : "", scope), 4096),
+    argHash: call.argHash,
+    reason: clip(scrubText(call.reason), 4096),
+    humanOnly: call.humanOnly,
+    ...(call.irreversible ? { irreversible: true } : {}),
+    ...(call.recheck ? { recheck: true } : {}),
+    state: call.answer ? "approved" : "waiting",
+  };
+}
+
+export function listHeld(deps: SessionDeps, params: { sessionId: string }): { sessionId: string; held: HeldAction[] } {
+  requireSession(deps, params.sessionId);
+  return { sessionId: params.sessionId, held: readHeld(deps.db, params.sessionId).filter(stillOpen).map((c) => toWire(deps, c)) };
+}
+
+export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: ConnectionContext): HeldRespondResult {
+  const session = requireSession(deps, params.sessionId);
+  assertNotBusy(session);
+  const provenance = buildProvenance(ctx, { via: params.via, autoApprovedBy: params.autoApprovedBy });
+  const calls = new Map(readHeld(deps.db, session.sessionId).map((c) => [wireHeldId(c.id), c]));
+  const answered = new Set<string>();
+  const results = params.answers.map((answer): { heldId: string; outcome: HeldOutcome } => {
+    const { heldId, decision, reason } = answer;
+    const call = calls.get(heldId);
+    const outcome: HeldOutcome =
+      !call || call.argHash !== answer.argHash ? "stale"
+      : call.answer || answered.has(heldId) ? "already_answered"
+      : call.superseded ? "stale"
+      : decision === "yes" && call.humanOnly && !provenance.human ? "needs_human"
+      : "accepted";
+    if (outcome === "accepted" && call) {
+      appendEvent(deps.db, session.sessionId, "held.answered", { heldId: call.id, decision, ...(reason ? { reason } : {}), provenance }, { actor: "user" });
+      answered.add(heldId);
+    }
+    return { heldId, outcome };
+  });
+  for (const r of results) {
+    if (r.outcome === "accepted") continue;
+    try {
+      throttleRejection(deps, session, r.heldId, provenance, ctx);
+    } catch (e) {
+      // The answers that were taken must still be reported.
+      if (answered.size === 0) throw e;
+      break;
+    }
+    appendEvent(deps.db, session.sessionId, "approval.rejected", { askId: r.heldId, outcome: r.outcome, provenance }, { actor: "user" });
+  }
+  return { results };
+}

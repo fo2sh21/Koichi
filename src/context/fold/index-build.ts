@@ -100,6 +100,8 @@ export function buildFoldCard(events: readonly FoldEvent[]): FoldCard {
     } else if (e.kind === "tool.denied") {
       const reason = str(p["reason"]);
       entries.push({ kind: "approval", seq: e.seq, tool: str(p["tool"]) ?? "?", by: "denied", ...(reason !== undefined ? { reason: firstLine(reason) } : {}) });
+    } else if (e.kind === "action.held") {
+      entries.push({ kind: "approval", seq: e.seq, tool: str(p["tool"]) ?? "?", by: "denied", reason: "held for the person, not run" });
     } else if (e.kind === "verifier.passed" || e.kind === "verifier.failed") {
       const paths = Array.isArray(p["verifiedPaths"]) ? (p["verifiedPaths"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
       entries.push({ kind: "verifier", seq: e.seq, ok: e.kind === "verifier.passed", paths });

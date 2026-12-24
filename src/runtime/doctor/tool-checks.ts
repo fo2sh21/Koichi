@@ -115,6 +115,9 @@ function checkRefused(input: DoctorCheckInput): Finding[] {
     if (e.kind === "tool.denied") {
       const p = safeParse(e.payload);
       add(`${String(p.tool ?? "tool")} refused: ${sanitizeLine(String(p.reason ?? "denied"))}`, e.id);
+    } else if (e.kind === "action.held") {
+      const p = safeParse(e.payload);
+      add(`${String(p.tool ?? "tool")} held for the person: ${sanitizeLine(String(p.reason ?? "needs a yes"))}`, e.id);
     } else if (e.kind === "approval.answered") {
       const p = safeParse(e.payload);
       if (p.decision === "deny") add(`user denied ask ${sanitizeLine(String(p.askId ?? "?"))}`, e.id);

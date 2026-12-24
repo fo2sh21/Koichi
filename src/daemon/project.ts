@@ -14,6 +14,7 @@ import {
   projectToolReviewed,
   projectVerifier,
 } from "./project-items.ts";
+import { projectActionHeld, projectHeldAnswered } from "./project-held.ts";
 import { projectTranscriptAppend, projectTranscriptRewrite } from "./project-transcript.ts";
 
 export interface ProjectOptions {
@@ -45,6 +46,10 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return projectToolResult(row, payload);
     case "tool.denied":
       return projectToolDenied(row, payload);
+    case "action.held":
+      return projectActionHeld(row, payload, opts);
+    case "held.answered":
+      return projectHeldAnswered(payload);
     case "tool.approved":
       return projectToolApproved(row, payload);
     case "approval.reviewed":

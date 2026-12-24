@@ -17,6 +17,7 @@ import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
 import { sessionToolOpts } from "./graph-switch.ts";
+import { smartOpts } from "./held.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
 import { rewindMemory } from "../../core/rewind-memory.ts";
@@ -74,7 +75,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, deps.catalog.base.version);
     return {
       mode: execMode(session),
-      ...(isSmartMode(session) ? { smart: true as const } : {}),
+      ...smartOpts(session),
       envelopeDefersToTable: true,
       sessionId: session.sessionId,
       projectRoot: session.projectRoot,
@@ -101,7 +102,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   );
   return {
     mode: execMode(session),
-    ...(isSmartMode(session) ? { smart: true as const } : {}),
+    ...smartOpts(session),
     envelopeDefersToTable: true,
     sessionId: session.sessionId,
     projectRoot: session.projectRoot,

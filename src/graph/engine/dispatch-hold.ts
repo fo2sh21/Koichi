@@ -27,7 +27,7 @@ interface Earlier {
   answer: "yes" | "no" | null;
 }
 
-function earlierHold(db: Database, runId: string, hash: string): Earlier | null {
+function earlierHold(db: Database, runId: string, sessionId: string, hash: string): Earlier | null {
   const held = db
     .query(
       "SELECT id FROM events WHERE run_id = ? AND kind = 'action.held' AND json_extract(payload, '$.argHash') = ? AND json_extract(payload, '$.repeatOf') IS NULL ORDER BY seq DESC LIMIT 1",
@@ -36,7 +36,7 @@ function earlierHold(db: Database, runId: string, hash: string): Earlier | null 
   if (!held) return null;
   const answer = db
     .query("SELECT json_extract(payload, '$.decision') AS decision FROM events WHERE run_id = ? AND kind = 'held.answered' AND json_extract(payload, '$.heldId') = ? ORDER BY seq DESC LIMIT 1")
-    .get(runId, held.id) as { decision: unknown } | null;
+    .get(sessionId, held.id) as { decision: unknown } | null;
   return { heldId: held.id, answer: answer?.decision === "yes" ? "yes" : answer?.decision === "no" ? "no" : null };
 }
 
@@ -62,7 +62,7 @@ export function holdCall(input: {
   const hash = argHash(toolName, scrubSecrets(formatted.logArgs));
   if (!opts.holdAsks({ tool: toolName, argHash: hash })) return null;
 
-  const earlier = earlierHold(db, runId, hash);
+  const earlier = earlierHold(db, runId, opts.sessionId ?? runId, hash);
   const refused = earlier?.answer === "no";
   const text = refused ? REFUSED_TEXT : earlier?.answer === "yes" ? APPROVED_TEXT : HELD_TEXT;
   const callerField = caller ? { caller } : {};
