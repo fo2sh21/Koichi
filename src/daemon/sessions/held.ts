@@ -17,7 +17,7 @@ export function smartOpts(session: SessionRecord): { smart?: true; holdAsks?: (a
   return { smart: true, holdAsks: (ask) => !session.sessionAllows.has(ask.argHash) };
 }
 
-function toWire(deps: SessionDeps, call: HeldCall): HeldAction {
+function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction {
   const proposal = readProposalArgs(deps.db, call.proposalId);
   const scope = typeof call.payload["askScope"] === "string" ? call.payload["askScope"] : undefined;
   return {
@@ -31,13 +31,15 @@ function toWire(deps: SessionDeps, call: HeldCall): HeldAction {
     humanOnly: call.humanOnly,
     ...(call.irreversible ? { irreversible: true } : {}),
     ...(call.recheck ? { recheck: true } : {}),
-    state: call.answer ? "approved" : "waiting",
+    state: running ? "running" : call.answer ? "approved" : "waiting",
   };
 }
 
 export function listHeld(deps: SessionDeps, params: { sessionId: string }): { sessionId: string; held: HeldAction[] } {
-  requireSession(deps, params.sessionId);
-  return { sessionId: params.sessionId, held: readHeld(deps.db, params.sessionId).filter(stillOpen).map((c) => toWire(deps, c)) };
+  const now = requireSession(deps, params.sessionId).turn?.runId;
+  const running = (c: HeldCall): boolean => now !== undefined && c.startedIn === now;
+  const held = readHeld(deps.db, params.sessionId).filter((c) => stillOpen(c) || running(c));
+  return { sessionId: params.sessionId, held: held.map((c) => toWire(deps, c, running(c))) };
 }
 
 export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: ConnectionContext): HeldRespondResult {

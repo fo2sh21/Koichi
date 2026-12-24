@@ -6,6 +6,7 @@ import { readCredentialFile, type Credential } from "../../daemon/auth/credentia
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { connectDaemon } from "../daemon-connect.ts";
 import { parseExecArgs, type ExecOptions } from "./args.ts";
+import { settleHeld } from "./held.ts";
 import { checkFinalAnswer, loadOutputSchema, outputSchemaInstruction, type OutputSchema } from "./output-schema.ts";
 
 export const EXIT_CODES = { SUCCESS: 0, FAILED: 1, NEEDS_APPROVAL: 2, ERROR: 3 } as const;
@@ -79,16 +80,42 @@ async function finishTurn(
   io: ExecIO,
   schema: OutputSchema | null,
 ): Promise<number> {
+  const feed = client.notifications()[Symbol.asyncIterator]();
+  const next = async (): Promise<Record<string, unknown>> => {
+    for (;;) {
+      const { value: n, done } = await feed.next();
+      if (done) throw new Error("exec: daemon closed the connection");
+      if (n.method !== "event") continue;
+      const params = n.params as { sessionId?: unknown; item?: unknown };
+      if (params.sessionId !== sessionId) continue;
+      const item = params.item as Record<string, unknown> | null | undefined;
+      if (!item || typeof item["type"] !== "string") continue;
+      if (opts.json) io.stdout(`${JSON.stringify({ method: "event", params: n.params })}\n`);
+      const denied = deniedStderrLine(item);
+      if (denied !== null && !opts.json) io.stderr(denied);
+      return item;
+    }
+  };
+  const answerAsk = async (item: Record<string, unknown>): Promise<boolean> => (await handleAsk(client, sessionId, item, opts, io)) === "continue";
+  const code = await mainTurn(turnId, opts, io, schema, next, answerAsk);
+  // A failed turn's calls are still listed, but nothing more is approved for it.
+  const approve = code === EXIT_CODES.SUCCESS ? opts.approve : "none";
+  if (code === EXIT_CODES.NEEDS_APPROVAL) return code;
+  const settled = await settleHeld({ client, sessionId, approve, io, next, answerAsk });
+  return code === EXIT_CODES.SUCCESS && !settled ? EXIT_CODES.NEEDS_APPROVAL : code;
+}
+
+async function mainTurn(
+  turnId: string,
+  opts: ExecOptions,
+  io: ExecIO,
+  schema: OutputSchema | null,
+  next: () => Promise<Record<string, unknown>>,
+  answerAsk: (item: Record<string, unknown>) => Promise<boolean>,
+): Promise<number> {
   let lastAnswer = "";
-  for await (const n of client.notifications()) {
-    if (n.method !== "event") continue;
-    const params = n.params as { sessionId?: unknown; item?: unknown };
-    if (params.sessionId !== sessionId) continue;
-    const item = params.item as Record<string, unknown> | null | undefined;
-    if (!item || typeof item["type"] !== "string") continue;
-    if (opts.json) io.stdout(`${JSON.stringify({ method: "event", params: n.params })}\n`);
-    const denied = deniedStderrLine(item);
-    if (denied !== null && !opts.json) io.stderr(denied);
+  for (;;) {
+    const item = await next();
     if (item["turnId"] !== turnId) continue;
     if (item["type"] === "assistant_message") {
       if (typeof item["text"] === "string") lastAnswer = item["text"];
@@ -97,7 +124,7 @@ async function finishTurn(
     } else if (item["type"] === "tool.reviewed") {
       if (!opts.json) io.stderr(`reviewer: ${String(item["verdict"] ?? "?")} — ${String(item["reason"] ?? "")}\n`);
     } else if (item["type"] === "ask.opened") {
-      if ((await handleAsk(client, sessionId, item, opts, io)) === "stop") return EXIT_CODES.NEEDS_APPROVAL;
+      if (!(await answerAsk(item))) return EXIT_CODES.NEEDS_APPROVAL;
     } else if (item["type"] === "turn.ended") {
       const status = item["status"];
       if (status === "succeeded" || status === "done_unverified") {
@@ -120,7 +147,6 @@ async function finishTurn(
       }
     }
   }
-  throw new Error("exec: daemon closed the connection");
 }
 
 async function finishHandled(

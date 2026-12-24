@@ -2296,7 +2296,8 @@
                 "state": {
                   "enum": [
                     "waiting",
-                    "approved"
+                    "approved",
+                    "running"
                   ],
                   "type": "string"
                 },

@@ -27,8 +27,8 @@ export const HeldAnswered = z.strictObject({
   reason: z.string().min(1).max(4096).optional(),
 });
 
-/** "approved" is a yes that has not run yet, because a turn is still going. */
-export const HeldAction = z.strictObject({ ...heldFields, state: z.enum(["waiting", "approved"]) });
+/** "approved" is a yes that has not run yet; "running" is one being carried out now. */
+export const HeldAction = z.strictObject({ ...heldFields, state: z.enum(["waiting", "approved", "running"]) });
 export type HeldAction = z.infer<typeof HeldAction>;
 
 export const HeldListParams = z.strictObject({ sessionId: SessionId });
