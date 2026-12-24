@@ -8,6 +8,7 @@ import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { requireSession, type SessionDeps } from "./turns.ts";
+import { listHeld } from "./held.ts";
 import { runPermissions } from "./permissions-view.ts";
 import { promptOrigin } from "./provenance.ts";
 import { GRAPH_COMMAND, runGraphCommand } from "./graph-command.ts";
@@ -126,6 +127,8 @@ function runRecap(deps: SessionDeps, sessionId: string): string {
   );
   const open = [...opened.entries()].filter(([id]) => !resolved.has(id));
   lines.push(open.length === 0 ? "Open asks: none" : `Open asks: ${open.map(([id, k]) => `${id} (${k})`).join(", ")}`);
+  const held = listHeld(deps, { sessionId }).held;
+  if (held.length > 0) lines.push(`Held calls: ${held.map((h) => `${h.heldId} ${h.title} (${h.state})`).join(", ")}`);
   const u = sessionUsage(deps.db, sessionId);
   lines.push(`Cost: ${u.input} in / ${u.output} out, $${u.cost.toFixed(6)} USD.`);
   return clean(lines.join("\n"));
