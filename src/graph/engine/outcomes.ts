@@ -4,6 +4,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { capturePauseSnapshot, releaseWorkspaceLease } from "../../core/lease.ts";
 import { defaultStateDir, writeManifest } from "../../core/state-dir.ts";
 import { verifyCompletionIntegrity } from "../verifier.ts";
+import { fewerStops } from "./fewer-stops.ts";
 import { syncInstructionFilesAtEnd } from "./ledger-hooks.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { cloneFramesList, cloneSubStackFrame, stampUncompletedFramesIfDone, type RunContext } from "./run-context.ts";
@@ -231,7 +232,7 @@ export function completeRunOrAwaitUnverified(
   const openTodos = rc.todo.filter((t) => t.status !== "done");
   const todoDetail = openTodos.length > 0 ? `open todos: ${openTodos.map((t) => `[${t.status}] ${t.content}`).join("; ")}` : null;
   if (!integrity.ok) {
-    if (desugared.tier === "auto") {
+    if (desugared.tier === "auto" || fewerStops(rc)) {
       const detail = todoDetail ? `${integrity.reason}; ${todoDetail}` : integrity.reason;
       return finishDoneUnverified(rc, "unverified_effect", integrity.unverifiedEventIds ?? [], detail);
     }

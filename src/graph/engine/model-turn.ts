@@ -7,6 +7,7 @@ import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
 import { dispatchBatch } from "./batch.ts";
+import { fewerStops } from "./fewer-stops.ts";
 import { governBeforeTurn } from "./govern-turn.ts";
 import { brokenResultText, noteTextToolCall } from "./mangled-calls.ts";
 import { nudgeListCheck, nudgeOpenTodos } from "./open-todo-nudge.ts";
@@ -297,7 +298,9 @@ export async function executeModelTurn(
     }
 
     const surfCheck = verifyStaticMaxSurface(req.maxSurface, subDesugared);
-    if (!surfCheck.ok) {
+    // With fewerStops each call of the sub-plan is judged when it runs, so going past the declared size is only noted.
+    const carryOn = fewerStops(rc) && graph.tier !== "auto";
+    if (!surfCheck.ok && !carryOn) {
       if (graph.tier === "auto" || desugared.tier === "auto") {
         return {
           ok: false,
@@ -341,6 +344,7 @@ export async function executeModelTurn(
           nodeCount: subDesugared.nodes.size,
           edgeCount: subDesugared.allEdges.length,
           ...(manifestRef ? { manifestRef } : {}),
+          ...(surfCheck.ok ? {} : { overSurface: surfCheck.reason }),
         },
         { actor: "kernel" },
       ),

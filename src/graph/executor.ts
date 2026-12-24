@@ -2,6 +2,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, setRunStatus, startRun, sweepOrphans, withEventTransaction } from "../core/event-log.ts";
 import { capturePauseSnapshot } from "../core/lease.ts";
 import { acquireRunProcessLock, defaultStateDir, releaseRunProcessLock, writeManifest } from "../core/state-dir.ts";
+import { fewerStopsOn } from "./engine/fewer-stops.ts";
 import { settleWorkspace } from "./engine/model-written.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, recordGrant } from "../gateway/grants.ts";
 import { ensurePlanDir } from "../gateway/plan-carve.ts";
@@ -149,7 +150,7 @@ export async function runGraph(
     const gateRes = withLogWriteRetry("evaluatePlanGate", () =>
       evaluatePlanGate(db, runId, desugared, {
         approvePlan: opts.approvePlan,
-        ...(opts.heldReplay ? { judgeAtCall: true } : {}),
+        ...(opts.heldReplay || fewerStopsOn(opts, desugared.tier) ? { judgeAtCall: true } : {}),
         verifierHooks: opts.verifierHooks,
         registry: opts.registry,
       }),
