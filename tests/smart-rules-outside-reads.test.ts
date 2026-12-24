@@ -1,11 +1,27 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { smartGate, type SmartGate } from "./smart-gate-fixture.ts";
 
 let g: SmartGate;
+const savedPath = process.env["PATH"];
+
+// Commands missing from PATH are refused before any rule runs, and CI has no rg.
 beforeAll(() => {
   g = smartGate();
+  const bin = join(g.outside, "bin");
+  mkdirSync(bin);
+  for (const name of ["rg", "rg.exe"]) {
+    writeFileSync(join(bin, name), "stub");
+    chmodSync(join(bin, name), 0o755);
+  }
+  process.env["PATH"] = `${bin}${delimiter}${savedPath ?? ""}`;
 });
-afterAll(() => g.close());
+afterAll(() => {
+  if (savedPath === undefined) delete process.env["PATH"];
+  else process.env["PATH"] = savedPath;
+  g.close();
+});
 
 describe("a command that only reads outside the project", () => {
   for (const command of ["cat ../other/f.txt", "ls ../other", "find ../other -name f", "rg x ../other", "uniq ../other/f.txt", "cat a.txt && head ../other/f.txt"]) {
