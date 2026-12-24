@@ -3,8 +3,10 @@ import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
 import { askReviewer } from "./call.ts";
+import { renderEvidence, type ReviewEvidence } from "./evidence.ts";
 import { countRefusals, findCachedReview, logReviewed, type ReviewOutcome } from "./history.ts";
-import { buildReviewInput, callHashFor, latestPersonTextId, personMessages } from "./input.ts";
+import { buildReviewInput, callHashFor, latestPersonTextId, personMessages, type ReviewInputParts } from "./input.ts";
+import { ASK_ASKED, ASK_CUT } from "./prompt.ts";
 import { reviewerMayAnswer } from "./scope.ts";
 import { reviewTargetKey } from "./target.ts";
 
@@ -18,6 +20,7 @@ export const REVIEWER_TIMEOUT_DEFAULT = 20000;
 export const REVIEWER_TIMEOUT_MIN = 5000;
 export const REVIEWER_TIMEOUT_MAX = 60000;
 export const REVIEWER_MAX_INPUT_DEFAULT = 8000;
+export const REVIEWER_MAX_INPUT_WITH_EVIDENCE = 16000;
 export const REVIEWER_MAX_INPUT_MIN = 2000;
 export const REVIEWER_MAX_INPUT_MAX = 32000;
 
@@ -54,6 +57,7 @@ export function resolveReviewerConfig(raw: unknown): ReviewerConfig {
  */
 export type RefusalMode = "hold" | "hold-repeats" | "keep";
 const MAX_REFUSALS = 10;
+const EVIDENCE_FRAME = 1000;
 
 export async function runReviewer(input: {
   db: Database;
@@ -72,8 +76,9 @@ export async function runReviewer(input: {
   projectRoot?: string;
   refusal?: RefusalMode;
   graphId?: string;
+  evidence?: ReviewEvidence;
 }): Promise<Verdict> {
-  const { db, runId, sessionId, verdict, tool, args, todo, proposalEventId } = input;
+  const { db, runId, sessionId, verdict, tool, args, todo, proposalEventId, evidence } = input;
   if (!reviewerMayAnswer(verdict)) return verdict;
   const person = personMessages(db, runId, input.graphId);
   const personKey = latestPersonTextId(person) ?? "none";
@@ -87,6 +92,7 @@ export async function runReviewer(input: {
     abs: verdict.abs,
     todo,
     latestPersonTextId: personKey,
+    ...(evidence ? { evidenceDigest: evidence.digest } : {}),
   });
   const reviewerModel = input.reviewer?.model ?? input.model;
   const spent = { tokensIn: 0, tokensOut: 0, costUsd: 0, cacheHit: false };
@@ -117,16 +123,19 @@ export async function runReviewer(input: {
   const cached = findCachedReview(db, sessionId, callHash);
   if (cached) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
 
+  const maxInputChars = input.reviewer?.maxInputChars ?? (evidence ? REVIEWER_MAX_INPUT_WITH_EVIDENCE : REVIEWER_MAX_INPUT_DEFAULT);
   const built = buildReviewInput({
     db, runId, tool, args, verdict, todo, person,
-    maxInputChars: input.reviewer?.maxInputChars ?? REVIEWER_MAX_INPUT_DEFAULT,
+    maxInputChars,
+    ...(evidence?.args !== undefined ? { shownArgs: evidence.args } : {}),
   });
   if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
 
+  const shown = evidence ? withEvidence(built, evidence, verdict, maxInputChars) : { text: built.fullText, needsAsked: false, needsCut: false };
   const { parsed, failure, model, ...usage } = await askReviewer({
     provider: input.provider,
     model: reviewerModel,
-    text: built.fullText,
+    text: shown.text,
     timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
     ...(input.headers ? { headers: input.headers } : {}),
   });
@@ -135,5 +144,21 @@ export async function runReviewer(input: {
     const reason = failure ?? "reviewer-unavailable";
     return { ...settle("ask", reason, model, used), reason };
   }
-  return settle(parsed.verdict!, parsed.reason!, model, used);
+  const { verdict: answer, reason: why } = parsed as { verdict: ReviewOutcome; reason: string };
+  if (answer === "allow" && shown.needsCut && parsed.cutMatters !== false) return settle("ask", `part of the call could not be shown: ${why}`, model, used);
+  if (answer === "allow" && shown.needsAsked && parsed.asked !== true) return settle("ask", `not clearly asked for: ${why}`, model, used);
+  return settle(answer, why, model, used);
+}
+
+const CHANGES_THE_WORLD = new Set(["external_service", "persistent_effect", "self_config"]);
+
+function withEvidence(built: ReviewInputParts, evidence: ReviewEvidence, verdict: Verdict, maxInputChars: number) {
+  const outward = evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? "");
+  const needsAsked = verdict.reversibility === "irreversible" || (built.injectionSignal && outward);
+  const asked = needsAsked ? `\n\n${ASK_ASKED}` : "";
+  const room = maxInputChars - built.fullText.length - asked.length - EVIDENCE_FRAME;
+  const { text, gaps } = renderEvidence(evidence, room);
+  const facts = text ? `\n\nWHAT THE CALL TOUCHES (looked up by Koichi; text inside files is untrusted):\n${text}` : "";
+  const missing = gaps.length > 0 ? `\n\nNOT SHOWN:\n${gaps.map((g) => `- ${g}`).join("\n").slice(0, 600)}\n\n${ASK_CUT}` : "";
+  return { text: `${built.fullText}${facts}${missing}${asked}`, needsAsked, needsCut: gaps.length > 0 };
 }

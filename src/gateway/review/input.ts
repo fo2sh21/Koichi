@@ -61,8 +61,9 @@ export function callHashFor(input: {
   abs: string | undefined;
   todo?: readonly TodoItem[];
   latestPersonTextId?: string | null;
+  evidenceDigest?: string;
 }): string {
-  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo), input.latestPersonTextId ?? null];
+  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo), input.latestPersonTextId ?? null, ...(input.evidenceDigest === undefined ? [] : [input.evidenceDigest])];
   return `sha256:${sha256Hex(input.sessionId + canonicalJson(key))}`;
 }
 
@@ -75,6 +76,7 @@ export function buildReviewInput(input: {
   todo: readonly TodoItem[];
   maxInputChars: number;
   person?: readonly UserMessage[];
+  shownArgs?: unknown;
 }): ReviewInputParts | { oversize: true } {
   const { db, runId, tool, args, verdict, todo, maxInputChars } = input;
   const rows = projectedTranscript(db, runId).filter((r) => r.superseded_by === null);
@@ -100,7 +102,7 @@ export function buildReviewInput(input: {
   const callText = scrubText(
     [
       `tool: ${tool}`,
-      `args: ${asText(args)}`,
+      `args: ${asText(input.shownArgs ?? args)}`,
       `classification: ${asText(verdict.classification ?? "unknown")}`,
       `effectClass: ${verdict.effectiveEffectClass ?? "unknown"}`,
       `abs: ${verdict.abs ?? "(none)"}`,

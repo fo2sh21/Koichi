@@ -1,5 +1,5 @@
 import type { Verdict } from "../../gateway/chain-types.ts";
-import { reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
+import { gatherEvidence, reviewerMayAnswer, runReviewer } from "../../gateway/review/index.ts";
 import { pinnedSession } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -24,6 +24,7 @@ export async function reviewCall(
     args: call.args,
     todo: rc.todo,
     nodeId: call.nodeId,
+    ...(opts.projectRoot ? { evidence: gatherEvidence({ tool: call.tool, args: call.args, abs: verdict.abs, scope: { projectRoot: opts.projectRoot, allowedRoots: opts.outsideRootPolicy?.allowedRoots ?? [], ...(opts.stateDir ? { stateDir: opts.stateDir } : {}) } }) } : {}),
     graphId: rc.persisted.manifest.id,
     proposalEventId: call.proposalEventId,
     ...(opts.projectRoot ? { projectRoot: opts.projectRoot } : {}),

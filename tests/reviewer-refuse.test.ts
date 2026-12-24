@@ -54,7 +54,7 @@ describe("a reviewer refusal", () => {
 
   test("a changed call at the same target gets one more look, and may be allowed", async () => {
     const f = start();
-    await f.run("r", cleans, [refuse(), allow]);
+    await f.run("r", cleans, [refuse(), { ...allow, asked: true }]);
     expect(f.reviews).toHaveLength(2);
     expect(f.payloads("r", "approval.reviewed").map((p) => p.verdict)).toEqual(["refuse", "allow"]);
     expect(f.payloads("r", "tool.denied")).toHaveLength(1);

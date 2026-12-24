@@ -421,3 +421,12 @@ export function keystoreDenyReason(argv: readonly string[], cwdAbs?: string): st
   }
   return null;
 }
+
+/** Script files a node, bun, deno, python or PowerShell command would run or preload. */
+export function interpreterScriptFiles(argv: readonly string[], cwdAbs: string): string[] {
+  const exe = exeBaseOf(argv[0] ?? "");
+  const rest = argv.slice(1);
+  if (!POWERSHELL_EXES.has(exe)) return interpreterScriptsOf(exe, rest, cwdAbs, newScanCache());
+  const script = powershellCallScriptPath(rest) ?? powershellScriptPath(rest);
+  return script !== null && /\.ps1$/i.test(script) ? [script] : [];
+}
