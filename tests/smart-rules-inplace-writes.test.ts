@@ -55,6 +55,14 @@ test("edits outside the project ask a person", () => {
   }
 });
 
+test("edits to files that run code ask a person", () => {
+  for (const file of [".git/hooks/pre-commit", ".vscode/tasks.json"]) {
+    for (const command of edits(file)) {
+      expect({ command, ...g.cmd(command) }).toEqual({ command, ...PERSON });
+    }
+  }
+});
+
 test("the same edits inside the project do not ask", () => {
   for (const command of [...edits("a.txt"), "prettier --write .", "eslint --fix .", "mv a.txt b.txt", "tar cf o.tar a.txt", "tar xf a.tar"]) {
     expect({ command, ...g.cmd(command) }).toEqual({ command, ...ALLOW });

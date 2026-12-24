@@ -23,6 +23,7 @@ import { channelDenyReason } from "./channel-deny.ts";
 import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
+import { gateWriteTargets } from "./write-programs.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
@@ -259,11 +260,12 @@ function checkRunCmd(
         }
       }
     }
-    const writeTargets = uniqueStrings(stageWriteTargets(exeBase, stage.argv));
+    const writeTargets = gateWriteTargets(exeBase, stage.argv);
     const seen = new Set<string>();
     const seenAbs = new Set<string>();
     const writeAbs = new Set<string>();
-    for (const t of writeTargets) {
+    // Only these programs may reach the policy-file ask; in-place edits of a policy file stay refused below.
+    for (const t of stageWriteTargets(exeBase, stage.argv)) {
       if (t.length === 0) continue;
       const resolved = resolveOperandAbs(t, cwdAbs);
       if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
