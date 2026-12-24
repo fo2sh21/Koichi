@@ -56,7 +56,7 @@ export function evaluatePlanGate(
   db: Database,
   runId: string,
   graph: DesugaredGraph,
-  opts: { approvePlan?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn>; registry: ToolRegistry },
+  opts: { approvePlan?: boolean; /** The one call is judged when it runs, so the plan needs no yes of its own. */ judgeAtCall?: boolean; verifierHooks?: ReadonlyMap<string, HostVerifierFn>; registry: ToolRegistry },
 ): { status: "approved" } | { status: "paused"; reason: "awaiting-plan-approval"; summary: PlanApprovalSummary } | { status: "failed"; reason: string } {
   const parity = verifyRegistrySnapshotParity(graph.registrySnapshot, opts.verifierHooks, opts.registry);
   if (!parity.ok) {
@@ -107,7 +107,7 @@ export function evaluatePlanGate(
 
   const summary = buildPlanApprovalSummary(graph);
 
-  if (needsApproval && !opts.approvePlan) {
+  if (needsApproval && !opts.approvePlan && !opts.judgeAtCall) {
     finishRun(
       db,
       runId,

@@ -296,6 +296,9 @@ export function importSessionBundle(db: SqlDb, stateDir: string, buf: Buffer, op
     const allowAll = db
       .query(`SELECT run_id FROM proj_policy WHERE always_allow = 1 AND run_id IN (${ids.map(() => "?").join(", ")})`)
       .all(...ids) as { run_id: string }[];
+    // A yes given elsewhere must not run anything on this machine.
+    const holds = db.query(`SELECT 1 AS x FROM events WHERE kind = 'action.held' AND run_id IN (${ids.map(() => "?").join(", ")}) LIMIT 1`).get(...ids);
+    if (holds) appendEvent(db as never, m.sessionId, "held.cleared", { reason: "imported from a session bundle" }, { actor: "kernel" });
     for (const a of allowAll) appendEvent(db as never, a.run_id, "policy.always_allow_changed", { enabled: false, reason: "imported from a session bundle" }, { actor: "kernel" });
     const mode = db.query("SELECT mode FROM proj_sessions WHERE run_id = ?").get(m.sessionId) as { mode: string } | null;
     if (mode && mode.mode !== "build") appendEvent(db as never, m.sessionId, "session.mode_changed", { mode: "build" }, { actor: "kernel" });

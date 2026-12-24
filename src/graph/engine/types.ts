@@ -186,6 +186,8 @@ export interface GraphExecutorOptions {
   reviewer?: ReviewerConfig;
   /** Says whether an ask may wait for the person while the run goes on. Absent means every ask pauses the run. */
   holdAsks?: (ask: HoldAsk) => boolean;
+  /** A one-call run that carries out a held call. Without an approval the call is judged again. */
+  heldReplay?: { approvalId?: string; amendment?: boolean };
   /** Absent means off: no index is opened, no repo map, read_file unchanged. */
   codeGraph?: EffectiveCodeGraph;
 }

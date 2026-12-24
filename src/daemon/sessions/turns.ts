@@ -18,6 +18,8 @@ import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
 import { sessionToolOpts } from "./graph-switch.ts";
 import { smartOpts } from "./held.ts";
+import { heldNote } from "./held-note.ts";
+import { drainHeld } from "./held-run.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
 import { rewindMemory } from "../../core/rewind-memory.ts";
@@ -247,9 +249,9 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     session.turn = null;
   }
   const restored = restoreUnsent(deps, session, turn);
-  if (!restored && outcome.status !== "interrupted" && session.steerQueue.length > 0) {
+  if (!restored && outcome.status !== "interrupted") {
     try {
-      startTurn(deps, session.sessionId, "");
+      if (!drainHeld(deps, session) && session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
     } catch (e) {
       console.error(`follow-up turn failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -359,7 +361,8 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   const controller = new AbortController();
   const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, unsent, settled: Promise.resolve() };
   session.turn = turn;
-  const memory = turnRewindMemory(deps, sessionId, runId, begun);
+  const notes = [turnRewindMemory(deps, sessionId, runId, begun), heldNote(deps, session, runId)].filter((n) => n !== undefined);
+  const memory = notes.length > 0 ? notes.join("\n\n") : undefined;
   turn.settled = Promise.resolve().then(() => runTurn(deps, session, runId, text, begun.previousRunId, begun.handoverUntilSeq, memory));
   return runId;
 }

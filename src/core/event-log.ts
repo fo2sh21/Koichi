@@ -660,6 +660,8 @@ const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
   "tool.denied",
   "action.held",
   "held.started",
+  "held.reported",
+  "held.cleared",
   "self_config_blocked",
   "approval.reviewed",
   "node.entered",

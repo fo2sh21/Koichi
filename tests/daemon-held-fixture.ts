@@ -35,7 +35,14 @@ export async function heldSession(turns: HeldCallSpec[][], opts: { mode?: string
       return calls.length === 0 ? stubTurn({ text: "finished" }) : stubTurn({ calls: calls.map((c) => ({ id: `c${n++}`, name: c.name, args: c.args })) });
     });
   const start = () => startDaemon({ catalog: defaultCatalog(), stateDir, db, providerFactory, pollMs: 25 });
-  const daemon = await start();
+  // A daemon that just closed can keep its pipe name for a moment.
+  const retry = async (left: number): ReturnType<typeof start> =>
+    start().catch(async (e) => {
+      if (left === 0) throw e;
+      await Bun.sleep(100);
+      return retry(left - 1);
+    });
+  const daemon = await retry(opts.db ? 50 : 0);
   const connect = async (): Promise<RpcClient> => {
     const c = attach(await dial(daemon.endpoint));
     await initialize(c);
@@ -82,7 +89,7 @@ export async function heldSession(turns: HeldCallSpec[][], opts: { mode?: string
     await daemon.close();
     rmSync(base, { recursive: true, force: true });
   };
-  return { base, root, stateDir, db, daemon, client, connect, ask, sessionId, until, turn, held, answer, events, agentBodies, reviews: () => reviews, close };
+  return { turns, base, root, stateDir, db, daemon, client, connect, ask, sessionId, until, turn, held, answer, events, agentBodies, reviews: () => reviews, close };
 }
 
 /** A command that only the reviewer can judge, and that leaves a file behind when it runs. */

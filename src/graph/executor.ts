@@ -149,6 +149,7 @@ export async function runGraph(
     const gateRes = withLogWriteRetry("evaluatePlanGate", () =>
       evaluatePlanGate(db, runId, desugared, {
         approvePlan: opts.approvePlan,
+        ...(opts.heldReplay ? { judgeAtCall: true } : {}),
         verifierHooks: opts.verifierHooks,
         registry: opts.registry,
       }),

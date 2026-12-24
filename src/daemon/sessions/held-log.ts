@@ -16,6 +16,7 @@ export interface HeldCall {
   answer?: { decision: "yes" | "no"; reason?: string; clientId: string | null; seq: number };
   /** The run that carried out a yes. */
   startedIn?: string;
+  startedSeq?: number;
   /** The same call was held again later, so only the later one can be answered. */
   superseded: boolean;
 }
@@ -55,6 +56,7 @@ const HELD_SQL = `
   SELECT e.id, e.run_id, e.payload FROM events e
   JOIN proj_session_runs r ON r.turn_run_id = e.run_id AND r.run_id = ?1
   WHERE e.kind = 'action.held' AND json_extract(e.payload, '$.repeatOf') IS NULL
+    AND e.id > COALESCE((SELECT MAX(id) FROM events WHERE run_id = ?1 AND kind = 'held.cleared'), 0)
     AND NOT EXISTS (
       SELECT 1 FROM events w
       LEFT JOIN proj_session_runs cut ON cut.turn_run_id = json_extract(w.payload, '$.runId') AND cut.run_id = ?1
@@ -98,6 +100,7 @@ export function readHeld(db: Database, sessionId: string): HeldCall[] {
     if (!call) continue;
     if (row.kind === "held.started") {
       call.startedIn = text(p["runId"]);
+      call.startedSeq = row.seq;
       continue;
     }
     const by = p["provenance"] as { clientId?: unknown } | undefined;

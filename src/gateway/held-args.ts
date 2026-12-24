@@ -26,6 +26,11 @@ function putHomeBack(value: unknown, home: string): unknown {
 
 const exactHashOf = (args: unknown): string => sha256Hex(canonicalJson(args));
 
+/** A logged path with the home folder spelled out again. */
+export function loggedPath(path: string): string {
+  return putHomeBack(path, homedir()) as string;
+}
+
 /** Null when the log's copy (scrubbed, long values cut) could not give the same call back. */
 export function heldArgsRecipe(formatted: ReturnType<typeof formatProposalArgsForLog>, exactArgs: unknown): HeldArgsRecipe | null {
   if (formatted.deferred) return { argsFrom: "staged", exactHash: formatted.contentSha256! };

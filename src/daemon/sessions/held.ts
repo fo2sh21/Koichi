@@ -6,6 +6,7 @@ import { askTitle } from "../ask-title.ts";
 import { clip, scrubText, toolTitle } from "../project-items.ts";
 import { throttleRejection } from "./approvals.ts";
 import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
+import { drainHeld } from "./held-run.ts";
 import { buildProvenance } from "./provenance.ts";
 import type { SessionRecord } from "./store.ts";
 import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
@@ -71,5 +72,6 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
     }
     appendEvent(deps.db, session.sessionId, "approval.rejected", { askId: r.heldId, outcome: r.outcome, provenance }, { actor: "user" });
   }
+  if (results.some((r) => r.outcome === "accepted")) drainHeld(deps, session);
   return { results };
 }

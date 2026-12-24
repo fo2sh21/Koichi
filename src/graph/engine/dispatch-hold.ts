@@ -56,7 +56,8 @@ export function holdCall(input: {
   const { db, opts, runId } = rc;
   const caller = rc.currentCaller?.kind === "script" ? rc.currentCaller : undefined;
   if (!opts.holdAsks || verdict.verdict !== "ask" || proposalEventId === undefined || input.resumed) return null;
-  if (toolCallId === undefined && caller === undefined) return null;
+  const replay = opts.heldReplay !== undefined;
+  if (toolCallId === undefined && caller === undefined && !replay) return null;
   const recipe = heldArgsRecipe(formatted, frozenArgs);
   if (recipe === null) return null;
   const hash = argHash(toolName, scrubSecrets(formatted.logArgs));
@@ -99,6 +100,7 @@ export function holdCall(input: {
             ...(verdict.reversibility === "irreversible" ? { irreversible: true } : {}),
             ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
             ...(verdict.effectiveEffectClass ? { effectClass: verdict.effectiveEffectClass } : {}),
+            ...(replay ? { recheck: true } : {}),
             ...(earlier?.answer === "yes" ? { repeatOf: earlier.heldId } : {}),
             ...permission,
             ...callerField,

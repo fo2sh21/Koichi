@@ -198,8 +198,8 @@ export class RunContext {
     this.repairCounts = new Map<string, number>(persisted.cursor.repairCounts);
     this.consecutiveFailures = persisted.cursor.consecutiveFailures;
     this.currentEnvelope = persisted.planEnvelope;
-    this.singleUseApprovalId = resumeCtx.humanApprovalId;
-    this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved);
+    this.singleUseApprovalId = resumeCtx.humanApprovalId ?? opts.heldReplay?.approvalId;
+    this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved ?? opts.heldReplay?.amendment);
     this.singleUseAskAnswer = resumeCtx.askAnswer;
     this.answerOrigin = resumeCtx.answerOrigin ?? "human";
     this.singleUseDenyNote = resumeCtx.denyNote;

@@ -3,6 +3,7 @@ import { appendEvent, finishRun } from "../../core/event-log.ts";
 import { findOpenEffectApprovals } from "../../core/open-approvals.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import type { SessionDeps } from "./turns.ts";
+import { drainHeld } from "./held-run.ts";
 import { extractPendingAsk, runStatus, turnExecBase } from "./turns.ts";
 import type { SessionRecord } from "./store.ts";
 
@@ -29,6 +30,7 @@ export function recoverSessions(deps: SessionDeps): void {
       } catch {}
       logRecoveryFailure(session.sessionId, e);
     }
+    drainHeld(deps, session);
   }
 }
 

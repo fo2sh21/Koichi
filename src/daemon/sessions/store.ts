@@ -319,11 +319,14 @@ export class SessionStore implements SessionResolver {
       control = readRun(this.db, sessionId);
     } catch {}
     const fileOpRuns = new Set<string>();
+    const fileOpSeqs = new Set<number>();
     for (const e of control) {
       if (e.kind !== "session.turn_started") continue;
       try {
         const p = JSON.parse(e.payload) as { runId?: unknown; fileOp?: unknown };
-        if (p.fileOp === true && typeof p.runId === "string") fileOpRuns.add(p.runId);
+        if (p.fileOp !== true) continue;
+        fileOpSeqs.add(e.seq);
+        if (typeof p.runId === "string") fileOpRuns.add(p.runId);
       } catch {}
     }
     const candidates = sessionTurnRuns(this.db, sessionId)
@@ -337,7 +340,9 @@ export class SessionStore implements SessionResolver {
       let lastStart = -1;
       let lastRewound: { seq: number; runId: string; cutSeq: number } | null = null;
       for (const e of control) {
-        if (e.kind === "session.turn_started") lastStart = e.seq;
+        if (e.kind === "session.turn_started") {
+          if (!fileOpSeqs.has(e.seq)) lastStart = e.seq;
+        }
         else if ((e.kind === "session.rewound" || e.kind === "session.forked") && e.actor === "kernel") {
           try {
             const p = JSON.parse(e.payload) as { runId?: unknown; cutSeq?: unknown };
