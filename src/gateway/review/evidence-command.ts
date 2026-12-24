@@ -4,7 +4,8 @@ import { interpreterScriptFiles } from "../../tools/run_cmd/keystore-deny.ts";
 import { POSIX_SHELLS, shellInlineScript, wrappedArgvs } from "../../tools/run_cmd/keystore-unwrap.ts";
 import { outwardEffects } from "../../tools/run_cmd/outward-effects.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
-import { exeBaseOf } from "../../tools/run_cmd/table.ts";
+import { unparsedPathArgs } from "../../tools/run_cmd/outside-args.ts";
+import { classifyStage, exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { runCmdWriteTargetDetails } from "../../tools/run_cmd/write-targets.ts";
 import { describePath, readForReview, type EvidenceDraft, type EvidenceScope } from "./evidence.ts";
 import { scrubText } from "./input.ts";
@@ -40,9 +41,12 @@ export function commandEvidence(rec: Record<string, unknown>, scope: EvidenceSco
   const lines = targets.slice(0, MAX_TARGETS).map((t) => `${t.path}: ${place(t.path)}, ${describePath(t.path)}${t.wholeTree ? ", everything below it" : ""}`);
   if (targets.length > MAX_TARGETS) draft.gaps.push(`${targets.length - MAX_TARGETS} more paths this command writes`);
   lines.push("Undo: Koichi does not back up what a command changes.");
+  const pathsAt = draft.sections.length;
   draft.sections.push({ title: "Paths the command is known to write", text: scrubText(lines.join("\n")) });
 
   const rewritten = new Set(targets.map((t) => t.path.toLowerCase()));
+  const unparsed: string[] = [];
+  const named = new Set<string>();
   const seen = new Set<string>();
   const showScript = (path: string): void => {
     if (seen.has(path)) return;
@@ -74,8 +78,15 @@ export function commandEvidence(rec: Record<string, unknown>, scope: EvidenceSco
         return;
       }
       if (outwardEffects(argv).length > 0) draft.sendsOut = true;
+      if (!classifyStage(argv).readOnly) unparsedPathArgs(exeBaseOf(argv[0] ?? ""), argv).forEach((p) => showUnparsed(absIn(cwd, p), argv[0]!));
       for (const one of [argv, ...wrappedArgvs(argv)]) visitArgv(one, cwd, depth, i > 0 && parsed.chain.ops[i - 1] === "|");
     });
+  };
+
+  const showUnparsed = (path: string, exe: string): void => {
+    if (place(path) === "in the project" || targets.some((t) => t.path === path) || named.has(path)) return;
+    named.add(path);
+    unparsed.push(`${path}: outside the project, ${describePath(path)}, given to ${exe}`);
   };
 
   const visitArgv = (argv: readonly string[], cwd: string, depth: number, piped: boolean): void => {
@@ -124,6 +135,10 @@ export function commandEvidence(rec: Record<string, unknown>, scope: EvidenceSco
   };
 
   visit(command, base, 0);
+  if (unparsed.length > 0) {
+    draft.sections.splice(pathsAt + 1, 0, { title: "Outside paths it names", text: scrubText(unparsed.slice(0, MAX_TARGETS).join("\n")) });
+    draft.gaps.push("whether the outside paths it names are read or written: Koichi does not know this program");
+  }
   draft.gaps = [...new Set(draft.gaps)].map(scrubText);
   return draft;
 }

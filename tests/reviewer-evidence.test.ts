@@ -93,6 +93,39 @@ describe("what the kernel looks up for the reviewer", () => {
   });
 });
 
+describe("what the kernel looks up for file tools and unknown programs", () => {
+  test("an edit shows its old and new text and leaves both out of the args", () => {
+    const abs = put("a.txt", "one\ntwo");
+    const e = gather("edit_file", { path: "a.txt", old_string: "two", new_string: "TWO" }, abs);
+    expect(textOf(e)).toContain("- two\n+ TWO");
+    expect(e.args).toEqual({ path: "a.txt" });
+  });
+
+  test("a file holding a secret is not called backed up, and the secret is not shown", () => {
+    const key = ["sk", "ant", "api03", "A1b2C3d4".repeat(6)].join("-");
+    const abs = put("a.txt", `key = ${key}`);
+    const e = gather("write_file", { path: "a.txt", content: "empty" }, abs);
+    expect(textOf(e)).toContain("may not be backed up");
+    expect(textOf(e)).not.toContain(key);
+  });
+
+  test("a move shows both ends, a delete shows what is there", () => {
+    const abs = put("a.txt", "x");
+    const move = textOf(gather("move_path", { from: "a.txt", to: "b.txt" }, abs));
+    expect(move).toMatch(/a\.txt: existing file, 1 bytes/);
+    expect(move).toMatch(/b\.txt: does not exist yet/);
+    expect(textOf(gather("delete_path", { path: "." }, f.root))).toContain("existing folder, 1 entries");
+  });
+
+  test("an unknown program's outside path is listed, with the doubt about it as a gap", () => {
+    const e = cmd("mytool ../outside/note.txt");
+    expect(textOf(e)).toMatch(/note\.txt: outside the project, existing file, 13 bytes, given to mytool/);
+    expect(e.gaps.join()).toContain("does not know this program");
+    expect(cmd("mytool a.txt").gaps).toEqual([]);
+    expect(cmd("ls ../outside").gaps).toEqual([]);
+  });
+});
+
 describe("what the reviewer must also confirm", () => {
   const bash = [[{ name: "run_cmd", args: { command: "bash x.sh" } }]];
   const reviewed = (r: string) => f.payloads(r, "approval.reviewed").map((p) => p.verdict);
@@ -112,5 +145,12 @@ describe("what the reviewer must also confirm", () => {
     expect(f.payloads("r1", "approval.reviewed")[0]!.reason).toBe("not clearly asked for: tidy");
     await f.run("r2", clean, [{ verdict: "allow", reason: "tidy", asked: true }], { sessionId: "other" });
     expect(reviewed("r2")).toEqual(["allow"]);
+  });
+
+  test("a full-length reason survives being marked as a hold", async () => {
+    const reason = "r".repeat(140);
+    await f.run("r", [[{ name: "run_cmd", args: { command: "git clean -fd" } }]], [{ verdict: "allow", reason }]);
+    expect(reviewed("r")).toEqual(["ask"]);
+    expect(f.payloads("r", "approval.reviewed")[0]!.reason).toContain(reason);
   });
 });
