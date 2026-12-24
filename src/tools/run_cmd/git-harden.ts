@@ -1,5 +1,6 @@
 import { ensureEmptyHooksDir, hardenGitArgs, hardenedGitEnv } from "../git/hardened.ts";
 import { lineEndingGitEnv, userGitEnv } from "../git/identity.ts";
+import { withPushLogin } from "../git/push-login.ts";
 import { gitDriverOverrides } from "../git/drivers.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { exeBaseOf, gitSubcommand } from "./table.ts";
@@ -40,11 +41,11 @@ export async function hardenGitStageSpecs(
   const overrides = await gitDriverOverrides(gitRes.path, opts.cwd, env, emptyHooksDir);
   return specs.map((spec, i) => {
     if (!gitAt.has(i)) return spec;
-    const rebase = gitSubcommand(rawArgv[i]!.slice(1))[0] === "rebase";
-    return {
-      ...spec,
-      args: hardenGitArgs(spec.args, emptyHooksDir, overrides),
-      env: rebase ? { ...env, ...rebaseEnv(gitRes.path, emptyHooksDir, opts) } : env,
-    };
+    const sub = gitSubcommand(rawArgv[i]!.slice(1))[0];
+    const args = hardenGitArgs(spec.args, emptyHooksDir, overrides);
+    if (sub === "push") {
+      return { ...spec, ...withPushLogin({ args, env }, { gitBin: gitRes.path, gitArgs: rawArgv[i]!.slice(1), cwd: opts.cwd, emptyHooksDir, projectRoot: opts.projectRoot }) };
+    }
+    return { ...spec, args, env: sub === "rebase" ? { ...env, ...rebaseEnv(gitRes.path, emptyHooksDir, opts) } : env };
   });
 }

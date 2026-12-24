@@ -11,7 +11,7 @@ const LINE_ENDING_KEYS = ["core.autocrlf", "core.eol", "core.safecrlf"] as const
 
 const CONFIG_LOCATION_ENV = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"] as const;
 
-function configProbeEnv(projectRoot: string, source: Record<string, string | undefined>): Record<string, string> {
+export function configProbeEnv(projectRoot: string, source: Record<string, string | undefined>): Record<string, string> {
   const env = childEnv(projectRoot, source);
   for (const key of CONFIG_LOCATION_ENV) {
     const value = source[key];
