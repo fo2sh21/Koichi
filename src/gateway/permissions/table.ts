@@ -58,3 +58,16 @@ export const DEFAULT_TABLE: PermTable = {
     harnessConfig: "allow",
   },
 };
+
+/** Used when `reviewer.fewerStops` is on. Policy files still ask a person, whatever the table says. */
+export const FEWER_STOPS_TABLE: PermTable = {
+  ...DEFAULT_TABLE,
+  smart: {
+    ...DEFAULT_TABLE.smart,
+    readOutside: "allow",
+    writeOutside: "review",
+    publish: "review",
+    system: "review",
+    harnessConfig: "review",
+  },
+};

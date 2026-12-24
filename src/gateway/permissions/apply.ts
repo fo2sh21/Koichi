@@ -11,6 +11,7 @@ import { categoriesFor, type CallFacts, type PermCategory } from "./categories.t
 import type { MergedPermissions, PermSource } from "./config.ts";
 import { decide, type PermMode } from "./decide.ts";
 import { commandTextNamesPolicy } from "./policy-text.ts";
+import { guardedTable } from "./effective.ts";
 import { DEFAULT_TABLE } from "./table.ts";
 
 export interface PermissionVerdictInfo {
@@ -89,7 +90,7 @@ export function decidePermissionOverride(input: {
   if (!merged) return { kind: "default" };
   const cats = askedCategories(input.mode, input.facts, merged);
   if (cats.length === 0) return { kind: "default" };
-  const eff = decide(input.mode, cats, merged.table);
+  const eff = decide(input.mode, cats, guardedTable(input.mode, merged, input.facts));
   const defTableMode: PermMode = input.mode === "smart" ? "build" : input.mode;
   const def = decide(defTableMode, cats, DEFAULT_TABLE);
   if (eff.value === def.value) return { kind: "default" };
@@ -175,6 +176,7 @@ export function checkPermissionTable(input: {
   baseClassification: Classification | undefined;
   reversibility: Reversibility;
   autoRoot: string | undefined;
+  untrustedArgs?: () => boolean;
 }): PermissionGate {
   const classification = finalClassification(input.def, input.baseClassification, input.effectiveEffectClass, input.inProjectRoot);
   const policyAsk = checkPolicyFileAsk({
@@ -205,6 +207,7 @@ export function checkPermissionTable(input: {
     ...(input.effectiveEffectClass === "network_call" && input.baseClassification?.readOnly === true ? { webRead: true as const } : {}),
     ...(classification.alsoEffects ? { alsoEffects: classification.alsoEffects } : {}),
     reversibility: input.reversibility,
+    ...(input.untrustedArgs ? { untrustedArgs: input.untrustedArgs } : {}),
   };
   const toolset = smartToolsetAllow(input.tool, input.args, permMode, input.merged);
   if (toolset) return { pass: true, tableAllow: toolset, classification };

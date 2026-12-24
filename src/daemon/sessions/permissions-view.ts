@@ -1,7 +1,7 @@
 import { sessionToolOpts } from "./graph-switch.ts";
 import { loadProjectPolicy, policyFilePath } from "../../gateway/policy.ts";
-import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
-import { mergePermissions, PERM_CATEGORIES, PERM_MODES, type MergedPermissions } from "../../gateway/permissions/config.ts";
+import { effectivePermissions } from "../../gateway/permissions/effective.ts";
+import { PERM_CATEGORIES, PERM_MODES, type MergedPermissions } from "../../gateway/permissions/config.ts";
 import { userConfigPath } from "../../config/operator.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { jsonRpcError } from "./errors.ts";
@@ -26,11 +26,7 @@ export function resolveSessionPermissions(deps: SessionDeps, sessionId: string):
       ? `project policy approved (${policyFilePath(session.projectRoot)})`
       : `project policy ${policy.status}${policy.status === "none" ? "" : `: ${policy.reason}`} (${policyFilePath(session.projectRoot)})`;
   return {
-    merged: mergePermissions(
-      DEFAULT_TABLE,
-      live.op.permissions,
-      policy.status === "approved" ? policy.permissions : undefined,
-    ),
+    merged: effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined),
     policyNote: `${policyNote}; global ${userConfigPath()}`,
   };
 }

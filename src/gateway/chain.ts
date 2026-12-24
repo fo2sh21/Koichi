@@ -33,6 +33,7 @@ import { readBeforeWriteReason } from "../tools/read-set.ts";
 import { decidePlanEnvelope } from "./plan-envelope-check.ts";
 import type { GrantAllowInput } from "./grant-verdict.ts";
 import { ALLOW_ALL, AUTO_TIER, runModeAsks } from "./mode-asks.ts";
+import { argsRepeatResults } from "./review/untrusted-args.ts";
 import {
   checkPermissionTable,
   planWritePresumedPasses,
@@ -300,6 +301,7 @@ export function check(tool: string, args: unknown, opts: CheckOptions): Verdict 
     baseClassification,
     reversibility,
     autoRoot,
+    ...(opts.db && opts.runId ? { untrustedArgs: () => argsRepeatResults(opts.db!, opts.runId!, args) } : {}),
   });
   if ("verdict" in permGate) return permGate.verdict;
   const permClassification = permGate.classification;

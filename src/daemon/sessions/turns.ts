@@ -2,8 +2,7 @@ import { appendEvent, finishRun, readRun } from "../../core/event-log.ts";
 import { closeOpenToolCalls } from "../../graph/engine/outcomes.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
-import { mergePermissions } from "../../gateway/permissions/config.ts";
-import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
+import { effectivePermissions } from "../../gateway/permissions/effective.ts";
 import { argHash } from "../../gateway/grants.ts";
 import { runGraph, type GraphRunOutcome } from "../../graph/executor.ts";
 import type { GraphExecutorOptions, PromptOrigin, PromptPart } from "../../graph/engine/types.ts";
@@ -86,22 +85,14 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
       registry: deps.catalog.base,
       outsideRootPolicy,
       scratchDir,
-      permissions: mergePermissions(
-        DEFAULT_TABLE,
-        undefined,
-        policy.status === "approved" ? policy.permissions : undefined,
-      ),
+      permissions: effectivePermissions(undefined, policy.status === "approved" ? policy.permissions : undefined),
     };
   }
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, toolOpts.registry.version);
-  const permissions = mergePermissions(
-    DEFAULT_TABLE,
-    live.op.permissions,
-    policy.status === "approved" ? policy.permissions : undefined,
-  );
+  const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
     mode: execMode(session),
     ...smartOpts(session),

@@ -11,8 +11,7 @@ import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
-import { mergePermissions } from "../gateway/permissions/config.ts";
-import { DEFAULT_TABLE } from "../gateway/permissions/table.ts";
+import { effectivePermissions } from "../gateway/permissions/effective.ts";
 import { listGrants, revokeGrant } from "../gateway/grants.ts";
 import { resumeGraph, runGraph } from "../graph/executor.ts";
 import { buildDirectGraph, type GraphManifestSpec } from "../graph/nodes.ts";
@@ -658,11 +657,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
         ...resumeTools,
-        permissions: mergePermissions(
-          DEFAULT_TABLE,
-          op.permissions,
-          policy.status === "approved" ? policy.permissions : undefined,
-        ),
+        permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),
           ...(grantTokens !== undefined ? { grantTokens } : {}),

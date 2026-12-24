@@ -105,6 +105,11 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
         const { permissions: _perm, ...rest } = cfg;
         cfg = rest;
       }
+      if (cfg.reviewer?.fewerStops !== undefined) {
+        ruleWarnings.push(`operator config ${f.path}: reviewer.fewerStops is only read from the user file, ignored`);
+        const { fewerStops: _own, ...reviewer } = cfg.reviewer;
+        cfg = { ...cfg, reviewer };
+      }
       if (cfg.update?.manifestUrl !== undefined) {
         ruleWarnings.push(`operator config ${f.path}: update.manifestUrl is only read from the user file, ignored`);
         const { manifestUrl: _ignored, ...restUpdate } = cfg.update;

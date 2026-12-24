@@ -25,6 +25,8 @@ export interface CallFacts {
   webRead?: true;
   alsoEffects?: readonly EffectClass[];
   reversibility: Reversibility;
+  /** The arguments repeat text from a recent tool result. Costs a transcript read, so asked only when it matters. */
+  untrustedArgs?: () => boolean;
 }
 
 function addEffect(out: Set<PermCategory>, effectClass: EffectClass, facts: CallFacts): void {

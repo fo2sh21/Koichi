@@ -1,14 +1,12 @@
 import { loadAttachment } from "../context/attachments.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
-import { mergePermissions } from "../gateway/permissions/config.ts";
-import { DEFAULT_TABLE } from "../gateway/permissions/table.ts";
+import { effectivePermissions } from "../gateway/permissions/effective.ts";
 import type { OutsideRootPolicy, PlanEnvelope } from "../gateway/gateway.ts";
 import type { Mode } from "../protocol/common.ts";
 import type { Provider } from "../providers/types.ts";
 import { effectiveCodeGraph } from "../config/code-graph-config.ts";
 import { catalogExecOpts } from "../tools/code-graph-registry.ts";
 import type { ToolCatalog } from "../tools/catalog.ts";
-import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.ts";
@@ -70,7 +68,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   const smart = input.mode === "smart" ? true : undefined;
   let execOpts: GraphExecutorOptions;
   let policyIgnored: string | undefined;
-  let globalPerms: PartialPermTable | undefined;
+  let userRules: Parameters<typeof effectivePermissions>[0];
   let reviewer: GraphExecutorOptions["reviewer"];
   if (input.providerFactory) {
     execOpts = {
@@ -84,7 +82,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   } else {
     const live = resolveCliLiveOptions(input.catalog, input.flagProviders ?? [], input.stateDir, input.projectRoot);
     if (!live.ok) return { ok: false, exitCode: live.exitCode, output: live.output };
-    globalPerms = live.op.permissions;
+    userRules = live.op;
     reviewer = live.op.reviewer;
     execOpts = {
       mode: execMode,
@@ -104,11 +102,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   const policy = loadProjectPolicy(input.stateDir, input.projectRoot, (execOpts.registry ?? input.catalog.base).version);
   execOpts = {
     ...execOpts,
-    permissions: mergePermissions(
-      DEFAULT_TABLE,
-      globalPerms,
-      policy.status === "approved" ? policy.permissions : undefined,
-    ),
+    permissions: effectivePermissions(userRules, policy.status === "approved" ? policy.permissions : undefined),
   };
   if (policy.status === "approved") {
     execOpts = { ...execOpts, projectGrants: { sha256: policy.sha256, grants: policy.grants } };

@@ -16,6 +16,8 @@ export interface ReviewerConfig {
   fallbackModel?: string;
   timeoutMs?: number;
   maxInputChars?: number;
+  /** Smart mode asks the reviewer where it would ask a person. User config only. */
+  fewerStops?: boolean;
 }
 
 export const REVIEWER_TIMEOUT_DEFAULT = 20000;
@@ -52,6 +54,10 @@ export function resolveReviewerConfig(raw: unknown): ReviewerConfig {
       throw new Error(`reviewer.maxInputChars must be a number between ${REVIEWER_MAX_INPUT_MIN} and ${REVIEWER_MAX_INPUT_MAX}`);
     }
     out.maxInputChars = rec.maxInputChars;
+  }
+  if (rec.fewerStops !== undefined) {
+    if (typeof rec.fewerStops !== "boolean") throw new Error("reviewer.fewerStops must be true or false");
+    out.fewerStops = rec.fewerStops;
   }
   return out;
 }

@@ -12,6 +12,7 @@ export type PermSource = "default" | "global" | "project";
 export interface MergedPermissions {
   table: PermTable;
   source: Record<PermMode, Record<PermCategory, PermSource>>;
+  fewerStops?: true;
 }
 
 const MODES: readonly PermMode[] = ["plan", "build", "smart", "auto"];
