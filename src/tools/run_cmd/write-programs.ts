@@ -1,4 +1,4 @@
-import { stageWriteTargets } from "./classify.ts";
+import { stageWriteTargets } from "./stage-write-targets.ts";
 import { gitTargets, tarTargets } from "./write-programs-vcs.ts";
 
 export interface RawWriteTarget { path: string; wholeTree: boolean; base?: string; }

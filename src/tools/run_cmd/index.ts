@@ -21,7 +21,8 @@ import { isSecretAncestorPath, isWin32MsysCriticalPath, mapMsysWinPath } from ".
 import { readBackground, startBackground, stopBackground } from "./background.ts";
 import { channelDenyReason } from "./channel-deny.ts";
 import { keystoreRawDenyReason } from "./keystore-deny.ts";
-import { classifyCommand, stageWriteTargets } from "./classify.ts";
+import { classifyCommand } from "./classify.ts";
+import { stageWriteTargets } from "./stage-write-targets.ts";
 import { foldRunCmd, runRunCmd } from "./exec.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";

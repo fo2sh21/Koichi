@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { exeBaseOf } from "../../tools/run_cmd/table.ts";
-import { stageWriteTargets } from "../../tools/run_cmd/classify.ts";
+import { stageWriteTargets } from "../../tools/run_cmd/stage-write-targets.ts";
 import { effectClassOf, isPolicyWritePath, type Classification, type EffectClass, type Reversibility, type ToolDef, type ToolTier } from "../../tools/contracts.ts";
 import type { AskScope, Mode, Verdict } from "../chain-types.ts";
 import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "../grant-verdict.ts";
