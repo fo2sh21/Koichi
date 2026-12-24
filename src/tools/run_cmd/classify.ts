@@ -14,6 +14,7 @@ import { stageReadPathOperands } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { isHarnessCli } from "./channel-deny.ts";
 import { outwardEffects } from "./outward-effects.ts";
+import { unparsedPathArgs } from "./outside-args.ts";
 import { classifyStage, exeBaseOf, grantArity } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
 import { gateWriteTargets } from "./write-programs.ts";
@@ -103,6 +104,7 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   let effectClass: EffectClass = "process_spawn";
   let readOnly = true;
   let outsideWrite = cwdOutside;
+  let outsideUnclear = false;
   let runsProjectCode = false;
   let strictest = parsed.chain.stages[0]!.argv;
   const outward = new Set<EffectClass>();
@@ -119,6 +121,9 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     runsProjectCode = runsProjectCode || sc.runsProjectCode;
     if (stageOutsideWrite(ctx.projectRoot, cwd, exeBaseOf(stage.argv[0]!), stage.argv, ctx.extraRoots, rootReal, outsideMemo)) {
       outsideWrite = true;
+    } else if (!sc.readOnly && !isHarnessCli(stage.argv)) {
+      outsideUnclear ||= unparsedPathArgs(exeBaseOf(stage.argv[0]!), stage.argv).some((p) =>
+        isOutsideRoot(ctx.projectRoot, resolveAgainst(ctx.projectRoot, cwd, p), ctx.extraRoots, rootReal, outsideMemo));
     }
   }
   const strictestExe = exeBaseOf(strictest[0]!);
@@ -130,7 +135,8 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
     effectClass,
     readOnly,
     grantKey,
-    outsideWrite,
+    outsideWrite: outsideWrite || outsideUnclear,
+    ...(outsideUnclear && !outsideWrite ? { outsideUnclear: true as const } : {}),
     ...(outward.size > 0 ? { alsoEffects: [...outward] } : {}),
     ...(outsideWrite && readOnly && effectClass === "process_spawn" ? { outsideReadOnly: true as const } : {}),
     runsProjectCode,

@@ -21,6 +21,7 @@ export interface CallFacts {
   inProjectRoot: boolean;
   outsideWrite: boolean;
   outsideReadOnly?: true;
+  outsideUnclear?: true;
   webRead?: true;
   alsoEffects?: readonly EffectClass[];
   reversibility: Reversibility;
@@ -64,7 +65,7 @@ export function categoriesFor(facts: CallFacts): PermCategory[] {
     return [...out];
   }
   for (const effectClass of [facts.effectClass, ...(facts.alsoEffects ?? [])]) addEffect(out, effectClass, facts);
-  if (!facts.inProjectRoot || facts.outsideWrite) out.add(facts.outsideReadOnly === true ? "readOutside" : "writeOutside");
+  if (!facts.inProjectRoot || facts.outsideWrite) out.add(facts.outsideReadOnly === true || (facts.outsideUnclear === true && facts.inProjectRoot) ? "readOutside" : "writeOutside");
   if (facts.reversibility === "irreversible") out.add("irreversible");
   return [...out];
 }

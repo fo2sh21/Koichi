@@ -122,6 +122,8 @@ export interface Classification {
   grantKey: string;
   outsideWrite: boolean;
   outsideReadOnly?: true;
+  /** A path outside the project is named, but whether it is written is unknown. */
+  outsideUnclear?: true;
   alsoEffects?: readonly EffectClass[];
   runsProjectCode: boolean;
 }

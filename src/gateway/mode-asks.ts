@@ -117,6 +117,7 @@ export function checkOutsideRoot(input: ModeAskInput): AskBranchResult | null {
       !input.inProjectRoot && typeof abs === "string" && abs.length > 0
         ? `${abs} is outside the project root`
         : "write target is outside the project root";
+    if (classification.outsideUnclear === true) return "outside-root path requires approval: the command names a path outside the project root and may write it";
     const readOnly = input.baseClassification?.readOnly === true || classification.readOnly;
     return readOnly ? `outside-root read requires approval: ${where}` : `outside-root write requires approval: ${where}`;
   };
