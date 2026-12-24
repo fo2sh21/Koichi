@@ -74,7 +74,7 @@ function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, ar
   session.turn = turn;
   turn.settled = Promise.resolve().then(async () => {
     try {
-      const manifest = buildDirectGraph({ id: runId, tool: call.tool, args: args as Record<string, unknown> });
+      const manifest = buildDirectGraph({ id: runId, tool: call.tool, args: args as Record<string, unknown>, verify: { verifierKind: "effects_hash" } });
       const outcome = await runGraph(deps.db, runId, manifest, { ...turn.execBase, signal: controller.signal });
       settleTurn(deps, session, runId, outcome);
     } catch (e) {
