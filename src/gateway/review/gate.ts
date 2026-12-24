@@ -99,6 +99,14 @@ export async function runReviewer(input: {
   const person = personMessages(db, runId, input.graphId);
   const personKey = latestPersonTextId(person) ?? "none";
   const targetKey = reviewTargetKey({ tool, args, abs: verdict.abs, projectRoot: input.projectRoot });
+  const maxInputChars = input.reviewer?.maxInputChars ?? (evidence ? REVIEWER_MAX_INPUT_WITH_EVIDENCE : REVIEWER_MAX_INPUT_DEFAULT);
+  const built = buildReviewInput({
+    db, runId, tool, args, verdict, todo, person,
+    maxInputChars,
+    ...(evidence?.args !== undefined ? { shownArgs: evidence.args } : {}),
+  });
+  // An allow given before a suspicious tool result must not answer the same call after it.
+  const suspect = evidence !== undefined && !("oversize" in built) && suspectOutward(built, evidence, verdict);
   const callHash = callHashFor({
     sessionId,
     tool,
@@ -108,7 +116,7 @@ export async function runReviewer(input: {
     abs: verdict.abs,
     todo,
     latestPersonTextId: personKey,
-    ...(evidence ? { evidenceDigest: evidence.digest } : {}),
+    ...(evidence ? { evidenceDigest: suspect ? `${evidence.digest}:suspect` : evidence.digest } : {}),
   });
   const reviewerModel = input.reviewer?.model ?? input.model;
   const spent = { tokensIn: 0, tokensOut: 0, costUsd: 0, cacheHit: false };
@@ -139,12 +147,6 @@ export async function runReviewer(input: {
   const cached = findCachedReview(db, sessionId, callHash);
   if (cached) return settle(cached.verdict, cached.reason, cached.reviewerModel, { ...spent, cacheHit: true });
 
-  const maxInputChars = input.reviewer?.maxInputChars ?? (evidence ? REVIEWER_MAX_INPUT_WITH_EVIDENCE : REVIEWER_MAX_INPUT_DEFAULT);
-  const built = buildReviewInput({
-    db, runId, tool, args, verdict, todo, person,
-    maxInputChars,
-    ...(evidence?.args !== undefined ? { shownArgs: evidence.args } : {}),
-  });
   if ("oversize" in built) return { ...settle("ask", "reviewer-oversize", reviewerModel, spent), reason: "reviewer-oversize" };
 
   const shown = evidence ? withEvidence(built, evidence, verdict, maxInputChars) : { text: built.fullText, needsAsked: false, needsCut: false };
@@ -179,9 +181,12 @@ export async function runReviewer(input: {
 
 const CHANGES_THE_WORLD = new Set(["external_service", "persistent_effect", "self_config"]);
 
+function suspectOutward(built: ReviewInputParts, evidence: ReviewEvidence, verdict: Verdict): boolean {
+  return built.injectionSignal && (evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? ""));
+}
+
 function withEvidence(built: ReviewInputParts, evidence: ReviewEvidence, verdict: Verdict, maxInputChars: number) {
-  const outward = evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? "");
-  const needsAsked = verdict.reversibility === "irreversible" || (built.injectionSignal && outward);
+  const needsAsked = verdict.reversibility === "irreversible" || suspectOutward(built, evidence, verdict);
   const asked = needsAsked ? `\n\n${ASK_ASKED}` : "";
   const room = maxInputChars - built.fullText.length - asked.length - EVIDENCE_FRAME;
   const { text, gaps } = renderEvidence(evidence, room);
