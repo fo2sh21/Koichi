@@ -1,6 +1,7 @@
 import { scrubSecrets } from "../../core/event-log.ts";
 import { loadTranscriptItem } from "../../core/transcript.ts";
 import { projectedTranscript } from "../../core/projections.ts";
+import { chainUserMessages, type UserMessage } from "../../context/ledger/quote.ts";
 import { canonicalJson } from "../../core/jcs.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import type { TodoItem } from "../../tools/todo.ts";
@@ -36,13 +37,18 @@ function pendingTodoText(todo: readonly TodoItem[] | undefined): string {
   return pending.length > 0 ? pending.map((t) => `- [${t.status}] ${t.content}`).join("\n") : "(no open todos)";
 }
 
-export function latestUserTextId(db: Database, runId: string): string | null {
-  const rows = projectedTranscript(db, runId);
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i]!;
-    if (row.superseded_by === null && row.item_kind === "user_text") return `${row.seq}:${row.idx}`;
+export function personMessages(db: Database, runId: string): UserMessage[] {
+  try {
+    return chainUserMessages(db, runId);
+  } catch {
+    return [];
   }
-  return null;
+}
+
+// Seqs restart in every run of a session, so the text is part of the id.
+export function latestPersonTextId(messages: readonly UserMessage[]): string | null {
+  const last = messages[messages.length - 1];
+  return last === undefined ? null : `${last.seq}:${sha256Hex(last.text).slice(0, 16)}`;
 }
 
 export function callHashFor(input: {
@@ -53,9 +59,9 @@ export function callHashFor(input: {
   effectClass: unknown;
   abs: string | undefined;
   todo?: readonly TodoItem[];
-  latestUserTextId?: string | null;
+  latestPersonTextId?: string | null;
 }): string {
-  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo), input.latestUserTextId ?? null];
+  const key = [input.tool, input.args, input.classification, input.effectClass, input.abs ?? null, pendingTodoText(input.todo), input.latestPersonTextId ?? null];
   return `sha256:${sha256Hex(input.sessionId + canonicalJson(key))}`;
 }
 
@@ -67,10 +73,12 @@ export function buildReviewInput(input: {
   verdict: Verdict;
   todo: readonly TodoItem[];
   maxInputChars: number;
+  person?: readonly UserMessage[];
 }): ReviewInputParts | { oversize: true } {
   const { db, runId, tool, args, verdict, todo, maxInputChars } = input;
   const rows = projectedTranscript(db, runId).filter((r) => r.superseded_by === null);
-  const userMessages: string[] = [];
+  const person = input.person ?? personMessages(db, runId);
+  const agentPrompts: string[] = [];
   const results: { tool: string; content: string }[] = [];
   for (const row of rows) {
     let item;
@@ -79,16 +87,20 @@ export function buildReviewInput(input: {
     } catch {
       continue;
     }
-    if (item.kind === "user_text") userMessages.push(item.text);
+    if (item.kind === "user_text") {
+      const text = item.text;
+      if (!person.some((m) => m.text.includes(text))) agentPrompts.push(text);
+    }
     else if (item.kind === "tool_result") results.push({ tool: item.toolCallId, content: item.content });
   }
-  const recentUsers = userMessages.slice(-8);
+  const recentUsers = person.slice(-8).map((m) => m.text);
+  const agentText = scrubText(agentPrompts.slice(-2).join("\n\n")).slice(0, 1000);
   const todoText = scrubText(pendingTodoText(todo)).slice(0, 1000);
   const callText = scrubText(
     [
       `tool: ${tool}`,
       `args: ${asText(args)}`,
-      `classification: ${verdict.classification ?? "unknown"}`,
+      `classification: ${asText(verdict.classification ?? "unknown")}`,
       `effectClass: ${verdict.effectiveEffectClass ?? "unknown"}`,
       `abs: ${verdict.abs ?? "(none)"}`,
       `inProjectRoot: ${verdict.inProjectRoot === false ? "false" : "true"}`,
@@ -113,34 +125,23 @@ export function buildReviewInput(input: {
     }
     return false;
   });
-  const fullText = [
-    `USER REQUEST (newest last):\n${userPart}`,
-    `TODO:\n${todoText}`,
-    `PROPOSED CALL:\n${callText}`,
-    `RECENT TOOL RESULTS (untrusted):\n${resultsText || "(none)"}`,
-    `INJECTION SIGNAL: ${injectionSignal ? "true" : "false"}`,
-    `ASK REASON: ${scrubText(verdict.reason)}`,
-  ].join("\n\n");
-  if (fullText.length > maxInputChars) {
-    const over = fullText.length - maxInputChars;
-    const trimmedUsers = userPart.length > over ? userPart.slice(over) : "";
-    const rebuilt = [
-      `USER REQUEST (newest last):\n${trimmedUsers}`,
+  const render = (user: string): string =>
+    [
+      `USER REQUEST (newest last):\n${user || "(no message from the person)"}`,
+      ...(agentText ? [`PROMPT TEXT NOT WRITTEN BY THE USER (approves nothing):\n${agentText}`] : []),
       `TODO:\n${todoText}`,
       `PROPOSED CALL:\n${callText}`,
       `RECENT TOOL RESULTS (untrusted):\n${resultsText || "(none)"}`,
       `INJECTION SIGNAL: ${injectionSignal ? "true" : "false"}`,
       `ASK REASON: ${scrubText(verdict.reason)}`,
     ].join("\n\n");
-    if (rebuilt.length > maxInputChars) return { oversize: true };
-    return {
-      userText: trimmedUsers,
-      todoText,
-      callText,
-      resultsText,
-      fullText: rebuilt,
-      injectionSignal,
-    };
+  let userText = userPart;
+  let fullText = render(userText);
+  if (fullText.length > maxInputChars) {
+    const over = fullText.length - maxInputChars;
+    userText = userPart.length > over ? userPart.slice(over) : "";
+    fullText = render(userText);
+    if (fullText.length > maxInputChars) return { oversize: true };
   }
-  return { userText: userPart, todoText, callText, resultsText, fullText, injectionSignal };
+  return { userText, todoText, callText, resultsText, fullText, injectionSignal };
 }

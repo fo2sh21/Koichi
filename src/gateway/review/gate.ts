@@ -4,7 +4,7 @@ import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Provider } from "../../providers/types.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { Verdict } from "../chain-types.ts";
-import { buildReviewInput, callHashFor, latestUserTextId } from "./input.ts";
+import { buildReviewInput, callHashFor, latestPersonTextId, personMessages } from "./input.ts";
 import { REVIEW_SYSTEM, parseReviewerText } from "./prompt.ts";
 import { reviewerMayAnswer } from "./scope.ts";
 
@@ -135,6 +135,7 @@ export async function runReviewer(input: {
   void nodeId;
   if (!reviewerMayAnswer(verdict)) return verdict;
   const category = verdict.permission?.category ?? "always_ask_class";
+  const person = personMessages(db, runId);
   const callHash = callHashFor({
     sessionId,
     tool,
@@ -143,7 +144,7 @@ export async function runReviewer(input: {
     effectClass: verdict.effectiveEffectClass ?? "unknown",
     abs: verdict.abs,
     todo,
-    latestUserTextId: latestUserTextId(db, runId),
+    latestPersonTextId: latestPersonTextId(person),
   });
   const askId = `review:${runId}:${proposalEventId ?? 0}`;
   const timeoutMs = input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT;
@@ -163,7 +164,7 @@ export async function runReviewer(input: {
     return { ...verdict, verdict: "ask", reviewReason: cached.reason, reviewerModel: cached.reviewerModel };
   }
 
-  const built = buildReviewInput({ db, runId, tool, args, verdict, todo, maxInputChars });
+  const built = buildReviewInput({ db, runId, tool, args, verdict, todo, maxInputChars, person });
   if ("oversize" in built) {
     logReviewed({
       db, runId, askId, sessionId, callHash, category,
