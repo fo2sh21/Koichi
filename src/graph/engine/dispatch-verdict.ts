@@ -3,7 +3,9 @@ import { discardStagingPayload } from "../../core/state-dir.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
+import type { formatProposalArgsForLog } from "../../tools/write_file.ts";
 import { appendUserDenial } from "./ask-user.ts";
+import { holdCall } from "./dispatch-hold.ts";
 import { handleBreakerTrigger } from "./guards.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
@@ -28,6 +30,9 @@ export function handleGateVerdict(input: {
   stageDeferredIfNeeded: () => void;
   buildPendingState: () => PendingProposalState;
   toolCallId?: string;
+  frozenArgs: unknown;
+  formatted: ReturnType<typeof formatProposalArgsForLog>;
+  resumed: boolean;
 }): { result: ToolDispatchResult; earlyReturn?: GraphRunOutcome } | null {
   const { rc, verdict, nodeId, toolName, proposalEventId, isDeferred, deferredProposalId, nextNodeAfterPending, retryCursorNodeId, frames, breakerFrames, remainingProposals, stageDeferredIfNeeded, buildPendingState, toolCallId } = input;
   const { db, opts, runId, desugared, observations, maxFailuresCap } = rc;
@@ -70,6 +75,8 @@ export function handleGateVerdict(input: {
     }
 
     stageDeferredIfNeeded();
+    const held = holdCall({ ...input, toolCallId });
+    if (held) return held;
 
     const pauseReason = verdict.amendmentRequired ? "awaiting-amendment" : "awaiting-ask";
     const early = saveCursorAndPause(

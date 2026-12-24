@@ -1,3 +1,4 @@
+import type { HoldAsk } from "./dispatch-hold.ts";
 import type { AttachmentPart } from "../../context/attachments.ts";
 import type { Caller } from "../../core/caller.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
@@ -183,6 +184,8 @@ export interface GraphExecutorOptions {
   envelopeDefersToTable?: boolean;
   sessionId?: string;
   reviewer?: ReviewerConfig;
+  /** Says whether an ask may wait for the person while the run goes on. Absent means every ask pauses the run. */
+  holdAsks?: (ask: HoldAsk) => boolean;
   /** Absent means off: no index is opened, no repo map, read_file unchanged. */
   codeGraph?: EffectiveCodeGraph;
 }

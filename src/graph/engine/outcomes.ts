@@ -288,7 +288,7 @@ function parse(payload: string): Record<string, unknown> {
 export function closeOpenToolCalls(db: Database, runId: string): void {
   const rows = db
     .query(
-      "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.approved', 'tool.result', 'tool.denied', 'unconfirmed_effect') ORDER BY seq ASC",
+      "SELECT id, parent_id, kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.proposed', 'tool.approved', 'tool.result', 'tool.denied', 'action.held', 'unconfirmed_effect') ORDER BY seq ASC",
     )
     .all(runId) as Row[];
   const proposals = new Map<number, Record<string, unknown>>();

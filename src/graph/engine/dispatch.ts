@@ -218,6 +218,9 @@ export async function dispatchSingleTool(
     remainingProposals,
     stageDeferredIfNeeded,
     buildPendingState,
+    frozenArgs,
+    formatted,
+    resumed: deferredResumeMeta !== undefined,
   });
   if (gated) return gated;
 
