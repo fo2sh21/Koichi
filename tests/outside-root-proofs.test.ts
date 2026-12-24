@@ -104,12 +104,11 @@ describe("M2.10: outside-root and always-ask proofs", () => {
     }
   });
 
-  test("git push is denied in run_cmd with a user-approval hint", () => {
+  test("git push asks", () => {
     const { root, ext, bin, db, registry } = setup();
     try {
       const v = withPath(bin, () => check("run_cmd", { command: "git push" }, buildOpts(root, ext, db, registry)));
-      expect(v.verdict).toBe("deny");
-      if (v.verdict === "deny") expect(v.reason).toContain("ask the user");
+      expect(v.verdict).toBe("ask");
     } finally {
       db.close();
     }

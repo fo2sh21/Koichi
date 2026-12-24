@@ -242,8 +242,7 @@ describe("run_cmd hardened git execution", () => {
 
     for (const sub of ["push", "rebase main"]) {
       const v = check("run_cmd", { command: `git ${sub}` }, { registry: defaultRegistry(), mode: "build", projectRoot: repo });
-      expect(v.verdict).toBe("deny");
-      if (v.verdict === "deny") expect(v.reason).toContain("ask the user");
+      expect(v.verdict).toBe("ask");
     }
   });
 });

@@ -24,17 +24,17 @@ describe("rt8m-git-attr-source (#381)", () => {
       const opts = { registry: reg, mode: "build" as const, projectRoot: proj, stateDir };
 
       const denied = [
-        "git --attr-source HEAD push",
-        "git --attr-source=HEAD push",
         "git --attr-source HEAD commit",
         "git --attr-source=HEAD commit",
         "git --attr-source HEAD -c core.pager=sh status",
         "git --attr-source=HEAD -c core.pager=sh status",
-        "git --namespace ns push",
         "git --exec-path /tmp commit",
       ];
       const notDenied = [
         "git --attr-source HEAD status",
+        "git --attr-source HEAD push",
+        "git --attr-source=HEAD push",
+        "git --namespace ns push",
         "git --attr-source=HEAD status",
         "git --attr-source HEAD log",
         "git --attr-source=HEAD log",

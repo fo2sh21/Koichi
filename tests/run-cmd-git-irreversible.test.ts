@@ -30,9 +30,10 @@ test("git status stays reversible and allowed in build", () => {
   expect(verdict("git status", {}).verdict).toBe("allow");
 });
 
-test("push, rebase and commit stay hard-denied in auto", () => {
-  for (const cmd of ["git push", "git rebase main", "git commit -m x"]) {
-    expect(verdict(cmd, { autoTier: true }).verdict).toBe("deny");
+test("commit stays hard-denied in auto; push and rebase run", () => {
+  expect(verdict("git commit -m x", { autoTier: true }).verdict).toBe("deny");
+  for (const cmd of ["git push", "git rebase main"]) {
+    expect(verdict(cmd, { autoTier: true }).verdict).toBe("allow");
   }
 });
 

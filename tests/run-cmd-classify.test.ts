@@ -77,7 +77,6 @@ describe("classifyCommand table", () => {
     const { root } = scratch();
     for (const cmd of [
       "git push",
-      "gh pr list",
       "npm publish",
       "bun publish",
       "vercel --prod",
@@ -88,6 +87,7 @@ describe("classifyCommand table", () => {
     ]) {
       expect(classifyCommand(cmd, ctx(root)).effectClass).toBe("external_service");
     }
+    expect(classifyCommand("gh pr list", ctx(root)).effectClass).toBe("network_call");
   });
 
   test("network calls", () => {
@@ -219,15 +219,12 @@ describe("run_cmd through check()", () => {
     }
   });
 
-  test("git push is denied in run_cmd with a hint", () => {
+  test("git push asks in run_cmd", () => {
     const { bin, db, opts } = setup();
     try {
       withPath(bin, () => {
         const v = check("run_cmd", { command: "git push" }, opts);
-        expect(v.verdict).toBe("deny");
-        if (v.verdict === "deny") {
-          expect(v.reason).toContain("ask the user");
-        }
+        expect(v.verdict).toBe("ask");
       });
     } finally {
       db.close();

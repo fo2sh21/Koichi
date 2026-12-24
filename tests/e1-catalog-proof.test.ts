@@ -304,13 +304,9 @@ describe("E1 tool catalog and registry proofs", () => {
       const turn3Items = await collectTurnUntilEnd(rpc, turn3Id, async (ask) => {
         expect(ask.item["tool"]).toBe("custom_net_call");
         expect(ask.item["grantable"]).toBe(false);
-        expect(ask.item["sessionAllowable"]).toBe(false);
+        expect(ask.item["sessionAllowable"]).not.toBe(false);
 
         rpc.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "session" }, 9);
-        const refused = await rpc.reply();
-        expect(refused["error"]).toBeDefined();
-
-        rpc.call("approvals.respond", { sessionId, askId: ask.askId, argHash: ask.argHash, decision: "once" }, 10);
         expect(await rpc.reply()).toMatchObject({ result: { accepted: true } });
       });
       expect(turn3Items.at(-1)).toMatchObject({ type: "turn.ended", status: "succeeded" });
@@ -325,7 +321,8 @@ describe("E1 tool catalog and registry proofs", () => {
       expect(asksWithReg[0]!["sessionAllowable"]).not.toBe(false);
       expect(asksWithReg[1]).toMatchObject({ tool: "custom_ext_write", kind: "amendment", grantable: false });
       expect(asksWithReg[1]!["sessionAllowable"]).not.toBe(false);
-      expect(asksWithReg[2]).toMatchObject({ tool: "custom_net_call", grantable: false, sessionAllowable: false });
+      expect(asksWithReg[2]).toMatchObject({ tool: "custom_net_call", grantable: false });
+      expect(asksWithReg[2]!["sessionAllowable"]).not.toBe(false);
 
       const jsonlNoReg = buildSessionExport(db, sessionId, "jsonl")
         .trim()

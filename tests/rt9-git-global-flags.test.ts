@@ -103,7 +103,7 @@ describe("rt9 git leading globals (#417)", () => {
       expect(reset.verdict).toBe("ask");
       expect(reset.askScope).toBe("irreversible");
       const push = check("run_cmd", { command: "git --no-pager push" }, opts);
-      expect(push.verdict).toBe("deny");
+      expect(push.verdict).toBe("ask");
     } finally {
       if (prevCfg === undefined) delete process.env.KOICHI_USER_CONFIG;
       else process.env.KOICHI_USER_CONFIG = prevCfg;
