@@ -20,6 +20,8 @@ export interface ReviewEvidence {
   /** Things that matter and could not be shown. */
   gaps: string[];
   sendsOut: boolean;
+  /** It publishes something: a push, a release, a message to a service. */
+  publishes?: boolean;
   digest: string;
 }
 

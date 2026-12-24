@@ -2,12 +2,13 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { inlineCodeOf } from "../../tools/run_cmd/inline-code.ts";
 import { interpreterScriptFiles } from "../../tools/run_cmd/keystore-deny.ts";
 import { POSIX_SHELLS, shellInlineScript, wrappedArgvs } from "../../tools/run_cmd/keystore-unwrap.ts";
-import { outwardEffects } from "../../tools/run_cmd/outward-effects.ts";
+import { isGitPushArgv, outwardEffects } from "../../tools/run_cmd/outward-effects.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { unparsedPathArgs } from "../../tools/run_cmd/outside-args.ts";
 import { classifyStage, exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { runCmdWriteTargetDetails } from "../../tools/run_cmd/write-targets.ts";
 import { describePath, readForReview, type EvidenceDraft, type EvidenceScope } from "./evidence.ts";
+import { pushEvidence } from "./evidence-push.ts";
 import { scrubText } from "./input.ts";
 
 const MAX_TARGETS = 12;
@@ -77,7 +78,9 @@ export function commandEvidence(rec: Record<string, unknown>, scope: EvidenceSco
         cwd = absIn(cwd, argv[1]);
         return;
       }
-      if (outwardEffects(argv).length > 0) draft.sendsOut = true;
+      const effects = outwardEffects(argv);
+      if (effects.length > 0) draft.sendsOut = true;
+      if (effects.includes("external_service")) draft.publishes = true;
       if (!classifyStage(argv).readOnly) unparsedPathArgs(exeBaseOf(argv[0] ?? ""), argv).forEach((p) => showUnparsed(absIn(cwd, p), argv[0]!));
       for (const one of [argv, ...wrappedArgvs(argv)]) visitArgv(one, cwd, depth, i > 0 && parsed.chain.ops[i - 1] === "|");
     });
@@ -93,6 +96,12 @@ export function commandEvidence(rec: Record<string, unknown>, scope: EvidenceSco
     const exe = exeBaseOf(argv[0] ?? "");
     const rest = argv.slice(1);
     if (sendsData(argv)) draft.sendsOut = true;
+    if (isGitPushArgv(argv)) {
+      const push = pushEvidence(argv, cwd, scope);
+      if (push.text !== "") draft.sections.push({ title: "What the push sends", text: push.text });
+      draft.gaps.push(...push.gaps);
+      return;
+    }
     const direct = argv[0] ?? "";
     if (/[\\/]/.test(direct) && "text" in readForReview(absIn(cwd, direct), scope)) showScript(absIn(cwd, direct));
     const scripts = interpreterScriptFiles(argv, cwd).map((s) => absIn(cwd, s));

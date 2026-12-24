@@ -191,8 +191,12 @@ function suspectOutward(built: ReviewInputParts, evidence: ReviewEvidence, verdi
   return built.injectionSignal && (evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? ""));
 }
 
+function publishes(evidence: ReviewEvidence, verdict: Verdict): boolean {
+  return evidence.publishes === true || verdict.effectiveEffectClass === "external_service" || verdict.permission?.category === "publish";
+}
+
 function withEvidence(built: ReviewInputParts, evidence: ReviewEvidence, verdict: Verdict, maxInputChars: number) {
-  const needsAsked = verdict.reversibility === "irreversible" || suspectOutward(built, evidence, verdict);
+  const needsAsked = verdict.reversibility === "irreversible" || publishes(evidence, verdict) || suspectOutward(built, evidence, verdict);
   const asked = needsAsked ? `\n\n${ASK_ASKED}` : "";
   const room = maxInputChars - built.fullText.length - asked.length - EVIDENCE_FRAME;
   const { text, gaps } = renderEvidence(evidence, room);
