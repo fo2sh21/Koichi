@@ -1,5 +1,6 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { QuotaReading } from "../../providers/quota-types.ts";
+import { fewerStops } from "./fewer-stops.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { saveCursorAndPause } from "./outcomes.ts";
 import type { RunContext } from "./run-context.ts";
@@ -32,6 +33,14 @@ function collectQuotaReasons(
     if (b.amount <= minBalance) reasons.push(`balance ${b.currency} ${b.amount} <= ${minBalance}`);
   }
   return reasons;
+}
+
+/** When this source can be used again, or null when it has no reset time (an empty balance, for example). */
+function sourceResetsAt(reading: QuotaReading, stopAtPercent: number, minBalance: number): string | null {
+  if ("error" in reading) return null;
+  if ((reading.balances ?? []).some((b) => !b.available || b.amount <= minBalance)) return null;
+  const times = reading.windows.filter((w) => w.limited || w.percent >= stopAtPercent).map((w) => w.resetsAt ?? "");
+  return times.every((t) => Number.isFinite(Date.parse(t))) ? (times.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null) : null;
 }
 
 export async function checkQuotaBeforeTurn(
@@ -104,10 +113,16 @@ export async function checkQuotaBeforeTurn(
       { actor: "kernel" },
     ),
   );
+  const resets = fewerStops(rc) ? readings.map((r) => sourceResetsAt(r, gate.stopAtPercent, gate.minBalance)).filter((t) => t !== null) : [];
+  const resetsAt = resets.sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return saveCursorAndPause(
     rc,
     "budget_threshold",
-    { summary: `Paused at quota: ${allReasons.join("; ")}`, reasons: allReasons },
+    {
+      summary: `Paused at quota: ${allReasons.join("; ")}${resetsAt ? `. Can go on after ${resetsAt}` : ""}`,
+      reasons: allReasons,
+      ...(resetsAt ? { resetsAt } : {}),
+    },
     cursor,
     frames,
     null,
