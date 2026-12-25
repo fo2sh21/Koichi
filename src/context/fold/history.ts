@@ -45,6 +45,39 @@ export function historyFind(entries: readonly FoldEntry[], f: HistoryFilter, lim
   return out.slice(-limit);
 }
 
+function resultsForPath(entries: readonly FoldEntry[], events: readonly FoldEvent[], path: string): Set<number> {
+  const seqs = new Set(historyFind(entries, { path }, Infinity).map((e) => e.seq));
+  // A failed read or edit has no read/edit entry, so its path is only in the call's arguments.
+  const calls = new Set<number>();
+  for (const e of events) {
+    if (e.kind !== "tool.proposed" && e.kind !== "tool.result") continue;
+    let p: { args?: { path?: unknown } | null; proposalId?: unknown } | null;
+    try {
+      p = JSON.parse(e.payload) as typeof p;
+    } catch {
+      continue;
+    }
+    if (e.kind === "tool.proposed") {
+      const arg = p?.args?.path;
+      if (typeof arg === "string" && norm(arg).endsWith(norm(path))) calls.add(e.id);
+    } else if (typeof p?.proposalId === "number" && calls.has(p.proposalId)) seqs.add(e.seq);
+  }
+  return seqs;
+}
+
+/** The events whose full output history_find may search under this filter. The taint check uses the same list. */
+export function outputEvents(entries: readonly FoldEntry[], events: readonly FoldEvent[], f: HistoryFilter): FoldEvent[] {
+  const kindSeqs = f.kind === undefined ? null : new Set(entries.filter((e) => e.kind === f.kind).map((e) => e.seq));
+  const pathSeqs = f.path === undefined ? null : resultsForPath(entries, events, f.path);
+  return events.filter(
+    (e) =>
+      (f.seqFrom === undefined || e.seq >= f.seqFrom) &&
+      (f.seqTo === undefined || e.seq <= f.seqTo) &&
+      (kindSeqs === null || kindSeqs.has(e.seq)) &&
+      (pathSeqs === null || pathSeqs.has(e.seq)),
+  );
+}
+
 export interface Expanded {
   seq: number;
   kind: string;

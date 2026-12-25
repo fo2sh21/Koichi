@@ -1,7 +1,7 @@
 import type { SqlDb } from "../../core/sqlite.ts";
 import { commandTaintsOutput } from "../../tools/run_cmd/git-write-unwrap.ts";
 import { chainHistory, type ChainHistory } from "../fold/chain.ts";
-import { historyFind, type HistoryFilter } from "../fold/history.ts";
+import { historyFind, outputEvents, type HistoryFilter } from "../fold/history.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
 import { searchOutputs } from "./fts.ts";
 import { foldRecords, outputRecords } from "./handles.ts";
@@ -123,14 +123,7 @@ export function recalledTaint(
   const found = historyFind(h.entries, filter, limit);
   const seqs = found.map((e) => e.seq);
   if (filter.text !== undefined) {
-    const kindSeqs = filter.kind === undefined ? null : new Set(h.entries.filter((e) => e.kind === filter.kind).map((e) => e.seq));
-    const inRange = h.events.filter(
-      (e) =>
-        (filter.seqFrom === undefined || e.seq >= filter.seqFrom) &&
-        (filter.seqTo === undefined || e.seq <= filter.seqTo) &&
-        (kindSeqs === null || kindSeqs.has(e.seq)),
-    );
-    for (const hit of searchOutputs(db, inRange, filter.text, limit)) seqs.push(hit.seq);
+    for (const hit of searchOutputs(db, outputEvents(h.entries, h.events, filter), filter.text, limit)) seqs.push(hit.seq);
   }
   return firstTaintedSeq(h.events, seqs, lookup);
 }

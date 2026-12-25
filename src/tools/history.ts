@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
-import { historyExpand, historyFind, pageInfo } from "../context/fold/history.ts";
+import { historyExpand, historyFind, outputEvents, pageInfo } from "../context/fold/history.ts";
 import { renderEntry } from "../context/fold/render.ts";
 import { searchOutputs } from "../context/recall/fts.ts";
 import { withFullOutput } from "../context/recall/full-output.ts";
@@ -50,14 +50,7 @@ export const historyFindTool: ToolDef = {
       }
       return { matches: found.map(renderEntry) };
     }
-    const kindSeqs = filter.kind === undefined ? null : new Set(h.entries.filter((e) => e.kind === filter.kind).map((e) => e.seq));
-    const inRange = h.events.filter(
-      (e) =>
-        (filter.seqFrom === undefined || e.seq >= filter.seqFrom) &&
-        (filter.seqTo === undefined || e.seq <= filter.seqTo) &&
-        (kindSeqs === null || kindSeqs.has(e.seq)),
-    );
-    const hits = searchOutputs(ctx.log!, inRange, filter.text, limit ?? 20);
+    const hits = searchOutputs(ctx.log!, outputEvents(h.entries, h.events, filter), filter.text, limit ?? 20);
     if (ctx.inScript) {
       const taint = firstTaintedSeq(h.events, [...found.map((e) => e.seq), ...hits.map((o) => o.seq)], ctx.taintLookup);
       if (taint !== null) throw refusalForTaint(taint);
