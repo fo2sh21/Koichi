@@ -32,6 +32,11 @@ const JSON_SECRET_KEY_SUFFIXES = [
 const loadedSecrets = new Set<string>();
 let maxLoadedSecretLength = 0;
 
+// Field names and labels repeat in every event. A clean verdict holds only for the secrets loaded so far.
+const cleanShortTexts = new Set<string>();
+const CLEAN_TEXT_MAX_CHARS = 64;
+const CLEAN_TEXTS_MAX = 2_000;
+
 export function registerLoadedSecret(value: string): void {
   if (typeof value !== "string" || value.length < MIN_LOADED_SECRET_LENGTH || value.trim().length === 0) return;
   addLoadedSecret(value);
@@ -48,6 +53,7 @@ export function registerLoadedSecret(value: string): void {
 function addLoadedSecret(value: string): void {
   if (!loadedSecrets.has(value)) {
     loadedSecrets.add(value);
+    cleanShortTexts.clear();
     if (value.length > maxLoadedSecretLength) {
       maxLoadedSecretLength = value.length;
     }
@@ -159,6 +165,17 @@ function collectDecodedPass(text: string, chunkLarge: boolean, spans: Span[]): v
 }
 
 function findSecretSpans(text: string, prevIsWord: boolean, chunkLarge = false): Span[] {
+  if (prevIsWord || text.length > CLEAN_TEXT_MAX_CHARS) return scanSecretSpans(text, prevIsWord, chunkLarge);
+  if (cleanShortTexts.has(text)) return [];
+  const spans = scanSecretSpans(text, prevIsWord, chunkLarge);
+  if (spans.length === 0) {
+    if (cleanShortTexts.size >= CLEAN_TEXTS_MAX) cleanShortTexts.clear();
+    cleanShortTexts.add(text);
+  }
+  return spans;
+}
+
+function scanSecretSpans(text: string, prevIsWord: boolean, chunkLarge: boolean): Span[] {
   const spans: Span[] = [];
   collectDirectSpans(text, prevIsWord, spans);
   collectDecodedPass(text, chunkLarge, spans);
