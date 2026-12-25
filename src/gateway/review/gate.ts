@@ -109,6 +109,7 @@ export async function runReviewer(input: {
   const built = buildReviewInput({
     db, runId, tool, args, verdict, todo, person,
     maxInputChars,
+    scanOlderResults: evidence !== undefined && reachesOutward(evidence, verdict),
     ...(evidence?.args !== undefined ? { shownArgs: evidence.args } : {}),
   });
   // An allow given before a suspicious tool result must not answer the same call after it.
@@ -187,8 +188,12 @@ export async function runReviewer(input: {
 
 const CHANGES_THE_WORLD = new Set(["external_service", "persistent_effect", "self_config"]);
 
+function reachesOutward(evidence: ReviewEvidence, verdict: Verdict): boolean {
+  return evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? "");
+}
+
 function suspectOutward(built: ReviewInputParts, evidence: ReviewEvidence, verdict: Verdict): boolean {
-  return built.injectionSignal && (evidence.sendsOut || CHANGES_THE_WORLD.has(verdict.effectiveEffectClass ?? ""));
+  return built.injectionSignal && reachesOutward(evidence, verdict);
 }
 
 function publishes(evidence: ReviewEvidence, verdict: Verdict): boolean {

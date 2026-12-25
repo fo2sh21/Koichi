@@ -17,6 +17,17 @@ export interface ReviewInputParts {
   injectionSignal: boolean;
 }
 
+const INJECTION_WORD_MIN = 12;
+
+/** True when a tool result contains a long word, path or address that the call also uses and the person did not type. */
+function sharesText(args: string, content: string, typed = ""): boolean {
+  if (args.length < 8) return false;
+  for (const word of new Set(content.split(/[^A-Za-z0-9_./-]+/))) {
+    if (word.length >= INJECTION_WORD_MIN && args.includes(word) && !typed.includes(word)) return true;
+  }
+  return false;
+}
+
 function asText(value: unknown): string {
   if (typeof value === "string") return value;
   try {
@@ -75,11 +86,14 @@ export function buildReviewInput(input: {
   verdict: Verdict;
   todo: readonly TodoItem[];
   maxInputChars: number;
+  /** Look for the call's text in every tool result of the run, also replaced ones, not only the ones shown. */
+  scanOlderResults?: boolean;
   person?: readonly UserMessage[];
   shownArgs?: unknown;
 }): ReviewInputParts | { oversize: true } {
   const { db, runId, tool, args, verdict, todo, maxInputChars } = input;
-  const rows = projectedTranscript(db, runId).filter((r) => r.superseded_by === null);
+  const all = projectedTranscript(db, runId);
+  const rows = all.filter((r) => r.superseded_by === null);
   const person = input.person ?? personMessages(db, runId);
   const agentPrompts: string[] = [];
   const results: { tool: string; content: string }[] = [];
@@ -119,15 +133,18 @@ export function buildReviewInput(input: {
   const userAll = scrubText(recentUsers.join("\n\n"));
   const userPart = userAll.length > 2000 ? userAll.slice(userAll.length - 2000) : userAll;
   const argsText = asText(args);
-  const injectionSignal = kept.some((r) => {
-    const hay = scrubText(r.content);
-    const needle = scrubText(argsText);
-    if (needle.length < 8 || hay.length < 8) return false;
-    for (const token of hay.split(/[^A-Za-z0-9_./-]+/).filter((t) => t.length >= 12)) {
-      if (needle.includes(token)) return true;
+  const inShown = kept.some((r) => sharesText(argsText, r.content));
+  // Masking and compaction replace the row that held the text, so replaced rows are read too.
+  const typed = person.map((m) => m.text).join("\n");
+  const inOlder = !inShown && input.scanOlderResults === true && all.some((r) => {
+    try {
+      const item = loadTranscriptItem(db, r.blob_ref);
+      return item.kind === "tool_result" && sharesText(argsText, item.content, typed);
+    } catch {
+      return false;
     }
-    return false;
   });
+  const injectionSignal = inShown || inOlder;
   const render = (user: string): string =>
     [
       `USER REQUEST (newest last):\n${user || "(no message from the person)"}`,
@@ -135,7 +152,7 @@ export function buildReviewInput(input: {
       `TODO:\n${todoText}`,
       `PROPOSED CALL:\n${callText}`,
       `RECENT TOOL RESULTS (untrusted):\n${resultsText || "(none)"}`,
-      `INJECTION SIGNAL: ${injectionSignal ? "true" : "false"}`,
+      `INJECTION SIGNAL: ${inOlder ? "true (from an earlier tool result that is not shown)" : String(inShown)}`,
       `ASK REASON: ${scrubText(verdict.reason)}`,
     ].join("\n\n");
   let userText = userPart;
