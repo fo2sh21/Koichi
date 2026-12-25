@@ -481,7 +481,7 @@ function withRetrySeq(db: Database, runId: string, write: (seq: number) => numbe
     const seqRow = q(db, "SELECT COALESCE(MAX(seq), -1) + 1 AS next FROM events WHERE run_id = ?").get(runId) as {
       next: number;
     };
-    return readBack(db, runId, write(seqRow.next)).seq;
+    return write(seqRow.next);
   }
   for (let attempt = 0; attempt < SEQ_RETRIES; attempt++) {
     try {
@@ -495,9 +495,8 @@ function withRetrySeq(db: Database, runId: string, write: (seq: number) => numbe
         next: number;
       };
       const primarySeq = write(seqRow.next);
-      const back = readBack(db, runId, primarySeq);
       db.exec("COMMIT");
-      return back.seq;
+      return primarySeq;
     } catch (e) {
       try {
         db.exec("ROLLBACK");
