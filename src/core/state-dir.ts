@@ -20,6 +20,7 @@ import { APP_DIR, STATE_DIR_ENV } from "./app-name.ts";
 import { hasObject as hasPackObject, readObject as readPackObject } from "./store/packs.ts";
 import { isZombiePid } from "./pid-zombie.ts";
 import { hasSecretValue } from "./scrub.ts";
+import { withPathMemo } from "../tools/path-memo.ts";
 import { containedIn, isSecretPath, isSelfConfigPath } from "../tools/contracts.ts";
 
 const realpath = realpathSync.native;
@@ -96,14 +97,27 @@ export function defaultStateDir(): string {
 }
 
 export function ensureSafeDir(dirPath: string): string {
-  if (!existsSync(dirPath)) {
+  requireRegularDir(dirPath);
+  return realpath(dirPath);
+}
+
+function requireRegularDir(dirPath: string): string {
+  let st = lstatSync(dirPath, { throwIfNoEntry: false });
+  if (st === undefined) {
     mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+    st = lstatSync(dirPath);
   }
-  const st = lstatSync(dirPath);
   if (st.isSymbolicLink() || !st.isDirectory()) {
     throw new Error(`state directory is not a regular directory: ${dirPath}`);
   }
-  return realpath(dirPath);
+  return dirPath;
+}
+
+/** Checks only the folders on the way to `parts`; a regular folder inside a canonical one is itself canonical. */
+export function ensureStateSubdir(stateDirInput: string | undefined, ...parts: string[]): string {
+  let dir = ensureSafeDir(resolve(stateDirInput ?? defaultStateDir()));
+  for (const part of parts) dir = requireRegularDir(join(dir, part));
+  return dir;
 }
 
 export function initStateDir(stateDirInput?: string, projectRoot?: string): StateDirPaths {
@@ -120,11 +134,11 @@ export function initStateDir(stateDirInput?: string, projectRoot?: string): Stat
       throw new Error(`stateDir (${stateDir}) must be disjoint from projectRoot (${rootReal})`);
     }
   }
-  const locksDir = ensureSafeDir(join(stateDir, "locks"));
-  const runLocksDir = ensureSafeDir(join(locksDir, "runs"));
-  const manifestsDir = ensureSafeDir(join(stateDir, "manifests"));
-  const blobsDir = ensureSafeDir(join(stateDir, "blobs"));
-  const stagingDir = ensureSafeDir(join(stateDir, "staging"));
+  const locksDir = requireRegularDir(join(stateDir, "locks"));
+  const runLocksDir = requireRegularDir(join(locksDir, "runs"));
+  const manifestsDir = requireRegularDir(join(stateDir, "manifests"));
+  const blobsDir = requireRegularDir(join(stateDir, "blobs"));
+  const stagingDir = requireRegularDir(join(stateDir, "staging"));
   return { stateDir, locksDir, runLocksDir, manifestsDir, blobsDir, stagingDir };
 }
 
@@ -209,7 +223,7 @@ function writeAtomicCAS(dirReal: string, hashHex: string, data: Buffer): string 
 }
 
 export function writeManifest(stateDirInput: string | undefined, value: unknown): string {
-  const { manifestsDir } = initStateDir(stateDirInput);
+  const manifestsDir = ensureStateSubdir(stateDirInput, "manifests");
   const json = JSON.stringify(value);
   const buf = Buffer.from(json, "utf8");
   const hash = sha256Hex(buf);
@@ -243,14 +257,14 @@ export interface StoreBlobOptions {
 }
 
 export function storeBlob(stateDirInput: string | undefined, content: string | Buffer, opts: StoreBlobOptions = {}): string {
-  const { stateDir, blobsDir } = initStateDir(stateDirInput);
+  const blobsDir = ensureStateSubdir(stateDirInput, "blobs");
+  const stateDir = dirname(blobsDir);
   if (opts.sourcePath) {
-    if (isSecretPath(opts.sourcePath, stateDir)) {
-      throw new Error(`blob store refused secret path: ${opts.sourcePath}`);
-    }
-    if (isSelfConfigPath(opts.sourcePath, opts.harnessRootReal)) {
-      throw new Error(`blob store refused self-config path: ${opts.sourcePath}`);
-    }
+    const source = opts.sourcePath;
+    withPathMemo(() => {
+      if (isSecretPath(source, stateDir)) throw new Error(`blob store refused secret path: ${source}`);
+      if (isSelfConfigPath(source, opts.harnessRootReal)) throw new Error(`blob store refused self-config path: ${source}`);
+    });
   }
   const buf = typeof content === "string" ? Buffer.from(content, "utf8") : content;
   if (buf.byteLength > MAX_BLOB_BYTES) {
@@ -322,7 +336,8 @@ export function writeStagingPayload(
   staged: StagedWritePayload,
   opts: StagingPathOptions = {},
 ): string {
-  const { stateDir, stagingDir } = initStateDir(stateDirInput);
+  const stagingDir = ensureStateSubdir(stateDirInput, "staging");
+  const stateDir = dirname(stagingDir);
   if (!Number.isSafeInteger(staged.proposalId) || staged.proposalId < 0) {
     throw new Error(`invalid proposalId for staging: ${staged.proposalId}`);
   }
@@ -365,7 +380,7 @@ export function promoteStagingToBlob(
   if (!/^[0-9a-f]{64}$/.test(expectedSha256)) {
     throw new Error(`invalid expectedSha256 for staging promotion: ${expectedSha256}`);
   }
-  const { stagingDir } = initStateDir(stateDirInput);
+  const stagingDir = ensureStateSubdir(stateDirInput, "staging");
   const target = join(stagingDir, `${proposalId}.json`);
   const st = lstatSync(target);
   if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) {
@@ -389,7 +404,7 @@ export function promoteStagingToBlob(
 }
 
 export function discardStagingPayload(stateDirInput: string | undefined, proposalId: number): void {
-  const { stagingDir } = initStateDir(stateDirInput);
+  const stagingDir = ensureStateSubdir(stateDirInput, "staging");
   const target = join(stagingDir, `${proposalId}.json`);
   try {
     if (existsSync(target)) unlinkSync(target);
@@ -397,7 +412,7 @@ export function discardStagingPayload(stateDirInput: string | undefined, proposa
 }
 
 export function acquireRunProcessLock(stateDirInput: string | undefined, runId: string): string {
-  const { runLocksDir } = initStateDir(stateDirInput);
+  const runLocksDir = ensureStateSubdir(stateDirInput, "locks", "runs");
   const safeId = Buffer.from(runId, "utf8").toString("hex");
   const lockPath = join(runLocksDir, `${safeId}.lock`);
   const { bootId, bootEpochMs } = getHostBootIdentity();
@@ -434,7 +449,7 @@ export function acquireRunProcessLock(stateDirInput: string | undefined, runId: 
 }
 
 export function releaseRunProcessLock(stateDirInput: string | undefined, runId: string): void {
-  const { runLocksDir } = initStateDir(stateDirInput);
+  const runLocksDir = ensureStateSubdir(stateDirInput, "locks", "runs");
   const safeId = Buffer.from(runId, "utf8").toString("hex");
   const lockPath = join(runLocksDir, `${safeId}.lock`);
   try {

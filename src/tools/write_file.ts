@@ -34,6 +34,7 @@ import {
   type ToolDef,
 } from "./contracts.ts";
 import { lineCounts } from "./line-counts.ts";
+import { withPathMemo } from "./path-memo.ts";
 import { containsSecretValue, sha256Hex, storeBlob } from "../core/state-dir.ts";
 
 const realpath = realpathSync.native;
@@ -305,11 +306,13 @@ export const writeFileTool: ToolDef = {
   }),
   resolve: (args, projectRoot, opts) => checkWritePath(args, projectRoot, opts),
   run: (args, ctx): WriteFileOutput => {
-    const checked = checkWritePath(args, ctx.projectRoot, {
-      allowedRoots: ctx.allowedRoots,
-      stateDir: ctx.stateDir,
-      harnessRoot: ctx.harnessRoot,
-    });
+    const checked = withPathMemo(() =>
+      checkWritePath(args, ctx.projectRoot, {
+        allowedRoots: ctx.allowedRoots,
+        stateDir: ctx.stateDir,
+        harnessRoot: ctx.harnessRoot,
+      }),
+    );
     if ("reason" in checked) {
       throw new Error(checked.reason);
     }
@@ -327,7 +330,7 @@ export const writeFileTool: ToolDef = {
     let backupBlobRef: string | null = null;
     let backupExcludedReason: string | undefined;
     const eligibleForBlobStore =
-      Boolean(ctx.stateDir) && !isSecretPath(targetAbs, ctx.stateDir) && !isSelfConfigPath(targetAbs, ctx.harnessRoot);
+      Boolean(ctx.stateDir) && withPathMemo(() => !isSecretPath(targetAbs, ctx.stateDir) && !isSelfConfigPath(targetAbs, ctx.harnessRoot));
 
     if (existsSync(targetAbs)) {
       const lst = lstatSync(targetAbs);

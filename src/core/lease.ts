@@ -6,7 +6,6 @@ import {
   closeSync,
   constants,
   existsSync,
-  fsyncSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -16,11 +15,12 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { appendEvent, finishRun, readRun, withEventTransaction } from "./event-log.ts";
 import {
+  ensureStateSubdir,
+  BOOT_EPOCH_TOLERANCE_MS,
   getHostBootIdentity,
-  initStateDir,
   isLockProcessRecordAlive,
   PROCESS_START_TOKEN,
   readManifest,
@@ -93,8 +93,21 @@ function isLockHolderAlive(rec: LockRecord): boolean {
   return isLockProcessRecordAlive(rec);
 }
 
+// The mutex is not synced, so a power cut can leave it empty: only a file older than this boot is then abandoned.
+function isAbandonedMutex(mutexPath: string, bootEpochMs: number): boolean {
+  const text = readFileSync(mutexPath, "utf8");
+  let raw: LockRecord;
+  try {
+    raw = JSON.parse(text) as LockRecord;
+  } catch {
+    return statSync(mutexPath).mtimeMs < bootEpochMs - BOOT_EPOCH_TOLERANCE_MS;
+  }
+  return Date.now() - (raw.createdAtMs ?? 0) > MUTEX_STALE_MS && !isLockHolderAlive(raw);
+}
+
 function withLocksMutex<T>(stateDirInput: string | undefined, fn: (locksDir: string, stateDir: string) => T): T {
-  const { stateDir, locksDir } = initStateDir(stateDirInput);
+  const locksDir = ensureStateSubdir(stateDirInput, "locks");
+  const stateDir = dirname(locksDir);
   const mutexPath = join(locksDir, "locks.mutex");
   const { bootId, bootEpochMs } = getHostBootIdentity();
   const maxAttempts = 50;
@@ -112,7 +125,6 @@ function withLocksMutex<T>(stateDirInput: string | undefined, fn: (locksDir: str
           createdAtMs: Date.now(),
         });
         writeSync(fd, Buffer.from(payload, "utf8"));
-        fsyncSync(fd);
       } finally {
         closeSync(fd);
       }
@@ -120,9 +132,7 @@ function withLocksMutex<T>(stateDirInput: string | undefined, fn: (locksDir: str
     } catch {
       try {
         if (existsSync(mutexPath)) {
-          const raw = JSON.parse(readFileSync(mutexPath, "utf8")) as LockRecord;
-          const age = Date.now() - (raw.createdAtMs ?? 0);
-          if (age > MUTEX_STALE_MS && !isLockHolderAlive(raw)) {
+          if (isAbandonedMutex(mutexPath, bootEpochMs)) {
             const deadClaim = `${mutexPath}.dead.${randomBytes(6).toString("hex")}`;
             try {
               renameSync(mutexPath, deadClaim);
