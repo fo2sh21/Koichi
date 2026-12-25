@@ -3,6 +3,7 @@ import { segment, type ChainHistory } from "../fold/chain.ts";
 import { buildFoldCard, type FoldEvent } from "../fold/index-build.ts";
 import { liveRows, type LiveRow } from "../mask.ts";
 import { cleanText } from "./fts.ts";
+import { withFullOutput } from "./full-output.ts";
 import { resultOrigin, rowResultOrigin, transcriptIndex, type TranscriptIndex } from "./transcript-index.ts";
 
 export type OutputStatus = "live" | "masked" | "spilled" | "folded";
@@ -142,12 +143,12 @@ export function foldRecords(h: ChainHistory): FoldRecord[] {
   });
 }
 
-export function renderFoldVerbatim(f: FoldRecord, outputs: ReadonlyMap<number, OutputRecord>): string {
+export function renderFoldVerbatim(db: Database, f: FoldRecord, outputs: ReadonlyMap<number, OutputRecord>): string {
   return f.events
     .filter((e) => e.kind === "tool.result")
     .map((e) => {
       const o = outputs.get(e.seq);
-      return `#${e.seq} ${o?.label ?? "?"}\n${renderOutput(e)}`;
+      return `#${e.seq} ${o?.label ?? "?"}\n${renderOutput(withFullOutput(db, e))}`;
     })
     .join("\n\n");
 }

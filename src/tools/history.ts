@@ -3,6 +3,7 @@ import { chainHistory } from "../context/fold/chain.ts";
 import { historyExpand, historyFind, pageInfo } from "../context/fold/history.ts";
 import { renderEntry } from "../context/fold/render.ts";
 import { searchOutputs } from "../context/recall/fts.ts";
+import { withFullOutput } from "../context/recall/full-output.ts";
 import { firstTaintedSeq, refusalForTaint } from "../context/recall/taint.ts";
 import { deriveValidate, type ToolContext, type ToolDef } from "./contracts.ts";
 
@@ -83,7 +84,8 @@ export const historyExpandTool: ToolDef = {
       const taint = firstTaintedSeq(events, [seq], ctx.taintLookup);
       if (taint !== null) throw refusalForTaint(taint);
     }
-    const x = historyExpand(events, seq, EXPAND_CAP, {
+    const event = events.find((e) => e.seq === seq);
+    const x = historyExpand(event ? [withFullOutput(ctx.log!, event)] : [], seq, EXPAND_CAP, {
       ...(offset !== undefined ? { offset } : {}),
       ...(grep !== undefined ? { grep } : {}),
     });

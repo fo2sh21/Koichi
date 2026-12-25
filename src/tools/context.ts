@@ -2,6 +2,7 @@ import { z } from "zod";
 import { chainHistory, historyCardGroups } from "../context/fold/chain.ts";
 import { pageInfo, pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
+import { withFullOutput } from "../context/recall/full-output.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
 import { foldRequests, parseHandle, renderSpanVerbatim, spanRange, spanResultTaint } from "../context/recall/stash-requests.ts";
 import { firstTaintedEvent, refusalForTaint } from "../context/recall/taint.ts";
@@ -122,7 +123,7 @@ export const contextExpandTool: ToolDef = {
         if (taint !== null) throw refusalForTaint(taint);
       }
       header = `${o.handle} ${o.label}`;
-      text = renderOutput(o.event);
+      text = renderOutput(withFullOutput(db, o.event));
     } else if (target.kind === "f") {
       const picked = foldRecords(h).slice(target.from - 1, target.to);
       if (target.from < 1 || picked.length === 0) return { found: false, handle };
@@ -132,7 +133,7 @@ export const contextExpandTool: ToolDef = {
       }
       const bySeq = new Map(outputs.map((o) => [o.seq, o]));
       header = `${handle} seq ${picked[0]!.seqFrom}-${picked[picked.length - 1]!.seqTo}`;
-      text = picked.map((f) => renderFoldVerbatim(f, bySeq)).join("\n\n");
+      text = picked.map((f) => renderFoldVerbatim(db, f, bySeq)).join("\n\n");
     } else {
       if (ctx.inScript) {
         const span = spanResultTaint(db, h, target.from, target.to);

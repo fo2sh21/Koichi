@@ -1,6 +1,7 @@
 import { scrubStringWithFlag, stripTerminalEscapes } from "../../core/scrub.ts";
 import { openDatabase, type SqlDb } from "../../core/sqlite.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
+import { withFullOutput } from "./full-output.ts";
 
 export interface OutputHit {
   seq: number;
@@ -80,7 +81,7 @@ export function searchOutputs(db: SqlDb, events: readonly FoldEvent[], query: st
     if (e.kind !== "tool.result") continue;
     byId.set(e.id, e);
     if (ix.indexed.has(e.id)) continue;
-    const r = resultText(e);
+    const r = resultText(withFullOutput(db, e));
     if (r !== null) ins.run(e.id, r.tool, r.text);
     ix.indexed.add(e.id);
   }

@@ -5,6 +5,7 @@ import type { ChainHistory } from "../fold/chain.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
 import { chainHops } from "../fold/hops.ts";
 import { cleanText } from "./fts.ts";
+import { withFullOutput } from "./full-output.ts";
 import { foldRecords, oneLine, renderOutput } from "./handles.ts";
 import { transcriptIndex } from "./transcript-index.ts";
 
@@ -115,7 +116,7 @@ export function renderSpanVerbatim(db: Database, h: ChainHistory, from: number, 
       parts.push([`#${r.seq} assistant${item.text.length > 0 ? `: ${item.text}` : ""}`, ...calls].join("\n"));
     } else if (item.kind === "tool_result") {
       const ev = results.get(r.seq - 1);
-      parts.push(`#${r.seq} result\n${ev ? renderOutput(ev) : item.content}`);
+      parts.push(`#${r.seq} result\n${ev ? renderOutput(withFullOutput(db, ev)) : item.content}`);
     } else if (item.kind === "user_text") {
       parts.push(`#${r.seq} user: ${item.text}`);
     }
