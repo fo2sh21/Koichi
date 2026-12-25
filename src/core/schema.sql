@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS events (
   cost_usd REAL,
   UNIQUE (run_id, seq)
 );
-CREATE INDEX IF NOT EXISTS idx_events_run_seq ON events(run_id, seq);
+DROP INDEX IF EXISTS idx_events_run_seq;
+CREATE INDEX IF NOT EXISTS idx_events_run_kind_seq ON events(run_id, kind, seq);
 CREATE INDEX IF NOT EXISTS idx_runs_open ON runs(id) WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted', 'done_unverified');
 
 CREATE TABLE IF NOT EXISTS checkpoints (
