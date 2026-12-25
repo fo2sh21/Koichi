@@ -3,6 +3,7 @@ import type { TranscriptItem } from "../core/transcript.ts";
 import type { PinnedPrefix } from "./compiler.ts";
 
 const RESULT_CAP = 4_000;
+const RESULT_HEAD = 1_500;
 
 function render(item: TranscriptItem): string {
   switch (item.kind) {
@@ -14,7 +15,7 @@ function render(item: TranscriptItem): string {
       return [`ASSISTANT: ${item.text}`, ...item.toolCalls.map((c) => `CALL ${c.name} ${JSON.stringify(c.args ?? {})}`)].join("\n");
     case "tool_result": {
       const extra = item.content.length - RESULT_CAP;
-      const body = extra > 0 ? `${item.content.slice(0, RESULT_CAP)}\n[${extra} more chars]` : item.content;
+      const body = extra > 0 ? `${item.content.slice(0, RESULT_HEAD)}\n[${extra} chars cut from the middle]\n${item.content.slice(RESULT_HEAD + extra)}` : item.content;
       return `RESULT ${item.ok ? "ok" : "error"}: ${body}`;
     }
     case "prior_context":
