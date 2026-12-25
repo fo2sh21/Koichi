@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { effectivePermissions } from "../src/gateway/permissions/effective.ts";
+import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import { reviewerRun, type Call } from "./reviewer-run-fixture.ts";
 
 const permissions = effectivePermissions({ reviewer: { fewerStops: true } }, undefined);
@@ -32,5 +33,16 @@ describe("a run that goes in circles", () => {
     const out = await f.run("same", same(12), [], { permissions });
     expect(out).toMatchObject({ status: "paused", pauseReason: "repeated_call" });
     expect(warned("same", "breaker_second_chance")).toHaveLength(1);
+  });
+
+  test("malformed calls count the same way", async () => {
+    let turn = 0;
+    const broken = (n: number) => createStubProvider(() => (turn++ < n ? stubTurn({ calls: [{ id: `b${turn}`, name: "read_file", args: '{"path": ' }] }) : stubTurn({ text: "finished" })));
+    expect((await f.run("broken-off", [], [], { provider: broken(5) })).status).toBe("paused");
+    turn = 0;
+    expect((await f.run("broken-once", [], [], { provider: broken(5), permissions })).status).toBe("succeeded");
+    turn = 0;
+    expect(await f.run("broken-twice", [], [], { provider: broken(20), permissions })).toMatchObject({ status: "paused" });
+    expect(warned("broken-twice", "breaker_second_chance")).toHaveLength(1);
   });
 });

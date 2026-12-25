@@ -27,3 +27,16 @@ test("the quota pause says when it can go on", async () => {
   await pause("unknown", [window("rolling", early), window("weekly", null)]);
   expect(f.payloads("unknown", "run.paused").at(-1)!.resetsAt).toBeUndefined();
 });
+
+test("with several sources the first one back is enough, and an empty balance adds no time", async () => {
+  const soon = "2030-01-01T00:00:00Z";
+  const later = "2030-01-02T00:00:00Z";
+  const source = (provider: string, over: object) => ({ provider, read: async () => ({ source: provider, fetchedAtMs: 1, windows: [], ...over }) });
+  const pausedAt = async (runId: string, second: object) => {
+    const quota = { stopAtPercent: 90, minBalance: 0, everyTurns: 1, sources: [source("one", { windows: [window("rolling", later)] }), source("two", second)] } as unknown as QuotaGate;
+    expect(await f.run(runId, [], [], { quota, permissions })).toMatchObject({ pauseReason: "budget_threshold" });
+    return f.payloads(runId, "run.paused").at(-1)!.resetsAt;
+  };
+  expect(await pausedAt("both", { windows: [window("rolling", soon)] })).toBe(soon);
+  expect(await pausedAt("empty", { balances: [{ currency: "USD", amount: 0, available: true }] })).toBe(later);
+});

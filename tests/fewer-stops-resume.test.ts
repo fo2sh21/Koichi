@@ -63,6 +63,19 @@ describe("a paused run whose files or tools changed", () => {
     expect(f.payloads("tools-on", "plan.registry_repinned")).toMatchObject([{ ackedBy: "kernel" }]);
   });
 
+  test("an answer to the agent's question goes through after files and tools changed", async () => {
+    writeFileSync(join(f.root, "a.txt"), "old\n");
+    const tools = [...defaultRegistry().tools.values()];
+    const bumped = createRegistry(tools.map((t) => (t.name === "read_file" ? { ...t, schemaVersion: t.schemaVersion + 1 } : t)));
+    const calls: Call[][] = [[{ name: "read_file", args: { path: "a.txt" } }], [{ name: "ask_user", args: { question: "Which name?" } }]];
+    expect(await f.run("asked", calls, [], { permissions, registry: createRegistry(tools) })).toMatchObject({ status: "paused", pauseReason: "awaiting-ask" });
+    writeFileSync(join(f.root, "a.txt"), "theirs\n");
+    const { out, bodies } = await resume("asked", { permissions, registry: bumped, answer: "Koi" });
+    expect(out.status).toBe("succeeded");
+    expect(bodies[0]).toContain("Koi");
+    expect(bodies[0]).toContain("These files changed while the run was paused");
+  });
+
   test("a call waiting for a person's yes keeps the question about changed files", async () => {
     writeFileSync(join(f.root, "a.txt"), "old\n");
     const calls: Call[][] = [[{ name: "read_file", args: { path: "a.txt" } }], [{ name: "write_file", args: { path: join(f.outside, "new.txt"), content: "new" } }]];

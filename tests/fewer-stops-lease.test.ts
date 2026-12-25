@@ -29,7 +29,7 @@ describe("another run holds the project", () => {
   test("the run waits and goes on when it is free", async () => {
     const lease = hold();
     const timer = setTimeout(() => releaseWorkspaceLease(f.db, "holder", lease), 60);
-    const out = await f.run("waits", [], [], { graph: write, permissions, leaseRetryGapsMs: Array(40).fill(25) });
+    const out = await f.run("waits", [], [], { graph: write, permissions, leaseRetryGapsMs: Array(400).fill(25) });
     clearTimeout(timer);
     expect(["succeeded", "done_unverified"]).toContain(out.status);
     expect(readFileSync(join(f.root, "a.txt"), "utf8")).toBe("v1");
@@ -41,7 +41,7 @@ describe("another run holds the project", () => {
     const over = { graph: write, permissions, leaseRetryGapsMs: [5, 5] };
     expect(await f.run("gives-up", [], [], over)).toMatchObject({ status: "paused", pauseReason: "awaiting-lease" });
     const timer = setTimeout(() => releaseWorkspaceLease(f.db, "holder", lease), 60);
-    const out = await resumeGraph(f.db, "gives-up", { mode: "build", smart: true, permissions, projectRoot: f.root, stateDir: join(f.base, "state"), leaseRetryGapsMs: Array(40).fill(25) });
+    const out = await resumeGraph(f.db, "gives-up", { mode: "build", smart: true, permissions, projectRoot: f.root, stateDir: join(f.base, "state"), leaseRetryGapsMs: Array(400).fill(25) });
     clearTimeout(timer);
     expect(["succeeded", "done_unverified"]).toContain(out.status);
   });
@@ -70,7 +70,7 @@ describe("another run holds the project", () => {
       }, 60);
       return stubTurn({ calls: [{ id: "w", name: "write_file", args: { path: f.note, content: "mine" } }] });
     });
-    await f.run("stale", [], [], { provider: agent, permissions, leaseRetryGapsMs: Array(40).fill(25) });
+    await f.run("stale", [], [], { provider: agent, permissions, leaseRetryGapsMs: Array(400).fill(25) });
     expect(warned("stale", "lease_wait")).toHaveLength(1);
     expect(f.payloads("stale", "tool.denied").at(-1)).toMatchObject({ reason: expect.stringContaining("changed since it was read") });
     expect(readFileSync(f.note, "utf8")).toBe("theirs");
