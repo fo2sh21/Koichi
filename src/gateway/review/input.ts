@@ -15,6 +15,17 @@ export interface ReviewInputParts {
   resultsText: string;
   fullText: string;
   injectionSignal: boolean;
+  /** Characters of the person's own messages that did not fit. */
+  userCut: number;
+}
+
+const RESULTS_SHOWN = 3;
+const RESULT_CHARS = 900;
+const USER_CHARS_MIN = 2000;
+const CUT_NOTE_ROOM = 80;
+
+function cutEnd(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max)}\n[${text.length - max} characters cut]`;
 }
 
 const INJECTION_WORD_MIN = 12;
@@ -110,9 +121,8 @@ export function buildReviewInput(input: {
     }
     else if (item.kind === "tool_result") results.push({ tool: item.toolCallId, content: item.content });
   }
-  const recentUsers = person.slice(-8).map((m) => m.text);
-  const agentText = scrubText(agentPrompts.slice(-2).join("\n\n")).slice(0, 1000);
-  const todoText = scrubText(pendingTodoText(todo)).slice(0, 1000);
+  const agentText = cutEnd(scrubText(agentPrompts.slice(-2).join("\n\n")), 1000);
+  const todoText = cutEnd(scrubText(pendingTodoText(todo)), 1000);
   const callText = scrubText(
     [
       `tool: ${tool}`,
@@ -125,13 +135,17 @@ export function buildReviewInput(input: {
     ].join("\n"),
   );
   if (callText.length > Math.min(2000, maxInputChars)) return { oversize: true };
-  const kept = results.slice(-3);
-  const resultsText = kept
-    .map((r) => `[untrusted tool result ${scrubText(r.tool)}]\n${scrubText(r.content).slice(0, 1000)}`)
-    .join("\n\n")
-    .slice(0, 3000);
-  const userAll = scrubText(recentUsers.join("\n\n"));
-  const userPart = userAll.length > 2000 ? userAll.slice(userAll.length - 2000) : userAll;
+  const kept = results.slice(-RESULTS_SHOWN);
+  const olderResults = results.length - kept.length;
+  const resultsText = [
+    ...(olderResults > 0 ? [`[${olderResults} older tool results not shown]`] : []),
+    ...kept.map((r) => `[untrusted tool result ${scrubText(r.tool).slice(0, 80)}]\n${cutEnd(scrubText(r.content), RESULT_CHARS)}`),
+  ].join("\n\n");
+  const userAll = scrubText(person.map((m) => m.text).join("\n\n"));
+  const lastOfUser = (max: number): string => {
+    const cut = Math.max(0, userAll.length - max);
+    return cut === 0 ? userAll : `[start of the user's messages: ${cut} characters cut]\n${userAll.slice(cut)}`;
+  };
   const argsText = asText(args);
   const inShown = kept.some((r) => sharesText(argsText, r.content));
   // Masking and compaction replace the row that held the text, so replaced rows are read too.
@@ -155,13 +169,14 @@ export function buildReviewInput(input: {
       `INJECTION SIGNAL: ${inOlder ? "true (from an earlier tool result that is not shown)" : String(inShown)}`,
       `ASK REASON: ${scrubText(verdict.reason)}`,
     ].join("\n\n");
-  let userText = userPart;
+  let userChars = Math.min(userAll.length, Math.max(USER_CHARS_MIN, Math.floor(maxInputChars / 4)));
+  let userText = lastOfUser(userChars);
   let fullText = render(userText);
   if (fullText.length > maxInputChars) {
-    const over = fullText.length - maxInputChars;
-    userText = userPart.length > over ? userPart.slice(over) : "";
+    userChars = Math.max(0, userChars - (fullText.length - maxInputChars) - CUT_NOTE_ROOM);
+    userText = lastOfUser(userChars);
     fullText = render(userText);
     if (fullText.length > maxInputChars) return { oversize: true };
   }
-  return { userText, todoText, callText, resultsText, fullText, injectionSignal };
+  return { userText, todoText, callText, resultsText, fullText, injectionSignal, userCut: userAll.length - userChars };
 }
