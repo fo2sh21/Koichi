@@ -10,7 +10,7 @@ export function turnEndedRow(key: string, item: Extract<EventItem, { type: "turn
   if (item.status === "interrupted") {
     const seen = item.reason ?? "";
     const internal = seen === "" || /^interrupted(\s+during\b[\s\S]*)?$/.test(seen);
-    return { kind: "note", key, text: internal ? "interrupted" : `interrupted: ${seen}`, turnId: item.turnId };
+    return { kind: "note", key, text: internal ? "interrupted" : seen.startsWith("paused (") ? `turn ${seen}` : `interrupted: ${seen}`, turnId: item.turnId };
   }
   const why = item.reason === undefined ? "" : `: ${REASON_TEXT[item.reason] ?? item.reason}`;
   const text = `turn ${item.status.replace("_", " ")}${why}`;

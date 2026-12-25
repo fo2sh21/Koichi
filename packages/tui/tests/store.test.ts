@@ -131,6 +131,19 @@ test("turn end clears live rows and reports a non-success status", () => {
   expect(snap.rows).toEqual([{ kind: "error", key: "ev-2", message: "turn paused: provider_error" }]);
 });
 
+test("a run ended because it paused shows the message once and how to carry on", () => {
+  const s = new TuiStore("s1");
+  s.addPending("look at it");
+  s.applyNotification("event", ev(1, "s1", { type: "turn.ended", turnId: "t1", status: "paused", reason: "budget_threshold" }));
+  s.applyNotification("event", ev(2, "s1", { type: "turn.ended", turnId: "t1", status: "interrupted", reason: "paused (budget_threshold): send a message to carry on" }));
+  expect(s.getSnapshot().turnState).toBe("idle");
+  expect(s.getSnapshot().rows).toMatchObject([
+    { kind: "user", text: "look at it" },
+    { kind: "error", message: "turn paused: budget_threshold" },
+    { kind: "note", text: "turn paused (budget_threshold): send a message to carry on" },
+  ]);
+});
+
 test("a rejected unverified turn explains itself", () => {
   const s = new TuiStore("s1");
   s.applyNotification("event", ev(1, "s1", { type: "turn.started", turnId: "t1" }));
