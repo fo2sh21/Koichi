@@ -1,0 +1,84 @@
+# Koichi reference
+
+Detailed settings and limits. Start with the [README](../README.md).
+
+## Configure a provider
+
+Koichi reads its operator config from `~/.koichi/config.json` (override with `KOICHI_USER_CONFIG`); a project can add its own `.koichi/config.json`. A minimal OpenAI-compatible setup:
+
+```json
+{
+  "provider": "myprovider",
+  "providers": {
+    "myprovider": {
+      "baseUrl": "https://api.example.com/v1",
+      "model": "model-name",
+      "apiKey": "..."
+    }
+  }
+}
+```
+
+Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
+
+## Limits of the command checks
+
+Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
+
+`run_cmd` is not a sandbox. For files or credentials that must never be touched, use operating system permissions or a container, and keep approvals on for commands.
+
+## Context settings
+
+When a run nears its soft window, Koichi folds old turns into short cards. The full history stays stored, and the recall tools let the model read any of it back word for word. These keys live under `codeGraph` in the operator config:
+
+| key | default | effect |
+|---|---|---|
+| `historyTools` | on | Adds `history_find` and `history_expand`: search the stored history and read any folded item back as it was. |
+| `contextTools` | on | Adds `context_list`, `context_expand`, `context_fold` and `context_file`: list what the window holds, unfold or fold items, and read a file into context. Needs `historyTools`. |
+| `ledger` | on | Pins your standing rules and decisions outside compaction, so a summary can't drop them. Rules come from your messages ("never run npm here"), instruction files, `/rule` and `/decide`, and the model's `note_decision`. A rule seen only in tool output is proposed, never pinned without your OK. `/rules` lists them and `/retire` removes one. |
+| `autoPin` | off | Needs `ledger`. At each fold, asks the model to pin lasting rules from the history being folded. On Muse Ember it cost about 40% more and mostly pinned task details, so it stays off. |
+| `navTools` | off | The four code-graph tools `repo_map`, `find_symbol`, `outline` and `read_symbol`. In my tests they made runs shorter but not cheaper, so they are there for tangled projects. Setting `repoMap: true` turns them on too. With them off, large files still open as an outline, and searches still show who uses a symbol. `tools: false` turns all of that off. `/graph on` and `/graph off` change it for one session. Setting `navTools: true` yourself also adds `dependents`, which lists what a change to a file or symbol can reach. |
+| `foldRanges` / `listCheck` | off | Experimental: line ranges and symbols in fold cards, and a self-check nudge on "list every X" answers. Neither beat a plain fold on both test models. |
+
+Measured on six replayed tasks (Muse Ember 1.1, 1M window, 100k soft window, 12 runs per arm):
+
+| setup | recall of earlier values | input tokens, median run | cost |
+|---|---|---|---|
+| no folding, full window | 48/52 | 2.27M | $0.40 |
+| fold, recall tools off | 48/52 | 0.53M | $0.26 |
+| fold, recall tools on (default) | 52/52 | 0.31M | $0.16 |
+
+The one no-folding miss was a run that failed on an unrelated bug (since fixed), so the recall tools match the full window on accuracy rather than beat it. Fold alone loses values that were folded away and has to work them out again, sometimes wrongly; with the recall tools they are read back. To turn them off:
+
+```json
+{ "codeGraph": { "historyTools": false } }
+```
+
+The ledger was measured on Muse Ember with rules scrubbed from the summary (26 runs per arm): no arm broke a rule, with or without it, and it added no measurable cost. Ember follows rules from the repo itself; the ledger is insurance for models that don't, and in an earlier drift test it was the only thing that recovered a decision the summary had dropped (4/4 with it, 0/5 without). To turn it off: `{ "codeGraph": { "ledger": false } }`.
+
+The tools cost tokens on some models: on Muse Ember with a 200k window they used 1.17x the input tokens of a plain fold, while on DeepSeek V4.1 Flash they used 0.96x.
+
+### Soft window
+
+Folding is driven by the soft window, not the model's full window: Koichi suggests a fold at 45% of the soft window and forces one at 85%. The soft window is the smaller of the model's real window and `softWindow`, which defaults to 200k. A 1M-token model therefore folds at about 90k and 170k, so each call stays small and cheap. The model's real window still sets how much tool output a single result may hold. A model whose window is unknown still folds on the soft window.
+
+```json
+{
+  "context": { "softWindow": 200000 },
+  "providers": { "opencode-go": { "softWindow": 300000 } }
+}
+```
+
+`context.softWindow` applies to every provider; `providers.<name>.softWindow` overrides it for one. `providers.<name>.effectiveWindow` sets the model's real window when the catalog does not know it. `koichi doctor env` prints both windows and the fold points for the default provider.
+
+Every measured run used a soft window of 200k or less, and the 100k runs above kept full-window accuracy at a seventh of the input tokens. Larger soft windows are untested; they mean fewer folds but larger, costlier calls.
+
+## Mapping tangled code
+
+`/graph` answers from the project's code index (TypeScript, JavaScript and Python) without a model call:
+
+- `/graph`: the most used files, import circles and the largest files.
+- `/graph <file or symbol>`: where it is defined, who uses it directly and one step further, what it uses, and which tests reach it. Matches made by name only are marked, and every shortened list says how much was left out.
+- `/graph on` and `/graph off`: give the agent the code-graph tools for this session, or take them away, from your next message. An approved project policy file is tied to the set of tools it was approved with, so it stops applying while the set differs; the command tells you when that happens.
+
+A report is shown to you and handed to the agent with your next message, marked as project data. Only a person can run `/graph`, and `on` and `off` need a client that may approve.
