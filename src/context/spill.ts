@@ -1,32 +1,75 @@
 export const SPILL_THRESHOLD = 8000;
 export const SPILL_BANNER_PREFIX = "[output spilled: ";
-const HEAD = 30;
-const TAIL = 25;
-const MAX_DIAGNOSTIC = 60;
 const MAX_LINE = 500;
-const DIAGNOSTIC = /error|warn|fail|exception|panic|traceback|assert|denied|not found|fatal/i;
 
-function clip(line: string): string {
-  return line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)} …[+${line.length - MAX_LINE} chars]` : line;
+interface Limits {
+  head: number;
+  tail: number;
+  diagnostic: number;
+  line: number;
 }
 
-/** Pure: the same text and ref always give the same bytes. */
-export function elide(text: string, blobRef?: string, opts?: { blobReadable?: boolean }): string {
+const FULL: Limits = { head: 30, tail: 25, diagnostic: 60, line: MAX_LINE };
+const TIGHTER: readonly Limits[] = [
+  { head: 30, tail: 25, diagnostic: 60, line: 250 },
+  { head: 15, tail: 25, diagnostic: 60, line: 250 },
+  { head: 15, tail: 25, diagnostic: 60, line: 160 },
+  { head: 10, tail: 20, diagnostic: 60, line: 120 },
+  { head: 10, tail: 20, diagnostic: 40, line: 120 },
+  { head: 5, tail: 15, diagnostic: 30, line: 120 },
+  { head: 5, tail: 10, diagnostic: 20, line: 120 },
+  { head: 3, tail: 8, diagnostic: 10, line: 100 },
+  { head: 2, tail: 4, diagnostic: 5, line: 80 },
+];
+
+export interface SpillOptions {
+  blobReadable?: boolean;
+  /** What context_expand takes to show the whole output. */
+  handle?: string;
+  /** Limits get tighter until this accepts the text; the tightest text is returned if none does. Lists of records are not tightened. */
+  fits?: (text: string) => boolean;
+}
+
+const DIAGNOSTIC = /error|warn|fail|exception|panic|traceback|assert|denied|not found|fatal/i;
+
+function clip(line: string, max: number): string {
+  return line.length > max ? `${line.slice(0, max)} …[+${line.length - max} chars]` : line;
+}
+
+function elideTo(text: string, limits: Limits, blobRef?: string, opts?: SpillOptions): string {
   const lines = text.split("\n");
-  const head = lines.slice(0, HEAD);
-  const tail = lines.length > HEAD ? lines.slice(Math.max(HEAD, lines.length - TAIL)) : [];
-  const middle = lines.slice(HEAD, Math.max(HEAD, lines.length - TAIL));
-  const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, MAX_DIAGNOSTIC);
+  const head = lines.slice(0, limits.head);
+  const tailStart = Math.max(limits.head, lines.length - limits.tail);
+  const tail = lines.slice(tailStart);
+  const middle = lines.slice(limits.head, tailStart);
+  const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, limits.diagnostic);
   const omitted = middle.length - diagnostic.length;
   const stored = opts?.blobReadable && blobRef ? `full text in blob ${blobRef}` : "output was truncated";
-  const banner = `${SPILL_BANNER_PREFIX}${text.length} chars, ${lines.length} lines; ${stored}; showing the first ${head.length} lines, ${diagnostic.length} diagnostic lines from the ${middle.length} in between, and the last ${tail.length} lines]`;
+  const recall = opts?.handle ? `; context_expand("${opts.handle}") shows it all` : "";
+  const banner = `${SPILL_BANNER_PREFIX}${text.length} chars, ${lines.length} lines; ${stored}${recall}; showing the first ${head.length} lines, ${diagnostic.length} diagnostic lines from the ${middle.length} in between, and the last ${tail.length} lines]`;
+  const show = (l: string): string => clip(l, limits.line);
   return [
     banner,
-    ...head.map(clip),
+    ...head.map(show),
     ...(middle.length > 0 ? [`[… ${omitted} lines omitted …]`] : []),
-    ...diagnostic.map(clip),
-    ...tail.map(clip),
+    ...diagnostic.map(show),
+    ...tail.map(show),
   ].join("\n");
+}
+
+function firstFitting(render: (limits: Limits) => string, fits: SpillOptions["fits"]): string {
+  let text = render(FULL);
+  if (!fits) return text;
+  for (const limits of TIGHTER) {
+    if (fits(text)) return text;
+    text = render(limits);
+  }
+  return text;
+}
+
+/** Pure: the same text, ref and options always give the same bytes. */
+export function elide(text: string, blobRef?: string, opts?: SpillOptions): string {
+  return firstFitting((limits) => elideTo(text, limits, blobRef, opts), opts?.fits);
 }
 
 const FIELD_LIMIT = 2000;
@@ -50,8 +93,10 @@ function formatJsonLines(value: unknown, indent = 0): string {
   return compact;
 }
 
+const isLong = (v: unknown): v is string => typeof v === "string" && v.length > FIELD_LIMIT;
+
 /** Tool outputs are often JSON objects whose text sits in one escaped string; shrink those strings and keep the JSON valid. */
-export function spill(text: string, blobRef?: string, opts?: { blobReadable?: boolean }): string {
+export function spill(text: string, blobRef?: string, opts?: SpillOptions): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -61,16 +106,11 @@ export function spill(text: string, blobRef?: string, opts?: { blobReadable?: bo
   if (typeof parsed !== "object" || parsed === null) {
     return elide(typeof parsed === "string" ? parsed : text, blobRef, opts);
   }
-  if (Array.isArray(parsed)) return elide(formatJsonLines(parsed), blobRef, opts);
-  let changed = false;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(parsed)) {
-    if (typeof v === "string" && v.length > FIELD_LIMIT) {
-      out[k] = elide(v, blobRef, opts);
-      changed = true;
-    } else {
-      out[k] = v;
-    }
-  }
-  return changed ? JSON.stringify(out) : elide(formatJsonLines(parsed), blobRef, opts);
+  if (Array.isArray(parsed)) return elide(formatJsonLines(parsed), blobRef, { ...opts, fits: undefined });
+  const entries = Object.entries(parsed);
+  if (!entries.some(([, v]) => isLong(v))) return elide(formatJsonLines(parsed), blobRef, { ...opts, fits: undefined });
+  return firstFitting(
+    (limits) => JSON.stringify(Object.fromEntries(entries.map(([k, v]) => [k, isLong(v) ? elideTo(v, limits, blobRef, opts) : v]))),
+    opts?.fits,
+  );
 }

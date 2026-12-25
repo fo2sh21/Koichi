@@ -99,9 +99,14 @@ export function appendToolResult(
     if (encodedItemBytes(toolCallId, ok, text) > budget) {
       const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
       if (scrubbed.kind === "tool_result") {
-        text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content));
-        if (encodedItemBytes(toolCallId, ok, escapeMarkers(text)) > budget) {
-          const stub = tightSpillStub(scrubbed.content.length, latestToolResultHandle(rc), toolCallId, ok, budget);
+        const handle = latestToolResultHandle(rc);
+        const fits = (t: string): boolean => encodedItemBytes(toolCallId, ok, escapeMarkers(t)) <= budget;
+        text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content), {
+          fits,
+          ...(handle && rc.opts.registry?.tools.has("context_expand") ? { handle } : {}),
+        });
+        if (!fits(text)) {
+          const stub = tightSpillStub(scrubbed.content.length, handle, toolCallId, ok, budget);
           if (encodedItemBytes(toolCallId, ok, stub) > budget) {
             text = stub;
             keepOverflow = true;

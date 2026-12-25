@@ -328,3 +328,9 @@ export function foldRunCmd(result: unknown, maxChars: number): unknown {
   const marker = markerFor(out.length - head - tail);
   return { ...rec, output: out.slice(0, head) + marker + out.slice(out.length - tail) };
 }
+
+/** Cutting by position hides error lines in the middle, so output with lines is left whole for spill, which keeps them. */
+export function foldCommandOutput(result: unknown, maxChars: number): unknown {
+  const output = typeof result === "object" && result !== null ? (result as Record<string, unknown>).output : undefined;
+  return typeof output === "string" && output.includes("\n") ? result : foldRunCmd(result, maxChars);
+}

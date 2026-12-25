@@ -17,7 +17,7 @@ import {
   type ToolContext,
   type ToolDef,
 } from "../contracts.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedBounded } from "../run_cmd/exec.ts";
+import { foldCommandOutput, RAW_OUTPUT_CAP, renderCapturedBounded } from "../run_cmd/exec.ts";
 import { secretBoundaryLookahead } from "../../core/scrub.ts";
 import { resolveExecutable } from "../run_cmd/resolve-exe.ts";
 import { isDotGitSegment, listStagedAsync, listStagedSync, stagedEntryRefusal } from "./commit-screen.ts";
@@ -303,7 +303,7 @@ export const gitCommitTool: ToolDef = {
     };
   },
   classifyRange: ["git_commit"],
-  fold: (result, maxChars) => foldRunCmd(result, maxChars),
+  fold: foldCommandOutput,
   validate: deriveValidate(gitCommitInputSchema, (args, projectRoot) => {
     const r = checkGitCommit(args, projectRoot);
     return "reason" in r ? r.reason : null;

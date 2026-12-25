@@ -24,7 +24,7 @@ import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
 import { gateWriteTargets } from "./write-programs.ts";
-import { foldRunCmd, runRunCmd } from "./exec.ts";
+import { foldCommandOutput, runRunCmd } from "./exec.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
@@ -370,5 +370,5 @@ export const runCmdTool: ToolDef = {
     }
     return runRunCmd(args, ctx);
   },
-  fold: (result, maxChars) => foldRunCmd(result, maxChars),
+  fold: foldCommandOutput,
 };

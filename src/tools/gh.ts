@@ -13,7 +13,7 @@ import {
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
 import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, screenGhOperands } from "./gh-files.ts";
-import { foldRunCmd, RAW_OUTPUT_CAP, renderCapturedBounded } from "./run_cmd/exec.ts";
+import { foldCommandOutput, RAW_OUTPUT_CAP, renderCapturedBounded } from "./run_cmd/exec.ts";
 import { secretBoundaryLookahead } from "../core/scrub.ts";
 import { extractNonFlags, isGhRead } from "./gh-read.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
@@ -263,5 +263,5 @@ export const ghTool: ToolDef = {
     return (typeof t === "number" ? t : 60) * 1000;
   },
   run: (args, ctx) => runGh(args, ctx),
-  fold: (result, maxChars) => foldRunCmd(result, maxChars),
+  fold: foldCommandOutput,
 };
