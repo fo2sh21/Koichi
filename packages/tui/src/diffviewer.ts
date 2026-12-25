@@ -92,5 +92,6 @@ export class DiffViewer {
 
 export function fileLabel(file: DiffFileInput & { added?: number; removed?: number }): string {
   const status = file.status === "added" ? "A" : file.status === "deleted" ? "D" : file.status === "renamed" ? "R" : "M";
+  if (file.tooLarge) return `${status} ${file.path} (too large to show)`;
   return `${status} ${file.path} +${file.added ?? 0} -${file.removed ?? 0}`;
 }

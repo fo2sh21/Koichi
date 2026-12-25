@@ -112,6 +112,8 @@ export const DiffFile = z.strictObject({
   added: z.number().int().min(0),
   removed: z.number().int().min(0),
   hunks: z.array(DiffHunk),
+  /** The file changed but its lines are not sent, so the counts are 0. */
+  tooLarge: z.literal(true).optional(),
 });
 export const DiffGetParams = z.strictObject({
   sessionId: SessionId,

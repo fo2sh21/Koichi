@@ -17,6 +17,7 @@ export interface DiffFileInput {
   added?: number;
   removed?: number;
   hunks: DiffHunk[];
+  tooLarge?: boolean;
 }
 
 const oneLine = (text: string): string => sanitizeText(text).replace(/[\r\n]/g, " ");

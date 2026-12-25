@@ -9,10 +9,19 @@ import { snapshotWorkspace } from "../core/store/snapshot.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { containedIn, isSecretPath, isSelfConfigPath, rootRealOf } from "../tools/contracts.ts";
 import { isLinkLike, isSkippedDirName, relativeForward } from "../tools/search_common.ts";
-import type { DiffFileValue } from "./diff-parse.ts";
+import { tooLargeFile, type DiffFileValue } from "./diff-parse.ts";
 import { buildAddedFile, buildDeletedFile, buildModifiedFile } from "./diff-unified.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { SessionDeps } from "./sessions/turns.ts";
+
+function isTooLarge(abs: string): boolean {
+  try {
+    const lst = lstatSync(abs);
+    return lst.isFile() && lst.nlink === 1 && lst.size > MAX_BLOB_BYTES;
+  } catch {
+    return false;
+  }
+}
 
 export interface TurnDiffHelpers {
   readBoundedTextBuffer(abs: string): Buffer | null;
@@ -127,7 +136,10 @@ function diffTurnSourceTree(
     if (!change.before) {
       if (!change.after) continue;
       const curBuf = helpers.readBoundedTextBuffer(abs);
-      if (!curBuf) continue;
+      if (!curBuf) {
+        if (isTooLarge(abs)) out.push(tooLargeFile(change.rel, "added"));
+        continue;
+      }
       out.push(buildAddedFile(change.rel, curBuf.toString("utf8")));
       continue;
     }
@@ -140,7 +152,10 @@ function diffTurnSourceTree(
     }
     if (change.before.kind !== "f" || change.before.hash === null) continue;
     const curBuf = helpers.readBoundedTextBuffer(abs);
-    if (!curBuf) continue;
+    if (!curBuf) {
+      if (isTooLarge(abs)) out.push(tooLargeFile(change.rel, "modified"));
+      continue;
+    }
     if (sha256Hex(curBuf) === change.before.hash) continue;
     const oldBuf = readBlob(deps.stateDir, change.before.hash);
     if (oldBuf.includes(0)) continue;

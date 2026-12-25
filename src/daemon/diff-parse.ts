@@ -5,6 +5,27 @@ export type DiffLineValue = z.infer<typeof DiffLine>;
 export type DiffHunkValue = z.infer<typeof DiffHunk>;
 export type DiffFileValue = z.infer<typeof DiffFile>;
 
+export function tooLargeFile(path: string, status: DiffFileValue["status"], oldPath?: string): DiffFileValue {
+  return { path, status, ...(oldPath !== undefined ? { oldPath } : {}), added: 0, removed: 0, hunks: [], tooLarge: true };
+}
+
+/** Reads `git diff --name-status -z`. */
+export function parseNameStatus(raw: string): DiffFileValue[] {
+  // Every name ends with a NUL, so the last part is empty or a cut-off name.
+  const parts = raw.split("\0").slice(0, -1);
+  const out: DiffFileValue[] = [];
+  for (let i = 0; i + 1 < parts.length; ) {
+    const code = parts[i++]!;
+    const path = parts[i++]!;
+    if (code.startsWith("R") || code.startsWith("C")) {
+      const to = parts[i++];
+      if (!to) break;
+      out.push(code.startsWith("R") ? tooLargeFile(to, "renamed", path) : tooLargeFile(to, "added"));
+    } else if (path.length > 0) out.push(tooLargeFile(path, code === "A" ? "added" : code === "D" ? "deleted" : "modified"));
+  }
+  return out;
+}
+
 export function unquoteGitPath(raw: string): string {
   if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw;
   const inner = raw.slice(1, -1);

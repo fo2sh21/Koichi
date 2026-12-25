@@ -12,7 +12,7 @@ import { ensureEmptyHooksDir, hardenGitArgs } from "../tools/git/hardened.ts";
 import { gitProbeEnv } from "../tools/git/repo-top.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import { toForwardSlash } from "../tools/search_common.ts";
-import { parseGitDiff, type DiffFileValue } from "./diff-parse.ts";
+import { parseGitDiff, parseNameStatus, type DiffFileValue } from "./diff-parse.ts";
 import { diffTurnSource } from "./diff-turn.ts";
 import { buildAddedFile } from "./diff-unified.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
@@ -161,25 +161,21 @@ async function runGitDiff(
   stateDir: string,
   extraArgs: readonly string[],
 ): Promise<DiffFileValue[] | null> {
-  const res = await runHardenedGit(gitBin, rootReal, env, emptyHooksDir, overrides, [
-    "diff",
-    ...extraArgs,
-    "--relative",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-color",
-    "-U3",
-    "--find-renames",
-  ]);
+  const shared = ["diff", ...extraArgs, "--relative", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames"];
+  const res = await runHardenedGit(gitBin, rootReal, env, emptyHooksDir, overrides, [...shared, "--src-prefix=a/", "--dst-prefix=b/", "-U3"]);
   if (res.exitCode !== 0 && !res.truncated) return null;
   let text = res.stdout.toString("utf8");
   if (res.truncated) {
     const lastBlock = text.lastIndexOf("\ndiff --git ");
     text = lastBlock >= 0 ? text.slice(0, lastBlock + 1) : "";
   }
-  return filterGitDiffFiles(parseGitDiff(text), rootReal, stateDir);
+  const files = parseGitDiff(text);
+  if (res.truncated) {
+    const names = await runHardenedGit(gitBin, rootReal, env, emptyHooksDir, overrides, [...shared, "--name-status", "-z"]);
+    const shown = new Set(files.map((f) => f.path));
+    files.push(...parseNameStatus(names.stdout.toString("utf8")).filter((f) => !shown.has(f.path)));
+  }
+  return filterGitDiffFiles(files, rootReal, stateDir);
 }
 
 async function collectUntrackedFiles(
@@ -287,6 +283,7 @@ function scrubDiffFiles(files: readonly DiffFileValue[]): DiffFileValue[] {
         text: scrubStr(line.text),
       })),
     })),
+    ...(file.tooLarge ? { tooLarge: true as const } : {}),
   }));
 }
 

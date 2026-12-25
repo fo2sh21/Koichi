@@ -72,7 +72,9 @@ export function createDiffOverlay(ctx: RenderContext, theme: Theme = DARK_THEME)
     content.add(list);
     const file = viewer.current();
     body = new ScrollBoxRenderable(ctx, { flexGrow: 1, scrollY: true });
-    if (file !== null) {
+    if (file?.tooLarge) {
+      body.add(new TextRenderable(ctx, { content: "Changed, but the file or whole diff is too large to show here.", fg: theme.muted }));
+    } else if (file !== null) {
       diffNode = new DiffRenderable(ctx, { diff: buildUnifiedDiff([file]), view: "unified", showLineNumbers: false, width: "100%" });
       body.add(diffNode);
     }
