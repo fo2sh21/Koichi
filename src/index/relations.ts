@@ -110,20 +110,22 @@ export function renderUsages(u: Usages, caps = { files: 10, tests: 5 }): string 
   return out.join("\n");
 }
 
-const RANGE_KINDS = new Set(["function", "method", "class", "interface", "constant", "type", "enum", "constructor"]);
+const RANGE_KINDS = ["function", "method", "class", "interface", "constant", "type", "enum", "constructor"];
+const MAX_RANGE_LOOKUPS = 6;
 
 export async function rangeRelations(svc: IndexService, path: string, from: number, to: number): Promise<string[]> {
   await ready(svc);
   const names = svc.db
     .query(
-      `SELECT DISTINCT nm.text AS name, n.kind FROM nodes n JOIN names nm ON nm.id = n.name_id JOIN files f ON f.id = n.file_id
-       WHERE f.path = ? AND n.local = 0 AND f.stale = 0 AND n.start_line >= ? AND n.start_line <= ? ORDER BY n.start_line LIMIT 6`,
+      `SELECT nm.text AS name FROM nodes n JOIN names nm ON nm.id = n.name_id JOIN files f ON f.id = n.file_id
+       WHERE f.path = ? AND n.local = 0 AND f.stale = 0 AND n.start_line >= ? AND n.start_line <= ?
+         AND n.kind IN (${RANGE_KINDS.map(() => "?").join(", ")}) AND length(nm.text) >= 3
+       GROUP BY nm.text ORDER BY MIN(n.start_line)`,
     )
-    .all(path, from, to) as { name: string; kind: string }[];
+    .all(path, from, to, ...RANGE_KINDS) as { name: string }[];
   const users = new Set<string>();
   const tests = new Set<string>();
-  for (const n of names) {
-    if (!RANGE_KINDS.has(n.kind) || n.name.length < 3) continue;
+  for (const n of names.slice(0, MAX_RANGE_LOOKUPS)) {
     const u = await usagesOf(svc, n.name);
     if (!u) continue;
     for (const c of u.callers) if (!c.byName && c.path !== path) for (const s of c.symbols.length > 0 ? c.symbols : [c.path]) users.add(s);
@@ -133,5 +135,7 @@ export async function rangeRelations(svc: IndexService, path: string, from: numb
   const out: string[] = [];
   if (users.size > 0) out.push(`used by: ${cap(users, 6)}`);
   if (tests.size > 0) out.push(`tests: ${cap(tests, 4)}`);
+  const skipped = names.slice(MAX_RANGE_LOOKUPS).map((n) => n.name);
+  if (skipped.length > 0) out.push(`not looked up: ${cap(new Set(skipped), 6)}`);
   return out;
 }
