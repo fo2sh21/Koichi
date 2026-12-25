@@ -22,6 +22,17 @@ function staleAfterWait(rc: RunContext, nodeId: string, toolName: string, args: 
   return readBeforeWriteReason(readSet, toolName, typeof path === "string" ? path : "", abs, existsSync(abs));
 }
 
+function leaseNeed(rc: RunContext, def: ToolDef, verdict: Verdict): { expand: boolean; expandRoot: string | undefined } | null {
+  if (def.tier === "read" || !rc.opts.stateDir) return null;
+  const expandRoot = verdict.autoRoot ?? verdict.matchedRootReal;
+  if (!rc.activeLease) return { expand: false, expandRoot };
+  return expandRoot && !rc.activeLease.locks.some((l) => l.rootReal === expandRoot) ? { expand: true, expandRoot } : null;
+}
+
+export function mustTakeLease(rc: RunContext, def: ToolDef, verdict: Verdict): boolean {
+  return leaseNeed(rc, def, verdict) !== null;
+}
+
 export async function ensureWorkspaceLease(input: {
   rc: RunContext;
   def: ToolDef;
@@ -39,13 +50,10 @@ export async function ensureWorkspaceLease(input: {
 }): Promise<{ result: ToolDispatchResult; earlyReturn: GraphRunOutcome } | { stale: string } | null> {
   const { rc, def, verdict, nodeId, toolName, isDeferred, deferredProposalId, proposalEventId, nextNodeAfterPending, frames, stageDeferredIfNeeded, buildPendingState } = input;
   const { opts, desugared } = rc;
-  if (def.tier !== "read" && opts.stateDir) {
-    const expandRoot = verdict.autoRoot ?? verdict.matchedRootReal;
-    const needsAcquire = !rc.activeLease;
-    const needsExpand =
-      Boolean(rc.activeLease && expandRoot) &&
-      !rc.activeLease!.locks.some((l) => l.rootReal === expandRoot);
-    if (needsAcquire || needsExpand) {
+  if (opts.stateDir) {
+    const need = leaseNeed(rc, def, verdict);
+    if (need) {
+      const { expand: needsExpand, expandRoot } = need;
       const existingRoots = rc.activeLease ? rc.activeLease.locks.map((l) => l.rootReal) : [];
       const initialRoots = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])].filter((r) => !isFilesystemRootReal(r));
       const allRoots = needsExpand

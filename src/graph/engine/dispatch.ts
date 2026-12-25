@@ -1,4 +1,4 @@
-import { appendEvent, withEventTransaction } from "../../core/event-log.ts";
+import { appendEvent, withEventTransaction, type LogEvent } from "../../core/event-log.ts";
 import { recordNoChange } from "./no-change.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
 import { deepFreeze } from "../../core/freeze.ts";
@@ -13,7 +13,7 @@ import { handleBreakerTrigger, runWithInactivityTimeout, toolIdleBound } from ".
 import { recordToolReadSet } from "../../tools/read-set.ts";
 import { afterCodeGraphTool } from "./code-graph-hooks.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
-import { maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
+import { ASK_USER_TOOL, maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import { WatchdogTimeoutError, InterruptedError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, failSingleToolDirect, finishInterrupted } from "./outcomes.ts";
@@ -24,7 +24,7 @@ import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } fr
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
-import { ensureWorkspaceLease } from "./dispatch-lease.ts";
+import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
@@ -100,32 +100,30 @@ export async function dispatchSingleTool(
   const deferredSha256 = deferredResumeMeta?.contentSha256 ?? formatted.contentSha256;
   let proposalEventId = existingProposalEventId;
 
-  if (proposalEventId === undefined) {
-    const propEv = withLogWriteRetry("tool.proposed", () =>
-      appendEvent(
-        db,
-        runId,
-        "tool.proposed",
-        {
-          nodeId,
-          tool: toolName,
-          args: formatted.logArgs,
-          ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
-          ...(formatted.deferred
-            ? { deferred: true, contentSha256: formatted.contentSha256, bytes: formatted.bytes }
-            : {}),
-        },
-        { actor: "model" },
-      ),
-    );
-    proposalEventId = propEv.id;
-  }
-  const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
-  const askPause = maybePauseForAskUser(rc, {
+  const appendProposal = (): number =>
+    appendEvent(
+      db,
+      runId,
+      "tool.proposed",
+      {
+        nodeId,
+        tool: toolName,
+        args: formatted.logArgs,
+        ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
+        ...(formatted.deferred
+          ? { deferred: true, contentSha256: formatted.contentSha256, bytes: formatted.bytes }
+          : {}),
+      },
+      { actor: "model" },
+    ).id;
+  const ensureProposal = (): number => (proposalEventId ??= withLogWriteRetry("tool.proposed", appendProposal));
+  // An allowed call logs its proposal with its approval, in one disk sync. Anything that writes, waits or stops before the approval must log it first.
+  if (toolName === "run_cmd") ensureProposal();
+  const askPause = toolName !== ASK_USER_TOOL ? undefined : maybePauseForAskUser(rc, {
     nodeId,
     toolName,
     args: frozenArgs,
-    proposalEventId,
+    proposalEventId: ensureProposal(),
     remainingProposals,
     frames,
     nextCursorNodeId,
@@ -142,7 +140,7 @@ export async function dispatchSingleTool(
   rc.singleUseAmendmentApproved = false;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
-  const execVerdict = toolsetError !== null
+  const gateCheck = (): Verdict => toolsetError !== null
     ? { verdict: "deny" as const, reason: toolsetError }
     : check(toolName, deferredResumeMeta ? argsForDeferredResumeCheck(frozenArgs) : frozenArgs, {
     registry: rcRegistry(rc),
@@ -169,14 +167,24 @@ export async function dispatchSingleTool(
     ...(opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
+  let execVerdict: Verdict;
+  try {
+    execVerdict = gateCheck();
+  } catch (e) {
+    ensureProposal();
+    throw e;
+  }
   let verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
-  verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalEventId });
+  verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
+  const calledDef = rcRegistry(rc).tools.get(toolName);
+  if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
   verdict = await reviewCall(rc, verdict, {
     nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
   });
 
+  const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
   const stageDeferredIfNeeded = (): void =>
     stageDeferredPayload({ rc, verdict, formatted, frozenArgs, proposalEventId, deferredResumeMeta });
 
@@ -261,14 +269,14 @@ export async function dispatchSingleTool(
     deferredResumeMeta,
   });
 
-  const approvedEv = withLogWriteRetry("tool.approved", () =>
+  const appendApproval = (proposalId: number): LogEvent =>
     appendEvent(
       db,
       runId,
       "tool.approved",
       {
         nodeId,
-        proposalId: proposalEventId,
+        proposalId,
         tool: toolName,
         tier: def.tier,
         effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "read",
@@ -287,9 +295,12 @@ export async function dispatchSingleTool(
         ...(verdict.permission ? { permission: verdict.permission } : {}),
         ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
       },
-      { parentId: proposalEventId, actor: "kernel" },
-    ),
+      { parentId: proposalId, actor: "kernel" },
+    );
+  const approvedEv = withLogWriteRetry("tool.approved", () =>
+    proposalEventId !== undefined ? appendApproval(proposalEventId) : withEventTransaction(db, () => appendApproval(appendProposal())),
   );
+  proposalEventId ??= approvedEv.parent_id!;
 
   if (verdict.abs) {
     trackedPaths.add(verdict.abs);

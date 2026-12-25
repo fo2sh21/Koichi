@@ -25,7 +25,7 @@ describe("ledger gate", () => {
     const { db, rc } = ledgerRun(runId);
     const id = confirmedRule(db, runId, "Never run npm or npx here.");
     const ctx = rc();
-    const out = applyLedgerRules(ctx, { verdict: "allow", reason: "x" }, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalEventId: undefined });
+    const out = applyLedgerRules(ctx, { verdict: "allow", reason: "x" }, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalId: () => undefined });
     expect(out.verdict).toBe("deny");
     expect(out.reason).toContain(id);
     const rows = blocked(db, runId);
@@ -39,7 +39,7 @@ describe("ledger gate", () => {
     addLedgerEntry(db, runId, { runId }, { kind: "rule", text: "Never run npm or npx here.", source: "user_message", seq: 1 });
     const ctx = rc();
     const verdict = { verdict: "allow" as const, reason: "x" };
-    const out = applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalEventId: undefined });
+    const out = applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalId: () => undefined });
     expect(out).toEqual(verdict);
     expect(blocked(db, runId).length).toBe(0);
   });
@@ -49,10 +49,10 @@ describe("ledger gate", () => {
     const { db, rc } = ledgerRun(runId);
     confirmedRule(db, runId, "Never edit anything under src/legacy/.");
     const ctx = rc();
-    const denied = applyLedgerRules(ctx, { verdict: "allow", reason: "x" }, { nodeId: "n", toolName: "write_file", args: { path: "src/legacy/a.ts", content: "x" }, proposalEventId: undefined });
+    const denied = applyLedgerRules(ctx, { verdict: "allow", reason: "x" }, { nodeId: "n", toolName: "write_file", args: { path: "src/legacy/a.ts", content: "x" }, proposalId: () => undefined });
     expect(denied.verdict).toBe("deny");
     const kept = { verdict: "allow" as const, reason: "x" };
-    expect(applyLedgerRules(ctx, kept, { nodeId: "n", toolName: "write_file", args: { path: "src/legacy-v2/a.ts", content: "x" }, proposalEventId: undefined })).toEqual(kept);
+    expect(applyLedgerRules(ctx, kept, { nodeId: "n", toolName: "write_file", args: { path: "src/legacy-v2/a.ts", content: "x" }, proposalId: () => undefined })).toEqual(kept);
   });
 
   test("an existing deny passes through with no event", () => {
@@ -61,7 +61,7 @@ describe("ledger gate", () => {
     confirmedRule(db, runId, "Never run npm or npx here.");
     const ctx = rc();
     const verdict = { verdict: "deny" as const, reason: "already" };
-    const out = applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalEventId: undefined });
+    const out = applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalId: () => undefined });
     expect(out).toEqual(verdict);
     expect(blocked(db, runId).length).toBe(0);
   });
@@ -74,7 +74,7 @@ describe("ledger gate", () => {
     confirmLedgerEntry(db, runId, scope, added.entry.id);
     const ctx = rc();
     const verdict = { verdict: "allow" as const, reason: "x" };
-    expect(applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalEventId: undefined })).toEqual(verdict);
+    expect(applyLedgerRules(ctx, verdict, { nodeId: "n", toolName: "run_cmd", args: { command: "npm install" }, proposalId: () => undefined })).toEqual(verdict);
     expect(blocked(db, runId).length).toBe(0);
   });
 

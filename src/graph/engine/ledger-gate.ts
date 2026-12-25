@@ -75,11 +75,12 @@ export function ledgerBlockReason(entry: LedgerEntry, detail: string): string {
 export function applyLedgerRules(
   rc: RunContext,
   verdict: Verdict,
-  input: { nodeId: string; toolName: string; args: unknown; proposalEventId: number | undefined },
+  input: { nodeId: string; toolName: string; args: unknown; proposalId: () => number | undefined },
 ): Verdict {
   if (verdict.verdict === "deny") return verdict;
   const hit = ledgerBreach(rc, input.toolName, input.args);
   if (hit === null) return verdict;
+  const proposalId = input.proposalId();
   withLogWriteRetry("constraint.blocked", () =>
     appendEvent(
       rc.db,
@@ -87,14 +88,14 @@ export function applyLedgerRules(
       "constraint.blocked",
       {
         nodeId: input.nodeId,
-        proposalId: input.proposalEventId,
+        proposalId,
         tool: input.toolName,
         ruleId: hit.entry.id,
         ruleText: hit.entry.text,
         matcher: hit.matcher,
         detail: hit.detail,
       },
-      { parentId: input.proposalEventId, actor: "kernel" },
+      { parentId: proposalId, actor: "kernel" },
     ),
   );
   return { verdict: "deny", reason: ledgerBlockReason(hit.entry, hit.detail) };
