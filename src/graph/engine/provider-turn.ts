@@ -80,6 +80,10 @@ export interface SentTurn {
 const TRUNCATED_REASONING_NOTE =
   "Your previous reply hit the output token limit while reasoning and produced no text or tool call; you must answer directly or make one tool call.";
 
+function cutCallNote(name: string | undefined): string {
+  return `Your previous reply hit the output token limit in the middle of ${name === undefined ? "a tool call" : `a call to ${name}`}. That call was cut off and did not run; make it again, with smaller arguments if they were long.`;
+}
+
 export const FATAL: ReadonlySet<ProviderErrorKind> = new Set(["missing_key", "auth", "spend_limit", "bad_request", "unsupported"]);
 
 /** A long Retry-After means the quota window is spent; waiting it out inside a turn only trips the watchdog. */
@@ -497,9 +501,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       }
       noteBillingSource(rc, resp.usage.billingSource);
     }
-    rc.pendingNotes = truncatedReasoningOnly
-      ? [{ source: "harness", item: { kind: "note", text: TRUNCATED_REASONING_NOTE } }]
-      : [];
+    const lengthNote = resp.cutCall ? cutCallNote(resp.cutCall.name) : truncatedReasoningOnly ? TRUNCATED_REASONING_NOTE : undefined;
+    rc.pendingNotes = lengthNote === undefined ? [] : [{ source: "harness", item: { kind: "note", text: lengthNote } }];
   };
   return { turn, record };
 }

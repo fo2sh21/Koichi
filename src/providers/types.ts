@@ -122,6 +122,8 @@ export interface AssembledResponse {
   finishReason: FinishReason;
   /** finish_reason length: never a completed answer; a partial call is dropped, not an error. */
   truncated: boolean;
+  /** The partial call that was dropped. The name is set only when it is a tool the request offered. */
+  cutCall?: { name?: string };
   usage?: Usage;
   parsedVia: ParsedVia;
   degraded: HealCause[];

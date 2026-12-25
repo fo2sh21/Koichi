@@ -185,6 +185,7 @@ export async function assembleResponse(stream: AsyncIterable<StreamEvent>, opts:
     ...(assistantLayout ? { assistantLayout } : {}),
     finishReason,
     truncated: finishReason === "length",
+    ...(parsed.truncatedCall ? { cutCall: parsed.truncatedCallName !== undefined ? { name: parsed.truncatedCallName } : {} } : {}),
     usage,
     parsedVia: parsed.parsedVia,
     degraded,

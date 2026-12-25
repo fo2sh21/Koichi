@@ -75,6 +75,7 @@ export interface ParseResult {
   parsedVia: ParsedVia;
   /** A call cut off by finish_reason length was dropped. */
   truncatedCall: boolean;
+  truncatedCallName?: string;
 }
 
 export interface DetailedParseResult extends ParseResult {
@@ -198,6 +199,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   const baseIds = cands.map((c, i) => capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`));
   const reservedIds = new Set(baseIds);
   let truncatedCall = false;
+  let truncatedCallName: string | undefined;
   cands.forEach((c, i) => {
     const isLast = i === cands.length - 1;
     const supplied = c.id && c.id.length > 0 ? c.id : undefined;
@@ -206,6 +208,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
     const args = parseArgs(c.args);
     if (truncated && isLast && (c.partial || !args.ok || typeof c.name !== "string")) {
       truncatedCall = true;
+      if (typeof c.name === "string" && known.has(c.name)) truncatedCallName = c.name;
       return;
     }
     const blockPart = c.block !== undefined ? { block: c.block } : {};
@@ -225,7 +228,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
     entries.push({ kind: "call", idx: calls.length, ...blockPart });
     calls.push({ id, idGenerated, name: c.name, args: args.value });
   });
-  return { calls, broken, parsedVia: via, truncatedCall, entries };
+  return { calls, broken, parsedVia: via, truncatedCall, ...(truncatedCallName !== undefined ? { truncatedCallName } : {}), entries };
 }
 
 export function parseToolCalls(input: ParseInput): ParseResult {
