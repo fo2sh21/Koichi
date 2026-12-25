@@ -25,6 +25,7 @@ import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
 import { ensureWorkspaceLease } from "./dispatch-lease.ts";
+import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
 import {
@@ -496,7 +497,7 @@ export async function dispatchSingleTool(
         earlyReturn: directFail,
       };
     }
-    if (!byScript && rc.consecutiveFailures >= maxFailuresCap) {
+    if (!byScript && rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} failed calls in a row`)) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
         rc,

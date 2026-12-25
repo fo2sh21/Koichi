@@ -12,6 +12,7 @@ import { withLogWriteRetry } from "./log-retry.ts";
 import { noteAppended } from "./provider-turn.ts";
 import { pushObservation } from "./observations.ts";
 import type { RunContext } from "./run-context.ts";
+import { secondChance } from "./second-chance.ts";
 import type { CursorFrame, GraphRunOutcome } from "./types.ts";
 
 export interface BatchRequest {
@@ -45,7 +46,7 @@ export async function dispatchBatch(rc: RunContext, req: BatchRequest): Promise<
         tool: String(prop?.tool ?? "unknown"),
         error: "tool proposal requires string tool name and object args",
       });
-      if (rc.consecutiveFailures >= maxFailuresCap) {
+      if (rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} malformed tool calls in a row`)) {
         return handleBreakerTrigger(
           rc,
           "repeated_failures",

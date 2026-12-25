@@ -6,6 +6,7 @@ import type { ToolDispatchResult } from "../runtime.ts";
 import type { formatProposalArgsForLog } from "../../tools/write_file.ts";
 import { appendUserDenial } from "./ask-user.ts";
 import { holdCall } from "./dispatch-hold.ts";
+import { secondChance } from "./second-chance.ts";
 import { handleBreakerTrigger } from "./guards.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
@@ -145,7 +146,7 @@ export function handleGateVerdict(input: {
         earlyReturn: directFail,
       };
     }
-    if (!byScript && rc.consecutiveFailures >= maxFailuresCap) {
+    if (!byScript && rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} failed calls in a row`)) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(
         rc,

@@ -8,6 +8,7 @@ import { canonicalJson, stripEphemeralFields, withLogWriteRetry } from "./log-re
 import { pushObservation } from "./observations.ts";
 import type { formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { RunContext } from "./run-context.ts";
+import { secondChance } from "./second-chance.ts";
 import type { CursorFrame, GraphRunOutcome } from "./types.ts";
 
 type FormattedProposalArgs = ReturnType<typeof formatProposalArgsForLog>;
@@ -106,7 +107,7 @@ export function trackRepeatCall(input: {
     markDistinctProgress(rc);
   }
 
-  if (effectiveRepeat >= repeatedPauseCap) {
+  if (effectiveRepeat >= repeatedPauseCap && !secondChance(rc, "repeated_call", `the same ${toolName} call ${effectiveRepeat} times with the same result`)) {
     const nextCursorOnRepeat =
       nextCursorNodeId !== undefined
         ? nextCursorNodeId
