@@ -25,6 +25,7 @@ import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
 import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId, type DialectProfile } from "../../providers/profiles.ts";
 import type { BrokenToolCall, CompiledRequest, FallbackHop, Provider, ProviderErrorKind, StreamEvent, Usage } from "../../providers/types.ts";
+import { fewerStops } from "./fewer-stops.ts";
 import type { TaskContract } from "../../context/prefix-sections.ts";
 import { renderTail } from "./tail.ts";
 import type { GraphManifestSpec, ModelToolProposal } from "../nodes.ts";
@@ -158,6 +159,7 @@ export function prefixContract(rc: RunContext): TaskContract {
     ...(rc.opts.maxSteps !== undefined ? { maxSteps: rc.opts.maxSteps } : {}),
     ...(rc.opts.maxTokens !== undefined ? { maxTokens: rc.opts.maxTokens } : {}),
     ...(rc.opts.maxCostUsd !== undefined ? { maxCostUsd: rc.opts.maxCostUsd } : {}),
+    ...(fewerStops(rc) ? { fewerStops: true as const } : {}),
   };
 }
 

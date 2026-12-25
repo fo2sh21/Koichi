@@ -12,6 +12,7 @@ export interface TaskContract {
   maxTokens?: number;
   maxCostUsd?: number;
   activeToolsets?: readonly string[];
+  fewerStops?: true;
 }
 
 export function renderTaskContract(c: TaskContract): string {
@@ -32,6 +33,9 @@ export function renderTaskContract(c: TaskContract): string {
     ...(c.maxLoopIterations !== undefined ? [`Loop iterations at most: ${c.maxLoopIterations}`] : []),
     `Tool calls per turn at most: ${c.maxToolsPerTurn}`,
     `Budget: ${budget.length > 0 ? budget.join(", ") : "none set"}`,
+    ...(c.fewerStops
+      ? ["Questions: use ask_user only when a wrong guess would waste the whole run or could not be undone. Otherwise pick the sensible option, say which, carry on, and list the choice under \"Unverified:\" in your final answer."]
+      : []),
   ].join("\n");
 }
 
