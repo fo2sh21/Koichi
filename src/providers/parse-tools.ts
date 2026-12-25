@@ -28,8 +28,12 @@ export function capToolCallId(id: string): string {
   return trimEncodedId(id.replace(CONTROL_CHARS, "_"), MAX_TOOL_CALL_ID_LENGTH);
 }
 
-function claimToolCallId(base: string, seen: Set<string>, reserved: ReadonlySet<string>): string {
-  if (!seen.has(base)) {
+export interface UsedToolCallIds {
+  has(id: string): boolean;
+}
+
+function claimToolCallId(base: string, seen: Set<string>, used: UsedToolCallIds, reserved: ReadonlySet<string>): string {
+  if (!seen.has(base) && !used.has(base)) {
     seen.add(base);
     return base;
   }
@@ -37,7 +41,7 @@ function claimToolCallId(base: string, seen: Set<string>, reserved: ReadonlySet<
     const suffix = `_${n}`;
     const prefix = trimEncodedId(base, Math.max(0, MAX_TOOL_CALL_ID_LENGTH - suffix.length));
     const candidate = `${prefix}${suffix}`;
-    if (!seen.has(candidate) && !reserved.has(candidate)) {
+    if (!seen.has(candidate) && !used.has(candidate) && !reserved.has(candidate)) {
       seen.add(candidate);
       return candidate;
     }
@@ -60,7 +64,7 @@ export interface ParseInput {
   /** Prefix for generated ids; ids only need to be unique within one assistant turn. */
   idPrefix?: string;
   /** Tool call ids already used earlier in the run chain; a colliding candidate gets a suffix. */
-  usedIds?: ReadonlySet<string>;
+  usedIds?: UsedToolCallIds;
 }
 
 export interface ParsedCallEntry {
@@ -195,7 +199,8 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   const calls: TranscriptToolCall[] = [];
   const broken: BrokenToolCall[] = [];
   const entries: ParsedCallEntry[] = [];
-  const seenIds = new Set<string>(input.usedIds);
+  const seenIds = new Set<string>();
+  const usedIds: UsedToolCallIds = input.usedIds ?? new Set<string>();
   const baseIds = cands.map((c, i) => capToolCallId(c.id && c.id.length > 0 ? c.id : `${prefix}_${i}`));
   const reservedIds = new Set(baseIds);
   let truncatedCall = false;
@@ -203,7 +208,7 @@ export function parseToolCallsDetailed(input: ParseInput): DetailedParseResult {
   cands.forEach((c, i) => {
     const isLast = i === cands.length - 1;
     const supplied = c.id && c.id.length > 0 ? c.id : undefined;
-    const id = claimToolCallId(baseIds[i]!, seenIds, reservedIds);
+    const id = claimToolCallId(baseIds[i]!, seenIds, usedIds, reservedIds);
     const idGenerated = supplied === undefined;
     const args = parseArgs(c.args);
     if (truncated && isLast && (c.partial || !args.ok || typeof c.name !== "string")) {

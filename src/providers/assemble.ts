@@ -1,13 +1,13 @@
 // One model.response per completed response, never per token.
 import type { AssistantBlockKind, OpaqueFields, ReasoningBlock, ReasoningField, TranscriptItem, TranscriptToolCall } from "../core/transcript.ts";
 import { capRawStash } from "../core/transcript.ts";
-import { parseToolCallsDetailed, type NativeCall } from "./parse-tools.ts";
+import { parseToolCallsDetailed, type NativeCall, type UsedToolCallIds } from "./parse-tools.ts";
 import type { AssembledResponse, BrokenToolCall, CallOrderEntry, FallbackHop, FinishReason, HealCause, StreamEvent, StubControl, Usage } from "./types.ts";
 
 export interface AssembleOptions {
   toolNames: readonly string[];
   idPrefix?: string;
-  usedIds?: ReadonlySet<string>;
+  usedIds?: UsedToolCallIds;
   onDelta?: (e: StreamEvent) => void;
 }
 

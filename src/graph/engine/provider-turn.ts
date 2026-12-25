@@ -5,7 +5,6 @@ import { canonicalJsonCached } from "../../core/jcs.ts";
 import { projectedTranscript, type TranscriptRow } from "../../core/projections.ts";
 import { sha256Hex } from "../../core/state-dir.ts";
 import {
-  collectToolCallIds,
   encodeTranscriptItem,
   ingestTranscriptItems,
   loadTranscriptItem,
@@ -15,7 +14,6 @@ import {
   type TranscriptItem,
 } from "../../core/transcript.ts";
 import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
-import { chainHops } from "../../context/fold/hops.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
@@ -56,6 +54,7 @@ function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void)
 }
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { allocateToolCallIds } from "./tool-call-ids.ts";
 import { markStreamActivity } from "./guards.ts";
 import { hasDeliveredUserText, promptPartsFor } from "./prompt-parts.ts";
 
@@ -295,34 +294,6 @@ function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt
   return entries;
 }
 
-function loggedToolCallIds(db: RunContext["db"], runId: string): Set<string> {
-  const ids = new Set<string>();
-  for (const hop of chainHops(db, runId)) {
-    const rows = db
-      .query(
-        "SELECT payload FROM events WHERE run_id = ? AND seq < ? AND actor = 'kernel' AND kind IN ('transcript.append', 'transcript.rewrite', 'transcript.seeded') AND payload LIKE '%toolCallId%'",
-      )
-      .all(hop.runId, hop.until) as { payload: string }[];
-    for (const r of rows) {
-      let items: unknown;
-      try {
-        items = (JSON.parse(r.payload) as { items?: unknown }).items;
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(items)) continue;
-      for (const raw of items) {
-        const m = raw as { toolCallId?: unknown; toolCallIds?: unknown };
-        if (typeof m.toolCallId === "string") ids.add(m.toolCallId);
-        if (Array.isArray(m.toolCallIds)) {
-          for (const id of m.toolCallIds) if (typeof id === "string") ids.add(id);
-        }
-      }
-    }
-  }
-  return ids;
-}
-
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
   const { db, runId, opts } = rc;
   const transcript = runTranscript(rc);
@@ -376,12 +347,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
-  // Ids must differ per turn across the run chain: reusing a generated id after a fold aliases a new result to an old handle.
-  const usedIds = collectToolCallIds(items);
-  for (const id of loggedToolCallIds(db, runId)) usedIds.add(id);
-  let callTurn = items.filter((i) => i.kind === "assistant").length;
-  while ([...usedIds].some((id) => id.startsWith(`call${callTurn}_`))) callTurn++;
-  const idPrefix = `call${callTurn}`;
+  const { idPrefix, usedIds } = allocateToolCallIds(rc, items);
   const sink = rc.opts.onDelta ? scrubbedDeltaSink(nodeId, rc.opts.onDelta) : undefined;
   const resp = await assembleResponse(provider.send(req, signal), {
     toolNames: req.toolNames, idPrefix, usedIds,
