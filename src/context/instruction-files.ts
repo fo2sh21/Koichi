@@ -1,6 +1,7 @@
 import { lstatSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { collectToolCallIds, scrubTranscriptItem, type TranscriptEntry, type TranscriptItem } from "../core/transcript.ts";
+import { withPathMemo } from "../tools/path-memo.ts";
 import { readProjectFile } from "../tools/read_file.ts";
 
 export const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"] as const;
@@ -32,12 +33,14 @@ export function readInstructionFiles(
   projectRoot: string,
   opts?: { stateDir?: string; harnessRoot?: string },
 ): InstructionFile[] {
-  const out: InstructionFile[] = [];
-  for (const path of INSTRUCTION_FILES) {
-    const r = readProjectFile(projectRoot, path, opts);
-    if (r.ok) out.push({ path, content: r.content, truncated: r.truncated, status: r.truncated ? "truncated" : "ok" });
-  }
-  return out;
+  return withPathMemo(() => {
+    const out: InstructionFile[] = [];
+    for (const path of INSTRUCTION_FILES) {
+      const r = readProjectFile(projectRoot, path, opts);
+      if (r.ok) out.push({ path, content: r.content, truncated: r.truncated, status: r.truncated ? "truncated" : "ok" });
+    }
+    return out;
+  });
 }
 
 function scrubbedResultContent(path: string, truncated: boolean, content: string): string {
