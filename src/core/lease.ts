@@ -550,8 +550,8 @@ export function verifyPauseSnapshotOnResume(
   db: Database,
   runId: string,
   stateDir: string | undefined,
-  opts: { ackDrift?: boolean; harnessRoot?: string } = {},
-): { ok: true; pauseSnapshotRef?: string } | { ok: false; driftedPaths: string[] } {
+  opts: { ackDrift?: boolean; kernelAck?: boolean; harnessRoot?: string } = {},
+): { ok: true; pauseSnapshotRef?: string; changedPaths?: string[] } | { ok: false; driftedPaths: string[] } {
   const events = readRun(db, runId);
   let latestSnapshotRef: string | null = null;
   for (let i = events.length - 1; i >= 0; i--) {
@@ -582,6 +582,20 @@ export function verifyPauseSnapshotOnResume(
 
   if (driftedPaths.length === 0) {
     return { ok: true, pauseSnapshotRef: latestSnapshotRef };
+  }
+
+  // Once a person was asked about this drift, only a person's answer clears it.
+  const askedPerson = events.findLastIndex((e) => e.kind === "pause.drift_detected") > events.findLastIndex((e) => e.kind === "ask.resolved");
+  if (!opts.ackDrift && opts.kernelAck && !askedPerson) {
+    appendEvent(
+      db,
+      runId,
+      "loop.warn",
+      { reason: "files_changed_while_paused", previousSnapshotRef: latestSnapshotRef, driftedPathHashes: driftedPaths.map((p) => hashCanonicalPath(p)) },
+      { actor: "kernel" },
+    );
+    const fresh = capturePauseSnapshot(db, runId, trackedPaths, stateDir, opts.harnessRoot);
+    return { ok: true, pauseSnapshotRef: fresh.pauseSnapshotRef, changedPaths: driftedPaths };
   }
 
   if (!opts.ackDrift) {

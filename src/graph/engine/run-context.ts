@@ -113,6 +113,8 @@ export interface ResumeContext {
   answerOrigin?: PromptOrigin;
   denyNote?: string;
   heldLease?: AcquiredWorkspaceLease | null;
+  /** Told to the agent before its first turn after the resume. */
+  notes?: readonly string[];
   /** The caller already holds the run process lock; executeFromState still releases it. */
   runLockHeld?: boolean;
 }
@@ -203,6 +205,7 @@ export class RunContext {
     this.singleUseAskAnswer = resumeCtx.askAnswer;
     this.answerOrigin = resumeCtx.answerOrigin ?? "human";
     this.singleUseDenyNote = resumeCtx.denyNote;
+    for (const text of resumeCtx.notes ?? []) this.pendingNotes.push({ source: "harness", item: { kind: "note", text } });
     this.activeSubgraphs = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);
     this.repeatedWarnCap = opts.repeatedCallWarn ?? 3;
     this.repeatedPauseCap = opts.repeatedCallPause ?? 5;

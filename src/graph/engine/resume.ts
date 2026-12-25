@@ -33,6 +33,7 @@ import {
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
 import { denyPendingAsk, grantForResume, resumeGrantContext, validateResumeGrantOptions } from "./resume-grants.ts";
 import { boundObservations } from "./observations.ts";
+import { filesChangedNote, resumesWithoutAck } from "./resume-unasked.ts";
 import { fewerStopsOn } from "./fewer-stops.ts";
 import { acquireLease } from "./lease-wait.ts";
 
@@ -115,7 +116,7 @@ export async function resumeGraph(
       // No run.paused here: the original pause must stay the one resume handles after the ack.
       const previous = persisted.registrySnapshot;
       const fresh = captureRegistrySnapshot(opts.verifierHooks, activeRegistry(opts.registry, activeToolsets));
-      if (!opts.ackRegistryChange) {
+      if (!opts.ackRegistryChange && !resumesWithoutAck(opts, persisted)) {
         withLogWriteRetry("plan.registry_changed", () =>
           appendEvent(
             db,
@@ -145,7 +146,7 @@ export async function resumeGraph(
             "plan.registry_repinned",
             {
               changed: parity.changed,
-              ackedBy: "user",
+              ackedBy: opts.ackRegistryChange ? "user" : "kernel",
               previousRegistryVersion: previous.registryVersion ?? null,
               registryVersion: fresh.registryVersion,
             },
@@ -287,6 +288,7 @@ export async function resumeGraph(
     const driftRes = withLogWriteRetry("verifyPauseSnapshotOnResume", () =>
       verifyPauseSnapshotOnResume(db, runId, opts.stateDir, {
         ackDrift: opts.ackDrift,
+        kernelAck: resumesWithoutAck(opts, persisted),
         harnessRoot: opts.harnessRoot,
       }),
     );
@@ -301,6 +303,8 @@ export async function resumeGraph(
         events: safeReadRun(db, runId),
       };
     }
+
+    const resumeNotes = driftRes.changedPaths ? [filesChangedNote(driftRes.changedPaths, opts.projectRoot)] : [];
 
     const events = safeReadRun(db, runId);
     if (opts.humanApprovalId) {
@@ -644,6 +648,7 @@ export async function resumeGraph(
       ...(opts.answerOrigin !== undefined ? { answerOrigin: opts.answerOrigin } : {}),
       ...(denyNote !== undefined ? { denyNote } : {}),
       heldLease,
+      notes: resumeNotes,
       runLockHeld: Boolean(opts.stateDir),
     });
   } catch (err) {
