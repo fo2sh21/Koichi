@@ -69,7 +69,20 @@ export function collectUsedTools(allowedTools: readonly string[], ...roots: unkn
   return used;
 }
 
+// A registry is frozen when created, so its snapshot without hooks never changes.
+const plainSnapshots = new WeakMap<ToolRegistry, RegistrySnapshot>();
+
 export function captureRegistrySnapshot(
+  verifierHooks: ReadonlyMap<string, HostVerifierFn> | undefined,
+  registry: ToolRegistry,
+): RegistrySnapshot {
+  if (verifierHooks && verifierHooks.size > 0) return buildRegistrySnapshot(verifierHooks, registry);
+  let known = plainSnapshots.get(registry);
+  if (known === undefined) plainSnapshots.set(registry, (known = buildRegistrySnapshot(undefined, registry)));
+  return { ...known };
+}
+
+function buildRegistrySnapshot(
   verifierHooks: ReadonlyMap<string, HostVerifierFn> | undefined,
   registry: ToolRegistry,
 ): RegistrySnapshot {
