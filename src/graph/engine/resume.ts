@@ -4,7 +4,6 @@ import { appendEvent, finishRun, readRun, recordBudgetReset, setRunStatus, withE
 import { projectedTranscript } from "../../core/projections.ts";
 import { ingestTranscriptItems, seedItemsFromV1 } from "../../core/transcript.ts";
 import {
-  acquireWorkspaceLease,
   releaseWorkspaceLease,
   verifyPauseSnapshotOnResume,
   WorkspaceLeaseConflictError,
@@ -29,10 +28,13 @@ import {
   getSqliteErrorInfo,
   safeReadRun,
   withLogWriteRetry,
+  InterruptedError,
 } from "./log-retry.ts";
 import { executeFromState, pinAmendedTools, usedToolsOf } from "./interpreter.ts";
 import { denyPendingAsk, grantForResume, resumeGrantContext, validateResumeGrantOptions } from "./resume-grants.ts";
 import { boundObservations } from "./observations.ts";
+import { fewerStopsOn } from "./fewer-stops.ts";
+import { acquireLease } from "./lease-wait.ts";
 
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
   const v = (blob as { v?: unknown }).v;
@@ -209,8 +211,28 @@ export async function resumeGraph(
     const rootsToLock = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
     if (opts.stateDir) {
       try {
-        heldLease = acquireWorkspaceLease(db, runId, rootsToLock, { stateDir: opts.stateDir });
+        const got = await acquireLease({
+          db,
+          runId,
+          roots: rootsToLock,
+          stateDir: opts.stateDir,
+          wait: fewerStopsOn(opts, desugared.tier),
+          ...(opts.leaseRetryGapsMs ? { gapsMs: opts.leaseRetryGapsMs } : {}),
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        });
+        heldLease = got.lease;
       } catch (err) {
+        // The run is still paused, so stopping the wait leaves it as it was.
+        if (err instanceof InterruptedError) {
+          return {
+            runId,
+            status: "paused",
+            terminal: false,
+            pauseReason: "awaiting-lease",
+            state: Object.fromEntries(persisted.cursor.stateEntries),
+            events: safeReadRun(db, runId),
+          };
+        }
         if (err instanceof WorkspaceLeaseConflictError) {
           if (desugared.tier === "auto") {
             withLogWriteRetry("finishRun.lease_conflict", () =>

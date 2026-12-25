@@ -1,7 +1,7 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { entropySeed, wallClock } from "../../core/clock.ts";
 import { appendEvent } from "../../core/event-log.ts";
-import { acquireWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/lease.ts";
+import { WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import { createCheckpoint } from "../../core/checkpoints.ts";
 import { acquireRunProcessLock, releaseRunProcessLock, writeManifest } from "../../core/state-dir.ts";
 import { mergeActiveConstraints, type PlanEnvelope } from "../../gateway/gateway.ts";
@@ -33,6 +33,7 @@ import {
   withLogWriteRetryAsync,
 } from "./log-retry.ts";
 import { RunContext, bindRc, cloneFramesList, isLoopNodeSpec, markInnermostLoopCompleted, normalizeLegacyDoneFrames, rcRegistry, type ResumeContext } from "./run-context.ts";
+import { acquireLeaseForRun } from "./lease-wait.ts";
 import { pushObservation } from "./observations.ts";
 import * as outcomes from "./outcomes.ts";
 import * as guards from "./guards.ts";
@@ -117,8 +118,9 @@ export async function executeFromState(
       if (!rc.activeLease && needsLeaseUpfront && opts.stateDir) {
         const roots = [opts.projectRoot, ...(opts.outsideRootPolicy?.allowedRoots ?? [])];
         try {
-          rc.activeLease = acquireWorkspaceLease(db, runId, roots, { stateDir: opts.stateDir });
+          rc.activeLease = (await acquireLeaseForRun(rc, roots, opts.stateDir)).lease;
         } catch (err) {
+          if (err instanceof InterruptedError) return outcomes.finishInterrupted(rc, err.message);
           if (err instanceof WorkspaceLeaseConflictError) {
             if (desugared.tier === "auto") {
               return failRunWithReason("execution_error", err.message, null, "lease_conflict");

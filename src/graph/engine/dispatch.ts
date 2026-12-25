@@ -203,7 +203,7 @@ export async function dispatchSingleTool(
       caller: rc.currentCaller,
     });
 
-  const gated = handleGateVerdict({
+  const gateInput = {
     rc,
     toolCallId,
     verdict,
@@ -222,7 +222,8 @@ export async function dispatchSingleTool(
     frozenArgs,
     formatted,
     resumed: deferredResumeMeta !== undefined,
-  });
+  };
+  const gated = handleGateVerdict(gateInput);
   if (gated) return gated;
 
   const def = rcRegistry(rc).tools.get(toolName)!;
@@ -232,12 +233,13 @@ export async function dispatchSingleTool(
       : nodeReversibility === "compensable"
         ? "compensable"
         : (verdict.reversibility ?? def.reversibility ?? "reversible");
-  const leased = ensureWorkspaceLease({
+  const leased = await ensureWorkspaceLease({
     rc,
     def,
     verdict,
     nodeId,
     toolName,
+    frozenArgs,
     isDeferred,
     deferredProposalId,
     proposalEventId,
@@ -246,6 +248,7 @@ export async function dispatchSingleTool(
     stageDeferredIfNeeded,
     buildPendingState,
   });
+  if (leased && "stale" in leased) return handleGateVerdict({ ...gateInput, verdict: { ...verdict, verdict: "deny", reason: leased.stale } })!;
   if (leased) return leased;
 
   const effectiveArgs = promoteDeferredPayload({
