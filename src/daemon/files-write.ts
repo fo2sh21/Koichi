@@ -80,7 +80,8 @@ export async function handleFilesWrite(
     }
     settleTurn(deps, session, runId, outcome);
     if (outcome.status === "paused") {
-      const askId = session.turn?.pendingAsk?.askId ?? "unknown";
+      const askId = session.turn?.runId === runId ? session.turn.pendingAsk?.askId : undefined;
+      if (askId === undefined) throw jsonRpcError(ERROR_CODES.invalid_state, `write not done: ${outcome.pauseReason ?? "paused"}`);
       throw askError(askId);
     }
     if (outcome.status === "succeeded") {

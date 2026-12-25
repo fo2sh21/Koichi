@@ -104,6 +104,15 @@ describe("a run that paused without a question", () => {
     await h.settle();
     expect(h.seen.at(-1)).toContain("Queued earlier");
   });
+
+  test("a file save refused by a busy project says so and leaves the session free", async () => {
+    const release = h.hold();
+    await expect(h.call("files.write", { path: "new.txt", content: "x" })).rejects.toThrow("write not done: awaiting-lease");
+    expect(h.rec.turn).toBeNull();
+    release();
+    await h.call("files.write", { path: "new.txt", content: "x" });
+    expect(existsSync(join(h.root, "new.txt"))).toBe(true);
+  });
 });
 
 describe("a run that asked a question", () => {
