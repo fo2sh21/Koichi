@@ -1,5 +1,4 @@
-import { appendEvent, finishRun, readRun } from "../../core/event-log.ts";
-import { closeOpenToolCalls } from "../../graph/engine/outcomes.ts";
+import { appendEvent, readRun } from "../../core/event-log.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
 import { effectivePermissions } from "../../gateway/permissions/effective.ts";
@@ -19,6 +18,7 @@ import { sessionToolOpts } from "./graph-switch.ts";
 import { smartOpts } from "./held.ts";
 import { heldNote } from "./held-note.ts";
 import { drainHeld } from "./held-run.ts";
+import { endPausedRun, pausedForGood, releasePausedRun } from "./paused-turn.ts";
 import { ensureScratchDir } from "./scratch.ts";
 import { carriedEnvelope } from "./session-grants.ts";
 import { rewindMemory } from "../../core/rewind-memory.ts";
@@ -226,6 +226,13 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     } catch (e) {
       console.error(`paused turn end log failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    if (pausedForGood(deps, session, turn)) {
+      releasePausedRun(deps, turn, outcome);
+      session.turn = null;
+      // Queued messages wait for the next one: starting them here could spend past a stop or hit the same busy project.
+      restoreUnsent(deps, session, turn);
+      return;
+    }
     applySessionAllow(deps, session);
     return;
   }
@@ -373,6 +380,7 @@ export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): P
     const turn = session.turn;
     if (!turn || turn.phase === "waiting") continue;
     session.steerQueue = [];
+    turn.stopping = true;
     turn.controller.abort();
     pending.push(turn.settled);
   }
@@ -386,10 +394,7 @@ export function interruptTurn(deps: SessionDeps, sessionId: string): void {
   if (!turn) throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
   turn.controller.abort();
   if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
-    try {
-      closeOpenToolCalls(deps.db, turn.runId);
-      finishRun(deps.db, turn.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
-    } catch {}
+    endPausedRun(deps, turn.runId, { reason: "interrupted" }, "user");
     try {
       logTurnEnded(deps, session, turn.runId, "interrupted");
     } finally {

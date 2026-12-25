@@ -53,6 +53,8 @@ export interface ActiveTurn {
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
   needsExecBase?: boolean;
+  /** Set when the daemon shuts down, so a question stays open for the next start. */
+  stopping?: true;
   /** Prompt inputs cleared when this turn started, restorable if setup never completed. */
   unsent?: UnsentPrompt;
   settled: Promise<void>;

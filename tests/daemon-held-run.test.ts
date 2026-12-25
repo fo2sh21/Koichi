@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, openLog } from "../src/core/event-log.ts";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { acquireWorkspaceLease, releaseWorkspaceLease } from "../src/core/lease.ts";
 import { buildSessionBundle } from "../src/runtime/bundle/export.ts";
 import { importSessionBundle } from "../src/runtime/bundle/import.ts";
 import { readHeld } from "../src/daemon/sessions/held-log.ts";
@@ -155,4 +156,17 @@ test("an imported session brings no held calls and no answers that could run her
   expect(db.query("SELECT COUNT(*) AS n FROM events WHERE kind = 'action.held'").get()).toEqual({ n: 1 });
   expect(readHeld(db, sessionId)).toEqual([]);
   db.close();
+});
+
+test("an approved call that meets a busy project is not run, frees the session, and the agent hears it did not succeed", async () => {
+  const s = await session([[stamp("a.txt")], []]);
+  await s.turn("go");
+  startRun(s.db, "holder");
+  const lease = acquireWorkspaceLease(s.db, "holder", [s.root], { stateDir: s.stateDir });
+  await sayYes(s);
+  await s.until((i) => i["type"] === "turn.ended" && i["status"] === "interrupted");
+  releaseWorkspaceLease(s.db, "holder", lease);
+  await s.turn("next");
+  expect(file(s, "a.txt")).toBeNull();
+  expect(s.agentBodies.at(-1)!).toMatch(/the person said yes[^"]*(cut off|FAILED)/);
 });
