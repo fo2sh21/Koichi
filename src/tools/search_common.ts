@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { closeSync, openSync, readSync, realpathSync } from "node:fs";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 import { containedIn, isSecretPath, norm } from "./contracts.ts";
 
@@ -22,6 +22,21 @@ export function isSkippedSearchFile(
 
 export function hasBinaryHead(buf: Buffer): boolean {
   return buf.subarray(0, 8192).includes(0);
+}
+
+export function fileHasBinaryHead(abs: string): boolean {
+  const fd = openSync(abs, "r");
+  try {
+    const head = Buffer.alloc(8192);
+    return hasBinaryHead(head.subarray(0, readSync(fd, head, 0, head.length, 0)));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function oversizeNote(paths: readonly string[]): string {
+  const more = paths.length > 5 ? ` (+${paths.length - 5} more)` : "";
+  return `Not searched, over ${MAX_SEARCH_FILE_BYTES / 1_048_576} MiB: ${paths.slice(0, 5).join(", ")}${more}.`;
 }
 
 export function toForwardSlash(p: string): string {
@@ -109,12 +124,13 @@ export function foldArrayResult<T>(
   maxChars: number,
 ): Record<string, unknown> {
   if (JSON.stringify(rec).length <= maxChars) return rec;
-  const shell = JSON.stringify({ ...rec, [field]: [], truncated: true, note: foldNote(kind, items.length) }).length;
+  const noteFor = (omitted: number): string => [...(typeof rec.note === "string" ? [rec.note] : []), foldNote(kind, omitted)].join(" ");
+  const shell = JSON.stringify({ ...rec, [field]: [], truncated: true, note: noteFor(items.length) }).length;
   const { kept, omitted } = foldList(items, Math.max(0, maxChars - (shell - 2)));
   return {
     ...rec,
     [field]: kept,
     truncated: rec.truncated === true || omitted > 0,
-    ...(omitted > 0 ? { note: foldNote(kind, omitted) } : {}),
+    ...(omitted > 0 ? { note: noteFor(omitted) } : {}),
   };
 }

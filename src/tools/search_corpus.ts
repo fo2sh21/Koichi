@@ -15,6 +15,7 @@ import {
 } from "./contracts.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
 import {
+  fileHasBinaryHead,
   foldArrayResult,
   hasBinaryHead,
   isLinkLike,
@@ -23,6 +24,7 @@ import {
   matchesGlob,
   MAX_SEARCH_FILE_BYTES,
   MAX_SEARCH_SCAN_BYTES,
+  oversizeNote,
   relativeForward,
   toForwardSlash,
 } from "./search_common.ts";
@@ -179,8 +181,9 @@ function rgExcludeGlobs(): string[] {
   return [".git", "node_modules", APP_DIR, ...LEGACY_APP_DIRS].map((d) => `!${d}/**`);
 }
 
-export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "regex" | "caseSensitive" | "file">): string[] {
-  const args = ["--json", "--no-config", "--no-ignore", "--hidden", "--max-filesize", String(MAX_SEARCH_FILE_BYTES)];
+export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "regex" | "caseSensitive" | "file"> & { maxMatches?: number }): string[] {
+  const args = ["--json", "--no-config", "--no-ignore", "--hidden"];
+  if (checked.maxMatches !== undefined) args.push("--max-count", String(checked.maxMatches + 1));
   if (!checked.regex) args.push("--fixed-strings");
   if (!checked.caseSensitive) args.push("-i");
   for (const g of rgExcludeGlobs()) args.push("-g", g);
@@ -188,6 +191,8 @@ export function buildRgArgs(checked: Pick<CheckedSearch, "pattern" | "glob" | "r
   args.push("-e", checked.pattern, "--", checked.file ?? ".");
   return args;
 }
+
+const RG_TIMEOUT_MS = 60_000;
 
 function tryRgSearch(rootAbs: string, projectRoot: string, checked: CheckedSearch): SearchMatch[] | null {
   const resolved = resolveExecutable("rg", { projectRoot, env: process.env as Record<string, string | undefined> });
@@ -200,6 +205,7 @@ function tryRgSearch(rootAbs: string, projectRoot: string, checked: CheckedSearc
       windowsHide: true,
       encoding: "utf8",
       maxBuffer: 16_777_216,
+      timeout: RG_TIMEOUT_MS,
     });
     if (spawned.error || (spawned.status !== 0 && spawned.status !== 1)) return null;
     stdout = typeof spawned.stdout === "string" ? spawned.stdout : "";
@@ -236,22 +242,25 @@ function finalizeMatches(
   checked: Pick<CheckedSearch, "maxMatches" | "pattern" | "regex">,
   extraTruncated: boolean,
   engine: "rg" | "ts",
+  oversize: readonly string[] = [],
 ): SearchCorpusOutput {
   matches.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
-  const truncated = matches.length > checked.maxMatches || extraTruncated;
-  const note =
-    matches.length === 0 && !checked.regex && REGEX_META.test(checked.pattern)
-      ? "Pattern was searched literally (default); set regex: true to enable regex syntax."
-      : undefined;
+  const truncated = matches.length > checked.maxMatches || extraTruncated || oversize.length > 0;
+  const literal = matches.length === 0 && !checked.regex && REGEX_META.test(checked.pattern);
+  const note = [
+    ...(literal ? ["Pattern was searched literally (default); set regex: true to enable regex syntax."] : []),
+    ...(oversize.length > 0 ? [oversizeNote(oversize)] : []),
+  ].join(" ");
   return { matches: matches.slice(0, checked.maxMatches), truncated, engine, ...(note ? { note } : {}) };
 }
 
 export function runTsSearch(
   checked: CheckedSearch,
   opts?: { stateDir?: string; harnessRoot?: string },
-): { matches: SearchMatch[]; byteCapHit: boolean } {
+): { matches: SearchMatch[]; byteCapHit: boolean; oversize: string[] } {
   const compiled = compilePattern(checked.pattern, checked.regex, checked.caseSensitive);
   const matches: SearchMatch[] = [];
+  const oversize: string[] = [];
   let scannedBytes = 0;
   let byteCapHit = false;
   const stack: string[] = [checked.abs];
@@ -290,9 +299,13 @@ export function runTsSearch(
       } catch {
         continue;
       }
-      if (size > MAX_SEARCH_FILE_BYTES) continue;
       let buf: Buffer;
       try {
+        if (size > MAX_SEARCH_FILE_BYTES) {
+          const big = relativeForward(full, baseForRel);
+          if ((!checked.glob || matchesGlob(big, checked.glob)) && !fileHasBinaryHead(full)) oversize.push(big);
+          continue;
+        }
         buf = readFileSync(full);
       } catch {
         continue;
@@ -314,7 +327,7 @@ export function runTsSearch(
       }
     }
   }
-  return { matches, byteCapHit };
+  return { matches, byteCapHit, oversize };
 }
 
 function filterRgMatches(
@@ -325,28 +338,23 @@ function filterRgMatches(
   const out: SearchMatch[] = [];
   const projectBase = checked.projectRootReal;
   const baseForRel = containedIn(projectBase, checked.abs) ? projectBase : checked.matchedRootReal;
-  for (const m of raw) {
-    const abs = join(checked.abs, ...m.path.split("/"));
-    let lst;
+  const relOf = (path: string): string | null => {
+    const abs = join(checked.abs, ...path.split("/"));
     try {
-      lst = lstatSync(abs);
+      const lst = lstatSync(abs);
+      if (isLinkLike(abs, lst) || !lst.isFile() || lst.nlink > 1) return null;
+      if (isSkippedSearchFile(abs, opts) || fileHasBinaryHead(abs)) return null;
     } catch {
-      continue;
+      return null;
     }
-    if (isLinkLike(abs, lst) || !lst.isFile() || lst.nlink > 1) continue;
-    if (isSkippedSearchFile(abs, opts)) continue;
-    let buf: Buffer;
-    try {
-      const st = statSync(abs);
-      if (st.size > MAX_SEARCH_FILE_BYTES) continue;
-      buf = readFileSync(abs);
-    } catch {
-      continue;
-    }
-    if (hasBinaryHead(buf)) continue;
     const rel = relativeForward(abs, baseForRel);
-    if (checked.glob && !matchesGlob(rel, checked.glob)) continue;
-    out.push({ path: rel, line: m.line, text: m.text });
+    return checked.glob && !matchesGlob(rel, checked.glob) ? null : rel;
+  };
+  const rels = new Map<string, string | null>();
+  for (const m of raw) {
+    if (!rels.has(m.path)) rels.set(m.path, relOf(m.path));
+    const rel = rels.get(m.path);
+    if (rel) out.push({ path: rel, line: m.line, text: m.text });
   }
   return out;
 }
@@ -387,7 +395,7 @@ export const searchCorpusTool: ToolDef = {
       return finalizeMatches(filtered, checked, false, "rg");
     }
     const ts = runTsSearch(checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
-    return finalizeMatches(ts.matches, checked, ts.byteCapHit, "ts");
+    return finalizeMatches(ts.matches, checked, ts.byteCapHit, "ts", ts.oversize);
   },
   fold: (result, maxChars) => foldSearchCorpus(result, maxChars),
 };
