@@ -17,7 +17,7 @@ I read a lot of agent research while building this, and I test an idea before it
 
 ## Status: 0.0.7
 
-Seven milestones are built, M0 to M6, and the last digit counts them. The bigger half of the plan is still ahead, so this is an early version and formats can change.
+Seven milestones are built, and the last digit counts them. The bigger half of the plan is still ahead, so this is an early version and formats can change.
 
 | Area | State |
 |---|---|
