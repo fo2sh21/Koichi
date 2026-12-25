@@ -134,25 +134,27 @@ export async function runGraph(
       },
     };
 
-    if (opts.stateDir) {
-      const planRef = writeManifest(opts.stateDir, initialPersisted);
-      withLogWriteRetry("plan.state", () =>
-        appendEvent(
-          db,
-          runId,
-          "plan.state",
-          { planRef, registrySnapshotHash: desugared.registrySnapshot.snapshotHash },
-          { actor: "kernel" },
-        ),
+    const planRef = opts.stateDir ? writeManifest(opts.stateDir, initialPersisted) : null;
+    const logPlanState = (ref: string): void => {
+      appendEvent(
+        db,
+        runId,
+        "plan.state",
+        { planRef: ref, registrySnapshotHash: desugared.registrySnapshot.snapshotHash },
+        { actor: "kernel" },
       );
-    }
-
+    };
     const gateRes = withLogWriteRetry("evaluatePlanGate", () =>
-      evaluatePlanGate(db, runId, desugared, {
-        approvePlan: opts.approvePlan,
-        ...(opts.heldReplay || fewerStopsOn(opts, desugared.tier) ? { judgeAtCall: true } : {}),
-        verifierHooks: opts.verifierHooks,
-        registry: opts.registry,
+      withEventTransaction(db, () => {
+        if (planRef) logPlanState(planRef);
+        const res = evaluatePlanGate(db, runId, desugared, {
+          approvePlan: opts.approvePlan,
+          ...(opts.heldReplay || fewerStopsOn(opts, desugared.tier) ? { judgeAtCall: true } : {}),
+          verifierHooks: opts.verifierHooks,
+          registry: opts.registry,
+        });
+        if (res.status === "approved") setRunStatus(db, runId, "running", "kernel");
+        return res;
       }),
     );
 
@@ -170,16 +172,8 @@ export async function runGraph(
     if (gateRes.status === "paused") {
       const stateDir = opts.stateDir ?? defaultStateDir();
       if (!opts.stateDir) {
-        const planRef = writeManifest(stateDir, initialPersisted);
-        withLogWriteRetry("plan.state", () =>
-          appendEvent(
-            db,
-            runId,
-            "plan.state",
-            { planRef, registrySnapshotHash: desugared.registrySnapshot.snapshotHash },
-            { actor: "kernel" },
-          ),
-        );
+        const pausedRef = writeManifest(stateDir, initialPersisted);
+        withLogWriteRetry("plan.state", () => logPlanState(pausedRef));
       }
       withLogWriteRetry("capturePauseSnapshot", () =>
         capturePauseSnapshot(db, runId, [], stateDir, opts.harnessRoot),
@@ -194,7 +188,6 @@ export async function runGraph(
       };
     }
 
-    withLogWriteRetry("setRunStatus.running", () => setRunStatus(db, runId, "running", "kernel"));
     if (opts.turnCheckpoint === true) {
       await settleWorkspace(opts.projectRoot, opts.stateDir);
       withLogWriteRetry("createCheckpoint.PRE_TURN", () =>

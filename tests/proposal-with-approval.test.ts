@@ -69,3 +69,10 @@ test("a refused approval write leaves no proposal and no read behind", async () 
     db.exec("CREATE TRIGGER no_approval BEFORE INSERT ON events WHEN NEW.kind = 'tool.approved' BEGIN SELECT RAISE(ABORT, 'refused'); END"));
   expect(events.some((e) => e.kind === "tool.proposed" || e.kind === "tool.result")).toBe(false);
 });
+
+test("a run logs its plan state, approval and start in one commit", async () => {
+  const { events, commits } = await readOnce("a.txt");
+  expect(commits.filter((c) => c.includes("plan.state"))).toEqual([["plan.state", "run.status", "run.status"]]);
+  const statuses = events.filter((e) => e.kind === "run.status").map((e) => JSON.parse(e.payload).status);
+  expect(statuses).toEqual(["approved", "running", "succeeded"]);
+});
