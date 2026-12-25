@@ -10,6 +10,7 @@ import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
 import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
 import { loadOperatorConfig } from "../../../config/trust.ts";
+import { pairedKeyMatches } from "../../../daemon/auth/handshake.ts";
 import { scrubSecrets } from "../../../core/event-log.ts";
 import { windowView } from "./windows.ts";
 import type { DialectProfile } from "../../../providers/profiles.ts";
@@ -104,7 +105,7 @@ function pingEndpoint(endpoint: string | null): Promise<DaemonPing> {
   });
 }
 
-function readClientConsistency(stateDir: string, db: SqlDb): ClientConsistency {
+export function readClientConsistency(stateDir: string, db: SqlDb): ClientConsistency {
   const storePath = join(resolve(stateDir), "clients.json");
   let store: StoredClient[] = [];
   let storeError: string | null = null;
@@ -135,18 +136,19 @@ function readClientConsistency(stateDir: string, db: SqlDb): ClientConsistency {
   }
   const live = new Map<string, StoredClient>();
   for (const row of rows) {
-    let body: { clientId?: unknown; publicKey?: unknown; name?: unknown };
+    let body: { clientId?: unknown; publicKey?: unknown; publicKeyFingerprint?: unknown; name?: unknown };
     try {
-      body = JSON.parse(row.payload) as { clientId?: unknown; publicKey?: unknown; name?: unknown };
+      body = JSON.parse(row.payload) as typeof body;
     } catch {
       continue;
     }
     if (typeof body.clientId !== "string") continue;
     if (row.kind === "client.paired" && typeof body.publicKey === "string") {
+      const stored = store.find((r) => r.clientId === body.clientId);
       live.set(body.clientId, {
         clientId: body.clientId,
         name: typeof body.name === "string" ? body.name : body.clientId,
-        publicKey: body.publicKey,
+        publicKey: stored && pairedKeyMatches(body, stored.publicKey) ? stored.publicKey : body.publicKey,
       });
     } else if (row.kind === "client.revoked") {
       live.delete(body.clientId);

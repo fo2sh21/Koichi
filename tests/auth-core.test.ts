@@ -18,10 +18,29 @@ import { loadOrCreateHostIdentity } from "../src/daemon/auth/identity.ts";
 import { fileKeyBackend } from "../src/daemon/auth/key-store.ts";
 import { METHOD_SCOPES, requiredScope } from "../src/daemon/auth/scopes.ts";
 import { REGISTRY } from "../src/protocol/registry.ts";
+import { readClientConsistency } from "../src/runtime/doctor/env/context.ts";
 
 function tmpDir(): string {
   return mkdtempSync(join(tmpdir(), "auth-core-"));
 }
+
+describe("a public key that looks like a secret", () => {
+  test("stays paired after a restart, and a swapped key is still refused", () => {
+    const dir = tmpDir();
+    const db = openLog(":memory:");
+    try {
+      const publicKey = ["dDF1LjSVf5pl-s", "k-kcEupwFsbUMXZJVen8veXEqYm0M"].join("");
+      const rec = ClientStore.fresh(dir).pair(db, { name: "c1", kind: "agent", scopes: ["read"], publicKey });
+      expect(readRun(db, CLIENTS_RUN_ID).find((e) => e.kind === "client.paired")!.payload).toContain("REDACTED");
+      expect(ClientStore.load(dir, db).store.get(rec.clientId)?.publicKey).toBe(publicKey);
+      expect(readClientConsistency(dir, db).pairedLive).toMatchObject([{ clientId: rec.clientId, publicKey }]);
+      writeFileSync(join(dir, "clients.json"), JSON.stringify([{ ...rec, publicKey: generateKeyPair().publicKey }]));
+      expect(ClientStore.load(dir, db).store.get(rec.clientId)).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});
 
 describe("handshake signatures", () => {
   test("sign and verify round trip", () => {

@@ -25,6 +25,18 @@ export function fingerprint(publicKey: string): string {
   return "sha256:" + createHash("sha256").update(raw).digest("hex");
 }
 
+export interface PairedBody {
+  clientId?: unknown;
+  publicKey?: unknown;
+  publicKeyFingerprint?: unknown;
+}
+
+// A random public key can look like a secret, and the log redacts it. The fingerprint is hex and survives.
+export function pairedKeyMatches(body: PairedBody, publicKey: string): boolean {
+  if (typeof body.publicKeyFingerprint === "string") return body.publicKeyFingerprint === fingerprint(publicKey);
+  return body.publicKey === publicKey;
+}
+
 export function newNonce(): string {
   return randomBytes(32).toString("base64url");
 }

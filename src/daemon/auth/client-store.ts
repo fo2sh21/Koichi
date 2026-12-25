@@ -5,7 +5,7 @@ import { appendEvent, BOOKKEEPING_RUN_IDS, readRun, startRun } from "../../core/
 import { ensureSafeDir, writeTmpThenRename } from "../../core/state-dir.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { ClientKind, Scope } from "../../protocol/common.ts";
-import { generateKeyPair } from "./handshake.ts";
+import { fingerprint, generateKeyPair, pairedKeyMatches, type PairedBody } from "./handshake.ts";
 import { parseCredential, serializeCredential } from "./credential.ts";
 import type { Credential } from "./credential.ts";
 import type { KeyBackend } from "./key-store.ts";
@@ -91,9 +91,9 @@ function writeStored(stateDir: string, records: ClientRecord[]): void {
   writeTmpThenRename(tmp, target, Buffer.from(JSON.stringify(records, null, 2), "utf8"), 0o600);
 }
 
-function eventBody(payload: string): { clientId?: unknown; publicKey?: unknown } | null {
+function eventBody(payload: string): PairedBody | null {
   try {
-    return JSON.parse(payload) as { clientId?: unknown; publicKey?: unknown };
+    return JSON.parse(payload) as PairedBody;
   } catch {
     return null;
   }
@@ -111,7 +111,7 @@ function pairedAndLive(db: SqlDb, clientId: string, publicKey: string): boolean 
     if (e.kind !== "client.paired" && e.kind !== "client.revoked") continue;
     const body = eventBody(e.payload);
     if (!body || body.clientId !== clientId) continue;
-    if (e.kind === "client.paired" && body.publicKey === publicKey) {
+    if (e.kind === "client.paired" && pairedKeyMatches(body, publicKey)) {
       pairedSeq = e.seq;
     } else if (e.kind === "client.revoked" && pairedSeq !== null && e.seq > pairedSeq) {
       return false;
@@ -177,7 +177,7 @@ export class ClientStore {
       createdAt: new Date().toISOString(),
     };
     ensureClientsRun(db);
-    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record }, { actor: "user" });
+    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey) }, { actor: "user" });
     this.records.set(record.clientId, record);
     writeStored(this.stateDir, this.list());
     return record;
