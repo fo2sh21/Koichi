@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { openSync, readSync, closeSync, statSync, lstatSync, fstatSync } from "node:fs";
+import { openSync, readSync, closeSync, lstatSync, fstatSync } from "node:fs";
 import {
   resolveInAllowedRoots,
   sanitizePathInput,
@@ -37,15 +37,13 @@ export function checkReadPath(
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
   const base = r.abs.split(/[/\\]/).pop() ?? "";
   if (isSecretPath(r.abs, opts?.stateDir)) return { reason: `secret file refused: ${base}` };
-  let lst;
   let st;
   try {
-    lst = lstatSync(r.abs);
-    st = statSync(r.abs);
+    st = lstatSync(r.abs);
   } catch {
     return missing();
   }
-  if (lst.isSymbolicLink()) return { reason: `symlink file refused: ${p}` };
+  if (st.isSymbolicLink()) return { reason: `symlink file refused: ${p}` };
   if (st.isDirectory()) return { reason: `path is a directory: ${p}` };
   if (!st.isFile()) return { reason: `not a regular file: ${p}` };
   if (st.nlink > 1) return { reason: `hardlinked file refused (nlink=${st.nlink}): ${p}` };

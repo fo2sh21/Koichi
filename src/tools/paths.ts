@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { lstatSync, statSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { unscrubHomeDir } from "./home-path.ts";
-import { realpath } from "./path-memo.ts";
+import { realpath, withPathMemo } from "./path-memo.ts";
 import { isCriticalDeniedPath } from "./path-policy.ts";
 
 export type ResolveInRoot =
@@ -349,7 +349,16 @@ function resolveAutoOutside(
   };
 }
 
-export function resolveInAllowedRoots(
+export function resolveInAllowedRoots(...args: Parameters<typeof resolveAllowed>): ReturnType<typeof resolveAllowed> {
+  return withPathMemo(() => resolveAllowed(...args));
+}
+
+// Looking the target up first answers for the root as well when the whole path is canonical.
+function primeRoot(projectRoot: string, p: string): void {
+  if (!isAbsolute(p) && resolve(projectRoot) === projectRoot) isOwnRealpath(projectRoot, p.split(/[/\\]/).filter((s) => s.length > 0));
+}
+
+function resolveAllowed(
   projectRoot: string,
   allowedRoots: readonly string[],
   p: string,
@@ -359,6 +368,7 @@ export function resolveInAllowedRoots(
   p = unscrubHomeDir(p);
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { status: "unreadable", detail: sanitized.reason };
+  primeRoot(projectRoot, p);
   const rootReal = rootRealOf(projectRoot);
   if (!rootReal) return { status: "unreadable", detail: "project root unreachable" };
 
@@ -422,10 +432,9 @@ export function resolveInAllowedRoots(
 
 export function statRegular(abs: string): { size: number; mtimeMs: number; nlink: number } | null {
   try {
-    const lst = lstatSync(abs);
-    if (lst.isSymbolicLink() || !lst.isFile() || lst.nlink > 1) return null;
-    const st = statSync(abs);
-    return st.isFile() && st.nlink <= 1 ? { size: st.size, mtimeMs: st.mtimeMs, nlink: st.nlink } : null;
+    const st = lstatSync(abs);
+    if (st.isSymbolicLink() || !st.isFile() || st.nlink > 1) return null;
+    return { size: st.size, mtimeMs: st.mtimeMs, nlink: st.nlink };
   } catch {
     return null;
   }
