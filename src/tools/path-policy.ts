@@ -1,10 +1,9 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS, USER_CONFIG_ENV } from "../core/app-name.ts";
+import { canonicalPathMemo, realpath } from "./path-memo.ts";
 import { containedIn } from "./paths.ts";
-
-const realpath = realpathSync.native;
 
 const SECRET_DIR_SEGMENTS = new Set([
   ".ssh",
@@ -36,23 +35,31 @@ const SECRET_BASENAMES = new Set([
 
 const SECRET_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".db", ".db-wal", ".db-shm"]);
 
-function canonicalizeNearestAncestor(p: string, memo?: Map<string, string>): string {
+function realpathOrMissing(p: string): string | null {
+  try {
+    return realpath(p);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR" || !existsSync(p)) return null;
+    throw e;
+  }
+}
+
+function canonicalizeNearestAncestor(p: string, memo = canonicalPathMemo()): string {
   let cur = resolve(p);
   const key = cur;
   const direct = memo?.get(key);
   if (direct !== undefined) return direct;
   const missing: string[] = [];
-  while (!existsSync(cur)) {
+  let realBase = realpathOrMissing(cur);
+  while (realBase === null) {
     const parent = dirname(cur);
     if (parent === cur) return resolve(p);
     missing.unshift(basename(cur));
     cur = parent;
+    realBase = memo?.get(cur) ?? realpathOrMissing(cur);
   }
-  let realBase = memo?.get(cur);
-  if (realBase === undefined) {
-    realBase = realpath(cur);
-    memo?.set(cur, realBase);
-  }
+  memo?.set(cur, realBase);
   const result = missing.length > 0 ? join(realBase, ...missing) : realBase;
   memo?.set(key, result);
   return result;

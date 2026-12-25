@@ -1,3 +1,4 @@
+import { withPathMemo } from "../tools/path-memo.ts";
 import { inExtraRoot } from "../tools/paths.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { matchApprovalRule, type RuleTarget } from "./approvals.ts";
@@ -53,6 +54,10 @@ export function getAlwaysAllow(db: Database, runId: string): boolean {
 }
 
 export function check(tool: string, args: unknown, opts: CheckOptions): Verdict {
+  return withPathMemo(() => decide(tool, args, opts));
+}
+
+function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
   if (typeof tool !== "string" || tool.length === 0 || tool.length > MAX_TOOL_NAME) {
     return { verdict: "deny", reason: "malformed tool name" };
   }

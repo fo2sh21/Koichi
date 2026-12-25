@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { unscrubHomeDir } from "./home-path.ts";
+import { realpath } from "./path-memo.ts";
 import { isCriticalDeniedPath } from "./path-policy.ts";
-
-const realpath = realpathSync.native;
 
 export type ResolveInRoot =
   | { status: "ok"; abs: string }
@@ -199,10 +198,24 @@ function extractRelativeSegmentsForRoot(baseInput: string, baseReal: string, p: 
   return null;
 }
 
+// A path that is its own realpath holds no link, alias or case difference, so the walk has nothing to find in it.
+function isOwnRealpath(rootReal: string, relSegments: readonly string[]): string | null {
+  if (relSegments.length === 0) return null;
+  if (relSegments.some((seg) => seg === "." || seg === ".." || SHORT_NAME_8_3_RE.test(seg))) return null;
+  const target = join(rootReal, ...relSegments);
+  try {
+    return realpath(target) === target ? target : null;
+  } catch {
+    return null;
+  }
+}
+
 function walkRelativeSegmentsInRoot(
   rootReal: string,
   relSegments: readonly string[],
 ): { ok: true; canonicalTarget: string; existed: boolean } | { ok: false; status: "escape" | "unreadable"; reason: string } {
+  const direct = isOwnRealpath(rootReal, relSegments);
+  if (direct !== null) return { ok: true, canonicalTarget: direct, existed: true };
   let cur = rootReal;
   for (let i = 0; i < relSegments.length; i++) {
     const seg = relSegments[i];
