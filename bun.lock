@@ -16,13 +16,9 @@
         "typescript": "7.0.2",
       },
     },
-    "packages/snake": {
-      "name": "@koichi/snake",
-      "version": "0.0.0",
-    },
     "packages/tui": {
       "name": "@koichi/tui",
-      "version": "0.0.0",
+      "version": "0.0.7",
       "dependencies": {
         "@opentui/core": "0.9.7",
         "web-tree-sitter": "0.25.10",
@@ -31,8 +27,6 @@
   },
   "packages": {
     "@earendil-works/pi-codemode": ["@earendil-works/pi-codemode@1.7.0", "", { "dependencies": { "quickjs-wasi": "3.6.2" } }, "sha512-fhCoh8TLxhdRTOWSEplwp39Uv+JTsu9pCqtgu9gorO8zcaw92vsbVI/G89yFs92csTo2+yB7EsJq/+725Vj+eA=="],
-
-    "@koichi/snake": ["@koichi/snake@workspace:packages/snake"],
 
     "@koichi/tui": ["@koichi/tui@workspace:packages/tui"],
 

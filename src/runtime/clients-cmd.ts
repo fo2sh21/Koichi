@@ -5,6 +5,7 @@ import { fingerprint, generateKeyPair } from "../daemon/auth/handshake.ts";
 import { ClientKind, Scope } from "../protocol/common.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
+import { KOICHI_VERSION } from "./version.ts";
 import type { ClientInfo, DaemonClient } from "../client/types.ts";
 
 export interface ClientsIO {
@@ -12,7 +13,7 @@ export interface ClientsIO {
   stderr(data: string): void;
 }
 
-const CLIENTS_INFO: ClientInfo = { name: "koichi-clients", version: "0.0.0", kind: "human" };
+const CLIENTS_INFO: ClientInfo = { name: "koichi-clients", version: KOICHI_VERSION, kind: "human" };
 
 const ADD_USAGE = "usage: cli.ts clients add --name <n> --kind human|agent --scopes <a,b,...> --out <file> [--projects <p1,p2>] [--state-dir dir]";
 const REVOKE_USAGE = "usage: cli.ts clients revoke <name|id> [--state-dir dir]";
