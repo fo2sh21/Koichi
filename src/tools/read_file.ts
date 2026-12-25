@@ -23,16 +23,17 @@ export const readFileInputSchema = z.strictObject({
 export function checkReadPath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean; suggest?: boolean },
 ): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; autoRoot?: string }) | { reason: string } {
   if (typeof args !== "object" || args === null) return { reason: "args must be an object" };
   const p = (args as Record<string, unknown>).path;
+  const missing = (): { reason: string } => ({ reason: opts?.suggest === false ? `path not found: ${p}` : notFoundReason(projectRoot, p as string, opts?.stateDir) });
   if (typeof p !== "string" || p.length === 0) return { reason: "path must be a non-empty string" };
   const sanitized = sanitizePathInput(p);
   if (!sanitized.ok) return { reason: sanitized.reason };
   const r = resolveInAllowedRoots(projectRoot, opts?.allowedRoots ?? [], p, opts?.autoTier === true ? { autoTier: true } : undefined);
   if (r.status === "escape") return { reason: `path escapes project root: ${p}` };
-  if (r.status === "missing") return { reason: notFoundReason(projectRoot, p, opts?.stateDir) };
+  if (r.status === "missing") return missing();
   if (r.status === "unreadable") return { reason: `path unreachable: ${p} (${r.detail})` };
   const base = r.abs.split(/[/\\]/).pop() ?? "";
   if (isSecretPath(r.abs, opts?.stateDir)) return { reason: `secret file refused: ${base}` };
@@ -42,7 +43,7 @@ export function checkReadPath(
     lst = lstatSync(r.abs);
     st = statSync(r.abs);
   } catch {
-    return { reason: notFoundReason(projectRoot, p, opts?.stateDir) };
+    return missing();
   }
   if (lst.isSymbolicLink()) return { reason: `symlink file refused: ${p}` };
   if (st.isDirectory()) return { reason: `path is a directory: ${p}` };
@@ -134,7 +135,7 @@ export function readProjectFile(
   opts?: { stateDir?: string; harnessRoot?: string },
 ): { ok: true; content: string; bytesRead: number; truncated: boolean } | { ok: false; reason: string } {
   try {
-    const r = checkReadPath({ path: relPath }, projectRoot, { stateDir: opts?.stateDir, harnessRoot: opts?.harnessRoot });
+    const r = checkReadPath({ path: relPath }, projectRoot, { stateDir: opts?.stateDir, harnessRoot: opts?.harnessRoot, suggest: false });
     if ("reason" in r) return { ok: false, reason: r.reason };
     if (r.mtimeMs === undefined) return { ok: false, reason: `file changed or vanished between check and read: ${relPath}` };
     const out = readBounded(r.abs, r.size, r.mtimeMs);

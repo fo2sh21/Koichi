@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { suggestPaths } from "../src/tools/path-suggest.ts";
-import { checkReadPath } from "../src/tools/read_file.ts";
+import { checkReadPath, readProjectFile } from "../src/tools/read_file.ts";
 
 const root = mkdtempSync(join(tmpdir(), "path-suggest-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -35,4 +35,8 @@ test("read_file's not-found reason carries the suggestion", () => {
   expect("reason" in r && r.reason).toBe("path not found: src/tools/read-file.ts. Did you mean src/tools/read_file.ts?");
   const none = checkReadPath({ path: "nope.txt" }, root);
   expect("reason" in none && none.reason).toBe("path not found: nope.txt");
+});
+
+test("the harness's own file lookups skip the suggestion search", () => {
+  expect(readProjectFile(root, "src/tools/read-file.ts")).toEqual({ ok: false, reason: "path not found: src/tools/read-file.ts" });
 });

@@ -137,7 +137,7 @@ export type CompactionRun =
   | { ok: false; reason: "summary_failed"; attempts: SummaryAttempt[] };
 
 function readCarried(rc: RunContext, path: string, maxChars?: number): string | null {
-  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
+  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot, suggest: false });
   if ("reason" in r) return null;
   try {
     if (maxChars === undefined) return readFileSync(r.abs, "utf8");
@@ -148,7 +148,7 @@ function readCarried(rc: RunContext, path: string, maxChars?: number): string | 
 }
 
 function statCarried(rc: RunContext, path: string): number | null {
-  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot });
+  const r = checkReadPath({ path }, rc.opts.projectRoot, { stateDir: rc.opts.stateDir, harnessRoot: rc.opts.harnessRoot, suggest: false });
   if ("reason" in r) return null;
   try {
     return statSync(r.abs).size;

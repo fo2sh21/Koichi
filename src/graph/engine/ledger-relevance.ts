@@ -17,7 +17,7 @@ type Rc = Pick<RunContext, "db" | "runId" | "opts" | "pendingRelevance">;
 
 function loadFile(rc: Rc, path: string): { rel: string; content: string } | null {
   const { projectRoot, stateDir, harnessRoot } = rc.opts;
-  const r = checkReadPath({ path }, projectRoot, { stateDir, harnessRoot });
+  const r = checkReadPath({ path }, projectRoot, { stateDir, harnessRoot, suggest: false });
   if ("reason" in r || !r.inProjectRoot) return null;
   const buf = Buffer.alloc(Math.min(r.size, MAX_BYTES));
   const fd = openSync(r.abs, "r");

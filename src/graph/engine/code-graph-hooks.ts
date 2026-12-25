@@ -29,7 +29,7 @@ export function afterCodeGraphTool(rc: RunContext, toolName: string, args: unkno
   const path = target.split("#")[0]!;
   if (!output.startsWith(`${path}  `) && !output.startsWith(`${target}  `)) return;
   if (output.includes("has parse errors")) return;
-  const r = checkReadPath({ path }, opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot });
+  const r = checkReadPath({ path }, opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, suggest: false });
   if ("reason" in r) return;
   const live = hashFileSync(r.abs);
   if (live !== null) rc.readSet[r.abs] = live;
