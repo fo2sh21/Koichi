@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
-import { pageText } from "../context/fold/history.ts";
+import { pageInfo, pageText } from "../context/fold/history.ts";
 import { fileAtCheckpoint } from "../context/recall/file-at.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { deriveValidate, type ToolDef } from "./contracts.ts";
@@ -40,9 +40,7 @@ export const contextFileTool: ToolDef = {
       existed: r.existed,
       changedSince: r.changedSince,
       comparedWith: "the current file on disk",
-      total: page.total,
-      ...(page.matches !== undefined ? { matches: page.matches } : { from: page.offset, to: page.offset + page.content.length }),
-      truncated: page.truncated,
+      ...pageInfo(page),
       content: cleanText(page.content),
     };
   },

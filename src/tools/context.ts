@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chainHistory, historyCardGroups } from "../context/fold/chain.ts";
-import { pageText } from "../context/fold/history.ts";
+import { pageInfo, pageText } from "../context/fold/history.ts";
 import { cleanText } from "../context/recall/fts.ts";
 import { approxTokens, foldRecords, oneLine, outputRecords, renderFoldVerbatim, renderOutput } from "../context/recall/handles.ts";
 import { foldRequests, parseHandle, renderSpanVerbatim, spanRange, spanResultTaint } from "../context/recall/stash-requests.ts";
@@ -148,9 +148,7 @@ export const contextExpandTool: ToolDef = {
       found: true,
       handle,
       header,
-      total: page.total,
-      ...(page.matches !== undefined ? { matches: page.matches } : { from: page.offset, to: page.offset + page.content.length }),
-      truncated: page.truncated,
+      ...pageInfo(page),
       content: page.content,
     };
   },

@@ -53,6 +53,8 @@ export interface Expanded {
   total: number;
   truncated: boolean;
   matches?: number;
+  /** Where to continue: pass it as offset to get the matches that did not fit. */
+  nextOffset?: number;
 }
 
 export interface ExpandOptions {
@@ -65,47 +67,65 @@ const SEP = "\n...\n";
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function grepWindows(text: string, needle: string, around: number, cap: number): { content: string; matches: number; truncated: boolean } {
+interface GrepPage {
+  content: string;
+  matches: number;
+  nextOffset?: number;
+}
+
+function grepWindows(text: string, needle: string, around: number, cap: number, start: number): GrepPage {
   const re = new RegExp(escapeRegExp(needle), "gi");
   const parts: string[] = [];
   let matches = 0;
   let used = 0;
-  let lastEnd = 0;
+  let lastEnd = start;
+  let nextOffset: number | undefined;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     matches++;
     const at = m.index;
     const len = m[0].length;
-    if (len === 0) {
-      re.lastIndex++;
-      continue;
-    }
+    if (nextOffset !== undefined || at < start) continue;
     const from = Math.max(at - around, lastEnd);
     const to = Math.min(text.length, at + len + around);
     if (to <= from) continue;
     const piece = `@${from}: ${text.slice(from, to)}`;
     const sepLen = parts.length > 0 ? SEP.length : 0;
     if (used + sepLen + piece.length > cap) {
-      if (parts.length === 0) return { content: piece.slice(0, cap), matches, truncated: true };
-      return { content: parts.join(SEP), matches, truncated: true };
+      nextOffset = from;
+      if (parts.length === 0) {
+        parts.push(piece.slice(0, cap));
+        nextOffset = to - Math.max(0, piece.length - cap);
+      }
+      continue;
     }
     parts.push(piece);
     used += sepLen + piece.length;
     lastEnd = to;
   }
-  return { content: parts.join(SEP), matches, truncated: false };
+  return { content: parts.join(SEP), matches, ...(nextOffset !== undefined ? { nextOffset } : {}) };
 }
 
 export type Paged = Omit<Expanded, "seq" | "kind">;
 
 export function pageText(text: string, cap: number, opts: ExpandOptions = {}): Paged {
   const total = text.length;
-  if (opts.grep !== undefined && opts.grep.length > 0) {
-    const g = grepWindows(text, opts.grep, opts.around ?? 300, cap);
-    return { content: g.content, offset: 0, total, truncated: g.truncated, matches: g.matches };
-  }
   const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), total);
+  if (opts.grep !== undefined && opts.grep.length > 0) {
+    const g = grepWindows(text, opts.grep, opts.around ?? 300, cap, offset);
+    return { ...g, offset, total, truncated: g.nextOffset !== undefined };
+  }
   return { content: text.slice(offset, offset + cap), offset, total, truncated: offset + cap < total };
+}
+
+/** What a tool answers about the page it shows. `matches` counts the whole text, not only this page. */
+export function pageInfo(page: Paged): Record<string, number | boolean> {
+  return {
+    total: page.total,
+    ...(page.matches !== undefined ? { matches: page.matches } : { from: page.offset, to: page.offset + page.content.length }),
+    truncated: page.truncated,
+    ...(page.nextOffset !== undefined ? { nextOffset: page.nextOffset } : {}),
+  };
 }
 
 function stripEscapesDeep(v: unknown, state: { changed: boolean }): unknown {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chainHistory } from "../context/fold/chain.ts";
-import { historyExpand, historyFind } from "../context/fold/history.ts";
+import { historyExpand, historyFind, pageInfo } from "../context/fold/history.ts";
 import { renderEntry } from "../context/fold/render.ts";
 import { searchOutputs } from "../context/recall/fts.ts";
 import { firstTaintedSeq, refusalForTaint } from "../context/recall/taint.ts";
@@ -92,9 +92,7 @@ export const historyExpandTool: ToolDef = {
       found: true,
       seq: x.seq,
       kind: x.kind,
-      total: x.total,
-      ...(x.matches !== undefined ? { matches: x.matches } : { from: x.offset, to: x.offset + x.content.length }),
-      truncated: x.truncated,
+      ...pageInfo(x),
       content: x.content,
     };
   },
