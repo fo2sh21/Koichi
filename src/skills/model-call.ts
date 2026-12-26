@@ -1,3 +1,5 @@
+import { escapeTagMarkers } from "../context/markers.ts";
+
 export type AskModel = (input: {
   system: string;
   user: string;
@@ -15,7 +17,7 @@ export const MAX_OUTPUT_TOKENS = 24_000;
 export const DEFAULT_TIMEOUT_MS = 60_000;
 
 export function escapeFileTag(text: string): string {
-  return text.replace(/<(?=\s*\/?\s*file)/gi, "&lt;");
+  return escapeTagMarkers(text, "file");
 }
 
 export function parseObject(text: string): unknown {

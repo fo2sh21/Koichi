@@ -20,7 +20,7 @@ function foldWidth(cp: number): number {
 
 function isInvisible(cp: number): boolean {
   if (cp <= 0x20) return true;
-  if ((cp >= 0x7f && cp <= 0x9f) || cp === 0x115f || cp === 0x1160 || cp === 0x3164 || cp === 0xffa0) return true;
+  if ((cp >= 0x7f && cp <= 0x9f) || cp === 0xa0 || cp === 0x115f || cp === 0x1160 || cp === 0x3164 || cp === 0xffa0) return true;
   if (cp < 0xad) return false;
   const cached = invisibleCache.get(cp);
   if (cached !== undefined) return cached;
