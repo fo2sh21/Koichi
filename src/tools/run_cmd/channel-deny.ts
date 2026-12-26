@@ -23,17 +23,111 @@ function namesLiveEndpoint(token: string, endpoint: string): boolean {
   return norm(token).includes(norm(endpoint));
 }
 
-function isHarnessCliScript(token: string): boolean {
-  const norm = posix.normalize(token.replace(/\\/g, "/")).toLowerCase();
-  return norm === "src/runtime/cli.ts" || norm.endsWith("/src/runtime/cli.ts");
+const RUNNER_EXES = new Set([
+  "bun",
+  "bunx",
+  "node",
+  "deno",
+  "tsx",
+  "ts-node",
+  "ts-node-esm",
+  "npx",
+  "npm",
+  "pnpm",
+  "pnpx",
+  "yarn",
+]);
+const RUNNER_CWD_FLAGS = new Set(["--cwd", "--dir", "--prefix", "-C"]);
+
+function cleanExeBase(token: string): string {
+  return exeBaseOf(token.replace(/[ .]+$/, ""));
 }
 
-export function isHarnessCli(argv: readonly string[]): boolean {
+function isKoichiProgramToken(token: string): boolean {
+  if (token.length === 0 || token.startsWith("-")) return false;
+  const noTrail = token.replace(/[ .]+$/, "");
+  const base = noTrail.split(/[/\\]/).pop() ?? noTrail;
+  const noVer = base.replace(/(?!^)@[^/@]*$/, "");
+  return /^koichi(\.(exe|cmd|bat|ps1|com))?$/i.test(noVer);
+}
+
+function isCliScriptEnding(p: string): boolean {
+  const norm = posix.normalize(p.replace(/\\/g, "/")).toLowerCase();
+  return (
+    norm === "src/runtime/cli.ts" ||
+    norm.endsWith("/src/runtime/cli.ts") ||
+    norm === "bin/koichi.ts" ||
+    norm.endsWith("/bin/koichi.ts")
+  );
+}
+
+function stripSegmentTrailing(token: string): string {
+  return token
+    .split(/[/\\]/)
+    .map((seg) => (seg === "" || seg === "." || seg === ".." || /^[a-zA-Z]:$/.test(seg) ? seg : seg.replace(/[ .]+$/, "")))
+    .join("/");
+}
+
+function isHarnessCliScript(token: string, cwdAbs?: string): boolean {
+  if (token.length === 0 || token.startsWith("-")) return false;
+  const cleaned = stripSegmentTrailing(token);
+  if (isCliScriptEnding(cleaned)) return true;
+  if (cwdAbs !== undefined) {
+    const joined = isAbsolute(cleaned)
+      ? cleaned
+      : isAbsolute(cwdAbs)
+        ? resolve(cwdAbs, cleaned)
+        : posix.join(cwdAbs.replace(/\\/g, "/"), cleaned);
+    if (isCliScriptEnding(joined)) return true;
+    if (isAbsolute(joined) && isCliScriptEnding(canonicalDir(joined))) return true;
+  }
+  return false;
+}
+
+function runnerCwdValue(argv: readonly string[], i: number): { dir: string; step: number } | null {
+  const a = argv[i]!;
+  if (RUNNER_CWD_FLAGS.has(a)) {
+    const next = argv[i + 1];
+    return next !== undefined && next.length > 0 ? { dir: next, step: 1 } : null;
+  }
+  for (const flag of ["--cwd=", "--dir=", "--prefix="]) {
+    if (a.startsWith(flag)) {
+      const val = a.slice(flag.length);
+      return val.length > 0 ? { dir: val, step: 0 } : null;
+    }
+  }
+  if (a.startsWith("-C") && a.length > 2) {
+    const val = a.startsWith("-C=") ? a.slice(3) : a.slice(2);
+    return val.length > 0 ? { dir: val, step: 0 } : null;
+  }
+  return null;
+}
+
+export function isHarnessCli(argv: readonly string[], cwdAbs?: string): boolean {
   if (argv.length === 0) return false;
-  const exe = exeBaseOf(argv[0]!);
-  if (exe === "koichi") return true;
-  if (exe === "bun" || exe === "node" || exe === "deno") {
-    return argv.slice(1).some((t) => isHarnessCliScript(t));
+  if (isKoichiProgramToken(argv[0]!)) return true;
+  if (!RUNNER_EXES.has(cleanExeBase(argv[0]!))) return false;
+  let cwd = cwdAbs;
+  let afterDashDash = false;
+  for (let i = 1; i < argv.length; i++) {
+    const t = argv[i]!;
+    if (!afterDashDash) {
+      if (t === "--") {
+        afterDashDash = true;
+        continue;
+      }
+      const cwdFlag = runnerCwdValue(argv, i);
+      if (cwdFlag !== null) {
+        cwd = isAbsolute(cwdFlag.dir)
+          ? cwdFlag.dir
+          : cwd !== undefined
+            ? resolve(cwd, cwdFlag.dir)
+            : cwdFlag.dir;
+        i += cwdFlag.step;
+        continue;
+      }
+    }
+    if (isKoichiProgramToken(t) || isHarnessCliScript(t, cwd)) return true;
   }
   return false;
 }
@@ -95,7 +189,7 @@ export function channelDenyReason(
         return "run_cmd may not name the live daemon endpoint";
       }
     }
-    if (isHarnessCli(candidate)) {
+    if (isHarnessCli(candidate, ctx.cwdAbs)) {
       const flag = parseSingleFlag(candidate, "--state-dir", 1);
       if (!flag.ok) {
         return flag.reason === "duplicate"
