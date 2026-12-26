@@ -199,7 +199,13 @@ function target(root: JsonObject, ref: string): unknown {
   if (!ref.startsWith("#/")) return undefined;
   let node: unknown = root;
   for (const part of ref.slice(2).split("/")) {
-    const key = decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~");
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(part);
+    } catch {
+      throw new Error("the schema points to a reference Koichi cannot read");
+    }
+    const key = decoded.replace(/~1/g, "/").replace(/~0/g, "~");
     if (typeof node !== "object" || node === null || !Object.hasOwn(node, key)) {
       throw new Error("the schema points to a reference Koichi cannot find");
     }

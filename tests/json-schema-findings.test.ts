@@ -150,4 +150,8 @@ describe("prepared schema hardening", () => {
       expect(() => jsonSchemaInput({ type: "object", properties: { a: { $ref: ref } } })).toThrow("cannot find");
     }
   });
+
+  test("malformed percent-encoding in a reference gives a plain explanation", () => {
+    expect(() => jsonSchemaInput({ type: "object", properties: { a: { $ref: "#/%E0%A4%A" } } })).toThrow("cannot read");
+  });
 });
