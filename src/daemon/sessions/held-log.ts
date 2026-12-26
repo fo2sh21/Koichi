@@ -47,6 +47,7 @@ export function heldNeedsHuman(p: Record<string, unknown>): boolean {
       ...(typeof p["askScope"] === "string" ? { askScope: p["askScope"] } : {}),
       tool: text(p["tool"]),
       ...(typeof p["inProjectRoot"] === "boolean" ? { outsideRoot: !p["inProjectRoot"] } : {}),
+      ...(typeof p["mcpDefHash"] === "string" && p["mcpDefHash"].length > 0 ? { mcpDefHash: p["mcpDefHash"] } : {}),
     })
   );
 }
