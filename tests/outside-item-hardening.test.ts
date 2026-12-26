@@ -28,3 +28,13 @@ test("refuses KOICHI_ variable names in env", () => {
     outsideItem("mcp-server", "s", { command: "node", env: { APP_KOICHI_MODE: "1" } }, { layer: "user", definedIn: "c" }),
   ).not.toThrow();
 });
+
+test("item settings is a deep-frozen copy", () => {
+  const nested = { tags: ["a"] };
+  const built = outsideItem("mcp-server", "s", { command: "node", meta: nested }, { layer: "user", definedIn: "c" });
+  nested.tags.push("b");
+  const meta = built.settings["meta"] as { tags: string[] };
+  expect(meta.tags).toEqual(["a"]);
+  expect(Object.isFrozen(meta)).toBe(true);
+  expect(Object.isFrozen(meta.tags)).toBe(true);
+});

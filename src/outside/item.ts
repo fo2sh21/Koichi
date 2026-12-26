@@ -42,6 +42,16 @@ function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function deepFreezeCopy(value: unknown): unknown {
+  if (Array.isArray(value)) return Object.freeze(value.map(deepFreezeCopy));
+  if (plainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = deepFreezeCopy(v);
+    return Object.freeze(out);
+  }
+  return value;
+}
+
 export function referencedVariables(value: string): string[] {
   return [...value.matchAll(REFERENCE)].map((m) => m[1]!);
 }
@@ -128,7 +138,7 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
     run: Object.freeze(run),
     env: Object.freeze(stringMap(env, "env", ENV_NAME, fail)),
     headers: Object.freeze(stringMap(headers, "header", HEADER_NAME, fail)),
-    settings: Object.freeze(settings),
+    settings: deepFreezeCopy(settings) as Readonly<Record<string, unknown>>,
   });
 }
 
