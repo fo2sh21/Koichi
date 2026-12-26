@@ -175,14 +175,16 @@ function checkPackages(item: OutsideItem, command: string, args: readonly string
   };
 }
 
-function envWithoutRoot(env: NodeJS.ProcessEnv, projectRoot: string | undefined): NodeJS.ProcessEnv {
-  if (!projectRoot) return env;
-  let rootReal: string;
-  try {
-    rootReal = realpathSync.native(projectRoot);
-  } catch {
-    rootReal = resolve(projectRoot);
-  }
+/** The environment with every PATH entry inside one of the folders taken out, so no program in them can be found by name. */
+export function envWithoutRoots(env: NodeJS.ProcessEnv, roots: readonly string[]): NodeJS.ProcessEnv {
+  if (roots.length === 0) return env;
+  const reals = roots.map((root) => {
+    try {
+      return realpathSync.native(root);
+    } catch {
+      return resolve(root);
+    }
+  });
   const out: NodeJS.ProcessEnv = { ...env };
   for (const key of Object.keys(out)) {
     if (process.platform === "win32" ? key.toUpperCase() !== "PATH" : key !== "PATH") continue;
@@ -199,7 +201,7 @@ function envWithoutRoot(env: NodeJS.ProcessEnv, projectRoot: string | undefined)
         } catch {
           entryReal = resolve(entry);
         }
-        return !containedIn(rootReal, entryReal);
+        return !reals.some((root) => containedIn(root, entryReal));
       })
       .join(delimiter);
   }
@@ -207,7 +209,7 @@ function envWithoutRoot(env: NodeJS.ProcessEnv, projectRoot: string | undefined)
 }
 
 function resolveProgram(command: string, item: OutsideItem, opts: InspectOptions): { file: string; before: string[]; named: NamedPath | null; hashed: string } {
-  const env = envWithoutRoot(opts.env ?? process.env, item.projectRoot);
+  const env = envWithoutRoots(opts.env ?? process.env, item.projectRoot ? [item.projectRoot] : []);
   if (!/[\\/]/.test(command)) {
     const found = resolveExecutable(command, { projectRoot: opts.projectRoot, env });
     if (found.kind === "refused") throw new OutsideItemError(found.reason);
