@@ -319,7 +319,7 @@
     "id": "csv-rows",
     "row1": false,
     "skill": null,
-    "prompt": "`dataRows` in `count.js` counts the header line as a row. Make it return only the data rows, including when the file ends with a newline.",
+    "prompt": "`dataRows` in `count.js` counts a CSV header line as a row. Make it return only the data rows, including when the file ends with a newline.",
     "files": {
       "package.json": "{\n  \"name\": \"csv-count\",\n  \"type\": \"module\"\n}\n",
       "data.csv": "name,size\nalpha,10\nbeta,20\ngamma,30\n",
