@@ -1,3 +1,4 @@
+import { TOO_LARGE_CHECK_REASON } from "./check.ts";
 import type { McpConnections } from "./connections.ts";
 import { searchTools } from "./search.ts";
 import {
@@ -64,7 +65,13 @@ export async function applyMcpCheck(
   for (const tool of toCheck) {
     const name = tool.definition.name;
     const result = verdicts.get(name);
-    if (!result || result.verdict === "unanswered") continue;
+    if (!result) continue;
+    if (result.verdict === "unanswered") {
+      if (result.why === TOO_LARGE_CHECK_REASON && tool.reason !== result.why) {
+        updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", result.why) || updated;
+      }
+      continue;
+    }
     if (tool.status === "on") {
       if (result.verdict === "clean") {
         updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;

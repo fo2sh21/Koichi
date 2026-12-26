@@ -7,6 +7,9 @@ import type { McpCheckRequest, McpCheckVerdict, McpToolDefinition } from "./type
 export type { AskModel } from "../skills/model-call.ts";
 
 export const MAX_CHECK_BATCH_CHARS = 60_000;
+export const TOO_LARGE_CHECK_REASON = "the tool definition is too large to check";
+const BATCH_WRAPPER_CHARS = "<tools>\n\n</tools>".length;
+const MAX_BATCH_CONTENT_CHARS = MAX_CHECK_BATCH_CHARS - BATCH_WRAPPER_CHARS;
 const MAX_WHY_CHARS = 200;
 const MAX_SANITIZE_DEPTH = 20;
 const FRAME_TAGS = ["tools", "tool", "current", "previous", "file"] as const;
@@ -106,24 +109,32 @@ function formatToolBlock(tool: McpCheckRequest["tools"][number]): string {
   return `<tool>\n${escapeAngleBrackets(json)}\n</tool>`;
 }
 
-function splitBatches(tools: McpCheckRequest["tools"]): Array<Array<{ name: string; block: string }>> {
+function splitBatches(tools: McpCheckRequest["tools"]): {
+  batches: Array<Array<{ name: string; block: string }>>;
+  oversized: string[];
+} {
   const batches: Array<Array<{ name: string; block: string }>> = [];
+  const oversized: string[] = [];
   let current: Array<{ name: string; block: string }> = [];
   let size = 0;
   for (const tool of tools) {
     const name = tool.definition.name;
     const block = formatToolBlock(tool);
+    if (block.length > MAX_BATCH_CONTENT_CHARS) {
+      oversized.push(name);
+      continue;
+    }
     const added = block.length + (current.length > 0 ? 1 : 0);
-    if (current.length > 0 && size + added > MAX_CHECK_BATCH_CHARS) {
+    if (current.length > 0 && size + added > MAX_BATCH_CONTENT_CHARS) {
       batches.push(current);
       current = [];
       size = 0;
     }
+    size += block.length + (current.length > 0 ? 1 : 0);
     current.push({ name, block });
-    size += block.length + (current.length > 1 ? 1 : 0);
   }
   if (current.length > 0) batches.push(current);
-  return batches;
+  return { batches, oversized };
 }
 
 function unanswered(why: string): { verdict: McpCheckVerdict; why: string } {
@@ -170,7 +181,8 @@ export async function checkMcpTools(input: CheckMcpToolsInput): Promise<McpVerdi
   try {
     const tools = Array.isArray(input?.request?.tools) ? input.request.tools : [];
     if (tools.length === 0) return out;
-    const batches = splitBatches(tools);
+    const { batches, oversized } = splitBatches(tools);
+    for (const name of oversized) out.set(name, unanswered(TOO_LARGE_CHECK_REASON));
     for (const batch of batches) {
       const names = [...new Set(batch.map((entry) => entry.name))];
       if (input.signal?.aborted) {
