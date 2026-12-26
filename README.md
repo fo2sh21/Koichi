@@ -29,7 +29,8 @@ Seven milestones are built, and the last digit counts them. The bigger half of t
 | Checkpoints, rewind, branches, bisect | Working |
 | Context engineering for long runs | Working |
 | Smart mode, where a second model reviews risky calls | Working, being extended |
-| Skills, hooks, MCP and language servers | Next, not built yet |
+| Skills and guides | Working |
+| Hooks, MCP and language servers | Next, not built yet |
 | Teams of agents, custom workflows, many devices | Planned, not built yet |
 
 ## What works today
@@ -227,7 +228,7 @@ You describe the work and set the limits. A team of agents then does it across y
 
 None of that is built yet. The rough order:
 
-1. Skills, hooks, MCP and language servers.
+1. Hooks, MCP and language servers.
 2. Teams of agents that split work, run in parallel and check each other.
 3. An operating-system sandbox around commands.
 4. A research worker, and picking the right model for each job.
@@ -281,6 +282,21 @@ koichi checkpoint diff <a> <b>  # what changed between two snapshots
 ```
 
 Context settings, `/graph` and more configuration are in the [reference](docs/reference.md).
+
+## Skills
+
+Skills are folders with a `SKILL.md`, read from `.agents/skills/<name>/` and `.claude/skills/<name>/` in your home and in a trusted project. Their text is treated as data and checked before use; project skills with scripts need your approval, and a person stays in charge of what is on, off or accepted.
+
+```sh
+koichi skills list                  # skills, status, settings and warnings
+koichi skills show <name>           # details and quoted check findings
+koichi skills use <name> manual     # automatic, manual or off
+koichi skills test <name>           # run evals/evals.json with and without the skill
+```
+
+In a session, `/name args` calls a skill directly. You can also define guides in your user config, and `AGENTS.md` files in subfolders apply to work on files there, closest first.
+
+Where skills come from, the limits, what the safety check does and does not promise, what unattended runs do, and a short guide for skill writers are in [docs/skills.md](docs/skills.md).
 
 ## Known limits
 

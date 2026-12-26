@@ -21,6 +21,12 @@ Koichi reads its operator config from `~/.koichi/config.json` (override with `KO
 
 Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
 
+## Skills, guides and nested instructions
+
+Skills live in `.agents/skills` or `.claude/skills`, in your home and in trusted project folders. The `skills` block of the user config sets the check model and the optional hint; `guides` in the user config adds programs that print their own guide. See [Skills, guides and folder instructions](skills.md) for where skills come from, trusting a folder, what the check does and does not promise, settings, same-job pairs, `/name`, scripts and approval, guides, nested `AGENTS.md` files, what unattended runs do, limits and known limits. The [guide for skill writers](skills.md#a-short-guide-for-skill-writers) and [testing a skill](skills.md#testing-a-skill) are in the same page.
+
+Nested `AGENTS.md` files (with `CLAUDE.md` as a per-folder fallback) are covered in [that section](skills.md#agentsmd-in-subfolders).
+
 ## Limits of the command checks
 
 Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
