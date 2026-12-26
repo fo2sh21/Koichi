@@ -57,7 +57,7 @@ describe("loader environment variables", () => {
       "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
       "DYLD_INSERT_LIBRARIES",
       "PATH", "Path", "PATHEXT", "COMSPEC",
-      "BASH_ENV", "ENV",
+      "BASH_ENV",
       "GIT_SSH_COMMAND", "GIT_EXEC_PATH", "GIT_CONFIG_COUNT",
     ];
     for (const layer of ["project", "local"] as const) {
@@ -74,8 +74,14 @@ describe("loader environment variables", () => {
       LOG_LEVEL: "info",
       DATABASE_URL: "postgres://user:pass@localhost/db",
       NODE_ENV: "production",
+      ENV: "production",
     };
     expect(() => look(ordinary, "project")).not.toThrow();
+    const cfg = join(proj, "cfg.json");
+    writeFileSync(cfg, '{"env":1}');
+    const h1 = look({ ENV: "./cfg.json" }, "project").hash;
+    writeFileSync(cfg, '{"env":2}');
+    expect(look({ ENV: "./cfg.json" }, "project").hash).not.toBe(h1);
   });
 
   test("hashes files named in env values (whole, word, after =, file URL, path list) for user and project items", () => {
