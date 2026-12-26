@@ -126,6 +126,10 @@ function copySkill(skillDir: string, homeDir: string, skillName: string): void {
   });
 }
 
+function judgeExpectations(item: SkillEvalCase): string[] {
+  return item.expectations.length > 0 ? item.expectations : [item.expectedOutput];
+}
+
 function normalizeVerdict(value: unknown): JudgeVerdict {
   return value === "yes" || value === "no" || value === "cannot tell" ? value : "cannot tell";
 }
@@ -169,8 +173,9 @@ async function runSide(
   }
 
   const expectations: ExpectationResult[] = [];
+  const toCheck = judgeExpectations(item);
   let yes = 0;
-  for (const expectation of item.expectations) {
+  for (const expectation of toCheck) {
     let judged: JudgeAnswer;
     try {
       judged = await deps.judge({
@@ -192,7 +197,7 @@ async function runSide(
     tokens: run.tokens,
     costUsd: run.costUsd,
     yes,
-    total: item.expectations.length,
+    total: toCheck.length,
     expectations,
   };
   if (run.error !== undefined) sideResult.error = run.error;
@@ -372,7 +377,7 @@ export async function runSkillsTestCommand(
     const deps: SkillsTestDeps = { runAgent, judge };
 
     const agentRuns = cases.length * 2;
-    const judgeRuns = cases.reduce((n, c) => n + c.expectations.length * 2, 0);
+    const judgeRuns = cases.reduce((n, c) => n + judgeExpectations(c).length * 2, 0);
     io.stderr(`This will make ${agentRuns + judgeRuns} model runs: ${agentRuns} agent runs and ${judgeRuns} checks.\n`);
     if (!yes) {
       const ok = await io.confirm("Run the skill tests?");

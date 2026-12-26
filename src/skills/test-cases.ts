@@ -106,11 +106,21 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
   parsed.evals.forEach((entry, index) => {
     const where = `evals[${index}]`;
     if (!isRecord(entry)) fail(skill.name, `${where} must be an object`);
-    exactKeys(entry, ["id", "prompt", "expected_output", "files", "expectations"], where, skill.name);
-    if (typeof entry.id !== "string" || entry.id.trim() === "") {
-      fail(skill.name, `${where}.id must be a non-empty string`);
+    const allowed = ["id", "prompt", "expected_output", "files", "expectations", "assertions"];
+    const actual = Object.keys(entry);
+    const missing = ["id", "prompt", "expected_output", "files"].filter((key) => !actual.includes(key));
+    const extra = actual.filter((key) => !allowed.includes(key));
+    if (missing.length > 0) fail(skill.name, `${where} is missing ${missing.join(", ")}`);
+    if (extra.length > 0) fail(skill.name, `${where} has unknown field ${extra.join(", ")}`);
+    let id: string;
+    if (typeof entry.id === "string") {
+      if (entry.id.trim() === "") fail(skill.name, `${where}.id must be a non-empty string`);
+      id = entry.id.trim();
+    } else if (typeof entry.id === "number" && Number.isInteger(entry.id)) {
+      id = String(entry.id);
+    } else {
+      fail(skill.name, `${where}.id must be a non-empty string or an integer`);
     }
-    const id = entry.id.trim();
     if (seenIds.has(id)) fail(skill.name, `${where}.id "${id}" is used more than once`);
     seenIds.add(id);
     if (typeof entry.prompt !== "string" || entry.prompt.trim() === "") {
@@ -120,7 +130,14 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
       fail(skill.name, `${where}.expected_output must be a string`);
     }
     if (!Array.isArray(entry.files)) fail(skill.name, `${where}.files must be a list`);
-    if (!Array.isArray(entry.expectations)) fail(skill.name, `${where}.expectations must be a list`);
+    if (entry.expectations !== undefined && entry.assertions !== undefined) {
+      fail(skill.name, `${where} has both expectations and assertions; use only one`);
+    }
+    const expectationsKey = entry.assertions !== undefined ? "assertions" : "expectations";
+    const rawExpectations = entry[expectationsKey];
+    if (rawExpectations !== undefined && !Array.isArray(rawExpectations)) {
+      fail(skill.name, `${where}.${expectationsKey} must be a list`);
+    }
     const files: SkillEvalFile[] = [];
     const seenFiles = new Set<string>();
     entry.files.forEach((file, fileIndex) => {
@@ -138,12 +155,17 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
       }
     });
     const expectations: string[] = [];
-    entry.expectations.forEach((expectation, expIndex) => {
-      if (typeof expectation !== "string" || expectation.trim() === "") {
-        fail(skill.name, `${where}.expectations[${expIndex}] must be a non-empty string`);
-      }
-      expectations.push(expectation.trim());
-    });
+    if (rawExpectations !== undefined) {
+      rawExpectations.forEach((expectation, expIndex) => {
+        if (typeof expectation !== "string" || expectation.trim() === "") {
+          fail(skill.name, `${where}.${expectationsKey}[${expIndex}] must be a non-empty string`);
+        }
+        expectations.push(expectation.trim());
+      });
+    }
+    if (expectations.length === 0 && entry.expected_output.trim() === "") {
+      fail(skill.name, `${where} has no expectations and expected_output is empty`);
+    }
     cases.push({ id, prompt: entry.prompt, expectedOutput: entry.expected_output, files, expectations });
   });
 

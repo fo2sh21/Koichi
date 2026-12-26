@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runSkillsTestCommand, type AgentRunRequest } from "../src/runtime/skills-test-cmd.ts";
 import type { JudgeInput } from "../src/skills/test-judge.ts";
-import { baseEval, capture, cleanupRoots, setup, withInput } from "./skills-test-fixtures.ts";
+import { baseEval, capture, cleanupRoots, setup, withInput, type EvalSpec } from "./skills-test-fixtures.ts";
 
 afterEach(cleanupRoots);
 
@@ -341,5 +341,35 @@ describe("skills test command", () => {
     expect(parsed.cases[0].with.error).not.toContain(fakeKey);
     expect(parsed.cases[0].with.expectations[0].expectation).not.toContain(fakeKey);
     expect(parsed.cases[0].with.expectations[0].quote).not.toContain(fakeKey);
+  });
+
+  test("judges a case without expectations once against expected_output and counts it", async () => {
+    const noExpectations = {
+      id: "one",
+      prompt: "Do the demo",
+      expected_output: "The demo is done",
+      files: ["input.txt"],
+    } as EvalSpec;
+    const scenario = setup("user", [noExpectations]);
+    withInput(scenario);
+    const { io, out, err } = capture();
+    const seen: JudgeInput[] = [];
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) => ({ ok: true, answer: req.withSkill ? "done" : "no", tokens: 1, costUsd: 0 }),
+        judge: async (input) => {
+          seen.push(input);
+          return { verdict: "yes", quote: "done" };
+        },
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    expect(err.join("")).toContain("This will make 4 model runs: 2 agent runs and 2 checks.");
+    expect(seen).toHaveLength(2);
+    expect(seen.every((input) => input.expectation === "The demo is done")).toBe(true);
+    expect(out.join("")).toContain("1/1 (100%)");
   });
 });

@@ -110,6 +110,46 @@ describe("skill eval cases", () => {
     expect(errorOf(makeSkill(dup))).toContain('"one" is used more than once');
   });
 
+  test("accepts integer ids, missing expectations, assertions, and empty cases only with expected output", () => {
+    const data = validFile();
+    const item = (data.evals as Record<string, unknown>[])[0]!;
+    item.id = 7;
+    delete item.expectations;
+    const loaded = loadSkillEvals({ name: "my-skill", dir: makeSkill(data) });
+    expect(loaded.cases[0]!.id).toBe("7");
+    expect(loaded.cases[0]!.expectations).toEqual([]);
+    expect(loaded.cases[0]!.expectedOutput).toBe("The thing is done");
+
+    const alias = validFile();
+    const aliasItem = (alias.evals as Record<string, unknown>[])[0]!;
+    delete aliasItem.expectations;
+    aliasItem.assertions = ["The answer says it is done"];
+    const aliased = loadSkillEvals({ name: "my-skill", dir: makeSkill(alias) });
+    expect(aliased.cases[0]!.expectations).toEqual(["The answer says it is done"]);
+
+    const both = validFile();
+    (both.evals as Record<string, unknown>[])[0]!.assertions = ["Also this"];
+    expect(errorOf(makeSkill(both))).toContain("both expectations and assertions");
+
+    const dup = validFile();
+    const first = (dup.evals as Record<string, unknown>[])[0]!;
+    dup.evals = [
+      { ...first, id: 9, prompt: "first" },
+      { ...first, id: "9", prompt: "second" },
+    ];
+    expect(errorOf(makeSkill(dup))).toContain('"9" is used more than once');
+
+    const decimal = validFile();
+    (decimal.evals as Record<string, unknown>[])[0]!.id = 1.5;
+    expect(errorOf(makeSkill(decimal))).toContain("integer");
+
+    const blank = validFile();
+    const blankItem = (blank.evals as Record<string, unknown>[])[0]!;
+    delete blankItem.expectations;
+    blankItem.expected_output = "   ";
+    expect(errorOf(makeSkill(blank))).toContain("expected_output is empty");
+  });
+
   test("caps cases at 50", () => {
     const mk = (n: number) => ({
       id: `c${n}`,
