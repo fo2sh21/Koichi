@@ -5,6 +5,22 @@ export interface SkillNoticeEntry {
   status?: string;
   reason?: string;
   warnings?: string[];
+  hash?: string;
+}
+
+export interface SkillChangeMember {
+  name: string;
+  id: string;
+}
+
+export interface SkillChangeNotice {
+  members: SkillChangeMember[];
+  row: NoteRow;
+}
+
+export interface SkillNotices {
+  top: NoteRow[];
+  changed: SkillChangeNotice[];
 }
 
 export function safeSkillNoticeText(text: string): string {
@@ -24,27 +40,69 @@ function commandFor(name: string, status: string): string {
   return "koichi skills list";
 }
 
-export function skillNoticeRows(entries: readonly SkillNoticeEntry[]): NoteRow[] {
-  const rows: NoteRow[] = [];
+type NoticeKind = "changed" | "held" | "flagged" | "needs-approval";
+
+interface NoticeItem {
+  index: number;
+  rawName: string;
+  name: string;
+  status: string;
+  reason: string;
+  kind: NoticeKind;
+  changeId: string;
+}
+
+function classify(entries: readonly SkillNoticeEntry[]): NoticeItem[] {
+  const items: NoticeItem[] = [];
   entries.forEach((entry, index) => {
-    if (typeof entry.name !== "string" || entry.name.length === 0) return;
+    if (typeof entry?.name !== "string" || entry.name.length === 0) return;
     const name = safeSkillNoticeText(entry.name);
     const status = typeof entry.status === "string" ? entry.status : "";
     const reason = typeof entry.reason === "string" ? safeSkillNoticeText(entry.reason) : "";
     const warnings = Array.isArray(entry.warnings) ? entry.warnings.filter((w): w is string => typeof w === "string") : [];
     const changed = warnings.some((w) => /\bchanged\b/.test(w)) || /\bchanged\b/.test(reason);
-    const command = commandFor(name, status);
-    let text: string | undefined;
-    if (changed) {
-      text = `Skill ${name} changed. Run: ${command}`;
-    } else if (status === "held") {
-      text = `Skill ${name} is held: ${reason.length > 0 ? reason : "waiting for a safety check"}. Run: ${command}`;
-    } else if (status === "flagged") {
-      text = `Skill ${name} was flagged by check. Run: ${command}`;
-    } else if (status === "needs-approval") {
-      text = `Skill ${name} has scripts and needs approval. Run: ${command}`;
-    }
-    if (text !== undefined) rows.push({ kind: "note", key: `skill-notice-${index}-${entry.name}`, text });
+    const kind: NoticeKind | null = changed
+      ? "changed"
+      : status === "held"
+        ? "held"
+        : status === "flagged"
+          ? "flagged"
+          : status === "needs-approval"
+            ? "needs-approval"
+            : null;
+    if (kind === null) return;
+    const hash = typeof entry.hash === "string" && entry.hash.length > 0 ? entry.hash : undefined;
+    const changeId = hash ?? [...warnings, reason].join("|");
+    items.push({ index, rawName: entry.name, name, status, reason, kind, changeId });
   });
-  return rows;
+  return items;
+}
+
+function singleText(item: NoticeItem): string {
+  const command = commandFor(item.name, item.status);
+  if (item.kind === "changed") return `Skill ${item.name} changed. Run: ${command}`;
+  if (item.kind === "held") return `Skill ${item.name} is held: ${item.reason.length > 0 ? item.reason : "waiting for a safety check"}. Run: ${command}`;
+  if (item.kind === "flagged") return `Skill ${item.name} was flagged by check. Run: ${command}`;
+  return `Skill ${item.name} has scripts and needs approval. Run: ${command}`;
+}
+
+export function skillNotices(entries: readonly SkillNoticeEntry[]): SkillNotices {
+  const top: NoteRow[] = [];
+  const changed: SkillChangeNotice[] = [];
+  for (const item of classify(entries)) {
+    const text = singleText(item);
+    if (item.kind === "changed") {
+      changed.push({
+        members: [{ name: item.rawName, id: item.changeId }],
+        row: { kind: "note", key: `skill-change-${item.index}-${item.rawName}`, text },
+      });
+    } else {
+      top.push({ kind: "note", key: `skill-notice-${item.index}-${item.rawName}`, text });
+    }
+  }
+  return { top, changed };
+}
+
+export function skillNoticeRows(entries: readonly SkillNoticeEntry[]): NoteRow[] {
+  return skillNotices(entries).top;
 }

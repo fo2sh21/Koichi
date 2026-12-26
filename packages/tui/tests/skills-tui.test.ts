@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { ev, lastCall, mount, waitForFrame } from "./tui-harness.ts";
+import { skillNotices } from "../src/skill-notices.ts";
+import { TuiStore } from "../src/store.ts";
+import { ev, lastCall, mount, waitFor, waitForFrame } from "./tui-harness.ts";
 
 test("slash completion lists skills after built-ins and inserts their argument hint without submitting", async () => {
   const { setup, fake, attached } = await mount({
@@ -71,6 +73,82 @@ test("held, flagged and changed skills show one line each with the command to ru
     expect(frame).not.toContain("\u001b");
     expect(frame).not.toContain("</untrusted-skill>");
     expect(frame).toContain("&lt;/untrusted-skill>");
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});
+
+test("changed skill notices append to the end of the conversation once per change", () => {
+  const store = new TuiStore("s1");
+  store.applyNotification("event", { sessionId: "s1", cursor: 1, item: { type: "user_message", turnId: "t1", text: "hello" } });
+  const held = skillNotices([{ name: "held-one", status: "held", reason: "waiting", warnings: [] }]);
+  const changed = (hash: string) =>
+    skillNotices([{ name: "alpha", status: "held", reason: "skill alpha changed", warnings: ["skill alpha changed"], hash }]);
+  const first = changed("h2");
+  store.setSkillNotices(held.top, held.changed);
+  store.setSkillNotices(held.top, first.changed);
+  store.setSkillNotices(held.top, first.changed);
+  store.setSkillNotices([], []);
+  store.setSkillNotices(held.top, first.changed);
+
+  let rows = store.getSnapshot().rows;
+  expect(rows[0]).toMatchObject({ kind: "note", key: "skill-notice-0-held-one" });
+  expect(rows.filter((r) => r.kind === "note" && r.text.includes("Skill alpha changed"))).toHaveLength(1);
+  expect(rows[rows.length - 1]).toMatchObject({ kind: "note", text: "Skill alpha changed. Run: koichi skills list" });
+
+  store.setSkillNotices(held.top, changed("h3").changed);
+  rows = store.getSnapshot().rows;
+  expect(rows.filter((r) => r.kind === "note" && r.text.includes("Skill alpha changed"))).toHaveLength(2);
+  expect(rows[rows.length - 1]).toMatchObject({ kind: "note", text: "Skill alpha changed. Run: koichi skills list" });
+});
+
+test("a changed skill notice is visible at the end of a long conversation once per change", async () => {
+  let current: Array<Record<string, unknown>> = [];
+  const { setup, fake, attached } = await mount(
+    {
+      "skills.list": () => ({ skills: current }),
+      "sessions.get": () => ({ session: { mode: "build", projectRoot: process.cwd() } }),
+    },
+    70,
+  );
+  try {
+    await setup.waitForVisualIdle();
+    await waitForFrame(setup, (f) => f.length > 0);
+    fake.push(ev(1, { type: "turn.started", turnId: "t1", mode: "build", model: "m" }));
+    let cursor = 2;
+    for (let i = 0; i < 12; i++) {
+      fake.push(ev(cursor++, { type: "user_message", turnId: "t1", text: `question number ${i}` }));
+      fake.push(ev(cursor++, { type: "assistant_message", turnId: "t1", itemId: `m${i}`, text: `answer number ${i}` }));
+    }
+    await waitForFrame(setup, (f) => f.includes("answer number 11"));
+    expect(setup.captureCharFrame()).not.toContain("Skill alpha changed");
+
+    const changed = (hash: string) => [
+      { name: "alpha", status: "held", reason: "skill alpha changed", warnings: ["skill alpha changed"], hash },
+    ];
+    const listCalls = () => fake.calls.filter((c) => c.method === "skills.list").length;
+    current = changed("h2");
+    let calls = listCalls();
+    fake.push(ev(cursor++, { type: "turn.ended", turnId: "t1", status: "succeeded" }));
+    await waitFor(() => listCalls() > calls);
+    await waitForFrame(setup, (f) => f.includes("Skill alpha changed"));
+    expect(setup.captureCharFrame().split("Skill alpha changed").length - 1).toBe(1);
+
+    calls = listCalls();
+    fake.push(ev(cursor++, { type: "turn.started", turnId: "t2", mode: "build", model: "m" }));
+    fake.push(ev(cursor++, { type: "turn.ended", turnId: "t2", status: "succeeded" }));
+    await waitFor(() => listCalls() > calls);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(setup.captureCharFrame().split("Skill alpha changed").length - 1).toBe(1);
+
+    current = changed("h3");
+    calls = listCalls();
+    fake.push(ev(cursor++, { type: "turn.started", turnId: "t3", mode: "build", model: "m" }));
+    fake.push(ev(cursor++, { type: "turn.ended", turnId: "t3", status: "succeeded" }));
+    await waitFor(() => listCalls() > calls);
+    await waitForFrame(setup, (f) => f.split("Skill alpha changed").length - 1 >= 2);
+    expect(setup.captureCharFrame().split("Skill alpha changed").length - 1).toBe(2);
   } finally {
     await attached.close();
     await setup.dispose();

@@ -21,7 +21,7 @@ import { createStatus } from "./views/status.ts";
 import { createInput } from "./views/input.ts";
 import { HeldController } from "./held.ts";
 import { createHeldPanel } from "./views/held.ts";
-import { skillNoticeRows, type SkillNoticeEntry } from "./skill-notices.ts";
+import { skillNotices, type SkillNoticeEntry } from "./skill-notices.ts";
 
 export interface RunTuiOptions {
   sessionId?: string;
@@ -176,7 +176,8 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
       .then((res) => {
         if (finished || sid !== wanted) return;
         const entries = Array.isArray(res?.skills) ? (res.skills as SkillNoticeEntry[]) : [];
-        store.setSkillNotices(skillNoticeRows(entries));
+        const notices = skillNotices(entries);
+        store.setSkillNotices(notices.top, notices.changed);
       })
       .catch(() => {});
   };

@@ -2,7 +2,7 @@ import type { EventItem } from "../../../src/protocol/events.ts";
 import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 import { applyReviewToAsk, applyReviewed } from "./review.ts";
 import { turnEndedRow } from "./turn-ended.ts";
-import { safeSkillNoticeText } from "./skill-notices.ts";
+import { safeSkillNoticeText, type SkillChangeNotice } from "./skill-notices.ts";
 
 export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
@@ -27,6 +27,8 @@ export class TuiStore {
   private lastCursor = -1;
   private rows: Row[] = [];
   private skillNotices: Row[] = [];
+  private skillChanges = new Map<string, string>();
+  private skillChangeSeq = 0;
   private byItem = new Map<string, Row>();
   private live = new Map<string, { turnId: string; stream: LiveStream; text: string }>();
   private asks = new Map<string, OpenAsk>();
@@ -57,6 +59,7 @@ export class TuiStore {
     this.lastCursor = -1;
     this.rows = [];
     this.skillNotices = [];
+    this.skillChanges.clear();
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
@@ -74,6 +77,7 @@ export class TuiStore {
     this.lastCursor = -1;
     this.rows = [];
     this.skillNotices = [];
+    this.skillChanges.clear();
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
@@ -133,15 +137,22 @@ export class TuiStore {
     this.emit();
   }
 
-  setSkillNotices(rows: Row[]): void {
+  setSkillNotices(rows: Row[], changes: readonly SkillChangeNotice[] = []): void {
+    let appended = false;
+    for (const notice of changes) {
+      if (!notice.members.some((member) => this.skillChanges.get(member.name) !== member.id)) continue;
+      for (const member of notice.members) this.skillChanges.set(member.name, member.id);
+      this.rows.push({ ...notice.row, key: `skill-change-${++this.skillChangeSeq}` });
+      appended = true;
+    }
     const same =
       rows.length === this.skillNotices.length &&
       rows.every((row, i) => {
         const old = this.skillNotices[i]!;
         return old.kind === row.kind && old.key === row.key && JSON.stringify(old) === JSON.stringify(row);
       });
-    if (same) return;
-    this.skillNotices = rows;
+    if (same && !appended) return;
+    if (!same) this.skillNotices = rows;
     this.emit();
   }
 
