@@ -1,6 +1,6 @@
 import type { SqlDb } from "../core/sqlite.ts";
 import type { GuideCheckFn, GuideSet } from "../guides/service.ts";
-import type { McpCheckFn, McpSet, McpToolMark } from "../mcp/types.ts";
+import type { McpCallContext, McpSet, McpToolMark } from "../mcp/types.ts";
 import type { SkillOpenWho, SkillSet } from "../skills/skill-set.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
 import type { SeenSpan } from "./seen-reads.ts";
@@ -101,9 +101,8 @@ export interface ToolContext {
   guides?: GuideSet;
   guideCheck?: GuideCheckFn;
   mcp?: McpSet;
-  /** False or absent: no server may start (plan mode). */
-  mcpMayStart?: boolean;
-  mcpCheck?: McpCheckFn;
+  /** Absent: no server may start. */
+  mcpCall?: McpCallContext;
   touchedPaths?: readonly string[];
   skillOpens?: ReadonlyMap<string, number>;
   onSkillOpened?: (info: { name: string; hash: string; who: SkillOpenWho }) => void;

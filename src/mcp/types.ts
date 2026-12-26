@@ -133,6 +133,8 @@ export interface McpCallContext {
   projectRoot: string;
   /** False in plan mode: nothing may start. */
   mayStart: boolean;
+  /** Smart and auto: a changed tool that the check finds clean goes back on by itself. In build only a person turns it on. */
+  acceptClean: boolean;
   signal?: AbortSignal;
   /** Absent means no model may be asked: unattended runs, plan mode. */
   check?: McpCheckFn;
