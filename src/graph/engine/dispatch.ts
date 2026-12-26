@@ -5,6 +5,7 @@ import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
 import { editPolicyOf } from "../../providers/profiles.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
+import { captureAuthoredSnapshot, recordAuthoredAfterWrite, type AuthoredWriteSnapshot } from "../../skills/authored-write.ts";
 import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
@@ -315,6 +316,7 @@ export async function dispatchSingleTool(
 
   let output: unknown;
   let skillOpened: { name: string; hash: string; who: SkillOpenWho } | undefined;
+  let authoredSnap: AuthoredWriteSnapshot | null = null;
   let preExecManifestRef: string | null = null;
   const effectiveAllowedRoots = verdict.planCarve
     ? [verdict.planCarve]
@@ -377,6 +379,14 @@ export async function dispatchSingleTool(
             : {}),
         }
       : undefined;
+    authoredSnap = captureAuthoredSnapshot({
+      toolName,
+      args: effectiveArgs,
+      abs: verdict.abs,
+      projectRoot: opts.projectRoot,
+      stateDir: verdict.planCarve ? undefined : opts.stateDir,
+      ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
+    });
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
@@ -589,6 +599,10 @@ export async function dispatchSingleTool(
   if (skillOpened) {
     appendEvent(db, runId, "skill.opened", skillOpened, { parentId: resEv.id, actor: "kernel" });
   }
+  recordAuthoredAfterWrite(authoredSnap, output, {
+    runId,
+    ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
+  });
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
