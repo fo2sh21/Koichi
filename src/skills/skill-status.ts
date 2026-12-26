@@ -94,10 +94,11 @@ export function isLiftableStatus(status: SkillStatus): boolean {
   return status.manual && (status.state === "on" || status.state === "unchecked");
 }
 
-type PairOutcome =
-  | { state: "winner" }
-  | { state: "loser"; winner: string; kind: "pick" | "layer" }
-  | { state: "conflict" };
+interface Beat {
+  from: string;
+  to: string;
+  kind: "pick" | "layer";
+}
 
 function addNeighbor(map: Map<string, Set<string>>, a: string, b: string): void {
   let set = map.get(a);
@@ -108,6 +109,50 @@ function addNeighbor(map: Map<string, Set<string>>, a: string, b: string): void 
   set.add(b);
 }
 
+function pickCyclePartners(names: readonly string[], beats: readonly Beat[]): Map<string, Set<string>> {
+  const adj = new Map<string, string[]>();
+  for (const name of names) adj.set(name, []);
+  for (const beat of beats) adj.get(beat.from)?.push(beat.to);
+  let nextIndex = 0;
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const partners = new Map<string, Set<string>>();
+
+  const connect = (name: string) => {
+    index.set(name, nextIndex);
+    low.set(name, nextIndex);
+    nextIndex++;
+    stack.push(name);
+    onStack.add(name);
+    for (const to of adj.get(name) ?? []) {
+      if (!index.has(to)) {
+        connect(to);
+        low.set(name, Math.min(low.get(name)!, low.get(to)!));
+      } else if (onStack.has(to)) {
+        low.set(name, Math.min(low.get(name)!, index.get(to)!));
+      }
+    }
+    if (low.get(name) !== index.get(name)) return;
+    const component: string[] = [];
+    while (stack.length > 0) {
+      const member = stack.pop()!;
+      onStack.delete(member);
+      component.push(member);
+      if (member === name) break;
+    }
+    if (component.length < 2) return;
+    for (const member of component) {
+      const set = partners.get(member) ?? new Set<string>();
+      for (const other of component) if (other !== member) set.add(other);
+      partners.set(member, set);
+    }
+  };
+  for (const name of names) if (!index.has(name)) connect(name);
+  return partners;
+}
+
 function resolvePairs(
   eligible: readonly Skill[],
   settingsStore: SkillSettingsStore,
@@ -115,9 +160,9 @@ function resolvePairs(
   statusByName: Map<string, SkillStatus>,
 ): void {
   const skills = [...eligible].sort((a, b) => compareText(a.name, b.name));
-  const beats: { from: string; to: string; kind: "pick" | "layer" }[] = [];
+  const names = skills.map((skill) => skill.name);
+  const beats: Beat[] = [];
   const conflicts = new Map<string, Set<string>>();
-  const sameJob = new Map<string, Set<string>>();
 
   for (let i = 0; i < skills.length; i++) {
     for (let j = i + 1; j < skills.length; j++) {
@@ -125,8 +170,6 @@ function resolvePairs(
       const b = skills[j]!;
       const verdict = checkStore.pair(a.hash, b.hash);
       if (!verdict?.sameJob) continue;
-      addNeighbor(sameJob, a.name, b.name);
-      addNeighbor(sameJob, b.name, a.name);
       const picked = settingsStore.chosen(skillVersionOf(a), skillVersionOf(b));
       if (picked) {
         const winner = picked.layer === a.layer && picked.name === a.name ? a : b;
@@ -145,65 +188,93 @@ function resolvePairs(
     }
   }
 
-  const alive = new Set(skills.map((skill) => skill.name));
-  const outcomes = new Map<string, PairOutcome>();
-  while (alive.size > 0) {
-    const undominated = [...alive].filter((name) => !beats.some((beat) => beat.to === name && alive.has(beat.from)));
-    if (undominated.length === 0) {
-      for (const name of alive) outcomes.set(name, { state: "conflict" });
-      break;
+  type LoserInfo = { winner: string; kind: "pick" | "layer" };
+  const blocked = new Set<string>();
+  const cyclePartners = new Map<string, Set<string>>();
+  let winners: string[] = [];
+  let losers = new Map<string, LoserInfo>();
+
+  for (let guard = 0; guard <= names.length + 1; guard++) {
+    const alive = new Set(names.filter((name) => !blocked.has(name)));
+    winners = [];
+    losers = new Map();
+    let discovered = false;
+    while (alive.size > 0) {
+      const sources = [...alive].filter((name) => !beats.some((beat) => beat.to === name && alive.has(beat.from)));
+      if (sources.length === 0) {
+        const cycles = pickCyclePartners(
+          [...alive].sort(compareText),
+          beats.filter((beat) => alive.has(beat.from) && alive.has(beat.to)),
+        );
+        const groups =
+          cycles.size > 0
+            ? cycles
+            : new Map([...alive].map((name) => [name, new Set([...alive].filter((other) => other !== name))] as const));
+        for (const [name, partners] of groups) {
+          blocked.add(name);
+          cyclePartners.set(name, new Set(partners));
+        }
+        discovered = true;
+        break;
+      }
+      const sourceSet = new Set(sources);
+      for (const name of sources) {
+        winners.push(name);
+        alive.delete(name);
+      }
+      for (const name of names) {
+        if (sourceSet.has(name) || losers.has(name) || blocked.has(name)) continue;
+        const hits = beats.filter((beat) => beat.to === name && sourceSet.has(beat.from));
+        if (hits.length === 0) continue;
+        hits.sort((x, y) => (x.kind === y.kind ? compareText(x.from, y.from) : x.kind === "pick" ? -1 : 1));
+        losers.set(name, { winner: hits[0]!.from, kind: hits[0]!.kind });
+        alive.delete(name);
+      }
     }
-    const undominatedSet = new Set(undominated);
-    const conflicted = undominated.filter((name) => {
+    if (discovered) continue;
+    const winnerSet = new Set(winners);
+    const fresh = winners.filter((name) => {
       const set = conflicts.get(name);
       if (!set) return false;
-      for (const other of set) {
-        if (undominatedSet.has(other) || outcomes.get(other)?.state === "winner") return true;
-      }
+      for (const other of set) if (winnerSet.has(other)) return true;
       return false;
     });
-    const conflictedSet = new Set(conflicted);
-    const winners = undominated.filter((name) => !conflictedSet.has(name));
-    for (const name of conflicted) {
-      outcomes.set(name, { state: "conflict" });
-      alive.delete(name);
-    }
-    for (const name of winners) {
-      outcomes.set(name, { state: "winner" });
-      alive.delete(name);
-    }
-    const winnerSet = new Set(winners);
-    const winnerBeats = beats.filter((beat) => winnerSet.has(beat.from));
-    for (const name of [...alive]) {
-      const hits = winnerBeats.filter((beat) => beat.to === name);
-      if (hits.length === 0) continue;
-      hits.sort((x, y) => (x.kind === y.kind ? compareText(x.from, y.from) : x.kind === "pick" ? -1 : 1));
-      const hit = hits[0]!;
-      outcomes.set(name, { state: "loser", winner: hit.from, kind: hit.kind });
-      alive.delete(name);
-    }
+    if (fresh.length === 0) break;
+    for (const name of fresh) blocked.add(name);
+  }
+
+  const partnersOf = new Map<string, Set<string>>();
+  const addPartner = (a: string, b: string) => {
+    if (a === b || !blocked.has(b)) return;
+    const set = partnersOf.get(a) ?? new Set<string>();
+    set.add(b);
+    partnersOf.set(a, set);
+  };
+  for (const name of blocked) {
+    for (const other of conflicts.get(name) ?? []) addPartner(name, other);
+    for (const other of cyclePartners.get(name) ?? []) addPartner(name, other);
   }
 
   for (const skill of skills) {
     const name = skill.name;
-    const outcome = outcomes.get(name);
-    if (!outcome || outcome.state === "winner") continue;
     const status = statusByName.get(name)!;
-    status.usable = false;
-    status.listable = false;
-    if (outcome.state === "loser") {
+    const loser = losers.get(name);
+    if (loser) {
+      status.usable = false;
+      status.listable = false;
       status.state = "pair-loser";
-      status.winner = outcome.winner;
+      status.winner = loser.winner;
       status.reason =
-        outcome.kind === "pick"
-          ? `skill "${name}" is off because "${outcome.winner}" was picked for the same job`
-          : `skill "${name}" is off because your skill "${outcome.winner}" does the same job`;
+        loser.kind === "pick"
+          ? `skill "${name}" is off because "${loser.winner}" was picked for the same job`
+          : `skill "${name}" is off because your skill "${loser.winner}" does the same job`;
       continue;
     }
-    const others = [...(sameJob.get(name) ?? [])]
-      .filter((other) => outcomes.get(other)?.state === "conflict" || (conflicts.get(name)?.has(other) && outcomes.get(other)?.state === "winner"))
-      .sort(compareText);
+    if (!blocked.has(name)) continue;
+    status.usable = false;
+    status.listable = false;
     status.state = "pair-conflict";
+    const others = [...(partnersOf.get(name) ?? [])].sort(compareText);
     status.reason = `skill "${name}" does the same job as ${others.join(", ")}; pick one to turn automatic use back on`;
   }
 }

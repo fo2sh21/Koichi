@@ -620,7 +620,7 @@ describe("SkillSet", () => {
     set.close();
   });
 
-  test("a skill freed from an undecided one still waits when it conflicts with a winner", () => {
+  test("a skill freed from an undecided one still conflicts with a surviving skill", () => {
     const base = tempDir();
     const project = join(base, "project");
     const names = ["free-a", "free-b", "free-c", "free-d"];
@@ -636,7 +636,7 @@ describe("SkillSet", () => {
     set.settingsStore.choose(vb, vc, vc, person);
     set.refresh();
 
-    expect(names.map((name) => set.status(name)?.state)).toEqual(["on", "pair-conflict", "pair-conflict", "pair-conflict"]);
+    expect(names.map((name) => set.status(name)?.state)).toEqual(["pair-conflict", "pair-conflict", "pair-conflict", "pair-conflict"]);
     expect(set.status("free-b")?.reason).toContain("free-a");
     set.close();
   });
