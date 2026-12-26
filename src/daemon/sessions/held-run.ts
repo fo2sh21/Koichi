@@ -1,6 +1,7 @@
 import { appendEvent } from "../../core/event-log.ts";
 import { loggedPath, rebuildHeldArgs, type HeldArgsRecipe } from "../../gateway/held-args.ts";
 import { callStateDigest } from "../../gateway/review/state-digest.ts";
+import { parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { runGraph } from "../../graph/executor.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import { buildDirectGraph } from "../../graph/nodes.ts";
@@ -57,6 +58,7 @@ function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, ar
   // Written before the call runs: after a crash it is reported as interrupted, never run twice.
   appendEvent(deps.db, session.sessionId, "held.started", { heldId: call.id, runId }, { actor: "kernel" });
   const controller = new AbortController();
+  const isMcpServerCard = parseOutsideItemRef(call.payload["outsideItem"])?.kind === "mcp-server";
   const turn: ActiveTurn = {
     runId,
     controller,
@@ -67,7 +69,10 @@ function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, ar
       turnCheckpoint: true,
       enforceReadSet: true,
       holdAsks: () => true,
-      heldReplay: same ? { approvalId: `held:${session.sessionId}:${wireHeldId(call.id)}`, amendment: call.askKind === "amendment" } : {},
+      heldReplay:
+        same && !isMcpServerCard
+          ? { approvalId: `held:${session.sessionId}:${wireHeldId(call.id)}`, amendment: call.askKind === "amendment" }
+          : {},
       ...(hash !== null && abs !== undefined ? { seedReadSet: { [abs]: hash } } : {}),
     },
     settled: Promise.resolve(),

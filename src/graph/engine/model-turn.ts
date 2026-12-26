@@ -299,7 +299,12 @@ export async function executeModelTurn(
       return { ok: false, earlyOutcome: failRunWithReason(rc, "amendment_rejected", narrowing.reason) };
     }
 
-    const surfCheck = verifyStaticMaxSurface(req.maxSurface, subDesugared);
+    const activeReg = rcRegistry(rc);
+    const surfCheck = verifyStaticMaxSurface(
+      req.maxSurface,
+      subDesugared,
+      (name) => getTool(activeReg, name)?.mcp !== undefined,
+    );
     // With fewerStops each call of the sub-plan is judged when it runs, so going past the declared size is only noted.
     const carryOn = fewerStops(rc) && graph.tier !== "auto";
     if (!surfCheck.ok && !carryOn) {

@@ -64,10 +64,13 @@ export async function maybeSwapToolsets(
   rc.pendingToolsets = [];
   rc.persisted.activeToolsets = [...rc.activeToolsets];
   delete rc.persisted.pendingToolsets;
+  const mcpServers = rc.opts.mcp?.promptServers() ?? [];
   const bytes = compilePrefix(rcRegistry(rc), {
     contract: { ...prefixContract(rc), activeToolsets: [...rc.activeToolsets] },
     ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
     nodeProfile: rc.desugared.profile,
+    ...(rc.mcpShownInFull.length > 0 ? { mcpShownInFull: rc.mcpShownInFull } : {}),
+    ...(mcpServers.length > 0 ? { mcpServers } : {}),
   });
   const ref = storeDbBlob(rc.db, bytes);
   rc.prefix = { ref, bytes, stored: true };
