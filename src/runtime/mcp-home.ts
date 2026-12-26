@@ -180,6 +180,7 @@ export function createSessionMcp(opts: {
   };
 
   const sync = (config: McpConfig): boolean => {
+    if (closed) return false;
     const nextNames = new Set(config.servers.map((e) => e.item.name));
     for (const [name, slot] of slots) {
       if (!nextNames.has(name)) {

@@ -157,6 +157,8 @@ describe("mcp-home", () => {
     }
     const alphaPidFinal = Number(readFileSync(pidA, "utf8").trim());
     expect(await waitDead(alphaPidFinal)).toBe(true);
+    expect(mcp.sync(initial)).toBe(false);
+    expect(mcp.serverCount).toBe(0);
   });
 
   test("runWithMcpCleanup closes server and its child process even when the run throws", async () => {
