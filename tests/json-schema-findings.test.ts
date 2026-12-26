@@ -121,3 +121,13 @@ describe("ownership of the raw JSON schema", () => {
     expect(() => { properties.a = { type: "integer" }; }).toThrow(TypeError);
   });
 });
+
+describe("prepared schema hardening", () => {
+  test("external references inside contentSchema are refused", () => {
+    const schema = {
+      type: "object",
+      properties: { a: { type: "string", contentSchema: { $ref: "https://example.com/s.json" } } },
+    };
+    expect(() => jsonSchemaInput(schema)).toThrow("points outside itself");
+  });
+});

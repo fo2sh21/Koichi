@@ -7,7 +7,7 @@ const MAX_SCHEMA_DEPTH = 64;
 const MAX_PATTERN = 1000;
 const MAX_CHECK_COST = 100_000;
 
-const ONE = new Set(["not", "if", "then", "else", "items", "additionalItems", "unevaluatedItems", "contains", "additionalProperties", "unevaluatedProperties", "propertyNames"]);
+const ONE = new Set(["not", "if", "then", "else", "items", "additionalItems", "unevaluatedItems", "contains", "contentSchema", "additionalProperties", "unevaluatedProperties", "propertyNames"]);
 const LIST = new Set(["allOf", "anyOf", "oneOf", "prefixItems", "items"]);
 const MAP = new Set(["properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "dependencies"]);
 const REFERENCES = new Set(["$ref", "$dynamicRef"]);
