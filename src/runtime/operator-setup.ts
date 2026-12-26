@@ -1,5 +1,10 @@
+import { existsSync } from "node:fs";
 import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig, SkillsConfig } from "../config/operator.ts";
+import { readConfigFile } from "../config/operator.ts";
 import { userConfigPathForState } from "../core/user-config-path.ts";
+import { loadMcpServers } from "../config/mcp.ts";
+import { serverDefinitionPath } from "../mcp/definitions-file.ts";
+import { splitMcpToolName } from "../mcp/server-tool.ts";
 import type { GuidesConfig } from "../config/guides.ts";
 import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
@@ -43,12 +48,31 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string, kno
   const allow = loaded.config.approvals?.allow;
   let approvalsAllow: readonly string[] | undefined;
   if (allow && allow.length > 0) {
+    const userAllow = new Set(readConfigFile(userPath)?.config.approvals?.allow ?? []);
+    let configuredServers: Set<string> | undefined;
+    const userMcpToolRule = (entry: string): boolean => {
+      if (!userAllow.has(entry)) return false;
+      const split = splitMcpToolName(entry);
+      if (!split) return false;
+      configuredServers ??= new Set(
+        loadMcpServers({ userPath, projectRoot, warnings: [] }).servers.map((entry) => entry.item.name),
+      );
+      if (configuredServers.has(split.server)) return true;
+      const path = serverDefinitionPath(stateDir, split.server);
+      return path !== null && existsSync(path);
+    };
     const kept: string[] = [];
     for (const entry of allow) {
       if (entry === "self_config" || entry === "persistent_effect") {
         warnings.push(`approvals.allow: "${entry}" can never be auto-approved, ignored`);
       } else if (!knownTools.has(entry) && !Object.hasOwn(EFFECT_CLASS_RANK, entry)) {
-        warnings.push(`approvals.allow: unknown tool or effect class "${entry}", ignored`);
+        if (userMcpToolRule(entry)) {
+          kept.push(entry);
+        } else if (!userAllow.has(entry) && splitMcpToolName(entry) !== null) {
+          warnings.push(`approvals.allow: "${entry}" can only allow a server tool from your own config, ignored`);
+        } else {
+          warnings.push(`approvals.allow: unknown tool or effect class "${entry}", ignored`);
+        }
       } else {
         kept.push(entry);
       }

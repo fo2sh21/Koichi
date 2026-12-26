@@ -78,7 +78,7 @@ Everything a server sends is data. Its names, descriptions, schemas, hints, guid
 - **Unattended runs.** Nobody is there to ask. Only approved servers can be used, under the auto rules; anything that would need a person's answer is refused.
 - **Plan.** Nothing may start. `mcp_search` answers from remembered definitions only. Tools that are `changed` or `off` cannot be called in plan or unattended runs.
 
-An always-allow is tied to one exact tool definition. A changed definition no longer matches it and asks again. Allow-for-the-session grants work the same way for one session. A rule naming the tool can allow it; a rule for a whole class of tools never covers an MCP tool. The answer to the server card never answers a call.
+An always-allow is tied to one exact tool definition. A changed definition no longer matches it and asks again. Allow-for-the-session grants work the same way for one session. To skip the question for a server tool, name it exactly as `<server>__<tool>` in `approvals.allow` in your own config file, for example `"approvals": { "allow": ["github__list_issues"] }`. The rule is kept only when `<server>` is a configured server (in your own file or a project file) or a remembered server; any other name is ignored with a warning. A rule in a project config never allows a server tool. A rule for a whole class of tools (such as `"opaque"`) never covers a server tool. A rule only skips the question: a tool that is changed or off still asks or is refused, and plan mode still refuses. The answer to the server card never answers a call.
 
 ## What "changed" means
 
