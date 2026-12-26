@@ -139,9 +139,9 @@ describe("graceful stop for MCP servers", () => {
     const pid = transport.pid!;
     const started = Date.now();
     approvals.remove("mcp-server", "removed");
-    expect(await gone(pid, 1_000)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(1_500);
-    expect(await gone(childPid, 2_000)).toBe(true);
+    expect(await gone(pid, 3_000)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(await gone(childPid, 3_000)).toBe(true);
     expect(existsSync(saveFile)).toBe(false);
   });
 
@@ -164,9 +164,9 @@ describe("graceful stop for MCP servers", () => {
       (e: Error) => e.message,
     );
     expect(await answer).toContain("took longer than 100 ms");
-    expect(await gone(proc.pid!, 1_000)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(1_500);
-    expect(await gone(childPid, 2_000)).toBe(true);
+    expect(await gone(proc.pid!, 3_000)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(await gone(childPid, 3_000)).toBe(true);
     expect(existsSync(saveFile)).toBe(false);
   });
 });

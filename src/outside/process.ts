@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { scrubStringWithFlag, secretBoundaryLookahead } from "../core/scrub.ts";
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
-import { stopOrphansOf } from "./windows-orphans.ts";
+import { snapshotDescendants, stopOrphansOf, type DescendantSnapshot } from "./windows-orphans.ts";
 
 const STDERR_KEEP = 16_384;
 const OUTPUT_GRACE_MS = 500;
@@ -56,6 +56,7 @@ export class OutsideProcess {
   private stopping: Promise<void> | null = null;
   private forcedStop = false;
   private exitHold: Promise<void> | null = null;
+  private snapshot: DescendantSnapshot | null = null;
   private wakeGrace: (() => void) | null = null;
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
@@ -240,6 +241,7 @@ export class OutsideProcess {
     this.forcedStop = immediate;
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
+    if (running && this.child.pid !== undefined) this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
     this.fail(why);
     this.exitHold = null;
     this.rejectWaiting(why);
@@ -249,6 +251,8 @@ export class OutsideProcess {
 
   private async finishStop(wasRunning: boolean): Promise<void> {
     const pid = this.child.pid;
+    const snapshot = this.snapshot;
+    if (snapshot) await this.waitAtMost(snapshot.ready.then(() => {}), STOP_WAIT_MS);
     if (!this.forcedStop) {
       if (wasRunning) {
         try {
@@ -258,10 +262,18 @@ export class OutsideProcess {
         if (!this.exitSeen && pid !== undefined) await killProcessTree([pid]);
       }
     } else if (wasRunning && pid !== undefined) {
-      await killProcessTree([pid]);
+      if (!this.exitSeen) await killProcessTree([pid]);
     }
     await this.waitAtMost(this.exited, STOP_WAIT_MS);
-    await this.waitCleanup();
+    await Promise.all([this.waitCleanup(), snapshot ? this.stopSnapshotDescendants(snapshot) : Promise.resolve()]);
+  }
+
+  private async stopSnapshotDescendants(snapshot: DescendantSnapshot): Promise<void> {
+    try {
+      await this.waitAtMost(snapshot.stop(), STOP_WAIT_MS);
+    } finally {
+      snapshot.dispose();
+    }
   }
 
   private waitForExitGrace(): Promise<void> {
