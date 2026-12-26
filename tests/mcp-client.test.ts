@@ -498,8 +498,8 @@ describe("call() and readResource()", () => {
     expect(c.protocol).toBe("2026-07-28");
     for (const behavior of ["input-required", "ask-elicitation", "ask-sampling", "ask-roots"]) {
       const err = await failure(c.call("echo", { behavior }));
-      expect(err).toBeInstanceOf(McpServerError);
-      expect(err!.message).toBe("the server asked for more input, which is not supported");
+      expect(err).toBeInstanceOf(McpConnectionLost);
+      expect(err!.message).toBe("the server asked for more input after the call was sent");
     }
     expect(readLog(log).filter((e) => e["method"] === "tools/call").length).toBe(4);
     await c.close();
@@ -511,8 +511,8 @@ describe("call() and readResource()", () => {
     expect(c.protocol).toBe("legacy");
     for (const behavior of ["ask-elicitation", "ask-sampling", "ask-roots"]) {
       const err = await failure(c.call("echo", { behavior }));
-      expect(err).toBeInstanceOf(McpServerError);
-      expect(err!.message).toBe("the server asked for more input, which is not supported");
+      expect(err).toBeInstanceOf(McpConnectionLost);
+      expect(err!.message).toBe("the server asked for more input after the call was sent");
     }
     const deadline = Date.now() + 2_000;
     let entries = readLog(log);

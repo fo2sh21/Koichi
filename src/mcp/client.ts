@@ -53,6 +53,8 @@ const CLIENT_NAME = "koichi";
 const CLIENT_VERSION = "0.0.7";
 const MAX_CALL_OUTPUT_BYTES = 16 * 1024 * 1024;
 const INPUT_REQUEST_ERROR_MSG = "the server asked for more input, which is not supported";
+const INPUT_REQUEST_LOST_MSG = "the server asked for more input after the call was sent";
+const UNREADABLE_RESULT_LOST_MSG = "the server sent an answer Koichi could not read";
 const INPUT_REQUEST_METHODS = new Set([
   "elicitation/create",
   "sampling/createMessage",
@@ -216,17 +218,25 @@ class McpClientImpl implements McpClient {
         stallMs: this.limits.callTimeoutMs,
         maxOutputBytes: MAX_CALL_OUTPUT_BYTES,
       });
-      if (inputRequested) throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
+      if (inputRequested) {
+        if (writeState.written) throw new McpConnectionLost(INPUT_REQUEST_LOST_MSG);
+        throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
+      }
       return res;
     } catch (err) {
-      if (inputRequested) throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
+      if (inputRequested) {
+        if (writeState.written) throw new McpConnectionLost(INPUT_REQUEST_LOST_MSG);
+        throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
+      }
       if (err instanceof SdkError && err.code === SdkErrorCode.UnsupportedResultType) {
+        if (writeState.written) throw new McpConnectionLost(INPUT_REQUEST_LOST_MSG);
         throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
       }
       if (err instanceof ProtocolError) {
         throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
       }
       if (err instanceof SdkError && err.code === SdkErrorCode.InvalidResult) {
+        if (writeState.written) throw new McpConnectionLost(UNREADABLE_RESULT_LOST_MSG);
         throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
       }
       const timedOut =
