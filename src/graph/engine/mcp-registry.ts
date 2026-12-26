@@ -1,3 +1,4 @@
+import { checkMcpTools } from "../../mcp/check.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, type McpCallContext, type McpSet } from "../../mcp/types.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
@@ -6,7 +7,7 @@ import type { RunContext } from "./run-context.ts";
 
 const hiddenCache = new WeakMap<McpSet, WeakMap<ToolRegistry, ToolRegistry>>();
 
-/** Attaches `mcp.lookup` as `hidden` without changing `tools`, `byName`, `known`, or `version`. */
+/** Attaches `mcp.lookup` as `hidden` without changing `tools`, `byName` or `version`. */
 export function withMcpHidden(registry: ToolRegistry, mcp: McpSet | undefined): ToolRegistry {
   if (!mcp) return registry;
   let byReg = hiddenCache.get(mcp);
@@ -34,7 +35,7 @@ export function buildMcpToolContext(
   nodeId: string,
   def: ToolDef,
   signal: AbortSignal,
-  runner?: McpCheckRunner,
+  runner: McpCheckRunner = checkMcpTools,
 ): { mcp: McpSet; mcpCall: McpCallContext } | undefined {
   const mcp = rc.opts.mcp;
   if (!mcp || !isMcpToolDef(def)) return undefined;

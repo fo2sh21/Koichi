@@ -22,8 +22,7 @@ function unansweredMap(req: McpCheckRequest, why: string): Map<string, { verdict
 }
 
 /**
- * Wraps an MCP tool-definition checker (`checkMcpTools` from `src/mcp/check.ts` once merged)
- * through `sendBudgetedCall` so checks share run budgets, abort handling, and event logging.
+ * Runs the MCP definition check through `sendBudgetedCall`, so checks share run budgets, abort handling, and event logging.
  */
 export function makeMcpCheckFn(
   rc: RunContext,
