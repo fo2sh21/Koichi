@@ -12,9 +12,10 @@ export function staticClass(registry: ToolRegistry, proposal: { tool: string; ar
 // Repeating one exact call is narrower than a grant, so risky classes may be covered; irreversible and policy writes never are.
 export function sessionRepeatRefused(
   registry: ToolRegistry,
-  ask: { askScope: string | null | undefined; irreversible: boolean },
+  ask: { askScope: string | null | undefined; irreversible: boolean; outsideItem?: boolean },
   proposal: { tool: string; args: unknown },
 ): boolean {
+  if (ask.outsideItem === true) return true;
   if (!alwaysAsks(registry, ask.askScope, proposal)) return false;
   return ask.irreversible || ask.askScope === "irreversible" || ask.askScope === "policy_file";
 }

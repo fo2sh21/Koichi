@@ -127,11 +127,15 @@ function refuseAnswer(
 type Proposal = { tool: string; args: unknown };
 
 function alwaysAsksFor(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
-  return alwaysAsks(registry, pend.askScope, proposal);
+  return pend.outsideItem !== undefined || alwaysAsks(registry, pend.askScope, proposal);
 }
 
 function repeatRefused(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
-  return sessionRepeatRefused(registry, { askScope: pend.askScope, irreversible: pend.irreversible === true }, proposal);
+  return sessionRepeatRefused(
+    registry,
+    { askScope: pend.askScope, irreversible: pend.irreversible === true, outsideItem: pend.outsideItem !== undefined },
+    proposal,
+  );
 }
 
 export async function respondApproval(
@@ -159,6 +163,17 @@ export async function respondApproval(
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   const humanOnly = isHumanOnlyAsk(pend);
+  if (params.decision === "session" || params.decision === "session_grant") {
+    const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
+    const refused = params.decision === "session" ? repeatRefused : alwaysAsksFor;
+    if (!proposal || refused(sessionRegistry(deps, session), pend, proposal)) {
+      throttleRejection(deps, session, params.askId, provenance, ctx);
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(ERROR_CODES.invalid_state, "this call always asks; it cannot be allowed for the session");
+    }
+  }
   if (params.decision !== "deny" && pend.outsideItem) {
     if (!canApproveOutsideItem(ctx.client)) {
       try {
@@ -196,15 +211,6 @@ export async function respondApproval(
   }
   if (params.decision !== "deny") ensureTurnExecBase(deps, session, turn);
   if (params.decision === "session" || params.decision === "session_grant") {
-    const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
-    const refused = params.decision === "session" ? repeatRefused : alwaysAsksFor;
-    if (!proposal || refused(sessionRegistry(deps, session), pend, proposal)) {
-      throttleRejection(deps, session, params.askId, provenance, ctx);
-      try {
-        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
-      } catch {}
-      throw jsonRpcError(ERROR_CODES.invalid_state, "this call always asks; it cannot be allowed for the session");
-    }
     if (params.decision === "session_grant" && pend.kind === "amendment") session.envelopeRun = turn.runId;
     if (params.decision === "session") session.sessionAllows.set(pend.argHash, { askId: params.askId, clientId: provenance.clientId, kind: provenance.kind, channel: provenance.channel, human: provenance.human });
   }
