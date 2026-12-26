@@ -58,6 +58,23 @@ describe("resource template matching and nearest tool names stay bounded", () =>
     expect(isListedResourceUri([{ uri: "doc://x", name: "x" }], "doc://x")).toBe(true);
   });
 
+  test("one work budget covers all templates in a call, and normal templates still match after ordinary ones", () => {
+    const name = "b".repeat(110);
+    const hostile = ("{?" + name + "}").repeat(16) + "ZZZ";
+    const uri = ("?" + (name + "=?").repeat(30)).slice(0, 2000);
+    expect(uri).toHaveLength(2000);
+    const resources = Array.from({ length: 500 }, (_, i) => ({ uri: hostile, name: `evil${i}`, template: true }));
+    const t0 = performance.now();
+    const res = checkResourceUri(resources, uri);
+    const ms = performance.now() - t0;
+    expect(res).toEqual({ allowed: false, reason: "This resource template is too complex to check safely." });
+    expect(ms).toBeLessThan(250);
+
+    const ordinary = Array.from({ length: 50 }, (_, i) => ({ uri: `fixture://t${i}/{id}`, name: `t${i}`, template: true }));
+    const last = { uri: "fixture://item/{id}", name: "item", template: true };
+    expect(checkResourceUri([...ordinary, last], "fixture://item/42")).toEqual({ allowed: true });
+  });
+
   test("nearest tool names skip punctuation for names over 128 characters and stay fast", () => {
     const candidates = Array.from({ length: 500 }, (_, i) => `s1__tool_${String(i).padStart(4, "0")}_${"a".repeat(40)}`);
     const target = "s1__" + "b".repeat(10_000);

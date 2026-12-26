@@ -303,6 +303,10 @@ const MAX_TEMPLATE_EXPRESSIONS = 16;
 const MAX_TEMPLATE_MATCH_WORK = 2_000_000;
 const GENERIC_URI_REFUSAL = "This resource URI was not listed by the server.";
 
+interface TemplateWorkBudget {
+  remaining: number;
+}
+
 function countTemplateOpenings(template: string): number {
   let count = 0;
   for (let i = 0; i < template.length; i++) if (template.charCodeAt(i) === 0x7b) count++;
@@ -344,11 +348,10 @@ function parseUriTemplate(template: string): TemplatePart[] | null {
 
 type TemplateMatch = "match" | "no" | "complex";
 
-function matchTemplateParts(parts: readonly TemplatePart[], uri: string): TemplateMatch {
+function matchTemplateParts(parts: readonly TemplatePart[], uri: string, budget: TemplateWorkBudget): TemplateMatch {
   const m = uri.length;
   let cur = new Uint8Array(m + 1);
   cur[0] = 1;
-  let work = 0;
   for (const part of parts) {
     const next = new Uint8Array(m + 1);
     if (part.kind === "lit") {
@@ -392,10 +395,11 @@ function matchTemplateParts(parts: readonly TemplatePart[], uri: string): Templa
           let state: 0 | 1 | 2 = 0;
           let key = "";
           while (q < m) {
-            if (++work > MAX_TEMPLATE_MATCH_WORK) {
+            if (budget.remaining <= 0) {
               tooComplex = true;
               break;
             }
+            budget.remaining--;
             const ch = uri[q]!;
             const code = uri.charCodeAt(q);
             if (code === 0x23) break;
@@ -449,8 +453,11 @@ function matchTemplateParts(parts: readonly TemplatePart[], uri: string): Templa
       }
     }
     cur = next;
-    work += m;
-    if (work > MAX_TEMPLATE_MATCH_WORK) return "complex";
+    if (budget.remaining < m) {
+      budget.remaining = 0;
+      return "complex";
+    }
+    budget.remaining -= m;
   }
   return cur[m] ? "match" : "no";
 }
@@ -465,6 +472,7 @@ export function checkResourceUri(resources: readonly McpResourceInfo[], uri: str
   if (CONTROL_CHARS.test(uri)) return { allowed: false, reason: GENERIC_URI_REFUSAL };
   let tooMany = false;
   let complex = false;
+  const budget: TemplateWorkBudget = { remaining: MAX_TEMPLATE_MATCH_WORK };
   for (const res of resources) {
     if (!res.template) {
       if (res.uri === uri) return { allowed: true };
@@ -475,9 +483,13 @@ export function checkResourceUri(resources: readonly McpResourceInfo[], uri: str
       tooMany = true;
       continue;
     }
+    if (budget.remaining <= 0) {
+      complex = true;
+      continue;
+    }
     const parts = parseUriTemplate(res.uri);
     if (!parts) continue;
-    const verdict = matchTemplateParts(parts, uri);
+    const verdict = matchTemplateParts(parts, uri, budget);
     if (verdict === "match") return { allowed: true };
     if (verdict === "complex") complex = true;
   }
