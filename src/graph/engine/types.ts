@@ -15,6 +15,7 @@ import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { SkillsConfig } from "../../config/operator.ts";
 import type { EffectiveCodeGraph } from "../../config/code-graph-config.ts";
 import type { GuideSet } from "../../guides/service.ts";
+import type { McpSet } from "../../mcp/types.ts";
 import type { SkillOpenWho, SkillSet } from "../../skills/skill-set.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
@@ -201,6 +202,8 @@ export interface GraphExecutorOptions {
   skills?: SkillSet;
   /** Session GuideSet service; absent means guides are not wired into this run. */
   guides?: GuideSet;
+  /** Session McpSet service; absent means no servers are wired into this run. */
+  mcp?: McpSet;
   /** User-layer skill check model overrides. */
   skillChecks?: SkillsConfig;
   /** A skill the user explicitly called by name; delivered right after the user's text. */

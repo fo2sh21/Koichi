@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.7.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "ajv": "8.20.0",
     "quickjs-wasi": "3.6.2",
     "re2js": "2.13.1",

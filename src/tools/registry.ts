@@ -24,6 +24,8 @@ export interface ToolRegistry {
   readonly tools: ReadonlyMap<string, ToolDef>;
   readonly version: string;
   readonly byName: Readonly<Record<string, ToolDef>>;
+  /** Callable by name but not in the model's list, in `tools` or in `version`. */
+  readonly hidden?: (name: string) => ToolDef | undefined;
 }
 
 const MAX_DESCRIPTION = 200;
@@ -139,7 +141,7 @@ export function defaultRegistry(): ToolRegistry {
 }
 
 export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {
-  return registry.tools.get(name);
+  return registry.tools.get(name) ?? registry.hidden?.(name);
 }
 
 // Test-only; kernel code takes a registry through options.
