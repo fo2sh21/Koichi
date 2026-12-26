@@ -93,7 +93,9 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
   if (source.layer !== "user") {
     if (!source.projectRoot) fail("a project item needs its project folder");
     if (kind === "guide") fail("a project cannot set up a guide program");
-    if (kind === "hook" && raw["job"] === "auto-approve") fail("a project cannot set up an auto-approve hook");
+    if (kind === "hook" && typeof raw["job"] === "string" && raw["job"].trim().toLowerCase() === "auto-approve") {
+      fail("a project cannot set up an auto-approve hook");
+    }
   }
   const { command, args, url, folder, env, headers, ...settings } = raw;
   if ([command, url, folder].filter((v) => v !== undefined).length !== 1) fail("needs exactly one of command, url or folder");
