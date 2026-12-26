@@ -366,12 +366,12 @@ export function createSessionMcp(opts: {
       return slotForTool(finalName)?.service.accept(finalName, defHash) ?? false;
     },
 
-    itemNeedingApproval(tool, args) {
+    itemNeedingApproval(tool, args, sessionId) {
       if (tool === "mcp_search") {
         if (!isPlainObject(args) || typeof args["server"] !== "string" || args["server"].length === 0) return undefined;
-        return slots.get(args["server"])?.service.itemNeedingApproval(tool, args);
+        return slots.get(args["server"])?.service.itemNeedingApproval(tool, args, sessionId);
       }
-      return slotForTool(tool)?.service.itemNeedingApproval(tool, args);
+      return slotForTool(tool)?.service.itemNeedingApproval(tool, args, sessionId);
     },
 
     items: () => orderedSlots().map((slot) => slot.entry.item),

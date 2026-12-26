@@ -173,7 +173,7 @@ export async function runMcpCall(
   if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
   let live = conn.liveClientFor(callCtx.sessionId, exec.server);
   if (live) {
-    const currentHash = conn.refreshApproval(entry, callCtx.projectRoot);
+    const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
     if (currentHash === null || currentHash !== live.itemHash) {
       await conn.dropClient(callCtx.sessionId, exec.server);
       if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
@@ -218,12 +218,12 @@ export async function searchMcpServers(input: {
     const entry = entries.get(serverFilter);
     if (!entry) {
       const known = config.servers
-        .filter((s) => s.item.layer === "user" || conn.refreshApproval(s, callCtx.projectRoot) !== null)
+        .filter((s) => s.item.layer === "user" || conn.refreshApproval(s, callCtx.projectRoot, callCtx.sessionId) !== null)
         .map((s) => s.item.name);
       const safe = shortMcpError(serverFilter);
       return known.length > 0 ? `Unknown server "${safe}". Available servers: ${known.join(", ")}.` : `Unknown server "${safe}".`;
     }
-    const hash = conn.refreshApproval(entry, callCtx.projectRoot);
+    const hash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
     if (!hash) return needsApprovalMessage(entry.item.name, callCtx);
     let remembered = conn.loadRemembered(entry.item.name, hash, true);
     if (!remembered) {
@@ -240,7 +240,7 @@ export async function searchMcpServers(input: {
   } else {
     const toStart: McpServerEntry[] = [];
     for (const entry of config.servers) {
-      const hash = conn.refreshApproval(entry, callCtx.projectRoot);
+      const hash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
       if (!hash) {
         notes.push(`- ${needsApprovalNote(entry.item.name, callCtx)}`);
         continue;

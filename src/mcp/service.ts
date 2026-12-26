@@ -2,6 +2,7 @@ import { registerMcpConfigSecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
 import { BYTES_PER_TOKEN, estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
+import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import type { ToolDef } from "../tools/contracts.ts";
@@ -64,6 +65,7 @@ export interface CreateMcpSetOptions {
 export interface McpService extends McpSet {
   resetShownGuides(sessionId: string): void;
   mcpAllowed(tool: string, defHash: string): boolean;
+  itemNeedingApproval(tool: string, args: unknown, sessionId?: string): OutsideItem | undefined;
   warnings(): string[];
   rereadApproval(): void;
 }
@@ -309,16 +311,16 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       return ok;
     },
 
-    itemNeedingApproval(tool, args) {
+    itemNeedingApproval(tool, args, sessionId) {
       if (tool === MCP_SEARCH_TOOL) {
         if (!isPlainObject(args) || typeof args["server"] !== "string" || args["server"].length === 0) return undefined;
         const entry = entries.get(args["server"]);
-        return entry && conn.refreshApproval(entry) === null ? entry.item : undefined;
+        return entry && conn.approvalNeeded(entry, projectRoot, sessionId) ? entry.item : undefined;
       }
       if (tool === MCP_CALL_TOOL) return undefined;
       const split = splitMcpToolName(tool);
       const entry = split ? entries.get(split.server) : undefined;
-      return entry && conn.refreshApproval(entry) === null ? entry.item : undefined;
+      return entry && conn.approvalNeeded(entry, projectRoot, sessionId) ? entry.item : undefined;
     },
 
     items: () => config.servers.map((entry) => entry.item),
