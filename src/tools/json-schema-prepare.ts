@@ -5,7 +5,8 @@ export type JsonObject = Record<string, unknown>;
 const MAX_SCHEMA_BYTES = 256 * 1024;
 const MAX_SCHEMA_DEPTH = 64;
 const MAX_PATTERN = 1000;
-const MAX_PATTERN_INPUT_CHARS = 2_000;
+export const MAX_PATTERN_INPUT_CHARS = 20_000;
+const PATTERN_TOO_LONG_MESSAGE = `the string is too long to check against the pattern (the limit is ${MAX_PATTERN_INPUT_CHARS} characters)`;
 const MAX_CHECK_COST = 100_000;
 
 const ONE = new Set(["not", "if", "then", "else", "items", "additionalItems", "unevaluatedItems", "contains", "contentSchema", "additionalProperties", "unevaluatedProperties", "propertyNames"]);
@@ -18,11 +19,15 @@ export function isObject(v: unknown): v is JsonObject {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+export class PatternInputTooLongError extends Error {}
+
 export function compileLinearPattern(pattern: string): RE2JS {
   const compiled = RE2JS.compile(RE2JS.translateRegExp(pattern));
   return {
     test(input: string | number[] | Uint8Array): boolean {
-      if (typeof input === "string" && input.length > MAX_PATTERN_INPUT_CHARS) return false;
+      if (typeof input === "string" && input.length > MAX_PATTERN_INPUT_CHARS) {
+        throw new PatternInputTooLongError(PATTERN_TOO_LONG_MESSAGE);
+      }
       return compiled.test(input);
     },
     toString(): string {
@@ -252,28 +257,7 @@ function walk(node: unknown, unchecked: string[], drops: Set<object>, tainted: S
     }
   }
   if (isObject(node.contains) && tainted.has(node.contains)) delete out.maxContains;
-  if (typeof out.pattern === "string") tightenMaxLength(out);
-  if (isObject(node.patternProperties) && Object.keys(node.patternProperties).length > 0) {
-    out.propertyNames = tightenPropertyNames(out.propertyNames);
-  }
   return out;
-}
-
-function tightenMaxLength(node: JsonObject): void {
-  const current = node.maxLength;
-  if (current === undefined || (typeof current === "number" && current > MAX_PATTERN_INPUT_CHARS)) {
-    node.maxLength = MAX_PATTERN_INPUT_CHARS;
-  }
-}
-
-function tightenPropertyNames(current: unknown): unknown {
-  if (current === undefined || current === true) return { maxLength: MAX_PATTERN_INPUT_CHARS };
-  if (isObject(current)) {
-    const next = { ...current };
-    tightenMaxLength(next);
-    return next;
-  }
-  return { allOf: [current, { maxLength: MAX_PATTERN_INPUT_CHARS }] };
 }
 
 // References that fan out (a uses b twice, b uses c twice, …) make a tiny schema take exponential time to check.

@@ -2,7 +2,7 @@ import { Ajv, type ErrorObject, type Options } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { deepFreeze } from "../core/freeze.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
-import { compileLinearPattern, isObject, prepareSchema, type JsonObject } from "./json-schema-prepare.ts";
+import { compileLinearPattern, isObject, PatternInputTooLongError, prepareSchema, type JsonObject } from "./json-schema-prepare.ts";
 
 export interface JsonSchemaInput extends ToolInputSchema {
   readonly rawJsonSchema: JsonObject;
@@ -52,7 +52,10 @@ export function jsonSchemaInput(raw: unknown): JsonSchemaInput {
     safeParse(data) {
       try {
         if (validate(data) === true) return { success: true, data };
-      } catch {
+      } catch (err) {
+        if (err instanceof PatternInputTooLongError) {
+          return { success: false, error: { issues: [{ path: [], message: err.message }] } };
+        }
         return { success: false, error: { issues: [{ path: [], message: "the arguments could not be checked against the schema" }] } };
       }
       return { success: false, error: { issues: (validate.errors ?? []).slice(0, MAX_ISSUES).map(toIssue) } };
