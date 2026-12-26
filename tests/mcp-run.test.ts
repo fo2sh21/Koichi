@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { compilePrefix } from "../src/context/compiler.ts";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
+import { check } from "../src/gateway/gateway.ts";
 import { approvePolicy, loadProjectPolicy } from "../src/gateway/policy.ts";
 import type { GraphManifestSpec } from "../src/graph/nodes.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
@@ -193,6 +194,51 @@ describe("CLI graph-run MCP wiring", () => {
     const client = { allowedTools: ["read_file", "demo__ping", "write_file"], maxEffectClass: "opaque" as const, allowOutsideRoot: false };
     const out = applyClientEnvelope(manifest, client, baseline, (t) => t === "demo__ping");
     expect(out.planEnvelope?.allowedTools).toEqual(["read_file", "demo__ping"]);
+  });
+
+  test("unapproved build envelope defers MCP calls only when allowedTools admits them", () => {
+    const root = tempDir("koichi-mcp-run-envelope-");
+    const projectRoot = join(root, "project");
+    mkdirSync(projectRoot, { recursive: true });
+    const base = defaultCatalog().base;
+    const mcpTool = {
+      name: "demo__ping",
+      mcp: { server: "demo", tool: "ping", defHash: "hash-1" },
+      description: "ping demo",
+      inputSchema: base.tools.get("read_file")!.inputSchema,
+      schemaVersion: 1,
+      tier: "opaque" as const,
+      effectClass: "opaque" as const,
+      reversibility: "irreversible" as const,
+      taintsOutput: true,
+      classifyRange: ["opaque" as const],
+      classify: () => ({ effectClass: "opaque" as const, readOnly: false, grantKey: "demo__ping#hash-1", outsideWrite: false, runsProjectCode: false }),
+      validate: () => null,
+      run: async () => "ok",
+    };
+    const registry = Object.freeze({ ...base, hidden: (name: string) => (name === "demo__ping" ? mcpTool : undefined) });
+
+    const narrow = check("demo__ping", { path: "a" }, {
+      mode: "build",
+      envelopeDefersToTable: true,
+      projectRoot,
+      registry,
+      planEnvelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+    });
+    expect(narrow.verdict).toBe("ask");
+    expect(narrow.amendmentRequired).toBe(true);
+    expect(narrow.askScope).toBe("amendment");
+
+    const withBridge = check("demo__ping", { path: "a" }, {
+      mode: "build",
+      envelopeDefersToTable: true,
+      projectRoot,
+      registry,
+      planEnvelope: { allowedTools: ["read_file", "mcp_call"], maxEffectClass: "read", allowOutsideRoot: false },
+    });
+    expect(withBridge.verdict).toBe("ask");
+    expect(withBridge.amendmentRequired).toBeUndefined();
+    expect(withBridge.askScope).toBe("always_ask_class");
   });
 
   test("runWithMcpCleanup aborts and closes server and children on SIGINT", async () => {

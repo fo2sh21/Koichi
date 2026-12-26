@@ -31,7 +31,7 @@ import { classifyContext, finalClassification, runClassify } from "./classify.ts
 import { argHash, deniedHash, denialNote, denialReason, runAllowAll } from "./grants.ts";
 import { planCarveRoot } from "./plan-carve.ts";
 import { readBeforeWriteReason } from "../tools/read-set.ts";
-import { decidePlanEnvelope } from "./plan-envelope-check.ts";
+import { allowedToolsIncludes, decidePlanEnvelope } from "./plan-envelope-check.ts";
 import type { GrantAllowInput } from "./grant-verdict.ts";
 import { ALLOW_ALL, AUTO_TIER, runModeAsks } from "./mode-asks.ts";
 import { argsRepeatResults } from "./review/untrusted-args.ts";
@@ -370,8 +370,13 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     autoRoot,
   };
   const defers = opts.envelopeDefersToTable === true && permGate.tableDefaultAllow === true && !("verdict" in (runModeAsks({ ...modeAskInput, autoApprovedBy }) ?? {}));
-  // Unapproved default build envelopes cap at read, which would turn every MCP call into an amendment instead of a normal tool ask.
-  const mcpDefers = opts.envelopeDefersToTable === true && def.mcp !== undefined && opts.planHumanApproved !== true;
+  // Unapproved default build envelopes cap at read, so only defer when the envelope already admits MCP tools.
+  const mcpDefers =
+    opts.envelopeDefersToTable === true &&
+    def.mcp !== undefined &&
+    opts.planHumanApproved !== true &&
+    opts.planEnvelope !== undefined &&
+    allowedToolsIncludes(opts.planEnvelope.allowedTools, tool, true);
   if (opts.planEnvelope && !mcpDefers && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined, def.mcp !== undefined)) {
     const decided = decidePlanEnvelope(
       {
