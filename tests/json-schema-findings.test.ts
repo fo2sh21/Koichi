@@ -130,4 +130,18 @@ describe("prepared schema hardening", () => {
     };
     expect(() => jsonSchemaInput(schema)).toThrow("points outside itself");
   });
+
+  test("the size limit counts UTF-8 bytes", () => {
+    const schema = {
+      type: "object",
+      properties: { a: { type: "string", description: "\u{1f600}".repeat(120_000) } },
+    };
+    let message = "did not throw";
+    try {
+      jsonSchemaInput(schema);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("too large");
+  });
 });

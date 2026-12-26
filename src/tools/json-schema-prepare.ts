@@ -40,7 +40,7 @@ export interface PreparedSchema {
 /** Copies a stranger's schema into a form that is safe to compile, or throws with the reason it is not. */
 export function prepareSchema(raw: JsonObject): PreparedSchema {
   assertDepth(raw, 0);
-  if (JSON.stringify(raw).length > MAX_SCHEMA_BYTES) throw new Error("the schema is too large");
+  if (new TextEncoder().encode(JSON.stringify(raw)).length > MAX_SCHEMA_BYTES) throw new Error("the schema is too large");
   const unchecked: string[] = [];
   const drops = patternDrops(raw);
   const schema = walk(raw, unchecked, drops) as JsonObject;
