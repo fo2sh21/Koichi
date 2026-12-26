@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { escapeMarkers } from "../context/markers.ts";
+import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubSecrets } from "../core/event-log.ts";
 import { hasSecretValue } from "../core/scrub.ts";
 import { safeFetch, validateFetchUrl, type SafeFetchOptions, type SafeFetchResult } from "../net/ssrf.ts";
@@ -164,7 +164,7 @@ function trimSurrogate(text: string): string {
 }
 
 function escapeAttrUrl(url: string): string {
-  return escapeMarkers(url).replace(/["\r\n<>]/g, (ch) => {
+  return escapeUntrustedMarkers(url).replace(/["\r\n<>]/g, (ch) => {
     if (ch === '"') return "&quot;";
     if (ch === "<") return "&lt;";
     if (ch === ">") return "&gt;";
@@ -258,7 +258,7 @@ export function createWebFetchTool(deps?: WebFetchDeps): ToolDef {
       const scrubbed = scrubSecrets(rawText) as string;
       const bodyTruncated = scrubbed.length > maxChars;
       const sliced = bodyTruncated ? trimSurrogate(scrubbed.slice(0, maxChars)) : scrubbed;
-      const safeBody = escapeMarkers(sliced).replace(/<(\/?untrusted-web-content)/gi, "&lt;$1");
+      const safeBody = escapeUntrustedMarkers(sliced);
       const scrubbedUrl = scrubSecrets(res.url) as string;
       const safeUrl = escapeAttrUrl(scrubbedUrl);
 
