@@ -25,6 +25,34 @@ export interface McpConnections {
 
 type ApprovalState = { approved: true; hash: string } | { approved: false; hash: null };
 
+function partKey(key: string): string {
+  return key.startsWith("path ") ? `file ${key.slice(5)}` : key;
+}
+
+function partMap(parts: Readonly<Record<string, string>>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const [key, value] of Object.entries(parts)) map.set(partKey(key), value);
+  return map;
+}
+
+/** Files that did not exist when the item was approved and appeared while it started (pid files, logs). */
+function onlyNewFilesAdded(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): boolean {
+  const oldParts = partMap(before);
+  const newParts = partMap(after);
+  let added = false;
+  for (const key of new Set([...oldParts.keys(), ...newParts.keys()])) {
+    const oldValue = oldParts.get(key);
+    const newValue = newParts.get(key);
+    if (oldValue === newValue) continue;
+    if (oldValue === "missing" && newValue !== undefined && newValue !== "missing") {
+      added = true;
+      continue;
+    }
+    return false;
+  }
+  return added;
+}
+
 export function createMcpConnections(opts: McpConnectionsOptions): McpConnections {
   const { projectRoot, approvals, launcher, store, clientLimits } = opts;
   const approvalCache = new Map<string, ApprovalState>();
@@ -122,8 +150,13 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         ...(callCtx.signal ? { signal: callCtx.signal } : {}),
         ...(clientLimits ? { limits: clientLimits } : {}),
       });
-      const current = refreshApproval(entry, callCtx.projectRoot);
-      if (current === null || current !== approved) {
+      let stillApproved = false;
+      const now = launcher.inspectNow(entry.item, callCtx.projectRoot);
+      const stored = approvals.latest(entry.item.kind, entry.item.name);
+      if (stored && stored.hash === approved && (now.hash === approved || onlyNewFilesAdded(stored.parts, now.parts))) {
+        stillApproved = true;
+      }
+      if (!stillApproved) {
         await terminateMcpClient(client).catch(() => {});
         throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
       }

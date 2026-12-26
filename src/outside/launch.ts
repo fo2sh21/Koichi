@@ -95,13 +95,18 @@ export class OutsideLauncher {
 
   /** Reads the item from disk again and fails unless a person approved exactly this content. */
   approvedNow(item: OutsideItem, projectRoot: string): Inspected {
-    const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
-    const env = envWithoutRoots(this.opts.env ?? process.env, roots);
-    const seen = inspectItem(item, { projectRoot, env });
+    const seen = this.inspectNow(item, projectRoot);
     if (!this.opts.approvals.isApproved(item.kind, item.name, seen.hash)) {
       throw new NotApprovedError(`${item.kind} ${item.name} is off: ${this.opts.approvals.latest(item.kind, item.name) ? "it changed since it was approved" : "nobody has approved it"}`);
     }
     return seen;
+  }
+
+  /** Inspects the item as approvedNow does, without looking at the approvals file. */
+  inspectNow(item: OutsideItem, projectRoot: string): Inspected {
+    const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
+    const env = envWithoutRoots(this.opts.env ?? process.env, roots);
+    return inspectItem(item, { projectRoot, env });
   }
 
   start(item: OutsideItem, opts: StartOptions): OutsideProcess {

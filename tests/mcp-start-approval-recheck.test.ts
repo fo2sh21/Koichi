@@ -99,6 +99,30 @@ describe("approval is checked again before a started server is registered", () =
     expect((caught as Error).message).toContain("needs approval");
   }, 15_000);
 
+  test("a program file changed on disk without a new approval while starting is refused at once", async () => {
+    const { root, scriptPath, pidFile, item, conn } = setup("unapproved-change");
+    const startPromise = conn.ensureClient({ item }, { sessionId: "s1", projectRoot: root, mayStart: true, acceptClean: false });
+    const pid = Number(await waitForFile(pidFile));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    appendFileSync(scriptPath, "\n// changed on disk while starting without approval\n");
+    const result = await startPromise.then(
+      () => ({ resolved: true, err: null as unknown }),
+      (err: unknown) => ({ resolved: false, err }),
+    );
+    await conn.close();
+    expect(await gone(pid)).toBe(true);
+    expect(result.resolved).toBe(false);
+    expect((result.err as Error).message).toContain("needs approval");
+  }, 15_000);
+
+  test("a server that creates a file named in its arguments while starting stays approved", async () => {
+    const { root, pidFile, item, conn } = setup("pidfile-normal");
+    const res = await conn.ensureClient({ item }, { sessionId: "s1", projectRoot: root, mayStart: true, acceptClean: false });
+    expect(res.client.closed).toBe(false);
+    expect(Number(await waitForFile(pidFile))).toBeGreaterThan(0);
+    await conn.close();
+  }, 15_000);
+
   test("a program file changed and re-approved while starting stops the old server and refuses the client", async () => {
     const { root, stateDir, scriptPath, pidFile, item, conn } = setup("changed");
     const otherApprovals = new OutsideApprovals(stateDir);
