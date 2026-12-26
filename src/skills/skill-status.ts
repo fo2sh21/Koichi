@@ -291,10 +291,18 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
             : `skill "${status.name}" is turned off`;
       refusedFiles.set(key, status.state === "needs-approval" && checkBlocked ? fallback : (status.reason ?? fallback));
     }
-    if (!input.attended && status.layer === "project" && (status.state === "held" || (status.state === "needs-approval" && checkBlocked))) {
+    if (
+      !input.attended &&
+      status.layer === "project" &&
+      (status.state === "held" || status.state === "flagged" || status.state === "needs-approval")
+    ) {
+      const msg =
+        status.state === "needs-approval" && checkBlocked
+          ? `skill "${status.name}" needs a safety check (not run unattended)`
+          : (status.reason ?? `skill "${status.name}" needs a safety check (not run unattended)`);
       runtimeWarnings.push({
         path: join(status.dir, "SKILL.md"),
-        message: status.state === "held" ? (status.reason ?? `skill "${status.name}" needs a safety check`) : `skill "${status.name}" needs a safety check (not run unattended)`,
+        message: msg,
       });
     }
   }
