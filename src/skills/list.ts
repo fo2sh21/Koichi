@@ -1,0 +1,169 @@
+import { escapeMarkers } from "../context/markers.ts";
+import { estimateTokens } from "../context/measure.ts";
+import type { Skill } from "./types.ts";
+
+const DESCRIPTION_LIMIT = 200;
+const CUT_MARK = "…(cut)";
+const WINDOW_BUDGET_DIVISOR = 100;
+
+export type SkillOpenCounts = ReadonlyMap<string, number> | Readonly<Record<string, number>>;
+export type SkillPinned =
+  | ReadonlySet<string>
+  | readonly string[]
+  | ReadonlyMap<string, unknown>
+  | Readonly<Record<string, unknown>>;
+
+export interface SkillListInput {
+  skills: readonly Skill[];
+  windowTokens: number;
+  opens?: SkillOpenCounts;
+  pinned?: SkillPinned;
+}
+
+interface Entry {
+  skill: Skill;
+  pinned: boolean;
+  opens: number;
+  full: string;
+  bare: string;
+  withDescription: boolean;
+  kept: boolean;
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function escapeSkillText(text: string): string {
+  return escapeMarkers(text).replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
+}
+
+function displayName(skill: Skill): string {
+  const raw = typeof skill.name === "string" ? skill.name : String(skill.name ?? "");
+  return escapeSkillText(oneLine(raw));
+}
+
+function displayDescription(skill: Skill): string {
+  const raw = typeof skill.description === "string" ? skill.description : String(skill.description ?? "");
+  const flat = oneLine(raw);
+  const chars = Array.from(flat);
+  const cut = chars.length > DESCRIPTION_LIMIT ? chars.slice(0, DESCRIPTION_LIMIT).join("") + CUT_MARK : flat;
+  return escapeSkillText(cut);
+}
+
+function readOpens(opens?: SkillOpenCounts): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!opens) return out;
+  const mapLike = opens as ReadonlyMap<string, number>;
+  if (typeof mapLike.get === "function" && typeof mapLike.entries === "function") {
+    for (const [name, count] of mapLike.entries()) {
+      if (typeof name !== "string") continue;
+      out.set(name, typeof count === "number" && Number.isFinite(count) ? Math.max(0, count) : 0);
+    }
+    return out;
+  }
+  for (const [name, count] of Object.entries(opens as Readonly<Record<string, number>>)) {
+    out.set(name, typeof count === "number" && Number.isFinite(count) ? Math.max(0, count) : 0);
+  }
+  return out;
+}
+
+function readPinned(pinned?: SkillPinned): Set<string> {
+  const out = new Set<string>();
+  if (!pinned) return out;
+  const mapLike = pinned as ReadonlyMap<string, unknown>;
+  if (typeof mapLike.get === "function" && typeof mapLike.entries === "function") {
+    for (const name of mapLike.keys()) if (typeof name === "string") out.add(name);
+    return out;
+  }
+  if (typeof pinned !== "string" && typeof (pinned as Iterable<string>)[Symbol.iterator] === "function") {
+    for (const name of pinned as Iterable<string>) if (typeof name === "string") out.add(name);
+    return out;
+  }
+  if (typeof pinned === "object") {
+    for (const [name, on] of Object.entries(pinned as Readonly<Record<string, unknown>>)) if (on) out.add(name);
+  }
+  return out;
+}
+
+function moreLine(count: number): string {
+  const noun = count === 1 ? "skill" : "skills";
+  return `${count} more ${noun} can be found by searching with the \`skill\` tool.`;
+}
+
+export function skillListText(input: SkillListInput): string {
+  const { skills, windowTokens } = input;
+  if (!Array.isArray(skills) || skills.length === 0) return "";
+  if (!Number.isFinite(windowTokens) || windowTokens <= 0) return "";
+  const budget = Math.floor(windowTokens / WINDOW_BUDGET_DIVISOR);
+  if (budget <= 0) return "";
+
+  const opens = readOpens(input.opens);
+  const pinned = readPinned(input.pinned);
+  const entries: Entry[] = skills.map((skill) => {
+    const name = displayName(skill);
+    const description = displayDescription(skill);
+    const bare = `- ${name}`;
+    const full = description.length > 0 ? `${bare}: ${description}` : bare;
+    return {
+      skill,
+      pinned: pinned.has(skill.name),
+      opens: opens.get(skill.name) ?? 0,
+      full,
+      bare,
+      withDescription: description.length > 0,
+      kept: true,
+    };
+  });
+
+  entries.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    if (a.opens !== b.opens) return b.opens - a.opens;
+    return (
+      compareText(a.skill.name, b.skill.name) ||
+      compareText(a.skill.layer, b.skill.layer) ||
+      compareText(a.skill.hash, b.skill.hash) ||
+      compareText(a.full, b.full)
+    );
+  });
+
+  const render = (): string => {
+    const lines = ["<untrusted-skills>"];
+    let missing = 0;
+    for (const entry of entries) {
+      if (!entry.kept) {
+        missing++;
+        continue;
+      }
+      lines.push(entry.withDescription ? entry.full : entry.bare);
+    }
+    if (missing > 0) lines.push(moreLine(missing));
+    lines.push("</untrusted-skills>");
+    return lines.join("\n");
+  };
+
+  const fits = (text: string): boolean => estimateTokens(text) <= budget;
+  let text = render();
+  if (fits(text)) return text;
+
+  const leastUsedFirst = [...entries].reverse();
+  for (const entry of leastUsedFirst) {
+    if (!entry.withDescription) continue;
+    entry.withDescription = false;
+    text = render();
+    if (fits(text)) return text;
+  }
+  for (const entry of leastUsedFirst) {
+    if (!entry.kept) continue;
+    entry.kept = false;
+    text = render();
+    if (fits(text)) return text;
+  }
+
+  const wrapperOnly = "<untrusted-skills>\n</untrusted-skills>";
+  return fits(wrapperOnly) ? wrapperOnly : "";
+}
