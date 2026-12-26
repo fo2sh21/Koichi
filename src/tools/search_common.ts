@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
+import { RE2JS } from "re2js";
 import { APP_DIR, LEGACY_APP_DIRS } from "../core/app-name.ts";
 import { containedIn, isSecretPath, norm } from "./contracts.ts";
 
@@ -61,7 +62,7 @@ export function isLinkLike(full: string, lst: { isSymbolicLink(): boolean; isDir
   }
 }
 
-export function globToRegExp(glob: string): RegExp {
+export function globToRegExp(glob: string): RE2JS {
   let re = "^";
   let i = 0;
   while (i < glob.length) {
@@ -92,12 +93,24 @@ export function globToRegExp(glob: string): RegExp {
     else re += c;
     i++;
   }
-  return new RegExp(re + "$");
+  return RE2JS.compile(re + "$");
+}
+
+const compiledGlobs = new Map<string, RE2JS>();
+
+function compiledGlob(glob: string): RE2JS {
+  let found = compiledGlobs.get(glob);
+  if (found === undefined) {
+    if (compiledGlobs.size >= 100) compiledGlobs.clear();
+    found = globToRegExp(glob);
+    compiledGlobs.set(glob, found);
+  }
+  return found;
 }
 
 export function matchesGlob(relForwardPath: string, glob: string): boolean {
   const target = glob.includes("/") ? relForwardPath : relForwardPath.slice(relForwardPath.lastIndexOf("/") + 1);
-  return globToRegExp(glob).test(target);
+  return compiledGlob(glob).test(target);
 }
 
 export function foldList<T>(items: readonly T[], maxChars: number): { kept: T[]; omitted: number } {
