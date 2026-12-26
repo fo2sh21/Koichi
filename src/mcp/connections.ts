@@ -35,11 +35,16 @@ interface LiveClient {
   root: string;
 }
 
+interface PendingStart {
+  controller: AbortController;
+  promise: Promise<{ client: McpClient; itemHash: string }>;
+}
+
 export function createMcpConnections(opts: McpConnectionsOptions): McpConnections {
   const { projectRoot, approvals, launcher, store, clientLimits } = opts;
   const approvalCache = new Map<string, ApprovalState>();
   const clients = new Map<string, LiveClient>();
-  const starting = new Map<string, Promise<{ client: McpClient; itemHash: string }>>();
+  const starting = new Map<string, PendingStart>();
   let serviceClosed = false;
 
   const clientKey = (sessionId: string, server: string): string => `${sessionId}\0${server}`;
@@ -174,6 +179,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
   const ensureClient = async (entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }> => {
     const server = entry.item.name;
     const key = clientKey(callCtx.sessionId, server);
+    if (serviceClosed) throw new Error("Koichi is shutting down.");
     const live = liveClientFor(callCtx.sessionId, server);
     if (live) {
       const rec = clients.get(key)!;
@@ -181,38 +187,53 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       await dropClient(callCtx.sessionId, server);
     }
     const inflight = starting.get(key);
-    if (inflight) return inflight;
-    if (serviceClosed) throw new Error("Koichi is shutting down.");
+    if (inflight) return inflight.promise;
+
+    const controller = new AbortController();
+    const callerSignal = callCtx.signal;
+    const onCallerAbort = () => controller.abort(callerSignal?.reason);
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort(callerSignal.reason);
+      else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
 
     const startPromise = (async () => {
-      const checked = checkFull(entry, callCtx.projectRoot);
-      if (!checked) throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
-      const approved = checked.hash;
-      const prior = loadRemembered(server, approved);
-      const client = await openMcpClient({
-        launcher,
-        item: entry.item,
-        sessionId: callCtx.sessionId,
-        projectRoot: callCtx.projectRoot,
-        ...(prior?.protocol === "legacy" ? { protocolHint: "legacy" as const } : {}),
-        ...(callCtx.signal ? { signal: callCtx.signal } : {}),
-        ...(clientLimits ? { limits: clientLimits } : {}),
-      });
-      if (!launcher.stillApproved(entry.item, callCtx.projectRoot, approved, checked.codeHash)) {
-        await terminateMcpClient(client).catch(() => {});
-        const healthy = pruneLive(server, entry.item, callCtx.projectRoot);
-        if (healthy.length === 0) approvalCache.set(server, { approved: false, hash: null });
-        throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+      try {
+        const checked = checkFull(entry, callCtx.projectRoot);
+        if (!checked) throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+        const approved = checked.hash;
+        const prior = loadRemembered(server, approved);
+        const client = await openMcpClient({
+          launcher,
+          item: entry.item,
+          sessionId: callCtx.sessionId,
+          projectRoot: callCtx.projectRoot,
+          ...(prior?.protocol === "legacy" ? { protocolHint: "legacy" as const } : {}),
+          signal: controller.signal,
+          ...(clientLimits ? { limits: clientLimits } : {}),
+        });
+        if (serviceClosed || controller.signal.aborted) {
+          await terminateMcpClient(client).catch(() => {});
+          throw new Error(serviceClosed ? "Koichi is shutting down." : "starting the server was cancelled");
+        }
+        if (!launcher.stillApproved(entry.item, callCtx.projectRoot, approved, checked.codeHash)) {
+          await terminateMcpClient(client).catch(() => {});
+          const healthy = pruneLive(server, entry.item, callCtx.projectRoot);
+          if (healthy.length === 0) approvalCache.set(server, { approved: false, hash: null });
+          throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+        }
+        if (serviceClosed || controller.signal.aborted) {
+          await terminateMcpClient(client).catch(() => {});
+          throw new Error(serviceClosed ? "Koichi is shutting down." : "starting the server was cancelled");
+        }
+        clients.set(key, { client, item: entry.item, itemHash: approved, codeHash: checked.codeHash, root: callCtx.projectRoot });
+        return { client, itemHash: approved };
+      } finally {
+        callerSignal?.removeEventListener("abort", onCallerAbort);
       }
-      if (serviceClosed) {
-        await client.close().catch(() => {});
-        throw new Error("Koichi is shutting down.");
-      }
-      clients.set(key, { client, item: entry.item, itemHash: approved, codeHash: checked.codeHash, root: callCtx.projectRoot });
-      return { client, itemHash: approved };
     })();
 
-    starting.set(key, startPromise);
+    starting.set(key, { controller, promise: startPromise });
     try {
       return await startPromise;
     } finally {
@@ -232,7 +253,9 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
 
     async stopSession(sessionId) {
       const prefix = `${sessionId}\0`;
-      await Promise.all([...starting].filter(([k]) => k.startsWith(prefix)).map(([, p]) => p.catch(() => {})));
+      const pending = [...starting].filter(([k]) => k.startsWith(prefix)).map(([, s]) => s);
+      for (const s of pending) s.controller.abort();
+      await Promise.allSettled(pending.map((s) => s.promise));
       const toClose: McpClient[] = [];
       for (const [key, rec] of clients) {
         if (!key.startsWith(prefix)) continue;
@@ -247,7 +270,9 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     async close() {
       serviceClosed = true;
       stopListening();
-      await Promise.allSettled([...starting.values()]);
+      const pending = [...starting.values()];
+      for (const s of pending) s.controller.abort();
+      await Promise.allSettled(pending.map((s) => s.promise));
       const toClose = [...clients.values()].map((rec) => rec.client);
       clients.clear();
       approvalCache.clear();
