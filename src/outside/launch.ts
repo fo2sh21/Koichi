@@ -84,6 +84,7 @@ export class OutsideLauncher {
   private readonly running = new Set<Running>();
   private readonly finishing = new Set<Promise<void>>();
   private readonly stopListening: () => void;
+  private readonly codeFileCache = new Map<string, { signature: string; digest: string }>();
   private recheck: ReturnType<typeof setInterval> | null = null;
   private closed = false;
 
@@ -110,12 +111,14 @@ export class OutsideLauncher {
     return inspectItem(item, { projectRoot, env });
   }
 
-  /** True while the newest approval is still the one the server started with and only definition or code files could have changed its code hash. */
+  /** True while the newest approval is still the one the server started with and the definition and code files are unchanged. */
   stillApproved(item: OutsideItem, projectRoot: string, startedHash: string, startedCodeHash: string): boolean {
     try {
       const latest = this.opts.approvals.latest(item.kind, item.name);
       if (!latest || latest.hash !== startedHash) return false;
-      return this.inspectNow(item, projectRoot).codeHash === startedCodeHash;
+      const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
+      const env = envWithoutRoots(this.opts.env ?? process.env, roots);
+      return inspectItem(item, { projectRoot, env, codeFileCache: this.codeFileCache }).codeHash === startedCodeHash;
     } catch {
       return false;
     }

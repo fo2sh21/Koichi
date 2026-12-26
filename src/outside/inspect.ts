@@ -31,6 +31,8 @@ export interface InspectOptions {
   /** The folder of the running session, whose programs a bare name must never find. */
   readonly projectRoot: string;
   readonly env?: NodeJS.ProcessEnv;
+  /** Only for checks of a running program; starts never pass this. */
+  readonly codeFileCache?: Map<string, { signature: string; digest: string }>;
 }
 
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py)$/;
@@ -247,7 +249,22 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
   const addFile = (label: string, abs: string, code = false): void => {
     const key = `file ${label}`;
-    const digest = hashFile(abs, item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined, label);
+    const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
+    let digest: string | undefined;
+    const cache = code ? opts.codeFileCache : undefined;
+    if (cache) {
+      const st = statSync(abs, { bigint: true });
+      const signature = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+      const hit = cache.get(abs);
+      if (hit?.signature === signature) digest = hit.digest;
+      if (digest === undefined) {
+        if (cache.size >= 1_000) cache.clear();
+        digest = hashFile(abs, maxBytes, label);
+        cache.set(abs, { signature, digest });
+      }
+    } else {
+      digest = hashFile(abs, maxBytes, label);
+    }
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
     if (code) codeKeys.add(key);
@@ -363,10 +380,7 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   if (item.run.type === "program") ({ pins, warnings, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: item.layer === "user" ? "user" : "project", parts }));
   const files: Record<string, string> = {};
-  for (const key of [...codeKeys].sort()) {
-    const value = parts[key];
-    if (value !== undefined) files[key] = value;
-  }
+  for (const key of [...codeKeys].sort()) if (parts[key] !== undefined) files[key] = parts[key];
   const codeHash = sha256Hex(
     canonical({
       kind: item.kind,
