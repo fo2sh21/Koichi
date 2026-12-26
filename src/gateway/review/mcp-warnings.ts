@@ -88,10 +88,21 @@ import { escapeUntrustedMarkers } from "../../context/markers.ts";
 import { sanitizeText } from "../../core/text-sanitize.ts";
 import { scrubText } from "./input.ts";
 
-const MAX_SCAN_DEPTH = 6;
-const MAX_SCAN_KEYS = 200;
+const MAX_SCAN_DEPTH = 64;
+const MAX_ARG_KEYS = 2_000;
+const MAX_ARG_NODES = 20_000;
+const MAX_SCHEMA_KEYS = 2_000;
+const MAX_SCHEMA_NODES = 20_000;
 const MAX_FIELD_NAME_CHARS = 80;
 const CUT_MARK = "…(cut)";
+const TRUNCATED_LINE = "Warning: the fields could not all be checked; look at the arguments yourself.";
+
+interface ScanState {
+  keys: number;
+  nodes: number;
+  truncated: boolean;
+  refs: Set<string>;
+}
 
 function printableFieldName(raw: string): string {
   const flat = scrubText(sanitizeText(raw)).replace(/\s+/g, " ").trim();
@@ -109,35 +120,115 @@ function nameTokens(name: string): string[] {
     .filter((t) => t.length > 0);
 }
 
-function collectArgKeys(value: unknown, out: string[], depth: number, state: { seen: number }): void {
-  if (depth > MAX_SCAN_DEPTH || state.seen >= MAX_SCAN_KEYS || value === null || typeof value !== "object") return;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function collectArgKeys(value: unknown, out: string[], depth: number, state: ScanState): void {
+  if (state.truncated || value === null || typeof value !== "object") return;
+  if (depth > MAX_SCAN_DEPTH || ++state.nodes > MAX_ARG_NODES) {
+    state.truncated = true;
+    return;
+  }
   if (Array.isArray(value)) {
     for (const item of value) {
-      if (state.seen >= MAX_SCAN_KEYS) break;
+      if (state.truncated) return;
       collectArgKeys(item, out, depth + 1, state);
     }
     return;
   }
   for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-    if (state.seen >= MAX_SCAN_KEYS) break;
-    state.seen++;
+    if (state.keys >= MAX_ARG_KEYS) {
+      state.truncated = true;
+      return;
+    }
+    state.keys++;
     out.push(key);
     collectArgKeys(val, out, depth + 1, state);
+    if (state.truncated) return;
   }
 }
 
-function collectSchemaKeys(schema: Record<string, unknown> | undefined, out: string[], depth: number, state: { seen: number }): void {
-  if (!schema || depth > MAX_SCAN_DEPTH || state.seen >= MAX_SCAN_KEYS) return;
+const CHILD_SCHEMA_KEYS = ["anyOf", "oneOf", "allOf", "prefixItems"] as const;
+const SINGLE_SCHEMA_KEYS = ["additionalProperties", "if", "then", "else"] as const;
+const SCHEMA_MAP_KEYS = ["patternProperties", "$defs", "definitions"] as const;
+
+function resolveLocalRef(root: Record<string, unknown>, ref: string): Record<string, unknown> | undefined {
+  if (ref === "#") return root;
+  if (!ref.startsWith("#/")) return undefined;
+  let node: unknown = root;
+  for (const rawPart of ref.slice(2).split("/")) {
+    let part: string;
+    try {
+      part = decodeURIComponent(rawPart).replace(/~1/g, "/").replace(/~0/g, "~");
+    } catch {
+      return undefined;
+    }
+    if (!isRecord(node) || part === "__proto__" || part === "constructor" || part === "prototype" || !Object.hasOwn(node, part)) return undefined;
+    node = node[part];
+  }
+  return isRecord(node) ? node : undefined;
+}
+
+function collectSchemaKeys(schema: unknown, root: Record<string, unknown>, out: string[], depth: number, state: ScanState): void {
+  if (state.truncated || !isRecord(schema)) return;
+  if (depth > MAX_SCAN_DEPTH || ++state.nodes > MAX_SCHEMA_NODES) {
+    state.truncated = true;
+    return;
+  }
+  const ref = schema.$ref;
+  if (typeof ref === "string" && !state.refs.has(ref)) {
+    state.refs.add(ref);
+    collectSchemaKeys(resolveLocalRef(root, ref), root, out, depth + 1, state);
+  }
   const props = schema.properties;
-  if (typeof props === "object" && props !== null && !Array.isArray(props)) {
-    for (const [key, val] of Object.entries(props as Record<string, unknown>)) {
-      if (state.seen >= MAX_SCAN_KEYS) break;
-      state.seen++;
+  if (isRecord(props)) {
+    for (const [key, val] of Object.entries(props)) {
+      if (state.keys >= MAX_SCHEMA_KEYS) {
+        state.truncated = true;
+        return;
+      }
+      state.keys++;
       out.push(key);
-      if (typeof val === "object" && val !== null && !Array.isArray(val)) {
-        collectSchemaKeys(val as Record<string, unknown>, out, depth + 1, state);
+      collectSchemaKeys(val, root, out, depth + 1, state);
+      if (state.truncated) return;
+    }
+  }
+  for (const keyword of SCHEMA_MAP_KEYS) {
+    const map = schema[keyword];
+    if (!isRecord(map)) continue;
+    for (const val of Object.values(map)) {
+      collectSchemaKeys(val, root, out, depth + 1, state);
+      if (state.truncated) return;
+    }
+  }
+  for (const keyword of SINGLE_SCHEMA_KEYS) {
+    const child = schema[keyword];
+    if (isRecord(child)) {
+      collectSchemaKeys(child, root, out, depth + 1, state);
+      if (state.truncated) return;
+    }
+  }
+  for (const keyword of CHILD_SCHEMA_KEYS) {
+    const list = schema[keyword];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (isRecord(item)) {
+        collectSchemaKeys(item, root, out, depth + 1, state);
+        if (state.truncated) return;
       }
     }
+  }
+  const items = schema.items;
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (isRecord(item)) {
+        collectSchemaKeys(item, root, out, depth + 1, state);
+        if (state.truncated) return;
+      }
+    }
+  } else if (isRecord(items)) {
+    collectSchemaKeys(items, root, out, depth + 1, state);
   }
 }
 
@@ -149,9 +240,11 @@ export function mcpWarnings(toolName: string, args: unknown, schema?: Record<str
   const localName = toolName.includes("__") ? toolName.slice(toolName.indexOf("__") + 2) : toolName;
   const matchedVerbs = [...new Set(nameTokens(localName).filter((t) => WRITE_VERBS.has(t)))];
   const fieldNames: string[] = [];
-  const state = { seen: 0 };
-  collectArgKeys(args, fieldNames, 0, state);
-  collectSchemaKeys(schema, fieldNames, 0, state);
+  const argState: ScanState = { keys: 0, nodes: 0, truncated: false, refs: new Set() };
+  const schemaState: ScanState = { keys: 0, nodes: 0, truncated: false, refs: new Set() };
+  collectArgKeys(args, fieldNames, 0, argState);
+  const schemaRoot = isRecord(schema) ? schema : undefined;
+  if (schemaRoot) collectSchemaKeys(schemaRoot, schemaRoot, fieldNames, 0, schemaState);
   const matchedFields = [
     ...new Set(
       fieldNames
@@ -168,5 +261,6 @@ export function mcpWarnings(toolName: string, args: unknown, schema?: Record<str
   if (matchedFields.length > 0) {
     lines.push(`Warning: fields include sensitive names (${matchedFields.join(", ")}).`);
   }
+  if (argState.truncated || schemaState.truncated) lines.push(TRUNCATED_LINE);
   return lines;
 }
