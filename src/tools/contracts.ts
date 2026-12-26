@@ -1,4 +1,5 @@
 import type { SqlDb } from "../core/sqlite.ts";
+import type { GuideCheckFn, GuideSet } from "../guides/service.ts";
 import type { SkillOpenWho, SkillSet } from "../skills/skill-set.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
 import type { SeenSpan } from "./seen-reads.ts";
@@ -86,6 +87,7 @@ export interface ToolContext {
   extraProjectRoots?: readonly string[];
   autoTier?: boolean;
   runId?: string;
+  sessionId?: string;
   editPolicy?: "exact" | "cascade";
   allowedTools?: readonly string[];
   knownTools?: readonly string[];
@@ -95,6 +97,8 @@ export interface ToolContext {
   inScript?: boolean;
   taintLookup?: (tool: string, args: unknown) => boolean;
   skills?: SkillSet;
+  guides?: GuideSet;
+  guideCheck?: GuideCheckFn;
   touchedPaths?: readonly string[];
   skillOpens?: ReadonlyMap<string, number>;
   onSkillOpened?: (info: { name: string; hash: string; who: SkillOpenWho }) => void;

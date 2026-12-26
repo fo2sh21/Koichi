@@ -11,6 +11,7 @@ import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.t
 import { runScriptTool } from "./run_script.ts";
 import { searchCorpusSymbols } from "./search-corpus-symbols.ts";
 import { skillTool } from "./skill.ts";
+import { guideTool } from "./guide.ts";
 import { TOOLSETS } from "./toolsets.ts";
 
 export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
@@ -33,6 +34,7 @@ export interface ToolCatalog {
   readonly knownTools: ReadonlySet<string>;
   forCodeGraph(cg: CodeGraphShape | undefined): ToolRegistry;
   withSkill(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
+  withGuide(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
 }
 
 export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef[] = []): ToolCatalog {
@@ -45,11 +47,12 @@ export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef
 function catalogOf(base: ToolRegistry): ToolCatalog {
   const built = new Map<string, ToolRegistry>();
   const withSkills = new WeakMap<ToolRegistry, ToolRegistry>();
+  const withGuides = new WeakMap<ToolRegistry, ToolRegistry>();
   let known: ReadonlySet<string> | undefined;
   const catalog: ToolCatalog = {
     base,
     get knownTools() {
-      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name]));
+      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name, guideTool.name]));
     },
     withSkill(baseRegistry, enabled) {
       if (!enabled || baseRegistry.tools.has(skillTool.name)) return baseRegistry;
@@ -57,6 +60,15 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
       if (!reg) {
         reg = createRegistry([...baseRegistry.tools.values(), skillTool]);
         withSkills.set(baseRegistry, reg);
+      }
+      return reg;
+    },
+    withGuide(baseRegistry, enabled) {
+      if (!enabled || baseRegistry.tools.has(guideTool.name)) return baseRegistry;
+      let reg = withGuides.get(baseRegistry);
+      if (!reg) {
+        reg = createRegistry([...baseRegistry.tools.values(), guideTool]);
+        withGuides.set(baseRegistry, reg);
       }
       return reg;
     },

@@ -6,6 +6,7 @@ import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.
 import { editPolicyOf } from "../../providers/profiles.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
 import { captureAuthoredSnapshot, recordAuthoredAfterWrite, type AuthoredWriteSnapshot } from "../../skills/authored-write.ts";
+import { checkGuideOutput } from "./guide-check.ts";
 import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
@@ -383,6 +384,15 @@ export async function dispatchSingleTool(
       }
     }
     const editPolicy = opts.profile ? editPolicyOf(opts.profile) : undefined;
+    const guideCtx =
+      toolName === "guide" && opts.guides
+        ? {
+            guides: opts.guides,
+            ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+            guideCheck: (info: { name: string; description: string; scrubbedText: string; hash: string; signal?: AbortSignal }) =>
+              checkGuideOutput(rc, nodeId, info),
+          }
+        : undefined;
     const skillCtx = opts.skills
       ? {
           refusedSkillFile: (abs: string) => opts.skills!.refusedFile(abs),
@@ -439,6 +449,7 @@ export async function dispatchSingleTool(
               ...(scriptCaller ? { script: scriptCaller } : {}),
               ...(byScript ? { inScript: true } : {}),
               ...(skillCtx ?? {}),
+              ...(guideCtx ?? {}),
               taintLookup,
             }),
           ),
