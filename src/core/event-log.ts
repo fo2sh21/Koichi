@@ -1078,7 +1078,7 @@ function hasUnknownCostTurnInWindow(db: Database, runId: string, lastResetSeq: n
   return (
     q(
       db,
-      "SELECT 1 FROM events WHERE run_id = ? AND seq > ? AND json_valid(payload) AND json_extract(payload, '$.usageEstimated') = 1 AND ((kind = 'model.turn' AND actor = 'model') OR (kind = 'model.response' AND actor = 'kernel' AND json_extract(payload, '$.purpose') = 'summary')) LIMIT 1",
+      "SELECT 1 FROM events WHERE run_id = ? AND seq > ? AND json_valid(payload) AND json_extract(payload, '$.usageEstimated') = 1 AND ((kind = 'model.turn' AND actor = 'model') OR (kind = 'model.response' AND actor = 'kernel' AND json_extract(payload, '$.purpose') IN ('summary', 'skill_check', 'skill_pair'))) LIMIT 1",
     ).get(runId, lastResetSeq) != null
   );
 }

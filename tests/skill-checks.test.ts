@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { resolveSkillsConfig } from "../src/config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../src/config/trust.ts";
 import { sha256Hex } from "../src/core/state-dir.ts";
-import { budgetStatus, openLog, readRun } from "../src/core/event-log.ts";
+import { appendEvent, budgetStatus, budgetWindowStatus, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { runGraph } from "../src/graph/executor.ts";
@@ -390,5 +390,17 @@ describe("turn-start skill checks", () => {
       .map((e) => (JSON.parse(e.payload) as { model?: string }).model);
     expect(checkReqModels).toEqual(["primary-m", "second-m"]);
     skills.close();
+  });
+
+  test("budgetWindowStatus counts unknown-cost skill_check and skill_pair responses", () => {
+    for (const purpose of ["skill_check", "skill_pair"] as const) {
+      const db = openLog(":memory:");
+      startRun(db, "r-est", { tier: "plan", profile: "coding", maxCostUsd: 1 });
+      expect(budgetWindowStatus(db, "r-est").reasons).not.toContain("cost_unknown");
+      appendEvent(db, "r-est", "model.response", { purpose, usageEstimated: true }, { actor: "kernel", costUsd: null });
+      const win = budgetWindowStatus(db, "r-est");
+      expect(win.reasons).toContain("cost_unknown");
+      expect(win.shouldPause).toBe(true);
+    }
   });
 });
