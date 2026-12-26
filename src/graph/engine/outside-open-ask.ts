@@ -209,6 +209,47 @@ export function guideOutsideOpenRequest(
   };
 }
 
+const HELD_APPROVAL_ID = /^held:.+:h(\d+)$/;
+
+/** True when a `heldReplay` approval id answered an MCP server card rather than the call itself. */
+export function isHeldMcpServerApproval(db: Database, approvalId: string | undefined): boolean {
+  if (!approvalId) return false;
+  const match = HELD_APPROVAL_ID.exec(approvalId);
+  if (!match) return false;
+  const heldId = Number(match[1]);
+  if (!Number.isSafeInteger(heldId)) return false;
+  try {
+    const row = db
+      .query("SELECT json_extract(payload, '$.outsideItem') AS outsideItem FROM events WHERE id = ? AND kind = 'action.held'")
+      .get(heldId) as { outsideItem: string | null } | null;
+    if (!row?.outsideItem) return false;
+    return parseOutsideItemRef(parseJson(row.outsideItem))?.kind === "mcp-server";
+  } catch {
+    return false;
+  }
+}
+
+/** True when resuming from an MCP server card (direct pause or `heldReplay`), so its approval never answers the call. */
+export function isResumingMcpServerCard(
+  db: Database,
+  runId: string,
+  outsideShownHash: string | undefined,
+  approvalId: string | undefined,
+): boolean {
+  if (isHeldMcpServerApproval(db, approvalId)) return true;
+  if (outsideShownHash === undefined) return false;
+  try {
+    const row = db
+      .query("SELECT json_extract(payload, '$.outsideItem') AS outsideItem FROM events WHERE run_id = ? AND kind = 'run.paused' ORDER BY seq DESC LIMIT 1")
+      .get(runId) as { outsideItem: string | null } | null;
+    if (!row?.outsideItem) return false;
+    const ref = parseOutsideItemRef(parseJson(row.outsideItem));
+    return ref?.kind === "mcp-server" && ref.hash === outsideShownHash;
+  } catch {
+    return false;
+  }
+}
+
 /** Builds an OutsideOpenRequest for an unapproved MCP server needed by a bridge search or server tool call. */
 export function mcpOutsideOpenRequest(
   rc: RunContext,

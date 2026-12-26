@@ -33,6 +33,7 @@ import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
 import {
   guideOutsideOpenRequest,
+  isResumingMcpServerCard,
   mcpOutsideOpenRequest,
   resolveOutsideOpenAsk,
   skillOutsideOpenRequest,
@@ -155,6 +156,9 @@ export async function dispatchSingleTool(
   rc.singleUseOutsideApprover = undefined;
   const outsideShownHashToUse = rc.singleUseOutsideHash;
   rc.singleUseOutsideHash = undefined;
+  // R2: an answer to an MCP server card never answers the call itself; skills and guides behave as before.
+  const isMcpServerResume = isResumingMcpServerCard(db, runId, outsideShownHashToUse, approvalToUse);
+  const callApprovalId = isMcpServerResume ? undefined : approvalToUse;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
   const gateCheck = (): Verdict => toolsetError !== null
@@ -171,7 +175,7 @@ export async function dispatchSingleTool(
     // Constraints declared by the sub-graphs now running apply on top of the graph's own; same-id
     // entries are all checked, so the tighter version wins.
     constraints: declaredConstraints(rc),
-    humanApprovalId: approvalToUse,
+    humanApprovalId: callApprovalId,
     amendmentApproved: amendToUse,
     nodeReversibility,
     stateDir: opts.stateDir,
@@ -214,7 +218,13 @@ export async function dispatchSingleTool(
       ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
       ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
     });
-    if (outsideVerdict) verdict = outsideVerdict;
+    if (outsideVerdict) {
+      verdict = outsideVerdict;
+    } else if (outsideReq.kind === "mcp-server" && verdict.verdict === "deny" && verdict.reason === `unknown tool: ${toolName}`) {
+      execVerdict = gateCheck();
+      verdict = phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
+      verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
+    }
   }
   const calledDef = getTool(rcRegistry(rc), toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
@@ -333,7 +343,7 @@ export async function dispatchSingleTool(
         reversibility: effectiveReversibility,
         args: formatted.logArgs,
         absHash: verdict.abs ? hashCanonicalPath(verdict.abs) : null,
-        humanApprovalId: approvalToUse ?? null,
+        humanApprovalId: callApprovalId ?? null,
         ...(verdict.autoApprovedBy ? { autoApprovedBy: verdict.autoApprovedBy } : {}),
         ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
         ...(verdict.reviewerModel ? { reviewerModel: verdict.reviewerModel } : {}),
@@ -364,7 +374,7 @@ export async function dispatchSingleTool(
       : opts.outsideRootPolicy?.allowedRoots;
   const policyTamperChecked = isTamperCheckedRunCmd(toolName, frozenArgs, verdict.classification?.readOnly);
   const policySnap = policyTamperChecked ? snapshotPolicyFiles(opts.projectRoot) : null;
-  const policyHumanApproved = approvalToUse != null;
+  const policyHumanApproved = callApprovalId != null;
   const checkForegroundPolicyTamper = (): PolicyTamper[] =>
     policySnap
       ? handleRunCmdPolicyTamper({
@@ -460,7 +470,7 @@ export async function dispatchSingleTool(
               ...(opts.scratchDir ? { scratchDir: opts.scratchDir } : {}),
               ...(editPolicy !== undefined ? { editPolicy } : {}),
               approvedBy:
-                approvalToUse ??
+                callApprovalId ??
                 verdict.autoApprovedBy ??
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
@@ -645,7 +655,7 @@ export async function dispatchSingleTool(
     args: frozenArgs,
     output,
     effectiveReversibility,
-    approvalToUse,
+    approvalToUse: callApprovalId,
     proposalEventId,
     approvedEv,
     toolCallId,
