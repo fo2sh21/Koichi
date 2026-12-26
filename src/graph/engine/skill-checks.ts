@@ -1,9 +1,13 @@
 import type { SkillsConfig } from "../../config/operator.ts";
+import { estimateTokens } from "../../context/measure.ts";
+import { budgetWindowStatus } from "../../core/event-log.ts";
 import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { Provider } from "../../providers/types.ts";
 import { checkSkill, type AskModel } from "../../skills/check.ts";
 import { MAX_OUTPUT_TOKENS } from "../../skills/model-call.ts";
 import { comparePair } from "../../skills/pairs.ts";
+import type { SimilarSkillPair } from "../../skills/index-search.ts";
+import type { Skill } from "../../skills/types.ts";
 import { sendBudgetedCall } from "./budgeted-send.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -26,6 +30,39 @@ export function skillCheckModels(
 export const SKILL_CHECK_CONCURRENCY = 6;
 export const SKILL_CHECK_TIMEOUT_MS = 20_000;
 export const SKILL_PAIR_LIMIT = 20;
+const ESTIMATED_CHECK_COST_USD = 0.1;
+const CHECK_SYSTEM_TOKENS = 1_000;
+
+function boundedConcurrency(rc: RunContext, requested: number, tokensPerCall: number): number {
+  if (requested <= 1 || rc.opts.notifyOnly === true) return requested;
+  const w = budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly });
+  if (w.notifyOnly) return requested;
+  const affordable: boolean[] = [];
+  if (w.windowCostMax !== null) {
+    affordable.push(w.windowCostMax - w.windowCostUsed >= requested * ESTIMATED_CHECK_COST_USD);
+  }
+  if (w.windowTokensMax !== null) {
+    affordable.push(w.windowTokensMax - w.windowTokensUsed >= requested * tokensPerCall);
+  }
+  return affordable.length === 0 || affordable.every(Boolean) ? requested : 1;
+}
+
+function skillCheckTokens(skills: readonly Skill[]): number {
+  let input = 0;
+  for (const skill of skills) input = Math.max(input, estimateTokens(String(skill.raw ?? "")));
+  return input + CHECK_SYSTEM_TOKENS + MAX_OUTPUT_TOKENS;
+}
+
+function pairCheckTokens(pairs: readonly SimilarSkillPair[]): number {
+  let input = 0;
+  for (const pair of pairs) {
+    input = Math.max(
+      input,
+      estimateTokens(String(pair.a.raw ?? "").slice(0, 6_000)) + estimateTokens(String(pair.b.raw ?? "").slice(0, 6_000)),
+    );
+  }
+  return input + CHECK_SYSTEM_TOKENS + MAX_OUTPUT_TOKENS;
+}
 
 const checkedForRun = new WeakSet<RunContext>();
 
@@ -112,7 +149,8 @@ export async function runSkillChecks(
   try {
     const needed = skills.checksNeeded();
     if (needed.length > 0 && !ctrl.signal.aborted) {
-      await runPool(needed, concurrency, ctrl.signal, async (skill) => {
+      const checkConcurrency = boundedConcurrency(rc, concurrency, skillCheckTokens(needed));
+      await runPool(needed, checkConcurrency, ctrl.signal, async (skill) => {
         if (ctrl.signal.aborted || budgetStopped) return;
         let sawTransportError = false;
         const mark = () => {
@@ -142,7 +180,8 @@ export async function runSkillChecks(
     if (!ctrl.signal.aborted && !budgetStopped) {
       const pairs = skills.pairCandidates(pairLimit);
       if (pairs.length > 0) {
-        await runPool(pairs, concurrency, ctrl.signal, async (pair) => {
+        const pairConcurrency = boundedConcurrency(rc, concurrency, pairCheckTokens(pairs));
+        await runPool(pairs, pairConcurrency, ctrl.signal, async (pair) => {
           if (ctrl.signal.aborted || budgetStopped) return;
           const primary = makeAsk(provider, "skill_pair", models.primary, () => {});
           const fallback = makeAsk(opts.fallbackProvider ?? provider, "skill_pair", models.second, () => {});
