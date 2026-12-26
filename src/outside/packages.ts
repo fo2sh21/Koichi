@@ -82,6 +82,21 @@ function denoPackages(args: readonly string[]): PackageUse {
   return isLocalScript(target) ? { type: "none" } : { type: "unclear", reason: `deno target ${target} is not understood` };
 }
 
+function pythonUsesModule(args: readonly string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--" || arg === "-" || !arg.startsWith("-")) return false;
+    if (arg === "-W" || arg === "-X") {
+      i++;
+      continue;
+    }
+    if (/^-[WX]/.test(arg)) continue;
+    if (arg.startsWith("-c")) return false;
+    if (/^-[a-zA-Z]*m/.test(arg)) return true;
+  }
+  return false;
+}
+
 export function programName(command: string): string {
   return command.split(/[\\/]/).at(-1)!.replace(/[ .]+$/g, "").replace(/\.(exe|cmd|bat|com)$/i, "").toLowerCase();
 }
@@ -94,7 +109,7 @@ export function packagesOf(command: string, args: readonly string[]): PackageUse
     return containerImage(args) ? { type: "none" } : { type: "unclear", reason: "no container image with a @sha256 digest right after its simple flags" };
   }
   if (program === "deno") return denoPackages(args);
-  if (/^pythonw?[\d.]*t?$|^py$/.test(program) && args.some((a) => /^-[a-zA-Z]*m/.test(a))) {
+  if (/^pythonw?[\d.]*t?$|^py$/.test(program) && pythonUsesModule(args)) {
     return { type: "unclear", reason: "a Python module started with -m has no version" };
   }
   const words = [program, ...args];

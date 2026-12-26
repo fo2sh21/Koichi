@@ -100,4 +100,16 @@ describe("runner flags and subcommands", () => {
     }
     expect(packagesOf("npx", ["-y", "--", "a@1.2.3"]).type).toBe("packages");
   });
+
+  test("stops checking python -m at the script or -- and skips -W/-X values", () => {
+    expect(packagesOf("python3", ["./x.py", "-max", "5"]).type).toBe("none");
+    expect(packagesOf("python3", ["./x.py", "-m", "foo"]).type).toBe("none");
+    expect(packagesOf("python3", ["--", "-m", "foo"]).type).toBe("none");
+    expect(packagesOf("python3", ["-W", "-m", "./x.py"]).type).toBe("none");
+    expect(packagesOf("python3", ["-X", "max", "./x.py"]).type).toBe("none");
+    expect(packagesOf("python3", ["-Xmax", "./x.py"]).type).toBe("none");
+    expect(packagesOf("python3", ["-W", "ignore", "-m", "server"]).type).toBe("unclear");
+    expect(packagesOf("python3", ["-X", "dev", "-um", "server"]).type).toBe("unclear");
+    expect(packagesOf("python3", ["-c", "print('-m')"]).type).toBe("none");
+  });
 });
