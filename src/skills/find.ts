@@ -19,6 +19,7 @@ export interface FindSkillsOptions {
 export interface ShadowedSkill {
   dir: string;
   reason: string;
+  copyOf?: string;
 }
 
 export interface FindSkillsResult {
@@ -280,7 +281,10 @@ function scanLayer(
         byName.set(skill.name, skill);
         continue;
       }
-      if (existing.hash === skill.hash) continue;
+      if (existing.hash === skill.hash) {
+        if (existing.dir !== skill.dir) shadowed.push({ dir: skill.dir, reason: "", copyOf: existing.name });
+        continue;
+      }
       const existingPath = join(existing.dir, "SKILL.md");
       const otherPath = join(skill.dir, "SKILL.md");
       const reason = `skill "${skill.name}" differs between ${existingPath} and ${otherPath}; using ${existingPath}`;
@@ -328,7 +332,10 @@ export function findSkills(options: FindSkillsOptions = {}): FindSkillsResult {
       merged.set(name, skill);
       continue;
     }
-    if (existing.hash === skill.hash) continue;
+    if (existing.hash === skill.hash) {
+      if (existing.dir !== skill.dir) shadowed.push({ dir: skill.dir, reason: "", copyOf: existing.name });
+      continue;
+    }
     const winnerPath = join(existing.dir, "SKILL.md");
     const hiddenPath = join(skill.dir, "SKILL.md");
     const reason = `skill "${name}" at ${hiddenPath} is hidden by your skill at ${winnerPath}`;

@@ -79,7 +79,7 @@ export interface ComputeStatusInput {
   attended: boolean;
   sessionLifted: ReadonlyMap<string, string>;
   changedNeedCheck: ReadonlySet<string>;
-  shadowed?: readonly { dir: string; reason: string }[];
+  shadowed?: readonly { dir: string; reason: string; copyOf?: string }[];
 }
 
 export interface ComputedStatuses {
@@ -283,7 +283,12 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
   const byName = new Map<string, Skill>();
   const statusByName = new Map<string, SkillStatus>();
   const refusedFiles = new Map<string, string>();
+  const copies: { dir: string; of: string }[] = [];
   for (const hidden of input.shadowed ?? []) {
+    if (hidden.copyOf !== undefined) {
+      copies.push({ dir: hidden.dir, of: hidden.copyOf });
+      continue;
+    }
     refusedFiles.set(norm(canonicalSkillFile(hidden.dir)), hidden.reason);
   }
   const runtimeWarnings: SkillWarning[] = [];
@@ -433,6 +438,16 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
         message: msg,
       });
     }
+  }
+
+  const refusedBySkill = new Map<string, string>();
+  for (const status of statusByName.values()) {
+    const reason = refusedFiles.get(norm(canonicalSkillFile(status.dir)));
+    if (reason !== undefined) refusedBySkill.set(status.name, reason);
+  }
+  for (const copy of copies) {
+    const reason = refusedBySkill.get(copy.of);
+    if (reason !== undefined) refusedFiles.set(norm(canonicalSkillFile(copy.dir)), reason);
   }
 
   return { byName, statusByName, refusedFiles, runtimeWarnings };

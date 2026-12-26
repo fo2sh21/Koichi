@@ -9,7 +9,7 @@ Koichi looks for folders that contain `SKILL.md` in four places:
 - `.agents/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md` in your home folder.
 - `.agents/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md` in the project.
 
-A project skill is used only when the project folder is trusted (see [Trusting a folder](#trusting-a-folder)). A home skill with the same name as a project skill wins; a warning names both, and the read tool refuses the hidden project `SKILL.md`. When two different skills share a name in the same layer, the first copy is used, a warning names both, and the read tool refuses the hidden copy. A folder whose links lead outside the skill folder is rejected. Files may be `.md`, `.txt`, `LICENSE` or images to stay text-only; anything else, including a script or `evals/evals.json`, counts as "has scripts" (see [Scripts and approval](#scripts-and-approval)).
+A project skill is used only when the project folder is trusted (see [Trusting a folder](#trusting-a-folder)). A home skill with the same name as a project skill wins; a warning names both, and the read tool refuses the hidden project `SKILL.md`. When two different skills share a name in the same layer, the first copy is used, a warning names both, and the read tool refuses the hidden copy. An identical copy in another folder gives no warning; its `SKILL.md` is refused whenever the kept skill's is. A folder whose links lead outside the skill folder is rejected. Files may be `.md`, `.txt`, `LICENSE` or images to stay text-only; anything else, including a script or `evals/evals.json`, counts as "has scripts" (see [Scripts and approval](#scripts-and-approval)).
 
 When Koichi runs with a non-default state folder, home skills are skipped with one warning so tests and evaluation runs do not see your real home. Set `KOICHI_SKILLS_HOME` to a folder to include home skills from there.
 
@@ -233,7 +233,7 @@ Because `evals/evals.json` is a non-text file inside the skill folder, a project
 
 ## Known limits
 
-- **Shell commands can still read a switched-off skill.** Koichi refuses `read_file` (and its read variants) on the `SKILL.md` of a skill set to off or held, of a pair loser, and of a copy hidden by a same-name winner, comparing canonical paths so other spellings are refused too. A shell command started with `run_cmd` can still read the file; shell reads are not blocked.
+- **Shell commands can still read a switched-off skill.** Koichi refuses `read_file` (and its read variants) on the `SKILL.md` of a skill set to off or held, of a pair loser, and of a copy hidden by a same-name winner or identical to a refused skill, comparing canonical paths so other spellings are refused too. A shell command started with `run_cmd` can still read the file; shell reads are not blocked.
 - **`allowed-tools` is ignored.** It never grants or removes permissions.
 - **The check is not a sandbox.** It checks `SKILL.md` wording, not scripts or other files. Approving scripts or accepting a flagged skill is your call.
 - **The skill tool changes the tool list.** When a skill first becomes usable, or in an attended run starts waiting for its check or script approval, the `skill` tool enters the registry; the same goes for the first guide and the `guide` tool. A project's approved policy file (`.koichi/policy.json`) is tied to the registry version, so it needs one re-approval with `koichi policy approve` the first time skills or guides become usable in that project. Without any usable or waiting skill or any guide, the prompt and tool list are unchanged.
