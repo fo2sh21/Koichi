@@ -1,13 +1,13 @@
-import { stripTerminalEscapes } from "../core/scrub.ts";
+import { cleanServerText } from "./server-tool.ts";
 import type { McpCallResult } from "./types.ts";
 
 const META_FIELD_MAX = 200;
 
 function shortLabel(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
-  const cleaned = stripTerminalEscapes(value).replace(/[\r\n\t\0]+/g, " ").trim();
+  const cleaned = cleanServerText(value, { oneLine: true, maxChars: META_FIELD_MAX, suffix: "…" });
   if (cleaned.length === 0) return fallback;
-  return cleaned.length > META_FIELD_MAX ? `${cleaned.slice(0, META_FIELD_MAX)}…` : cleaned;
+  return cleaned;
 }
 
 function base64ByteLength(data: unknown): number {
@@ -104,11 +104,11 @@ export function resultText(result: unknown): McpCallResult {
     const block = item as Record<string, unknown>;
     const embedded = embeddedText(block);
     if (block["type"] === "text" && typeof block["text"] === "string") {
-      const text = stripTerminalEscapes(block["text"]);
+      const text = cleanServerText(block["text"]);
       parts.push(text);
       if (text.length > 0) hasText = true;
     } else if (embedded !== null) {
-      const text = stripTerminalEscapes(embedded);
+      const text = cleanServerText(embedded);
       parts.push(describeBlock(block), text);
       if (text.length > 0) hasText = true;
     } else {
@@ -117,11 +117,11 @@ export function resultText(result: unknown): McpCallResult {
   }
 
   if (!hasText && obj["structuredContent"] !== undefined) {
-    const json = stripTerminalEscapes(safeJson(obj["structuredContent"]));
+    const json = cleanServerText(safeJson(obj["structuredContent"]));
     if (json.length > 0) parts.push(json);
   }
 
-  return { text: stripTerminalEscapes(parts.join("\n")), isError };
+  return { text: parts.join("\n"), isError };
 }
 
 export function resourceResultText(result: unknown): McpCallResult {
@@ -135,7 +135,7 @@ export function resourceResultText(result: unknown): McpCallResult {
     if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
     const entry = item as Record<string, unknown>;
     if (typeof entry["text"] === "string") {
-      parts.push(stripTerminalEscapes(entry["text"]));
+      parts.push(cleanServerText(entry["text"]));
     } else if (typeof entry["blob"] === "string") {
       const mime = shortLabel(entry["mimeType"], "application/octet-stream");
       const size = formatSize(base64ByteLength(entry["blob"]));
@@ -143,5 +143,5 @@ export function resourceResultText(result: unknown): McpCallResult {
     }
   }
 
-  return { text: stripTerminalEscapes(parts.join("\n")), isError: false };
+  return { text: parts.join("\n"), isError: false };
 }

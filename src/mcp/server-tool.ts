@@ -1,6 +1,6 @@
 import { escapeUntrustedMarkers } from "../context/markers.ts";
-import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
-import { sanitizeText } from "../core/text-sanitize.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
+import { isStrippedFormatCodePoint, sanitizeText } from "../core/text-sanitize.ts";
 import { defineTool, MAX_ADDED_DESCRIPTION } from "../tools/added-tools.ts";
 import { deriveValidate, type ToolDef } from "../tools/contracts.ts";
 import { jsonSchemaInput, type JsonSchemaInput } from "../tools/json-schema-input.ts";
@@ -54,13 +54,54 @@ const MAX_TEMPLATE_PARTS = 40;
 const CONTROL_CHARS = /[\0\r\n]/;
 const MAX_CLEAN_TOOL_NAME_CHARS = 128;
 
+export interface CleanServerTextOptions {
+  maxChars?: number;
+  suffix?: string | ((cut: number) => string);
+  oneLine?: boolean;
+  showHidden?: boolean;
+}
+
+function visibleHidden(ch: string): string {
+  const cp = ch.codePointAt(0)!;
+  const hidden =
+    cp <= 0x1f ||
+    cp === 0x7f ||
+    (cp >= 0x80 && cp <= 0x9f) ||
+    isStrippedFormatCodePoint(cp);
+  if (!hidden) return ch;
+  if (cp <= 0xffff) return `\\u${cp.toString(16).padStart(4, "0")}`;
+  const rest = cp - 0x10000;
+  const hi = 0xd800 + (rest >> 10);
+  const lo = 0xdc00 + (rest & 0x3ff);
+  return `\\u${hi.toString(16)}\\u${lo.toString(16)}`;
+}
+
+/** Cleans text a server controls: hidden characters out, secrets scrubbed, markers escaped, then cut. */
+export function cleanServerText(raw: unknown, opts: CleanServerTextOptions = {}): string {
+  const source = typeof raw === "string" ? raw : String(raw ?? "");
+  let text: string;
+  if (opts.showHidden) {
+    const scrubbed = scrubStringWithFlag(source).out;
+    let shown = "";
+    for (const ch of scrubbed) shown += visibleHidden(ch);
+    text = escapeUntrustedMarkers(shown);
+  } else {
+    text = escapeUntrustedMarkers(scrubStringWithFlag(sanitizeText(source)).out);
+  }
+  if (opts.oneLine) text = text.replace(/\s+/g, " ").trim();
+  if (opts.maxChars !== undefined) {
+    const chars = Array.from(text);
+    if (chars.length > opts.maxChars) {
+      const cut = chars.length - opts.maxChars;
+      const suffix = typeof opts.suffix === "function" ? opts.suffix(cut) : (opts.suffix ?? "…");
+      text = chars.slice(0, opts.maxChars).join("") + suffix;
+    }
+  }
+  return opts.oneLine ? text.trim() : text;
+}
+
 export function cleanMcpToolName(raw: unknown): string {
-  const text = sanitizeText(typeof raw === "string" ? raw : String(raw ?? ""));
-  const scrubbed = scrubStringWithFlag(text).out;
-  const escaped = escapeUntrustedMarkers(scrubbed);
-  const chars = Array.from(escaped);
-  const cut = chars.length > MAX_CLEAN_TOOL_NAME_CHARS ? `${chars.slice(0, MAX_CLEAN_TOOL_NAME_CHARS - 1).join("")}…` : escaped;
-  return cut.replace(/\s+/g, " ").trim();
+  return cleanServerText(raw, { oneLine: true, maxChars: MAX_CLEAN_TOOL_NAME_CHARS - 1, suffix: "…" });
 }
 
 export function mcpToolFinalName(server: string, tool: string): string {
@@ -82,16 +123,18 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 export function cleanMcpGuide(text: string, maxChars = 4_000): string {
-  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(text)).out.trim();
-  const chars = Array.from(scrubbed);
-  const cut = chars.length > maxChars ? `${chars.slice(0, maxChars).join("")}\n…(guide cut at ${maxChars.toLocaleString("en-US")} characters)` : scrubbed;
-  return escapeUntrustedMarkers(cut);
+  return cleanServerText(text, {
+    maxChars,
+    suffix: `\n…(guide cut at ${maxChars.toLocaleString("en-US")} characters)`,
+  }).trim();
 }
 
 export function shortMcpError(err: unknown): string {
-  const raw = stripTerminalEscapes(err instanceof Error ? err.message : String(err));
-  const flat = scrubStringWithFlag(raw).out.replace(/\s+/g, " ").trim();
-  return flat.length > 200 ? `${flat.slice(0, 200)}…` : flat || "unknown error";
+  return cleanServerText(err instanceof Error ? err.message : String(err), {
+    oneLine: true,
+    maxChars: 200,
+    suffix: "…",
+  }) || "unknown error";
 }
 
 function editDistance(a: string, b: string): number {
@@ -147,11 +190,9 @@ export function formatMcpCallResult(result: McpCallResult): string {
 }
 
 function safeDescription(raw: string, server: string, tool: string): string {
-  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(raw)).out;
-  const escaped = escapeUntrustedMarkers(scrubbed).trim();
+  const escaped = cleanServerText(raw, { maxChars: MAX_ADDED_DESCRIPTION - 1, suffix: "…" }).trim();
   if (escaped.length === 0) return `Tool "${cleanMcpToolName(tool)}" from server "${server}".`;
-  if (escaped.length <= MAX_ADDED_DESCRIPTION) return escaped;
-  return escaped.slice(0, MAX_ADDED_DESCRIPTION - 1) + "…";
+  return escaped;
 }
 
 function makeMcpToolDef(input: {

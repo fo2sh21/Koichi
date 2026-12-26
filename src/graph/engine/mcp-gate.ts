@@ -1,7 +1,7 @@
 import { appendEvent } from "../../core/event-log.ts";
-import { scrubStringWithFlag } from "../../core/scrub.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Verdict } from "../../gateway/chain-types.ts";
+import { cleanServerText } from "../../mcp/server-tool.ts";
 import type { McpToolDefinition, McpToolState } from "../../mcp/types.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
@@ -11,8 +11,7 @@ import type { RunContext } from "./run-context.ts";
 const MAX_TEXT = 240;
 
 function cleanText(raw: string, max = MAX_TEXT): string {
-  const scrubbed = scrubStringWithFlag(raw).out.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
-  return scrubbed.length <= max ? scrubbed : `${scrubbed.slice(0, max)}...`;
+  return cleanServerText(raw, { oneLine: true, maxChars: max, suffix: "..." });
 }
 
 function schemaProps(schema: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -197,8 +196,8 @@ export function checkChangedMcpTool(
   if (opts.mode === "plan" || rc.desugared.tier === "auto" || opts.attended !== true) {
     const reason =
       state.status === "off"
-        ? `${toolName} is turned off${state.reason ? `: ${cleanText(state.reason)}` : ""}`
-        : `${toolName} changed since it was approved and cannot run in this mode`;
+        ? `${cleanText(toolName)} is turned off${state.reason ? `: ${cleanText(state.reason)}` : ""}`
+        : `${cleanText(toolName)} changed since it was approved and cannot run in this mode`;
     if (!alreadyWarnedChanged(db, sessionId, runId, toolName, state.defHash)) {
       try {
         withLogWriteRetry("loop.warn.mcp_tool_changed", () =>
@@ -238,10 +237,10 @@ export function checkChangedMcpTool(
   }
 
   const extra = callApprovalId !== undefined ? [MCP_CHANGED_AGAIN_MESSAGE] : [];
-  const card = [...extra, `Server: ${info.server}`, `Tool: ${toolName}`, ...changeLines];
+  const card = [...extra, `Server: ${cleanText(info.server)}`, `Tool: ${cleanText(toolName)}`, ...changeLines];
   const reason = [
     ...extra,
-    state.status === "off" ? `${toolName} is turned off.` : `${toolName} changed since it was approved.`,
+    state.status === "off" ? `${cleanText(toolName)} is turned off.` : `${cleanText(toolName)} changed since it was approved.`,
     ...changeLines.filter((l) => l.startsWith("Why:") || l.startsWith("What changed:")),
   ].join(" ");
 

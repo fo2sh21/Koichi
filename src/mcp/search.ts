@@ -1,5 +1,4 @@
-import { escapeUntrustedMarkers } from "../context/markers.ts";
-import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
+import { cleanServerText } from "./server-tool.ts";
 import { MCP_NAME_SEPARATOR, type McpRemembered, type McpResourceInfo, type McpToolState } from "./types.ts";
 
 export const MAX_SEARCH_CHARS = 12000;
@@ -49,17 +48,11 @@ function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
 function cleanText(text: unknown, limit?: number): string {
-  const raw = stripTerminalEscapes(typeof text === "string" ? text : String(text ?? ""));
-  const flat = oneLine(scrubStringWithFlag(raw).out);
-  if (limit === undefined) return escapeUntrustedMarkers(flat);
-  const chars = Array.from(flat);
-  const cut = chars.length > limit ? chars.slice(0, limit).join("") + CUT : flat;
-  return escapeUntrustedMarkers(cut);
+  return cleanServerText(text, {
+    oneLine: true,
+    ...(limit !== undefined ? { maxChars: limit, suffix: CUT } : {}),
+  });
 }
 
 function splitWords(text: string): string[] {
@@ -196,10 +189,7 @@ function schemaText(schema: unknown): string {
   } catch {
     raw = "[schema unavailable]";
   }
-  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(raw)).out;
-  const chars = Array.from(scrubbed);
-  const cut = chars.length > MAX_SEARCH_SCHEMA ? chars.slice(0, MAX_SEARCH_SCHEMA).join("") + CUT : scrubbed;
-  return escapeUntrustedMarkers(cut);
+  return cleanServerText(raw, { maxChars: MAX_SEARCH_SCHEMA, suffix: CUT });
 }
 
 function toolLine(entry: ToolEntry): string {
@@ -223,11 +213,11 @@ function resourceLine(entry: ResourceEntry): string {
   const uri = cleanText(entry.resource.uri);
   let uriJson: string;
   try {
-    uriJson = JSON.stringify(stripTerminalEscapes(String(entry.resource.uri ?? ""))) ?? "\"\"";
+    uriJson = JSON.stringify(String(entry.resource.uri ?? "")) ?? "\"\"";
   } catch {
     uriJson = "\"\"";
   }
-  uriJson = escapeUntrustedMarkers(scrubStringWithFlag(uriJson).out);
+  uriJson = cleanServerText(uriJson);
   const template = entry.resource.template ? " (template)" : "";
   return `- ${uri}${template} — read with ${server}${MCP_NAME_SEPARATOR}resource {"uri": ${uriJson}} (written by the server)`;
 }

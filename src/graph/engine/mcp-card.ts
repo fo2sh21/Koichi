@@ -1,23 +1,24 @@
-import { scrubStringWithFlag, stripTerminalEscapes } from "../../core/scrub.ts";
 import { mcpWarnings } from "../../gateway/review/mcp-warnings.ts";
+import { cleanServerText } from "../../mcp/server-tool.ts";
 
 export const MCP_CALL_CARD_MAX_ARGS_CHARS = 2_000;
 
 function cleanLine(raw: string): string {
-  return scrubStringWithFlag(stripTerminalEscapes(raw)).out.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+  return cleanServerText(raw, { oneLine: true });
 }
 
 export function formatMcpCallArgs(args: unknown, maxChars = MCP_CALL_CARD_MAX_ARGS_CHARS): string {
   let raw: string;
   try {
-    raw = JSON.stringify(args ?? {});
+    raw = JSON.stringify(args ?? {}) ?? String(args);
   } catch {
     raw = String(args);
   }
-  const clean = scrubStringWithFlag(stripTerminalEscapes(raw)).out.replace(/[\x00-\x1f\x7f]/g, " ");
-  if (clean.length <= maxChars) return clean;
-  const cut = clean.length - maxChars;
-  return `${clean.slice(0, maxChars)} ... (${cut} characters cut)`;
+  const clean = cleanServerText(raw, { showHidden: true });
+  const chars = Array.from(clean);
+  if (chars.length <= maxChars) return clean;
+  const cut = chars.length - maxChars;
+  return `${chars.slice(0, maxChars).join("")} ... (${cut} characters cut)`;
 }
 
 export function buildMcpCallCard(

@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { escapeTagMarkers, escapeUntrustedMarkers } from "../context/markers.ts";
-import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
+import { escapeTagMarkers } from "../context/markers.ts";
 import { askWithin, MAX_OUTPUT_TOKENS, parseObject, type AskModel } from "../skills/model-call.ts";
+import { cleanServerText } from "./server-tool.ts";
 import type { McpCheckRequest, McpCheckVerdict, McpToolDefinition } from "./types.ts";
 
 export type { AskModel } from "../skills/model-call.ts";
@@ -40,8 +40,7 @@ export interface CheckMcpToolsInput {
 export type McpVerdictMap = ReadonlyMap<string, { verdict: McpCheckVerdict; why: string }>;
 
 function sanitizeText(value: unknown): string {
-  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(typeof value === "string" ? value : String(value ?? ""))).out;
-  let escaped = escapeUntrustedMarkers(scrubbed);
+  let escaped = cleanServerText(value);
   for (const tag of FRAME_TAGS) escaped = escapeTagMarkers(escaped, tag);
   return escaped;
 }
@@ -51,8 +50,7 @@ function escapeAngleBrackets(json: string): string {
 }
 
 function cleanWhy(value: string, verdict: McpCheckVerdict): string {
-  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(value)).out.replace(/\s+/g, " ").trim();
-  const clipped = Array.from(scrubbed).slice(0, MAX_WHY_CHARS).join("");
+  const clipped = cleanServerText(value, { oneLine: true, maxChars: MAX_WHY_CHARS, suffix: "" });
   if (clipped.length > 0) return clipped;
   if (verdict === "suspicious") return "the tool text looked suspicious";
   if (verdict === "new_powers") return "the changed tool adds new powers";
