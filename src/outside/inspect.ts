@@ -1,10 +1,10 @@
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
+import { fileUrlPath, hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
@@ -57,6 +57,24 @@ const isLoaderEnv = (name: string): boolean => {
 };
 const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
 const isRunner = (command: string, args: readonly string[]): boolean => packagesOf(command, args).type === "packages";
+
+function candidateExists(cand: string, projectRoot: string | undefined): boolean {
+  let target = cand;
+  if (isFileUrl(cand)) {
+    try {
+      target = fileUrlPath(cand);
+    } catch {
+      return false;
+    }
+  }
+  const abs = isAbsolute(target) ? resolve(target) : projectRoot ? resolve(projectRoot, target) : null;
+  if (!abs) return false;
+  try {
+    return existsSync(abs);
+  } catch {
+    return false;
+  }
+}
 
 function envCandidates(value: string): string[] {
   const out = new Set<string>();
@@ -212,7 +230,15 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       warnings.push(`variable ${name} can load extra code or settings`);
     }
     for (const cand of envCandidates(value)) {
-      const path = namedPath(cand, item.projectRoot);
+      let path: NamedPath | null;
+      try {
+        path = namedPath(cand, item.projectRoot);
+      } catch {
+        if (candidateExists(cand, item.projectRoot)) {
+          throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+        }
+        continue;
+      }
       if (path?.state === "file") addFile(path.label, path.abs);
     }
   }

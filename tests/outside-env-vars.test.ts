@@ -111,4 +111,25 @@ describe("loader environment variables", () => {
     writeFileSync(extra, "2");
     expect(look({ APP_LIST: [preload, extra].join(delimiter) }, "project").hash).not.toBe(b4);
   });
+
+  test("ignores non-path env values that namedPath rejects and hides values when a real file fails", () => {
+    expect(() =>
+      look({ BIND: "::ffff:127.0.0.1", SCOPE: "/api:read", PREFIX: "app:cache/" }, "project"),
+    ).not.toThrow();
+
+    const outsideDir = join(base, "outside-secret-dir");
+    const outsideFile = join(outsideDir, "secret-target.js");
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(outsideFile, "1");
+    const secretVal = "../outside-secret-dir/secret-target.js";
+    let caught: Error | null = null;
+    try {
+      look({ MY_CFG: secretVal }, "project");
+    } catch (e) {
+      caught = e as Error;
+    }
+    expect(caught?.message).toBe("variable MY_CFG names a file that cannot be checked");
+    expect(caught?.message).not.toContain(secretVal);
+    expect(caught?.message).not.toContain("secret-target");
+  });
 });
