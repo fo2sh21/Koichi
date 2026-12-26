@@ -40,6 +40,8 @@ function canonicalDir(dir: string): string {
   return safeCanonicalAbs(resolve(dir));
 }
 
+export const MAX_FAILED_CHECKS_PER_HASH = 2;
+
 export class SkillSet {
   private readonly home: string | undefined;
   private readonly projectRoot: string;
@@ -62,6 +64,7 @@ export class SkillSet {
   private refusedFiles = new Map<string, string>();
   private sessionLifted = new Map<string, string>();
   private changedNeedCheck = new Set<string>();
+  private failedChecks = new Map<string, number>();
   private searchIndex: SkillSearchIndex | null = null;
   private indexListKey = "";
 
@@ -212,8 +215,17 @@ export class SkillSet {
     return this.sessionLifted.get(name) === skill.hash && isLiftableStatus(status);
   }
 
+  noteCheckFailure(hash: string): void {
+    this.failedChecks.set(hash, (this.failedChecks.get(hash) ?? 0) + 1);
+  }
+
+  checkAttemptsExhausted(hash: string): boolean {
+    return (this.failedChecks.get(hash) ?? 0) >= MAX_FAILED_CHECKS_PER_HASH;
+  }
+
   checksNeeded(): Skill[] {
     return this.skills.filter((skill) => {
+      if (this.checkAttemptsExhausted(skill.hash)) return false;
       if (this.changedNeedCheck.has(skill.name)) return true;
       return this.checkStore.check(skill.hash) === null;
     });

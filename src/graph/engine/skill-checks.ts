@@ -124,8 +124,15 @@ export async function runSkillChecks(
           signal: ctrl.signal,
           timeoutMs,
         });
-        if (ctrl.signal.aborted || budgetStopped) return;
-        if (result.outcome === "unchecked" && sawTransportError) return;
+        if (budgetStopped || baseSignal.aborted) return;
+        if (ctrl.signal.aborted) {
+          skills.noteCheckFailure(skill.hash);
+          return;
+        }
+        if (result.outcome === "unchecked" && sawTransportError) {
+          skills.noteCheckFailure(skill.hash);
+          return;
+        }
         skills.checkStore.saveCheck(result);
         checkedCount++;
       });

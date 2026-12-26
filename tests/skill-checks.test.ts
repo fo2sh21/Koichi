@@ -403,4 +403,52 @@ describe("turn-start skill checks", () => {
       expect(win.shouldPause).toBe(true);
     }
   });
+
+  test("stops retrying a failing check hash after 2 failed attempts in the same session", async () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    mkdirSync(project, { recursive: true });
+    writeSkill(project, "flaky-s", "Flaky skill", "body");
+    const skills = makeSet(state, project, true);
+    const reg = defaultCatalog().withSkill(defaultRegistry(), true);
+
+    const callsPerTurn: number[] = [];
+    for (let turn = 1; turn <= 3; turn++) {
+      let calls = 0;
+      const db = openLog(":memory:");
+      await runGraph(
+        db,
+        `r-flaky-${turn}`,
+        buildReActGraph({
+          id: `r-flaky-${turn}`,
+          planEnvelope: { allowedTools: ["skill", "read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+        }),
+        {
+          mode: "plan",
+          projectRoot: project,
+          stateDir: state,
+          attended: true,
+          provider: mockProvider((req) => {
+            const body = req.body as { messages?: { content: string }[] };
+            if ((body.messages?.[0]?.content ?? "").includes("You check a skill file")) {
+              calls++;
+              return (async function* (): AsyncGenerator<StreamEvent> {
+                yield { type: "error", kind: "network", message: "down", fallbackEligible: false, attempts: 1 };
+              })();
+            }
+            return textTurn("done");
+          }),
+          registry: reg,
+          skills,
+        },
+      );
+      callsPerTurn.push(calls);
+    }
+    expect(callsPerTurn[0]).toBeGreaterThan(0);
+    expect(callsPerTurn[1]).toBeGreaterThan(0);
+    expect(callsPerTurn[2]).toBe(0);
+    expect(skills.status("flaky-s")?.state).toBe("held");
+    skills.close();
+  });
 });
