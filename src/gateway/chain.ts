@@ -246,7 +246,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
       harnessFile: harnessReal ? containedIn(harnessReal, resolvedAbs) : false,
       ...(def.mcp !== undefined ? { mcpTool: true } : {}),
     };
-    if (isSecretPath(resolvedAbs, stateDir) && !(def.tier !== "read" && isPolicyWritePath(resolvedAbs, opts.projectRoot))) {
+    if (isSecretPath(resolvedAbs, stateDir) && !(def.tier !== "read" && isPolicyWritePath(resolvedAbs, opts.projectRoot, undefined, opts.stateDir))) {
       return { verdict: "deny", reason: "secret path refused" };
     }
     if (def.tier === "read") {
@@ -321,6 +321,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     resolvedAbs,
     extraAbs,
     projectRoot: opts.projectRoot,
+    ...(opts.stateDir !== undefined ? { stateDir: opts.stateDir } : {}),
     humanApprovalId: opts.humanApprovalId,
     inProjectRoot: inProjectRoot || skillReadAllowed,
     matchedRootReal,

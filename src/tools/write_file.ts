@@ -120,7 +120,7 @@ export function checkWritePath(
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
   const base = targetAbs.split(/[/\\]/).pop() ?? "";
   const dotGitWrite = isDotGitWritePath(targetAbs);
-  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot)) {
+  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot, undefined, opts?.stateDir)) {
     return { reason: `secret file refused: ${base}` };
   }
   const effectiveEffectClass: EffectClass =

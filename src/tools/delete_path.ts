@@ -70,7 +70,7 @@ export function checkDeletePath(
   const targetAbs = r.status === "ok" ? r.abs : r.candidateAbs;
 
   const dotGitWrite = isDotGitWritePath(targetAbs);
-  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot)) {
+  if (isSecretPath(targetAbs, opts?.stateDir) && !isPolicyWritePath(targetAbs, projectRoot, undefined, opts?.stateDir)) {
     return { reason: `secret file refused: ${targetAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   if (r.status !== "ok") return { reason: `delete target not found: ${p}` };

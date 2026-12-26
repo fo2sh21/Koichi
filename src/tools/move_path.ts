@@ -115,10 +115,10 @@ export function checkMovePaths(
   if (norm(fromAbs) === norm(toAbs)) return { reason: "move source and target are the same path" };
 
   const dotGitWrite = isDotGitWritePath(fromAbs) || isDotGitWritePath(toAbs);
-  if (isSecretPath(fromAbs, opts?.stateDir) && !isPolicyWritePath(fromAbs, projectRoot)) {
+  if (isSecretPath(fromAbs, opts?.stateDir) && !isPolicyWritePath(fromAbs, projectRoot, undefined, opts?.stateDir)) {
     return { reason: `secret file refused: ${fromAbs.split(/[/\\]/).pop() ?? ""}` };
   }
-  if (isSecretPath(toAbs, opts?.stateDir) && !isPolicyWritePath(toAbs, projectRoot)) {
+  if (isSecretPath(toAbs, opts?.stateDir) && !isPolicyWritePath(toAbs, projectRoot, undefined, opts?.stateDir)) {
     return { reason: `secret file refused: ${toAbs.split(/[/\\]/).pop() ?? ""}` };
   }
   const effectiveEffectClass =

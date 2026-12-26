@@ -174,7 +174,7 @@ function checkRunCmd(
   const memoPolicyWrite = (abs: string): boolean => {
     let hit = policyWriteMemo.get(abs);
     if (hit === undefined) {
-      hit = isPolicyWritePath(abs, projectRoot, canonicalMemo);
+      hit = isPolicyWritePath(abs, projectRoot, canonicalMemo, opts?.stateDir);
       policyWriteMemo.set(abs, hit);
     }
     return hit;

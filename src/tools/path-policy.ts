@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { APP_DIR, LEGACY_APP_DIRS, USER_CONFIG_ENV } from "../core/app-name.ts";
+import { userConfigPathForState } from "../core/user-config-path.ts";
 import { canonicalPathMemo, realpath } from "./path-memo.ts";
 import { containedIn } from "./paths.ts";
 
@@ -230,10 +231,14 @@ export function canonicalFloorChecker(stateDir: string, projectRoot: string): (c
     dirs.some((d) => containedIn(d, abs)) || matchesSecretPathComponents(abs) || policy.some((p) => samePath(abs, p));
 }
 
-export function policyFilePaths(projectRoot: string): string[] {
+export function policyFilePaths(projectRoot: string, stateDir?: string): string[] {
   const out: string[] = [];
   const userPath = process.env[USER_CONFIG_ENV];
   out.push(userPath !== undefined && userPath.length > 0 ? resolve(userPath) : resolve(join(homeFallback(), APP_DIR, "config.json")));
+  if (stateDir !== undefined && stateDir.length > 0) {
+    const beside = resolve(userConfigPathForState(stateDir));
+    if (!out.some((p) => samePath(p, beside))) out.push(beside);
+  }
   const appDir = resolve(join(projectRoot, APP_DIR));
   for (const name of ["policy.json", "config.json", "config.local.json"]) out.push(join(appDir, name));
   return out;
@@ -243,9 +248,9 @@ function samePath(a: string, b: string): boolean {
   return comparablePath(a) === comparablePath(b);
 }
 
-export function isPolicyWritePath(absPath: string, projectRoot: string, memo?: Map<string, string>): boolean {
+export function isPolicyWritePath(absPath: string, projectRoot: string, memo?: Map<string, string>, stateDir?: string): boolean {
   const cands = [resolve(absPath), safeCanonicalAbs(resolve(absPath), memo)];
-  return policyFilePaths(projectRoot).some((p) => {
+  return policyFilePaths(projectRoot, stateDir).some((p) => {
     const targets = [p, safeCanonicalAbs(p, memo)];
     return cands.some((c) => targets.some((t) => samePath(c, t)));
   });

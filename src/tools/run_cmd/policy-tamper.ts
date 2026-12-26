@@ -25,8 +25,8 @@ function readEntry(path: string): PolicyFileEntry {
   return { path, existed: true, sha256: createHash("sha256").update(bytes).digest("hex"), bytes };
 }
 
-export function snapshotPolicyFiles(projectRoot: string): PolicySnapshot {
-  return { projectRoot, entries: policyFilePaths(projectRoot).map(readEntry) };
+export function snapshotPolicyFiles(projectRoot: string, stateDir?: string): PolicySnapshot {
+  return { projectRoot, entries: policyFilePaths(projectRoot, stateDir).map(readEntry) };
 }
 
 export type PolicyChangeKind = "modified" | "created" | "deleted";

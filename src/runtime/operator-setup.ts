@@ -1,6 +1,5 @@
-import { dirname, join, resolve } from "node:path";
-import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig, SkillsConfig } from "../config/operator.ts";
+import { userConfigPathForState } from "../core/user-config-path.ts";
 import type { GuidesConfig } from "../config/guides.ts";
 import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
@@ -30,7 +29,7 @@ export interface CliOperatorConfig {
 }
 
 export function cliUserConfigPath(stateDir: string): string {
-  return process.env[USER_CONFIG_ENV] || join(dirname(resolve(stateDir)), "config.json");
+  return userConfigPathForState(stateDir);
 }
 
 export function loadCliOperatorConfig(stateDir: string, projectRoot: string, knownTools: ReadonlySet<string>): CliOperatorConfig {

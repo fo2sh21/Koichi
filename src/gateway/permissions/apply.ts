@@ -129,11 +129,11 @@ function askScopeFor(category: PermCategory): AskScope {
   return "always_ask_class";
 }
 
-export function isPolicyFilePath(abs: string, projectRoot: string, memo?: Map<string, string>): boolean {
-  return isPolicyWritePath(abs, projectRoot, memo);
+export function isPolicyFilePath(abs: string, projectRoot: string, memo?: Map<string, string>, stateDir?: string): boolean {
+  return isPolicyWritePath(abs, projectRoot, memo, stateDir);
 }
 
-function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: string): boolean {
+function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: string, stateDir?: string): boolean {
   if (typeof args !== "object" || args === null) return false;
   const command = (args as { command?: unknown }).command;
   if (typeof command !== "string" || command.length === 0) return false;
@@ -147,7 +147,7 @@ function runCmdWritesPolicyFile(args: unknown, cwdAbs: string, projectRoot: stri
     for (const target of stageWriteTargets(exe, stage.argv)) {
       if (target.length === 0) continue;
       const abs = isAbsolute(target) ? resolve(target) : resolve(cwdAbs, target);
-      if (isPolicyFilePath(abs, projectRoot, canonicalMemo)) return true;
+      if (isPolicyFilePath(abs, projectRoot, canonicalMemo, stateDir)) return true;
     }
   }
   return false;
@@ -160,13 +160,14 @@ export function isPolicyWrite(input: {
   resolvedAbs: string | undefined;
   extraAbs?: readonly string[];
   projectRoot: string;
+  stateDir?: string;
 }): boolean {
   if (input.tool === "run_cmd" && typeof input.resolvedAbs === "string") {
-    return runCmdWritesPolicyFile(input.args, input.resolvedAbs, input.projectRoot);
+    return runCmdWritesPolicyFile(input.args, input.resolvedAbs, input.projectRoot, input.stateDir);
   }
   if (input.def.tier === "read") return false;
   const cands = [input.resolvedAbs, ...(input.extraAbs ?? [])];
-  return cands.some((a) => typeof a === "string" && isPolicyFilePath(a, input.projectRoot));
+  return cands.some((a) => typeof a === "string" && isPolicyFilePath(a, input.projectRoot, undefined, input.stateDir));
 }
 
 export type PermissionGate =
@@ -184,6 +185,7 @@ export function checkPermissionTable(input: {
   resolvedAbs: string | undefined;
   extraAbs?: readonly string[];
   projectRoot: string;
+  stateDir?: string;
   humanApprovalId: string | undefined;
   inProjectRoot: boolean;
   matchedRootReal: string | undefined;
@@ -202,6 +204,7 @@ export function checkPermissionTable(input: {
     resolvedAbs: input.resolvedAbs,
     ...(input.extraAbs ? { extraAbs: input.extraAbs } : {}),
     projectRoot: input.projectRoot,
+    ...(input.stateDir !== undefined ? { stateDir: input.stateDir } : {}),
     humanApprovalId: input.humanApprovalId,
     inProjectRoot: input.inProjectRoot,
     matchedRootReal: input.matchedRootReal,
@@ -308,6 +311,7 @@ export function checkPolicyFileAsk(input: {
   resolvedAbs: string | undefined;
   extraAbs?: readonly string[];
   projectRoot: string;
+  stateDir?: string;
   humanApprovalId: string | undefined;
   inProjectRoot: boolean;
   matchedRootReal: string | undefined;
@@ -324,6 +328,7 @@ export function checkPolicyFileAsk(input: {
       resolvedAbs: input.resolvedAbs,
       ...(input.extraAbs ? { extraAbs: input.extraAbs } : {}),
       projectRoot: input.projectRoot,
+      ...(input.stateDir !== undefined ? { stateDir: input.stateDir } : {}),
     })
   ) {
     return null;
