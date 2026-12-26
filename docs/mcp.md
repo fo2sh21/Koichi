@@ -83,7 +83,7 @@ An always-allow is tied to one exact tool definition. A changed definition no lo
 Each tool definition has a hash over its name, description, input schema and hints. The first list after you approve a server is the baseline: its tools are on. Later listings compare each tool by that hash:
 
 - A new tool, or one whose definition changed, is `changed` (unchecked) and is not used until it is checked or accepted.
-- At attended turns in smart and auto, one model call per server list checks new and changed definitions, including the baseline list. A suspicious result turns the tool off in smart and auto. A missing answer shows a warning. A new or changed tool stays unchecked until it is checked or accepted.
+- At attended turns in smart and auto, a model check reviews new and changed definitions, including the baseline list. A large list is split over several calls so a check request stays under 60,000 characters; a single definition too large to fit is not checked, and the tool stays unchecked until you accept it. In build and plan no automatic check runs. A result other than clean (suspicious or new powers) turns the tool off in smart and auto. A tool whose check gives no answer is asked about at most three times per session for the same definition; after that it is not checked again, search keeps saying its text was not checked, and a changed tool stays unusable until you accept it. A missing answer shows a warning once. A new or changed tool stays unchecked until it is checked or accepted.
 - Any change to the server's own definition (command, arguments, variables, or a file they name) is a new outside item and needs approval again.
 - Changing a tool's definition stops an always-allow from matching it.
 
