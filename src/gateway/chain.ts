@@ -370,7 +370,9 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     autoRoot,
   };
   const defers = opts.envelopeDefersToTable === true && permGate.tableDefaultAllow === true && !("verdict" in (runModeAsks({ ...modeAskInput, autoApprovedBy }) ?? {}));
-  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined, def.mcp !== undefined)) {
+  // Unapproved default build envelopes cap at read, which would turn every MCP call into an amendment instead of a normal tool ask.
+  const mcpDefers = opts.envelopeDefersToTable === true && def.mcp !== undefined && opts.planHumanApproved !== true;
+  if (opts.planEnvelope && !mcpDefers && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined, def.mcp !== undefined)) {
     const decided = decidePlanEnvelope(
       {
         tool,
