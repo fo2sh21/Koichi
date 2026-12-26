@@ -16,6 +16,8 @@ const MAX_QUERY_TOKENS = 32;
 const MAX_QUERY_TOKEN_CHARS = 100;
 const MAX_SIMILAR_WORDS = 24;
 const MAX_PAIR_HITS = 50;
+const LARGE_SKILL_SET = 400;
+const LARGE_WORD_SHARE = 0.1;
 
 export const SKILL_SEARCH_STOPWORDS = new Set(
   (
@@ -55,17 +57,23 @@ function compareSkills(a: Skill, b: Skill): number {
   return 0;
 }
 
+function foldedWord(word: string): string {
+  return word.normalize("NFD").replace(/\p{M}+/gu, "");
+}
+
 interface IndexedSkill {
   skill: Skill;
   all: Set<string>;
   nameWords: Set<string>;
   distinctive: string[];
+  distinctiveKeys: string[];
 }
 
 export class SkillSearchIndex {
   private readonly db: SqlDb;
   private readonly docs: IndexedSkill[];
   private readonly idf = new Map<string, number>();
+  private readonly wordIndex = new Map<string, number[]>();
 
   constructor(skills: readonly Skill[]) {
     this.db = openDatabase(":memory:");
@@ -95,8 +103,28 @@ export class SkillSearchIndex {
     this.docs = raw.map((d) => {
       const unique = Array.from(new Set([...d.nameList, ...d.descList]));
       unique.sort((x, y) => (this.idf.get(y) ?? 0) - (this.idf.get(x) ?? 0));
-      return { skill: d.skill, all: d.all, nameWords: d.nameWords, distinctive: unique.slice(0, MAX_SIMILAR_WORDS) };
+      const distinctive = unique.slice(0, MAX_SIMILAR_WORDS);
+      return {
+        skill: d.skill,
+        all: d.all,
+        nameWords: d.nameWords,
+        distinctive,
+        distinctiveKeys: distinctive.map(foldedWord),
+      };
     });
+    for (let i = 0; i < kept.length; i++) {
+      const row = kept[i]!;
+      const tokens = new Set<string>();
+      for (const word of [...words(row.name), ...words(row.description), ...words(row.body)]) tokens.add(foldedWord(word));
+      for (const token of tokens) {
+        let list = this.wordIndex.get(token);
+        if (!list) {
+          list = [];
+          this.wordIndex.set(token, list);
+        }
+        list.push(i);
+      }
+    }
   }
 
   private match(tokens: readonly string[], mode: "all" | "any"): Array<{ index: number; score: number }> {
@@ -137,16 +165,42 @@ export class SkillSearchIndex {
     return hits.slice(0, cap).map((hit) => this.docs[hit.index]!.skill);
   }
 
+  private candidateIndexes(i: number, large: boolean): Iterable<number> {
+    const doc = this.docs[i]!;
+    if (large) {
+      const seen = new Set<number>();
+      for (const key of doc.distinctiveKeys) {
+        const list = this.wordIndex.get(key);
+        if (!list || list.length >= this.docs.length * LARGE_WORD_SHARE) continue;
+        for (const index of list) seen.add(index);
+      }
+      return seen;
+    }
+    const seen = new Set<number>();
+    for (const key of doc.distinctiveKeys) {
+      const list = this.wordIndex.get(key);
+      if (!list) continue;
+      for (const index of list) {
+        seen.add(index);
+        if (seen.size > MAX_PAIR_HITS) {
+          return this.match(doc.distinctive, "any")
+            .slice(0, MAX_PAIR_HITS)
+            .map((hit) => hit.index);
+        }
+      }
+    }
+    return seen;
+  }
+
   similarPairs(limit: number = DEFAULT_PAIR_LIMIT): SimilarSkillPair[] {
     const cap = Math.floor(limit);
     if (!Number.isFinite(cap) || cap <= 0) return [];
+    const large = this.docs.length >= LARGE_SKILL_SET;
     const pairs = new Map<string, { i: number; j: number; score: number }>();
     for (let i = 0; i < this.docs.length; i++) {
       const doc = this.docs[i]!;
       if (doc.distinctive.length === 0) continue;
-      const hits = this.match(doc.distinctive, "any").slice(0, MAX_PAIR_HITS);
-      for (const hit of hits) {
-        const j = hit.index;
+      for (const j of this.candidateIndexes(i, large)) {
         if (j === i) continue;
         const other = this.docs[j]!;
         let score = 0;
