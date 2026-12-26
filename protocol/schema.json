@@ -43,6 +43,7 @@
               "session",
               "session_grant",
               "project",
+              "always",
               "deny"
             ],
             "type": "string"
@@ -1439,6 +1440,9 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "alwaysAllowable": {
+                    "type": "boolean"
+                  },
                   "argHash": {
                     "maxLength": 512,
                     "minLength": 1,
