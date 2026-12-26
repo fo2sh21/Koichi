@@ -1,5 +1,6 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import { estimateTokens } from "../context/measure.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type {
@@ -27,7 +28,7 @@ export interface SkillOpenStat {
 }
 
 export function safeSkillLine(text: string, max?: number): string {
-  const escaped = plainLine(escapeSkillText(String(text)));
+  const escaped = plainLine(escapeSkillText(scrubStringWithFlag(String(text)).out));
   if (max === undefined || escaped.length <= max) return escaped;
   return `${escaped.slice(0, max)}…`;
 }

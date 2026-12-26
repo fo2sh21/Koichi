@@ -1,4 +1,5 @@
 import { parseSingleFlag } from "../core/cli-flags.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { DaemonClient } from "../client/types.ts";
 import { plainLine } from "../outside/card.ts";
 import type {
@@ -33,7 +34,7 @@ const LIST_FLAGS = new Set(["--json", "--unused"]);
 const WORDS_FOR: Record<string, number> = { list: 0, show: 1, use: 2, pin: 1, unpin: 1, accept: 1, pick: 2 };
 
 function shown(text: string): string {
-  return plainLine(escapeSkillText(text));
+  return plainLine(escapeSkillText(scrubStringWithFlag(String(text)).out));
 }
 
 function printed<T>(value: T): T {

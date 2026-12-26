@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trustFolder } from "../src/config/folder-trust.ts";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
 import { startDaemon, type Daemon } from "../src/daemon/server.ts";
 import { SkillCheckStore } from "../src/skills/check-store.ts";
 import { findSkills } from "../src/skills/find.ts";
@@ -97,7 +98,7 @@ describe("koichi skills", () => {
     expect((await run(["list"], out.it)).exitCode).toBe(0);
     const text = out.text();
     expect(text).toContain("[flagged] proj-one (project)");
-    expect(text).toContain("from: " + join(project, ".agents", "skills", "proj-one"));
+    expect(text).toContain("from: " + scrubStringWithFlag(join(project, ".agents", "skills", "proj-one")).out);
     expect(text).toContain("description: Project helper");
     expect(text).toContain("status: flagged - ");
     expect(text).toContain("setting: automatic, not pinned");
