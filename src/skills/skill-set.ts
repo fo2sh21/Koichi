@@ -223,6 +223,10 @@ export class SkillSet {
     return { ok: true };
   }
 
+  undoLift(name: string): void {
+    if (this.sessionLifted.delete(name)) this.recompute();
+  }
+
   isSessionLifted(name: string): boolean {
     const skill = this.byName.get(name);
     const status = this.statusByName.get(name);

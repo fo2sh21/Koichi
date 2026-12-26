@@ -52,13 +52,19 @@ function refusalFor(status: SkillStatus, name: string): string | null {
   }
 }
 
+export interface SkillCall {
+  name: string;
+  args: string;
+  undoLift?: () => void;
+}
+
 export function resolveSkillCall(
   deps: SessionDeps,
   session: SessionRecord,
   name: string,
   args: string,
   ctx?: Pick<ConnectionContext, "client">,
-): { name: string; args: string } {
+): SkillCall {
   const { skills } = ensureSessionSkills(deps, session, sessionRegistry(deps, session), session.attended !== false);
   const skill = skills.skill(name);
   if (!skill) {
@@ -81,8 +87,10 @@ export function resolveSkillCall(
   const refusal = refusalFor(status, name);
   if (refusal !== null) throw jsonRpcError(ERROR_CODES.invalid_state, safeSkillLine(refusal));
   if (isLiftableStatus(status)) {
+    const wasLifted = status.lifted;
     const lifted = skills.liftRefusal(name);
     if (!lifted.ok) throw jsonRpcError(ERROR_CODES.invalid_state, safeSkillLine(lifted.reason));
+    if (!wasLifted) return { name: skill.name, args, undoLift: () => skills.undoLift(skill.name) };
     status = skills.status(name)!;
   }
   if (!status.usable && !status.lifted) {

@@ -13,7 +13,7 @@ import { runPermissions } from "./permissions-view.ts";
 import { promptOrigin } from "./provenance.ts";
 import { GRAPH_COMMAND, runGraphCommand } from "./graph-command.ts";
 import { isLedgerCommand, LEDGER_COMMANDS, runLedgerCommand } from "./ledger-commands.ts";
-import { resolveSkillCall } from "./skill-command.ts";
+import { resolveSkillCall, type SkillCall } from "./skill-command.ts";
 import type { ConnectionContext } from "../connection.ts";
 
 const LEDGER_WRITE_COMMANDS: ReadonlySet<string> = new Set(["rule", "decide", "retire"]);
@@ -140,7 +140,7 @@ export async function handleSlashCommand(
   sessionId: string,
   text: string,
   ctx?: Pick<ConnectionContext, "client">,
-): Promise<{ name: string; text: string; skillCall?: { name: string; args: string } }> {
+): Promise<{ name: string; text: string; skillCall?: SkillCall }> {
   const session = requireSession(deps, sessionId);
   const { name, args } = parseSlash(text);
   if (session.turn && name !== "rewind") throw jsonRpcError(ERROR_CODES.invalid_state, `/${name} refused while a turn is running`);

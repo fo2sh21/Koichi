@@ -110,7 +110,7 @@ At attended turn starts Koichi compares likely similar pairs of skills and recor
 
 - Your own home skill beats a project skill automatically; the project one is off and names the winner.
 - Two skills in the same layer stay in conflict and are not offered for automatic use until you pick one: `koichi skills pick <winner> <over>`.
-- A pair loser stays off for automatic use. A person can still call it with `/name`; that lifts the refusal for that session only.
+- A pair loser stays off for automatic use. A person can still call it with `/name`; that lifts the refusal for that session only, once the turn starts. A start that fails leaves the refusal in place.
 - With three or more skills doing the same job, winners are worked out first and the rest are judged only against them. A skill that is off or has lost never makes another skill lose and is never named as a winner or a conflict partner. Picks that form a circle leave all of them waiting for a pick.
 
 ## Calling a skill
