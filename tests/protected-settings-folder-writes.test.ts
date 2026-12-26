@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { check } from "../src/gateway/chain.ts";
 import { createRegistry } from "../src/tools/registry.ts";
 import { runCmdTool } from "../src/tools/run_cmd/index.ts";
-import { gateWriteTargets } from "../src/tools/run_cmd/write-programs.ts";
+import { gateWriteTargets, programWriteTargets } from "../src/tools/run_cmd/write-programs.ts";
 import { isProtectedSettingsFolderPath, isSelfConfigWritePath } from "../src/tools/path-policy.ts";
 
 const STUBS = ["tar", "cp", "mv", "rm", "unzip", "robocopy", "xcopy", "rsync"];
@@ -132,3 +132,27 @@ describe("protected settings folders are write targets", () => {
   });
 });
 
+describe("PowerShell parameter prefixes expose write targets", () => {
+  test("value-taking prefixes are parsed instead of becoming targets", () => {
+    expect(gateWriteTargets("set-content", ["Set-Content", "-Va", "x", "-Pa", "uv.toml"])).toEqual(["uv.toml"]);
+    expect(gateWriteTargets("out-file", ["Out-File", "-Enc", "utf8", "-FileP", "uv.toml"])).toEqual(["uv.toml"]);
+    expect(gateWriteTargets("copy-item", ["Copy-Item", "-Dest", "uv.toml", "-Pa", "evil.txt"])).toContain("uv.toml");
+    expect(gateWriteTargets("set-content", ["Set-Content", "-Path", "uv.toml", "-Value", "x"])).toEqual(["uv.toml"]);
+  });
+
+  test("ambiguous prefixes consume their value as a possible target", () => {
+    expect(gateWriteTargets("set-content", ["Set-Content", "-Pa", "uv.toml"])).toContain("uv.toml");
+    expect(gateWriteTargets("copy-item", ["Copy-Item", "-De", "out", "-Pa", "evil.txt"])).toContain("out");
+    expect(gateWriteTargets("copy-item", ["Copy-Item", "-Path", "evil.txt", "-Dest", ".cargo"])).toContain(".cargo");
+  });
+
+  test("POSIX single-letter flags on cp and mv are not eaten as PowerShell prefixes", () => {
+    expect(gateWriteTargets("cp", ["cp", "-p", "a", "b"])).toEqual(["b"]);
+    expect(gateWriteTargets("cp", ["cp", "-r", "src", "dest"])).toEqual(["dest"]);
+    expect(gateWriteTargets("cp", ["cp", "-rf", "src", "dest"])).toEqual(["dest"]);
+    expect(programWriteTargets("mv", ["mv", "-f", "a", "b"])).toEqual([
+      { path: "a", wholeTree: true },
+      { path: "b", wholeTree: false },
+    ]);
+  });
+});
