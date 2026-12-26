@@ -73,13 +73,16 @@ export class OutsideProcess {
         this.code = code;
         // Its own children may outlive it; on POSIX they still share its process group.
         if (process.platform !== "win32" && this.child.pid) void killProcessTree([this.child.pid]);
+        let grace: ReturnType<typeof setTimeout> | undefined;
         const finish = (): void => {
-          clearTimeout(grace);
+          if (grace !== undefined) clearTimeout(grace);
+          this.child.off("close", onClose);
           end(`ended with ${signal ?? `code ${code}`}`);
         };
+        const onClose = (): void => finish();
         // Its last output can arrive after "exit", but a left-over child can hold the pipe open forever.
-        const grace = setTimeout(finish, OUTPUT_GRACE_MS);
-        this.child.once("close", finish);
+        grace = setTimeout(finish, OUTPUT_GRACE_MS);
+        this.child.once("close", onClose);
       });
     });
     this.child.stdin!.on("error", () => {});
@@ -184,7 +187,20 @@ export class OutsideProcess {
     clearTimeout(this.startTimer);
     const running = this.ended === null && this.child.pid !== undefined;
     this.fail(why);
-    this.stopping = running ? killProcessTree([this.child.pid!]).then(() => Promise.race([this.exited, new Promise<void>((r) => setTimeout(r, STOP_WAIT_MS).unref())])) : Promise.resolve();
+    this.stopping = running
+      ? killProcessTree([this.child.pid!]).then(async () => {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const wait = new Promise<void>((resolveWait) => {
+            timer = setTimeout(resolveWait, STOP_WAIT_MS);
+            timer.unref();
+          });
+          try {
+            await Promise.race([this.exited, wait]);
+          } finally {
+            if (timer !== undefined) clearTimeout(timer);
+          }
+        })
+      : Promise.resolve();
     return this.stopping;
   }
 

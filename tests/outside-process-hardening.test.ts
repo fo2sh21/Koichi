@@ -45,3 +45,26 @@ test("endless and oversized limits are clamped instead of firing immediately", a
     await big.stop("done");
   }
 });
+
+test("stop clears its five second wait timer once the program is gone", async () => {
+  const p = start(`setInterval(() => {}, 1000);`, "stop-timer.js");
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  const pending = new Set<unknown>();
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const handle = realSetTimeout(fn, ms, ...args);
+    if (ms === 5000) pending.add(handle);
+    return handle;
+  }) as unknown as typeof setTimeout;
+  globalThis.clearTimeout = ((handle: unknown) => {
+    pending.delete(handle);
+    return realClearTimeout(handle as Parameters<typeof clearTimeout>[0]);
+  }) as unknown as typeof clearTimeout;
+  try {
+    await p.stop("done");
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
+  expect(pending.size).toBe(0);
+});
