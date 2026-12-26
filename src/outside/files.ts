@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { containedIn } from "../tools/contracts.ts";
 import { OutsideItemError } from "./item.ts";
 
@@ -28,16 +29,41 @@ export interface NamedPath {
   state: "file" | "folder" | "missing";
 }
 
+export function isFileUrl(text: string): boolean {
+  return /^file:/i.test(text);
+}
+
+export function fileUrlPath(text: string): string {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw new OutsideItemError(`${text} is not a valid file address`);
+  }
+  if (url.protocol !== "file:" || url.host !== "" || url.hostname !== "" || /^file:\/\/[^/]/i.test(text)) {
+    throw new OutsideItemError(`${text} names another host and cannot be checked`);
+  }
+  try {
+    return fileURLToPath(url);
+  } catch {
+    throw new OutsideItemError(`${text} is not a valid file address`);
+  }
+}
+
 /** The file or folder an argument names, or null when the argument is not a path. */
 export function namedPath(text: string, projectRoot: string | undefined): NamedPath | null {
   if (text.length === 0 || /[\0\r\n]/.test(text)) return null;
-  const explicit = /^\.{1,2}(?:[\\/]|$)/.test(text);
-  const absolute = isAbsolute(text);
-  if (!explicit && !absolute && (!projectRoot || !/[\\/.]/.test(text))) return null;
+  if (/^(?!file:)[A-Za-z][A-Za-z0-9+.-]*:\/\//i.test(text)) return null;
+  const target = isFileUrl(text) ? fileUrlPath(text) : text;
+  const explicit = /^\.{1,2}(?:[\\/]|$)/.test(target);
+  const hasParent = /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(target);
+  const trailingSlash = /[\\/]$/.test(target);
+  const absolute = isAbsolute(target);
+  if (!explicit && !absolute && (!projectRoot || !/[\\/.]/.test(target))) return null;
   if (explicit && !projectRoot) throw new OutsideItemError(`${text} needs a full path, because your own items do not start in a project`);
-  const abs = absolute ? resolve(text) : resolve(projectRoot!, text);
+  const abs = absolute ? resolve(target) : resolve(projectRoot!, target);
   if (!absolute && !containedIn(resolve(projectRoot!), abs)) {
-    if (explicit) throw new OutsideItemError(`${text} leads out of the project`);
+    if (explicit || hasParent) throw new OutsideItemError(`${text} leads out of the project`);
     return null;
   }
   const inProject = projectRoot !== undefined && containedIn(resolve(projectRoot), abs);
@@ -48,7 +74,7 @@ export function namedPath(text: string, projectRoot: string | undefined): NamedP
   } catch {
     return explicit || absolute ? { abs, label, state: "missing" } : null;
   }
-  if (!explicit && !absolute && !stat.isFile()) return null;
+  if (!explicit && !absolute && !trailingSlash && !stat.isFile()) return null;
   if (inProject && !containedIn(realpathSync(projectRoot), realpathSync(abs))) throw new OutsideItemError(`${text} is a link that leads out of the project`);
   if (stat.isFile()) return { abs, label, state: "file" };
   if (stat.isDirectory()) return { abs, label, state: "folder" };

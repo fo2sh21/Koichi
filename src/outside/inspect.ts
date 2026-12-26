@@ -1,7 +1,8 @@
+import { isAbsolute } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { hashFile, hashFolder, namedPath, type NamedPath } from "./files.ts";
+import { hashFile, hashFolder, isFileUrl, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName } from "./packages.ts";
 
@@ -29,7 +30,46 @@ export interface InspectOptions {
 
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|python[\d.]*|py)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
+const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
+const REQUIRE_WORD = /^(?:--require|-r)$/;
+const PACKAGE_SCHEME = /^(?:npm|jsr|github|gitlab|bitbucket|git\+|https?|workspace|catalog|patch|portal|link):/i;
+const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
 const isRunner = (command: string, args: readonly string[]): boolean => packagesOf(command, args).type === "packages";
+
+function requirePath(value: string, projectRoot: string | undefined): NamedPath | null {
+  if (isFileUrl(value)) return null;
+  const bare = projectRoot !== undefined && !isAbsolute(value) && !/^\.{1,2}(?:[\\/]|$)/.test(value);
+  const base = bare ? `./${value}` : value;
+  const candidates = /\.[cm]?js$/i.test(value) ? [base] : [base, `${base}.js`, `${base}.cjs`, `${base}.mjs`];
+  for (const cand of candidates) {
+    const found = namedPath(cand, projectRoot);
+    if (found?.state === "file") return found;
+  }
+  return null;
+}
+
+function splitArg(arg: string, prev: string | undefined, projectRoot: string | undefined): { prefix: string; value: string; path: NamedPath | null } {
+  const eq = /^(--?[^=\\/]+=)(.+)$/.exec(arg);
+  if (eq) {
+    const [, prefix, value] = eq;
+    let path = namedPath(value!, projectRoot);
+    if (REQUIRE_PREFIX.test(prefix!) && (!path || path.state === "missing")) path = requirePath(value!, projectRoot) ?? path;
+    return { prefix: prefix!, value: value!, path };
+  }
+  const glued = /^(-[A-Za-z])(.+)$/.exec(arg);
+  if (glued) {
+    const [, prefix, value] = glued;
+    let path = namedPath(value!, projectRoot);
+    const isReq = prefix === "-r";
+    if (isReq && (!path || path.state === "missing")) path = requirePath(value!, projectRoot) ?? path;
+    if (isPathStart(value!) || (path && path.state !== "missing")) {
+      return { prefix: prefix!, value: value!, path };
+    }
+  }
+  let path = namedPath(arg, projectRoot);
+  if (prev && REQUIRE_WORD.test(prev) && (!path || path.state === "missing")) path = requirePath(arg, projectRoot) ?? path;
+  return { prefix: "", value: arg, path };
+}
 
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_, v: unknown) =>
@@ -76,6 +116,10 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     parts[`file ${label}`] = hashFile(abs);
     pins.push(`file ${label} ${parts[`file ${label}`]!.slice(0, 12)}`);
   };
+  const addFolder = (label: string, abs: string): void => {
+    const prefix = label === "." ? "" : `${label}/`;
+    for (const [name, hash] of Object.entries(hashFolder(abs))) parts[`file ${prefix}${name}`] = hash;
+  };
   parts["command"] = sha256Hex(command);
   // A well-known runner or interpreter found on the PATH is updated often; the package version or script it runs is the pin.
   if (program.named || !(interpreter || isRunner(command, args))) addFile(program.named?.label ?? `program ${command}`, program.hashed);
@@ -85,16 +129,22 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   let scriptSeen = !interpreter;
   const finalArgs = args.map((arg, i) => {
     parts[`argument ${i + 1}`] = sha256Hex(arg);
-    if (specs.has(arg)) return arg;
-    const flag = /^(--?[^=\\/]+=)(.+)$/.exec(arg);
-    const path = namedPath(flag ? flag[2]! : arg, item.projectRoot);
+    if (specs.has(arg)) {
+      if (!PACKAGE_SCHEME.test(arg)) {
+        const local = namedPath(arg, item.projectRoot);
+        if (local?.state === "file") addFile(local.label, local.abs);
+        else if (local?.state === "folder") addFolder(local.label, local.abs);
+      }
+      return arg;
+    }
+    const { prefix, value, path } = splitArg(arg, args[i - 1], item.projectRoot);
     if (!path) return arg;
     if (path.state === "file") addFile(path.label, path.abs);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
     else parts[`path ${path.label}`] = path.state;
-    if (path.state === "file" && !flag && !args[i - 1]?.startsWith("-")) scriptSeen = true;
-    return `${flag?.[1] ?? ""}${path.abs}`;
+    if (path.state === "file" && !prefix && !args[i - 1]?.startsWith("-")) scriptSeen = true;
+    return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
   return { pins, warnings, start: Object.freeze({ file: program.file, args: Object.freeze([...program.before, ...finalArgs]) }) };
 }
