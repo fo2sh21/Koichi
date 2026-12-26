@@ -36,6 +36,7 @@ export interface PendingAsk {
   outsideItem?: OutsideItemRef;
   mcpDefHash?: string;
   effectiveEffectClass?: EffectClass;
+  effectClassMissing?: true;
 }
 
 export interface SessionAllow {

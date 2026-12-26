@@ -39,6 +39,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 export function heldNeedsHuman(p: Record<string, unknown>): boolean {
   const effectClass = typeof p["effectClass"] === "string" ? p["effectClass"] : undefined;
   const knownClass = isEffectClass(effectClass) ? effectClass : undefined;
+  const amendment = p["askKind"] === "amendment";
   return (
     p["irreversible"] === true ||
     isHumanOnlyAsk(
@@ -46,12 +47,12 @@ export function heldNeedsHuman(p: Record<string, unknown>): boolean {
         askId: "",
         argHash: "",
         proposalEventId: -1,
-        kind: p["askKind"] === "amendment" ? "amendment" : "tool",
+        kind: amendment ? "amendment" : "tool",
         ...(typeof p["askScope"] === "string" ? { askScope: p["askScope"] } : {}),
         tool: text(p["tool"]),
         ...(typeof p["inProjectRoot"] === "boolean" ? { outsideRoot: !p["inProjectRoot"] } : {}),
         ...(typeof p["mcpDefHash"] === "string" && p["mcpDefHash"].length > 0 ? { mcpDefHash: p["mcpDefHash"] } : {}),
-        ...(knownClass !== undefined ? { effectiveEffectClass: knownClass } : {}),
+        ...(knownClass !== undefined ? { effectiveEffectClass: knownClass } : amendment ? { effectClassMissing: true as const } : {}),
       },
       undefined,
       { ...(knownClass !== undefined ? { effectClass: knownClass } : {}) },

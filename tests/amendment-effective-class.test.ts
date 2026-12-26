@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
-import { appendEvent, openLog, readRun } from "../src/core/event-log.ts";
+import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { createDispatcher } from "../src/daemon/dispatch.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
+import { heldNeedsHuman } from "../src/daemon/sessions/held-log.ts";
 import { isHumanOnlyAsk } from "../src/daemon/sessions/provenance.ts";
 import { extractPendingAsk } from "../src/daemon/sessions/turns.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
@@ -192,6 +193,67 @@ describe("the effective effect class decides human-only amendments", () => {
     expect(isHumanOnlyAsk({ ...base, effectiveEffectClass: "file_write" })).toBe(false);
     expect(isHumanOnlyAsk({ ...base, tool: "edit_file", effectiveEffectClass: "self_config" })).toBe(true);
     expect(isHumanOnlyAsk({ ...base, tool: "edit_file", effectiveEffectClass: "file_write" })).toBe(false);
+  });
+
+  test("unit: a pause without a recorded effect class fails closed for write-capable tools", () => {
+    const legacy = (tool: string, extra: Record<string, unknown> = {}): PendingAsk => ({
+      askId: "a",
+      argHash: "h",
+      proposalEventId: 1,
+      kind: "amendment",
+      askScope: "amendment",
+      tool,
+      ...extra,
+    });
+    for (const tool of ["write_file", "edit_file", "move_path", "delete_path", "run_cmd"]) {
+      expect(isHumanOnlyAsk(legacy(tool, { effectClassMissing: true }))).toBe(true);
+    }
+    expect(isHumanOnlyAsk(legacy("write_file", { effectClassMissing: true, effectiveEffectClass: "file_write" }))).toBe(false);
+    expect(isHumanOnlyAsk(legacy("write_file"), defaultCatalog().base, { args: { path: "a.txt", content: "x" } })).toBe(true);
+    expect(isHumanOnlyAsk(legacy("write_file", { outsideRoot: false }))).toBe(false);
+    expect(heldNeedsHuman({ askKind: "amendment", askScope: "amendment", tool: "write_file" })).toBe(true);
+    expect(heldNeedsHuman({ askKind: "amendment", askScope: "amendment", tool: "edit_file" })).toBe(true);
+    expect(heldNeedsHuman({ askKind: "amendment", askScope: "amendment", tool: "write_file", effectClass: "file_write" })).toBe(false);
+  });
+
+  test("old pause without effectiveEffectClass fails closed for write_file; a person can still answer", async () => {
+    const f = await setupFixture("amend-old-", [
+      { proposals: [{ tool: "write_file", args: { path: "AGENTS.md", content: "from old pause\n" } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 },
+      { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+    ]);
+    try {
+      const { sessionId, pend } = await pausedTurn(f, true);
+      expect(pend.effectiveEffectClass).toBe("self_config");
+      const oldDb = openLog(join(f.base, "old-log.db"));
+      try {
+        startRun(oldDb, "old-run");
+        const prop = appendEvent(oldDb, "old-run", "tool.proposed", { nodeId: "loop-1", tool: "write_file", args: { path: "AGENTS.md", content: "from old pause\n" } }, { actor: "model" });
+        appendEvent(
+          oldDb,
+          "old-run",
+          "run.paused",
+          { nodeId: "loop-1", tool: "write_file", askScope: "amendment", reason: "awaiting-amendment", inProjectRoot: true },
+          { actor: "kernel", parentId: prop.id },
+        );
+        const oldPend = extractPendingAsk(oldDb, "old-run")!;
+        expect(oldPend.kind).toBe("amendment");
+        expect(oldPend.effectiveEffectClass).toBeUndefined();
+        expect(oldPend.effectClassMissing).toBe(true);
+        expect(isHumanOnlyAsk(oldPend, defaultCatalog().base)).toBe(true);
+      } finally {
+        oldDb.close();
+      }
+      const rec = f.sessions.get(sessionId)!;
+      const oldPend: PendingAsk = { ...pend, effectiveEffectClass: undefined, effectClassMissing: true };
+      rec.turn!.pendingAsk = oldPend;
+      expect(await errorCode(respond(f, sessionId, oldPend, "once", agentCtx))).toBe(ERROR_CODES.forbidden_scope);
+      expect(existsSync(join(f.projectRoot, "AGENTS.md"))).toBe(false);
+      expect(await respond(f, sessionId, oldPend, "once", ownerCtx)).toEqual({ accepted: true });
+      await waitIdle(f.sessions, sessionId);
+      expect(readFileSync(join(f.projectRoot, "AGENTS.md"), "utf8")).toBe("from old pause\n");
+    } finally {
+      await f.close();
+    }
   });
 
   test("default build session: the AGENTS.md amendment records self_config and refuses every agent answer", async () => {

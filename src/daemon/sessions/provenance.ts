@@ -111,6 +111,7 @@ export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?:
       const hinted = logged === undefined && isEffectClass(hint?.effectClass) ? hint.effectClass : undefined;
       const effectiveClass = logged ?? hinted;
       if (effectiveClass !== undefined) return effectiveClassNeedsHuman(effectiveClass, def, hint);
+      if (WRITE_PATH_TOOLS.has(pend.tool) && (pend.effectClassMissing === true || (def !== undefined && !def.classify && hint?.args !== undefined))) return true;
       if (def !== undefined && def.mcp === undefined && normalAlwaysAsks(def, hint)) return true;
     }
     return false;

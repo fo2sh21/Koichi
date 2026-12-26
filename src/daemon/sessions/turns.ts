@@ -304,18 +304,19 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   if (reason !== "awaiting-ask" && reason !== "awaiting-amendment") return null;
   const proposal = readProposalArgs(db, paused.parent_id);
   if (!proposal) return null;
+  const amendment = reason === "awaiting-amendment";
   return {
     askId: pauseAskId(paused.parent_id, paused.eventId, paused.repeated),
     argHash: argHash(proposal.tool, proposal.args),
     proposalEventId: paused.parent_id,
-    kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
+    kind: amendment ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
     ...(askScope !== null ? { askScope } : {}),
     ...(irreversible ? { irreversible: true as const } : {}),
     tool: proposal.tool,
     ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
     ...(outsideItem ? { outsideItem } : {}),
     ...(mcpDefHash !== undefined ? { mcpDefHash } : {}),
-    ...(effectiveEffectClass !== undefined ? { effectiveEffectClass } : {}),
+    ...(effectiveEffectClass !== undefined ? { effectiveEffectClass } : amendment ? { effectClassMissing: true as const } : {}),
   };
 }
 
