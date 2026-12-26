@@ -403,4 +403,83 @@ describe("authored skill recording", () => {
     expect(set.status("undo-s")?.state).toBe("needs-approval");
     set.close();
   });
+
+  test("damaged skill-authored.json and throwing store never fail the write or stop the run", async () => {
+    const { project, state } = makeEnv();
+    const skillDir = join(project, ".agents", "skills", "damaged-s");
+    writeSkillFiles(skillDir, { "SKILL.md": skillMd("damaged-s", "v1"), "run.sh": "echo v1\n" });
+    writeFileSync(skillAuthoredPath(state), "{not valid json", "utf8");
+
+    const warn1: string[] = [];
+    const snap1 = captureAuthoredSnapshot({
+      toolName: "write_file",
+      args: { path: ".agents/skills/damaged-s/run.sh", content: "echo v2\n" },
+      projectRoot: project,
+      stateDir: state,
+      onWarning: (m) => warn1.push(m),
+    });
+    expect(snap1).not.toBeNull();
+    expect(warn1.length).toBe(1);
+
+    const warn2: string[] = [];
+    const throwingStore = {
+      isAuthored: () => {
+        throw new Error("store read boom");
+      },
+      record: () => {
+        throw new Error("store write boom");
+      },
+    } as unknown as SkillAuthoredStore;
+    const snap2 = captureAuthoredSnapshot({
+      toolName: "write_file",
+      args: { path: ".agents/skills/throw-s/run.sh", content: "echo hi\n" },
+      projectRoot: project,
+      stateDir: state,
+      authoredStore: throwingStore,
+      onWarning: (m) => warn2.push(m),
+    });
+    expect(snap2).not.toBeNull();
+    const out2 = await writeFileTool.run(
+      { path: ".agents/skills/throw-s/run.sh", content: "echo hi\n" },
+      { projectRoot: project, stateDir: state, runId: "r-throw" },
+    );
+    expect(recordAuthoredAfterWrite(snap2, out2, { runId: "r-throw", now: NOW, authoredStore: throwingStore, onWarning: (m) => warn2.push(m) })).toEqual([]);
+    expect(warn2.length).toBe(1);
+    expect(warn2[0]).toContain("store write boom");
+
+    // Full runGraph with damaged skill-authored.json: write succeeds, warning logged, nothing recorded, run goes on.
+    const db = openLog(":memory:");
+    const reg = createRegistry([writeFileTool]);
+    const paused = await runGraph(
+      db,
+      "r-dmg",
+      buildReActGraph({
+        id: "r-dmg",
+        planEnvelope: { allowedTools: ["write_file"], maxEffectClass: "self_config", allowOutsideRoot: false },
+      }),
+      {
+        mode: "build",
+        projectRoot: project,
+        stateDir: state,
+        provider: createStubProvider([
+          stubTurn({ calls: [{ name: "write_file", args: { path: ".agents/skills/dmg-run/run.sh", content: "echo ok\n" } }] }),
+          stubTurn({ text: "done", control: { stopReason: "completed" } }),
+        ]),
+        registry: reg,
+      },
+    );
+    expect(paused.status).toBe("paused");
+    const resumed = await resumeGraph(db, "r-dmg", {
+      mode: "build",
+      projectRoot: project,
+      stateDir: state,
+      humanApprovalId: "h-dmg",
+      provider: createStubProvider([stubTurn({ text: "done", control: { stopReason: "completed" } })]),
+      registry: reg,
+    });
+    expect(resumed.events.some((e) => e.kind === "tool.result" && JSON.parse(e.payload).ok === true)).toBe(true);
+    expect(resumed.events.some((e) => e.kind === "loop.warn")).toBe(true);
+    expect(existsSync(join(project, ".agents", "skills", "dmg-run", "run.sh"))).toBe(true);
+    expect(readFileSync(skillAuthoredPath(state), "utf8")).toBe("{not valid json");
+  });
 });

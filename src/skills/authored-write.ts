@@ -101,10 +101,15 @@ export interface AuthoredWriteSnapshot {
   folders: Map<string, FolderPreState>;
 }
 
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 function captureFolder(
   target: SkillFolderTarget,
   authoredStore: SkillAuthoredStore,
   isApproved: (dir: string, name: string, hash: string) => boolean,
+  onWarning?: (message: string) => void,
 ): FolderPreState {
   if (!existsSync(target.dir)) {
     return {
@@ -125,9 +130,15 @@ function captureFolder(
     if (Object.keys(entries).length === 0) {
       return { dir: target.dir, name: target.name, exists: true, entries, hash, eligible: false };
     }
-    const eligible = authoredStore.isAuthored(target.dir, hash) || isApproved(target.dir, target.name, hash);
+    let eligible = false;
+    try {
+      eligible = authoredStore.isAuthored(target.dir, hash) || isApproved(target.dir, target.name, hash);
+    } catch (err) {
+      onWarning?.(`could not check authored or approval record for skill "${target.name}": ${errorMessage(err)}`);
+    }
     return { dir: target.dir, name: target.name, exists: true, entries, hash, eligible };
-  } catch {
+  } catch (err) {
+    onWarning?.(`could not inspect skill folder "${target.name}" before write: ${errorMessage(err)}`);
     return { dir: target.dir, name: target.name, exists: true, entries: {}, hash: null, eligible: false };
   }
 }
@@ -149,70 +160,76 @@ export interface CaptureAuthoredOptions {
   stateDir?: string;
   authoredStore?: SkillAuthoredStore;
   isApproved?: (skillDir: string, skillName: string, hash: string) => boolean;
+  onWarning?: (message: string) => void;
 }
 
 export function captureAuthoredSnapshot(opts: CaptureAuthoredOptions): AuthoredWriteSnapshot | null {
-  if (!opts.stateDir || !isAuthoredWriteTool(opts.toolName)) return null;
-  const rec = typeof opts.args === "object" && opts.args !== null ? (opts.args as Record<string, unknown>) : null;
-  if (!rec) return null;
+  try {
+    if (!opts.stateDir || !isAuthoredWriteTool(opts.toolName)) return null;
+    const rec = typeof opts.args === "object" && opts.args !== null ? (opts.args as Record<string, unknown>) : null;
+    if (!rec) return null;
 
-  let target: SkillFolderTarget | null = null;
-  let fromTarget: SkillFolderTarget | null = null;
-  let toTarget: SkillFolderTarget | null = null;
+    let target: SkillFolderTarget | null = null;
+    let fromTarget: SkillFolderTarget | null = null;
+    let toTarget: SkillFolderTarget | null = null;
 
-  if (opts.toolName === "move_path") {
-    const fromAbs = resolveArgPath(rec.from, opts.projectRoot);
-    const toAbs = resolveArgPath(rec.to, opts.projectRoot);
-    fromTarget = fromAbs ? skillFolderTarget(fromAbs, opts.projectRoot) : null;
-    toTarget = toAbs ? skillFolderTarget(toAbs, opts.projectRoot) : null;
-    if (!fromTarget && !toTarget) return null;
-  } else {
-    const pathAbs = opts.abs ?? resolveArgPath(rec.path, opts.projectRoot);
-    target = pathAbs ? skillFolderTarget(pathAbs, opts.projectRoot) : null;
-    if (!target || target.relPath === "") return null;
+    if (opts.toolName === "move_path") {
+      const fromAbs = resolveArgPath(rec.from, opts.projectRoot);
+      const toAbs = resolveArgPath(rec.to, opts.projectRoot);
+      fromTarget = fromAbs ? skillFolderTarget(fromAbs, opts.projectRoot) : null;
+      toTarget = toAbs ? skillFolderTarget(toAbs, opts.projectRoot) : null;
+      if (!fromTarget && !toTarget) return null;
+    } else {
+      const pathAbs = opts.abs ?? resolveArgPath(rec.path, opts.projectRoot);
+      target = pathAbs ? skillFolderTarget(pathAbs, opts.projectRoot) : null;
+      if (!target || target.relPath === "") return null;
+    }
+
+    const authoredStore = opts.authoredStore ?? new SkillAuthoredStore(opts.stateDir);
+    const checkApproved =
+      opts.isApproved ??
+      ((dir: string, name: string, hash: string): boolean => {
+        const checker = makeSkillApprovalCheck(opts.stateDir!, opts.projectRoot);
+        const pseudo: Skill = {
+          name,
+          layer: "project",
+          dir,
+          description: "",
+          body: "",
+          raw: "",
+          hash,
+          textOnly: false,
+          manualOnly: false,
+          allowedTools: [],
+          requiresTools: [],
+          paths: [],
+        };
+        return checker(pseudo);
+      });
+
+    const folders = new Map<string, FolderPreState>();
+    const add = (t: SkillFolderTarget | null): void => {
+      if (!t) return;
+      const key = norm(t.dir);
+      if (!folders.has(key)) folders.set(key, captureFolder(t, authoredStore, checkApproved, opts.onWarning));
+    };
+    add(target);
+    add(fromTarget);
+    add(toTarget);
+
+    return {
+      toolName: opts.toolName,
+      stateDir: opts.stateDir,
+      projectRoot: opts.projectRoot,
+      target,
+      fromTarget,
+      toTarget,
+      folders,
+    };
+  } catch (err) {
+    opts.onWarning?.(`could not prepare authored skill record before write: ${errorMessage(err)}`);
+    return null;
   }
-
-  const authoredStore = opts.authoredStore ?? new SkillAuthoredStore(opts.stateDir);
-  const checkApproved =
-    opts.isApproved ??
-    ((dir: string, name: string, hash: string): boolean => {
-      const checker = makeSkillApprovalCheck(opts.stateDir!, opts.projectRoot);
-      const pseudo: Skill = {
-        name,
-        layer: "project",
-        dir,
-        description: "",
-        body: "",
-        raw: "",
-        hash,
-        textOnly: false,
-        manualOnly: false,
-        allowedTools: [],
-        requiresTools: [],
-        paths: [],
-      };
-      return checker(pseudo);
-    });
-
-  const folders = new Map<string, FolderPreState>();
-  const add = (t: SkillFolderTarget | null): void => {
-    if (!t) return;
-    const key = norm(t.dir);
-    if (!folders.has(key)) folders.set(key, captureFolder(t, authoredStore, checkApproved));
-  };
-  add(target);
-  add(fromTarget);
-  add(toTarget);
-
-  return {
-    toolName: opts.toolName,
-    stateDir: opts.stateDir,
-    projectRoot: opts.projectRoot,
-    target,
-    fromTarget,
-    toTarget,
-    folders,
-  };
 }
 
 function entriesEqual(a: Record<string, string>, b: Record<string, string>): boolean {
@@ -267,17 +284,24 @@ function recordIfMatches(
   store: SkillAuthoredStore,
   runId: string,
   at: string,
+  onWarning?: (message: string) => void,
 ): boolean {
   if (Object.keys(expected).length === 0) return false;
   if (!existsSync(dir)) return false;
   let post: SkillFolderHash;
   try {
     post = hashSkillFolderEntries(dir);
-  } catch {
+  } catch (err) {
+    onWarning?.(`could not hash skill folder after write: ${errorMessage(err)}`);
     return false;
   }
   if (!entriesEqual(post.entries, expected)) return false;
-  store.record({ dir, hash: post.hash, runId, at });
+  try {
+    store.record({ dir, hash: post.hash, runId, at });
+  } catch (err) {
+    onWarning?.(`could not save authored skill record: ${errorMessage(err)}`);
+    return false;
+  }
   return true;
 }
 
@@ -285,6 +309,7 @@ export interface RecordAuthoredOptions {
   runId: string;
   now?: string;
   authoredStore?: SkillAuthoredStore;
+  onWarning?: (message: string) => void;
 }
 
 export function recordAuthoredAfterWrite(
@@ -293,69 +318,74 @@ export function recordAuthoredAfterWrite(
   opts: RecordAuthoredOptions,
 ): string[] {
   if (!snapshot || typeof output !== "object" || output === null) return [];
-  const out = output as Record<string, unknown>;
-  const store = opts.authoredStore ?? new SkillAuthoredStore(snapshot.stateDir);
-  const at = opts.now ?? new Date().toISOString();
-  const recorded: string[] = [];
+  try {
+    const out = output as Record<string, unknown>;
+    const store = opts.authoredStore ?? new SkillAuthoredStore(snapshot.stateDir);
+    const at = opts.now ?? new Date().toISOString();
+    const recorded: string[] = [];
 
-  if (snapshot.toolName === "write_file" || snapshot.toolName === "edit_file" || snapshot.toolName === "hashline_edit") {
-    const target = snapshot.target;
-    if (!target) return [];
-    const pre = snapshot.folders.get(norm(target.dir));
-    if (!pre || !pre.eligible) return [];
-    const postSha = out.postSha256;
-    if (typeof postSha !== "string" || !HEX_SHA256.test(postSha)) return [];
-    const expected = { ...pre.entries, [target.relPath]: postSha };
-    if (recordIfMatches(pre.dir, expected, store, opts.runId, at)) recorded.push(pre.dir);
-    return recorded;
-  }
-
-  if (snapshot.toolName === "delete_path") {
-    const target = snapshot.target;
-    if (!target) return [];
-    const pre = snapshot.folders.get(norm(target.dir));
-    if (!pre || !pre.eligible) return [];
-    const expected =
-      out.kind === "directory"
-        ? removeSubtree(pre.entries, target.relPath)
-        : (() => {
-            const copy = { ...pre.entries };
-            delete copy[target.relPath];
-            return copy;
-          })();
-    if (recordIfMatches(pre.dir, expected, store, opts.runId, at)) recorded.push(pre.dir);
-    return recorded;
-  }
-
-  if (snapshot.toolName === "move_path") {
-    const fromTarget = snapshot.fromTarget;
-    const toTarget = snapshot.toTarget;
-    if (fromTarget && toTarget && sameFolder(fromTarget.dir, toTarget.dir)) {
-      const pre = snapshot.folders.get(norm(fromTarget.dir));
-      if (!pre || !pre.eligible || fromTarget.relPath === "" || toTarget.relPath === "") return [];
-      const moved = moveSubtree(pre.entries, fromTarget.relPath, toTarget.relPath);
-      const expected = { ...removeSubtree(pre.entries, fromTarget.relPath), ...moved };
-      if (recordIfMatches(pre.dir, expected, store, opts.runId, at)) recorded.push(pre.dir);
+    if (snapshot.toolName === "write_file" || snapshot.toolName === "edit_file" || snapshot.toolName === "hashline_edit") {
+      const target = snapshot.target;
+      if (!target) return [];
+      const pre = snapshot.folders.get(norm(target.dir));
+      if (!pre || !pre.eligible) return [];
+      const postSha = out.postSha256;
+      if (typeof postSha !== "string" || !HEX_SHA256.test(postSha)) return [];
+      const expected = { ...pre.entries, [target.relPath]: postSha };
+      if (recordIfMatches(pre.dir, expected, store, opts.runId, at, opts.onWarning)) recorded.push(pre.dir);
       return recorded;
     }
-    const fromPre = fromTarget ? snapshot.folders.get(norm(fromTarget.dir)) : undefined;
-    const toPre = toTarget ? snapshot.folders.get(norm(toTarget.dir)) : undefined;
 
-    if (fromTarget && fromPre && fromPre.eligible && fromTarget.relPath !== "") {
-      const expectedFrom = removeSubtree(fromPre.entries, fromTarget.relPath);
-      if (recordIfMatches(fromPre.dir, expectedFrom, store, opts.runId, at)) recorded.push(fromPre.dir);
+    if (snapshot.toolName === "delete_path") {
+      const target = snapshot.target;
+      if (!target) return [];
+      const pre = snapshot.folders.get(norm(target.dir));
+      if (!pre || !pre.eligible) return [];
+      const expected =
+        out.kind === "directory"
+          ? removeSubtree(pre.entries, target.relPath)
+          : (() => {
+              const copy = { ...pre.entries };
+              delete copy[target.relPath];
+              return copy;
+            })();
+      if (recordIfMatches(pre.dir, expected, store, opts.runId, at, opts.onWarning)) recorded.push(pre.dir);
+      return recorded;
     }
 
-    // Never bless files moved in from outside an eligible (authored or approved) skill folder.
-    if (toTarget && toPre && toPre.eligible && fromTarget && fromPre && fromPre.exists && fromPre.eligible) {
-      const moved = moveSubtree(fromPre.entries, fromTarget.relPath, toTarget.relPath);
-      const base =
-        toTarget.relPath === "" ? {} : removeSubtree(toPre.entries, toTarget.relPath);
-      const expectedTo = { ...base, ...moved };
-      if (recordIfMatches(toPre.dir, expectedTo, store, opts.runId, at)) recorded.push(toPre.dir);
+    if (snapshot.toolName === "move_path") {
+      const fromTarget = snapshot.fromTarget;
+      const toTarget = snapshot.toTarget;
+      if (fromTarget && toTarget && sameFolder(fromTarget.dir, toTarget.dir)) {
+        const pre = snapshot.folders.get(norm(fromTarget.dir));
+        if (!pre || !pre.eligible || fromTarget.relPath === "" || toTarget.relPath === "") return [];
+        const moved = moveSubtree(pre.entries, fromTarget.relPath, toTarget.relPath);
+        const expected = { ...removeSubtree(pre.entries, fromTarget.relPath), ...moved };
+        if (recordIfMatches(pre.dir, expected, store, opts.runId, at, opts.onWarning)) recorded.push(pre.dir);
+        return recorded;
+      }
+      const fromPre = fromTarget ? snapshot.folders.get(norm(fromTarget.dir)) : undefined;
+      const toPre = toTarget ? snapshot.folders.get(norm(toTarget.dir)) : undefined;
+
+      if (fromTarget && fromPre && fromPre.eligible && fromTarget.relPath !== "") {
+        const expectedFrom = removeSubtree(fromPre.entries, fromTarget.relPath);
+        if (recordIfMatches(fromPre.dir, expectedFrom, store, opts.runId, at, opts.onWarning)) recorded.push(fromPre.dir);
+      }
+
+      // Never bless files moved in from outside an eligible (authored or approved) skill folder.
+      if (toTarget && toPre && toPre.eligible && fromTarget && fromPre && fromPre.exists && fromPre.eligible) {
+        const moved = moveSubtree(fromPre.entries, fromTarget.relPath, toTarget.relPath);
+        const base =
+          toTarget.relPath === "" ? {} : removeSubtree(toPre.entries, toTarget.relPath);
+        const expectedTo = { ...base, ...moved };
+        if (recordIfMatches(toPre.dir, expectedTo, store, opts.runId, at, opts.onWarning)) recorded.push(toPre.dir);
+      }
+      return recorded;
     }
-    return recorded;
+
+    return [];
+  } catch (err) {
+    opts.onWarning?.(`could not record authored skill write: ${errorMessage(err)}`);
+    return [];
   }
-
-  return [];
 }

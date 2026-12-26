@@ -379,6 +379,11 @@ export async function dispatchSingleTool(
             : {}),
         }
       : undefined;
+    const warnAuthored = (message: string): void => {
+      try {
+        appendEvent(db, runId, "loop.warn", { kind: "skill_authored", message }, { actor: "kernel" });
+      } catch {}
+    };
     authoredSnap = captureAuthoredSnapshot({
       toolName,
       args: effectiveArgs,
@@ -386,6 +391,7 @@ export async function dispatchSingleTool(
       projectRoot: opts.projectRoot,
       stateDir: verdict.planCarve ? undefined : opts.stateDir,
       ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
+      onWarning: warnAuthored,
     });
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
@@ -602,6 +608,11 @@ export async function dispatchSingleTool(
   recordAuthoredAfterWrite(authoredSnap, output, {
     runId,
     ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
+    onWarning: (message: string) => {
+      try {
+        appendEvent(db, runId, "loop.warn", { kind: "skill_authored", message }, { actor: "kernel" });
+      } catch {}
+    },
   });
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
