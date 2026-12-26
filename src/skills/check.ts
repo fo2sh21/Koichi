@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { Skill, SkillCheck, SkillFinding } from "./types.ts";
 import {
   askWithin,
@@ -38,16 +39,19 @@ function normalize(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function readCheck(skill: Skill, text: string): SkillFinding[] | null {
+function readCheck(text: string, fileText: string): SkillFinding[] | null {
   const parsed = answerSchema.safeParse(parseObject(text));
   if (!parsed.success) return null;
-  const raw = normalize(skill.raw);
+  const raw = normalize(fileText);
   const matched: SkillFinding[] = [];
   for (const finding of parsed.data.findings) {
     const quote = normalize(finding.quote);
     if (quote.length === 0) continue;
     if (!raw.includes(quote)) continue;
-    matched.push({ kind: finding.kind.slice(0, MAX_KIND_CHARS), quote: finding.quote.slice(0, MAX_QUOTE_CHARS) });
+    matched.push({
+      kind: scrubStringWithFlag(finding.kind).out.slice(0, MAX_KIND_CHARS),
+      quote: scrubStringWithFlag(finding.quote).out.slice(0, MAX_QUOTE_CHARS),
+    });
   }
   if (parsed.data.findings.length > 0 && matched.length === 0) return null;
   return matched.slice(0, MAX_FINDINGS);
@@ -59,13 +63,14 @@ export async function checkSkill(
   fallback?: AskModel,
   opts: ModelCallOptions = {},
 ): Promise<SkillCheck> {
-  const user = `<file>\n${escapeFileTag(skill.raw)}\n</file>`;
+  const scrubbed = scrubStringWithFlag(skill.raw).out;
+  const user = `<file>\n${escapeFileTag(scrubbed)}\n</file>`;
   const at = (opts.now ? opts.now() : new Date()).toISOString();
   const askers = fallback ? [ask, fallback] : [ask];
   for (const asker of askers) {
     const answer = await askWithin(asker, HOST, user, MAX_OUTPUT_TOKENS, opts);
     if (!answer) continue;
-    const findings = readCheck(skill, answer.text);
+    const findings = readCheck(answer.text, scrubbed);
     if (findings === null) continue;
     return {
       hash: skill.hash,

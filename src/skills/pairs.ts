@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import {
   askWithin,
   escapeFileTag,
@@ -33,7 +34,7 @@ function readPair(text: string): { sameJob: boolean; contradict: boolean; why: s
 }
 
 function fileBlock(index: number, raw: string): string {
-  const cut = raw.slice(0, MAX_FILE_CHARS);
+  const cut = scrubStringWithFlag(raw).out.slice(0, MAX_FILE_CHARS);
   const safe = escapeFileTag(cut);
   return `<file n="${index}">\n${safe}\n</file>`;
 }
