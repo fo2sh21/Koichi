@@ -1,5 +1,7 @@
 import { isAbsolute, relative } from "node:path";
-import type { TranscriptItem } from "../core/transcript.ts";
+import type { SqlDb as Database } from "../core/sqlite.ts";
+import { loadTranscriptItem, type TranscriptItem } from "../core/transcript.ts";
+import { chainHops } from "./fold/hops.ts";
 import { checkReadPath, readProjectFile } from "../tools/read_file.ts";
 import { containedIn, resolveInAllowedRoots, rootRealOf } from "../tools/paths.ts";
 import { withPathMemo } from "../tools/path-memo.ts";
@@ -31,6 +33,32 @@ function insideDir(dir: string | undefined, abs: string): boolean {
   return real !== null && containedIn(real, abs);
 }
 
+function touchedRelPath(projectRoot: string, path: string, opts: { stateDir?: string; harnessRoot?: string }): string | null {
+  const r = checkReadPath({ path }, projectRoot, { ...opts, suggest: false });
+  let abs: string | undefined;
+  let root: string | undefined;
+  if (!("reason" in r)) {
+    if (!r.inProjectRoot) return null;
+    abs = r.abs;
+    root = r.matchedRootReal;
+  } else if (r.reason.startsWith("path not found:")) {
+    const m = resolveInAllowedRoots(projectRoot, [], path);
+    if (m.status !== "missing" || !m.inProjectRoot) return null;
+    abs = m.candidateAbs;
+    root = m.matchedRootReal;
+  } else {
+    return null;
+  }
+  if (insideDir(opts.stateDir, abs) || insideDir(opts.harnessRoot, abs)) return null;
+  const rel = relative(root, abs).replace(/\\/g, "/");
+  if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) return null;
+  return rel;
+}
+
+function isFileCall(id: string, name: string): boolean {
+  return FILE_TOOLS.has(name) && !/^hfile\d+_\d+$/.test(id);
+}
+
 function touchedFiles(transcript: readonly TranscriptItem[], projectRoot: string, opts: { stateDir?: string; harnessRoot?: string }): string[] {
   const okById = new Map<string, boolean>();
   for (const item of transcript) {
@@ -43,35 +71,68 @@ function touchedFiles(transcript: readonly TranscriptItem[], projectRoot: string
     if (item.kind !== "assistant") continue;
     for (let j = item.toolCalls.length - 1; j >= 0; j--) {
       const call = item.toolCalls[j]!;
-      if (!FILE_TOOLS.has(call.name)) continue;
-      if (/^hfile\d+_\d+$/.test(call.id)) continue;
+      if (!isFileCall(call.id, call.name)) continue;
       if (okById.get(call.id) !== true) continue;
       for (const path of pathArgs(call.name, call.args)) {
-        const r = checkReadPath({ path }, projectRoot, { ...opts, suggest: false });
-        let abs: string | undefined;
-        let root: string | undefined;
-        if (!("reason" in r)) {
-          if (!r.inProjectRoot) continue;
-          abs = r.abs;
-          root = r.matchedRootReal;
-        } else if (r.reason.startsWith("path not found:")) {
-          const m = resolveInAllowedRoots(projectRoot, [], path);
-          if (m.status !== "missing" || !m.inProjectRoot) continue;
-          abs = m.candidateAbs;
-          root = m.matchedRootReal;
-        } else {
-          continue;
-        }
-        if (insideDir(opts.stateDir, abs) || insideDir(opts.harnessRoot, abs)) continue;
-        const rel = relative(root, abs).replace(/\\/g, "/");
-        if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) continue;
-        if (!seen.has(rel)) {
+        const rel = touchedRelPath(projectRoot, path, opts);
+        if (rel !== null && !seen.has(rel)) {
           seen.add(rel);
           out.push(rel);
         }
       }
     }
   }
+  return out;
+}
+
+interface TouchedRow {
+  item_kind: string;
+  blob_ref: string;
+}
+
+const HISTORY_ROWS = 400;
+const HISTORY_PATHS = 20;
+const droppedByDb = new WeakMap<Database, { key: string; paths: string[] }>();
+
+function droppedPaths(db: Database, runId: string): string[] {
+  const dropped = db.query("SELECT COUNT(*) AS n, MAX(superseded_by) AS last FROM proj_transcript WHERE run_id = ? AND superseded_by IS NOT NULL").get(runId) as {
+    n: number;
+    last: number | null;
+  };
+  const key = `${runId}:${dropped.n}:${dropped.last ?? ""}`;
+  const cached = droppedByDb.get(db);
+  if (cached?.key === key) return cached.paths;
+  const rows: TouchedRow[] = [];
+  for (const hop of chainHops(db, runId).reverse()) {
+    if (rows.length >= HISTORY_ROWS) break;
+    const live = hop.runId === runId ? "AND superseded_by IS NOT NULL" : "";
+    rows.push(
+      ...(db
+        .query(
+          `SELECT item_kind, blob_ref FROM proj_transcript WHERE run_id = ? AND seq < ? ${live} AND item_kind IN ('assistant', 'tool_result') ORDER BY seq DESC, idx DESC LIMIT ?`,
+        )
+        .all(hop.runId, hop.until, HISTORY_ROWS - rows.length) as TouchedRow[]),
+    );
+  }
+  const ok = new Set<string>();
+  const paths = new Set<string>();
+  for (const row of rows) {
+    if (paths.size >= HISTORY_PATHS) break;
+    let item: TranscriptItem;
+    try {
+      item = loadTranscriptItem(db, row.blob_ref);
+    } catch {
+      continue;
+    }
+    if (item.kind === "tool_result" && item.ok) ok.add(item.toolCallId);
+    if (item.kind !== "assistant") continue;
+    for (const call of [...item.toolCalls].reverse()) {
+      if (!isFileCall(call.id, call.name) || !ok.has(call.id)) continue;
+      for (const path of pathArgs(call.name, call.args)) if (paths.size < HISTORY_PATHS) paths.add(path);
+    }
+  }
+  const out = [...paths];
+  droppedByDb.set(db, { key, paths: out });
   return out;
 }
 
@@ -95,10 +156,19 @@ function readFolderInstruction(
 export function nestedInstructionFiles(
   transcript: readonly TranscriptItem[],
   projectRoot: string,
-  opts: { stateDir?: string; harnessRoot?: string } = {},
+  opts: { stateDir?: string; harnessRoot?: string; db?: Database; runId?: string } = {},
 ): NestedInstructionFiles {
   return withPathMemo(() => {
     const touched = touchedFiles(transcript, projectRoot, opts);
+    if (opts.db && opts.runId) {
+      const known = new Set(touched);
+      for (const path of droppedPaths(opts.db, opts.runId)) {
+        const rel = touchedRelPath(projectRoot, path, opts);
+        if (rel === null || known.has(rel)) continue;
+        known.add(rel);
+        touched.push(rel);
+      }
+    }
     const seenFolders = new Set<string>();
     const ordered: { folder: string; depth: number; priority: number; file: InstructionFile }[] = [];
     let priority = 0;

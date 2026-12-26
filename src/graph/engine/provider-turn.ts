@@ -314,7 +314,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const hasUserMessage = hasHumanMessage(inputs, turnParts ?? rc.opts.promptParts);
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
   const nested = filesOn
-    ? nestedInstructionFiles(seen, opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot })
+    ? nestedInstructionFiles(seen, opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot, db: rc.db, runId: rc.runId })
     : { files: [], skipped: 0 };
   const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
   const mapEntries = await repoMapEntries(opts, seen);
