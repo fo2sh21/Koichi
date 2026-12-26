@@ -237,4 +237,82 @@ describe("turn-start skill checks", () => {
     expect(skills.checkStore.check(skills.skill("proj-bad")!.hash)?.outcome).toBe("unchecked");
     skills.close();
   });
+
+  test("auto-tier run checks once when attended is true and never when attended is false", async () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    mkdirSync(project, { recursive: true });
+    writeSkill(project, "auto-s", "Auto skill", "body");
+
+    const attendedSkills = makeSet(state, project, true);
+    let attendedChecks = 0;
+    const db1 = openLog(":memory:");
+    const reg = defaultCatalog().withSkill(defaultRegistry(), true);
+    const res1 = await runGraph(
+      db1,
+      "r-auto-att",
+      buildReActGraph({
+        id: "r-auto-att",
+        tier: "auto",
+        planEnvelope: { allowedTools: ["skill", "read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+      }),
+      {
+        mode: "build",
+        projectRoot: project,
+        stateDir: state,
+        attended: true,
+        provider: mockProvider((req) => {
+          const body = req.body as { messages?: { content: string }[] };
+          if ((body.messages?.[0]?.content ?? "").includes("You check a skill file")) {
+            attendedChecks++;
+            return textTurn('{"findings":[]}');
+          }
+          return textTurn("done");
+        }),
+        registry: reg,
+        skills: attendedSkills,
+      },
+    );
+    expect(res1.status).toBe("succeeded");
+    expect(attendedChecks).toBe(1);
+    attendedSkills.close();
+
+    const base2 = tempDir();
+    const state2 = join(base2, "state");
+    const proj2 = join(base2, "project");
+    mkdirSync(proj2, { recursive: true });
+    writeSkill(proj2, "auto-unatt", "Auto unattended skill", "body");
+    const unattSkills = makeSet(state2, proj2, false);
+    let unattChecks = 0;
+    const db2 = openLog(":memory:");
+    const res2 = await runGraph(
+      db2,
+      "r-auto-unatt",
+      buildReActGraph({
+        id: "r-auto-unatt",
+        tier: "auto",
+        planEnvelope: { allowedTools: ["skill", "read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+      }),
+      {
+        mode: "build",
+        projectRoot: proj2,
+        stateDir: state2,
+        attended: false,
+        provider: mockProvider((req) => {
+          const body = req.body as { messages?: { content: string }[] };
+          if ((body.messages?.[0]?.content ?? "").includes("You check a skill file")) {
+            unattChecks++;
+            return textTurn('{"findings":[]}');
+          }
+          return textTurn("done");
+        }),
+        registry: reg,
+        skills: unattSkills,
+      },
+    );
+    expect(res2.status).toBe("succeeded");
+    expect(unattChecks).toBe(0);
+    unattSkills.close();
+  });
 });

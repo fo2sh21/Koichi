@@ -44,7 +44,7 @@ export async function runSkillChecks(
   opts: SkillCheckRunOptions = {},
 ): Promise<{ checked: number; pairs: number; aborted: boolean }> {
   const skills = rc.opts.skills;
-  if (!skills || rc.opts.attended !== true || rc.desugared.tier === "auto") {
+  if (!skills || rc.opts.attended !== true) {
     return { checked: 0, pairs: 0, aborted: false };
   }
   if (checkedForRun.has(rc)) {

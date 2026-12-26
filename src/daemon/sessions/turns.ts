@@ -92,7 +92,7 @@ function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegi
 function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
-  const attended = session.mode !== "auto" && session.attended !== false;
+  const attended = session.attended !== false;
   if (deps.providerFactory) {
     const { skills, registry } = ensureSessionSkills(deps, session, deps.catalog.base, attended);
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
