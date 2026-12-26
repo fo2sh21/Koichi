@@ -3,7 +3,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { deepFreeze } from "../core/freeze.ts";
 import { sha256Hex } from "../core/state-dir.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
-import { compileLinearPattern, isObject, PatternInputTooLongError, prepareSchema, type JsonObject } from "./json-schema-prepare.ts";
+import { compileLinearPattern, eachSubschema, isObject, PatternInputTooLongError, prepareSchema, REFERENCES, type JsonObject } from "./json-schema-prepare.ts";
 
 export interface JsonSchemaInput extends ToolInputSchema {
   readonly rawJsonSchema: JsonObject;
@@ -61,9 +61,7 @@ function schemaCacheKey(raw: unknown): { key: string; chars: number } | null {
   }
 }
 
-const ONE_SCHEMA_KEYS = ["not", "if", "then", "else", "additionalItems", "unevaluatedItems", "contains", "contentSchema", "additionalProperties", "unevaluatedProperties", "propertyNames"] as const;
-const LIST_SCHEMA_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"] as const;
-const MAP_SCHEMA_KEYS = ["properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "dependencies"] as const;
+const REF_IN_UNKNOWN_PLACE = "the schema points to a reference Koichi cannot check safely";
 
 function localRef(root: JsonObject, ref: string): JsonObject | undefined {
   if (ref === "#") return root;
@@ -76,8 +74,15 @@ function localRef(root: JsonObject, ref: string): JsonObject | undefined {
     } catch {
       return undefined;
     }
-    if (!isObject(node) || decoded === "__proto__" || decoded === "constructor" || decoded === "prototype" || !Object.hasOwn(node, decoded)) return undefined;
-    node = node[decoded];
+    if (Array.isArray(node)) {
+      if (!/^(?:0|[1-9]\d*)$/.test(decoded)) return undefined;
+      node = node[Number(decoded)];
+    } else if (isObject(node)) {
+      if (decoded === "__proto__" || decoded === "constructor" || decoded === "prototype" || !Object.hasOwn(node, decoded)) return undefined;
+      node = node[decoded];
+    } else {
+      return undefined;
+    }
   }
   return isObject(node) ? node : undefined;
 }
@@ -85,38 +90,27 @@ function localRef(root: JsonObject, ref: string): JsonObject | undefined {
 /** Refuses a schema whose Ajv compile would block the daemon before the compiler starts. */
 function assertCompileBudget(root: JsonObject): void {
   let score = 0;
-  const seen = new WeakSet<object>();
+  const known = new WeakSet<object>();
+  const refs: string[] = [];
   const stack: JsonObject[] = [root];
   while (stack.length > 0) {
     const node = stack.pop()!;
-    if (seen.has(node)) continue;
-    seen.add(node);
+    if (known.has(node)) continue;
+    known.add(node);
     score++;
     if (typeof node["pattern"] === "string") score++;
-    for (const key of LIST_SCHEMA_KEYS) {
-      const value = node[key];
-      if (Array.isArray(value)) for (const item of value) if (isObject(item)) stack.push(item);
-    }
-    const items = node["items"];
-    if (Array.isArray(items)) for (const item of items) if (isObject(item)) stack.push(item);
-    else if (isObject(items)) stack.push(items);
-    for (const key of ONE_SCHEMA_KEYS) {
-      const value = node[key];
-      if (isObject(value)) stack.push(value);
-    }
-    for (const key of MAP_SCHEMA_KEYS) {
-      const map = node[key];
-      if (!isObject(map)) continue;
-      if (key === "patternProperties") score += Object.keys(map).length;
-      for (const value of Object.values(map)) if (isObject(value)) stack.push(value);
-    }
-    for (const key of ["$ref", "$dynamicRef"] as const) {
+    const patternProperties = node["patternProperties"];
+    if (isObject(patternProperties)) score += Object.keys(patternProperties).length;
+    eachSubschema(node, (child) => stack.push(child));
+    for (const key of REFERENCES) {
       const ref = node[key];
-      if (typeof ref !== "string") continue;
-      const target = localRef(root, ref);
-      if (target) stack.push(target);
+      if (typeof ref === "string") refs.push(ref);
     }
     if (score > MAX_COMPILE_SCORE) throw new Error(SCHEMA_TOO_COMPLEX);
+  }
+  for (const ref of refs) {
+    const target = localRef(root, ref);
+    if (isObject(target) && !known.has(target)) throw new Error(REF_IN_UNKNOWN_PLACE);
   }
 }
 
@@ -126,6 +120,7 @@ const linearRegExp = Object.assign((pattern: string) => compileLinearPattern(pat
 const OPTIONS: Options = {
   strict: false,
   validateFormats: false,
+  inlineRefs: false,
   logger: false,
   code: { regExp: linearRegExp },
 };

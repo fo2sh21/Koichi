@@ -107,6 +107,7 @@ export function cleanMcpToolName(raw: unknown): string {
 /** A copy of a server schema for the model: every string value and key cleaned, colliding keys kept apart. */
 export function cleanMcpModelSchema(raw: Record<string, unknown>): Record<string, unknown> {
   const changed = { any: false };
+  const nextSuffix = new Map<string, number>();
   const clean = (node: unknown): unknown => {
     if (typeof node === "string") {
       const out = cleanServerText(node);
@@ -120,9 +121,14 @@ export function cleanMcpModelSchema(raw: Record<string, unknown>): Record<string
       const key = cleanServerText(rawKey);
       if (key !== rawKey) changed.any = true;
       let unique = key;
-      for (let n = 2; Object.hasOwn(out, unique); n++) {
-        unique = `${key}__${n}`;
+      if (Object.hasOwn(out, unique)) {
         changed.any = true;
+        let n = nextSuffix.get(key) ?? 2;
+        do {
+          unique = `${key}__${n}`;
+          n++;
+        } while (Object.hasOwn(out, unique));
+        nextSuffix.set(key, n);
       }
       Object.defineProperty(out, unique, { value: clean(rawValue), enumerable: true, writable: true, configurable: true });
     }

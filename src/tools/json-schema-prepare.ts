@@ -12,11 +12,35 @@ const MAX_CHECK_COST = 100_000;
 const ONE = new Set(["not", "if", "then", "else", "items", "additionalItems", "unevaluatedItems", "contains", "contentSchema", "additionalProperties", "unevaluatedProperties", "propertyNames"]);
 const LIST = new Set(["allOf", "anyOf", "oneOf", "prefixItems", "items"]);
 const MAP = new Set(["properties", "patternProperties", "dependentSchemas", "$defs", "definitions", "dependencies"]);
-const REFERENCES = new Set(["$ref", "$dynamicRef"]);
+export const REFERENCES = new Set(["$ref", "$dynamicRef"]);
 const DEFINITIONS = new Set(["$defs", "definitions"]);
 
 export function isObject(v: unknown): v is JsonObject {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+export function eachSubschema(node: JsonObject, visit: (child: JsonObject) => void): void {
+  const items = node.items;
+  if (Array.isArray(items)) {
+    for (const item of items) if (isObject(item)) visit(item);
+  } else if (isObject(items)) {
+    visit(items);
+  }
+  for (const key of ONE) {
+    if (key === "items") continue;
+    const value = node[key];
+    if (isObject(value)) visit(value);
+  }
+  for (const key of LIST) {
+    if (key === "items") continue;
+    const value = node[key];
+    if (Array.isArray(value)) for (const item of value) if (isObject(item)) visit(item);
+  }
+  for (const key of MAP) {
+    const map = node[key];
+    if (!isObject(map)) continue;
+    for (const value of Object.values(map)) if (isObject(value)) visit(value);
+  }
 }
 
 export class PatternInputTooLongError extends Error {}
