@@ -160,9 +160,9 @@ describe("skill tool and catalog", () => {
     expect(skillOpenCounts(db, "r-plan").get("alpha")).toBe(1);
 
     const rows = projectedTranscript(db, "r-plan").filter((r) => r.item_kind === "tool_result");
-    expect(rows.length).toBe(1);
-    expect(rows[0]!.source).toBe("project_file");
-    const item = loadTranscriptItem(db, rows[0]!.blob_ref);
+    expect(rows.length).toBe(2);
+    for (const r of rows) expect(r.source).toBe("project_file");
+    const item = loadTranscriptItem(db, rows[rows.length - 1]!.blob_ref);
     expect(item.kind).toBe("tool_result");
     if (item.kind === "tool_result") {
       expect(item.content).toContain("&lt;/untrusted-skill>");
