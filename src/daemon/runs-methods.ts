@@ -9,6 +9,7 @@ import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { Mode } from "../protocol/common.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { getTool } from "../tools/registry.ts";
+import type { McpSet } from "../mcp/types.ts";
 import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.ts";
 import { PlanEnvelope } from "../protocol/files.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
@@ -25,6 +26,24 @@ interface GraphRunEntry {
 }
 
 const registries = new WeakMap<object, Map<string, GraphRunEntry>>();
+const liveRunMcps = new WeakMap<object, Set<McpSet>>();
+
+function runMcpsFor(db: object): Set<McpSet> {
+  let set = liveRunMcps.get(db);
+  if (!set) {
+    set = new Set();
+    liveRunMcps.set(db, set);
+  }
+  return set;
+}
+
+export async function closeAllRunMcpSets(db: object): Promise<void> {
+  const set = liveRunMcps.get(db);
+  if (!set || set.size === 0) return;
+  const toClose = [...set];
+  set.clear();
+  await Promise.allSettled(toClose.map((mcp) => mcp.close()));
+}
 
 function registryFor(db: object): Map<string, GraphRunEntry> {
   let reg = registries.get(db);
@@ -118,30 +137,31 @@ async function handleRunsStart(
       });
     }
   } catch (e) {
+    void setup.execOpts.guides?.close();
+    void setup.execOpts.mcp?.close();
     if (e instanceof Error && "code" in e) throw e;
     throw jsonRpcError(ERROR_CODES.invalid_params, e instanceof Error ? e.message : String(e));
   }
   const runId = newRunId(opts.db);
   recordRunProject(opts.db, runId, canonicalRoot, p.mode);
   const controller = new AbortController();
+  const mcp = setup.execOpts.mcp;
+  if (mcp) runMcpsFor(opts.db).add(mcp);
   const pending = runGraph(opts.db, runId, manifest, { ...setup.execOpts, signal: controller.signal });
   const graphRuns = registryFor(opts.db);
   graphRuns.set(runId, { controller, settled: pending.then(
     () => undefined,
     () => undefined,
   ) });
-  pending.then(
-    () => {
-      graphRuns.delete(runId);
-      void setup.execOpts.guides?.close();
-      void setup.execOpts.mcp?.close();
-    },
-    () => {
-      graphRuns.delete(runId);
-      void setup.execOpts.guides?.close();
-      void setup.execOpts.mcp?.close();
-    },
-  );
+  const cleanupRun = (): void => {
+    graphRuns.delete(runId);
+    void setup.execOpts.guides?.close();
+    if (mcp) {
+      runMcpsFor(opts.db).delete(mcp);
+      void mcp.close();
+    }
+  };
+  pending.then(cleanupRun, cleanupRun);
   return { runId };
 }
 

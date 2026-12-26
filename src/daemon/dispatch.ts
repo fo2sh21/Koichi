@@ -24,7 +24,7 @@ import { assertProjectAccess } from "./project-access.ts";
 import { handleDiffGet } from "./diff.ts";
 import { handleFilesRead } from "./files-read.ts";
 import { handleFilesWrite } from "./files-write.ts";
-import { handleRunsMethod } from "./runs-methods.ts";
+import { closeAllRunMcpSets, handleRunsMethod } from "./runs-methods.ts";
 
 export { jsonRpcError } from "./sessions/errors.ts";
 
@@ -242,7 +242,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       }
     },
     async close(): Promise<void> {
-      const closing: Promise<void>[] = [outsideLauncher.close()];
+      const closing: Promise<void>[] = [outsideLauncher.close(), closeAllRunMcpSets(opts.db)];
       for (const session of opts.sessions.liveSessions()) {
         const mcp = session.mcp;
         if (!mcp) continue;

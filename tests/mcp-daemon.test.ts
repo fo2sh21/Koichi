@@ -430,4 +430,104 @@ describe("daemon session MCP lifecycle", () => {
         db.close();
       }
   }, 15000);
+
+  test("daemon shutdown stops MCP servers owned by an active runs.start graph run", async () => {
+    const root = tempDir("koichi-mcp-daemon-runs-start-");
+    const stateDir = join(root, "state");
+    const projectRoot = join(root, "project");
+    const userPath = join(root, "config.json");
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(projectRoot, { recursive: true });
+    process.env[USER_CONFIG_ENV] = userPath;
+
+    const pidFile = join(root, "run-server.pid");
+    const toolsFile = join(root, "tools.json");
+    writeJson(toolsFile, [{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+    writeJson(userPath, {
+      mcp: {
+        servers: {
+          demo: { command: process.execPath, args: [FIXTURE, "--tools-file", toolsFile, "--pid-file", pidFile] },
+        },
+      },
+    });
+    const approvals = new OutsideApprovals(stateDir);
+    for (const item of mcpOutsideItemsForState(stateDir, projectRoot)) {
+      approvals.approve(item, inspectItem(item, { projectRoot }), HUMAN_ADMIN);
+    }
+
+    let holdModel!: () => void;
+    const modelHeld = new Promise<void>((res) => {
+      holdModel = res;
+    });
+    let step = 0;
+    const provider: Provider = {
+      id: "fake",
+      capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
+      send(req, signal) {
+        if (req.toolNames.length === 0) {
+          async function* checkStream(): AsyncIterable<StreamEvent> {
+            yield { type: "text", delta: JSON.stringify({ tools: [] }) };
+            yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
+            yield { type: "finish", reason: "stop" };
+          }
+          return checkStream();
+        }
+        const cur = step++;
+        async function* stream(): AsyncIterable<StreamEvent> {
+          if (cur === 0) {
+            yield { type: "tool_call", index: 0, id: "rs-1", name: "mcp_search", args: { server: "demo" } };
+            yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
+            yield { type: "finish", reason: "tool_calls" };
+            return;
+          }
+          holdModel();
+          await new Promise<void>((res) => {
+            if (signal?.aborted) { res(); return; }
+            signal?.addEventListener("abort", () => res(), { once: true });
+          });
+          yield { type: "text", delta: "stopped" };
+          yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
+          yield { type: "finish", reason: "stop" };
+        }
+        return stream();
+      },
+    };
+
+    const db = openLog(join(stateDir, "harness.db"));
+    const daemon = await startDaemon({
+      catalog: defaultCatalog(),
+      stateDir,
+      db,
+      requireAuth: false,
+      pollMs: 10,
+      outsideItems: (p) => mcpOutsideItemsForState(stateDir, p),
+      providerFactory: () => provider,
+    });
+    const rpc = await connectRpc(daemon.endpoint);
+    try {
+      await rpc.request("runs.start", {
+        mode: "auto",
+        projectRoot,
+        manifest: {
+          version: "1",
+          id: "m-mcp-close",
+          tier: "auto",
+          entryNodeId: "loop-1",
+          nodes: [{ id: "loop-1", kind: "loop", prompt: "search demo and wait" }],
+          edges: [],
+        },
+      });
+      await modelHeld;
+      const pid = Number(readFileSync(pidFile, "utf8").trim());
+      expect(pid).toBeGreaterThan(0);
+      expect(isAlive(pid)).toBe(true);
+      rpc.close();
+      await daemon.close();
+      expect(await waitDead(pid)).toBe(true);
+    } finally {
+      rpc.close();
+      await daemon.close();
+      db.close();
+    }
+  }, 15000);
 });
