@@ -327,7 +327,13 @@ export async function runMcpCommand(
     io.stderr(`error: ${oneLine(rootFlag.message)}\n`);
     return failed;
   }
-  const words = withoutFlags(argv, ["--state-dir", "--project-root"]).filter((arg) => !arg.startsWith("--"));
+  const restArgs = withoutFlags(argv, ["--state-dir", "--project-root"]);
+  const unknownOption = restArgs.find((arg) => arg.startsWith("-"));
+  if (unknownOption !== undefined) {
+    io.stderr(`error: unknown option ${oneLine(unknownOption)}; ${USAGE}\n`);
+    return failed;
+  }
+  const words = restArgs.filter((arg) => !arg.startsWith("--"));
   const [sub, ...rest] = words;
   const known = sub === "list" || sub === "allow" || sub === "accept" || sub === "forget";
   if (!known || rest.length !== (sub === "list" ? 0 : 1)) {

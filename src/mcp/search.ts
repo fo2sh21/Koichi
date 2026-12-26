@@ -309,7 +309,12 @@ export function searchTools(remembered: readonly McpRemembered[], opts: SearchTo
 
   const noHits = (): string =>
     servers.length === 0 ? "No tools matched. No servers are remembered yet." : `No tools matched. Servers: ${servers.join(", ")}.`;
-  if (tokens.length === 0 && serverFilter === undefined) return noHits();
+  if (tokens.length === 0 && serverFilter === undefined) {
+    const how = "Pass a query or a server name to see its tools.";
+    return servers.length === 0
+      ? `No tools matched. ${how} No servers are remembered yet.`
+      : `No tools matched. ${how} Servers: ${servers.join(", ")}.`;
+  }
   const tools = indexTools(latest, tokens, serverFilter);
   const resources = indexResources(latest, tokens, serverFilter);
   if (tools.length === 0 && resources.length === 0) return noHits();
