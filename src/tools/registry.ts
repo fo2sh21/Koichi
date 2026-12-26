@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalJson } from "../core/jcs.ts";
 import { sha256Hex } from "../core/state-dir.ts";
+import { MAX_ADDED_DESCRIPTION } from "./added-tools.ts";
 import { askUserTool } from "./ask_user.ts";
 import { effectClassOf, type ToolDef } from "./contracts.ts";
 import { currentTimeTool } from "./current_time.ts";
@@ -61,6 +62,8 @@ function fingerprintInput(def: ToolDef): Record<string, unknown> {
     wireSchema: wireSchema(def),
     tier: def.tier,
     effectClass: effectClassOf(def),
+    // Someone else wrote this text and the model acts on it, so a new wording is a new tool.
+    ...(def.added ? { added: true, description: def.description } : {}),
   };
 }
 
@@ -81,8 +84,9 @@ export function createRegistry(defs: readonly ToolDef[]): ToolRegistry {
   const hashed: unknown[] = [];
   for (const def of [...defs].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     if (map.has(def.name)) throw new Error(`duplicate tool in registry: ${def.name}`);
-    if (typeof def.description !== "string" || def.description.length === 0 || def.description.length > MAX_DESCRIPTION) {
-      throw new Error(`tool ${def.name}: description must be 1..${MAX_DESCRIPTION} chars`);
+    const maxDescription = def.added ? MAX_ADDED_DESCRIPTION : MAX_DESCRIPTION;
+    if (typeof def.description !== "string" || def.description.length === 0 || def.description.length > maxDescription) {
+      throw new Error(`tool ${def.name}: description must be 1..${maxDescription} chars`);
     }
     if (!Number.isInteger(def.schemaVersion) || def.schemaVersion < 1) {
       throw new Error(`tool ${def.name}: schemaVersion must be a positive integer`);

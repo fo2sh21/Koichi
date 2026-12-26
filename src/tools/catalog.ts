@@ -1,4 +1,5 @@
 import type { EffectiveCodeGraph } from "../config/code-graph-config.ts";
+import { assertNoNameClash } from "./added-tools.ts";
 import { CODE_GRAPH_TOOLS, dependentsTool } from "./code_graph.ts";
 import { CONTEXT_TOOLS } from "./context.ts";
 import type { ToolDef } from "./contracts.ts";
@@ -9,6 +10,7 @@ import { makeReadFileRangeTool } from "./read-file-outline.ts";
 import { createRegistry, defaultRegistry, type ToolRegistry } from "./registry.ts";
 import { runScriptTool } from "./run_script.ts";
 import { searchCorpusSymbols } from "./search-corpus-symbols.ts";
+import { TOOLSETS } from "./toolsets.ts";
 
 export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
   tools?: boolean;
@@ -31,7 +33,14 @@ export interface ToolCatalog {
   forCodeGraph(cg: CodeGraphShape | undefined): ToolRegistry;
 }
 
-export function createToolCatalog(base: ToolRegistry): ToolCatalog {
+export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef[] = []): ToolCatalog {
+  if (added.length === 0) return catalogOf(builtIn);
+  const toolsetNames = Object.values(TOOLSETS).flatMap((set) => set.tools.map((t) => t.name));
+  assertNoNameClash([...catalogOf(builtIn).knownTools, ...toolsetNames], added);
+  return catalogOf(createRegistry([...builtIn.tools.values(), ...added]));
+}
+
+function catalogOf(base: ToolRegistry): ToolCatalog {
   const built = new Map<string, ToolRegistry>();
   let known: ReadonlySet<string> | undefined;
   const catalog: ToolCatalog = {

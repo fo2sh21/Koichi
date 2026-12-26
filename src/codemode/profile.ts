@@ -13,7 +13,7 @@ export const CODE_MODE_CAPS = Object.freeze({
 });
 
 export function isScriptTool(def: ToolDef): boolean {
-  if (NEVER.has(def.name)) return false;
+  if (def.added || NEVER.has(def.name)) return false;
   if (def.tier !== "read" || effectClassOf(def) !== "read") return false;
   if (def.classify || def.classifyRange) return false;
   return def.taintsOutput === undefined || def.taintsOutput === false;

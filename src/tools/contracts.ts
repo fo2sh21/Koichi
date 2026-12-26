@@ -149,6 +149,8 @@ export interface DeletedFileRecord {
 
 export interface ToolDef {
   name: string;
+  /** Set by defineTool() for every tool that is not built in. */
+  readonly added?: true;
   version?: string;
   // No volatile content: it is hashed into the registry version.
   description: string;
