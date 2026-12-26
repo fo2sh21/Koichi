@@ -263,8 +263,7 @@ export function mcpOutsideOpenRequest(
   args: unknown,
 ): OutsideOpenRequest | null {
   if (!rc.opts.mcp || !rc.opts.stateDir) return null;
-  const ask = rc.opts.mcp.itemNeedingApproval as (tool: string, args: unknown, sessionId?: string) => OutsideItem | undefined;
-  const item = ask.call(rc.opts.mcp, toolName, args, rc.opts.sessionId ?? rc.runId);
+  const item = rc.opts.mcp.itemNeedingApproval(toolName, args, rc.opts.sessionId ?? rc.runId);
   if (!item) return null;
   return {
     kind: item.kind,

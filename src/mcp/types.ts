@@ -155,7 +155,7 @@ export interface McpSet {
   /** Turns a changed tool back on. It still asks. */
   accept(tool: string, defHash: string): boolean;
   /** The item a call would start, when it still needs a yes. Undefined when nothing needs asking. */
-  itemNeedingApproval(tool: string, args: unknown): OutsideItem | undefined;
+  itemNeedingApproval(tool: string, args: unknown, sessionId?: string): OutsideItem | undefined;
   items(): OutsideItem[];
   resetShownGuides?(sessionId: string): void;
   mcpAllowed?(tool: string, defHash: string): boolean;

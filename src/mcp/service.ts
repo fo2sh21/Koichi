@@ -2,7 +2,6 @@ import { registerMcpConfigSecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
 import { BYTES_PER_TOKEN, estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
-import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import type { ToolDef } from "../tools/contracts.ts";
@@ -65,7 +64,6 @@ export interface CreateMcpSetOptions {
 export interface McpService extends McpSet {
   resetShownGuides(sessionId: string): void;
   mcpAllowed(tool: string, defHash: string): boolean;
-  itemNeedingApproval(tool: string, args: unknown, sessionId?: string): OutsideItem | undefined;
   warnings(): string[];
   rereadApproval(): void;
 }
