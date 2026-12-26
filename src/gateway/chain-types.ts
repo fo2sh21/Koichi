@@ -47,6 +47,7 @@ export interface CheckOptions {
   planHumanApproved?: boolean;
   refusedSkillFile?: (abs: string) => string | null;
   allowedSkillRoots?: readonly string[];
+  mcpAllowed?: (tool: string, defHash: string) => boolean;
 }
 
 export interface Verdict {

@@ -4,12 +4,13 @@ import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { stageWriteTargets } from "../../tools/run_cmd/stage-write-targets.ts";
 import { effectClassOf, isPolicyWritePath, type Classification, type EffectClass, type Reversibility, type ToolDef, type ToolTier } from "../../tools/contracts.ts";
 import type { AskScope, Mode, Verdict } from "../chain-types.ts";
-import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "../grant-verdict.ts";
+import { grantAllowVerdict, grantSourceFor, mcpOneToolAllow, type GrantAllowInput } from "../grant-verdict.ts";
+import { allowedToolsIncludes } from "../plan-envelope-check.ts";
 import { ALLOW_ALL, AUTO_TIER } from "../mode-asks.ts";
 import { finalClassification } from "../classify.ts";
 import { categoriesFor, type CallFacts, type PermCategory } from "./categories.ts";
 import type { MergedPermissions, PermSource } from "./config.ts";
-import { decide, type PermMode } from "./decide.ts";
+import { decide, type PermMode, type PermTable, type PermValue } from "./decide.ts";
 import { commandTextNamesPolicy } from "./policy-text.ts";
 import { guardedTable } from "./effective.ts";
 import { DEFAULT_TABLE } from "./table.ts";
@@ -80,25 +81,39 @@ function smartToolsetAllow(tool: string, args: unknown, mode: PermMode, merged: 
   return { mode, category: "harnessConfig", value: "allow", source: "default" };
 }
 
+function tableWithoutMcpAllow(mode: PermMode, table: PermTable): PermTable {
+  if (mode === "auto") return table;
+  const floor: PermValue = mode === "plan" ? "deny" : mode === "smart" ? "review" : "ask";
+  const row = { ...table[mode] };
+  for (const key of Object.keys(row) as PermCategory[]) {
+    if (row[key] === "allow") row[key] = floor;
+  }
+  return { ...table, [mode]: row };
+}
+
 export function decidePermissionOverride(input: {
   tool: string;
   mode: PermMode;
   merged: MergedPermissions | undefined;
   facts: CallFacts;
+  mcpTool?: boolean;
 }): PermissionOverride {
   const merged = input.merged ?? (input.mode === "smart" ? defaultSmartMerged() : undefined);
   if (!merged) return { kind: "default" };
   const cats = askedCategories(input.mode, input.facts, merged);
   if (cats.length === 0) return { kind: "default" };
-  const eff = decide(input.mode, cats, guardedTable(input.mode, merged, input.facts));
+  const rawTable = guardedTable(input.mode, merged, input.facts);
+  const clamped = input.mcpTool === true && input.mode !== "auto";
+  const eff = decide(input.mode, cats, clamped ? tableWithoutMcpAllow(input.mode, rawTable) : rawTable);
   const defTableMode: PermMode = input.mode === "smart" ? "build" : input.mode;
   const def = decide(defTableMode, cats, DEFAULT_TABLE);
   if (eff.value === def.value) return { kind: "default" };
+  const wasClamped = clamped && rawTable[input.mode][eff.category] === "allow";
   const permission: PermissionVerdictInfo = {
     mode: input.mode,
     category: eff.category,
     value: eff.value,
-    source: merged.source[input.mode][eff.category],
+    source: wasClamped ? "default" : merged.source[input.mode][eff.category],
   };
   const reason = overrideReason(input.mode, permission);
   if (eff.value === "deny") return { kind: "deny", reason, permission };
@@ -177,6 +192,7 @@ export function checkPermissionTable(input: {
   reversibility: Reversibility;
   autoRoot: string | undefined;
   untrustedArgs?: () => boolean;
+  mcpTool?: boolean;
 }): PermissionGate {
   const classification = finalClassification(input.def, input.baseClassification, input.effectiveEffectClass, input.inProjectRoot);
   const policyAsk = checkPolicyFileAsk({
@@ -211,7 +227,7 @@ export function checkPermissionTable(input: {
   };
   const toolset = smartToolsetAllow(input.tool, input.args, permMode, input.merged);
   if (toolset) return { pass: true, tableAllow: toolset, classification };
-  const permOverride = decidePermissionOverride({ tool: input.tool, mode: permMode, merged: input.merged, facts });
+  const permOverride = decidePermissionOverride({ tool: input.tool, mode: permMode, merged: input.merged, facts, ...(input.mcpTool ? { mcpTool: true as const } : {}) });
   if (permOverride.kind === "deny") {
     return {
       verdict: { verdict: "deny", reason: permOverride.reason, classification, permission: permOverride.permission },
@@ -227,11 +243,12 @@ export function checkPermissionTable(input: {
       classification,
     };
   }
-  if (defaultTableAllows(permMode, input.merged, facts)) return { pass: true, tableDefaultAllow: true, classification };
+  if (defaultTableAllows(permMode, input.merged, facts, input.mcpTool)) return { pass: true, tableDefaultAllow: true, classification };
   return { pass: true, classification };
 }
 
-function defaultTableAllows(mode: PermMode, merged: MergedPermissions | undefined, facts: CallFacts): boolean {
+function defaultTableAllows(mode: PermMode, merged: MergedPermissions | undefined, facts: CallFacts, mcpTool?: boolean): boolean {
+  if (mcpTool === true && mode !== "auto") return false;
   const cats = askedCategories(mode, facts, merged);
   if (cats.length === 0) return facts.webRead === true;
   return decide(mode, cats, merged?.table ?? DEFAULT_TABLE).value === "allow";
@@ -344,20 +361,31 @@ export function resolveForcedAsk(input: {
 }): { verdict: Verdict } | { pass: true; autoApprovedBy: string | undefined } {
   const forced = input.forceAsk;
   if (!input.humanApprovalId) {
-    const source = grantSourceFor(input.grantInput, input.classification);
-    if (source) {
-      return {
-        verdict: {
-          ...grantAllowVerdict(
-            input.grantInput,
-            input.autoApprovedBy,
-            source,
-            input.classification,
-            input.tier === "read" ? "read-tier" : "build-tier",
-          ),
-          permission: forced.permission,
-        },
-      };
+    if (input.grantInput.mcpMark !== undefined) {
+      const allowed = mcpOneToolAllow(
+        input.grantInput,
+        input.autoApprovedBy,
+        input.classification,
+        input.tier === "read" ? "read-tier" : "build-tier",
+        forced.permission,
+      );
+      if (allowed) return { verdict: allowed };
+    } else {
+      const source = grantSourceFor(input.grantInput, input.classification);
+      if (source) {
+        return {
+          verdict: {
+            ...grantAllowVerdict(
+              input.grantInput,
+              input.autoApprovedBy,
+              source,
+              input.classification,
+              input.tier === "read" ? "read-tier" : "build-tier",
+            ),
+            permission: forced.permission,
+          },
+        };
+      }
     }
     if (input.allowAll || input.autoAllow) {
       return { pass: true, autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
@@ -389,8 +417,9 @@ export function tableSkipsEnvelope(
   tool: string,
   tableAllow: boolean,
   tableAsk: boolean,
+  mcpTool?: boolean,
 ): boolean {
   if (!tableAllow && !tableAsk) return false;
   if (opts.planHumanApproved !== true) return true;
-  return tableAllow && !(opts.planEnvelope?.allowedTools ?? []).includes(tool);
+  return tableAllow && !allowedToolsIncludes(opts.planEnvelope?.allowedTools ?? [], tool, mcpTool === true);
 }

@@ -1,7 +1,7 @@
 import { ALWAYS_ASK_EFFECT_CLASSES, type Classification, type ToolDef } from "../tools/contracts.ts";
 import { finalClassification } from "./classify.ts";
 import type { Verdict } from "./chain-types.ts";
-import { grantAllowVerdict, grantSourceFor, type GrantAllowInput } from "./grant-verdict.ts";
+import { grantAllowVerdict, grantSourceFor, mcpOneToolAllow, type GrantAllowInput } from "./grant-verdict.ts";
 
 export const ALLOW_ALL = "allow-all";
 export const AUTO_TIER = "auto-tier";
@@ -62,6 +62,9 @@ export function checkIrreversible(input: ModeAskInput): AskBranchResult | null {
   if ((input.allowAll || input.autoAllow) && !input.humanApprovalId) {
     return { pass: true, autoApprovedBy: input.allowAll ? ALLOW_ALL : AUTO_TIER };
   }
+  if (input.def.mcp !== undefined && input.approvalRule === input.tool && !input.humanApprovalId) {
+    return { pass: true, autoApprovedBy: input.approvalRule };
+  }
   if (!input.humanApprovalId) {
     const classification = finalClassification(
       input.def,
@@ -88,6 +91,23 @@ export function checkIrreversible(input: ModeAskInput): AskBranchResult | null {
 }
 
 export function runModeAsks(input: ModeAskInput): AskBranchResult | null {
+  if (input.def.mcp !== undefined && !input.humanApprovalId) {
+    const cls = finalClassification(
+      input.def,
+      input.baseClassification,
+      input.grantInput.effectiveEffectClass,
+      input.inProjectRoot,
+    );
+    if (input.inProjectRoot && !cls.outsideWrite) {
+      const allowed = mcpOneToolAllow(
+        input.grantInput,
+        input.autoApprovedBy,
+        cls,
+        input.def.tier === "read" ? "read-tier" : "build-tier",
+      );
+      if (allowed) return { verdict: allowed };
+    }
+  }
   let autoApprovedBy = input.autoApprovedBy;
   const always = checkAlwaysAsk({ ...input, autoApprovedBy });
   if (always) {

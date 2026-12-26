@@ -5,7 +5,7 @@ import { matchApprovalRule, type RuleTarget } from "./approvals.ts";
 import { closeAppNeedsAsk } from "../tools/run_cmd/close-app.ts";
 import { relativeForward } from "../tools/search_common.ts";
 import { projectedAlwaysAllow } from "../core/projections.ts";
-import { defaultRegistry } from "../tools/registry.ts";
+import { getTool } from "../tools/registry.ts";
 import {
   constraintDenyReason,
   mergeActiveConstraints,
@@ -45,6 +45,7 @@ import {
 } from "./permissions/index.ts";
 
 export type { CheckOptions, Mode, OutsideRootPolicy, PlanEnvelope, Verdict } from "./chain-types.ts";
+export { allowedToolsIncludes } from "./plan-envelope-check.ts";
 import type { CheckOptions, Verdict } from "./chain-types.ts";
 
 const MAX_TOOL_NAME = 256;
@@ -61,9 +62,12 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
   if (typeof tool !== "string" || tool.length === 0 || tool.length > MAX_TOOL_NAME) {
     return { verdict: "deny", reason: "malformed tool name" };
   }
-  const def = opts.registry.tools.get(tool);
+  const def = getTool(opts.registry, tool);
   if (!def) {
     return { verdict: "deny", reason: `unknown tool: ${tool}` };
+  }
+  if (opts.mode === "plan" && def.mcp !== undefined) {
+    return { verdict: "deny", reason: `${tool} is an external tool and cannot run in plan mode` };
   }
 
   const planDeny: Verdict = { verdict: "deny", reason: `${tool} is not read-tier (plan mode)` };
@@ -230,7 +234,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     return planDeny;
   }
 
-  let ruleTarget: RuleTarget = {};
+  let ruleTarget: RuleTarget = def.mcp !== undefined ? { mcpTool: true } : {};
   if (resolvedAbs) {
     if (isCriticalDeniedPath(resolvedAbs)) {
       return { verdict: "deny", reason: `critical OS/user path denied: ${resolvedAbs}` };
@@ -240,6 +244,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     ruleTarget = {
       ...(inProjectRoot && projectReal ? { rel: relativeForward(resolvedAbs, projectReal) } : {}),
       harnessFile: harnessReal ? containedIn(harnessReal, resolvedAbs) : false,
+      ...(def.mcp !== undefined ? { mcpTool: true } : {}),
     };
     if (isSecretPath(resolvedAbs, stateDir) && !(def.tier !== "read" && isPolicyWritePath(resolvedAbs, opts.projectRoot))) {
       return { verdict: "deny", reason: "secret path refused" };
@@ -324,6 +329,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     reversibility,
     autoRoot,
     ...(opts.db && opts.runId ? { untrustedArgs: () => argsRepeatResults(opts.db!, opts.runId!, args) } : {}),
+    ...(def.mcp !== undefined ? { mcpTool: true as const } : {}),
   });
   if ("verdict" in permGate) return permGate.verdict;
   const permClassification = permGate.classification;
@@ -343,6 +349,8 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     matchedRootReal,
     effectiveEffectClass,
     reversibility,
+    ...(def.mcp !== undefined ? { mcpMark: def.mcp } : {}),
+    ...(opts.mcpAllowed ? { mcpAllowed: opts.mcpAllowed } : {}),
   };
 
   const modeAskInput = {
@@ -362,10 +370,11 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     autoRoot,
   };
   const defers = opts.envelopeDefersToTable === true && permGate.tableDefaultAllow === true && !("verdict" in (runModeAsks({ ...modeAskInput, autoApprovedBy }) ?? {}));
-  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined)) {
+  if (opts.planEnvelope && !tableSkipsEnvelope(opts, tool, tableAllow !== undefined || defers, forceAsk !== undefined, def.mcp !== undefined)) {
     const decided = decidePlanEnvelope(
       {
         tool,
+        ...(def.mcp !== undefined ? { mcpTool: true as const } : {}),
         planEnvelope: skillReadAllowed ? { ...opts.planEnvelope, allowOutsideRoot: true } : opts.planEnvelope,
         effectiveEffectClass,
         inProjectRoot,

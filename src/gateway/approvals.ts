@@ -1,7 +1,7 @@
 import type { EffectClass } from "../tools/contracts.ts";
 import { globToRegExp } from "../tools/search_common.ts";
 
-export type RuleTarget = { rel?: string; harnessFile?: boolean };
+export type RuleTarget = { rel?: string; harnessFile?: boolean; mcpTool?: boolean };
 
 const STICKY_CLASSES = new Set<EffectClass>(["self_config", "persistent_effect"]);
 const PATH_RULE_PREFIX = "self_config:";
@@ -38,6 +38,7 @@ export function matchApprovalRule(
     return allow.includes(effectClass) ? effectClass : null;
   }
   if (allow.includes(tool)) return tool;
+  if (target.mcpTool === true) return null;
   if (allow.includes(effectClass)) return effectClass;
   return null;
 }

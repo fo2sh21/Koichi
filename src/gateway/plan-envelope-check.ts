@@ -1,8 +1,15 @@
+import { MCP_CALL_TOOL } from "../mcp/types.ts";
 import { EFFECT_CLASS_RANK, type Classification, type EffectClass, type Reversibility } from "../tools/contracts.ts";
 import type { PlanEnvelope, Verdict } from "./chain-types.ts";
 
+export function allowedToolsIncludes(allowedTools: readonly string[], tool: string, mcpTool: boolean): boolean {
+  if (allowedTools.includes(tool)) return true;
+  return mcpTool && allowedTools.includes(MCP_CALL_TOOL);
+}
+
 export interface EnvelopeInput {
   tool: string;
+  mcpTool?: boolean;
   planEnvelope: PlanEnvelope;
   effectiveEffectClass: EffectClass;
   inProjectRoot: boolean;
@@ -24,7 +31,7 @@ export interface EnvelopeDecision {
 
 export function decidePlanEnvelope(input: EnvelopeInput, ALLOW_ALL: string, AUTO_TIER: string): EnvelopeDecision {
   const env = input.planEnvelope;
-  const toolAllowed = env.allowedTools.includes(input.tool);
+  const toolAllowed = allowedToolsIncludes(env.allowedTools, input.tool, input.mcpTool === true);
   const rankAllowed = EFFECT_CLASS_RANK[input.effectiveEffectClass] <= EFFECT_CLASS_RANK[env.maxEffectClass];
   const stickyBlocked =
     (input.effectiveEffectClass === "self_config" && env.maxEffectClass !== "self_config") ||
