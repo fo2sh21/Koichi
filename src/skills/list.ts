@@ -1,4 +1,4 @@
-import { escapeMarkers } from "../context/markers.ts";
+import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import type { Skill } from "./types.ts";
 
@@ -39,7 +39,7 @@ function oneLine(text: string): string {
 }
 
 export function escapeSkillText(text: string): string {
-  return escapeMarkers(text);
+  return escapeUntrustedMarkers(text);
 }
 
 function displayName(skill: Skill): string {

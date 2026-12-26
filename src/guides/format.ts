@@ -1,4 +1,4 @@
-import { escapeMarkers } from "../context/markers.ts";
+import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import { scrubStringWithFlag } from "../core/scrub.ts";
 import { sha256Hex } from "../core/state-dir.ts";
@@ -11,7 +11,7 @@ const DESCRIPTION_LIMIT = 200;
 export type GuideCheckStatus = "clean" | "flagged" | "unchecked";
 
 export function escapeGuideText(text: string): string {
-  return escapeMarkers(text);
+  return escapeUntrustedMarkers(text);
 }
 
 function escapeAttribute(text: string): string {

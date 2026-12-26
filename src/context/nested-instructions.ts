@@ -5,6 +5,7 @@ import { chainHops } from "./fold/hops.ts";
 import { checkReadPath, readProjectFile } from "../tools/read_file.ts";
 import { containedIn, resolveInAllowedRoots, rootRealOf } from "../tools/paths.ts";
 import { withPathMemo } from "../tools/path-memo.ts";
+import { escapeUntrustedMarkers } from "./markers.ts";
 import type { InstructionFile } from "./instruction-files.ts";
 
 export const NESTED_INSTRUCTION_LIMIT = 8;
@@ -144,13 +145,23 @@ function readFolderInstruction(
   const agentsPath = `${folder}/AGENTS.md`;
   const agents = readProjectFile(projectRoot, agentsPath, opts);
   if (agents.ok) {
-    return { path: agentsPath, content: agents.content, truncated: agents.truncated, status: agents.truncated ? "truncated" : "ok" };
+    return {
+      path: agentsPath,
+      content: escapeUntrustedMarkers(agents.content),
+      truncated: agents.truncated,
+      status: agents.truncated ? "truncated" : "ok",
+    };
   }
   if (!agents.reason.startsWith("path not found:")) return null;
   const claudePath = `${folder}/CLAUDE.md`;
   const claude = readProjectFile(projectRoot, claudePath, opts);
   if (!claude.ok) return null;
-  return { path: claudePath, content: claude.content, truncated: claude.truncated, status: claude.truncated ? "truncated" : "ok" };
+  return {
+    path: claudePath,
+    content: escapeUntrustedMarkers(claude.content),
+    truncated: claude.truncated,
+    status: claude.truncated ? "truncated" : "ok",
+  };
 }
 
 export function nestedInstructionFiles(

@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compile, compilePrefix } from "../src/context/compiler.ts";
-import { escapeMarkers, harnessNote } from "../src/context/markers.ts";
+import { escapeMarkers, escapeUntrustedMarkers, harnessNote } from "../src/context/markers.ts";
 import { instructionFileEntries } from "../src/context/instruction-files.ts";
 import { nestedInstructionFiles, nestedInstructionText } from "../src/context/nested-instructions.ts";
-import { formatGuideOutput } from "../src/guides/format.ts";
+import { formatGuideOutput, escapeGuideText } from "../src/guides/format.ts";
 import { skillBodyText } from "../src/skills/body.ts";
 import { escapeSkillText, skillListText } from "../src/skills/list.ts";
 import type { Skill } from "../src/skills/types.ts";
@@ -37,40 +37,48 @@ function makeSkill(body: string, description = "Helper"): Skill {
 }
 
 describe("shared marker escaping", () => {
+  test("older escapeMarkers still escapes only harness-note exactly as before", () => {
+    expect(escapeMarkers("<harness-note>x</harness-note> <HARNESS-NOTE attr> <untrusted-skill> < /harness-note>")).toBe(
+      "&lt;harness-note>x&lt;/harness-note> &lt;HARNESS-NOTE attr> <untrusted-skill> < /harness-note>",
+    );
+  });
+
   test("escapes every harness tag opening and closing in any case, with spacing, invisibles and look-alike brackets", () => {
     const names = ["harness-note", "untrusted-skill", "untrusted-skills", "untrusted-guide", "untrusted-guides", "untrusted-web-content"];
     for (const name of names) {
       for (const slash of ["", "/"]) {
         const plain = `<${slash}${name}>`;
-        expect(escapeMarkers(plain)).toBe(`&lt;${slash}${name}>`);
-        expect(escapeMarkers(plain.toUpperCase().replace("&LT;", "&lt;"))).toBe(`&lt;${slash.toUpperCase()}${name.toUpperCase()}>`);
+        expect(escapeUntrustedMarkers(plain)).toBe(`&lt;${slash}${name}>`);
+        expect(escapeUntrustedMarkers(plain.toUpperCase().replace("&LT;", "&lt;"))).toBe(`&lt;${slash.toUpperCase()}${name.toUpperCase()}>`);
 
         const spaced = `< ${slash ? `${slash} ` : ""}${name}>`;
-        expect(escapeMarkers(spaced)).toBe(`&lt; ${slash ? `${slash} ` : ""}${name}>`);
+        expect(escapeUntrustedMarkers(spaced)).toBe(`&lt; ${slash ? `${slash} ` : ""}${name}>`);
 
         const split = name.split("").join("\u200b");
-        expect(escapeMarkers(`<${slash}${split}>`)).not.toContain(`<${slash}${split}>`);
-        expect(escapeMarkers(`<${slash}${split}>`)).toContain("&lt;");
+        expect(escapeUntrustedMarkers(`<${slash}${split}>`)).not.toContain(`<${slash}${split}>`);
+        expect(escapeUntrustedMarkers(`<${slash}${split}>`)).toContain("&lt;");
 
         const soft = name.replace("-", "\u00ad-\u200f");
-        expect(escapeMarkers(`<${slash}${soft} attr>`)).toBe(`&lt;${slash}${soft} attr>`);
+        expect(escapeUntrustedMarkers(`<${slash}${soft} attr>`)).toBe(`&lt;${slash}${soft} attr>`);
 
         const fullwidth = `＜${slash}${name}＞`;
-        const escaped = escapeMarkers(fullwidth);
+        const escaped = escapeUntrustedMarkers(fullwidth);
         expect(escaped).not.toContain(fullwidth);
         expect(escaped).toBe(`&lt;${slash}${name}＞`);
 
         const spacedInside = `<${slash}${name.split("-").join(" - ")}>`;
-        expect(escapeMarkers(spacedInside)).not.toContain(`<${slash}`);
+        expect(escapeUntrustedMarkers(spacedInside)).not.toContain(`<${slash}`);
       }
     }
     for (const ch of INVISIBLE) {
-      expect(escapeMarkers(`<${ch}/harness${ch}-note>`)).toBe(`&lt;${ch}/harness${ch}-note>`);
+      expect(escapeUntrustedMarkers(`<${ch}/harness${ch}-note>`)).toBe(`&lt;${ch}/harness${ch}-note>`);
     }
-    expect(escapeMarkers("< /harness-note> </ harness-note>")).toBe("&lt; /harness-note> &lt;/ harness-note>");
+    expect(escapeUntrustedMarkers("< /harness-note> </ harness-note>")).toBe("&lt; /harness-note> &lt;/ harness-note>");
     expect(harnessNote("x </harness-note> < /harness-note>")).toBe(
       "<harness-note>\nx &lt;/harness-note> &lt; /harness-note>\n</harness-note>",
     );
+    expect(escapeSkillText("<untrusted-skill>")).toBe("&lt;untrusted-skill>");
+    expect(escapeGuideText("</untrusted-guide>")).toBe("&lt;/untrusted-guide>");
   });
 
   test("leaves text without a marker byte-identical", () => {
@@ -85,16 +93,16 @@ describe("shared marker escaping", () => {
       "<harness-notes> is still the note tag prefix",
       "unrelated <untrusted-thing> tag",
     ];
-    for (const input of texts.slice(0, 7)) expect(escapeMarkers(input)).toBe(input);
-    expect(escapeMarkers("<harness-notes>")).toBe("&lt;harness-notes>");
-    expect(escapeMarkers("<untrusted-thing>")).toBe("<untrusted-thing>");
+    for (const input of texts.slice(0, 7)) expect(escapeUntrustedMarkers(input)).toBe(input);
+    expect(escapeUntrustedMarkers("<harness-notes>")).toBe("&lt;harness-notes>");
+    expect(escapeUntrustedMarkers("<untrusted-thing>")).toBe("<untrusted-thing>");
   });
 
   test("runs in linear time on long runs of spaces or invisible characters after a bracket", () => {
     for (const filler of [" ", "\u200b", "\u00ad\u200f", "\t\u2066"]) {
       const hostile = `<${filler.repeat(Math.ceil(1_000_000 / filler.length))}`;
       const started = performance.now();
-      expect(escapeMarkers(hostile)).toBe(hostile);
+      expect(escapeUntrustedMarkers(hostile)).toBe(hostile);
       const elapsed = performance.now() - started;
       expect(elapsed).toBeLessThan(200);
     }

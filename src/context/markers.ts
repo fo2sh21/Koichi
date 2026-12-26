@@ -1,3 +1,13 @@
+const NOTE_TAG = /<(\/?harness-note)/gi;
+
+export function escapeMarkers(text: string): string {
+  return text.replace(NOTE_TAG, "&lt;$1");
+}
+
+export function harnessNote(text: string): string {
+  return `<harness-note>\n${escapeUntrustedMarkers(text)}\n</harness-note>`;
+}
+
 const OPEN_BRACKETS = new Set([0x3c, 0xff1c, 0xfe64, 0x3008, 0x300a, 0x27e8, 0x2329, 0x276c, 0x276e, 0x2039, 0x02c2, 0x2aa3]);
 const SLASHES = new Set([0x2f, 0xff0f, 0x2215, 0x2044, 0x29f8, 0x2571]);
 const HYPHENS = new Set([0x2d, 0xff0d, 0xfe63, 0x2212, 0x2010, 0x2011, 0x2012, 0x2013, 0x2014, 0x2015]);
@@ -73,8 +83,8 @@ function matchSkillOrGuide(text: string, start: number, word: "skill" | "guide")
 function tagEndAt(text: string, bracket: number): number {
   let p = skipSeparators(text, bracket + 1);
   if (p < text.length && SLASHES.has(text.charCodeAt(p))) p = skipSeparators(text, p + 1);
-  const first = text.charCodeAt(p);
-  const lowerFirst = asciiLower(first);
+  if (p >= text.length) return -1;
+  const lowerFirst = asciiLower(text.charCodeAt(p));
   if (lowerFirst === 0x68) return matchWord(text, p, "harness-note");
   if (lowerFirst !== 0x75) return -1;
   const afterUntrusted = matchWord(text, p, "untrusted");
@@ -89,7 +99,7 @@ function tagEndAt(text: string, bracket: number): number {
   return -1;
 }
 
-export function escapeMarkers(text: string): string {
+export function escapeUntrustedMarkers(text: string): string {
   const parts: string[] = [];
   let copied = 0;
   for (let i = 0; i < text.length; i++) {
@@ -101,8 +111,4 @@ export function escapeMarkers(text: string): string {
   if (parts.length === 0) return text;
   parts.push(text.slice(copied));
   return parts.join("");
-}
-
-export function harnessNote(text: string): string {
-  return `<harness-note>\n${escapeMarkers(text)}\n</harness-note>`;
 }

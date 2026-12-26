@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { escapeMarkers } from "../context/markers.ts";
+import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import type { Skill } from "./types.ts";
 
@@ -13,7 +13,7 @@ export interface SkillBodyInput {
 }
 
 function escapeSkillText(text: string): string {
-  return escapeMarkers(text);
+  return escapeUntrustedMarkers(text);
 }
 
 function escapeAttribute(text: string): string {
