@@ -53,7 +53,7 @@ function quoted(text: string): string {
 }
 
 function pairLine(entry: SkillEntryWire, pair: SkillPairWire): string {
-  return `  same job as ${shown(pair.other)}: ${shown(pair.why)}; run: koichi skills pick ${shown(entry.name)} over ${shown(pair.other)}`;
+  return `  same job as ${shown(pair.other)}: ${shown(pair.why)}; run: koichi skills pick ${shown(entry.name)} ${shown(pair.other)}`;
 }
 
 function entryBlock(entry: SkillEntryWire): string {

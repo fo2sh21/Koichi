@@ -293,7 +293,7 @@ describe("koichi skills", () => {
     await run(["list"], before.it);
     expect(before.text()).toContain("[pair-conflict] fmt-a (project)");
     expect(before.text()).toContain("same job as fmt-b: both format code");
-    expect(before.text()).toContain("koichi skills pick fmt-a over fmt-b");
+    expect(before.text()).toContain("koichi skills pick fmt-a fmt-b");
 
     const out = io(false);
     expect((await run(["pick", "fmt-a", "over", "fmt-b"], out.it)).exitCode).not.toBe(0);
