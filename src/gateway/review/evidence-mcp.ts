@@ -1,4 +1,5 @@
 import { escapeTagMarkers, escapeUntrustedMarkers } from "../../context/markers.ts";
+import { sanitizeText } from "../../core/text-sanitize.ts";
 import type { McpToolDefinition } from "../../mcp/types.ts";
 import type { EvidenceDraft, EvidenceSection } from "./evidence.ts";
 import { scrubText } from "./input.ts";
@@ -17,9 +18,9 @@ const MAX_TITLES = 40;
 const MAX_DEPTH = 6;
 
 function escapeServerText(raw: string, maxChars: number): string {
-  const scrubbed = scrubText(raw).replace(/[\x00-\x1f\x7f]/g, " ");
-  const clipped = scrubbed.length <= maxChars ? scrubbed : `${scrubbed.slice(0, maxChars)} [${scrubbed.length - maxChars} characters cut]`;
-  return escapeTagMarkers(escapeUntrustedMarkers(clipped), "untrusted-mcp-tool");
+  const scrubbed = scrubText(sanitizeText(raw)).replace(/\s+/g, " ");
+  const escaped = escapeTagMarkers(escapeUntrustedMarkers(scrubbed), "untrusted-mcp-tool");
+  return escaped.length <= maxChars ? escaped : `${escaped.slice(0, maxChars)} [${escaped.length - maxChars} characters cut]`;
 }
 
 function collectSchemaTitles(

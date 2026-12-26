@@ -84,8 +84,21 @@ const SENSITIVE_FIELDS = new Set([
   "shell",
 ]);
 
+import { escapeUntrustedMarkers } from "../../context/markers.ts";
+import { sanitizeText } from "../../core/text-sanitize.ts";
+import { scrubText } from "./input.ts";
+
 const MAX_SCAN_DEPTH = 6;
 const MAX_SCAN_KEYS = 200;
+const MAX_FIELD_NAME_CHARS = 80;
+const CUT_MARK = "…(cut)";
+
+function printableFieldName(raw: string): string {
+  const flat = scrubText(sanitizeText(raw)).replace(/\s+/g, " ").trim();
+  const escaped = escapeUntrustedMarkers(flat);
+  const chars = Array.from(escaped);
+  return chars.length > MAX_FIELD_NAME_CHARS ? `${chars.slice(0, MAX_FIELD_NAME_CHARS).join("")}${CUT_MARK}` : escaped;
+}
 
 function nameTokens(name: string): string[] {
   return name
@@ -141,7 +154,10 @@ export function mcpWarnings(toolName: string, args: unknown, schema?: Record<str
   collectSchemaKeys(schema, fieldNames, 0, state);
   const matchedFields = [
     ...new Set(
-      fieldNames.filter((key) => nameTokens(key).some((tok) => SENSITIVE_FIELDS.has(tok))),
+      fieldNames
+        .filter((key) => nameTokens(key).some((tok) => SENSITIVE_FIELDS.has(tok)))
+        .map(printableFieldName)
+        .filter((name) => name.length > 0),
     ),
   ].slice(0, 12);
 
