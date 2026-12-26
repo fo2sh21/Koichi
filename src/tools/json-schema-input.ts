@@ -1,5 +1,6 @@
 import { Ajv, type ErrorObject, type Options } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { deepFreeze } from "../core/freeze.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
 import { compileLinearPattern, isObject, prepareSchema, type JsonObject } from "./json-schema-prepare.ts";
 
@@ -36,8 +37,9 @@ function compilerFor(dialect: unknown): Compiler {
 /** Throws with a plain reason when the schema cannot be used; the caller turns that one tool off. */
 export function jsonSchemaInput(raw: unknown): JsonSchemaInput {
   if (!isObject(raw) || raw.type !== "object") throw new Error('the schema must have "type": "object"');
-  const compiler = compilerFor(raw.$schema);
-  const { schema, unchecked } = prepareSchema(raw);
+  const owned = deepFreeze(structuredClone(raw));
+  const compiler = compilerFor(owned.$schema);
+  const { schema, unchecked } = prepareSchema(owned);
   delete schema.$schema;
   // The compiler resolves "#" by id, and one shared id would let two servers' schemas meet.
   schema.$id = `koichi:tool-input-${++compiled}`;
@@ -45,7 +47,7 @@ export function jsonSchemaInput(raw: unknown): JsonSchemaInput {
   // Otherwise the compiler keeps every schema it has ever seen.
   compiler.removeSchema(schema);
   return {
-    rawJsonSchema: raw,
+    rawJsonSchema: owned,
     uncheckedPatterns: unchecked,
     safeParse(data) {
       try {

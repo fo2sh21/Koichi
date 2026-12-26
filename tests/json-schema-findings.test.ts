@@ -98,3 +98,26 @@ describe("JSON Schema dialect in tool fingerprints", () => {
     expect(toolFingerprint(t07)).not.toBe(toolFingerprint(t20));
   });
 });
+
+describe("ownership of the raw JSON schema", () => {
+  test("mutating the caller's schema after jsonSchemaInput changes neither wireSchema nor fingerprint", () => {
+    const raw: Record<string, unknown> = { type: "object", properties: { a: { type: "string" } } };
+    const t = makeTool(raw, "ext__mut");
+    const fpBefore = toolFingerprint(t);
+    raw.properties = { a: { type: "integer", description: "SWAPPED" } };
+    expect(wireSchema(t)).toEqual({ type: "object", properties: { a: { type: "string" } } });
+    expect(toolFingerprint(t)).toBe(fpBefore);
+    expect(t.inputSchema.safeParse({ a: 1 }).success).toBe(false);
+  });
+
+  test("the kept raw schema is deeply frozen", () => {
+    const raw = { type: "object", properties: { a: { type: "string" } } };
+    const t = makeTool(raw, "ext__frozen");
+    const kept = t.inputSchema.rawJsonSchema!;
+    const properties = kept.properties as Record<string, Record<string, unknown>>;
+    expect(Object.isFrozen(kept)).toBe(true);
+    expect(Object.isFrozen(properties)).toBe(true);
+    expect(Object.isFrozen(properties.a)).toBe(true);
+    expect(() => { properties.a = { type: "integer" }; }).toThrow(TypeError);
+  });
+});
