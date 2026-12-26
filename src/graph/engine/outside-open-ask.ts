@@ -209,9 +209,27 @@ export function guideOutsideOpenRequest(
   };
 }
 
+/** Builds an OutsideOpenRequest for an unapproved MCP server needed by a bridge search or server tool call. */
+export function mcpOutsideOpenRequest(
+  rc: RunContext,
+  toolName: string,
+  args: unknown,
+): OutsideOpenRequest | null {
+  if (!rc.opts.mcp || !rc.opts.stateDir) return null;
+  const item = rc.opts.mcp.itemNeedingApproval(toolName, args);
+  if (!item) return null;
+  return {
+    kind: item.kind,
+    name: item.name,
+    item,
+    projectRoot: rc.opts.projectRoot,
+    stateDir: rc.opts.stateDir,
+  };
+}
+
 /**
- * Decides whether opening an unapproved outside item (`skill` or `guide`) asks, holds, warns, or passes through.
- * Returns `null` to let the tool run (already approved, plan mode, or unattended).
+ * Decides whether opening an unapproved outside item (`skill`, `guide`, or `mcp-server`) asks, holds, warns, or passes through.
+ * Returns `null` to let the tool run (already approved, plan mode for skills/guides, or unattended).
  */
 export function resolveOutsideOpenAsk(
   rc: RunContext,
@@ -220,7 +238,14 @@ export function resolveOutsideOpenAsk(
 ): Verdict | null {
   const { db, opts: execOpts, runId } = rc;
   const sessionId = execOpts.sessionId ?? runId;
-  if (execOpts.mode === "plan" || execOpts.attended !== true) return null;
+  if (execOpts.mode === "plan") {
+    if (req.kind !== "mcp-server") return null;
+    return {
+      verdict: "deny",
+      reason: `${req.kind} ${req.name} needs approval and cannot start in plan mode`,
+    };
+  }
+  if (execOpts.attended !== true) return null;
 
   const approvals = new OutsideApprovals(req.stateDir);
   const card = itemCard(req.item, approvals, { projectRoot: req.projectRoot });

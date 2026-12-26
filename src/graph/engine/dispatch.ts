@@ -31,7 +31,12 @@ import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } fr
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
-import { guideOutsideOpenRequest, resolveOutsideOpenAsk, skillOutsideOpenRequest } from "./outside-open-ask.ts";
+import {
+  guideOutsideOpenRequest,
+  mcpOutsideOpenRequest,
+  resolveOutsideOpenAsk,
+  skillOutsideOpenRequest,
+} from "./outside-open-ask.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -193,19 +198,23 @@ export async function dispatchSingleTool(
   let verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
   verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
-  if (verdict.verdict === "allow") {
-    const outsideReq =
-      skillOutsideOpenRequest(rc, toolName, frozenArgs, {
-        resumingOutsideAsk: outsideShownHashToUse !== undefined,
-      }) ?? guideOutsideOpenRequest(rc, toolName, frozenArgs);
-    if (outsideReq) {
-      const outsideVerdict = resolveOutsideOpenAsk(rc, outsideReq, {
-        ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
-        ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
-        ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
-      });
-      if (outsideVerdict) verdict = outsideVerdict;
-    }
+  const mayCheckMcpOutside =
+    verdict.verdict === "allow" ||
+    verdict.verdict === "ask" ||
+    (verdict.verdict === "deny" && verdict.reason === `unknown tool: ${toolName}`);
+  const outsideReq =
+    (verdict.verdict === "allow"
+      ? skillOutsideOpenRequest(rc, toolName, frozenArgs, {
+          resumingOutsideAsk: outsideShownHashToUse !== undefined,
+        }) ?? guideOutsideOpenRequest(rc, toolName, frozenArgs)
+      : null) ?? (mayCheckMcpOutside ? mcpOutsideOpenRequest(rc, toolName, frozenArgs) : null);
+  if (outsideReq) {
+    const outsideVerdict = resolveOutsideOpenAsk(rc, outsideReq, {
+      ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
+      ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
+      ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
+    });
+    if (outsideVerdict) verdict = outsideVerdict;
   }
   const calledDef = getTool(rcRegistry(rc), toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
