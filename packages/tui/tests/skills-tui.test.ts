@@ -154,3 +154,65 @@ test("a changed skill notice is visible at the end of a long conversation once p
     await setup.dispose();
   }
 });
+
+test("more than three skills with the same status become one line", () => {
+  const held = skillNotices(Array.from({ length: 4 }, (_, i) => ({ name: `held-${i}`, status: "held", reason: "waiting", warnings: [] })));
+  expect(held.changed).toEqual([]);
+  expect(held.top).toHaveLength(1);
+  expect(held.top[0]).toMatchObject({ kind: "note", text: "4 skills wait for a safety check. Run: koichi skills list" });
+
+  const three = skillNotices(Array.from({ length: 3 }, (_, i) => ({ name: `held-${i}`, status: "held", reason: "waiting", warnings: [] })));
+  expect(three.top.map((row) => row.kind === "note" && row.text)).toEqual([
+    "Skill held-0 is held: waiting. Run: koichi skills list",
+    "Skill held-1 is held: waiting. Run: koichi skills list",
+    "Skill held-2 is held: waiting. Run: koichi skills list",
+  ]);
+
+  const flagged = skillNotices(Array.from({ length: 5 }, (_, i) => ({ name: `flag-${i}`, status: "flagged", warnings: [] })));
+  expect(flagged.top.map((row) => row.kind === "note" && row.text)).toEqual(["5 skills were flagged by check. Run: koichi skills list"]);
+
+  const approval = skillNotices(Array.from({ length: 4 }, (_, i) => ({ name: `script-${i}`, status: "needs-approval", warnings: [] })));
+  expect(approval.top.map((row) => row.kind === "note" && row.text)).toEqual(["4 skills have scripts and need approval. Run: koichi skills list"]);
+
+  const group = (hashes: string[]) =>
+    skillNotices(hashes.map((hash, i) => ({ name: `change-${i}`, status: "held", warnings: ["skill changed"], hash })));
+  const changed = group(["h0", "h1", "h2", "h3"]);
+  expect(changed.top).toEqual([]);
+  expect(changed.changed).toHaveLength(1);
+  expect(changed.changed[0]!.row.text).toBe("4 skills changed. Run: koichi skills list");
+  expect(changed.changed[0]!.members.map((m) => m.name)).toEqual(["change-0", "change-1", "change-2", "change-3"]);
+
+  const store = new TuiStore("s1");
+  store.setSkillNotices(changed.top, changed.changed);
+  store.setSkillNotices(changed.top, changed.changed);
+  expect(store.getSnapshot().rows).toHaveLength(1);
+  const next = group(["h4", "h1", "h2", "h3"]);
+  store.setSkillNotices(next.top, next.changed);
+  expect(store.getSnapshot().rows).toHaveLength(2);
+});
+
+test("twelve waiting skills draw one summary line and keep a flagged skill visible", async () => {
+  const { setup, attached } = await mount(
+    {
+      "skills.list": () => ({
+        skills: [
+          ...Array.from({ length: 12 }, (_, i) => ({ name: `wait-${i}`, status: "held", reason: "waiting for a safety check", warnings: [] })),
+          { name: "flag-one", status: "flagged", reason: "bad", warnings: [] },
+        ],
+      }),
+    },
+    120,
+  );
+  try {
+    await setup.waitForVisualIdle();
+    await waitForFrame(setup, (f) => f.includes("12 skills wait for a safety check"));
+    const frame = setup.captureCharFrame();
+    expect(frame).toContain("12 skills wait for a safety check. Run: koichi skills list");
+    expect(frame).toContain("Skill flag-one was flagged by check");
+    expect(frame).not.toContain("wait-0");
+    expect(frame).not.toContain("wait-11");
+  } finally {
+    await attached.close();
+    await setup.dispose();
+  }
+});

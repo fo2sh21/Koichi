@@ -86,10 +86,42 @@ function singleText(item: NoticeItem): string {
   return `Skill ${item.name} has scripts and needs approval. Run: ${command}`;
 }
 
+function groupText(kind: NoticeKind, count: number): string {
+  if (kind === "changed") return `${count} skills changed. Run: koichi skills list`;
+  if (kind === "held") return `${count} skills wait for a safety check. Run: koichi skills list`;
+  if (kind === "flagged") return `${count} skills were flagged by check. Run: koichi skills list`;
+  return `${count} skills have scripts and need approval. Run: koichi skills list`;
+}
+
+const GROUP_MIN = 4;
+
 export function skillNotices(entries: readonly SkillNoticeEntry[]): SkillNotices {
+  const items = classify(entries);
+  const groups = new Map<NoticeKind, NoticeItem[]>();
+  for (const item of items) {
+    const group = groups.get(item.kind);
+    if (group) group.push(item);
+    else groups.set(item.kind, [item]);
+  }
+  const emitted = new Set<NoticeKind>();
   const top: NoteRow[] = [];
   const changed: SkillChangeNotice[] = [];
-  for (const item of classify(entries)) {
+  for (const item of items) {
+    const group = groups.get(item.kind)!;
+    if (group.length >= GROUP_MIN) {
+      if (emitted.has(item.kind)) continue;
+      emitted.add(item.kind);
+      const text = groupText(item.kind, group.length);
+      if (item.kind === "changed") {
+        changed.push({
+          members: group.map((member) => ({ name: member.rawName, id: member.changeId })),
+          row: { kind: "note", key: `skill-change-${item.kind}-group`, text },
+        });
+      } else {
+        top.push({ kind: "note", key: `skill-notice-${item.kind}-group`, text });
+      }
+      continue;
+    }
     const text = singleText(item);
     if (item.kind === "changed") {
       changed.push({
