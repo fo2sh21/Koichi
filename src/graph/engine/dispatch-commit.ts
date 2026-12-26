@@ -29,7 +29,8 @@ export function commitToolResult(input: {
   taintLookup?: TaintLookup;
 }): { resEv: LogEvent; external: boolean } | { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } {
   const { rc, def, verdict, nodeId, toolName, args, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId, taintLookup } = input;
-  const external = toolOutputSource(def, args) === "external" || recalledTaint(rc.db, rc.runId, toolName, args, taintLookup) !== null;
+  const src = toolOutputSource(def, args);
+  const external = src === "external" || recalledTaint(rc.db, rc.runId, toolName, args, taintLookup) !== null;
   const { db, opts, runId, stateMap } = rc;
   const targetHash = verdict.abs ? hashCanonicalPath(verdict.abs) : null;
   const resultEffectClass = verdict.effectiveEffectClass ?? def.effectClass ?? "read";
@@ -82,7 +83,7 @@ export function commitToolResult(input: {
             return null;
           },
         );
-        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, external ? "external" : "tool", def.fold) : [];
+        okItems = toolCallId ? appendToolResult(rc, toolCallId, true, output, external ? "external" : src, def.fold) : [];
         return ev;
       }),
     );

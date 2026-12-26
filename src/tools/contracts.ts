@@ -1,4 +1,5 @@
 import type { SqlDb } from "../core/sqlite.ts";
+import type { SkillOpenWho, SkillSet } from "../skills/skill-set.ts";
 import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
 import type { SeenSpan } from "./seen-reads.ts";
 
@@ -93,6 +94,10 @@ export interface ToolContext {
   script?: ScriptHost;
   inScript?: boolean;
   taintLookup?: (tool: string, args: unknown) => boolean;
+  skills?: SkillSet;
+  touchedPaths?: readonly string[];
+  skillOpens?: ReadonlyMap<string, number>;
+  onSkillOpened?: (info: { name: string; hash: string; who: SkillOpenWho }) => void;
   log?: SqlDb;
 }
 
@@ -168,6 +173,7 @@ export interface ToolDef {
   classifyRange?: readonly EffectClass[];
   fold?: (result: unknown, maxChars: number) => unknown;
   taintsOutput?: boolean | ((args: unknown) => boolean);
+  outputSource?: "project_file";
   validate: (args: unknown, projectRoot: string) => string | null;
   resolve?: (args: unknown, projectRoot: string, opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean }) => ResolvedTarget | { reason: string };
   run: (args: unknown, ctx: ToolContext) => unknown | Promise<unknown>;
@@ -183,9 +189,10 @@ export function concurrencyOf(def: Pick<ToolDef, "concurrency" | "effectClass" |
   return effectClassOf(def) === "read" ? "parallel" : "serial";
 }
 
-export function toolOutputSource(def: Pick<ToolDef, "taintsOutput">, args: unknown): "external" | "tool" {
+export function toolOutputSource(def: Pick<ToolDef, "taintsOutput" | "outputSource">, args: unknown): "external" | "project_file" | "tool" {
   const tainted = typeof def.taintsOutput === "function" ? def.taintsOutput(args) : def.taintsOutput === true;
-  return tainted ? "external" : "tool";
+  if (tainted) return "external";
+  return def.outputSource ?? "tool";
 }
 
 // The semantic reason must win: tests and logs pin the existing deny strings.

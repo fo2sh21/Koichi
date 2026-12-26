@@ -44,7 +44,22 @@ const FORMATTERS: Record<string, (v: Record<string, unknown>) => PrettyResult | 
   todo,
 };
 
+function skillResult(text: string | undefined): PrettyResult | null {
+  if (text === undefined) return null;
+  const opened = /^<untrusted-skill\s+name="([^"]*)"/.exec(text);
+  if (opened) {
+    const name = opened[1]!.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+    return { summary: `opened skill ${name}`, body: text };
+  }
+  if (text.startsWith("<untrusted-skills>")) {
+    const count = text.split("\n").filter((l) => l.startsWith("- ")).length;
+    return { summary: `${count} skill${count === 1 ? "" : "s"}`, body: text };
+  }
+  return null;
+}
+
 export function prettyToolResult(tool: string, text: string | undefined): PrettyResult | null {
+  if (tool === "skill") return skillResult(text);
   const fmt = FORMATTERS[tool];
   if (!fmt) return null;
   const v = parse(text);

@@ -38,7 +38,7 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function escapeSkillText(text: string): string {
+export function escapeSkillText(text: string): string {
   return escapeMarkers(text).replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
 }
 

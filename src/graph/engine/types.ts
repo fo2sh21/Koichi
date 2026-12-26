@@ -12,6 +12,7 @@ import type { GrantRecord } from "../../gateway/grants.ts";
 import type { MergedPermissions } from "../../gateway/permissions/config.ts";
 import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { EffectiveCodeGraph } from "../../config/code-graph-config.ts";
+import type { SkillOpenWho, SkillSet } from "../../skills/skill-set.ts";
 import type { EffectClass, Reversibility } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { RegistrySnapshot } from "../desugar.ts";
@@ -192,6 +193,12 @@ export interface GraphExecutorOptions {
   heldReplay?: { approvalId?: string; amendment?: boolean };
   /** Absent means off: no index is opened, no repo map, read_file unchanged. */
   codeGraph?: EffectiveCodeGraph;
+  /** Session SkillSet service; absent means skills are not wired into this run. */
+  skills?: SkillSet;
+  /** A skill the user explicitly called by name; delivered right after the user's text. */
+  skillCall?: { name: string; args?: string };
+  /** True for interactive attended runs that may run turn-start skill checks. */
+  attended?: boolean;
 }
 
 export interface ModelDelta {

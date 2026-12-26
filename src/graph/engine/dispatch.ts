@@ -5,6 +5,9 @@ import { deepFreeze } from "../../core/freeze.ts";
 import { check, type ConstraintSpec, type Verdict } from "../../gateway/gateway.ts";
 import { editPolicyOf } from "../../providers/profiles.ts";
 import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolContext } from "../../tools/contracts.ts";
+import { skillOpenCounts } from "../../skills/skill-events.ts";
+import { touchedRelativePaths } from "../../skills/skill-paths.ts";
+import type { SkillOpenWho } from "../../skills/skill-set.ts";
 import { rcRegistry } from "./run-context.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -307,6 +310,7 @@ export async function dispatchSingleTool(
   }
 
   let output: unknown;
+  let skillOpened: { name: string; hash: string; who: SkillOpenWho } | undefined;
   let preExecManifestRef: string | null = null;
   const effectiveAllowedRoots = verdict.planCarve
     ? [verdict.planCarve]
@@ -353,6 +357,16 @@ export async function dispatchSingleTool(
       }
     }
     const editPolicy = opts.profile ? editPolicyOf(opts.profile) : undefined;
+    const skillCtx = opts.skills && toolName === "skill"
+      ? {
+          skills: opts.skills,
+          touchedPaths: touchedRelativePaths(rc.transcript ?? [], opts.projectRoot),
+          skillOpens: skillOpenCounts(rc.db, runId),
+          onSkillOpened: (info: { name: string; hash: string; who: SkillOpenWho }) => {
+            skillOpened = info;
+          },
+        }
+      : undefined;
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>
       prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
@@ -378,6 +392,7 @@ export async function dispatchSingleTool(
               ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false && !byScript ? { seen: rc.seenReads } : {}),
               ...(scriptCaller ? { script: scriptCaller } : {}),
               ...(byScript ? { inScript: true } : {}),
+              ...(skillCtx ?? {}),
               taintLookup,
             }),
           ),
@@ -561,6 +576,9 @@ export async function dispatchSingleTool(
   });
   if (!("resEv" in committed)) return { result: committed.result, earlyReturn: committed.earlyReturn };
   const resEv = committed.resEv;
+  if (skillOpened) {
+    appendEvent(db, runId, "skill.opened", skillOpened, { parentId: resEv.id, actor: "kernel" });
+  }
   applyTodoResult(rc, toolName, effectiveArgs);
   applyToolsetResult(rc, toolName, effectiveArgs);
   if (verdict.abs && !byScript) recordToolReadSet(rc.readSet, toolName, verdict.abs, output);
