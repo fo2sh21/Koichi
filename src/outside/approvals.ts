@@ -79,10 +79,16 @@ export class OutsideApprovals {
       by: { clientId: by.clientId, name: by.name },
       at: this.now().toISOString(),
     };
+    let checked: OutsideApproval;
+    try {
+      checked = Approval.parse(approval);
+    } catch {
+      throw new Error(`the approval for ${item.kind} ${item.name} is not valid and was not saved`);
+    }
     return withApprovalsLock(this.stateDir, () => {
       const others = this.list().filter((a) => !(a.kind === item.kind && a.name === item.name && a.hash === seen.hash));
-      this.write([...others, approval]);
-      return approval;
+      this.write([...others, checked]);
+      return checked;
     });
   }
 
