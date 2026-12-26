@@ -314,7 +314,10 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   if (item.run.type === "folder") {
     const folder = namedPath(item.run.path, item.projectRoot);
     if (!folder || folder.state !== "folder") throw new OutsideItemError(`the folder ${item.run.path} was not found`);
-    for (const [name, hash] of Object.entries(hashFolder(folder.abs))) parts[`file ${name}`] = hash;
+    for (const [name, hash] of Object.entries(hashFolder(folder.abs))) {
+      parts[`file ${name}`] = hash;
+      pins.push(`file ${name} ${hash.startsWith("link:") ? hash : hash.slice(0, 12)}`);
+    }
   }
   if (item.run.type === "program") ({ pins, warnings, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts));
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: item.layer === "user" ? "user" : "project", parts }));
