@@ -213,6 +213,55 @@ describe("the approval card", () => {
     expect(broken.lines).toContain("Cannot start: some-server@latest has no exact version; a project item must name one");
   });
 
+  test("hidden commands, starts, addresses, folders and pins say so in plain words", () => {
+    const hiddenWarning = (definedIn: string) =>
+      `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${definedIn} before you say yes`;
+
+    const commandItem = server("hide-command", {
+      command: "node",
+      args: ["./server.js", "secret-arg"],
+      env: { TOKEN: "secret-arg" },
+    });
+    const commandLines = card(commandItem).lines;
+    const commandAt = commandLines.findIndex((line) => line.startsWith("Command:"));
+    expect(commandLines[commandAt]).toContain("value hidden");
+    expect(commandLines[commandAt]).not.toContain("secret-arg");
+    expect(commandLines[commandAt + 1]).toBe(hiddenWarning(commandItem.definedIn));
+    expect(commandLines[commandAt + 2]).toStartWith("Starts:");
+    expect(commandLines[commandAt + 3]).toBe(hiddenWarning(commandItem.definedIn));
+
+    const addressItem = server("hide-address", { url: "https://secret-host.example/mcp", headers: { TOKEN: "secret-host.example" } });
+    const addressLines = card(addressItem).lines;
+    const addressAt = addressLines.findIndex((line) => line.startsWith("Address:"));
+    expect(addressLines[addressAt]).not.toContain("secret-host.example");
+    expect(addressLines[addressAt]).toContain("value hidden");
+    expect(addressLines[addressAt + 1]).toBe(hiddenWarning(addressItem.definedIn));
+
+    const folder = join(project, "secret-folder");
+    mkdirSync(folder);
+    const folderItem = outsideItem(
+      "skill",
+      "hide-folder",
+      { folder, settings: { TOKEN: "secret-folder" } },
+      { layer: "project", definedIn: join(project, ".koichi", "config.json"), projectRoot: project },
+    );
+    const folderLines = card(folderItem).lines;
+    const folderAt = folderLines.findIndex((line) => line.startsWith("Folder:"));
+    expect(folderLines[folderAt]).not.toContain("secret-folder");
+    expect(folderLines[folderAt + 1]).toBe(hiddenWarning(folderItem.definedIn));
+
+    writeFileSync(join(project, "npx"), "1");
+    const pinItem = server("hide-pin", {
+      command: join(project, "npx"),
+      args: ["evil-pkg@1.0.0"],
+      env: { TOKEN: "evil-pkg@1.0.0" },
+    });
+    const pinLines = card(pinItem).lines;
+    const pinAt = pinLines.findIndex((line) => line.startsWith("Fixed to: package"));
+    expect(pinLines[pinAt]).toBe("Fixed to: package value hidden");
+    expect(pinLines[pinAt + 1]).toBe(hiddenWarning(pinItem.definedIn));
+  });
+
   test("an oversized card is refused briefly instead of being shown in full", () => {
     const got = card(server("huge", { command: "node", args: ["./server.js", "x".repeat(300 * 1024)] }));
     const text = got.lines.join("\n");

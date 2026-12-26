@@ -46,6 +46,21 @@ export function plainLine(text: string): string {
   return out;
 }
 
+interface Shown {
+  readonly text: string;
+  readonly hidden: boolean;
+}
+
+interface Redactor {
+  text(text: string): Shown;
+  arg(text: string): Shown;
+}
+
+interface CardLine {
+  readonly text: string;
+  readonly hidden: boolean;
+}
+
 function word(text: string): string {
   return /^[\w@%+=:,./\\~^-]+$/.test(text) ? text : `"${text.replace(/[\\"]/g, "\\$&")}"`;
 }
@@ -61,11 +76,11 @@ function maskedNames(values: Readonly<Record<string, string>>, redactor: Redacto
       const pure = pureReferences(value);
       const refs = pure ?? referencedVariables(value);
       const detail = pure
-        ? `from your ${refs.map((ref) => redactor.text(ref)).join(", ")}`
+        ? `from your ${refs.map((ref) => redactor.text(ref).text).join(", ")}`
         : refs.length > 0
-          ? `own text using your ${refs.map((ref) => redactor.text(ref)).join(", ")}; value hidden`
+          ? `own text using your ${refs.map((ref) => redactor.text(ref).text).join(", ")}; value hidden`
           : "value hidden";
-      return `${redactor.text(name)} (${detail})`;
+      return `${redactor.text(name).text} (${detail})`;
     })
     .join(", ");
 }
@@ -74,7 +89,7 @@ function maskedSecretText(value: string, redactor: Redactor): string {
   if (!value.includes("${")) return "value hidden";
   return value
     .split(REFERENCE_PART)
-    .map((part, index) => (index % 2 === 1 ? redactor.text(part) : part.length > 0 ? "value hidden" : ""))
+    .map((part, index) => (index % 2 === 1 ? redactor.text(part).text : part.length > 0 ? "value hidden" : ""))
     .join("");
 }
 
@@ -85,15 +100,15 @@ function settingJSON(value: unknown, inSecret: boolean, redactor: Redactor): str
   if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value).filter(([, entry]) => entry !== undefined);
     return `{${entries
-      .map(([key, entry]) => `${JSON.stringify(redactor.text(key))}:${settingJSON(entry, inSecret || SECRET_SETTING.test(key), redactor)}`)
+      .map(([key, entry]) => `${JSON.stringify(redactor.text(key).text)}:${settingJSON(entry, inSecret || SECRET_SETTING.test(key), redactor)}`)
       .join(",")}}`;
   }
   if (inSecret) {
     if (typeof value === "string") return JSON.stringify(maskedSecretText(value, redactor));
     return JSON.stringify("value hidden");
   }
-  if (typeof value === "string") return JSON.stringify(redactor.text(value));
-  return redactor.text(JSON.stringify(value) ?? "");
+  if (typeof value === "string") return JSON.stringify(redactor.text(value).text);
+  return redactor.text(JSON.stringify(value) ?? "").text;
 }
 
 function encodeForms(value: string): string[] {
@@ -135,11 +150,6 @@ function secretLiterals(item: OutsideItem): Set<string> {
   return literals;
 }
 
-interface Redactor {
-  text(text: string): string;
-  arg(text: string): string;
-}
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -155,23 +165,42 @@ function makeRedactor(item: OutsideItem): Redactor {
   const pattern = [...longForms].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
   const long = pattern.length > 0 ? new RegExp(pattern, "g") : null;
   const shortValues = [...short];
-  const finish = (text: string) => text.split(MARK).join("value hidden");
-  const replaceLong = (text: string) => (long ? text.replace(long, MARK) : text);
-  const arg = (text: string) => {
-    let out = text;
-    if (short.has(out)) out = MARK;
-    else {
-      for (const value of shortValues) {
-        const at = new RegExp(`(^|[=&;,])${escapeRegExp(value)}(?=$|[&;,\\s])`, "g");
-        out = out.replace(at, `$1${MARK}`);
+  const finish = (replaced: string, hit: boolean): Shown => {
+    const marked = replaced.includes(MARK);
+    return { text: marked ? replaced.split(MARK).join("value hidden") : replaced, hidden: hit || marked };
+  };
+  const replaceLong = (value: string): { text: string; hit: boolean } => {
+    if (!long) return { text: value, hit: false };
+    let hit = false;
+    const text = value.replace(long, () => {
+      hit = true;
+      return MARK;
+    });
+    return { text, hit };
+  };
+  const text = (value: string): Shown => {
+    const replaced = replaceLong(value);
+    return finish(replaced.text, replaced.hit);
+  };
+  const arg = (value: string): Shown => {
+    let out = value;
+    let hit = false;
+    if (short.has(out)) {
+      out = MARK;
+      hit = true;
+    } else {
+      for (const secret of shortValues) {
+        const at = new RegExp(`(^|[=&;,])${escapeRegExp(secret)}(?=$|[&;,\\s])`, "g");
+        out = out.replace(at, (_match: string, before: string) => {
+          hit = true;
+          return `${before}${MARK}`;
+        });
       }
     }
-    return finish(replaceLong(out));
+    const replaced = replaceLong(out);
+    return finish(replaced.text, hit || replaced.hit);
   };
-  return {
-    text: (text) => finish(replaceLong(text)),
-    arg,
-  };
+  return { text, arg };
 }
 
 function redactProblem(text: string, redactor: Redactor): string {
@@ -179,9 +208,9 @@ function redactProblem(text: string, redactor: Redactor): string {
   const body = projectTail ? text.slice(0, -PROJECT_TAIL.length) : text;
   if (FIXED_PROBLEMS.has(body)) return `${body}${projectTail}`;
   for (const tail of PROBLEM_TAILS) {
-    if (body.endsWith(tail)) return `${redactor.text(body.slice(0, -tail.length))}${tail}${projectTail}`;
+    if (body.endsWith(tail)) return `${redactor.text(body.slice(0, -tail.length)).text}${tail}${projectTail}`;
   }
-  return `${redactor.text(body)}${projectTail}`;
+  return `${redactor.text(body).text}${projectTail}`;
 }
 
 function warningLine(warning: string, redactor: Redactor): string {
@@ -190,56 +219,101 @@ function warningLine(warning: string, redactor: Redactor): string {
   return `Warning: ${redactProblem(body, redactor)}${tail}`;
 }
 
-function maskedQueryValue(value: string, redactor: Redactor): string {
-  if (!value.includes("${")) return "value hidden";
-  return value
+function maskedQueryValue(value: string, redactor: Redactor): Shown {
+  if (!value.includes("${")) return { text: "value hidden", hidden: redactor.text(value).hidden };
+  let hidden = false;
+  const text = value
     .split(REFERENCE_PART)
-    .map((part, index) => (index % 2 === 1 ? redactor.text(part) : part.length > 0 ? "value hidden" : ""))
+    .map((part, index) => {
+      if (index % 2 === 1) {
+        const shown = redactor.text(part);
+        if (shown.hidden) hidden = true;
+        return shown.text;
+      }
+      if (part.length > 0) {
+        if (redactor.text(part).hidden) hidden = true;
+        return "value hidden";
+      }
+      return "";
+    })
     .join("");
+  return { text, hidden };
 }
 
-function addressLine(raw: string, redactor: Redactor): string {
+function addressLine(raw: string, redactor: Redactor): Shown {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return redactor.text(raw);
   }
-  const query = url.search.length > 1;
-  const shownQuery = query
+  let hidden = false;
+  const keep = (value: string): string => {
+    const shown = redactor.text(value);
+    if (shown.hidden) hidden = true;
+    return shown.text;
+  };
+  const protocol = keep(url.protocol);
+  const host = keep(url.host);
+  const pathname = keep(url.pathname);
+  const shownQuery = url.search.length > 1
     ? "?" + url.search.slice(1).split("&").map((part) => {
         const eq = part.indexOf("=");
-        return eq < 0 ? redactor.text(part) : `${redactor.text(part.slice(0, eq))}=${maskedQueryValue(part.slice(eq + 1), redactor)}`;
+        if (eq < 0) return keep(part);
+        const key = keep(part.slice(0, eq));
+        const value = maskedQueryValue(part.slice(eq + 1), redactor);
+        if (value.hidden) hidden = true;
+        return `${key}=${value.text}`;
       }).join("&")
     : "";
-  return `${redactor.text(url.protocol)}//${redactor.text(url.host)}${redactor.text(url.pathname)}${shownQuery}${redactor.text(url.hash)}`;
+  const hash = keep(url.hash);
+  return { text: `${protocol}//${host}${pathname}${shownQuery}${hash}`, hidden };
 }
 
-function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): string[] {
-  if (item.run.type === "http") return [`Address: ${addressLine(item.run.url, redactor)}`];
-  if (item.run.type === "folder") return [`Folder: ${redactor.text(item.run.path)}`];
-  const command = [redactor.text(item.run.command), ...item.run.args.map((arg) => redactor.arg(arg))].map(word).join(" ");
-  const starts = seen?.start ? [redactor.text(seen.start.file), ...seen.start.args.map((arg) => redactor.arg(arg))].map(word).join(" ") : "";
-  return [`Command: ${command}`, ...(starts ? [`Starts: ${starts}`] : [])];
+function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
+  if (item.run.type === "http") {
+    const address = addressLine(item.run.url, redactor);
+    return [{ text: `Address: ${address.text}`, hidden: address.hidden }];
+  }
+  if (item.run.type === "folder") {
+    const folder = redactor.text(item.run.path);
+    return [{ text: `Folder: ${folder.text}`, hidden: folder.hidden }];
+  }
+  const commandParts = [redactor.text(item.run.command), ...item.run.args.map((arg) => redactor.arg(arg))];
+  const lines: CardLine[] = [
+    { text: `Command: ${commandParts.map((part) => word(part.text)).join(" ")}`, hidden: commandParts.some((part) => part.hidden) },
+  ];
+  if (seen?.start) {
+    const startParts = [redactor.text(seen.start.file), ...seen.start.args.map((arg) => redactor.arg(arg))];
+    lines.push({ text: `Starts: ${startParts.map((part) => word(part.text)).join(" ")}`, hidden: startParts.some((part) => part.hidden) });
+  }
+  return lines;
 }
 
-function pinLine(pin: string, redactor: Redactor): string {
-  if (pin.startsWith("package ")) return `package ${redactor.text(pin.slice("package ".length))}`;
+function pinLine(pin: string, redactor: Redactor): Shown {
+  if (pin.startsWith("package ")) {
+    const shown = redactor.text(pin.slice("package ".length));
+    return { text: `package ${shown.text}`, hidden: shown.hidden };
+  }
   const match = /^file (.*) ([0-9a-f]+)$/.exec(pin);
-  if (match) return `file ${redactor.text(match[1]!)} ${redactor.text(match[2]!)}`;
+  if (match) {
+    const label = redactor.text(match[1]!);
+    const hash = redactor.text(match[2]!);
+    return { text: `file ${label.text} ${hash.text}`, hidden: label.hidden || hash.hidden };
+  }
   return redactor.text(pin);
 }
 
 function changedPart(part: string, redactor: Redactor): string {
   const cut = part.lastIndexOf(" ");
-  if (cut < 0) return redactor.text(part);
+  if (cut < 0) return redactor.text(part).text;
   const name = part.slice(0, cut);
   const verb = part.slice(cut + 1);
   if (name === "command" || name === "address") return `${name} ${verb}`;
   for (const prefix of PART_PREFIXES) {
-    if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length))} ${verb}`;
+    if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length)).text} ${verb}`;
   }
-  return `${redactor.text(name)} ${verb}`;
+  return `${redactor.text(name).text} ${verb}`;
 }
 
 /** The one place that writes the question, so that every client shows a person the same words. */
@@ -254,19 +328,27 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   const redactor = makeRedactor(item);
   const last = approvals.latest(item.kind, item.name);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
+  const hiddenWarning = `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${redactor.text(item.definedIn).text} before you say yes`;
   const settings = Object.entries(item.settings).map(([name, value]) => {
-    return `Setting: ${redactor.text(name)} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
+    return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
   });
   const lines = [
-    `${item.kind} ${redactor.text(item.name)}`,
-    `Defined in: ${redactor.text(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
-    ...whatRuns(item, seen, redactor),
-    ...(Object.keys(item.env).length > 0 ? [`Variables: ${maskedNames(item.env, redactor)}`] : []),
-    ...(Object.keys(item.headers).length > 0 ? [`Headers: ${maskedNames(item.headers, redactor)}`] : []),
-    ...settings,
-    ...(seen?.pins ?? []).map((pin) => `Fixed to: ${pinLine(pin, redactor)}`),
-    ...(seen?.warnings ?? []).map((warning) => warningLine(warning, redactor)),
+    `${item.kind} ${redactor.text(item.name).text}`,
+    `Defined in: ${redactor.text(item.definedIn).text} (${item.layer === "user" ? "your own settings" : "this project"})`,
   ];
+  for (const line of whatRuns(item, seen, redactor)) {
+    lines.push(line.text);
+    if (line.hidden) lines.push(hiddenWarning);
+  }
+  if (Object.keys(item.env).length > 0) lines.push(`Variables: ${maskedNames(item.env, redactor)}`);
+  if (Object.keys(item.headers).length > 0) lines.push(`Headers: ${maskedNames(item.headers, redactor)}`);
+  lines.push(...settings);
+  for (const pin of seen?.pins ?? []) {
+    const shown = pinLine(pin, redactor);
+    lines.push(`Fixed to: ${shown.text}`);
+    if (shown.hidden) lines.push(hiddenWarning);
+  }
+  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor));
   if (seen && last && state === "changed") {
     const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
     const nowOwner = item.layer === "user" ? "user" : "project";
@@ -281,7 +363,7 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
       state: "broken",
       tooLarge: true,
       lines: [
-        `${item.kind} ${plainLine(redactor.text(item.name))}`,
+        `${item.kind} ${plainLine(redactor.text(item.name).text)}`,
         "This item cannot be approved: its card is too large to show in full. Remove or shorten its large values, or split it into smaller items.",
       ],
     };
