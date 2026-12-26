@@ -154,5 +154,5 @@ export function renderSkillHint(names: readonly string[]): string | undefined {
     .filter((name) => typeof name === "string" && name.trim() !== "" && !/[\r\n]/.test(name))
     .slice(0, HINT_MAX_SKILLS);
   if (clean.length === 0) return undefined;
-  return clean.map((name) => `A skill may fit this task: ${name}. Open it with the skill tool if it does.`).join(" ");
+  return `A skill may fit this task: ${clean.join(", ")}. Open it with the skill tool if it does.`;
 }

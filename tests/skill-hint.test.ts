@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hintSkills } from "../src/skills/hint.ts";
+import { hintSkills, renderSkillHint } from "../src/skills/hint.ts";
 import type { Skill } from "../src/skills/types.ts";
 
 /** 22 invented skills used only by this lexical fixture. */
@@ -132,6 +132,19 @@ describe("skill hint lexical fixture (22 skills, >= 60 messages)", () => {
       for (const name of hintSkills(entry.message, SKILLS)) hinted.add(name);
     }
     expect(hinted.size).toBeGreaterThanOrEqual(20);
+  });
+
+  test("renders the fixed wording with names only", () => {
+    expect(renderSkillHint(["image-resizer"])).toBe(
+      "A skill may fit this task: image-resizer. Open it with the skill tool if it does.",
+    );
+    expect(renderSkillHint(["link-checker", "markdown-lint"])).toBe(
+      "A skill may fit this task: link-checker, markdown-lint. Open it with the skill tool if it does.",
+    );
+    expect(renderSkillHint([])).toBeUndefined();
+    expect(renderSkillHint(["bad\nname", "good-name"])).toBe(
+      "A skill may fit this task: good-name. Open it with the skill tool if it does.",
+    );
   });
 
   test("no hint for ordinary messages", () => {
