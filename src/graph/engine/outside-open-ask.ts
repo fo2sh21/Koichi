@@ -289,7 +289,13 @@ export function resolveOutsideOpenAsk(
     if (req.kind !== "mcp-server") return null;
     return {
       verdict: "deny",
-      reason: `${req.kind} ${req.name} needs approval and cannot start in plan mode`,
+      reason: `Server "${req.name}" needs approval and cannot start in plan mode`,
+    };
+  }
+  if (req.kind === "mcp-server" && execOpts.attended !== true) {
+    return {
+      verdict: "deny",
+      reason: `Server "${req.name}" is not approved and cannot be approved in this run.`,
     };
   }
   if (execOpts.attended !== true) return null;

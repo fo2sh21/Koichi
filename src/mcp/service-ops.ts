@@ -1,4 +1,5 @@
 import { TOO_LARGE_CHECK_REASON } from "./check.ts";
+import { mcpCallMayAsk } from "./call-context.ts";
 import type { McpConnections } from "./connections.ts";
 import { isAcceptedByPerson } from "./definitions.ts";
 import { searchTools } from "./search.ts";
@@ -54,6 +55,18 @@ function attemptKey(callCtx: McpCallContext, server: string, itemHash: string, t
 
 export function hasResourceCollision(remembered: McpRemembered): boolean {
   return remembered.resources.length > 0 && remembered.tools.some((t) => t.definition.name === RESOURCE_TOOL_NAME);
+}
+
+function needsApprovalMessage(server: string, callCtx: McpCallContext): string {
+  return mcpCallMayAsk(callCtx)
+    ? `Server "${server}" needs approval: search with server set to its name.`
+    : `Server "${server}" is not approved and cannot be approved in this run.`;
+}
+
+function needsApprovalNote(server: string, callCtx: McpCallContext): string {
+  return mcpCallMayAsk(callCtx)
+    ? `${server}: needs approval: search with server set to its name`
+    : `${server}: not approved and cannot be approved in this run`;
 }
 
 function assertResourceAllowed(server: string, remembered: McpRemembered, uri: string): void {
@@ -163,7 +176,7 @@ export async function runMcpCall(
     const currentHash = conn.refreshApproval(entry, callCtx.projectRoot);
     if (currentHash === null || currentHash !== live.itemHash) {
       await conn.dropClient(callCtx.sessionId, exec.server);
-      if (currentHash === null) throw new Error(`Server "${exec.server}" needs approval: search with server set to its name.`);
+      if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
       live = null;
     }
   }
@@ -211,7 +224,7 @@ export async function searchMcpServers(input: {
       return known.length > 0 ? `Unknown server "${safe}". Available servers: ${known.join(", ")}.` : `Unknown server "${safe}".`;
     }
     const hash = conn.refreshApproval(entry, callCtx.projectRoot);
-    if (!hash) return `Server "${entry.item.name}" needs approval: search with server set to its name.`;
+    if (!hash) return needsApprovalMessage(entry.item.name, callCtx);
     let remembered = conn.loadRemembered(entry.item.name, hash, true);
     if (!remembered) {
       if (!callCtx.mayStart) return `Server "${entry.item.name}" has not been listed yet and cannot be looked up in this mode.`;
@@ -229,7 +242,7 @@ export async function searchMcpServers(input: {
     for (const entry of config.servers) {
       const hash = conn.refreshApproval(entry, callCtx.projectRoot);
       if (!hash) {
-        notes.push(`- ${entry.item.name}: needs approval: search with server set to its name`);
+        notes.push(`- ${needsApprovalNote(entry.item.name, callCtx)}`);
         continue;
       }
       const remembered = conn.loadRemembered(entry.item.name, hash, true);

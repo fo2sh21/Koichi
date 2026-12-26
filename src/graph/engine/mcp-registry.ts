@@ -1,4 +1,5 @@
 import { checkMcpTools } from "../../mcp/check.ts";
+import { markMcpCallCannotAsk } from "../../mcp/call-context.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, type McpCallContext, type McpSet } from "../../mcp/types.ts";
 import type { ToolDef } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
@@ -48,6 +49,7 @@ export function buildMcpToolContext(
     signal,
     ...(check ? { check } : {}),
   };
+  if (rc.opts.mode === "plan" || rc.opts.attended !== true) markMcpCallCannotAsk(mcpCall);
   return { mcp, mcpCall };
 }
 
