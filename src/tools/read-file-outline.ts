@@ -33,7 +33,13 @@ function target(args: Args, ctx: ToolContext): { abs: string; size: number; mtim
     if (!s) throw new Error(`file changed or vanished between check and read: ${args.path}`);
     return { abs: ctx.abs, size: s.size, mtimeMs: s.mtimeMs };
   }
-  const r = checkReadPath({ path: args.path }, ctx.projectRoot, { allowedRoots: ctx.allowedRoots, stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+  const r = checkReadPath({ path: args.path }, ctx.projectRoot, {
+    allowedRoots: ctx.allowedRoots,
+    stateDir: ctx.stateDir,
+    harnessRoot: ctx.harnessRoot,
+    refusedSkillFile: ctx.refusedSkillFile,
+    allowedSkillRoots: ctx.allowedSkillRoots,
+  });
   if ("reason" in r) throw new Error(r.reason);
   if (r.mtimeMs === undefined) throw new Error(`file changed or vanished between check and read: ${args.path}`);
   return { abs: r.abs, size: r.size, mtimeMs: r.mtimeMs };

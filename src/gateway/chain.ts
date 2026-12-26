@@ -86,7 +86,13 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
   }
   const autoAllow = opts.autoTier === true;
 
-  const allowedRoots = planCarve ? [planCarve] : (opts.outsideRootPolicy?.allowedRoots ?? []);
+  const isReadFile = def.tier === "read" && tool === "read_file";
+  const allowedSkillRoots = isReadFile ? opts.allowedSkillRoots : undefined;
+  const allowedRoots = planCarve
+    ? [planCarve]
+    : allowedSkillRoots && allowedSkillRoots.length > 0
+      ? [...(opts.outsideRootPolicy?.allowedRoots ?? []), ...allowedSkillRoots]
+      : (opts.outsideRootPolicy?.allowedRoots ?? []);
   const stateDir = planCarve ? undefined : opts.stateDir;
   const allowOutsideReads = opts.outsideRootPolicy?.allowReads ?? false;
   const extraProjectRoots = planCarve ? undefined : opts.outsideRootPolicy?.projectRoots;
@@ -116,6 +122,8 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
       stateDir,
       harnessRoot: opts.harnessRoot,
       ...(resolveOutside ? { autoTier: true as const } : {}),
+      ...(opts.refusedSkillFile ? { refusedSkillFile: opts.refusedSkillFile } : {}),
+      ...(allowedSkillRoots ? { allowedSkillRoots } : {}),
     });
     if (!parsed.success) {
       const semantic = "reason" in r ? r.reason : null;
@@ -236,6 +244,10 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     if (isSecretPath(resolvedAbs, stateDir) && !(def.tier !== "read" && isPolicyWritePath(resolvedAbs, opts.projectRoot))) {
       return { verdict: "deny", reason: "secret path refused" };
     }
+    if (def.tier === "read") {
+      const refusedSkill = opts.refusedSkillFile?.(resolvedAbs);
+      if (refusedSkill) return { verdict: "deny", reason: refusedSkill };
+    }
     if (isSelfConfigWritePath(resolvedAbs, opts.harnessRoot)) {
       if (def.tier !== "read") {
         effectiveEffectClass = "self_config";
@@ -289,6 +301,11 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
   const approvalRule = matchApprovalRule(opts.approvalsAllow, tool, effectiveEffectClass, inProjectRoot, ruleTarget);
   let autoApprovedBy: string | undefined;
 
+  const skillReadAllowed =
+    isReadFile &&
+    resolvedAbs !== undefined &&
+    allowedSkillRoots !== undefined &&
+    allowedSkillRoots.some((root) => containedIn(root, resolvedAbs!));
   const permGate = checkPermissionTable({
     tool,
     def,
@@ -300,7 +317,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     extraAbs,
     projectRoot: opts.projectRoot,
     humanApprovalId: opts.humanApprovalId,
-    inProjectRoot,
+    inProjectRoot: inProjectRoot || skillReadAllowed,
     matchedRootReal,
     effectiveEffectClass,
     baseClassification,
@@ -335,7 +352,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     allowAll,
     autoAllow,
     alwaysAllow,
-    allowOutsideReads,
+    allowOutsideReads: allowOutsideReads || skillReadAllowed,
     approvalRule,
     humanApprovalId: opts.humanApprovalId,
     inProjectRoot,
@@ -349,7 +366,7 @@ function decide(tool: string, args: unknown, opts: CheckOptions): Verdict {
     const decided = decidePlanEnvelope(
       {
         tool,
-        planEnvelope: opts.planEnvelope,
+        planEnvelope: skillReadAllowed ? { ...opts.planEnvelope, allowOutsideRoot: true } : opts.planEnvelope,
         effectiveEffectClass,
         inProjectRoot,
         approvalRule,

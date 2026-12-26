@@ -108,7 +108,7 @@ function readArgs(args: unknown): ParsedSearchArgs | { reason: string } {
 export function checkSearchCorpusPath(
   args: unknown,
   projectRoot: string,
-  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean },
+  opts?: { allowedRoots?: readonly string[]; stateDir?: string; harnessRoot?: string; autoTier?: boolean; refusedSkillFile?: (abs: string) => string | null },
 ): (ResolvedTarget & { matchedRootReal: string; inProjectRoot: boolean; checked: CheckedSearch; autoRoot?: string }) | { reason: string } {
   const parsed = readArgs(args);
   if ("reason" in parsed) return parsed;
@@ -125,6 +125,10 @@ export function checkSearchCorpusPath(
     return { reason: `path not found: ${parsed.subpath}` };
   }
   if (!st.isDirectory() && !st.isFile()) return { reason: `search path is not a file or directory: ${parsed.subpath}` };
+  if (st.isFile()) {
+    const refusedSkill = opts?.refusedSkillFile?.(targetAbs);
+    if (refusedSkill) return { reason: refusedSkill };
+  }
   const file = st.isFile() ? basename(targetAbs) : undefined;
   const rootReal = rootRealOf(projectRoot) ?? projectRoot;
   return {
@@ -256,7 +260,7 @@ function finalizeMatches(
 
 export function runTsSearch(
   checked: CheckedSearch,
-  opts?: { stateDir?: string; harnessRoot?: string },
+  opts?: { stateDir?: string; harnessRoot?: string; refusedSkillFile?: (abs: string) => string | null },
 ): { matches: SearchMatch[]; byteCapHit: boolean; oversize: string[] } {
   const compiled = compilePattern(checked.pattern, checked.regex, checked.caseSensitive);
   const matches: SearchMatch[] = [];
@@ -333,7 +337,7 @@ export function runTsSearch(
 function filterRgMatches(
   raw: SearchMatch[],
   checked: CheckedSearch,
-  opts?: { stateDir?: string; harnessRoot?: string },
+  opts?: { stateDir?: string; harnessRoot?: string; refusedSkillFile?: (abs: string) => string | null },
 ): SearchMatch[] {
   const out: SearchMatch[] = [];
   const projectBase = checked.projectRootReal;
@@ -386,15 +390,16 @@ export const searchCorpusTool: ToolDef = {
       allowedRoots: ctx.allowedRoots,
       stateDir: ctx.stateDir,
       harnessRoot: ctx.harnessRoot,
+      refusedSkillFile: ctx.refusedSkillFile,
     });
     if ("reason" in checkedRes) throw new Error(checkedRes.reason);
     const checked = checkedRes.checked;
     const rgRaw = tryRgSearch(checked.abs, ctx.projectRoot, checked);
     if (rgRaw !== null) {
-      const filtered = filterRgMatches(rgRaw, checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+      const filtered = filterRgMatches(rgRaw, checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot, refusedSkillFile: ctx.refusedSkillFile });
       return finalizeMatches(filtered, checked, false, "rg");
     }
-    const ts = runTsSearch(checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot });
+    const ts = runTsSearch(checked, { stateDir: ctx.stateDir, harnessRoot: ctx.harnessRoot, refusedSkillFile: ctx.refusedSkillFile });
     return finalizeMatches(ts.matches, checked, ts.byteCapHit, "ts", ts.oversize);
   },
   fold: (result, maxChars) => foldSearchCorpus(result, maxChars),

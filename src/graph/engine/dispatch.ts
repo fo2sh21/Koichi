@@ -168,6 +168,10 @@ export async function dispatchSingleTool(
     ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
     ...(opts.smart === true ? { smart: true as const } : {}),
     ...(opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
+    ...(opts.skills ? {
+      refusedSkillFile: (abs: string) => opts.skills!.refusedFile(abs),
+      allowedSkillRoots: opts.skills.allowedSkillRoots(),
+    } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
   let execVerdict: Verdict;
@@ -357,14 +361,20 @@ export async function dispatchSingleTool(
       }
     }
     const editPolicy = opts.profile ? editPolicyOf(opts.profile) : undefined;
-    const skillCtx = opts.skills && toolName === "skill"
+    const skillCtx = opts.skills
       ? {
-          skills: opts.skills,
-          touchedPaths: touchedRelativePaths(rc.transcript ?? [], opts.projectRoot),
-          skillOpens: skillOpenCounts(rc.db, runId),
-          onSkillOpened: (info: { name: string; hash: string; who: SkillOpenWho }) => {
-            skillOpened = info;
-          },
+          refusedSkillFile: (abs: string) => opts.skills!.refusedFile(abs),
+          ...(toolName === "read_file" ? { allowedSkillRoots: opts.skills.allowedSkillRoots() } : {}),
+          ...(toolName === "skill"
+            ? {
+                skills: opts.skills,
+                touchedPaths: touchedRelativePaths(rc.transcript ?? [], opts.projectRoot),
+                skillOpens: skillOpenCounts(rc.db, runId),
+                onSkillOpened: (info: { name: string; hash: string; who: SkillOpenWho }) => {
+                  skillOpened = info;
+                },
+              }
+            : {}),
         }
       : undefined;
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>

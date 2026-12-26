@@ -44,6 +44,8 @@ export interface CheckOptions {
   smart?: boolean;
   envelopeDefersToTable?: boolean;
   planHumanApproved?: boolean;
+  refusedSkillFile?: (abs: string) => string | null;
+  allowedSkillRoots?: readonly string[];
 }
 
 export interface Verdict {

@@ -15,9 +15,10 @@ export function isSkippedDirName(name: string): boolean {
 
 export function isSkippedSearchFile(
   abs: string,
-  opts?: { stateDir?: string; harnessRoot?: string },
+  opts?: { stateDir?: string; harnessRoot?: string; refusedSkillFile?: (abs: string) => string | null },
 ): boolean {
-  return isSecretPath(abs, opts?.stateDir);
+  if (isSecretPath(abs, opts?.stateDir)) return true;
+  return Boolean(opts?.refusedSkillFile?.(abs));
 }
 
 export function hasBinaryHead(buf: Buffer): boolean {
