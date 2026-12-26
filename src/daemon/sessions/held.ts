@@ -6,6 +6,7 @@ import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
+import { formatApprovalCard } from "../card-title.ts";
 import { askTitle } from "../ask-title.ts";
 import { clip, scrubText, toolTitle } from "../project-items.ts";
 import { detailBudget, heldDetail } from "./held-detail.ts";
@@ -33,6 +34,14 @@ export function smartOpts(session: SessionRecord): { smart?: true; holdAsks?: (a
 function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction {
   const proposal = readProposalArgs(deps.db, call.proposalId);
   const scope = typeof call.payload["askScope"] === "string" ? call.payload["askScope"] : undefined;
+  const outsideRef = parseOutsideItemRef(call.payload["outsideItem"]);
+  const mcpDefHash =
+    typeof call.payload["mcpDefHash"] === "string" && call.payload["mcpDefHash"].length > 0 ? call.payload["mcpDefHash"] : null;
+  const rawCard = Array.isArray(call.payload["card"]) ? (call.payload["card"] as unknown[]) : [];
+  const card =
+    rawCard.some((line) => typeof line === "string") && (outsideRef?.kind === "mcp-server" || mcpDefHash !== null)
+      ? formatApprovalCard(rawCard, { hash: outsideRef?.kind === "mcp-server" ? null : mcpDefHash })
+      : undefined;
   return {
     heldId: wireHeldId(call.id),
     turnId: call.runId,
@@ -45,7 +54,7 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     ...(call.irreversible ? { irreversible: true } : {}),
     ...(call.recheck ? { recheck: true } : {}),
     // The log has only a hash for a large write; the exact call has its text.
-    detail: proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : "",
+    detail: card ?? (proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : ""),
     state: running ? "running" : call.answer ? "approved" : "waiting",
   };
 }
