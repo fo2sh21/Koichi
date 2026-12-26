@@ -1,5 +1,7 @@
-import { isAbsolute } from "node:path";
+import { realpathSync } from "node:fs";
+import { delimiter, isAbsolute, resolve } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
+import { containedIn } from "../tools/contracts.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import { hashFile, hashFolder, isFileUrl, namedPath, type NamedPath } from "./files.ts";
@@ -137,22 +139,53 @@ function checkPackages(item: OutsideItem, command: string, args: readonly string
   };
 }
 
+function envWithoutRoot(env: NodeJS.ProcessEnv, projectRoot: string | undefined): NodeJS.ProcessEnv {
+  if (!projectRoot) return env;
+  let rootReal: string;
+  try {
+    rootReal = realpathSync.native(projectRoot);
+  } catch {
+    rootReal = resolve(projectRoot);
+  }
+  const out: NodeJS.ProcessEnv = { ...env };
+  for (const key of Object.keys(out)) {
+    if (process.platform === "win32" ? key.toUpperCase() !== "PATH" : key !== "PATH") continue;
+    const raw = out[key];
+    if (raw === undefined) continue;
+    out[key] = raw
+      .split(delimiter)
+      .filter((rawEntry) => {
+        const entry = rawEntry.trim().replace(/^"+|"+$/g, "");
+        if (!entry || !isAbsolute(entry)) return false;
+        let entryReal = entry;
+        try {
+          entryReal = realpathSync.native(entry);
+        } catch {
+          entryReal = resolve(entry);
+        }
+        return !containedIn(rootReal, entryReal);
+      })
+      .join(delimiter);
+  }
+  return out;
+}
+
 function resolveProgram(command: string, item: OutsideItem, opts: InspectOptions): { file: string; before: string[]; named: NamedPath | null; hashed: string } {
-  const env = opts.env ?? process.env;
+  const env = envWithoutRoot(opts.env ?? process.env, item.projectRoot);
   if (!/[\\/]/.test(command)) {
     const found = resolveExecutable(command, { projectRoot: opts.projectRoot, env });
     if (found.kind === "refused") throw new OutsideItemError(found.reason);
     if (found.kind === "file") return { file: found.path, before: [], named: null, hashed: found.path };
-    return { ...nodeScript(found.script, opts), named: null, hashed: found.script };
+    return { ...nodeScript(found.script, opts, env), named: null, hashed: found.script };
   }
   const named = namedPath(command, item.projectRoot);
   if (!named || named.state !== "file") throw new OutsideItemError(`the program ${command} was not found`);
   if (/\.(?:cmd|bat|ps1)$/i.test(named.abs)) throw new OutsideItemError(`${command} is a shell script; name the program it starts`);
-  return { ...(NODE_SCRIPT.test(named.abs) ? nodeScript(named.abs, opts) : { file: named.abs, before: [] }), named, hashed: named.abs };
+  return { ...(NODE_SCRIPT.test(named.abs) ? nodeScript(named.abs, opts, env) : { file: named.abs, before: [] }), named, hashed: named.abs };
 }
 
-function nodeScript(script: string, opts: InspectOptions): { file: string; before: string[] } {
-  const node = resolveNodeBin(opts.projectRoot, opts.env ?? process.env);
+function nodeScript(script: string, opts: InspectOptions, env: NodeJS.ProcessEnv): { file: string; before: string[] } {
+  const node = resolveNodeBin(opts.projectRoot, env);
   if (!node.ok) throw new OutsideItemError("node was not found");
   return { file: node.file, before: [script] };
 }
