@@ -22,7 +22,7 @@ Add an `mcp` block to your user config file (`~/.koichi/config.json`), or to a p
 }
 ```
 
-- `command` and `args` are the program Koichi starts. `env` adds variables to it; `${NAME}` is filled in from your own environment when the server starts.
+- `command` and `args` are the program Koichi starts. `env` adds variables to it; `${NAME}` is filled in from your own environment when the server starts. Values from your own config, and from a project server once its exact definition is approved, are taught to the scrubber so they stay out of text everywhere; an unapproved project server's values are only hidden on cards and listings for that server.
 - `disabled: true` leaves a server out. `type: "stdio"` is accepted and optional.
 - `purpose` is one line that tells the model what the server is for. Only the user config file sets it; a project file's `purpose` is ignored with a warning.
 - `showInFull` lists real tool names (`<server>__<tool>`) that are offered to the model directly besides `mcp_search` and `mcp_call`. Only the user config file sets it, and the list stops at 10,000 tokens: the tools are measured together as the serialized tools list, with its brackets and commas, and a tool that would go over is dropped with a warning.
@@ -56,7 +56,7 @@ These commands read your config, approvals, remembered tool definitions and the 
 - **changed**: a definition other than the one last approved or checked, such as a new tool or one whose description or schema changed. The reason is printed next to it.
 - **off**: not usable. The reason is printed next to it.
 
-Tool names and reasons are written by the server. They are scrubbed of secrets, with control characters and terminal escape codes removed, and marked as text from the MCP server. Always-allowed tools are listed too; one tied to an earlier version of a tool says it will ask again.
+Tool names and reasons are written by the server. They are scrubbed of secrets, with control characters and terminal escape codes removed, and marked as text from the MCP server. An unapproved project server's own variable values are also hidden on its card and in its listings. Always-allowed tools are listed too; one tied to an earlier version of a tool says it will ask again.
 
 `koichi mcp allow` and `koichi mcp accept` work only from an interactive terminal. They print the tool's description and schema first, marked as text from the server, and ask before writing anything. Inside a Koichi run they are refused, like `koichi outside approve`. Both act only on the definition the person was shown: if it changed while you were reading it, the command fails with a clear message instead of accepting the newer one.
 
@@ -91,11 +91,13 @@ Each tool definition has a hash over its name, description, input schema and hin
 
 ## Limits
 
-- A listing holds at most 500 tools and 500 resources, over at most 50 pages each. Descriptions are cut at 4,000 characters, the server's guide at 20,000, an input schema at 100 KB, and error text at 2,000 characters.
+- A listing holds at most 500 tools and 500 resources, over at most 50 pages each. Descriptions are cut at 4,000 characters, the server's guide at 20,000, an input schema at 100 KB, and error text at 2,000 characters. An input schema with too many fields or patterns to check quickly is refused and the tool is reported unusable. The schema shown to the model for a tool offered in full is a cleaned copy (secrets scrubbed, hidden characters removed, markers escaped); checks and the definition hash use what the server sent.
+- Error text that comes from a server is cleaned before it is kept or shown: hidden characters and markers are removed and secrets are scrubbed before cutting.
 - Starting a server is limited to 8 seconds, the handshake to 30 seconds, listing to 30 seconds, and one call to 10 minutes. A call also ends when the server sends nothing for 2 minutes.
 - Results are untrusted text. Pictures, audio and links are described in words; an error answer stays an error answer. Large results go through the same spill as any other tool output.
 - If the connection breaks during a call, Koichi records that the call may have happened and tells the model so. The call is never repeated.
 - Remembered definitions are stored per approved server definition in Koichi's state folder (`mcp/`). A record that cannot be read makes the next listing's tools `changed` until you accept them.
+- A server tool named `resource` wins over the resource reader for that server; its resources are then reported unavailable and are not listed as readable.
 
 ## Not supported yet
 
