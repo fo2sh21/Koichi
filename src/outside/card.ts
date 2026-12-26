@@ -1,4 +1,5 @@
 import { isStrippedFormatCodePoint } from "../core/text-sanitize.ts";
+import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { changedParts, type OutsideApprovals } from "./approvals.ts";
 import { inspectItem, type Inspected } from "./inspect.ts";
 import { referencedVariables, type OutsideItem } from "./item.ts";
@@ -21,6 +22,7 @@ const REFERENCE_PART = /(\$\{[^}]*\})/;
 const REFERENCE_ONLY = /^\$\{[^}]*\}$/;
 const SECRET_SETTING = /(?:header|headers|env|authorization|token|secret|password|passwd|key|cookie)/i;
 const MARK = "\u0000hidden\u0000";
+const REDACTED_VALUE = "[REDACTED:VALUE]";
 const WARNING_TAIL = ", so what runs can change without a new question";
 const ADDRESS_LOGIN = /(:[\\/]{2})[^\s\\/?#]*@/g;
 const PROJECT_TAIL = "; a project item must name one";
@@ -155,6 +157,17 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function hideRegistered(text: string): string {
+  const scrubbed = scrubSecretValuesOnlyWithFlag(text);
+  return scrubbed.matchedSecretValue ? scrubbed.out.split(REDACTED_VALUE).join(MARK) : text;
+}
+
+function shownDefinedIn(value: string): string {
+  const scrubbed = scrubSecretValuesOnlyWithFlag(value);
+  const text = scrubbed.matchedSecretValue ? scrubbed.out.split(REDACTED_VALUE).join("value hidden") : value;
+  return plainLine(text);
+}
+
 function makeRedactor(item: OutsideItem): Redactor {
   const literals = [...secretLiterals(item)];
   const short = new Set(literals.filter((literal) => [...literal].length < 4));
@@ -181,12 +194,14 @@ function makeRedactor(item: OutsideItem): Redactor {
     return { text, hit };
   };
   const text = (value: string): Shown => {
-    const replaced = replaceLong(value);
-    return finish(replaced.text, replaced.hit);
+    const cleaned = hideRegistered(value);
+    const replaced = replaceLong(cleaned);
+    return finish(replaced.text, cleaned !== value || replaced.hit);
   };
   const arg = (value: string): Shown => {
-    let out = value;
-    let hit = false;
+    const cleaned = hideRegistered(value);
+    let out = cleaned;
+    let hit = cleaned !== value;
     if (short.has(out)) {
       out = MARK;
       hit = true;
@@ -343,15 +358,16 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   const redactor = makeRedactor(item);
   const last = approvals.latest(item.kind, item.name);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
+  const definedIn = shownDefinedIn(item.definedIn);
   const hiddenWarning = plainLine(
-    `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${item.definedIn} before you say yes`,
+    `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${definedIn} before you say yes`,
   );
   const settings = Object.entries(item.settings).map(([name, value]) => {
     return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
   });
   const lines = [
     `${item.kind} ${redactor.text(item.name).text}`,
-    `Defined in: ${plainLine(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
+    `Defined in: ${definedIn} (${item.layer === "user" ? "your own settings" : "this project"})`,
   ];
   for (const line of whatRuns(item, seen, redactor)) {
     lines.push(line.text);
