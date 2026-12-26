@@ -110,6 +110,23 @@ function unwrapEnv(rest: readonly string[]): string[][] {
   return i < queue.length ? [queue.slice(i)] : [];
 }
 
+function unescapeCmdCarets(script: string): string {
+  let out = "";
+  let double = false;
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i]!;
+    if (c === '"') {
+      double = !double;
+      out += c;
+    } else if (!double && c === "^" && i + 1 < script.length) {
+      out += script[++i]!;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
 export function shellInlineScript(argv: readonly string[]): string | null {
   const exe = exeBaseOf(argv[0] ?? "");
   const rest = argv.slice(1);
@@ -119,8 +136,8 @@ export function shellInlineScript(argv: readonly string[]): string | null {
       const m = /^[/-][ck]([\s\S]*)$/i.exec(a);
       if (m) {
         const attached = m[1]!;
-        if (attached.length > 0) return [attached, ...rest.slice(i + 1)].join(" ");
-        return i + 1 < rest.length ? rest.slice(i + 1).join(" ") : null;
+        const body = attached.length > 0 ? [attached, ...rest.slice(i + 1)].join(" ") : i + 1 < rest.length ? rest.slice(i + 1).join(" ") : null;
+        return body === null ? null : unescapeCmdCarets(body);
       }
       if (!/^[/-]/.test(a)) break;
     }
@@ -282,11 +299,55 @@ function unwrapExec(rest: readonly string[]): string[][] {
   return i < rest.length ? [rest.slice(i)] : [];
 }
 
+const START_PROCESS_VALUE_FLAGS = new Set([
+  "workingdirectory", "wd", "verb", "windowstyle", "ws", "credential",
+  "redirectstandardoutput", "redirectstandarderror", "redirectstandardinput", "environment", "e",
+]);
+
+function unwrapStartProcess(rest: readonly string[]): string[][] {
+  let filePath: string | undefined;
+  let argList: string | undefined;
+  const pos: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a.startsWith("-") && a.length > 1) {
+      const name = psFlagName(a);
+      const val = psAttachedValue(a);
+      if (name === "filepath" || name === "fp" || name === "f") filePath = val ?? rest[++i];
+      else if (name === "argumentlist" || name === "args" || name === "al" || name === "a") argList = val ?? rest[++i];
+      else if (START_PROCESS_VALUE_FLAGS.has(name) && val === null) i++;
+    } else {
+      pos.push(a);
+    }
+  }
+  const target = filePath ?? pos[0];
+  if (!target) return [];
+  const rawArgs = argList ?? (filePath === undefined ? pos.slice(1).join(" ") : pos.join(" "));
+  return [[target, ...(rawArgs.length > 0 ? tokenizeBestEffort(rawArgs) : [])]];
+}
+
+function unwrapInvokeExpr(rest: readonly string[]): string[][] {
+  const parts: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    if (a.startsWith("-") && a.length > 1) {
+      const name = psFlagName(a);
+      if (name === "command" || name === "c") {
+        const val = psAttachedValue(a) ?? rest[++i];
+        if (val) parts.push(val);
+      }
+    } else {
+      parts.push(a);
+    }
+  }
+  return parts.length > 0 ? splitScriptStages(parts.join(" ")) : [];
+}
+
 function unwrapStart(rest: readonly string[]): string[][] {
   let i = 0;
   while (i < rest.length) {
     const lower = rest[i]!.toLowerCase();
-    if (START_SKIP_FLAGS.has(lower)) {
+    if (START_SKIP_FLAGS.has(lower) || lower === "/w") {
       i++;
       continue;
     }
@@ -310,8 +371,16 @@ function unwrapStart(rest: readonly string[]): string[][] {
 
 export function unwrapDirect(argv: readonly string[]): string[][] {
   if (argv.length === 0) return [];
-  const exe = exeBaseOf(argv[0]!);
+  const raw0 = argv[0]!;
   const rest = argv.slice(1);
+  if (raw0.startsWith("@")) {
+    const stripped = raw0.replace(/^@+/, "");
+    return stripped.length > 0 ? [[stripped, ...rest]] : rest.length > 0 ? [rest] : [];
+  }
+  const exe = exeBaseOf(raw0);
+  if (exe === "call" || exe === "&") return rest.length > 0 ? [rest] : [];
+  if (exe === "start-process" || exe === "saps") return unwrapStartProcess(rest);
+  if (exe === "invoke-expression" || exe === "iex") return unwrapInvokeExpr(rest);
   const script = shellInlineScript(argv);
   if (script !== null) return splitScriptStages(script);
   if (exe === "cmd" || exe === "nu" || POSIX_SHELLS.has(exe) || POWERSHELL_EXES.has(exe)) return [];
