@@ -30,6 +30,7 @@ import { runQuotaCommand } from "./quota-cmd.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runOutsideCommand } from "./outside-cmd.ts";
+import { runMcpCommand } from "./mcp-command.ts";
 import { runSkillsTestCommand } from "./skills-test-cmd.ts";
 import { runSkillsCommand } from "./skills-cmd.ts";
 import { runUpdateCommand } from "./update/command.ts";
@@ -410,6 +411,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   const hasFlag = (name: string): boolean => args.includes(name);
 
   const stateDir = requireSingleFlag(args, "--state-dir") ?? defaultStateDir();
+  if (args[0] === "mcp") {
+    const projectRoot = resolve(requireSingleFlag(args, "--project-root") ?? process.cwd());
+    return runMcpCommand(args.slice(1), { stateDir, projectRoot });
+  }
   // Audit, replay, doctor, and update must not create or migrate anything on their own.
   const readOnlyCmd =
     ["audit", "replay", "doctor", "update"].includes(args[0] ?? "") ||
