@@ -1,4 +1,4 @@
-import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
+import { parseSingleFlag } from "../core/cli-flags.ts";
 import type { DaemonClient } from "../client/types.ts";
 import { plainLine } from "../outside/card.ts";
 import type {
@@ -28,6 +28,9 @@ const PROCESS_IO: SkillsIO = {
 const USAGE =
   "usage: cli.ts skills <list [--json] [--unused] | show <name> | use <name> automatic|manual|off | pin <name> | unpin <name> | accept <name> | pick <winner> <over> | test <name> [--case id] [--json] [--yes]> [--project-root dir] [--state-dir dir]";
 const USE_VALUES = new Set(["automatic", "manual", "off"]);
+const VALUE_FLAGS: readonly string[] = ["--state-dir", "--project-root", "--session-id"];
+const LIST_FLAGS = new Set(["--json", "--unused"]);
+const WORDS_FOR: Record<string, number> = { list: 0, show: 1, use: 2, pin: 1, unpin: 1, accept: 1, pick: 2 };
 
 function shown(text: string): string {
   return plainLine(escapeSkillText(text));
@@ -189,43 +192,55 @@ export async function runSkillsCommand(
 ): Promise<{ exitCode: number; output: unknown }> {
   const io = opts.io ?? PROCESS_IO;
   const failed = { exitCode: EXIT_CODES.ERROR, output: undefined };
+  const refused = (message?: string): { exitCode: number; output: unknown } => {
+    io.stderr(message === undefined ? `error: ${USAGE}\n` : `error: ${shown(message)}\n${USAGE}\n`);
+    return { exitCode: 1, output: undefined };
+  };
   const stateFlag = parseSingleFlag(argv, "--state-dir");
-  if (!stateFlag.ok) {
-    io.stderr(`error: ${shown(stateFlag.message)}\n`);
-    return failed;
-  }
+  if (!stateFlag.ok) return refused(stateFlag.message);
   const rootFlag = parseSingleFlag(argv, "--project-root");
-  if (!rootFlag.ok) {
-    io.stderr(`error: ${shown(rootFlag.message)}\n`);
-    return failed;
-  }
+  if (!rootFlag.ok) return refused(rootFlag.message);
   const sessionFlag = parseSingleFlag(argv, "--session-id");
-  if (!sessionFlag.ok) {
-    io.stderr(`error: ${shown(sessionFlag.message)}\n`);
-    return failed;
+  if (!sessionFlag.ok) return refused(sessionFlag.message);
+  const boolFlags = new Set<string>();
+  const words: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (!arg.startsWith("--")) {
+      words.push(arg);
+      continue;
+    }
+    const eq = arg.indexOf("=");
+    const name = eq >= 0 ? arg.slice(0, eq) : arg;
+    if (VALUE_FLAGS.includes(name)) {
+      if (eq < 0) i++;
+      continue;
+    }
+    if (LIST_FLAGS.has(arg)) {
+      boolFlags.add(arg);
+      continue;
+    }
+    return refused(`unknown option ${arg}`);
   }
-  const words = withoutFlags(argv, ["--state-dir", "--project-root", "--session-id"]).filter((a) => !a.startsWith("--"));
-  const [sub, one, two] = words;
-  const valid =
-    sub === "list" ||
-    ((sub === "show" || sub === "accept" || sub === "pin" || sub === "unpin") && one !== undefined) ||
-    (sub === "use" && one !== undefined && two !== undefined && USE_VALUES.has(two)) ||
-    (sub === "pick" && one !== undefined && two !== undefined);
-  if (!valid) {
-    io.stderr(`error: ${USAGE}\n`);
-    return failed;
-  }
+  const [sub, ...rest] = words;
+  const want = sub !== undefined && Object.hasOwn(WORDS_FOR, sub) ? WORDS_FOR[sub]! : -1;
+  if (want < 0) return refused();
+  if (rest.length > want) return refused(`too many words for ${sub}`);
+  if (rest.length < want) return refused();
+  if (sub === "use" && !USE_VALUES.has(rest[1]!)) return refused("use must be automatic, manual or off");
+  const listOnly = [...boolFlags][0];
+  if (sub !== "list" && listOnly !== undefined) return refused(`${listOnly} only works with list`);
   let client: DaemonClient | null = null;
   try {
     client = await connectDaemon(opts.stateDir, false, undefined, () => {}, { name: "koichi-skills", version: KOICHI_VERSION, kind: "human" });
     if (sub === "list") {
-      await list(client, opts.projectRoot, { json: argv.includes("--json"), unused: argv.includes("--unused"), ...(sessionFlag.value ? { sessionId: sessionFlag.value } : {}) }, io);
-    } else if (sub === "show") await show(client, opts.projectRoot, one!, io);
-    else if (sub === "use") await setUse(client, opts.projectRoot, one!, two!, io);
-    else if (sub === "pin") await setPinned(client, opts.projectRoot, one!, true, io);
-    else if (sub === "unpin") await setPinned(client, opts.projectRoot, one!, false, io);
-    else if (sub === "accept") await accept(client, opts.projectRoot, one!, io);
-    else await pick(client, opts.projectRoot, one!, two!, io);
+      await list(client, opts.projectRoot, { json: boolFlags.has("--json"), unused: boolFlags.has("--unused"), ...(sessionFlag.value ? { sessionId: sessionFlag.value } : {}) }, io);
+    } else if (sub === "show") await show(client, opts.projectRoot, rest[0]!, io);
+    else if (sub === "use") await setUse(client, opts.projectRoot, rest[0]!, rest[1]!, io);
+    else if (sub === "pin") await setPinned(client, opts.projectRoot, rest[0]!, true, io);
+    else if (sub === "unpin") await setPinned(client, opts.projectRoot, rest[0]!, false, io);
+    else if (sub === "accept") await accept(client, opts.projectRoot, rest[0]!, io);
+    else await pick(client, opts.projectRoot, rest[0]!, rest[1]!, io);
     return { exitCode: EXIT_CODES.SUCCESS, output: undefined };
   } catch (e) {
     io.stderr(`error: ${shown(e instanceof Error ? e.message : String(e))}\n`);

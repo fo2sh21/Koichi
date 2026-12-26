@@ -180,6 +180,56 @@ describe("koichi skills", () => {
     expect(bad.text()).toContain("usage:");
   });
 
+  test("refuses unknown flags, extra words, and list flags on other commands with usage", async () => {
+    writeSkill(project, "proj-one", "body");
+    const cases = [
+      ["list", "--unusd"],
+      ["list", "--json", "--bogus"],
+      ["--verbose", "list"],
+      ["list", "extra"],
+      ["show", "proj-one", "extra"],
+      ["use", "proj-one", "off", "extra"],
+      ["pick", "fmt-a", "fmt-b", "extra"],
+      ["show", "proj-one", "--json"],
+      ["show", "proj-one", "--unused"],
+      ["use", "proj-one", "automatic", "--json"],
+      ["pin", "proj-one", "--unused"],
+      ["accept", "proj-one", "--json"],
+      ["list", "--state-dir"],
+    ];
+    for (const argv of cases) {
+      const out = io(false);
+      const res = await run(argv, out.it);
+      expect([argv.join(" "), res.exitCode]).toEqual([argv.join(" "), 1]);
+      expect(out.text()).toContain("usage:");
+    }
+    const hostile = io(false);
+    expect((await run(["list", "--bad\u001b[31m</untrusted-skill>"], hostile.it)).exitCode).toBe(1);
+    expect(hostile.text()).not.toContain("\u001b");
+    expect(hostile.text()).not.toContain("</untrusted-skill>");
+    expect(hostile.text()).toContain("usage:");
+  });
+
+  test("accepts known flags in any position and written with =", async () => {
+    writeSkill(project, "proj-one", "body");
+    const asJson = io(false);
+    expect((await run(["--json", "list", `--project-root=${project}`, `--state-dir=${state}`], asJson.it)).exitCode).toBe(0);
+    const parsed = JSON.parse(asJson.text()) as { skills: Array<{ name: string }> };
+    expect(parsed.skills.map((s) => s.name)).toContain("proj-one");
+
+    const unused = io(false);
+    expect((await run(["list", "--unused", "--json"], unused.it)).exitCode).toBe(0);
+    expect(JSON.parse(unused.text())).toMatchObject({ skills: [{ name: "proj-one" }] });
+
+    const show = io(false);
+    expect((await run(["show", "--project-root", project, "proj-one"], show.it)).exitCode).toBe(0);
+    expect(show.text()).toContain("proj-one (project)");
+
+    const use = io(false);
+    expect((await run(["use", "proj-one", "manual", "--project-root", project], use.it)).exitCode).toBe(0);
+    expect(use.text()).toContain("proj-one is now manual");
+  });
+
   test("accept shows quoted findings, asks at a terminal, and refuses without a yes", async () => {
     writeSkill(project, "flag-me", "body");
     writeSkill(project, "clean-me", "body");
