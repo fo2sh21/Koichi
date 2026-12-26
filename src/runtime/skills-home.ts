@@ -41,11 +41,10 @@ export function openSkillSet(opts: {
   env?: Record<string, string | undefined>;
 }): SkillSet {
   const resolved = resolveSkillsHome(opts.stateDir, opts.env);
-  const projectTrusted = isFolderTrusted(opts.stateDir, opts.projectRoot);
   return new SkillSet({
     ...(resolved.home !== undefined ? { home: resolved.home } : {}),
     projectRoot: opts.projectRoot,
-    projectTrusted,
+    projectTrusted: () => isFolderTrusted(opts.stateDir, opts.projectRoot),
     stateDir: opts.stateDir,
     attended: opts.attended,
     toolNames: opts.toolNames,

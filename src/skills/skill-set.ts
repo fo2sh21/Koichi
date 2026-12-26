@@ -28,7 +28,7 @@ export type { SkillOpenResult, SkillOpenWho, SkillState, SkillStatus };
 export interface SkillSetOptions {
   home?: string;
   projectRoot: string;
-  projectTrusted: boolean;
+  projectTrusted: boolean | (() => boolean);
   stateDir: string;
   attended: boolean;
   toolNames: ReadonlySet<string>;
@@ -43,7 +43,7 @@ function canonicalDir(dir: string): string {
 export class SkillSet {
   private readonly home: string | undefined;
   private readonly projectRoot: string;
-  private readonly projectTrusted: boolean;
+  private readonly isProjectTrusted: () => boolean;
   private readonly attended: boolean;
   private readonly isApproved: (skill: Skill) => boolean;
   private readonly extraWarnings: SkillWarning[];
@@ -68,7 +68,7 @@ export class SkillSet {
   constructor(opts: SkillSetOptions) {
     this.home = opts.home;
     this.projectRoot = resolve(opts.projectRoot);
-    this.projectTrusted = opts.projectTrusted;
+    this.isProjectTrusted = typeof opts.projectTrusted === "function" ? opts.projectTrusted : () => opts.projectTrusted as boolean;
     this.attended = opts.attended;
     this.toolNames = new Set(opts.toolNames);
     this.isApproved = opts.isApproved;
@@ -86,7 +86,7 @@ export class SkillSet {
     const found = findSkills({
       ...(this.home !== undefined ? { home: this.home } : {}),
       projectRoot: this.projectRoot,
-      projectTrusted: this.projectTrusted,
+      projectTrusted: this.isProjectTrusted(),
     });
     this.changeWarnings = [];
     for (const skill of found.skills) {

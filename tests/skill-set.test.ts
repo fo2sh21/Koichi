@@ -491,4 +491,32 @@ describe("SkillSet", () => {
     expect(set.open("skill-b", undefined, "model").ok).toBe(true);
     set.close();
   });
+
+  test("projectTrusted function is re-read on refresh when trusting or untrusting a folder", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    writeSkill(project, "proj-trust", "body");
+    let trusted = false;
+    const set = new SkillSet({
+      projectRoot: project,
+      projectTrusted: () => trusted,
+      stateDir: state,
+      attended: true,
+      toolNames: new Set(["read_file"]),
+      isApproved: makeSkillApprovalCheck(state, project),
+    });
+    expect(set.all()).toEqual([]);
+    expect(set.warnings().some((w) => w.message.includes("not trusted"))).toBe(true);
+
+    trusted = true;
+    set.refresh();
+    expect(set.all().map((s) => s.name)).toEqual(["proj-trust"]);
+
+    trusted = false;
+    set.refresh();
+    expect(set.all()).toEqual([]);
+    expect(set.warnings().some((w) => w.message.includes("not trusted"))).toBe(true);
+    set.close();
+  });
 });
