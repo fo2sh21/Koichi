@@ -1,6 +1,7 @@
 import { loadProjectRegistry } from "./cli-config.ts";
 import type { ToolCatalog } from "../tools/catalog.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
+import { requireSingleFlag } from "../core/cli-flags.ts";
 import { openDatabase, type SqlDb as Database } from "../core/sqlite.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -403,14 +404,14 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   };
   const hasFlag = (name: string): boolean => args.includes(name);
 
-  const stateDir = getFlag("--state-dir") ?? defaultStateDir();
+  const stateDir = requireSingleFlag(args, "--state-dir") ?? defaultStateDir();
   // Audit, replay, doctor, and update must not create or migrate anything on their own.
   const readOnlyCmd =
     ["audit", "replay", "doctor", "update"].includes(args[0] ?? "") ||
     (args[0] === "store" && args[1] === "verify" && !args.includes("--repair"));
   if (!readOnlyCmd) mkdirSync(stateDir, { recursive: true });
   const dbPath = getFlag("--db") ?? join(stateDir, "harness.db");
-  const projectRoot = resolve(getFlag("--project-root") ?? process.cwd());
+  const projectRoot = resolve(requireSingleFlag(args, "--project-root") ?? process.cwd());
   const harnessRoot = getFlag("--harness-root") ? resolve(getFlag("--harness-root")!) : undefined;
   const allowedRootsRaw = getFlag("--allowed-roots");
   const outsideRootPolicy: OutsideRootPolicy | undefined = allowedRootsRaw

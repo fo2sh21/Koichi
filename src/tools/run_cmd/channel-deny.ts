@@ -1,5 +1,6 @@
 import { isAbsolute, posix, resolve } from "node:path";
 import { APP_DIR } from "../../core/app-name.ts";
+import { parseSingleFlag } from "../../core/cli-flags.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
@@ -35,22 +36,6 @@ export function isHarnessCli(argv: readonly string[]): boolean {
   return false;
 }
 
-function explicitStateDir(argv: readonly string[]): string | undefined {
-  let found: string | undefined;
-  for (let i = 1; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === "--state-dir" && i + 1 < argv.length) {
-      found = argv[i + 1];
-      i += 1;
-      continue;
-    }
-    if (a.startsWith("--state-dir=")) {
-      found = a.slice("--state-dir=".length);
-    }
-  }
-  return found;
-}
-
 function sameDir(a: string, b: string): boolean {
   const norm = (p: string): string => {
     const r = resolve(p);
@@ -82,11 +67,16 @@ export function channelDenyReason(
       }
     }
     if (isHarnessCli(candidate)) {
-      const explicit = explicitStateDir(candidate);
-      if (explicit === undefined) {
+      const flag = parseSingleFlag(candidate, "--state-dir", 1);
+      if (!flag.ok) {
+        return flag.reason === "duplicate"
+          ? "run_cmd may not pass --state-dir more than once"
+          : "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+      }
+      if (flag.value === undefined) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
       }
-      const resolved = isAbsolute(explicit) ? explicit : resolve(ctx.cwdAbs, explicit);
+      const resolved = isAbsolute(flag.value) ? flag.value : resolve(ctx.cwdAbs, flag.value);
       if (sameDir(resolved, liveDir)) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
       }

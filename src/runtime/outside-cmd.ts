@@ -1,3 +1,4 @@
+import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import type { DaemonClient } from "../client/types.ts";
 import type { OutsideListResult } from "../protocol/outside.ts";
 import { connectDaemon } from "./daemon-connect.ts";
@@ -55,13 +56,19 @@ export async function runOutsideCommand(
   opts: { stateDir?: string; projectRoot: string; io?: OutsideIO },
 ): Promise<{ exitCode: number; output: unknown }> {
   const io = opts.io ?? PROCESS_IO;
-  const words: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--state-dir" || argv[i] === "--project-root") i++;
-    else if (!argv[i]!.startsWith("--")) words.push(argv[i]!);
-  }
-  const [sub, kind, name] = words;
   const failed = { exitCode: EXIT_CODES.ERROR, output: undefined };
+  const stateFlag = parseSingleFlag(argv, "--state-dir");
+  if (!stateFlag.ok) {
+    io.stderr(`error: ${stateFlag.message}\n`);
+    return failed;
+  }
+  const rootFlag = parseSingleFlag(argv, "--project-root");
+  if (!rootFlag.ok) {
+    io.stderr(`error: ${rootFlag.message}\n`);
+    return failed;
+  }
+  const words = withoutFlags(argv, ["--state-dir", "--project-root"]).filter((a) => !a.startsWith("--"));
+  const [sub, kind, name] = words;
   if (!(sub === "list" || ((sub === "approve" || sub === "remove") && kind && name))) {
     io.stderr(`error: ${USAGE}\n`);
     return failed;

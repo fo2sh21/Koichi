@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import { writeCredentialFile } from "../daemon/auth/credential.ts";
 import { fingerprint, generateKeyPair } from "../daemon/auth/handshake.ts";
 import { ClientKind, Scope } from "../protocol/common.ts";
@@ -233,10 +234,20 @@ export async function runClientsCommand(
     stdout: (s) => process.stdout.write(s),
     stderr: (s) => process.stderr.write(s),
   };
-  const args = splitArgs(argv);
+  const stateFlag = parseSingleFlag(argv, "--state-dir");
+  if (!stateFlag.ok) {
+    io.stderr(`error: ${stateFlag.message}\n`);
+    return { exitCode: EXIT_CODES.ERROR, output: undefined };
+  }
+  const rootFlag = parseSingleFlag(argv, "--project-root");
+  if (!rootFlag.ok) {
+    io.stderr(`error: ${rootFlag.message}\n`);
+    return { exitCode: EXIT_CODES.ERROR, output: undefined };
+  }
+  const args = splitArgs(withoutFlags(argv, ["--state-dir", "--project-root"]));
   const sub = args.positionals[0];
   const rest: ParsedArgs = { flags: args.flags, positionals: args.positionals.slice(1) };
-  const stateDir = flagValue(args.flags, "--state-dir") ?? opts.stateDir;
+  const stateDir = stateFlag.value ?? opts.stateDir;
   if (sub === "add") return runAdd(rest, stateDir, io);
   if (sub === "list") return runList(rest, stateDir, io);
   if (sub === "revoke") return runRevoke(rest, stateDir, io);
