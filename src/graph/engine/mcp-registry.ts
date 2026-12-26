@@ -1,5 +1,8 @@
-import type { McpSet } from "../../mcp/types.ts";
+import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, type McpCallContext, type McpSet } from "../../mcp/types.ts";
+import type { ToolDef } from "../../tools/contracts.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
+import { makeMcpCheckFn, type McpCheckRunner } from "./mcp-check.ts";
+import type { RunContext } from "./run-context.ts";
 
 const hiddenCache = new WeakMap<McpSet, WeakMap<ToolRegistry, ToolRegistry>>();
 
@@ -20,4 +23,29 @@ export function withMcpHidden(registry: ToolRegistry, mcp: McpSet | undefined): 
   });
   byReg.set(registry, next);
   return next;
+}
+
+export function isMcpToolDef(def: ToolDef): boolean {
+  return def.name === MCP_SEARCH_TOOL || def.name === MCP_CALL_TOOL || def.mcp !== undefined;
+}
+
+export function buildMcpToolContext(
+  rc: RunContext,
+  nodeId: string,
+  def: ToolDef,
+  signal: AbortSignal,
+  runner?: McpCheckRunner,
+): { mcp: McpSet; mcpCall: McpCallContext } | undefined {
+  const mcp = rc.opts.mcp;
+  if (!mcp || !isMcpToolDef(def)) return undefined;
+  const check = makeMcpCheckFn(rc, nodeId, runner);
+  const mcpCall: McpCallContext = {
+    sessionId: rc.opts.sessionId ?? rc.runId,
+    projectRoot: rc.opts.projectRoot,
+    mayStart: rc.opts.mode !== "plan",
+    acceptClean: rc.opts.smart === true || rc.desugared.tier === "auto",
+    signal,
+    ...(check ? { check } : {}),
+  };
+  return { mcp, mcpCall };
 }

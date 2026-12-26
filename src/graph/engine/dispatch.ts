@@ -11,6 +11,7 @@ import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
 import { rcRegistry } from "./run-context.ts";
+import { buildMcpToolContext, isMcpToolDef } from "./mcp-registry.ts";
 import { getTool } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -431,8 +432,10 @@ export async function dispatchSingleTool(
       ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
       onWarning: warnAuthored,
     });
-    output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) =>
-      prefetchedRun !== undefined && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
+    output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) => {
+      const toolSignal = AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]);
+      const mcpCtx = buildMcpToolContext(rc, nodeId, def, toolSignal);
+      return prefetchedRun !== undefined && !isMcpToolDef(def) && execVerdict.verdict === "allow" && prefetchedRun.abs === execVerdict.abs
         ? prefetchedRun.promise
         : Promise.resolve(
             def.run(effectiveArgs, {
@@ -452,17 +455,17 @@ export async function dispatchSingleTool(
                 verdict.autoApprovedBy ??
                 (verdict.grantEventId !== undefined ? `grant:${verdict.grantEventId}` : undefined) ??
                 (verdict.policyGrant ? `policy:${verdict.policyGrant.index}` : null),
-              signal: AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]),
+              signal: toolSignal,
               ...(opts.codeGraph?.enabled && opts.codeGraph.seenReads !== false && !byScript ? { seen: rc.seenReads } : {}),
               ...(scriptCaller ? { script: scriptCaller } : {}),
               ...(byScript ? { inScript: true } : {}),
               ...(skillCtx ?? {}),
               ...(guideCtx ?? {}),
+              ...(mcpCtx ?? {}),
               taintLookup,
             }),
-          ),
-      toolIdleBound(def, effectiveArgs),
-    );
+          );
+    }, toolIdleBound(def, effectiveArgs));
     const foregroundTamper = checkForegroundPolicyTamper();
     if (foregroundTamper.length > 0) {
       throw new Error(

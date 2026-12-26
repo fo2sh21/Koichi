@@ -4,6 +4,7 @@ import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
+import { isMcpToolDef } from "./mcp-registry.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 import { ledgerBlockReason, ledgerBreach } from "./ledger-gate.ts";
@@ -17,7 +18,7 @@ export interface BatchPlanEntry {
 
 export function isSerialTool(registry: ToolRegistry, toolName: string): boolean {
   const def = getTool(registry, toolName);
-  return !def || concurrencyOf(def) === "serial";
+  return !def || isMcpToolDef(def) || concurrencyOf(def) === "serial";
 }
 
 export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown, nodeReversibility?: Reversibility): Verdict {
