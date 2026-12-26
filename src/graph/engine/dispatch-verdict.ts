@@ -90,6 +90,7 @@ export function handleGateVerdict(input: {
         askScope: verdict.askScope,
         reason: verdict.reason,
         ...(typeof verdict.inProjectRoot === "boolean" ? { inProjectRoot: verdict.inProjectRoot } : {}),
+        ...(verdict.classification?.outsideWrite === true ? { outsideWrite: true } : {}),
         ...(verdict.effectiveEffectClass ? { effectiveEffectClass: verdict.effectiveEffectClass } : {}),
         ...(verdict.reversibility === "irreversible" ? { irreversible: true } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),

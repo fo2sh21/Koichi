@@ -13,7 +13,7 @@ import { detailBudget, heldDetail } from "./held-detail.ts";
 import { throttleRejection } from "./approvals.ts";
 import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
 import { drainHeld, exactArgs } from "./held-run.ts";
-import { buildProvenance, mayAnswerRunCmdAmendment } from "./provenance.ts";
+import { buildProvenance, mayAnswerRunCmdAmendment, reachesOutsideRoot } from "./provenance.ts";
 import type { SessionRecord } from "./store.ts";
 import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
 
@@ -101,7 +101,7 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
       call !== undefined &&
       call.payload["irreversible"] !== true &&
       mayAnswerRunCmdAmendment(
-        { kind: call.askKind, tool: call.tool, outsideRoot: call.payload["inProjectRoot"] === false, ...(heldEffectClass !== undefined ? { effectClass: heldEffectClass } : {}) },
+        { kind: call.askKind, tool: call.tool, outsideRoot: reachesOutsideRoot(call.payload), ...(heldEffectClass !== undefined ? { effectClass: heldEffectClass } : {}) },
         provenance,
       );
     let outcome: HeldOutcome =

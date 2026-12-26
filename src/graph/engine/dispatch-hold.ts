@@ -110,6 +110,7 @@ export function holdCall(input: {
             reason: verdict.reason,
             ...(verdict.abs ? { abs: verdict.abs } : {}),
             ...(typeof verdict.inProjectRoot === "boolean" ? { inProjectRoot: verdict.inProjectRoot } : {}),
+            ...(verdict.classification?.outsideWrite === true ? { outsideWrite: true } : {}),
             ...(verdict.reversibility === "irreversible" ? { irreversible: true } : {}),
             ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
             ...(verdict.effectiveEffectClass ? { effectClass: verdict.effectiveEffectClass } : {}),

@@ -25,7 +25,7 @@ import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { pauseAskId } from "../ask-id.ts";
 import { applySessionAllow } from "./approvals.ts";
-import { isEffectClass } from "./provenance.ts";
+import { isEffectClass, reachesOutsideRoot } from "./provenance.ts";
 import { sessionToolOpts } from "./graph-switch.ts";
 import { smartOpts } from "./held.ts";
 import { heldNote } from "./held-note.ts";
@@ -271,7 +271,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let tool: string | null = null;
   let askScope: string | null = null;
   let irreversible = false;
-  let inProjectRoot: boolean | null = null;
+  let outsideRoot: boolean | null = null;
   let unverified: number[] = [];
   let outsideItem: OutsideItemRef | undefined;
   let mcpDefHash: string | undefined;
@@ -282,7 +282,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     if (typeof rec["tool"] === "string") tool = rec["tool"];
     if (typeof rec["askScope"] === "string") askScope = rec["askScope"];
     irreversible = rec["irreversible"] === true;
-    if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
+    if (typeof rec["inProjectRoot"] === "boolean" || rec["outsideWrite"] === true) outsideRoot = reachesOutsideRoot(rec);
     outsideItem = parseOutsideItemRef(rec["outsideItem"]);
     if (typeof rec["mcpDefHash"] === "string" && rec["mcpDefHash"].length > 0) mcpDefHash = rec["mcpDefHash"];
     if (isEffectClass(rec["effectiveEffectClass"])) effectiveEffectClass = rec["effectiveEffectClass"];
@@ -313,7 +313,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     ...(askScope !== null ? { askScope } : {}),
     ...(irreversible ? { irreversible: true as const } : {}),
     tool: proposal.tool,
-    ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
+    ...(outsideRoot !== null ? { outsideRoot } : {}),
     ...(outsideItem ? { outsideItem } : {}),
     ...(mcpDefHash !== undefined ? { mcpDefHash } : {}),
     ...(effectiveEffectClass !== undefined ? { effectiveEffectClass } : amendment ? { effectClassMissing: true as const } : {}),

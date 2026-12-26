@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { isEffectClass, isHumanOnlyAsk } from "./provenance.ts";
+import { isEffectClass, isHumanOnlyAsk, reachesOutsideRoot } from "./provenance.ts";
 
 export interface HeldCall {
   id: number;
@@ -50,7 +50,7 @@ export function heldNeedsHuman(p: Record<string, unknown>): boolean {
         kind: amendment ? "amendment" : "tool",
         ...(typeof p["askScope"] === "string" ? { askScope: p["askScope"] } : {}),
         tool: text(p["tool"]),
-        ...(typeof p["inProjectRoot"] === "boolean" ? { outsideRoot: !p["inProjectRoot"] } : {}),
+        outsideRoot: reachesOutsideRoot(p),
         ...(typeof p["mcpDefHash"] === "string" && p["mcpDefHash"].length > 0 ? { mcpDefHash: p["mcpDefHash"] } : {}),
         ...(knownClass !== undefined ? { effectiveEffectClass: knownClass } : amendment ? { effectClassMissing: true as const } : {}),
       },

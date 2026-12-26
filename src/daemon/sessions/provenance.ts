@@ -45,6 +45,11 @@ export function isEffectClass(value: unknown): value is EffectClass {
   return typeof value === "string" && Object.hasOwn(EFFECT_CLASS_RANK, value);
 }
 
+/** inProjectRoot covers only a command's working folder; outsideWrite covers the paths it writes to. */
+export function reachesOutsideRoot(payload: Record<string, unknown>): boolean {
+  return payload["inProjectRoot"] === false || payload["outsideWrite"] === true;
+}
+
 const HUMAN_ONLY_ASK_SCOPES: ReadonlySet<string> = new Set(["always_ask_class", "outside_root", "policy_file"]);
 
 const READ_PATH_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_dir", "search_corpus"]);

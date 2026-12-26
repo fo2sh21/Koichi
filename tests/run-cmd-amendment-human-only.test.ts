@@ -61,7 +61,7 @@ interface Fixture {
   close(): Promise<void>;
 }
 
-async function setupFixture(prefix: string, mode: "build" | "smart"): Promise<Fixture> {
+async function setupFixture(prefix: string, mode: "build" | "smart", argsFor?: (base: string) => Record<string, unknown>): Promise<Fixture> {
   const base = tempDir(prefix);
   const stateDir = join(base, "state");
   const projectRoot = join(base, "proj");
@@ -83,7 +83,7 @@ async function setupFixture(prefix: string, mode: "build" | "smart"): Promise<Fi
     catalog: defaultCatalog(),
     providerFactory: () =>
       scripted([
-        { proposals: [{ tool: "run_cmd", args: { command } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 },
+        { proposals: [{ tool: "run_cmd", args: argsFor?.(base) ?? { command } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 },
         { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
       ]),
   });
@@ -287,4 +287,51 @@ describe("run_cmd amendment asks use the normal human-only class check", () => {
       await f.close();
     }
   });
+
+  const outsideCases: Array<[string, (base: string) => Record<string, unknown>]> = [
+    ["a working folder outside the project", (base) => ({ command: opaqueWriteCommand("out.txt"), cwd: base })],
+    ["a copy to a path outside the project", (base) => ({ command: `cp a.txt "${join(base, "out.txt").replaceAll("\\", "/")}"` })],
+  ];
+  for (const [name, argsFor] of outsideCases) {
+    test(`build mode: ${name} needs a person`, async () => {
+      const f = await setupFixture("run-cmd-amend-out-", "build", argsFor);
+      try {
+        writeFileSync(join(f.projectRoot, "a.txt"), "x");
+        const { sessionId, rec } = await newAmendSession(f, "build");
+        await f.dispatcher.handle("prompt", { sessionId, text: "hi" }, ownerCtx);
+        await waitWaiting(f.sessions, sessionId);
+        const pend = rec!.turn!.pendingAsk!;
+        expect(pend).toMatchObject({ kind: "amendment", tool: "run_cmd", outsideRoot: true });
+        const answer = { sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once" };
+        await expect(f.dispatcher.handle("approvals.respond", answer, agentCtx)).rejects.toThrow("needs a human answer");
+        await expect(f.dispatcher.handle("approvals.respond", { ...answer, autoApprovedBy: "exec-policy" }, execCtx)).rejects.toThrow("needs a human answer");
+        expect(existsSync(join(f.projectRoot, "..", "out.txt"))).toBe(false);
+      } finally {
+        await f.close();
+      }
+    });
+
+    test(`smart mode held: ${name} needs a person`, async () => {
+      const f = await setupFixture("run-cmd-amend-out-", "smart", argsFor);
+      try {
+        writeFileSync(join(f.projectRoot, "a.txt"), "x");
+        const { sessionId } = await newAmendSession(f, "smart");
+        await f.dispatcher.handle("prompt", { sessionId, text: "hi" }, ownerCtx);
+        await waitIdle(f.sessions, sessionId);
+        const { held } = (await f.dispatcher.handle("held.list", { sessionId }, ownerCtx)) as {
+          held: Array<{ heldId: string; argHash: string; humanOnly: boolean }>;
+        };
+        expect(held).toHaveLength(1);
+        expect(held[0]!.humanOnly).toBe(true);
+        const yes = { sessionId, answers: [{ heldId: held[0]!.heldId, argHash: held[0]!.argHash, decision: "yes" as const }] };
+        for (const [params, who] of [[yes, agentCtx], [{ ...yes, autoApprovedBy: "exec-policy" }, execCtx]] as const) {
+          const res = (await f.dispatcher.handle("held.respond", params, who)) as { results: Array<{ outcome: string }> };
+          expect(res.results[0]!.outcome).toBe("needs_human");
+        }
+        expect(existsSync(join(f.projectRoot, "..", "out.txt"))).toBe(false);
+      } finally {
+        await f.close();
+      }
+    });
+  }
 });
