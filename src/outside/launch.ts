@@ -128,6 +128,12 @@ export class OutsideLauncher {
     try {
       await proc.call(proc.exited, { limitMs, stallMs: limitMs, maxOutputBytes });
     } catch (e) {
+      if (proc.exitCode === 0 && proc.endReason === "ended with code 0") {
+        return { stdout: Buffer.concat(chunks).toString("utf8"), hash };
+      }
+      if (proc.exitCode !== null && proc.exitCode !== 0) {
+        throw new OutsideProcessError(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()));
+      }
       const reason = e instanceof Error ? e.message : String(e);
       await proc.stop(reason);
       throw new OutsideProcessError(`${item.kind} ${item.name} stopped: ${reason}`);
