@@ -47,6 +47,8 @@ export class LauncherTransport implements Transport {
   private proc: OutsideProcess | undefined;
   private queue: Buffer[] = [];
   private pumping = false;
+  private pumpWaiters: Array<() => void> = [];
+  private releaseExit: (() => void) | null = null;
   private pending: Buffer[] = [];
   private pendingBytes = 0;
   private consecutiveNonJson = 0;
@@ -100,9 +102,39 @@ export class LauncherTransport implements Transport {
       onOutput: (chunk) => this.handleChunk(chunk),
     });
     this.proc = proc;
-    void proc.exited.then(() => {
-      void this.closeWithReason(proc.endReason ?? "the server exited", undefined, true);
+    const exitDrained = new Promise<void>((resolve) => {
+      this.releaseExit = resolve;
     });
+    proc.holdExitFailure(exitDrained);
+    void proc.exited.then(() => {
+      const why = proc.endReason ?? "the server exited";
+      if (this.closing || this.isClosed) {
+        this.releaseExitHold();
+        return;
+      }
+      void this.whenDrained().then(() => {
+        setImmediate(() => {
+          this.releaseExitHold();
+          if (this.closing || this.isClosed) return;
+          void this.closeWithReason(why, undefined, true);
+        });
+      });
+    });
+  }
+
+  private releaseExitHold(): void {
+    const release = this.releaseExit;
+    this.releaseExit = null;
+    release?.();
+  }
+
+  private whenDrained(): Promise<void> {
+    if (!this.pumping && this.queue.length === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => this.pumpWaiters.push(resolve));
+  }
+
+  private wakePumpWaiters(): void {
+    for (const resolve of this.pumpWaiters.splice(0)) resolve();
   }
 
   async send(message: JSONRPCMessage, _options?: TransportSendOptions): Promise<void> {
@@ -139,6 +171,8 @@ export class LauncherTransport implements Transport {
     this.queue = [];
     this.pending = [];
     this.pendingBytes = 0;
+    this.releaseExitHold();
+    this.wakePumpWaiters();
     const proc = this.proc;
     this.closePromise = (async () => {
       try {
@@ -216,6 +250,7 @@ export class LauncherTransport implements Transport {
     } finally {
       this.pumping = false;
       if (!this.closing && !this.isClosed && this.queue.length > 0) void this.pump();
+      else if (this.closing || this.isClosed || this.queue.length === 0) this.wakePumpWaiters();
     }
   }
 

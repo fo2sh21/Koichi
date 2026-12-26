@@ -55,6 +55,7 @@ export class OutsideProcess {
   private ended: string | null = null;
   private stopping: Promise<void> | null = null;
   private forcedStop = false;
+  private exitHold: Promise<void> | null = null;
   private wakeGrace: (() => void) | null = null;
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
@@ -223,6 +224,11 @@ export class OutsideProcess {
     return this.beginStop(why, false);
   }
 
+  /** An exit by itself does not reject calls waiting for an answer until `until` resolves. */
+  holdExitFailure(until: Promise<void>): void {
+    this.exitHold = until;
+  }
+
   private beginStop(why: string, immediate: boolean): Promise<void> {
     if (this.stopping) {
       if (immediate && !this.forcedStop) {
@@ -235,6 +241,8 @@ export class OutsideProcess {
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
     this.fail(why);
+    this.exitHold = null;
+    this.rejectWaiting(why);
     this.stopping = this.finishStop(running);
     return this.stopping;
   }
@@ -297,6 +305,16 @@ export class OutsideProcess {
   private fail(why: string): void {
     if (this.ended !== null) return;
     this.ended = why;
+    const hold = this.exitHold;
+    if (hold === null) {
+      this.rejectWaiting(why);
+      return;
+    }
+    this.exitHold = null;
+    void hold.then(() => this.rejectWaiting(why));
+  }
+
+  private rejectWaiting(why: string): void {
     for (const reject of this.waiting) reject(new OutsideProcessError(why));
   }
 }
