@@ -19,6 +19,8 @@ const Approval = z.strictObject({
   kind: z.enum(OUTSIDE_KINDS),
   name: z.string().min(1).max(64),
   hash: Hash,
+  /** Who defines it; missing in files written before this was saved. */
+  owner: z.enum(["user", "project"]).optional(),
   /** Hashes only: a later card names the part that changed, and no configured value is stored. */
   parts: z.record(z.string(), z.string()),
   pins: z.array(z.string()),
@@ -74,6 +76,7 @@ export class OutsideApprovals {
       kind: item.kind,
       name: item.name,
       hash: seen.hash,
+      owner: item.layer === "user" ? "user" : "project",
       parts: { ...seen.parts },
       pins: [...seen.pins],
       by: { clientId: by.clientId, name: by.name },

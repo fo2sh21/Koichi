@@ -67,7 +67,10 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     ...(seen?.warnings ?? []).map((warning) => `Warning: ${plainLine(warning)}`),
   ];
   if (seen && last && state === "changed") {
-    lines.push(`Changed since your last yes: ${changedParts(last.parts, seen.parts).map(plainLine).join(", ") || "who defines it"}`);
+    const changed = changedParts(last.parts, seen.parts).map(plainLine);
+    const nowOwner = item.layer === "user" ? "user" : "project";
+    if (last.owner && last.owner !== nowOwner) changed.push("who defines it");
+    lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }
   if (problem) lines.push(`Cannot start: ${plainLine(problem)}`);
   lines.push(item.run.type === "http" ? "It gets whatever Koichi sends to it." : "It runs with your full rights.");
