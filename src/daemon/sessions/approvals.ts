@@ -1,6 +1,7 @@
 import { appendEvent } from "../../core/event-log.ts";
 import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
+import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { resumeGraph } from "../../graph/executor.ts";
@@ -168,7 +169,9 @@ export async function respondApproval(
         "only a person's client with the admin scope and no folder limit can approve an outside item",
       );
     }
-    const items = deps.outsideItems ? deps.outsideItems(session.projectRoot) : skillOutsideItemsForProject(deps.stateDir, session.projectRoot);
+    const items = deps.outsideItems
+      ? deps.outsideItems(session.projectRoot)
+      : [...skillOutsideItemsForProject(deps.stateDir, session.projectRoot), ...guideOutsideItemsForState(deps.stateDir)];
     const approved = approveOutsideItemFromClient({
       stateDir: deps.stateDir,
       projectRoot: session.projectRoot,
