@@ -272,10 +272,12 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
 }
 
 // Every path a stage may write, for permission checks. The two parsers read arguments differently, so neither may replace the other.
-// Git is left out: its paths depend on -C, which the first parser already reports.
 export function gateWriteTargets(exe: string, argv: string[]): string[] {
   const out = new Set(stageWriteTargets(exe, argv));
-  if (exe !== "git") for (const t of programWriteTargets(exe, argv)) out.add(t.path);
+  for (const t of programWriteTargets(exe, argv)) {
+    const path = t.base !== undefined && !/^(?:\/|\\|[A-Za-z]:[\\/])/.test(t.path) ? `${t.base.replace(/[\\/]+$/, "")}/${t.path}` : t.path;
+    out.add(path);
+  }
   return [...out];
 }
 
