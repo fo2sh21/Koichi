@@ -3,9 +3,22 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { z } from "zod";
 import { writeTmpThenRename } from "../core/state-dir.ts";
+import { withStateLock } from "../outside/approvals-lock.ts";
+
+export const SKILL_STORES_LOCK_FILE = "skills.lock";
 
 // Runs fn while holding the state folder's lock.
 export type StoreLock = <T>(fn: () => T) => T;
+
+export function skillStoreLock(stateDir: string): StoreLock {
+  return <T>(fn: () => T): T =>
+    withStateLock(
+      stateDir,
+      SKILL_STORES_LOCK_FILE,
+      "skill data is locked by another Koichi process; try again in a moment",
+      fn,
+    );
+}
 
 export interface StoreFile<T> {
   readonly path: string;

@@ -33,10 +33,9 @@ function lockIsAbandoned(lockPath: string, bootEpochMs: number): boolean {
   return !isLockProcessRecordAlive(raw);
 }
 
-/** Holds one cross-process lock only around a short read-change-write of the approvals file. */
-export function withApprovalsLock<T>(stateDir: string, fn: () => T): T {
+export function withStateLock<T>(stateDir: string, lockFile: string, busyMessage: string, fn: () => T): T {
   mkdirSync(stateDir, { recursive: true });
-  const lockPath = join(stateDir, "outside-approvals.lock");
+  const lockPath = join(stateDir, lockFile);
   const { bootId, bootEpochMs } = getHostBootIdentity();
   const record = {
     pid: process.pid,
@@ -86,8 +85,17 @@ export function withApprovalsLock<T>(stateDir: string, fn: () => T): T {
       }
     } catch {}
     if (Date.now() >= deadline) {
-      throw new Error("outside approvals are locked by another Koichi process; try again in a moment");
+      throw new Error(busyMessage);
     }
     sleepSyncMs(10);
   }
+}
+
+export function withApprovalsLock<T>(stateDir: string, fn: () => T): T {
+  return withStateLock(
+    stateDir,
+    "outside-approvals.lock",
+    "outside approvals are locked by another Koichi process; try again in a moment",
+    fn,
+  );
 }

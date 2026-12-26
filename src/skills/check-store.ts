@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import type { SkillCheck, SkillPair } from "./types.ts";
-import { capByTime, storeFile, type StoreFile, type StoreLock } from "./store-file.ts";
+import { capByTime, skillStoreLock, storeFile, type StoreFile, type StoreLock } from "./store-file.ts";
 
 const FILE = "skill-checks.json";
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -55,7 +55,7 @@ export class SkillCheckStore {
   private readonly lock: StoreLock;
   private readonly store: StoreFile<State>;
 
-  constructor(stateDir: string, lock: StoreLock) {
+  constructor(stateDir: string, lock: StoreLock = skillStoreLock(stateDir)) {
     this.lock = lock;
     this.store = storeFile(stateDir, FILE, State, empty);
   }

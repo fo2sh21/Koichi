@@ -4,7 +4,7 @@ import { NotAPersonError, type Approver } from "../outside/approvals.ts";
 import { safeCanonicalAbs } from "../tools/path-policy.ts";
 import { norm } from "../tools/paths.ts";
 import type { SkillSetting } from "./types.ts";
-import { storeFile, type StoreFile, type StoreLock } from "./store-file.ts";
+import { skillStoreLock, storeFile, type StoreFile, type StoreLock } from "./store-file.ts";
 
 const FILE = "skill-settings.json";
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -111,7 +111,7 @@ export class SkillSettingsStore {
   private readonly lock: StoreLock;
   private readonly store: StoreFile<State>;
 
-  constructor(stateDir: string, lock: StoreLock) {
+  constructor(stateDir: string, lock: StoreLock = skillStoreLock(stateDir)) {
     this.lock = lock;
     this.store = storeFile(stateDir, FILE, State, empty);
   }

@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { APP_DIR } from "../core/app-name.ts";
 import { sha256Hex, writeTmpThenRename } from "../core/state-dir.ts";
+import { withStateLock } from "../outside/approvals-lock.ts";
 import { resolveInRoot, statRegular } from "../tools/contracts.ts";
 import { trustStorePath } from "./trust.ts";
 
@@ -83,9 +85,21 @@ export function isFolderTrusted(stateDir: string, projectRoot: string): boolean 
 }
 
 export function trustFolder(stateDir: string, projectRoot: string): void {
-  mkdirSync(stateDir, { recursive: true });
-  const path = trustedFoldersPath(stateDir);
-  const store = readFoldersStore(stateDir);
-  store[folderKey(projectRoot)] = true;
-  writeTmpThenRename(`${path}.tmp-${process.pid}`, path, Buffer.from(JSON.stringify(store, null, 2) + "\n", "utf8"), 0o600);
+  withStateLock(
+    stateDir,
+    "trusted-folders.lock",
+    "trusted folders are locked by another Koichi process; try again in a moment",
+    () => {
+      mkdirSync(stateDir, { recursive: true });
+      const path = trustedFoldersPath(stateDir);
+      const store = readFoldersStore(stateDir);
+      store[folderKey(projectRoot)] = true;
+      writeTmpThenRename(
+        `${path}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`,
+        path,
+        Buffer.from(JSON.stringify(store, null, 2) + "\n", "utf8"),
+        0o600,
+      );
+    },
+  );
 }
