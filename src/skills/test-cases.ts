@@ -85,6 +85,7 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
   const evalPath = join(root, evalRel);
   if (!existsSync(evalPath)) fail(skill.name, "missing evals/evals.json in the skill folder");
   const evalFile = insideRoot(root, evalRel, skill.name, "evals/evals.json");
+  const evalId = fileIdentity(evalFile);
   let raw: string;
   try {
     raw = readFileSync(evalFile, "utf8");
@@ -158,7 +159,7 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
         fail(skill.name, `${where}.files[${fileIndex}] must be a non-empty relative path string`);
       }
       const real = insideRoot(root, file, skill.name, `${where}.files[${fileIndex}]`);
-      if (norm(real) === norm(evalFile)) {
+      if (norm(real) === norm(evalFile) || (evalId !== null && fileIdentity(real) === evalId)) {
         fail(skill.name, `${where}.files[${fileIndex}] must not be evals/evals.json because it holds the expected answers`);
       }
       const rel = relative(root, real).split(sep).join("/");
