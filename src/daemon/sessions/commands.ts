@@ -7,7 +7,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
-import { requireSession, type SessionDeps } from "./turns.ts";
+import { assertNotBusy, requireSession, type SessionDeps } from "./turns.ts";
 import { listHeld } from "./held.ts";
 import { runPermissions } from "./permissions-view.ts";
 import { promptOrigin } from "./provenance.ts";
@@ -195,6 +195,7 @@ export async function handleSlashCommand(
     }
     default:
       if (!isLedgerCommand(name)) {
+        assertNotBusy(session);
         const skillCall = resolveSkillCall(deps, session, name, args, ctx);
         return { name: `/${name}`, text: "", skillCall };
       }
