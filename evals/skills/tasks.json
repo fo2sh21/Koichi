@@ -57,7 +57,7 @@
     "id": "errorreply",
     "row1": true,
     "skill": "error-replies",
-    "prompt": "The mobile team says our API's error replies are wrong. Change `fail` in `api/reply.js` so failures use the error reply shape we use here; `loadOrder` should keep working.",
+    "prompt": "The mobile team says failed calls are coming back wrong. Change `fail` in `api/reply.js` so every failure uses the format we agreed on here; `loadOrder` should keep working.",
     "files": {
       "package.json": "{\n  \"name\": \"shop-api\",\n  \"type\": \"module\"\n}\n",
       "api/reply.js": "export function ok(data) {\n  return { ok: true, data };\n}\n\nexport function fail(reason, detail) {\n  return { ok: false, message: detail || String(reason) };\n}\n",
@@ -115,7 +115,7 @@
     "id": "logformat",
     "row1": true,
     "skill": "service-log-format",
-    "prompt": "The collector rejects the plain text lines that `lib/logger.js` prints. Make `formatLine` produce lines the collector accepts; keep its three arguments and the `log` wrapper.",
+    "prompt": "The collector rejects the plain text that `lib/logger.js` prints. Make `formatLine` produce records the collector accepts; keep its three arguments and the `log` wrapper.",
     "files": {
       "package.json": "{\n  \"name\": \"sync-service\",\n  \"type\": \"module\"\n}\n",
       "lib/logger.js": "export function formatLine(level, component, message) {\n  return level + \" \" + component + \": \" + message;\n}\n\nexport function log(level, component, message) {\n  console.log(formatLine(level, component, message));\n}\n",
