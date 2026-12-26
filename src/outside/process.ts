@@ -52,6 +52,7 @@ export class OutsideProcess {
   private ended: string | null = null;
   private stopping: Promise<void> | null = null;
   private code: number | null = null;
+  private exitSeen = false;
 
   constructor(spec: ProcessSpec) {
     this.child = spawn(spec.file, [...spec.args], {
@@ -70,6 +71,7 @@ export class OutsideProcess {
       };
       this.child.once("error", (e) => end(`could not start: ${e.message}`));
       this.child.once("exit", (code, signal) => {
+        this.exitSeen = true;
         this.code = code;
         // Its own children may outlive it; on POSIX they still share its process group.
         if (process.platform !== "win32" && this.child.pid) void killProcessTree([this.child.pid]);
@@ -185,7 +187,7 @@ export class OutsideProcess {
   stop(why: string): Promise<void> {
     if (this.stopping) return this.stopping;
     clearTimeout(this.startTimer);
-    const running = this.ended === null && this.child.pid !== undefined;
+    const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
     this.fail(why);
     this.stopping = running
       ? killProcessTree([this.child.pid!]).then(async () => {
