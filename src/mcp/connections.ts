@@ -118,7 +118,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     const server = entry.item.name;
     const healthy = pruneLive(server, entry.item, root);
     if (healthy.length > 0) {
-      const own = sessionId === undefined ? healthy[0]! : clients.get(clientKey(sessionId, server));
+      const own = sessionId === undefined ? healthy.find((rec) => rec.root === root) ?? healthy[0]! : clients.get(clientKey(sessionId, server));
       if (!own) return checkFull(entry, root)?.hash ?? null;
       approvalCache.set(server, { approved: true, hash: own.itemHash });
       return own.itemHash;
