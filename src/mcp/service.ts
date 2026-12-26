@@ -10,6 +10,7 @@ import { TOOLSETS } from "../tools/toolsets.ts";
 import type { AllowedTools } from "./allowed.ts";
 import { prepareArguments } from "./arguments.ts";
 import type { OpenMcpClientLimits } from "./client.ts";
+import { acceptMcpToolByPerson } from "./definitions.ts";
 import { createMcpConnections } from "./connections.ts";
 import {
   buildResourceTool,
@@ -288,7 +289,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       const entry = split ? entries.get(split.server) : undefined;
       const hash = entry ? conn.refreshApproval(entry) : null;
       if (!split || !hash) return false;
-      const ok = store.setStatus(split.server, hash, split.tool, defHash, "on");
+      const ok = acceptMcpToolByPerson(store, split.server, hash, split.tool, defHash);
       if (ok) conn.loadRemembered(split.server, hash, true);
       return ok;
     },

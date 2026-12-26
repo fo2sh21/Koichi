@@ -30,6 +30,27 @@ export const REASON_TURNED_OFF = "turned off";
 export const REASON_NOT_CHECKED = "not checked yet";
 export const REASON_UNREADABLE = "earlier record could not be read";
 
+/** True once a person accepted this exact definition, whatever its text check said. */
+export function isAcceptedByPerson(state: McpToolState): boolean {
+  return (state as McpToolState & { acceptedByPerson?: boolean }).acceptedByPerson === true;
+}
+
+type PersonAcceptingStore = McpDefinitionStore & {
+  acceptAsPerson(server: string, itemHash: string, tool: string, defHash: string): boolean;
+};
+
+/** Records a person's acceptance of this exact definition and turns it on. Only for a person's answer. */
+export function acceptMcpToolByPerson(
+  store: McpDefinitionStore,
+  server: string,
+  itemHash: string,
+  tool: string,
+  defHash: string,
+): boolean {
+  const target = store as Partial<PersonAcceptingStore>;
+  return typeof target.acceptAsPerson === "function" && target.acceptAsPerson(server, itemHash, tool, defHash);
+}
+
 function cloneDefinition(def: McpToolDefinition): McpToolDefinition {
   return structuredClone(def);
 }
@@ -73,16 +94,34 @@ function seqField(old: { seq?: number } | undefined, seq?: number): { seq?: numb
   return value === undefined ? {} : { seq: value };
 }
 
-function touchOn(meta: ToolMeta, hash: string, textChecked: boolean, definition: McpToolDefinition, seq?: number): void {
+function touchOn(
+  meta: ToolMeta,
+  hash: string,
+  textChecked: boolean,
+  definition: McpToolDefinition,
+  seq?: number,
+  acceptedByPerson?: boolean,
+): void {
   const old = meta.on.find((entry) => entry.hash === hash);
-  meta.on = [...meta.on.filter((entry) => entry.hash !== hash), { hash, textChecked: old?.textChecked || textChecked, ...seqField(old, seq) }];
+  const person = old?.acceptedByPerson === true || acceptedByPerson === true;
+  const record = { hash, textChecked: old?.textChecked || textChecked, ...(person ? { acceptedByPerson: true } : {}), ...seqField(old, seq) };
+  meta.on = [...meta.on.filter((entry) => entry.hash !== hash), record];
   meta.off = meta.off.filter((entry) => entry.hash !== hash);
   meta.lastOn = definition;
 }
 
-function touchOff(meta: ToolMeta, hash: string, reason: string, textChecked: boolean, seq?: number): void {
+function touchOff(
+  meta: ToolMeta,
+  hash: string,
+  reason: string,
+  textChecked: boolean,
+  seq?: number,
+  acceptedByPerson?: boolean,
+): void {
   const old = meta.off.find((entry) => entry.hash === hash);
-  meta.off = [...meta.off.filter((entry) => entry.hash !== hash), { hash, reason, textChecked: old?.textChecked || textChecked, ...seqField(old, seq) }];
+  const person = old?.acceptedByPerson === true || acceptedByPerson === true;
+  const record = { hash, reason, textChecked: old?.textChecked || textChecked, ...(person ? { acceptedByPerson: true } : {}), ...seqField(old, seq) };
+  meta.off = [...meta.off.filter((entry) => entry.hash !== hash), record];
   meta.on = meta.on.filter((entry) => entry.hash !== hash);
 }
 
@@ -102,15 +141,17 @@ function makeState(input: {
   defHash: string;
   status: McpToolStatus;
   textChecked: boolean;
+  acceptedByPerson?: boolean;
   reason?: string;
   previous?: McpToolDefinition;
 }): McpToolState {
-  const state: McpToolState = {
+  const state: McpToolState & { acceptedByPerson?: boolean } = {
     definition: input.definition,
     defHash: input.defHash,
     status: input.status,
     textChecked: input.textChecked,
   };
+  if (input.acceptedByPerson === true) state.acceptedByPerson = true;
   if (input.reason !== undefined) state.reason = input.reason;
   if (input.previous !== undefined) state.previous = input.previous;
   return state;
@@ -165,18 +206,20 @@ function buildLater(server: string, itemHash: string, listing: McpListing, prior
     const lastOn = lastOnOf(meta, prev);
 
     if (prev && prev.defHash === hash) {
+      const person = isAcceptedByPerson(prev);
       const state = makeState({
         definition: def,
         defHash: hash,
         status: prev.status,
         textChecked: prev.textChecked,
+        acceptedByPerson: person,
         ...(prev.reason !== undefined ? { reason: prev.reason } : {}),
         ...(prev.previous !== undefined ? { previous: prev.previous } : {}),
       });
-      if (state.status === "on") touchOn(meta, hash, state.textChecked, def);
+      if (state.status === "on") touchOn(meta, hash, state.textChecked, def, undefined, person);
       else if (state.status === "off") {
         state.reason = state.reason ?? REASON_TURNED_OFF;
-        touchOff(meta, hash, state.reason, state.textChecked);
+        touchOff(meta, hash, state.reason, state.textChecked, undefined, person);
       } else if (meta.on.some((entry) => entry.hash === hash) || meta.off.some((entry) => entry.hash === hash)) {
         clearDecided(meta, hash);
       }
@@ -187,18 +230,21 @@ function buildLater(server: string, itemHash: string, listing: McpListing, prior
     const offEntry = meta.off.find((entry) => entry.hash === hash);
     const onEntry = meta.on.find((entry) => entry.hash === hash);
     if (offEntry) {
-      touchOff(meta, hash, offEntry.reason, offEntry.textChecked);
+      const person = offEntry.acceptedByPerson === true;
+      touchOff(meta, hash, offEntry.reason, offEntry.textChecked, undefined, person);
       tools.push(makeState({
         definition: def,
         defHash: hash,
         status: "off",
         textChecked: offEntry.textChecked,
+        acceptedByPerson: person,
         reason: offEntry.reason,
         ...(lastOn !== undefined ? { previous: lastOn } : {}),
       }));
     } else if (onEntry) {
-      touchOn(meta, hash, onEntry.textChecked, def);
-      tools.push(makeState({ definition: def, defHash: hash, status: "on", textChecked: onEntry.textChecked }));
+      const person = onEntry.acceptedByPerson === true;
+      touchOn(meta, hash, onEntry.textChecked, def, undefined, person);
+      tools.push(makeState({ definition: def, defHash: hash, status: "on", textChecked: onEntry.textChecked, acceptedByPerson: person }));
     } else {
       if (lastOn !== undefined) meta.lastOn = lastOn;
       tools.push(makeState({
@@ -212,6 +258,12 @@ function buildLater(server: string, itemHash: string, listing: McpListing, prior
     }
   }
   return { remembered: buildRemembered(server, itemHash, listing, tools, at), meta: pruneHistory([...metaMap.values()]) };
+}
+
+function withToolMeta(item: StoredItem, tool: string, meta: ToolMeta): ToolMeta[] {
+  return item.meta.some((entry) => entry.tool === tool)
+    ? item.meta.map((entry) => (entry.tool === tool ? meta : entry))
+    : [...item.meta, meta].sort((a, b) => (a.tool < b.tool ? -1 : a.tool > b.tool ? 1 : 0));
 }
 
 function withDefinitionsLock<T>(stateDir: string, fn: () => T): T {
@@ -250,7 +302,7 @@ export function openDefinitionStore(stateDir: string, now: () => Date = () => ne
     });
   }
 
-  return {
+  const store: PersonAcceptingStore = {
     get(server, itemHash) {
       const path = serverDefinitionPath(stateDir, server);
       if (!path) return undefined;
@@ -287,13 +339,14 @@ export function openDefinitionStore(stateDir: string, now: () => Date = () => ne
         if (index < 0) return null;
         const current = item.remembered.tools[index]!;
         if (current.defHash !== defHash) return null;
+        const person = isAcceptedByPerson(current);
         const meta = structuredClone(item.meta.find((entry) => entry.tool === tool) ?? { tool, on: [], off: [] });
         let nextReason: string | undefined;
         if (status === "on") {
-          touchOn(meta, defHash, current.textChecked, current.definition, nextSeq(item.meta));
+          touchOn(meta, defHash, current.textChecked, current.definition, nextSeq(item.meta), person);
         } else if (status === "off") {
           nextReason = reason ?? (current.status === "off" ? current.reason : undefined) ?? REASON_TURNED_OFF;
-          touchOff(meta, defHash, nextReason, current.textChecked, nextSeq(item.meta));
+          touchOff(meta, defHash, nextReason, current.textChecked, nextSeq(item.meta), person);
         } else {
           nextReason = reason ?? (current.status === "unchecked" ? current.reason : undefined) ?? REASON_NOT_CHECKED;
           clearDecided(meta, defHash);
@@ -303,14 +356,12 @@ export function openDefinitionStore(stateDir: string, now: () => Date = () => ne
           defHash: current.defHash,
           status,
           textChecked: current.textChecked,
+          acceptedByPerson: person,
           ...(nextReason !== undefined ? { reason: nextReason } : {}),
           ...(current.status !== "on" && current.previous !== undefined && status !== "on" ? { previous: current.previous } : {}),
         });
         const tools = item.remembered.tools.map((entry, i) => (i === index ? nextState : entry));
-        const metaList = item.meta.some((entry) => entry.tool === tool)
-          ? item.meta.map((entry) => (entry.tool === tool ? meta : entry))
-          : [...item.meta, meta].sort((a, b) => (a.tool < b.tool ? -1 : a.tool > b.tool ? 1 : 0));
-        return { remembered: { ...item.remembered, tools }, meta: metaList };
+        return { remembered: { ...item.remembered, tools }, meta: withToolMeta(item, tool, meta) };
       });
     },
 
@@ -325,10 +376,27 @@ export function openDefinitionStore(stateDir: string, now: () => Date = () => ne
         meta.on = meta.on.map((entry) => (entry.hash === defHash ? { ...entry, textChecked: true } : entry));
         meta.off = meta.off.map((entry) => (entry.hash === defHash ? { ...entry, textChecked: true } : entry));
         const tools = item.remembered.tools.map((entry, i) => (i === index ? { ...current, textChecked: true } : entry));
-        const metaList = item.meta.some((entry) => entry.tool === tool)
-          ? item.meta.map((entry) => (entry.tool === tool ? meta : entry))
-          : [...item.meta, meta].sort((a, b) => (a.tool < b.tool ? -1 : a.tool > b.tool ? 1 : 0));
-        return { remembered: { ...item.remembered, tools }, meta: metaList };
+        return { remembered: { ...item.remembered, tools }, meta: withToolMeta(item, tool, meta) };
+      });
+    },
+
+    acceptAsPerson(server, itemHash, tool, defHash) {
+      return updateItem(server, itemHash, (item) => {
+        const index = item.remembered.tools.findIndex((entry) => entry.definition.name === tool);
+        if (index < 0) return null;
+        const current = item.remembered.tools[index]!;
+        if (current.defHash !== defHash) return null;
+        const meta = structuredClone(item.meta.find((entry) => entry.tool === tool) ?? { tool, on: [], off: [] });
+        touchOn(meta, defHash, current.textChecked, current.definition, nextSeq(item.meta), true);
+        const nextState = makeState({
+          definition: current.definition,
+          defHash: current.defHash,
+          status: "on",
+          textChecked: current.textChecked,
+          acceptedByPerson: true,
+        });
+        const tools = item.remembered.tools.map((entry, i) => (i === index ? nextState : entry));
+        return { remembered: { ...item.remembered, tools }, meta: withToolMeta(item, tool, meta) };
       });
     },
 
@@ -344,4 +412,5 @@ export function openDefinitionStore(stateDir: string, now: () => Date = () => ne
       });
     },
   };
+  return store;
 }

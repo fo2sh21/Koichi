@@ -108,9 +108,9 @@ describe("unanswered definition checks are capped and reported", () => {
       expect(afterAccept).toContain("not had their text checked yet");
       expect(env.mcp.toolState("srv__newtool")!.state.status).toBe("on");
 
+      const beforeNewSession = calls.length;
       await env.mcp.search({ server: "srv" }, env.ctx({ sessionId: "s2", check }));
-      expect(calls).toHaveLength(4);
-      expect(calls[3]).toEqual(["newtool"]);
+      expect(calls).toHaveLength(beforeNewSession);
 
       env.store.remember("srv", env.itemHash, {
         protocol: "legacy",
@@ -121,8 +121,8 @@ describe("unanswered definition checks are capped and reported", () => {
         resources: [],
       });
       await env.mcp.search({ server: "srv" }, env.ctx({ sessionId: "s2", check }));
-      expect(calls).toHaveLength(5);
-      expect(calls[4]).toEqual(["newtool"]);
+      expect(calls).toHaveLength(beforeNewSession + 1);
+      expect(calls[beforeNewSession]).toEqual(["newtool"]);
       const changed = env.mcp.toolState("srv__newtool")!.state;
       expect(changed.status).toBe("unchecked");
       expect(changed.textChecked).toBe(false);

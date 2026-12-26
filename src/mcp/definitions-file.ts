@@ -32,6 +32,7 @@ const ToolStateSchema = z.object({
   reason: z.string().optional(),
   previous: DefinitionSchema.optional(),
   textChecked: z.boolean(),
+  acceptedByPerson: z.boolean().optional(),
 });
 
 const ResourceSchema = z.object({
@@ -52,8 +53,19 @@ const RememberedSchema = z.object({
   at: z.string(),
 });
 
-const OnRecordSchema = z.object({ hash: Hash, textChecked: z.boolean(), seq: z.number().int().optional() });
-const OffRecordSchema = z.object({ hash: Hash, reason: z.string(), textChecked: z.boolean(), seq: z.number().int().optional() });
+const OnRecordSchema = z.object({
+  hash: Hash,
+  textChecked: z.boolean(),
+  acceptedByPerson: z.boolean().optional(),
+  seq: z.number().int().optional(),
+});
+const OffRecordSchema = z.object({
+  hash: Hash,
+  reason: z.string(),
+  textChecked: z.boolean(),
+  acceptedByPerson: z.boolean().optional(),
+  seq: z.number().int().optional(),
+});
 const MetaSchema = z.object({
   tool: z.string(),
   on: z.array(OnRecordSchema),

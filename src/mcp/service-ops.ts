@@ -1,5 +1,6 @@
 import { TOO_LARGE_CHECK_REASON } from "./check.ts";
 import type { McpConnections } from "./connections.ts";
+import { isAcceptedByPerson } from "./definitions.ts";
 import { searchTools } from "./search.ts";
 import {
   checkResourceUri,
@@ -84,7 +85,9 @@ export async function applyMcpCheck(
   const current = changed ? (conn.loadRemembered(server, itemHash, true) ?? remembered) : remembered;
   if (!callCtx.check) return current;
   const attempts = attemptsFor(conn);
-  const pending = current.tools.filter((t) => !t.textChecked && (t.status === "unchecked" || t.status === "on"));
+  const pending = current.tools.filter(
+    (t) => !t.textChecked && !isAcceptedByPerson(t) && (t.status === "unchecked" || t.status === "on"),
+  );
   const toCheck = pending.filter((t) => {
     const key = attemptKey(callCtx, server, itemHash, t.definition.name, t.defHash);
     return (attempts.get(key) ?? 0) < MAX_UNANSWERED_CHECK_ATTEMPTS;

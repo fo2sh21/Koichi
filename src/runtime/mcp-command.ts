@@ -3,7 +3,7 @@ import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
 import { openAllowedTools, type AllowedBy, type AllowedTool } from "../mcp/allowed.ts";
-import { openDefinitionStore } from "../mcp/definitions.ts";
+import { acceptMcpToolByPerson, openDefinitionStore } from "../mcp/definitions.ts";
 import {
   MCP_NAME_SEPARATOR,
   type McpConfig,
@@ -247,9 +247,14 @@ async function allowTool(
     io.stderr("error: not allowed; a person must answer y at a terminal\n");
     return FAILED;
   }
-  const fresh = openDefinitionStore(opts.stateDir).get(resolved.entry.item.name, resolved.itemHash);
+  const store = openDefinitionStore(opts.stateDir);
+  const fresh = store.get(resolved.entry.item.name, resolved.itemHash);
   const freshTool = fresh?.tools.find((candidate) => candidate.definition.name === resolved.tool.definition.name);
   if (!freshTool || freshTool.defHash !== resolved.tool.defHash) {
+    io.stderr(`error: the definition of ${label} changed while you were reading it; look at it again\n`);
+    return FAILED;
+  }
+  if (!acceptMcpToolByPerson(store, resolved.entry.item.name, resolved.itemHash, resolved.tool.definition.name, resolved.tool.defHash)) {
     io.stderr(`error: the definition of ${label} changed while you were reading it; look at it again\n`);
     return FAILED;
   }
@@ -283,12 +288,12 @@ async function acceptTool(
     io.stderr("error: not accepted; a person must answer y at a terminal\n");
     return FAILED;
   }
-  const written = openDefinitionStore(opts.stateDir).setStatus(
+  const written = acceptMcpToolByPerson(
+    openDefinitionStore(opts.stateDir),
     resolved.entry.item.name,
     resolved.itemHash,
     resolved.tool.definition.name,
     resolved.tool.defHash,
-    "on",
   );
   if (!written) {
     io.stderr(`error: the definition of ${label} changed while you were reading it; look at it again\n`);
