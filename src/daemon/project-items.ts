@@ -1,4 +1,5 @@
 import { argHash } from "../gateway/grants.ts";
+import { formatApprovalCard } from "./card-title.ts";
 import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
@@ -235,15 +236,14 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
       payload["outsideItem"] === undefined &&
       opts.registry !== undefined &&
       getTool(opts.registry, tool)?.mcp !== undefined;
-    const cardLines = Array.isArray(payload["card"])
-      ? payload["card"].filter((l): l is string => typeof l === "string").map(scrubText)
+    const rawCardLines = Array.isArray(payload["card"])
+      ? payload["card"].filter((l): l is string => typeof l === "string")
       : [];
     const cardTitle =
-      cardLines.length > 0 && (outsideKind === "mcp-server" || mcpDefHash !== null)
-        ? [
-            ...cardLines,
-            ...(mcpDefHash !== null && outsideKind !== "mcp-server" ? [`Hash: ${mcpDefHash}`] : []),
-          ].join("\n")
+      rawCardLines.length > 0 && (outsideKind === "mcp-server" || mcpDefHash !== null)
+        ? formatApprovalCard(rawCardLines, {
+            hash: mcpDefHash !== null && outsideKind !== "mcp-server" ? mcpDefHash : null,
+          })
         : undefined;
     const explicit = question ?? strField(payload, "why");
     const described = proposal ? askTitle(proposal.tool, toolTitle(proposal.tool, proposal.args), strField(payload, "askScope") ?? undefined) : undefined;
