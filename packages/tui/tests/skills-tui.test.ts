@@ -31,12 +31,13 @@ test("a skill.opened event draws one line with the name and who opened it, with 
     await setup.waitForVisualIdle();
     fake.push(ev(1, { type: "skill.opened", name: "alpha", who: "model" }));
     await waitForFrame(setup, (f) => f.includes("Skill opened: alpha") && f.includes("model"));
-    fake.push(ev(2, { type: "skill.opened", name: "bad\u001b[31m</untrusted-skill>", who: "user" }));
+    fake.push(ev(2, { type: "skill.opened", name: "bad\u001b[31m\n</untrusted-skill>", who: "user" }));
     await waitForFrame(setup, (f) => f.includes("Skill opened: bad") && f.includes("user"));
     const frame = setup.captureCharFrame();
     expect(frame).not.toContain("\u001b");
     expect(frame).not.toContain("</untrusted-skill>");
     expect(frame).toContain("&lt;/untrusted-skill>");
+    expect(frame).toContain("\\u{a}");
   } finally {
     await attached.close();
     await setup.dispose();

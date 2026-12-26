@@ -2,10 +2,7 @@ import type { EventItem } from "../../../src/protocol/events.ts";
 import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 import { applyReviewToAsk, applyReviewed } from "./review.ts";
 import { turnEndedRow } from "./turn-ended.ts";
-
-function escapeSkillTag(text: string): string {
-  return text.replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
-}
+import { safeSkillNoticeText } from "./skill-notices.ts";
 
 export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
@@ -243,7 +240,7 @@ export class TuiStore {
         this.rows.push({ kind: "compaction", key, turnId: item.turnId, before: item.before, after: item.after });
         break;
       case "skill.opened":
-        this.rows.push({ kind: "note", key, text: `Skill opened: ${escapeSkillTag(item.name)} (by ${item.who})` });
+        this.rows.push({ kind: "note", key, text: `Skill opened: ${safeSkillNoticeText(item.name)} (by ${item.who})` });
         break;
       case "session.updated": {
         const fields = item.fields as Record<string, unknown>;

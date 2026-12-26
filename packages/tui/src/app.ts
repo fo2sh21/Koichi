@@ -125,6 +125,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
   let lastPaint = 0;
   let paintTimer: ReturnType<typeof setTimeout> | null = null;
   const paint = (extra?: string): void => {
+    if (finished) return;
     if (paintTimer) {
       clearTimeout(paintTimer);
       paintTimer = null;
@@ -173,7 +174,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     void client
       .request<{ skills?: unknown }>("skills.list", { projectRoot: root, sessionId: wanted })
       .then((res) => {
-        if (sid !== wanted) return;
+        if (finished || sid !== wanted) return;
         const entries = Array.isArray(res?.skills) ? (res.skills as SkillNoticeEntry[]) : [];
         store.setSkillNotices(skillNoticeRows(entries));
       })
@@ -316,6 +317,7 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
   let deltaBurst = false;
   let turnWasRunning = false;
   store.subscribe(() => {
+    if (finished) return;
     const snap = store.getSnapshot();
     if (noticeSid !== sid) refreshSkillNotices();
     if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid ?? "");
