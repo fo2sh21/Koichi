@@ -303,6 +303,10 @@ export class SkillSet {
   ): SkillOpenResult {
     const skill = this.byName.get(name);
     if (!skill) return { ok: false, reason: `unknown skill "${name}"` };
+    if (skill.layer === "project" && !this.isProjectTrusted()) {
+      this.refresh();
+      return { ok: false, reason: "project folder is not trusted" };
+    }
     const status = this.statusByName.get(name)!;
     const lifted = status.lifted;
 
