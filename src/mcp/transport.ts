@@ -7,8 +7,9 @@ export const DEFAULT_MAX_LINE_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_MAX_CONSECUTIVE_NON_JSON = 20;
 export const DEFAULT_START_LIMIT_MS = 8_000;
 const DEFAULT_MAX_QUEUED_BYTES = 32 * 1024 * 1024;
-const MAX_NOTIFICATIONS_PER_SECOND = 200;
-const MAX_NOTIFICATIONS_PER_CALL = 10_000;
+const NOTIFICATIONS_PASSED_PER_SECOND = 200;
+const MAX_NOTIFICATIONS_PER_SECOND = 10_000;
+const MAX_NOTIFICATIONS_PER_CALL = 100_000;
 const MAX_LINES_PER_TURN = 25;
 
 export interface LauncherTransportOptions {
@@ -58,6 +59,7 @@ export class LauncherTransport implements Transport {
   private consecutiveNonJson = 0;
   private notificationWindowStart = Date.now();
   private notificationsInWindow = 0;
+  private progressPassedInWindow = false;
   private activeRequestId: string | number | null = null;
   private notificationsInRequest = 0;
   private started = false;
@@ -269,11 +271,12 @@ export class LauncherTransport implements Transport {
     }
   }
 
-  private countNotification(): string | null {
+  private countNotification(method: string): "pass" | "drop" | string {
     const now = Date.now();
     if (now - this.notificationWindowStart >= 1000) {
       this.notificationWindowStart = now;
       this.notificationsInWindow = 0;
+      this.progressPassedInWindow = false;
     }
     this.notificationsInWindow++;
     if (this.notificationsInWindow > MAX_NOTIFICATIONS_PER_SECOND) {
@@ -285,7 +288,15 @@ export class LauncherTransport implements Transport {
         return `the server sent more than ${MAX_NOTIFICATIONS_PER_CALL} notifications for one call`;
       }
     }
-    return null;
+    if (method === "notifications/progress" || method === "notifications/message") {
+      if (this.notificationsInWindow > NOTIFICATIONS_PASSED_PER_SECOND) {
+        if (method !== "notifications/progress" || this.progressPassedInWindow) return "drop";
+        this.progressPassedInWindow = true;
+        return "pass";
+      }
+      if (method === "notifications/progress") this.progressPassedInWindow = true;
+    }
+    return "pass";
   }
 
   private handleLine(lineBuf: Buffer): void {
@@ -305,9 +316,10 @@ export class LauncherTransport implements Transport {
     this.consecutiveNonJson = 0;
     const rec = parsed as unknown as Record<string, unknown>;
     if (typeof rec["method"] === "string" && rec["id"] === undefined) {
-      const problem = this.countNotification();
-      if (problem !== null) {
-        void this.closeWithReason(problem, new Error(problem), true);
+      const verdict = this.countNotification(rec["method"]);
+      if (verdict === "drop") return;
+      if (verdict !== "pass") {
+        void this.closeWithReason(verdict, new Error(verdict), true);
         return;
       }
     } else if (rec["method"] === undefined && rec["id"] !== undefined && rec["id"] === this.activeRequestId) {
