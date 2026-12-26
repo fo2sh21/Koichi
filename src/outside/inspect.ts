@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
+import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import { fileUrlPath, hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
@@ -193,7 +194,7 @@ export function envWithoutRoots(env: NodeJS.ProcessEnv, roots: readonly string[]
     out[key] = raw
       .split(delimiter)
       .filter((rawEntry) => {
-        const entry = rawEntry.trim().replace(/^"+|"+$/g, "");
+        const entry = mapMsysWinPath(rawEntry.trim().replace(/^"+|"+$/g, ""));
         if (!entry || !isAbsolute(entry)) return false;
         let entryReal = entry;
         try {
