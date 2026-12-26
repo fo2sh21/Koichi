@@ -121,7 +121,7 @@ export function resultText(result: unknown): McpCallResult {
     if (json.length > 0) parts.push(json);
   }
 
-  return { text: parts.join("\n"), isError };
+  return { text: cleanServerText(parts.join("\n")), isError };
 }
 
 export function resourceResultText(result: unknown): McpCallResult {
@@ -143,5 +143,5 @@ export function resourceResultText(result: unknown): McpCallResult {
     }
   }
 
-  return { text: parts.join("\n"), isError: false };
+  return { text: cleanServerText(parts.join("\n")), isError: false };
 }
