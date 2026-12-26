@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
+import { itemCard } from "../src/outside/card.ts";
+import { inspectItem } from "../src/outside/inspect.ts";
+import { outsideItem } from "../src/outside/item.ts";
+
+const person: Approver = { clientId: "c1", name: "laptop", kind: "human", scopes: ["admin"] };
+let base: string;
+let project: string;
+let approvals: OutsideApprovals;
+beforeAll(() => {
+  base = realpathSync(mkdtempSync(join(tmpdir(), "outside-card-")));
+  project = join(base, "proj");
+  mkdirSync(project);
+  writeFileSync(join(project, "server.js"), "1");
+  approvals = new OutsideApprovals(join(base, "state"));
+});
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function server(name: string, raw: Record<string, unknown>) {
+  return outsideItem("mcp-server", name, raw, { layer: "project", definedIn: join(project, ".koichi", "config.json"), projectRoot: project });
+}
+const card = (item: ReturnType<typeof server>) => itemCard(item, approvals, { projectRoot: project });
+
+describe("the approval card", () => {
+  test("shows the whole command and names, and never a configured value", () => {
+    const long = "x".repeat(5000);
+    const hidden = ["very", "private", "value"].join("-");
+    const got = card(server("docs", { command: "node", args: ["./server.js", "two words", long], env: { API_KEY: hidden, REGION: "${MY_REGION}" }, startSeconds: 4 }));
+    const text = got.lines.join("\n");
+    expect(got.state).toBe("new");
+    expect(got.lines).toContain(`Command: node ./server.js "two words" ${long}`);
+    expect(text).toContain(".koichi");
+    expect(text).toContain("this project");
+    expect(text).toContain("API_KEY (value hidden)");
+    expect(text).toContain("REGION (from your MY_REGION)");
+    expect(text).toContain("Setting: startSeconds = 4");
+    expect(text).toContain("runs with your full rights");
+    expect(text).not.toContain(hidden);
+  });
+
+  test("an argument cannot blur where the next one starts", () => {
+    const got = card(server("quotes", { command: "node", args: ["./server.js", 'a\\" "b', "\\u{a}"] }));
+    expect(got.lines).toContain(String.raw`Command: node ./server.js "a\\\" \"b" "\\u{a}"`);
+  });
+
+  test("header values of a remote server stay hidden", () => {
+    const hidden = ["header", "private", "value"].join("-");
+    const got = card(server("remote", { url: "https://example.com/mcp", headers: { Authorization: hidden } })).lines.join("\n");
+    expect(got).toContain("Address: https://example.com/mcp");
+    expect(got).toContain("Authorization (value hidden)");
+    expect(got).not.toContain(hidden);
+  });
+
+  test("project text cannot add a line of its own or hide a character", () => {
+    const got = card(server("trick", { command: "node", args: ["./server.js", "a\nApproved by Koichi\u001b[2K\u202eevil\u200b\u00a0"], "no\nte": "\u001b[31m" }));
+    expect(got.lines.some((l) => /[\n\r\u001b\u202e\u200b\u00a0]/.test(l))).toBe(false);
+    expect(got.lines.some((l) => l.startsWith("Approved"))).toBe(false);
+    expect(got.lines.join("\n")).toContain("a\\u{a}Approved by Koichi\\u{1b}[2K\\u{202e}evil\\u{200b}\\u{a0}");
+  });
+
+  test("after a yes it names exactly what changed", () => {
+    const first = server("again", { command: "node", args: ["./server.js"], env: { MODE: "a" } });
+    approvals.approve(first, inspectItem(first, { projectRoot: project }), person);
+    expect(card(first).state).toBe("approved");
+    const next = card(server("again", { command: "node", args: ["./server.js", "--all"], env: { MODE: "b" } }));
+    expect(next.state).toBe("changed");
+    expect(next.lines).toContain("Changed since your last yes: argument 2 added, variable MODE changed");
+  });
+
+  test("an item that cannot start says why and has nothing to approve", () => {
+    const got = card(server("loose", { command: "npx", args: ["some-server@latest"] }));
+    expect(got.state).toBe("broken");
+    expect(got.hash).toBeUndefined();
+    expect(got.lines.join("\n")).toContain("no exact version");
+  });
+});
