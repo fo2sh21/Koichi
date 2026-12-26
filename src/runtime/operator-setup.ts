@@ -4,6 +4,7 @@ import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig } from 
 import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
+import { isFolderTrusted, trustFolder } from "../config/folder-trust.ts";
 import { EFFECT_CLASS_RANK } from "../tools/contracts.ts";
 
 export interface CliOperatorConfig {
@@ -73,7 +74,14 @@ export function trustCliProject(stateDir: string, projectRoot: string): { truste
   if (loaded.projectConfigErrors && loaded.projectConfigErrors.length > 0) {
     throw new Error(loaded.projectConfigErrors.join("; "));
   }
-  if (!loaded.untrustedProject) return { trusted: [], alreadyTrusted: true };
-  trustProjectConfig(stateDir, projectRoot, loaded.untrustedProject.sha256);
-  return { trusted: loaded.untrustedProject.files.map((f) => f.path), alreadyTrusted: false };
+  if (loaded.untrustedProject) {
+    trustFolder(stateDir, projectRoot);
+    trustProjectConfig(stateDir, projectRoot, loaded.untrustedProject.sha256);
+    return { trusted: loaded.untrustedProject.files.map((f) => f.path), alreadyTrusted: false };
+  }
+  if (!isFolderTrusted(stateDir, projectRoot)) {
+    trustFolder(stateDir, projectRoot);
+    return { trusted: [], alreadyTrusted: false };
+  }
+  return { trusted: [], alreadyTrusted: true };
 }
