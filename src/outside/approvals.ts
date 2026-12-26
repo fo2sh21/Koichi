@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { writeTmpThenRename } from "../core/state-dir.ts";
+import { withApprovalsLock } from "./approvals-lock.ts";
 import type { Inspected } from "./inspect.ts";
 import { OUTSIDE_KINDS, type OutsideItem, type OutsideKind } from "./item.ts";
 
@@ -78,18 +79,23 @@ export class OutsideApprovals {
       by: { clientId: by.clientId, name: by.name },
       at: this.now().toISOString(),
     };
-    const others = this.list().filter((a) => !(a.kind === item.kind && a.name === item.name && a.hash === seen.hash));
-    this.write([...others, approval]);
-    return approval;
+    return withApprovalsLock(this.stateDir, () => {
+      const others = this.list().filter((a) => !(a.kind === item.kind && a.name === item.name && a.hash === seen.hash));
+      this.write([...others, approval]);
+      return approval;
+    });
   }
 
   /** Takes back every yes for the name, for all contents. */
   remove(kind: OutsideKind, name: string): number {
-    const all = this.list();
-    const kept = all.filter((a) => a.kind !== kind || a.name !== name);
-    if (kept.length !== all.length) this.write(kept);
+    const removed = withApprovalsLock(this.stateDir, () => {
+      const all = this.list();
+      const kept = all.filter((a) => a.kind !== kind || a.name !== name);
+      if (kept.length !== all.length) this.write(kept);
+      return all.length - kept.length;
+    });
     for (const listener of this.removed) listener(kind, name);
-    return all.length - kept.length;
+    return removed;
   }
 
   onRemoved(listener: (kind: OutsideKind, name: string) => void): () => void {
