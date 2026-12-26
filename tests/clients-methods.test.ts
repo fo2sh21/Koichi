@@ -1,6 +1,6 @@
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
@@ -220,6 +220,81 @@ describe("clients methods", () => {
         expect((shortKey as ClientRpcError).code).toBe(ERROR_CODES.invalid_params);
         const listed = await admin.request<{ clients: AddedClient[] }>("clients.list", {});
         expect(listed.clients.some((c) => c.name === "orig2")).toBe(true);
+      } finally {
+        await admin.close();
+      }
+    } finally {
+      await closeHarness(h);
+    }
+  });
+
+  test("an agent with admin cannot add a human client, or give more scopes or folders than it has", async () => {
+    const h = await startTestDaemon();
+    const codeOf = (p: Promise<unknown>) => p.then(() => "no error", (e: { code?: unknown }) => e.code);
+    try {
+      const admin = await connectLocal({ stateDir: h.dir }, INFO);
+      try {
+        const projA = join(h.dir, "projA");
+        const projB = join(h.dir, "projB");
+        mkdirSync(projA);
+        mkdirSync(projB);
+
+        const agentKeys = generateKeyPair();
+        const agent = await admin.request<{ client: AddedClient }>("clients.add", {
+          name: "agent-admin",
+          kind: "agent",
+          scopes: ["read", "admin"],
+          publicKey: agentKeys.publicKey,
+        });
+        const agentClient = await connectLocal({ stateDir: h.dir, credential: credentialFor(admin.hello, agent.client.clientId, agentKeys.privateKey) }, INFO);
+        try {
+          expect(
+            await codeOf(agentClient.request("clients.add", { name: "forged-human", kind: "human", scopes: ["read"], publicKey: generateKeyPair().publicKey })),
+          ).toBe(ERROR_CODES.forbidden_scope);
+          expect(
+            await codeOf(agentClient.request("clients.add", { name: "too-wide", kind: "agent", scopes: ["read", "operate", "admin"], publicKey: generateKeyPair().publicKey })),
+          ).toBe(ERROR_CODES.forbidden_scope);
+          const allowed = await agentClient.request<{ client: AddedClient }>("clients.add", {
+            name: "helper",
+            kind: "agent",
+            scopes: ["read", "admin"],
+            publicKey: generateKeyPair().publicKey,
+          });
+          expect(allowed.client.kind).toBe("agent");
+          expect(allowed.client.scopes).toEqual(["read", "admin"]);
+        } finally {
+          await agentClient.close();
+        }
+
+        const humanKeys = generateKeyPair();
+        const limited = await admin.request<{ client: AddedClient }>("clients.add", {
+          name: "limited",
+          kind: "human",
+          scopes: ["read", "admin"],
+          projects: [projA],
+          publicKey: humanKeys.publicKey,
+        });
+        const limitedClient = await connectLocal({ stateDir: h.dir, credential: credentialFor(admin.hello, limited.client.clientId, humanKeys.privateKey) }, INFO);
+        try {
+          expect(
+            await codeOf(limitedClient.request("clients.add", { name: "global", kind: "human", scopes: ["read"], publicKey: generateKeyPair().publicKey })),
+          ).toBe(ERROR_CODES.forbidden_scope);
+          expect(
+            await codeOf(
+              limitedClient.request("clients.add", { name: "elsewhere", kind: "human", scopes: ["read"], projects: [projB], publicKey: generateKeyPair().publicKey }),
+            ),
+          ).toBe(ERROR_CODES.forbidden_scope);
+          const kept = await limitedClient.request<{ client: AddedClient & { projects: string[] } }>("clients.add", {
+            name: "kept",
+            kind: "human",
+            scopes: ["read"],
+            projects: [projA],
+            publicKey: generateKeyPair().publicKey,
+          });
+          expect(kept.client.projects).toEqual([projA]);
+        } finally {
+          await limitedClient.close();
+        }
       } finally {
         await admin.close();
       }

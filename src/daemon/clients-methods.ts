@@ -2,6 +2,7 @@ import { ERROR_CODES } from "../protocol/errors.ts";
 import { ClientsAddParams, ClientsListParams, ClientsRenameParams, ClientsRevokeParams } from "../protocol/clients.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
+import { isInsideProjects } from "./project-access.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 
 function parseOrInvalid<T>(value: unknown, parse: (raw: unknown) => T, method: string): T {
@@ -21,7 +22,7 @@ function mapStoreError(e: unknown): Error {
 export async function handleClientsMethod(
   method: string,
   params: unknown,
-  _ctx: ConnectionContext,
+  ctx: ConnectionContext,
   opts: DispatcherOptions,
 ): Promise<unknown> {
   const store = opts.clients;
@@ -34,6 +35,17 @@ export async function handleClientsMethod(
   }
   if (method === "clients.add") {
     const p = parseOrInvalid(params, (raw) => ClientsAddParams.parse(raw), method);
+    const caller = ctx.client;
+    if (caller) {
+      if (p.kind === "human" && caller.kind !== "human") throw jsonRpcError(ERROR_CODES.forbidden_scope, "an agent may not add a human client");
+      if (p.scopes.some((scope) => !caller.scopes.includes(scope))) throw jsonRpcError(ERROR_CODES.forbidden_scope, "a client may not be given scopes you do not have");
+      if (caller.projects.length > 0) {
+        const projects = p.projects ?? [];
+        if (projects.length === 0 || projects.some((project) => !isInsideProjects(project, caller.projects))) {
+          throw jsonRpcError(ERROR_CODES.forbidden_scope, "a client may not be given wider project access than your own");
+        }
+      }
+    }
     try {
       const record = store.pair(opts.db, {
         name: p.name,
