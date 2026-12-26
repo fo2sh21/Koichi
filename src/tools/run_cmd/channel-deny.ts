@@ -1,8 +1,10 @@
-import { isAbsolute, posix, resolve } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { APP_DIR } from "../../core/app-name.ts";
 import { parseSingleFlag } from "../../core/cli-flags.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
+import { norm as normPath, sanitizePathInput } from "../paths.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
 import { wrappedArgvs } from "./keystore-unwrap.ts";
 import { exeBaseOf } from "./table.ts";
@@ -36,12 +38,39 @@ export function isHarnessCli(argv: readonly string[]): boolean {
   return false;
 }
 
+function stripWinTrailing(p: string): string {
+  if (process.platform !== "win32") return p;
+  return p
+    .split(/([/\\])/)
+    .map((part) => {
+      if (part === "" || part === "/" || part === "\\" || part === "." || part === ".." || /^[a-zA-Z]:$/.test(part)) {
+        return part;
+      }
+      return part.replace(/[ .]+$/, "");
+    })
+    .join("");
+}
+
+function canonicalDir(p: string): string {
+  const abs = resolve(stripWinTrailing(p));
+  const tail: string[] = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      const real = realpathSync.native(cur);
+      const joined = tail.length > 0 ? join(real, ...tail.reverse()) : real;
+      return normPath(joined);
+    } catch {
+      const parent = dirname(cur);
+      if (parent === cur) return normPath(abs);
+      tail.push(basename(cur));
+      cur = parent;
+    }
+  }
+}
+
 function sameDir(a: string, b: string): boolean {
-  const norm = (p: string): string => {
-    const r = resolve(p);
-    return process.platform === "win32" ? r.toLowerCase().replace(/\\/g, "/") : r;
-  };
-  return norm(a) === norm(b);
+  return canonicalDir(a) === canonicalDir(b);
 }
 
 function namesLivePipe(token: string): boolean {
@@ -75,6 +104,9 @@ export function channelDenyReason(
       }
       if (flag.value === undefined) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+      }
+      if (!sanitizePathInput(flag.value).ok) {
+        return "run_cmd may not pass an unsafe --state-dir";
       }
       const resolved = isAbsolute(flag.value) ? flag.value : resolve(ctx.cwdAbs, flag.value);
       if (sameDir(resolved, liveDir)) {
