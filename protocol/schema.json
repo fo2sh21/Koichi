@@ -4030,6 +4030,9 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "attended": {
+            "type": "boolean"
+          },
           "effort": {
             "enum": [
               "low",
