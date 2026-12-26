@@ -42,6 +42,7 @@ export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: 
     projectRoot: src.projectRoot,
     mode: src.mode,
     title: `${src.title ?? "Session"} (fork)`.slice(0, 256),
+    ...(src.attended === false ? { attended: false } : {}),
     ...(src.model !== undefined ? { model: src.model } : {}),
     ...(src.effort !== undefined ? { effort: src.effort } : {}),
   });
