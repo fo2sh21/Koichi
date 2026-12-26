@@ -7,6 +7,7 @@ import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
 import type { RunContext } from "./run-context.ts";
+import { reopenedSkillEntries } from "./skill-reopen.ts";
 import type { GraphExecutorOptions } from "./types.ts";
 
 const SKILL_CALL_ID = /^hskill\d+_0$/;
@@ -29,7 +30,7 @@ export interface SkillTurnPlan {
 
 const deliveredCallForRun = new WeakSet<RunContext>();
 
-function skillAllowed(opts: GraphExecutorOptions, args: Record<string, unknown> = {}): boolean {
+export function skillAllowed(opts: GraphExecutorOptions, args: Record<string, unknown> = {}): boolean {
   if (!opts.registry || !opts.registry.tools.has("skill")) return false;
   const v = check("skill", args, {
     registry: opts.registry,
@@ -147,9 +148,15 @@ export function prepareSkillTurn(
   const extraUsed = new Set<string>();
   const baseSeen = [...transcript, ...inputs.map((e) => e.item)];
   const call = skillCallEntries(rc, baseSeen, extraUsed);
-  const listSeen = [...baseSeen, ...call.entries.map((e) => e.item)];
-  const listEntries = skillListEntries(rc, listSeen, extraUsed);
-  const opened: SkillOpenedRecord[] = call.opened ? [call.opened] : [];
+  const afterCall = [...baseSeen, ...call.entries.map((e) => e.item)];
+  const listOnly = skillListEntries(rc, afterCall, extraUsed);
+  const afterList = [...afterCall, ...listOnly.map((e) => e.item)];
+  const reopen = reopenedSkillEntries(rc, afterList, extraUsed);
+  const listEntries = [...listOnly, ...reopen.entries];
+  const opened: SkillOpenedRecord[] = [
+    ...(call.opened ? [call.opened] : []),
+    ...reopen.opened,
+  ];
   return {
     callEntries: call.entries,
     listEntries,

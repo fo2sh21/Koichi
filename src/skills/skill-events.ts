@@ -6,6 +6,7 @@ export interface SkillOpenedEvent {
   name: string;
   hash: string;
   who: SkillOpenWho;
+  originalWho: SkillOpenWho;
   args?: string;
 }
 
@@ -13,6 +14,7 @@ const VALID_WHO: ReadonlySet<string> = new Set(["model", "user", "compaction"]);
 
 export function readSkillOpenedEvents(db: Database, runId: string): SkillOpenedEvent[] {
   const out: SkillOpenedEvent[] = [];
+  const lastDirectWho = new Map<string, SkillOpenWho>();
   for (const ev of chainHistory(db, runId).events) {
     if (ev.kind !== "skill.opened") continue;
     let rec: unknown;
@@ -26,11 +28,15 @@ export function readSkillOpenedEvents(db: Database, runId: string): SkillOpenedE
     if (typeof r["name"] !== "string" || r["name"].length === 0) continue;
     if (typeof r["hash"] !== "string" || r["hash"].length === 0) continue;
     if (typeof r["who"] !== "string" || !VALID_WHO.has(r["who"])) continue;
+    const name = r["name"];
+    const who = r["who"] as SkillOpenWho;
+    if (who !== "compaction") lastDirectWho.set(name, who);
     const args = typeof r["args"] === "string" && r["args"].length > 0 ? r["args"] : undefined;
     out.push({
-      name: r["name"],
+      name,
       hash: r["hash"],
-      who: r["who"] as SkillOpenWho,
+      who,
+      originalWho: lastDirectWho.get(name) ?? who,
       ...(args !== undefined ? { args } : {}),
     });
   }

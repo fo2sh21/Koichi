@@ -30,6 +30,7 @@ import { checkReadPath } from "../../tools/read_file.ts";
 import { sendBudgetedCall } from "./budgeted-send.ts";
 import { pinnedPrefix } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { stripSkillTextForSummary } from "./skill-reopen.ts";
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
@@ -165,7 +166,7 @@ export async function runCompaction(
       },
       summarize: async (items, previous, span) => {
         const strip = (t: string) => stripUnresolvedVerifierErrors(stripHistoryCards(stripFilesRead(stripReadRanges(stripRecallPointer(t)))));
-        const cleaned = items.map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
+        const cleaned = stripSkillTextForSummary(items).map((i) => (i.kind === "summary" ? { ...i, text: strip(i.text) } : i));
         const prev = previous === undefined ? undefined : strip(previous);
         const write = async (part: readonly TranscriptItem[], p?: string) => (await summarize(sender, part, p)).text;
         if (!(rc.opts.gistCheck === true || GIST_CHECK.enabled) || span === undefined) return write(cleaned, prev);
