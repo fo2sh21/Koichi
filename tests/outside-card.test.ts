@@ -42,6 +42,81 @@ describe("the approval card", () => {
     expect(text).not.toContain(hidden);
   });
 
+  test("configured values never appear on the card, even encoded or inside other fields", () => {
+    const envSecret = ["env", "priv", "token", "9876"].join("-");
+    const hdrSecret = ["hdr", "priv", "token", "5432"].join("-");
+    const odd = ["odd", "?/+=", "&"].join("");
+    const deep = ["deep", "nested", "secret"].join("-");
+    const forms = [
+      envSecret,
+      hdrSecret,
+      odd,
+      Buffer.from(envSecret).toString("base64"),
+      Buffer.from(envSecret).toString("base64url"),
+      Buffer.from(odd).toString("base64"),
+      Buffer.from(odd).toString("base64url"),
+      encodeURIComponent(odd),
+      encodeURIComponent(odd).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()),
+    ];
+    const got = card(
+      outsideItem(
+        "mcp-server",
+        "leaky",
+        {
+          command: "node",
+          args: [
+            "./server.js",
+            `--token=${envSecret}`,
+            `--b64=${Buffer.from(envSecret).toString("base64")}`,
+            `--odd=${encodeURIComponent(odd)}`,
+            `--odd2=${Buffer.from(odd).toString("base64url")}`,
+          ],
+          url: undefined,
+          env: { API_KEY: envSecret, ODD_KEY: odd },
+          note: envSecret,
+          Headers: { Authorization: hdrSecret },
+          nested: { deep: { apiKey: deep } },
+        },
+        { layer: "project", definedIn: `.koichi/${envSecret}/config.json`, projectRoot: project },
+      ),
+    );
+    const text = got.lines.join("\n");
+    for (const form of forms) expect(text).not.toContain(form);
+    expect(text).not.toContain(deep);
+    expect(text).toContain("Setting: Headers = {\"Authorization\":\"value hidden\"}");
+    expect(text).toContain("value hidden");
+  });
+
+  test("short values mask only whole arguments and x=value parts; references stay visible", () => {
+    const secret = ["k", "9", "x"].join("");
+    const got = card(
+      server("short", {
+        command: "node",
+        args: ["./server.js", secret, `--x=${secret}`, `prefix-${secret}`, "--auth=Bearer ${MY_KEY}"],
+        env: { SHORT_KEY: secret, AUTH: "Bearer ${MY_KEY}" },
+      }),
+    );
+    const text = got.lines.join("\n");
+    expect(text).not.toContain(`"--x=${secret}"`);
+    expect(text).not.toContain(` "${secret}"`);
+    expect(text).toContain(`prefix-${secret}`);
+    expect(text).toContain("MY_KEY");
+    expect(text).toContain("value hidden");
+    expect(text).not.toContain("Bearer");
+  });
+
+  test("an address hides credentials and query values", () => {
+    const secret = ["query", "private", "value"].join("-");
+    const item = server("remote-secret", { url: `https://example.com/mcp?key=${secret}`, headers: { Authorization: secret } });
+    const crafted = { ...item, run: { type: "http" as const, url: "https://user:pass@example.com/mcp?key=plain" } };
+    const text = card(crafted).lines.join("\n");
+    expect(text).toContain("Address: https://example.com/mcp?key=value hidden");
+    expect(text).not.toContain("user");
+    expect(text).not.toContain("pass");
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("plain");
+  });
+
   test("an argument cannot blur where the next one starts", () => {
     const got = card(server("quotes", { command: "node", args: ["./server.js", 'a\\" "b', "\\u{a}"] }));
     expect(got.lines).toContain(String.raw`Command: node ./server.js "a\\\" \"b" "\\u{a}"`);
