@@ -42,6 +42,7 @@ export interface SessionAllow {
   kind: "human" | "agent" | null;
   channel: "pipe" | "stdio";
   human: boolean;
+  mcpDefHash?: string;
 }
 
 export interface UnsentPrompt {

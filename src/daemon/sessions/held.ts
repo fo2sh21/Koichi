@@ -19,7 +19,15 @@ import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type Sess
 /** Smart mode parks asks for the end, except a call the person already allowed for the session: that one runs at once. */
 export function smartOpts(session: SessionRecord): { smart?: true; holdAsks?: (ask: HoldAsk) => boolean } {
   if (!isSmartMode(session)) return {};
-  return { smart: true, holdAsks: (ask) => !session.sessionAllows.has(ask.argHash) };
+  return {
+    smart: true,
+    holdAsks: (ask) => {
+      const allow = session.sessionAllows.get(ask.argHash);
+      if (!allow) return true;
+      // A session allow tied to an MCP definition hash must never skip holding on argHash alone.
+      return allow.mcpDefHash !== undefined;
+    },
+  };
 }
 
 function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction {

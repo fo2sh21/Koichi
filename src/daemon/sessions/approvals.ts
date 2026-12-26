@@ -265,7 +265,16 @@ export async function respondApproval(
   if (params.decision !== "deny") ensureTurnExecBase(deps, session, turn);
   if (params.decision === "session" || params.decision === "session_grant") {
     if (params.decision === "session_grant" && pend.kind === "amendment") session.envelopeRun = turn.runId;
-    if (params.decision === "session") session.sessionAllows.set(pend.argHash, { askId: params.askId, clientId: provenance.clientId, kind: provenance.kind, channel: provenance.channel, human: provenance.human });
+    if (params.decision === "session") {
+      session.sessionAllows.set(pend.argHash, {
+        askId: params.askId,
+        clientId: provenance.clientId,
+        kind: provenance.kind,
+        channel: provenance.channel,
+        human: provenance.human,
+        ...(pend.mcpDefHash !== undefined ? { mcpDefHash: pend.mcpDefHash } : {}),
+      });
+    }
   }
   logAnswer(deps, turn.runId, params.askId, params.decision, provenance);
   session.answeredAsks.add(params.askId);
@@ -317,6 +326,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   if (!turn || !pend || (pend.kind !== "tool" && pend.kind !== "amendment")) return false;
   const allow = session.sessionAllows.get(pend.argHash);
   if (!allow || (isHumanOnlyAsk(pend) && !allow.human)) return false;
+  if ((allow.mcpDefHash !== undefined || pend.mcpDefHash !== undefined) && allow.mcpDefHash !== pend.mcpDefHash) return false;
   const proposal = readProposalArgs(deps.db, pend.proposalEventId);
   if (!proposal || repeatRefused(sessionRegistry(deps, session), pend, proposal)) return false;
   ensureTurnExecBase(deps, session, turn);

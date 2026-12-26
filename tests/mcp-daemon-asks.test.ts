@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectLocal, type DaemonClient } from "../src/client/index.ts";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
-import { openLog } from "../src/core/event-log.ts";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { Fanout } from "../src/daemon/fanout.ts";
+import { applySessionAllow, respondApproval } from "../src/daemon/sessions/approvals.ts";
+import { smartOpts } from "../src/daemon/sessions/held.ts";
+import { SessionStore } from "../src/daemon/sessions/store.ts";
+import { argHash } from "../src/gateway/grants.ts";
 import { fingerprint, generateKeyPair } from "../src/daemon/auth/handshake.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { openAllowedTools } from "../src/mcp/allowed.ts";
@@ -290,6 +295,70 @@ describe("daemon MCP asks, outside list, and always-allow", () => {
       db.close();
     }
   }, 15000);
+
+  test("session allow carries mcpDefHash and refuses changed or missing hash", async () => {
+    const root = tempDir("koichi-mcp-session-allow-hash-");
+    const stateDir = join(root, "state");
+    const projectRoot = join(root, "project");
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(projectRoot, { recursive: true });
+
+    const db = openLog(join(stateDir, "harness.db"));
+    const sessions = new SessionStore(db);
+    const fanout = new Fanout({ db, sessions, pollMs: 60_000 });
+    try {
+      const session = sessions.create({ projectRoot, mode: "smart" });
+      const runId = sessions.beginTurn(session.sessionId).runId;
+      startRun(db, runId, { tier: "direct", profile: "coding" });
+      const prop = appendEvent(db, runId, "tool.proposed", { nodeId: "n1", tool: "read_file", args: { path: "a.txt" } }, { actor: "kernel" });
+      const hash = argHash("read_file", { path: "a.txt" });
+      const deps = { db, sessions, fanout, stateDir, catalog: defaultCatalog() };
+      const ctx = {
+        connectionId: "c1",
+        channel: "pipe" as const,
+        client: { clientId: "h1", name: "owner", kind: "human" as const, scopes: ["read", "operate", "approve", "admin"] as ("read" | "operate" | "approve" | "admin")[], projects: [] },
+        closed: false,
+        bufferedBytes: () => 0,
+        sendNotification: () => {},
+        close: () => {},
+      };
+      session.turn = {
+        runId,
+        controller: new AbortController(),
+        phase: "waiting",
+        pendingAsk: { askId: `p${prop.id}`, argHash: hash, proposalEventId: prop.id, kind: "tool", tool: "read_file", mcpDefHash: "hash-a" },
+        execBase: { mode: "build", projectRoot, stateDir, registry: defaultCatalog().base },
+        settled: Promise.resolve(),
+      };
+      const res = await respondApproval(
+        deps,
+        { sessionId: session.sessionId, askId: `p${prop.id}`, argHash: hash, decision: "session" },
+        ctx,
+      );
+      expect(res.accepted).toBe(true);
+      expect(session.sessionAllows.get(hash)?.mcpDefHash).toBe("hash-a");
+      expect(smartOpts(session).holdAsks?.({ tool: "read_file", argHash: hash })).toBe(true);
+
+      session.turn = {
+        runId,
+        controller: new AbortController(),
+        phase: "waiting",
+        pendingAsk: { askId: "p-changed", argHash: hash, proposalEventId: prop.id, kind: "tool", tool: "read_file", mcpDefHash: "hash-b" },
+        execBase: { mode: "build", projectRoot, stateDir, registry: defaultCatalog().base },
+        settled: Promise.resolve(),
+      };
+      expect(applySessionAllow(deps, session)).toBe(false);
+
+      session.turn.pendingAsk = { askId: "p-missing", argHash: hash, proposalEventId: prop.id, kind: "tool", tool: "read_file" };
+      expect(applySessionAllow(deps, session)).toBe(false);
+
+      session.turn.pendingAsk = { askId: "p-same", argHash: hash, proposalEventId: prop.id, kind: "tool", tool: "read_file", mcpDefHash: "hash-a" };
+      expect(applySessionAllow(deps, session)).toBe(true);
+    } finally {
+      fanout.close();
+      db.close();
+    }
+  });
 
   test("session_grant covers a server tool for the session without writing allowed.json, and always refuses non-MCP tools", async () => {
     const root = tempDir("koichi-mcp-daemon-session-grant-");
