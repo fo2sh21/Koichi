@@ -115,6 +115,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
       ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
       ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
+      ...(live.op.skills ? { skillChecks: live.op.skills } : {}),
       ...(reviewer ? { reviewer } : {}),
       ...cgOpts,
       registry,

@@ -666,6 +666,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+        ...(op.skills ? { skillChecks: op.skills } : {}),
         ...resumeTools,
         registry: resumeReg,
         permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
