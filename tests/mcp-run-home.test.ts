@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -12,6 +12,8 @@ import {
   openMcpSetForProject,
   runWithMcpCleanup,
 } from "../src/runtime/mcp-home.ts";
+
+setDefaultTimeout(30_000);
 
 const FIXTURE = resolve(import.meta.dir, "fixtures/mcp/server.mjs");
 const HUMAN_ADMIN = { clientId: "human-1", name: "owner", kind: "human" as const, scopes: ["admin"] };

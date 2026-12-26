@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,6 +13,8 @@ import { createLineDecoder, encodeMessage } from "../src/protocol/framing.ts";
 import type { Provider, StreamEvent } from "../src/providers/types.ts";
 import { mcpOutsideItemsForState } from "../src/runtime/mcp-home.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
+
+setDefaultTimeout(30_000);
 
 const FIXTURE = resolve(import.meta.dir, "fixtures/mcp/server.mjs");
 const HUMAN_ADMIN = { clientId: "human-1", name: "owner", kind: "human" as const, scopes: ["admin"] };

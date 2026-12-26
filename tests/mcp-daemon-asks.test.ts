@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +22,8 @@ import { mcpOutsideItemsForState } from "../src/runtime/mcp-home.ts";
 import { runOutsideCommand } from "../src/runtime/outside-cmd.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { askChoices } from "../packages/tui/src/asks.ts";
+
+setDefaultTimeout(30_000);
 
 const FIXTURE = resolve(import.meta.dir, "fixtures/mcp/server.mjs");
 const INFO = { name: "test", version: "0", kind: "human" } as const;

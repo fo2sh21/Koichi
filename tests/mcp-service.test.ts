@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,8 @@ import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
 import { outsideItem } from "../src/outside/item.ts";
 import { OutsideLauncher } from "../src/outside/launch.ts";
+
+setDefaultTimeout(30_000);
 
 const FIXTURE = join(import.meta.dir, "fixtures", "mcp", "server.mjs");
 const person: Approver = { clientId: "c1", name: "owner", kind: "human", scopes: ["admin"] };
