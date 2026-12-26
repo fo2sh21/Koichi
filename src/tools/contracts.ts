@@ -1,5 +1,5 @@
-import type { z } from "zod";
 import type { SqlDb } from "../core/sqlite.ts";
+import type { ToolInputIssue, ToolInputSchema } from "./input-schema.ts";
 import type { SeenSpan } from "./seen-reads.ts";
 
 export type ToolTier = "read" | "write" | "spawn" | "network" | "gui" | "opaque" | "config" | "persistent";
@@ -152,7 +152,7 @@ export interface ToolDef {
   version?: string;
   // No volatile content: it is hashed into the registry version.
   description: string;
-  inputSchema: z.ZodType;
+  inputSchema: ToolInputSchema;
   schemaVersion: number;
   tier: ToolTier;
   effectClass?: EffectClass;
@@ -187,16 +187,16 @@ export function toolOutputSource(def: Pick<ToolDef, "taintsOutput">, args: unkno
 }
 
 // The semantic reason must win: tests and logs pin the existing deny strings.
-export function schemaDenyReason(issues: readonly z.core.$ZodIssue[], semanticReason: string | null): string {
+export function schemaDenyReason(issues: readonly ToolInputIssue[], semanticReason: string | null): string {
   if (semanticReason) return semanticReason;
-  const unknown = issues.flatMap((i) => (i.code === "unrecognized_keys" ? i.keys : []));
+  const unknown = issues.flatMap((i) => (i.code === "unrecognized_keys" ? (i.keys ?? []) : []));
   if (unknown.length > 0) return `unknown argument${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`;
   const first = issues[0];
   const at = first && first.path.length > 0 ? first.path.join(".") : "args";
   return `invalid argument ${at}`;
 }
 
-export function schemaIssueDetail(issues: readonly z.core.$ZodIssue[]): string {
+export function schemaIssueDetail(issues: readonly ToolInputIssue[]): string {
   return issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
 }
 
@@ -211,7 +211,7 @@ export function schemaCheck(
 }
 
 export function deriveValidate(
-  inputSchema: z.ZodType,
+  inputSchema: ToolInputSchema,
   semantic: (args: unknown, projectRoot: string) => string | null,
 ): ToolDef["validate"] {
   return (args, projectRoot) => {

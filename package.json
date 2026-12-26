@@ -30,7 +30,9 @@
   },
   "dependencies": {
     "@earendil-works/pi-codemode": "1.7.0",
+    "ajv": "8.20.0",
     "quickjs-wasi": "3.6.2",
+    "re2js": "2.13.1",
     "tree-sitter-wasms": "0.1.13",
     "web-tree-sitter": "0.22.6",
     "zod": "4.6.7"
