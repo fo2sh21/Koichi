@@ -31,7 +31,7 @@ export interface InspectOptions {
   /** The folder of the running session, whose programs a bare name must never find. */
   readonly projectRoot: string;
   readonly env?: NodeJS.ProcessEnv;
-  /** Only for checks of a running program; starts never pass this. */
+  /** Only for checks of a running program, which read `codeHash` alone: data files are skipped. Starts never pass this. */
   readonly codeFileCache?: Map<string, { signature: string; digest: string }>;
 }
 
@@ -248,6 +248,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const interpreter = INTERPRETER.test(programKey);
   const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
   const addFile = (label: string, abs: string, code = false): void => {
+    if (!code && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
     let digest: string | undefined;

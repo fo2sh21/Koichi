@@ -296,6 +296,26 @@ describe("the code hash covers files that hold code, never data", () => {
     expect(codeAppeared.codeHash).not.toBe(absent.codeHash);
   });
 
+  test("the running check skips data files and still sees changed code", () => {
+    const project = mkdtempSync(join(base, "skip-data-"));
+    writeFileSync(join(project, "main.mjs"), "// one\n");
+    writeFileSync(join(project, "data.db"), "rows");
+    const item = outsideItem(
+      "mcp-server",
+      "skip-data",
+      { command: "node", args: ["./main.mjs", "--db", "./data.db"] },
+      { layer: "project", definedIn: ".koichi/config.json", projectRoot: project },
+    );
+    const full = inspectItem(item, { projectRoot: project });
+    const codeFileCache = new Map<string, { signature: string; digest: string }>();
+    const live = inspectItem(item, { projectRoot: project, codeFileCache });
+    expect(Object.keys(full.parts)).toContain("file data.db");
+    expect(Object.keys(live.parts)).not.toContain("file data.db");
+    expect(live.codeHash).toBe(full.codeHash);
+    writeFileSync(join(project, "main.mjs"), "// two, longer\n");
+    expect(inspectItem(item, { projectRoot: project, codeFileCache }).codeHash).not.toBe(full.codeHash);
+  });
+
   test("a local package path counts as code", () => {
     const dir = mkdtempSync(join(base, "local-pkg-"));
     const project = join(dir, "project");
