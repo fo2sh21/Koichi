@@ -1,0 +1,147 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { killProcessTree } from "../tools/run_cmd/kill.ts";
+
+const STDERR_KEEP = 16_384;
+const OUTPUT_GRACE_MS = 500;
+const STOP_WAIT_MS = 5_000;
+
+export interface ProcessSpec {
+  file: string;
+  args: readonly string[];
+  cwd: string;
+  env: Record<string, string>;
+  /** Must call `ready()` within this time, or the program is stopped. */
+  startLimitMs: number;
+  onOutput(chunk: Buffer): void;
+}
+
+export interface CallLimits {
+  limitMs: number;
+  /** Longest time without a byte of output while the call is open. */
+  stallMs: number;
+  maxOutputBytes: number;
+}
+
+export class OutsideProcessError extends Error {}
+
+/** One running outside program. Any broken limit stops its whole process tree. */
+export class OutsideProcess {
+  readonly exited: Promise<void>;
+  private readonly child: ChildProcess;
+  private readonly startTimer: ReturnType<typeof setTimeout>;
+  private readonly waiting = new Set<(error: OutsideProcessError) => void>();
+  private readonly outputListeners = new Set<(bytes: number) => void>();
+  private stderr = Buffer.alloc(0);
+  private ended: string | null = null;
+  private stopping: Promise<void> | null = null;
+  private code: number | null = null;
+
+  constructor(spec: ProcessSpec) {
+    this.child = spawn(spec.file, [...spec.args], {
+      cwd: spec.cwd,
+      env: spec.env,
+      shell: false,
+      windowsHide: true,
+      detached: process.platform !== "win32",
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    this.exited = new Promise((done) => {
+      const end = (why: string): void => {
+        clearTimeout(this.startTimer);
+        this.fail(why);
+        done();
+      };
+      this.child.once("error", (e) => end(`could not start: ${e.message}`));
+      this.child.once("exit", (code, signal) => {
+        this.code = code;
+        // Its own children may outlive it; on POSIX they still share its process group.
+        if (process.platform !== "win32" && this.child.pid) void killProcessTree([this.child.pid]);
+        const finish = (): void => {
+          clearTimeout(grace);
+          end(`ended with ${signal ?? `code ${code}`}`);
+        };
+        // Its last output can arrive after "exit", but a left-over child can hold the pipe open forever.
+        const grace = setTimeout(finish, OUTPUT_GRACE_MS);
+        this.child.once("close", finish);
+      });
+    });
+    this.child.stdin!.on("error", () => {});
+    this.child.stdout!.on("data", (chunk: Buffer) => {
+      for (const listener of this.outputListeners) listener(chunk.length);
+      if (this.ended === null) spec.onOutput(chunk);
+    });
+    this.child.stderr!.on("data", (chunk: Buffer) => {
+      this.stderr = Buffer.concat([this.stderr, chunk]).subarray(-STDERR_KEEP);
+      for (const listener of this.outputListeners) listener(0);
+    });
+    this.startTimer = setTimeout(() => void this.stop(`did not start within ${spec.startLimitMs} ms`), spec.startLimitMs);
+  }
+
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  /** Why the program is no longer usable, or null while it is. */
+  get endReason(): string | null {
+    return this.ended;
+  }
+
+  get exitCode(): number | null {
+    return this.code;
+  }
+
+  stderrTail(): string {
+    return this.stderr.toString("utf8");
+  }
+
+  ready(): void {
+    clearTimeout(this.startTimer);
+  }
+
+  write(data: string): void {
+    if (this.ended !== null) throw new OutsideProcessError(this.ended);
+    this.child.stdin!.write(data);
+  }
+
+  /** Waits for `answer` within the limits, and fails at once when the program ends or is stopped. */
+  async call<T>(answer: Promise<T>, limits: CallLimits): Promise<T> {
+    if (this.ended !== null) throw new OutsideProcessError(this.ended);
+    let fail!: (error: OutsideProcessError) => void;
+    const failed = new Promise<never>((_, reject) => (fail = reject));
+    const limit = setTimeout(() => void this.stop(`a call took longer than ${limits.limitMs} ms`), limits.limitMs);
+    const newStall = () => setTimeout(() => void this.stop(`a call was silent for ${limits.stallMs} ms`), limits.stallMs);
+    let stall = newStall();
+    let bytes = 0;
+    const onOutput = (n: number): void => {
+      clearTimeout(stall);
+      stall = newStall();
+      bytes += n;
+      if (bytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+    };
+    this.waiting.add(fail);
+    this.outputListeners.add(onOutput);
+    try {
+      return await Promise.race([answer, failed]);
+    } finally {
+      clearTimeout(limit);
+      clearTimeout(stall);
+      this.waiting.delete(fail);
+      this.outputListeners.delete(onOutput);
+    }
+  }
+
+  stop(why: string): Promise<void> {
+    if (this.stopping) return this.stopping;
+    clearTimeout(this.startTimer);
+    const running = this.ended === null && this.child.pid !== undefined;
+    this.fail(why);
+    this.stopping = running ? killProcessTree([this.child.pid!]).then(() => Promise.race([this.exited, new Promise<void>((r) => setTimeout(r, STOP_WAIT_MS).unref())])) : Promise.resolve();
+    return this.stopping;
+  }
+
+  private fail(why: string): void {
+    if (this.ended !== null) return;
+    this.ended = why;
+    for (const reject of this.waiting) reject(new OutsideProcessError(why));
+  }
+}
