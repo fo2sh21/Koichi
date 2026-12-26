@@ -64,6 +64,7 @@ export interface McpService extends McpSet {
   resetShownGuides(sessionId: string): void;
   mcpAllowed(tool: string, defHash: string): boolean;
   warnings(): string[];
+  rereadApproval(): void;
 }
 
 export function toolTokens(def: ToolDef): number {
@@ -307,6 +308,10 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     items: () => config.servers.map((entry) => entry.item),
     resetShownGuides: (sessionId) => { shownGuides.delete(sessionId); },
     mcpAllowed: (tool, defHash) => allowed.isAllowed(tool, defHash),
+
+    rereadApproval() {
+      for (const entry of entries.values()) conn.refreshApproval(entry, projectRoot);
+    },
 
     async stopSession(sessionId) {
       shownGuides.delete(sessionId);

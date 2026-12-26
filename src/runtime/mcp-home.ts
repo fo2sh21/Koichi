@@ -42,6 +42,7 @@ export interface OpenMcpSetOptions {
 export interface SessionMcp extends McpService {
   readonly serverCount: number;
   sync(config: McpConfig): boolean;
+  rereadServerApproval(name: string): void;
   waitPendingCloses(): Promise<void>;
 }
 
@@ -248,6 +249,12 @@ export function createSessionMcp(opts: {
     },
 
     sync,
+    rereadServerApproval(name) {
+      slots.get(name)?.service.rereadApproval();
+    },
+    rereadApproval() {
+      for (const slot of slots.values()) slot.service.rereadApproval();
+    },
     waitPendingCloses,
 
     promptServers() {

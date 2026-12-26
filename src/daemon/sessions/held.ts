@@ -119,6 +119,9 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
         client: ctx.client,
       });
       if (!approved.ok) outcome = approved.code;
+      if (approved.ok && outsideRef.kind === "mcp-server") {
+        session.mcp?.rereadServerApproval(outsideRef.name);
+      }
     }
     if (outcome === "accepted" && call) {
       appendEvent(deps.db, session.sessionId, "held.answered", { heldId: call.id, decision, ...(reason ? { reason } : {}), provenance }, { actor: "user" });
