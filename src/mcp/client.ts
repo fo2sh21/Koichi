@@ -330,8 +330,21 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
   };
 
   const connectAbort = new AbortController();
-  const onCallerAbort = () => connectAbort.abort(opts.signal?.reason);
-  opts.signal?.addEventListener("abort", onCallerAbort, { once: true });
+  let rejectCancelled: ((err: Error) => void) | null = null;
+  const cancelledPromise = new Promise<never>((_, reject) => {
+    rejectCancelled = reject;
+  });
+  void cancelledPromise.catch(() => {});
+  let cancelled = false;
+  const onCallerAbort = () => {
+    if (cancelled) return;
+    cancelled = true;
+    connectAbort.abort(opts.signal?.reason);
+    void transport.terminate().catch(() => {});
+    rejectCancelled?.(new McpServerError("starting the server was cancelled"));
+  };
+  if (opts.signal?.aborted) onCallerAbort();
+  else opts.signal?.addEventListener("abort", onCallerAbort, { once: true });
 
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
@@ -340,18 +353,20 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
       timedOut = true;
       const err = new McpServerError(`the server did not finish starting within ${limits.handshakeTimeoutMs} ms`);
       connectAbort.abort(err);
+      void transport.terminate().catch(() => {});
       reject(err);
     }, limits.handshakeTimeoutMs);
   });
 
   try {
-    await Promise.race([
-      client.connect(transport, {
-        timeout: limits.handshakeTimeoutMs,
-        signal: connectAbort.signal,
-      }),
-      deadlinePromise,
-    ]);
+    const connectPromise = client.connect(transport, {
+      timeout: limits.handshakeTimeoutMs,
+      signal: connectAbort.signal,
+    });
+    void connectPromise.catch(() => {});
+    if (opts.signal?.aborted) onCallerAbort();
+    await Promise.race([connectPromise, cancelledPromise, deadlinePromise]);
+    if (cancelled || opts.signal?.aborted) throw new McpServerError("starting the server was cancelled");
     transport.ready();
   } catch (err) {
     await transport.terminate().catch(() => {});
@@ -360,7 +375,7 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
     if (timedOut) {
       throw new McpServerError(`the server did not finish starting within ${limits.handshakeTimeoutMs} ms`);
     }
-    if (opts.signal?.aborted) {
+    if (cancelled || opts.signal?.aborted) {
       throw new McpServerError("starting the server was cancelled");
     }
     const msg = cleanErrorText(err instanceof Error ? err.message : String(err), limits.maxErrorChars);
