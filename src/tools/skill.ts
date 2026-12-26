@@ -28,6 +28,7 @@ export const skillTool: ToolDef = {
   schemaVersion: 1,
   tier: "read",
   effectClass: "read",
+  concurrency: "serial",
   reversibility: "reversible",
   outputSource: "project_file",
   validate: deriveValidate(skillInputSchema, () => null),

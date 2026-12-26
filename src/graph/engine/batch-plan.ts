@@ -38,6 +38,12 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
     readSet: rc.readSet,
     ...(rc.opts.projectGrants ? { projectGrants: rc.opts.projectGrants } : {}),
     ...(rc.opts.permissions ? { permissions: rc.opts.permissions } : {}),
+    ...(rc.opts.skills
+      ? {
+          refusedSkillFile: (abs: string) => rc.opts.skills!.refusedFile(abs),
+          allowedSkillRoots: rc.opts.skills.allowedSkillRoots(),
+        }
+      : {}),
     ...(rc.opts.smart === true ? { smart: true as const } : {}),
     ...(rc.opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),

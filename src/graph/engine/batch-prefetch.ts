@@ -41,6 +41,7 @@ export function startGroupPrefetch(
     const def = registry.tools.get(prop.tool);
     if (!def || concurrencyOf(def) !== "parallel") continue;
     if (verdict.classification?.readOnly === false) continue;
+    const skills = rc.opts.skills;
     const promise = Promise.resolve().then(() =>
       def.run(frozenArgs, {
         projectRoot: rc.opts.projectRoot,
@@ -51,6 +52,12 @@ export function startGroupPrefetch(
         allowedTools: rc.currentEnvelope.allowedTools,
         knownTools: [...registry.tools.keys()],
         ...(editPolicy !== undefined ? { editPolicy } : {}),
+        ...(skills
+          ? {
+              refusedSkillFile: (abs: string) => skills.refusedFile(abs),
+              ...(prop.tool === "read_file" ? { allowedSkillRoots: skills.allowedSkillRoots() } : {}),
+            }
+          : {}),
         ...(rc.opts.codeGraph?.enabled && rc.opts.codeGraph.seenReads !== false ? { seen: rc.seenReads } : {}),
       }),
     );
