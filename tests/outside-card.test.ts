@@ -141,6 +141,14 @@ describe("the approval card", () => {
     expect(card(passwordOnly).lines.join("\n")).toContain("Address: https://…@example.com/mcp");
   });
 
+  test("an address inside an argument hides its credentials", () => {
+    const secret = ["arg", "private", "value"].join("-");
+    const args = ["./server.js", `https://user:${secret}@example.com/a.tgz`, `--from=git+https://${secret}@example.com/b`, "@scope/pkg@1.2.3"];
+    const lines = card(server("arg-login", { command: "node", args })).lines;
+    expect(lines).toContain("Command: node ./server.js \"https://…@example.com/a.tgz\" \"--from=git+https://…@example.com/b\" @scope/pkg@1.2.3");
+    expect(lines.join("\n")).not.toContain(secret);
+  });
+
   test("an argument cannot blur where the next one starts", () => {
     const got = card(server("quotes", { command: "node", args: ["./server.js", 'a\\" "b', "\\u{a}"] }));
     expect(got.lines).toContain(String.raw`Command: node ./server.js "a\\\" \"b" "\\u{a}"`);

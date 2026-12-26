@@ -22,6 +22,7 @@ const REFERENCE_ONLY = /^\$\{[^}]*\}$/;
 const SECRET_SETTING = /(?:header|headers|env|authorization|token|secret|password|passwd|key|cookie)/i;
 const MARK = "\u0000hidden\u0000";
 const WARNING_TAIL = ", so what runs can change without a new question";
+const ADDRESS_LOGIN = /(:[\\/]{2})[^\s\\/?#]*@/g;
 const PROJECT_TAIL = "; a project item must name one";
 const FIXED_PROBLEMS = new Set([
   "no container image with a @sha256 digest right after its simple flags",
@@ -167,7 +168,8 @@ function makeRedactor(item: OutsideItem): Redactor {
   const shortValues = [...short];
   const finish = (replaced: string, hit: boolean): Shown => {
     const marked = replaced.includes(MARK);
-    return { text: marked ? replaced.split(MARK).join("value hidden") : replaced, hidden: hit || marked };
+    const shown = replaced.replace(ADDRESS_LOGIN, "$1…@");
+    return { text: shown.split(MARK).join("value hidden"), hidden: hit || marked };
   };
   const replaceLong = (value: string): { text: string; hit: boolean } => {
     if (!long) return { text: value, hit: false };
