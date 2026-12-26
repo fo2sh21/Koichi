@@ -60,6 +60,7 @@ function stringMap(raw: unknown, what: string, nameRule: RegExp, fail: (why: str
   const seen = new Set<string>();
   for (const [name, value] of Object.entries(raw)) {
     if (!nameRule.test(name)) fail(`${what} has a bad name ${JSON.stringify(name)}`);
+    if (what === "env" && /^koichi_/i.test(name)) fail(`${what} ${name} may not use Koichi's own variable ${name}`);
     if (seen.has(name.toLowerCase())) fail(`${what} names ${name} twice`);
     seen.add(name.toLowerCase());
     if (typeof value !== "string" || /[\0\r\n]/.test(value)) fail(`${what} ${name} must be one line of text`);

@@ -17,3 +17,14 @@ test("project hook refuses auto-approve job regardless of case or spaces", () =>
     outsideItem("hook", "h", { command: "node", job: "format" }, { layer: "project", definedIn: "c", projectRoot: process.cwd() }),
   ).not.toThrow();
 });
+
+test("refuses KOICHI_ variable names in env", () => {
+  for (const key of ["KOICHI_HOME", "koichi_state"]) {
+    expect(() =>
+      outsideItem("mcp-server", "s", { command: "node", env: { [key]: "1" } }, { layer: "user", definedIn: "c" }),
+    ).toThrow("Koichi's own");
+  }
+  expect(() =>
+    outsideItem("mcp-server", "s", { command: "node", env: { APP_KOICHI_MODE: "1" } }, { layer: "user", definedIn: "c" }),
+  ).not.toThrow();
+});
