@@ -331,7 +331,7 @@ export function isWin32MsysCriticalPath(rawPath: string): boolean {
 
 export function mapMsysWinPath(rawPath: string): string {
   if (process.platform !== "win32") return rawPath;
-  const m = /^\/([a-zA-Z])(?:[\\/](.*))?$/.exec(rawPath);
+  const m = /^\/(?:cygdrive[\\/])?([a-zA-Z])(?:[\\/](.*))?$/i.exec(rawPath);
   if (!m) return rawPath;
   const rest = (m[2] ?? "").replace(/\//g, "\\");
   return `${m[1]!.toUpperCase()}:\\${rest}`;

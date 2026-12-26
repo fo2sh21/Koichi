@@ -7,8 +7,8 @@ import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { mapMsysWinPath } from "../path-policy.ts";
 import { norm as normPath, sanitizePathInput } from "../paths.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
-import { wrappedArgvs } from "./keystore-unwrap.ts";
 import { exeBaseOf } from "./table.ts";
+import { walkCommandArgvs } from "./write-targets.ts";
 
 function endpointFor(stateDir: string | undefined): string | null {
   try {
@@ -191,9 +191,12 @@ export function channelDenyReason(
 ): string | null {
   const liveDir = ctx.stateDir ?? defaultStateDir();
   const endpoint = endpointFor(ctx.stateDir);
-  const candidates = [argv, ...wrappedArgvs(argv)];
+  const candidates: Array<{ argv: readonly string[]; cwd: string | null }> = [];
+  walkCommandArgvs(argv, ctx.cwdAbs, (candidate, cwd) => {
+    candidates.push({ argv: candidate, cwd });
+  });
   const npmValidatedTails = new Set<string>();
-  for (const candidate of candidates) {
+  for (const { argv: candidate, cwd } of candidates) {
     for (const token of candidate) {
       if (endpoint && namesLiveEndpoint(token, endpoint)) {
         return "run_cmd may not name the live daemon endpoint";
@@ -202,7 +205,7 @@ export function channelDenyReason(
         return "run_cmd may not name the live daemon endpoint";
       }
     }
-    const cliIdx = harnessCliIndex(candidate, ctx.cwdAbs);
+    const cliIdx = harnessCliIndex(candidate, cwd ?? undefined);
     if (cliIdx >= 0 && !npmValidatedTails.has(JSON.stringify(candidate))) {
       const isNpm = cleanExeBase(candidate[0]!) === "npm";
       // Inline code is what runs here, so cli.ts is only an argument; first place only, where the flag cannot be another flag's value.
@@ -227,7 +230,10 @@ export function channelDenyReason(
         return "run_cmd may not pass an unsafe --state-dir";
       }
       const mapped = mapMsysWinPath(flag.value);
-      const resolved = isAbsolute(mapped) ? mapped : resolve(ctx.cwdAbs, mapped);
+      if (!isAbsolute(mapped) && cwd === null) {
+        return "run_cmd may not pass a relative --state-dir after an unknown directory change";
+      }
+      const resolved = isAbsolute(mapped) ? mapped : resolve(cwd!, mapped);
       if (sameDir(resolved, liveDir)) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
       }
