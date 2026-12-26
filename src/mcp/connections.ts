@@ -1,6 +1,6 @@
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
-import { openMcpClient, type OpenMcpClientLimits } from "./client.ts";
+import { openMcpClient, terminateMcpClient, type OpenMcpClientLimits } from "./client.ts";
 import type { McpCallContext, McpClient, McpDefinitionStore, McpRemembered, McpServerEntry } from "./types.ts";
 
 export interface McpConnectionsOptions {
@@ -46,7 +46,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       clientHashes.delete(key);
       toClose.push(client);
     }
-    await Promise.allSettled(toClose.map((c) => c.close()));
+    await Promise.allSettled(toClose.map((c) => terminateMcpClient(c)));
   };
 
   const stopListening = approvals.onRemoved((kind, name) => {
@@ -102,7 +102,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     const client = clients.get(key);
     clients.delete(key);
     clientHashes.delete(key);
-    if (client) await client.close().catch(() => {});
+    if (client) await terminateMcpClient(client).catch(() => {});
   };
 
   const ensureClient = async (entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }> => {

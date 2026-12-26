@@ -6,6 +6,7 @@ import { stopOrphansOf } from "./windows-orphans.ts";
 const STDERR_KEEP = 16_384;
 const OUTPUT_GRACE_MS = 500;
 const STOP_WAIT_MS = 5_000;
+const GRACEFUL_STOP_WAIT_MS = 2_000;
 const IDLE_LIMIT_BYTES = 8 * 1024 * 1024;
 const IDLE_LIMIT_WINDOW_MS = 60_000;
 const IDLE_LIMIT_REASON = "wrote more than 8 MB of output in a minute outside a call";
@@ -53,6 +54,8 @@ export class OutsideProcess {
   private stderr = Buffer.alloc(0);
   private ended: string | null = null;
   private stopping: Promise<void> | null = null;
+  private forcedStop = false;
+  private wakeGrace: (() => void) | null = null;
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
   private code: number | null = null;
@@ -197,16 +200,61 @@ export class OutsideProcess {
   }
 
   stop(why: string): Promise<void> {
-    if (this.stopping) return this.stopping;
+    return this.beginStop(why, true);
+  }
+
+  /** Closes the program's input, waits up to two seconds for it to exit, then stops its whole tree. */
+  stopGracefully(why: string): Promise<void> {
+    return this.beginStop(why, false);
+  }
+
+  private beginStop(why: string, immediate: boolean): Promise<void> {
+    if (this.stopping) {
+      if (immediate && !this.forcedStop) {
+        this.forcedStop = true;
+        this.wakeGrace?.();
+      }
+      return this.stopping;
+    }
+    this.forcedStop = immediate;
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
     this.fail(why);
-    this.stopping = running
-      ? killProcessTree([this.child.pid!])
-          .then(() => this.waitAtMost(this.exited, STOP_WAIT_MS))
-          .then(() => this.waitCleanup())
-      : this.waitCleanup();
+    this.stopping = this.finishStop(running);
     return this.stopping;
+  }
+
+  private async finishStop(wasRunning: boolean): Promise<void> {
+    const pid = this.child.pid;
+    if (!this.forcedStop) {
+      if (wasRunning) {
+        try {
+          this.child.stdin?.end();
+        } catch {}
+        await this.waitForExitGrace();
+        if (!this.exitSeen && pid !== undefined) await killProcessTree([pid]);
+      }
+    } else if (wasRunning && pid !== undefined) {
+      await killProcessTree([pid]);
+    }
+    await this.waitAtMost(this.exited, STOP_WAIT_MS);
+    await this.waitCleanup();
+  }
+
+  private waitForExitGrace(): Promise<void> {
+    return new Promise<void>((resolveWait) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this.wakeGrace === finish) this.wakeGrace = null;
+        resolveWait();
+      };
+      const timer = setTimeout(finish, GRACEFUL_STOP_WAIT_MS);
+      this.wakeGrace = finish;
+      void this.exited.then(finish);
+    });
   }
 
   private waitCleanup(): Promise<void> {

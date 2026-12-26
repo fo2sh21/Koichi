@@ -44,6 +44,8 @@ export interface StartOptions {
   sessionId: string;
   projectRoot: string;
   startLimitMs?: number;
+  /** Normal endings close the program's input and wait for it before killing; run() keeps the immediate stop. */
+  gracefulStop?: boolean;
   onOutput(chunk: Buffer): void;
 }
 
@@ -72,6 +74,7 @@ interface Running {
   hash: string;
   sessionId: string;
   process: OutsideProcess;
+  graceful: boolean;
 }
 
 /** The only way an outside program starts. There is no entry point that takes a bare command. */
@@ -86,7 +89,7 @@ export class OutsideLauncher {
   constructor(opts: LauncherOptions) {
     this.opts = opts;
     this.stopListening = opts.approvals.onRemoved((kind, name) => {
-      void this.stopWhere((r) => r.item.kind === kind && r.item.name === name, "its approval was removed");
+      void this.stopWhere((r) => r.item.kind === kind && r.item.name === name, "its approval was removed", true);
     });
   }
 
@@ -170,7 +173,7 @@ export class OutsideLauncher {
     }
     const workDir = ensureStateSubdir(this.opts.stateDir, "outside", `${item.kind}-${item.name}`);
     const started = new OutsideProcess({ ...seen.start, cwd: workDir, env, startLimitMs: opts.startLimitMs ?? START_LIMIT_MS, onOutput: opts.onOutput });
-    const entry: Running = { item, hash: seen.hash, sessionId: opts.sessionId, process: started };
+    const entry: Running = { item, hash: seen.hash, sessionId: opts.sessionId, process: started, graceful: opts.gracefulStop === true };
     this.running.add(entry);
     const settled = started.exited.then(() => started.stop("finished"));
     this.finishing.add(settled);
@@ -210,8 +213,12 @@ export class OutsideLauncher {
     }
   }
 
-  private async stopWhere(match: (r: Running) => boolean, why: string): Promise<void> {
-    await Promise.all([...this.running].filter(match).map((r) => r.process.stop(why)));
+  private async stopWhere(match: (r: Running) => boolean, why: string, immediate = false): Promise<void> {
+    await Promise.all(
+      [...this.running]
+        .filter(match)
+        .map((r) => (!immediate && r.graceful ? r.process.stopGracefully(why) : r.process.stop(why))),
+    );
   }
 
   /** Another Koichi process can remove an approval, and this one only sees that in the file. */
@@ -224,7 +231,7 @@ export class OutsideLauncher {
         } catch {
           return true;
         }
-      }, "its approval was removed");
+      }, "its approval was removed", true);
     }, this.opts.recheckMs ?? RECHECK_MS);
     this.recheck.unref?.();
   }

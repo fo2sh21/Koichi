@@ -87,11 +87,12 @@ export class LauncherTransport implements Transport {
       sessionId: this.opts.sessionId,
       projectRoot: this.opts.projectRoot,
       startLimitMs: this.opts.startLimitMs ?? DEFAULT_START_LIMIT_MS,
+      gracefulStop: true,
       onOutput: (chunk) => this.handleChunk(chunk),
     });
     this.proc = proc;
     void proc.exited.then(() => {
-      void this.closeWithReason(proc.endReason ?? "the server exited");
+      void this.closeWithReason(proc.endReason ?? "the server exited", undefined, true);
     });
   }
 
@@ -107,8 +108,18 @@ export class LauncherTransport implements Transport {
     return this.closeWithReason(this.reason ?? "closed");
   }
 
-  private closeWithReason(why: string, error?: Error): Promise<void> {
-    if (this.closePromise) return this.closePromise;
+  terminate(why?: string): Promise<void> {
+    return this.closeWithReason(why ?? this.reason ?? "closed", undefined, true);
+  }
+
+  private closeWithReason(why: string, error?: Error, immediate = false): Promise<void> {
+    if (this.closePromise) {
+      if (immediate && this.proc) {
+        const stop = this.proc.stop(this.reason ?? why);
+        if (!this.isClosed) void stop.catch(() => {});
+      }
+      return this.closePromise;
+    }
     this.closing = true;
     this.reason = this.reason ?? why;
     this.pending = [];
@@ -116,7 +127,7 @@ export class LauncherTransport implements Transport {
     const proc = this.proc;
     this.closePromise = (async () => {
       try {
-        if (proc) await proc.stop(this.reason ?? why);
+        if (proc) await (immediate ? proc.stop(this.reason ?? why) : proc.stopGracefully(this.reason ?? why));
       } finally {
         this.isClosed = true;
         if (error) this.onerror?.(error);
@@ -138,7 +149,7 @@ export class LauncherTransport implements Transport {
         const rest = chunk.subarray(offset);
         if (this.pendingBytes + rest.length > this.maxLineBytes) {
           const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
-          void this.closeWithReason(msg, new Error(msg));
+          void this.closeWithReason(msg, new Error(msg), true);
           return;
         }
         if (rest.length > 0) {
@@ -150,7 +161,7 @@ export class LauncherTransport implements Transport {
       const part = chunk.subarray(offset, nl);
       if (this.pendingBytes + part.length > this.maxLineBytes) {
         const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
-        void this.closeWithReason(msg, new Error(msg));
+        void this.closeWithReason(msg, new Error(msg), true);
         return;
       }
       let lineBuf: Buffer;
@@ -193,7 +204,7 @@ export class LauncherTransport implements Transport {
     this.consecutiveNonJson += 1;
     if (this.consecutiveNonJson >= this.maxConsecutiveNonJson) {
       const msg = `the server sent ${this.maxConsecutiveNonJson} unreadable lines in a row`;
-      void this.closeWithReason(msg, new Error(msg));
+      void this.closeWithReason(msg, new Error(msg), true);
     }
   }
 }

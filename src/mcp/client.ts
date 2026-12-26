@@ -150,11 +150,22 @@ class McpClientImpl implements McpClient {
   }
 
   close(): Promise<void> {
-    if (this.closePromise) return this.closePromise;
+    return this.shutdown(false);
+  }
+
+  terminate(): Promise<void> {
+    return this.shutdown(true);
+  }
+
+  private shutdown(immediate: boolean): Promise<void> {
+    if (this.closePromise) {
+      if (immediate) void this.transport.terminate().catch(() => {});
+      return this.closePromise;
+    }
     this.isClosed = true;
     this.closePromise = (async () => {
       try {
-        await this.transport.close();
+        await (immediate ? this.transport.terminate() : this.transport.close());
       } finally {
         await this.client.close().catch(() => {});
       }
@@ -223,7 +234,7 @@ class McpClientImpl implements McpClient {
         ((err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout) ||
           err instanceof OutsideProcessError);
       if (timedOut) {
-        await this.close();
+        await this.terminate();
       }
       const msg = cutText(err instanceof Error ? err.message : String(err), this.limits.maxErrorChars);
       if (!writeState.written) {
@@ -328,7 +339,7 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
     ]);
     transport.ready();
   } catch (err) {
-    await transport.close().catch(() => {});
+    await transport.terminate().catch(() => {});
     await client.close().catch(() => {});
     if (err instanceof McpServerError) throw err;
     if (timedOut) {
@@ -346,4 +357,9 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
 
   const protocol: McpProtocol = client.getProtocolEra() === "modern" ? "2026-07-28" : "legacy";
   return new McpClientImpl(opts.item.name, protocol, client, transport, limits, writeQueue, activeCalls);
+}
+
+/** Stops a client's server at once, without the normal shutdown wait. */
+export function terminateMcpClient(client: McpClient): Promise<void> {
+  return client instanceof McpClientImpl ? client.terminate() : client.close();
 }
