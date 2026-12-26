@@ -188,6 +188,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     }
     const inflight = starting.get(key);
     if (inflight) return inflight.promise;
+    if (serviceClosed) throw new Error("Koichi is shutting down.");
 
     const controller = new AbortController();
     const callerSignal = callCtx.signal;
