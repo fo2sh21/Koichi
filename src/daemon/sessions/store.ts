@@ -1,5 +1,6 @@
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { SkillSet } from "../../skills/skill-set.ts";
+import type { SessionMcp } from "../../runtime/mcp-home.ts";
 import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { appendEvent, readRun, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
@@ -32,6 +33,7 @@ export interface PendingAsk {
   tool?: string;
   outsideRoot?: boolean;
   outsideItem?: OutsideItemRef;
+  mcpDefHash?: string;
 }
 
 export interface SessionAllow {
@@ -92,6 +94,8 @@ export interface SessionRecord {
   attended?: boolean;
   /** Session SkillSet, refreshed at the start of each turn. */
   skills?: SkillSet;
+  /** Session MCP server set, reused across turns and stopped when the session ends or daemon stops. */
+  mcp?: SessionMcp;
 }
 
 export interface SessionCreate {
@@ -243,6 +247,10 @@ export class SessionStore implements SessionResolver {
       if (page.next === null) return out;
       before = page.next;
     }
+  }
+
+  liveSessions(): SessionRecord[] {
+    return [...this.live.values()];
   }
 
   list(query: SessionListQuery): { rows: SessionRecord[]; next: string | null } {

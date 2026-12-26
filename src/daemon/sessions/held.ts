@@ -3,6 +3,7 @@ import type { HoldAsk } from "../../graph/engine/dispatch-hold.ts";
 import { approveOutsideItemFromClient, canApproveOutsideItem, parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
+import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { askTitle } from "../ask-title.ts";
@@ -75,7 +76,11 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
     if (outcome === "accepted" && call && decision === "yes" && outsideRef) {
       const items = deps.outsideItems
         ? deps.outsideItems(session.projectRoot)
-        : [...skillOutsideItemsForProject(deps.stateDir, session.projectRoot), ...guideOutsideItemsForState(deps.stateDir)];
+        : [
+            ...skillOutsideItemsForProject(deps.stateDir, session.projectRoot),
+            ...guideOutsideItemsForState(deps.stateDir),
+            ...mcpOutsideItemsForState(deps.stateDir, session.projectRoot),
+          ];
       const approved = approveOutsideItemFromClient({
         stateDir: deps.stateDir,
         projectRoot: session.projectRoot,

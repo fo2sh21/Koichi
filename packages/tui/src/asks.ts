@@ -4,7 +4,7 @@ import type { OpenAsk, TuiStore } from "./store.ts";
 import { isDiffTruncated, isReasonTruncated } from "./review.ts";
 import type { InputView } from "./views/input.ts";
 
-export type Decision = "once" | "run" | "session_grant" | "session" | "deny";
+export type Decision = "once" | "run" | "session_grant" | "session" | "always" | "deny";
 
 export interface AskChoice {
   key: string;
@@ -22,8 +22,9 @@ export function askChoices(ask: OpenAsk): AskChoice[] {
   return [
     { key: "1", label: "Allow once", decision: "once" },
     ...(ask.grantable === false ? [] : [{ key: "2", label: "Allow for the rest of this turn", decision: "run" as const }]),
-    ...(ask.sessionAllowable === false || (ask.sessionAllowable === true && ask.grantable === false) ? [] : [{ key: "5", label: "Allow for the rest of this session", decision: "session_grant" as const }]),
+    ...(ask.alwaysAllowable === true || !(ask.sessionAllowable === false || (ask.sessionAllowable === true && ask.grantable === false)) ? [{ key: "5", label: "Allow for the rest of this session", decision: "session_grant" as const }] : []),
     ...(ask.sessionAllowable === false ? [] : [{ key: "4", label: "Allow this exact call for the session", decision: "session" as const }]),
+    ...(ask.alwaysAllowable === true ? [{ key: "6", label: "Always allow this tool", decision: "always" as const }] : []),
     { key: "3", label: "Deny", decision: "deny" },
   ];
 }

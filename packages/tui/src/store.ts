@@ -227,6 +227,7 @@ export class TuiStore {
           ...(item.choices !== undefined ? { choices: [...item.choices] } : {}),
           ...(item.grantable !== undefined ? { grantable: item.grantable } : {}),
           ...(item.sessionAllowable !== undefined ? { sessionAllowable: item.sessionAllowable } : {}),
+          ...(item.alwaysAllowable !== undefined ? { alwaysAllowable: item.alwaysAllowable } : {}),
         });
         applyReviewToAsk(this.byItem, this.asks, item.askId);
         break;

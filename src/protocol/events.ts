@@ -78,6 +78,7 @@ export const AskOpened = z.strictObject({
   choices: z.array(z.string().min(1).max(1024)).max(64).optional(),
   grantable: z.boolean().optional(),
   sessionAllowable: z.boolean().optional(),
+  alwaysAllowable: z.boolean().optional(),
 });
 
 export const AskResolved = z.strictObject({

@@ -189,7 +189,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "approvals.respond") {
         return respondApproval(
           deps,
-          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
+          params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "always" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" },
           ctx,
         );
       }
@@ -241,8 +241,15 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
       }
     },
-    close(): Promise<void> {
-      return outsideLauncher.close();
+    async close(): Promise<void> {
+      const closing: Promise<void>[] = [outsideLauncher.close()];
+      for (const session of opts.sessions.liveSessions()) {
+        const mcp = session.mcp;
+        if (!mcp) continue;
+        session.mcp = undefined;
+        closing.push(mcp.close());
+      }
+      await Promise.allSettled(closing);
     },
   };
 }

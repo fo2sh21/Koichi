@@ -3,7 +3,8 @@ import { scrubSecrets, type Actor, type LogEvent } from "../core/event-log.ts";
 import { EventItem } from "../protocol/events.ts";
 import type { ProjectOptions } from "./project.ts";
 import { askTitle } from "./ask-title.ts";
-import { alwaysAsks, sessionRepeatRefused } from "./sessions/session-allow-rule.ts";
+import { getTool } from "../tools/registry.ts";
+import { sessionGrantRefused, sessionRepeatRefused } from "./sessions/session-allow-rule.ts";
 
 export function scrubText(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -175,8 +176,14 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
 
 const VERIFY_TITLE = "This turn's changes are unverified: the harness couldn't check what its commands did. Accept the result, or reject it to end the turn as failed.";
 
-function asksAlways(opts: ProjectOptions, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
-  return opts.registry === undefined || payload["outsideItem"] !== undefined || alwaysAsks(opts.registry, strField(payload, "askScope"), proposal);
+function asksAlways(reason: string, opts: ProjectOptions, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
+  if (opts.registry === undefined) return true;
+  const kind = reason === "awaiting-amendment" ? "amendment" : strField(payload, "tool") === "ask_user" ? "ask_user" : "tool";
+  return sessionGrantRefused(
+    opts.registry,
+    { askScope: strField(payload, "askScope"), outsideItem: payload["outsideItem"] !== undefined, kind },
+    proposal,
+  );
 }
 
 function repeatRefused(payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
@@ -186,7 +193,7 @@ function repeatRefused(payload: Record<string, unknown>, proposal: { tool: strin
 }
 
 function turnGrantable(reason: string, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
-  return reason !== "awaiting-amendment" && !asksAlways(opts, payload, proposal);
+  return reason !== "awaiting-amendment" && !asksAlways(reason, opts, payload, proposal);
 }
 
 export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): EventItem | null {
@@ -217,9 +224,30 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
         proposal = opts.proposalArgs(row.parent_id);
       } catch {}
     }
+    const outsideKind = typeof payload["outsideItem"] === "object" && payload["outsideItem"] !== null
+      ? (payload["outsideItem"] as Record<string, unknown>)["kind"]
+      : undefined;
+    const mcpDefHash = strField(payload, "mcpDefHash");
+    const isMcpToolAsk =
+      reason !== "awaiting-amendment" &&
+      tool !== null &&
+      tool !== "ask_user" &&
+      payload["outsideItem"] === undefined &&
+      opts.registry !== undefined &&
+      getTool(opts.registry, tool)?.mcp !== undefined;
+    const cardLines = Array.isArray(payload["card"])
+      ? payload["card"].filter((l): l is string => typeof l === "string").map(scrubText)
+      : [];
+    const cardTitle =
+      cardLines.length > 0 && (outsideKind === "mcp-server" || mcpDefHash !== null)
+        ? [
+            ...cardLines,
+            ...(mcpDefHash !== null && outsideKind !== "mcp-server" ? [`Hash: ${mcpDefHash}`] : []),
+          ].join("\n")
+        : undefined;
     const explicit = question ?? strField(payload, "why");
     const described = proposal ? askTitle(proposal.tool, toolTitle(proposal.tool, proposal.args), strField(payload, "askScope") ?? undefined) : undefined;
-    const title = clip(explicit ?? described ?? reason, 4096) || reason;
+    const title = clip(cardTitle ?? explicit ?? described ?? reason, 4096) || reason;
     const item: Record<string, unknown> = {
       type: "ask.opened",
       askId: askIdFor(row, payload),
@@ -230,7 +258,10 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     if (tool) item["tool"] = clip(tool, 256);
     if (proposal) item["argHash"] = argHash(proposal.tool, proposal.args);
     if (proposal && tool !== "ask_user" && !turnGrantable(reason, payload, proposal, opts)) item["grantable"] = false;
-    if (proposal && tool !== "ask_user" && asksAlways(opts, payload, proposal)) item["sessionAllowable"] = !repeatRefused(payload, proposal, opts);
+    if (proposal && tool !== "ask_user" && (asksAlways(reason, opts, payload, proposal) || isMcpToolAsk)) {
+      item["sessionAllowable"] = !repeatRefused(payload, proposal, opts);
+    }
+    if (isMcpToolAsk) item["alwaysAllowable"] = true;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

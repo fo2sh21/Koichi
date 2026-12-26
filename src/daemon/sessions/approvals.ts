@@ -2,6 +2,10 @@ import { appendEvent } from "../../core/event-log.ts";
 import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
+import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
+import { openAllowedTools } from "../../mcp/allowed.ts";
+import { NotAPersonError } from "../../outside/approvals.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { resumeGraph } from "../../graph/executor.ts";
@@ -11,14 +15,13 @@ import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { sessionGrantRefused, sessionRepeatRefused } from "./session-allow-rule.ts";
 import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
-import type { ToolRegistry } from "../../tools/registry.ts";
 import type { PendingAsk, SessionRecord } from "./store.ts";
 
 export interface ApprovalAnswer {
   sessionId: string;
   askId: string;
   argHash: string;
-  decision: "once" | "run" | "session" | "session_grant" | "project" | "deny";
+  decision: "once" | "run" | "session" | "session_grant" | "project" | "always" | "deny";
   reason?: string;
   via?: string;
   autoApprovedBy?: "exec-policy";
@@ -178,6 +181,48 @@ export async function respondApproval(
       throw jsonRpcError(ERROR_CODES.invalid_state, "this call always asks; it cannot be allowed for the session");
     }
   }
+  if (params.decision === "always") {
+    const def = pend.tool ? getTool(sessionRegistry(deps, session), pend.tool) : undefined;
+    if (pend.kind !== "tool" || pend.outsideItem || !pend.tool || !pend.mcpDefHash || def?.mcp === undefined) {
+      throttleRejection(deps, session, params.askId, provenance, ctx);
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "unsupported_decision", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(ERROR_CODES.invalid_state, "only a server tool call can be always allowed");
+    }
+    if (!canApproveOutsideItem(ctx.client)) {
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human_admin", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(
+        ERROR_CODES.forbidden_scope,
+        "only a person's client with the admin scope and no folder limit can always allow a server tool",
+      );
+    }
+    const liveState = session.mcp?.toolState(pend.tool)?.state;
+    if (liveState && liveState.defHash !== pend.mcpDefHash) {
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "stale", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(ERROR_CODES.invalid_state, "this tool changed since the card was shown; look at it again");
+    }
+    try {
+      openAllowedTools(deps.stateDir).allow({
+        tool: pend.tool,
+        defHash: pend.mcpDefHash,
+        by: {
+          clientId: ctx.client!.clientId,
+          name: ctx.client!.name,
+          kind: ctx.client!.kind,
+          scopes: ctx.client!.scopes,
+          projects: ctx.client!.projects,
+        },
+      });
+    } catch (e) {
+      if (e instanceof NotAPersonError) throw jsonRpcError(ERROR_CODES.forbidden_scope, e.message);
+      throw jsonRpcError(ERROR_CODES.invalid_state, e instanceof Error ? e.message : String(e));
+    }
+  }
   if (params.decision !== "deny" && pend.outsideItem) {
     if (!canApproveOutsideItem(ctx.client)) {
       try {
@@ -190,7 +235,11 @@ export async function respondApproval(
     }
     const items = deps.outsideItems
       ? deps.outsideItems(session.projectRoot)
-      : [...skillOutsideItemsForProject(deps.stateDir, session.projectRoot), ...guideOutsideItemsForState(deps.stateDir)];
+      : [
+          ...skillOutsideItemsForProject(deps.stateDir, session.projectRoot),
+          ...guideOutsideItemsForState(deps.stateDir),
+          ...mcpOutsideItemsForState(deps.stateDir, session.projectRoot),
+        ];
     const approved = approveOutsideItemFromClient({
       stateDir: deps.stateDir,
       projectRoot: session.projectRoot,

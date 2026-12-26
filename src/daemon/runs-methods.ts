@@ -8,6 +8,7 @@ import { parseManifest } from "../graph/manifest-schema.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { Mode } from "../protocol/common.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
+import { getTool } from "../tools/registry.ts";
 import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.ts";
 import { PlanEnvelope } from "../protocol/files.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
@@ -107,7 +108,8 @@ async function handleRunsStart(
       if (!parsed.success) {
         throw jsonRpcError(ERROR_CODES.invalid_params, `invalid envelope: ${parsed.error.issues.map((i) => `${i.path.join(".") || "envelope"}: ${i.message}`).join("; ")}`);
       }
-      manifest = applyClientEnvelope(manifest, parsed.data, baseline.planEnvelope);
+      const runReg = setup.execOpts.registry ?? opts.catalog.base;
+      manifest = applyClientEnvelope(manifest, parsed.data, baseline.planEnvelope, (tool) => getTool(runReg, tool)?.mcp !== undefined);
       desugarManifest(manifest, {
         projectRoot: canonicalRoot,
         registry: setup.execOpts.registry ?? opts.catalog.base,
@@ -132,10 +134,12 @@ async function handleRunsStart(
     () => {
       graphRuns.delete(runId);
       void setup.execOpts.guides?.close();
+      void setup.execOpts.mcp?.close();
     },
     () => {
       graphRuns.delete(runId);
       void setup.execOpts.guides?.close();
+      void setup.execOpts.mcp?.close();
     },
   );
   return { runId };

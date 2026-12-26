@@ -11,6 +11,8 @@ import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
+import { createSessionMcp, loadMcpConfigForProject } from "../../runtime/mcp-home.ts";
+import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
 import type { OutsideApprovals } from "../../outside/approvals.ts";
 import type { OutsideLauncher } from "../../outside/launch.ts";
@@ -125,14 +127,44 @@ function sessionGuides(
   };
 }
 
+function ensureSessionMcp(
+  deps: SessionDeps,
+  session: SessionRecord,
+  guideReg: ToolRegistry,
+) {
+  const warnings: string[] = [];
+  const config = loadMcpConfigForProject(deps.stateDir, session.projectRoot, { warnings });
+  for (const w of warnings) console.error(sanitizeCliText(w));
+  for (const err of config.errors) console.error(sanitizeCliText(err));
+  if (config.servers.length === 0) {
+    session.mcp?.sync(config);
+    return { registry: guideReg };
+  }
+  if (!session.mcp) {
+    session.mcp = createSessionMcp({
+      stateDir: deps.stateDir,
+      projectRoot: session.projectRoot,
+      config,
+      ...(deps.outsideApprovals ? { approvals: deps.outsideApprovals } : {}),
+    });
+  } else {
+    session.mcp.sync(config);
+  }
+  return {
+    mcp: session.mcp,
+    registry: deps.catalog.withMcp(guideReg, session.mcp),
+  };
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
   const attended = session.attended !== false;
   if (deps.providerFactory) {
     const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended, refreshOpts);
-    const { guides, registry } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
-    const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
+    const { guides, registry: guideReg } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
+    const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+    const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
     return {
       mode: execMode(session),
       ...smartOpts(session),
@@ -144,6 +176,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
       registry,
       skills,
       ...(guides ? { guides } : {}),
+      ...(mcp ? { mcp } : {}),
       attended,
       outsideRootPolicy,
       scratchDir,
@@ -154,12 +187,13 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
   const { skills, registry: skillReg } = ensureSessionSkills(deps, session, toolOpts.registry, attended, refreshOpts);
-  const { guides, registry } = sessionGuides(
+  const { guides, registry: guideReg } = sessionGuides(
     deps,
     skillReg,
     live.op.guides ? { guides: live.op.guides, definedIn: live.op.userConfigPath ?? "" } : null,
   );
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
+  const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
     mode: execMode(session),
@@ -173,6 +207,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     permissions,
     skills,
     ...(guides ? { guides } : {}),
+    ...(mcp ? { mcp } : {}),
     attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
@@ -228,6 +263,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let inProjectRoot: boolean | null = null;
   let unverified: number[] = [];
   let outsideItem: OutsideItemRef | undefined;
+  let mcpDefHash: string | undefined;
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
@@ -236,6 +272,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     irreversible = rec["irreversible"] === true;
     if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
     outsideItem = parseOutsideItemRef(rec["outsideItem"]);
+    if (typeof rec["mcpDefHash"] === "string" && rec["mcpDefHash"].length > 0) mcpDefHash = rec["mcpDefHash"];
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
@@ -263,6 +300,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     tool: proposal.tool,
     ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
     ...(outsideItem ? { outsideItem } : {}),
+    ...(mcpDefHash !== undefined ? { mcpDefHash } : {}),
   };
 }
 
@@ -345,6 +383,7 @@ async function runTurn(
   const turn = session.turn;
   if (!turn || turn.runId !== runId) return;
   try {
+    await session.mcp?.waitPendingCloses();
     const planEnvelope = session.mode === "build" && session.envelopeRun ? carriedEnvelope(deps.db, session.envelopeRun) : undefined;
     const manifest = buildReActGraph({
       id: runId,

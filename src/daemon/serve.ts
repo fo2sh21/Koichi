@@ -9,6 +9,7 @@ import { startDaemon } from "./server.ts";
 import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
 import { skillOutsideItemsForProject } from "../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../runtime/guides-home.ts";
+import { mcpOutsideItemsForState } from "../runtime/mcp-home.ts";
 
 export interface ServeOptions {
   catalog: ToolCatalog;
@@ -38,6 +39,7 @@ export async function runServeCommand(opts: ServeOptions): Promise<{ exitCode: n
       outsideItems: (projectRoot) => [
         ...skillOutsideItemsForProject(stateDir, projectRoot),
         ...guideOutsideItemsForState(stateDir),
+        ...mcpOutsideItemsForState(stateDir, projectRoot),
       ],
     });
   } catch (e) {

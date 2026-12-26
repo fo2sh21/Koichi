@@ -161,7 +161,12 @@ export async function handleSessionMethod(
   if (method === "sessions.archive") {
     const p = params as { sessionId: string };
     const session = opts.sessions.archive(p.sessionId);
-    void deps.outsideLauncher?.stopSession(p.sessionId);
+    const mcp = session.mcp;
+    session.mcp = undefined;
+    await Promise.allSettled([
+      deps.outsideLauncher?.stopSession(p.sessionId) ?? Promise.resolve(),
+      mcp?.close() ?? Promise.resolve(),
+    ]);
     return { session: toSession(session) };
   }
   if (method === "sessions.unarchive") {
@@ -170,8 +175,14 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.delete") {
     const p = params as { sessionId: string };
+    const existing = deps.sessions.get(p.sessionId);
+    const mcp = existing?.mcp;
     const sessionId = opts.sessions.delete(p.sessionId);
-    void deps.outsideLauncher?.stopSession(p.sessionId);
+    if (existing) existing.mcp = undefined;
+    await Promise.allSettled([
+      deps.outsideLauncher?.stopSession(p.sessionId) ?? Promise.resolve(),
+      mcp?.close() ?? Promise.resolve(),
+    ]);
     return { sessionId };
   }
   if (method === "sessions.search") {

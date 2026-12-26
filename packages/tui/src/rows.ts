@@ -118,6 +118,7 @@ export interface OpenAsk {
   choices?: string[];
   grantable?: boolean;
   sessionAllowable?: boolean;
+  alwaysAllowable?: boolean;
   reviewReason?: string;
 }
 
