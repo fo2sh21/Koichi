@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { parseSingleFlag } from "../../core/cli-flags.ts";
 
 export type ExecMode = "plan" | "build" | "smart" | "auto";
 export type ExecApprove = "none" | "deny" | "tools";
@@ -22,8 +23,12 @@ const USAGE =
   'usage: cli.ts exec "<prompt>" [--project-root dir] [--state-dir dir] [--mode plan|build|smart|auto] [--model spec] [--json] [--approve none|deny|tools] [--output-schema file] [--credential file] [--no-daemon]';
 
 export function parseExecArgs(raw: string[]): ExecOptions {
-  let projectRoot = process.cwd();
-  let stateDir: string | undefined;
+  const stateFlag = parseSingleFlag(raw, "--state-dir");
+  if (!stateFlag.ok) throw new Error(`exec: ${stateFlag.message}`);
+  const rootFlag = parseSingleFlag(raw, "--project-root");
+  if (!rootFlag.ok) throw new Error(`exec: ${rootFlag.message}`);
+  const projectRoot = rootFlag.value ?? process.cwd();
+  const stateDir = stateFlag.value;
   let mode: ExecMode = "build";
   let model: string | undefined;
   let json = false;
@@ -61,13 +66,15 @@ export function parseExecArgs(raw: string[]): ExecOptions {
         value = arg.slice(eq + 1);
       } else {
         const next = raw[i + 1];
-        if (next === undefined) throw new Error(`exec: missing value for ${name}`);
+        if (next === undefined || next.length === 0 || next.startsWith("--")) {
+          throw new Error(`exec: missing value for ${name}`);
+        }
         value = next;
         i++;
       }
-      if (name === "--project-root") projectRoot = value;
-      else if (name === "--state-dir") stateDir = value;
-      else if (name === "--mode") {
+      if (name === "--project-root" || name === "--state-dir") {
+        // Already validated and captured via parseSingleFlag above.
+      } else if (name === "--mode") {
         if (!MODES.has(value)) throw new Error(`exec: invalid --mode ${value}, expected plan|build|smart|auto`);
         mode = value as ExecMode;
       } else if (name === "--model") model = value;

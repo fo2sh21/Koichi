@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import type { ClientInfo, DaemonClient } from "../client/types.ts";
+import { parseSingleFlag } from "../core/cli-flags.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { readCredentialFile, type Credential } from "../daemon/auth/credential.ts";
 import { loadPrefs, savePrefs } from "../../packages/tui/src/prefs.ts";
@@ -24,8 +25,12 @@ const USAGE =
   'usage: cli.ts tui [--project-root dir] [--state-dir dir] [--mode plan|build|smart|auto] [--model spec] [--session id | --continue] [--title text] [--no-daemon] [--credential file]';
 
 export function parseTuiArgs(raw: string[]): TuiCmdOptions {
-  let projectRoot = process.cwd();
-  let stateDir: string | undefined;
+  const stateFlag = parseSingleFlag(raw, "--state-dir");
+  if (!stateFlag.ok) throw new Error(`tui: ${stateFlag.message}`);
+  const rootFlag = parseSingleFlag(raw, "--project-root");
+  if (!rootFlag.ok) throw new Error(`tui: ${rootFlag.message}`);
+  const projectRoot = rootFlag.value ?? process.cwd();
+  const stateDir = stateFlag.value;
   let mode: "plan" | "build" | "smart" | "auto" = "build";
   let model: string | undefined;
   let sessionId: string | undefined;
@@ -62,13 +67,15 @@ export function parseTuiArgs(raw: string[]): TuiCmdOptions {
         value = arg.slice(eq + 1);
       } else {
         const next = raw[i + 1];
-        if (next === undefined) throw new Error(`tui: missing value for ${name}`);
+        if (next === undefined || next.length === 0 || next.startsWith("--")) {
+          throw new Error(`tui: missing value for ${name}`);
+        }
         value = next;
         i++;
       }
-      if (name === "--project-root") projectRoot = value;
-      else if (name === "--state-dir") stateDir = value;
-      else if (name === "--mode") {
+      if (name === "--project-root" || name === "--state-dir") {
+        // Already validated and captured via parseSingleFlag above.
+      } else if (name === "--mode") {
         if (!MODES.has(value)) throw new Error(`tui: invalid --mode ${value}, expected plan|build|smart|auto`);
         mode = value as "plan" | "build" | "smart" | "auto";
       } else if (name === "--model") model = value;

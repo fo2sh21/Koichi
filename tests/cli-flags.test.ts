@@ -7,7 +7,9 @@ import { openLog } from "../src/core/event-log.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { runCli } from "../src/runtime/cli.ts";
 import { runClientsCommand, type ClientsIO } from "../src/runtime/clients-cmd.ts";
+import { parseExecArgs } from "../src/runtime/exec/args.ts";
 import { runOutsideCommand, type OutsideIO } from "../src/runtime/outside-cmd.ts";
+import { parseTuiArgs } from "../src/runtime/tui-cmd.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { channelDenyReason } from "../src/tools/run_cmd/channel-deny.ts";
 
@@ -150,5 +152,25 @@ describe("shared --state-dir and --project-root parser", () => {
 
     expect(channelDenyReason(["koichi", "doctor", "--state-dir", otherDir], ctx)).toBeNull();
     expect(channelDenyReason(["bun", cli, "doctor", `--state-dir=${otherDir}`], ctx)).toBeNull();
+  });
+
+  test("exec and tui reject --flag as a space-form value, empty values, and repeated dir flags", () => {
+    const { otherDir, stateDir, root } = scratch();
+    expect(() => parseExecArgs(["--model", `--state-dir=${otherDir}`, "hi"])).toThrow("missing value for --model");
+    expect(() => parseExecArgs(["--model", "", "hi"])).toThrow("missing value for --model");
+    expect(() => parseExecArgs(["--mode", "--json", "hi"])).toThrow("missing value for --mode");
+    expect(() => parseExecArgs(["--state-dir", stateDir, "--state-dir", otherDir, "hi"])).toThrow("once");
+    expect(() => parseExecArgs(["--state-dir", stateDir, `--state-dir=${otherDir}`, "hi"])).toThrow("once");
+    expect(() => parseExecArgs(["--project-root", root, `--project-root=${otherDir}`, "hi"])).toThrow("once");
+    expect(() => parseExecArgs(["--state-dir=", "hi"])).toThrow("missing value for --state-dir");
+    expect(parseExecArgs(["--model", "m", `--state-dir=${otherDir}`, `--project-root=${root}`, "hi"]).stateDir).toBe(otherDir);
+
+    expect(() => parseTuiArgs(["--model", `--state-dir=${otherDir}`])).toThrow("missing value for --model");
+    expect(() => parseTuiArgs(["--title", ""])).toThrow("missing value for --title");
+    expect(() => parseTuiArgs(["--session", "--continue"])).toThrow("missing value for --session");
+    expect(() => parseTuiArgs(["--state-dir", stateDir, "--state-dir", otherDir])).toThrow("once");
+    expect(() => parseTuiArgs(["--project-root", root, `--project-root=${otherDir}`])).toThrow("once");
+    expect(() => parseTuiArgs(["--state-dir="])).toThrow("missing value for --state-dir");
+    expect(parseTuiArgs(["--model", "m", `--state-dir=${otherDir}`, `--project-root=${root}`]).stateDir).toBe(otherDir);
   });
 });
