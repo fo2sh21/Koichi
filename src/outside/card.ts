@@ -5,11 +5,15 @@ import { referencedVariables, type OutsideItem } from "./item.ts";
 
 export type ItemState = "new" | "changed" | "approved" | "broken";
 
+export const MAX_CARD_BYTES = 200 * 1024;
+
 export interface ItemCard {
   readonly state: ItemState;
   /** What a yes to this card approves; missing when the item cannot start as it is. */
   readonly hash?: string;
   readonly lines: readonly string[];
+  /** The full card was too large to show, so only a short refusal is given. */
+  readonly tooLarge?: boolean;
 }
 
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
@@ -206,5 +210,16 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   }
   if (problem) lines.push(`Cannot start: ${plainLine(redactor.text(problem))}`);
   lines.push(item.run.type === "http" ? "It gets whatever Koichi sends to it." : "It runs with your full rights.");
-  return { state, ...(seen ? { hash: seen.hash } : {}), lines: lines.map((line) => plainLine(redactor.text(line))) };
+  const rendered = lines.map((line) => plainLine(redactor.text(line)));
+  if (Buffer.byteLength(rendered.join("\n"), "utf8") > MAX_CARD_BYTES) {
+    return {
+      state: "broken",
+      tooLarge: true,
+      lines: [
+        plainLine(redactor.text(`${item.kind} ${item.name}`)),
+        "This item cannot be approved: its card is too large to show in full. Remove or shorten its large values, or split it into smaller items.",
+      ],
+    };
+  }
+  return { state, ...(seen ? { hash: seen.hash } : {}), lines: rendered };
 }

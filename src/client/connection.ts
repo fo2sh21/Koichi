@@ -64,7 +64,17 @@ export async function handshake(
 
   transport.onData((chunk: Buffer) => {
     for (const decoded of decoder.push(chunk)) {
-      if (!decoded.ok) continue;
+      if (!decoded.ok) {
+        if (decoded.error.code === "line_too_long") {
+          failPending(new ClientRpcError(ERROR_CODES.internal, "daemon sent a line too large for this client to accept"));
+          markClosed();
+          try {
+            transport.destroy();
+          } catch {}
+          return;
+        }
+        continue;
+      }
       const msg = decoded.message as Record<string, unknown>;
       if ("id" in msg) {
         const id = msg["id"];

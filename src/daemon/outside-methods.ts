@@ -59,6 +59,8 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const projectRoot = projectDir(p.projectRoot);
     const item = itemsFor(projectRoot).items.find((i) => i.kind === p.kind && i.name === p.name);
     if (!item) throw jsonRpcError(ERROR_CODES.not_found, `no ${p.kind} named ${p.name} is set up here`);
+    const shown = itemCard(item, approvals, { projectRoot });
+    if (shown.tooLarge) throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too large to show in full, so it cannot be approved`);
     const seen = inspectItem(item, { projectRoot });
     if (seen.hash !== p.hash) throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} changed since it was shown; look at it again`);
     return { approval: wire(approvals.approve(item, seen, ctx.client)) };

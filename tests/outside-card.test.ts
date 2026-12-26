@@ -173,4 +173,14 @@ describe("the approval card", () => {
     expect(got.hash).toBeUndefined();
     expect(got.lines.join("\n")).toContain("no exact version");
   });
+
+  test("an oversized card is refused briefly instead of being shown in full", () => {
+    const got = card(server("huge", { command: "node", args: ["./server.js", "x".repeat(300 * 1024)] }));
+    const text = got.lines.join("\n");
+    expect(got.state).toBe("broken");
+    expect(got.hash).toBeUndefined();
+    expect(text).toContain("too large to show in full");
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThan(1000);
+    expect(text).not.toContain("x".repeat(100));
+  });
 });
