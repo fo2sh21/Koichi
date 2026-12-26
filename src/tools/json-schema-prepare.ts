@@ -43,7 +43,8 @@ export function prepareSchema(raw: JsonObject): PreparedSchema {
   if (new TextEncoder().encode(JSON.stringify(raw)).length > MAX_SCHEMA_BYTES) throw new Error("the schema is too large");
   const unchecked: string[] = [];
   const drops = patternDrops(raw);
-  const schema = walk(raw, unchecked, drops) as JsonObject;
+  const tainted = patternTaint(raw);
+  const schema = walk(raw, unchecked, drops, tainted) as JsonObject;
   assertAffordable(schema);
   return { schema, unchecked };
 }
@@ -113,6 +114,64 @@ function patternDrops(root: JsonObject): Set<object> {
   return drops;
 }
 
+function patternTaint(root: JsonObject): Set<object> {
+  const nodes = new Set<object>([root]);
+  const parents = new Map<object, Set<object>>();
+  const queue: JsonObject[] = [root];
+  const add = (parent: JsonObject, child: unknown): void => {
+    if (!isObject(child)) return;
+    let set = parents.get(child);
+    if (!set) parents.set(child, (set = new Set()));
+    set.add(parent);
+    if (nodes.has(child)) return;
+    nodes.add(child);
+    queue.push(child);
+  };
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i];
+    for (const key of ONE) add(node, node[key]);
+    for (const key of LIST) {
+      const value = node[key];
+      if (Array.isArray(value)) for (const item of value) add(node, item);
+      else add(node, value);
+    }
+    for (const key of MAP) {
+      const value = node[key];
+      if (isObject(value)) for (const child of Object.values(value)) add(node, child);
+    }
+    for (const key of REFERENCES) {
+      const ref = node[key];
+      if (typeof ref !== "string") continue;
+      try {
+        add(node, target(root, ref));
+      } catch {
+        // Bad references are reported when the schema is checked for cost.
+      }
+    }
+  }
+  const tainted = new Set<object>();
+  const next: JsonObject[] = [];
+  for (const node of nodes) {
+    if (!isObject(node)) continue;
+    const pattern = node.pattern;
+    const patternProperties = node.patternProperties;
+    const badPattern = typeof pattern === "string" && !patternRuns(pattern);
+    const badName = isObject(patternProperties) && Object.keys(patternProperties).some((name) => !patternRuns(name));
+    if (badPattern || badName) {
+      tainted.add(node);
+      next.push(node);
+    }
+  }
+  for (let i = 0; i < next.length; i++) {
+    for (const parent of parents.get(next[i]) ?? []) {
+      if (tainted.has(parent)) continue;
+      tainted.add(parent);
+      next.push(parent as JsonObject);
+    }
+  }
+  return tainted;
+}
+
 function declaresProto(node: JsonObject): boolean {
   for (const key of ["properties", "patternProperties", "dependentSchemas", "dependencies"]) {
     const map = node[key];
@@ -135,7 +194,7 @@ function declaresProto(node: JsonObject): boolean {
   return false;
 }
 
-function walk(node: unknown, unchecked: string[], drops: Set<object>): unknown {
+function walk(node: unknown, unchecked: string[], drops: Set<object>, tainted: Set<object>): unknown {
   if (!isObject(node)) return node;
   if (declaresProto(node)) throw new Error('the schema declares "__proto__", which is not allowed');
   if (node.$async !== undefined) throw new Error("the schema asks for an asynchronous check");
@@ -149,16 +208,16 @@ function walk(node: unknown, unchecked: string[], drops: Set<object>): unknown {
     if (key === "pattern" && typeof value === "string" && !patternRuns(value)) {
       unchecked.push(value);
     } else if (LIST.has(key) && Array.isArray(value)) {
-      out[key] = value.map((v) => walk(v, unchecked, drops));
+      out[key] = value.map((v) => walk(v, unchecked, drops, tainted));
     } else if (MAP.has(key) && isObject(value)) {
       const entries = Object.entries(value).filter(([name]) => {
         if (key !== "patternProperties" || patternRuns(name)) return true;
         unchecked.push(name);
         return false;
       });
-      out[key] = Object.fromEntries(entries.map(([name, v]) => [name, walk(v, unchecked, drops)]));
+      out[key] = Object.fromEntries(entries.map(([name, v]) => [name, walk(v, unchecked, drops, tainted)]));
     } else {
-      out[key] = ONE.has(key) ? walk(value, unchecked, drops) : value;
+      out[key] = ONE.has(key) ? walk(value, unchecked, drops, tainted) : value;
     }
   }
   // A name the dropped pattern would have matched must not be refused as unknown.
@@ -166,6 +225,23 @@ function walk(node: unknown, unchecked: string[], drops: Set<object>): unknown {
     delete out.additionalProperties;
     delete out.unevaluatedProperties;
   }
+  if (isObject(node.not) && tainted.has(node.not)) delete out.not;
+  if (isObject(node.if) && tainted.has(node.if)) {
+    delete out.if;
+    delete out.then;
+    delete out.else;
+  }
+  if (Array.isArray(node.oneOf) && node.oneOf.some((branch) => isObject(branch) && tainted.has(branch))) {
+    const branches = out.oneOf;
+    if (Array.isArray(branches)) {
+      delete out.oneOf;
+      if (out.anyOf === undefined) out.anyOf = branches;
+      else if (Array.isArray(out.allOf)) out.allOf = [...out.allOf, { anyOf: branches }];
+      else if (out.allOf === undefined) out.allOf = [{ anyOf: branches }];
+      else out.allOf = [out.allOf, { anyOf: branches }];
+    }
+  }
+  if (isObject(node.contains) && tainted.has(node.contains)) delete out.maxContains;
   return out;
 }
 

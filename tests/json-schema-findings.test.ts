@@ -49,6 +49,128 @@ describe("schemas with unrunnable property patterns", () => {
   });
 });
 
+describe("dropped patterns under strictness-changing keywords", () => {
+  const dropped = "^(?=x)";
+
+  const onValue = (value: Record<string, unknown>) => ({
+    type: "object",
+    properties: { value },
+    required: ["value"],
+  });
+
+  test("not, if and oneOf no longer refuse values after their pattern is dropped", () => {
+    const notInput = jsonSchemaInput(onValue({ type: "string", not: { pattern: dropped } }));
+    expect(notInput.uncheckedPatterns).toEqual([dropped]);
+    expect(notInput.safeParse({ value: "hello" }).success).toBe(true);
+
+    const ifInput = jsonSchemaInput(onValue({ type: "string", if: { pattern: dropped }, then: { maxLength: 1 } }));
+    expect(ifInput.uncheckedPatterns).toEqual([dropped]);
+    expect(ifInput.safeParse({ value: "hello" }).success).toBe(true);
+
+    const oneInput = jsonSchemaInput(onValue({
+      oneOf: [{ type: "string", pattern: dropped }, { type: "string", maxLength: 9 }],
+    }));
+    expect(oneInput.uncheckedPatterns).toEqual([dropped]);
+    expect(oneInput.safeParse({ value: "hello" }).success).toBe(true);
+  });
+
+  test("the same keywords still apply when no pattern is dropped", () => {
+    const notInput = jsonSchemaInput(onValue({ type: "string", not: { pattern: "^h" } }));
+    expect(notInput.safeParse({ value: "hello" }).success).toBe(false);
+
+    const ifInput = jsonSchemaInput(onValue({ type: "string", if: { pattern: "^x" }, then: { maxLength: 1 } }));
+    expect(ifInput.safeParse({ value: "hello" }).success).toBe(true);
+    expect(ifInput.safeParse({ value: "x-long" }).success).toBe(false);
+
+    const oneInput = jsonSchemaInput(onValue({
+      oneOf: [{ type: "string", pattern: "^h" }, { type: "string", maxLength: 9 }],
+    }));
+    expect(oneInput.safeParse({ value: "hello" }).success).toBe(false);
+
+    const containsInput = jsonSchemaInput(onValue({
+      type: "array",
+      contains: { type: "string", pattern: "^x" },
+      maxContains: 1,
+    }));
+    expect(containsInput.safeParse({ value: ["x", "x"] }).success).toBe(false);
+  });
+
+  test("dropped patterns under nested subschemas, references and patternProperties names count too", () => {
+    const nested = jsonSchemaInput({
+      type: "object",
+      properties: { name: { type: "string" } },
+      not: { allOf: [{ properties: { name: { type: "string", pattern: dropped } } }] },
+    });
+    expect(nested.uncheckedPatterns).toEqual([dropped]);
+    expect(nested.safeParse({ name: "hello" }).success).toBe(true);
+
+    const referenced = jsonSchemaInput({
+      type: "object",
+      properties: { name: { type: "string" } },
+      $defs: { bad: { properties: { name: { type: "string", pattern: dropped } } } },
+      not: { $ref: "#/$defs/bad" },
+    });
+    expect(referenced.uncheckedPatterns).toEqual([dropped]);
+    expect(referenced.safeParse({ name: "hello" }).success).toBe(true);
+
+    const byName = jsonSchemaInput({
+      type: "object",
+      properties: { keep: { type: "string" } },
+      not: { patternProperties: { [unrunnable]: { type: "string" } }, additionalProperties: false },
+    });
+    expect(byName.uncheckedPatterns).toEqual([unrunnable]);
+    expect(byName.safeParse({ keep: "ok" }).success).toBe(true);
+  });
+
+  test("a loosened oneOf keeps an existing anyOf constraint", () => {
+    const merged = jsonSchemaInput(onValue({
+      anyOf: [{ type: "string", minLength: 1 }],
+      oneOf: [{ type: "string", pattern: dropped }, { type: "string", maxLength: 9 }],
+    }));
+    expect(merged.uncheckedPatterns).toEqual([dropped]);
+    expect(merged.safeParse({ value: "hello" }).success).toBe(true);
+    expect(merged.safeParse({ value: "" }).success).toBe(false);
+  });
+
+  test("a loosened oneOf keeps an anyOf that sits under allOf", () => {
+    const merged = jsonSchemaInput(onValue({
+      allOf: [{ anyOf: [{ type: "string", minLength: 1 }] }],
+      oneOf: [{ type: "string", pattern: dropped }, { type: "string", maxLength: 9 }],
+    }));
+    expect(merged.safeParse({ value: "hello" }).success).toBe(true);
+    expect(merged.safeParse({ value: "" }).success).toBe(false);
+  });
+
+  test("contains drops maxContains when its pattern is dropped", () => {
+    const input = jsonSchemaInput(onValue({
+      type: "array",
+      contains: { type: "string", pattern: dropped },
+      maxContains: 1,
+    }));
+    expect(input.uncheckedPatterns).toEqual([dropped]);
+    expect(input.safeParse({ value: ["x", "y"] }).success).toBe(true);
+  });
+
+  test("recursive references finish and still loosen", () => {
+    const input = jsonSchemaInput({
+      type: "object",
+      $defs: {
+        tree: {
+          type: "object",
+          properties: {
+            child: { $ref: "#/$defs/tree" },
+            name: { type: "string", pattern: dropped },
+          },
+        },
+      },
+      properties: { root: { $ref: "#/$defs/tree" } },
+      not: { $ref: "#/$defs/tree" },
+    });
+    expect(input.uncheckedPatterns).toEqual([dropped]);
+    expect(input.safeParse({ root: { child: {}, name: "hello" } }).success).toBe(true);
+  });
+});
+
 describe("schemas that declare __proto__", () => {
   test("are refused with a clear reason", () => {
     const cases = [
