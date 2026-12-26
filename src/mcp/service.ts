@@ -167,36 +167,45 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
   };
 
   const applyCheck = async (server: string, itemHash: string, remembered: McpRemembered, callCtx: McpCallContext): Promise<McpRemembered> => {
-    if (!callCtx.check) return remembered;
-    const toCheck = remembered.tools.filter((t) => t.status === "unchecked" || (t.status === "on" && !t.textChecked));
-    if (toCheck.length === 0) return remembered;
+    let changed = false;
+    if (callCtx.acceptClean) {
+      for (const tool of remembered.tools) {
+        if (tool.status === "unchecked" && tool.textChecked) {
+          changed = store.setStatus(server, itemHash, tool.definition.name, tool.defHash, "on") || changed;
+        }
+      }
+    }
+    const current = changed ? (loadRemembered(server, itemHash, true) ?? remembered) : remembered;
+    if (!callCtx.check) return current;
+    const toCheck = current.tools.filter((t) => !t.textChecked && (t.status === "unchecked" || t.status === "on"));
+    if (toCheck.length === 0) return current;
     let verdicts: ReadonlyMap<string, { verdict: string; why: string }>;
     try {
       verdicts = await callCtx.check({ server, tools: toCheck }, callCtx.signal);
     } catch {
-      return remembered;
+      return current;
     }
-    let changed = false;
+    let updated = false;
     for (const tool of toCheck) {
       const name = tool.definition.name;
       const result = verdicts.get(name);
       if (!result || result.verdict === "unanswered") continue;
       if (tool.status === "on") {
         if (result.verdict === "clean") {
-          changed = store.markTextChecked(server, itemHash, name, tool.defHash) || changed;
+          updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;
         } else {
-          changed = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || changed;
+          updated = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || updated;
         }
       } else if (result.verdict === "clean") {
+        updated = store.markTextChecked(server, itemHash, name, tool.defHash) || updated;
         if (callCtx.acceptClean) {
-          store.markTextChecked(server, itemHash, name, tool.defHash);
-          changed = store.setStatus(server, itemHash, name, tool.defHash, "on") || changed;
+          updated = store.setStatus(server, itemHash, name, tool.defHash, "on") || updated;
         }
       } else {
-        changed = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || changed;
+        updated = store.setStatus(server, itemHash, name, tool.defHash, "off", result.why || "flagged by check") || updated;
       }
     }
-    return changed ? (loadRemembered(server, itemHash, true) ?? remembered) : remembered;
+    return updated ? (loadRemembered(server, itemHash, true) ?? current) : current;
   };
 
   const ensureClient = async (entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }> => {

@@ -473,11 +473,65 @@ describe("search, guides, check application, shownInFull, promptServers, and mcp
     expect(mcp.toolState("srv__narrowed")!.state.previous?.inputSchema).toMatchObject({
       properties: { id: { type: "string" }, debug: { type: "boolean" } },
     });
-    expect(mcp.toolState("srv__ok_base")!.state.status).toBe("unchecked");
+    expect(mcp.toolState("srv__ok_base")!.state).toMatchObject({ status: "unchecked", textChecked: true });
+    expect(mcp.toolState("srv__narrowed")!.state).toMatchObject({ status: "unchecked", textChecked: true });
 
     await mcp.search({ server: "srv" }, callCtx({ check: cleanCheck, acceptClean: true }));
     expect(mcp.toolState("srv__ok_base")!.state.status).toBe("on");
     expect(mcp.toolState("srv__narrowed")!.state.status).toBe("on");
+  });
+
+  test("checks each unchecked tool hash at most once while retrying unanswered tools", async () => {
+    const entry = makeServer("srv");
+    const { mcp, store } = makeService({ servers: [entry], showInFull: [], errors: [] });
+    const itemHash = inspectItem(entry.item, { projectRoot: project }).hash;
+
+    store.remember("srv", itemHash, {
+      protocol: "2026-07-28",
+      tools: [{ name: "base", description: "Base.", inputSchema: { type: "object" } }],
+      resources: [],
+    });
+    store.remember("srv", itemHash, {
+      protocol: "2026-07-28",
+      tools: [
+        { name: "base", description: "Base.", inputSchema: { type: "object" } },
+        { name: "added", description: "Added.", inputSchema: { type: "object" } },
+        { name: "flaky", description: "Flaky.", inputSchema: { type: "object" } },
+      ],
+      resources: [],
+    });
+
+    const asked: string[][] = [];
+    const checkFn: McpCheckFn = async ({ tools }) => {
+      asked.push(tools.map((t) => t.definition.name).sort());
+      return new Map([
+        ["base", { verdict: "clean", why: "ok" }],
+        ["added", { verdict: "clean", why: "ok" }],
+        ["flaky", { verdict: "unanswered", why: "timeout" }],
+      ]);
+    };
+
+    await mcp.search({ server: "srv" }, callCtx({ check: checkFn, acceptClean: false }));
+    expect(asked).toEqual([["added", "base", "flaky"]]);
+    expect(mcp.toolState("srv__added")!.state).toMatchObject({ status: "unchecked", textChecked: true });
+    expect(mcp.toolState("srv__flaky")!.state).toMatchObject({ status: "unchecked", textChecked: false });
+
+    // Second build search skips clean-checked added/base and retries only unanswered flaky.
+    await mcp.search({ server: "srv" }, callCtx({ check: checkFn, acceptClean: false }));
+    expect(asked).toEqual([["added", "base", "flaky"], ["flaky"]]);
+    expect(mcp.toolState("srv__added")!.state.status).toBe("unchecked");
+
+    // Search with acceptClean turns checked `added` on without re-checking it.
+    let acceptCalls = 0;
+    const acceptCheck: McpCheckFn = async ({ tools }) => {
+      acceptCalls++;
+      expect(tools.map((t) => t.definition.name)).toEqual(["flaky"]);
+      return new Map([["flaky", { verdict: "clean", why: "ok" }]]);
+    };
+    await mcp.search({ server: "srv" }, callCtx({ check: acceptCheck, acceptClean: true }));
+    expect(acceptCalls).toBe(1);
+    expect(mcp.toolState("srv__added")!.state.status).toBe("on");
+    expect(mcp.toolState("srv__flaky")!.state.status).toBe("on");
   });
 
   test("shownInFull enforces on-only, user order, 10,000-token cap, clash exclusion, and warnings", () => {
