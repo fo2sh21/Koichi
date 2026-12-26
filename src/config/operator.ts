@@ -57,6 +57,7 @@ export interface UpdateConfig {
 export interface SkillsConfig {
   checkModel?: string;
   checkFallbackModel?: string;
+  hint?: boolean;
 }
 
 export function resolveSkillsConfig(raw: unknown): SkillsConfig {
@@ -77,6 +78,12 @@ export function resolveSkillsConfig(raw: unknown): SkillsConfig {
       throw new Error("skills.checkFallbackModel must be a non-empty string");
     }
     out.checkFallbackModel = rec.checkFallbackModel;
+  }
+  if (rec.hint !== undefined) {
+    if (typeof rec.hint !== "boolean") {
+      throw new Error("skills.hint must be true or false");
+    }
+    out.hint = rec.hint;
   }
   return out;
 }
