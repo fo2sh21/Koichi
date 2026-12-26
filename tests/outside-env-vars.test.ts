@@ -132,4 +132,20 @@ describe("loader environment variables", () => {
     expect(caught?.message).not.toContain(secretVal);
     expect(caught?.message).not.toContain("secret-target");
   });
+
+  test("for user items only hashes env files in loader variables and accepts relative paths", () => {
+    const dbFile = join(proj, "app.db");
+    const preload = join(proj, "preload.js");
+    writeFileSync(dbFile, "v1");
+    const dbBefore = look({ DB_PATH: dbFile }, "user").hash;
+    writeFileSync(dbFile, "v2");
+    expect(look({ DB_PATH: dbFile }, "user").hash).toBe(dbBefore);
+
+    writeFileSync(preload, "1");
+    const optBefore = look({ NODE_OPTIONS: `--require=${preload}` }, "user").hash;
+    writeFileSync(preload, "2");
+    expect(look({ NODE_OPTIONS: `--require=${preload}` }, "user").hash).not.toBe(optBefore);
+
+    expect(() => look({ DATA_DIR: "./data" }, "user")).not.toThrow();
+  });
 });

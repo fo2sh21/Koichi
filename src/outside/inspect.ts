@@ -241,12 +241,14 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     for (const [name, hash] of Object.entries(hashFolder(abs))) parts[`file ${prefix}${name}`] = hash;
   };
   for (const [name, value] of Object.entries(item.env)) {
-    if (isLoaderEnv(name)) {
+    const loader = isLoaderEnv(name);
+    if (loader) {
       if (item.layer !== "user") {
         throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
       }
       warnings.push(`variable ${name} can load extra code or settings`);
     }
+    if (item.layer === "user" && !loader) continue;
     for (const cand of envCandidates(value)) {
       let path: NamedPath | null;
       try {
