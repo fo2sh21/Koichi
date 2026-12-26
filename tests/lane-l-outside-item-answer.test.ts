@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildSessionExport } from "../src/daemon/sessions/export.ts";
 import { trustFolder } from "../src/config/folder-trust.ts";
 import { openLog, readRun } from "../src/core/event-log.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
@@ -125,6 +126,7 @@ async function scriptedSkillProject(name: string) {
     stateDir,
     db,
     sessions,
+    catalog,
     dispatcher,
     async close() {
       await dispatcher.close();
@@ -146,6 +148,12 @@ describe("outside item answers that try to last for the session", () => {
       const ask = await waitForPause(f.sessions, sessionId);
       expect(ask.outsideItem).toMatchObject({ kind: "skill", name: "script-s" });
       const runId = f.sessions.get(sessionId)!.turn!.runId;
+      const shown = buildSessionExport(f.db, sessionId, "jsonl", f.catalog.base)
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((item) => item["type"] === "ask.opened");
+      expect(shown).toMatchObject({ grantable: false, sessionAllowable: false });
       const approvals = new OutsideApprovals(f.stateDir);
       expect(approvals.list()).toEqual([]);
 

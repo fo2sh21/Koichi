@@ -176,12 +176,12 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
 const VERIFY_TITLE = "This turn's changes are unverified: the harness couldn't check what its commands did. Accept the result, or reject it to end the turn as failed.";
 
 function asksAlways(opts: ProjectOptions, payload: Record<string, unknown>, proposal: { tool: string; args: unknown }): boolean {
-  return opts.registry === undefined || alwaysAsks(opts.registry, strField(payload, "askScope"), proposal);
+  return opts.registry === undefined || payload["outsideItem"] !== undefined || alwaysAsks(opts.registry, strField(payload, "askScope"), proposal);
 }
 
 function repeatRefused(payload: Record<string, unknown>, proposal: { tool: string; args: unknown }, opts: ProjectOptions): boolean {
   if (opts.registry === undefined) return true;
-  const ask = { askScope: strField(payload, "askScope"), irreversible: payload["irreversible"] === true };
+  const ask = { askScope: strField(payload, "askScope"), irreversible: payload["irreversible"] === true, outsideItem: payload["outsideItem"] !== undefined };
   return sessionRepeatRefused(opts.registry, ask, proposal);
 }
 
