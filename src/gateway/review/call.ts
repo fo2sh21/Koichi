@@ -1,6 +1,6 @@
 import { assembleResponse } from "../../providers/assemble.ts";
 import type { Provider } from "../../providers/types.ts";
-import { REVIEW_SYSTEM, parseReviewerText, type ReviewerParse } from "./prompt.ts";
+import { MCP_REVIEW_LINE, REVIEW_SYSTEM, parseReviewerText, type ReviewerParse } from "./prompt.ts";
 
 export interface ReviewReply {
   model: string;
@@ -18,6 +18,7 @@ export async function askReviewer(input: {
   timeoutMs: number;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  mcp?: boolean;
 }): Promise<ReviewReply> {
   const { provider, model, text, timeoutMs, headers } = input;
   const reply: ReviewReply = { model, tokensIn: 0, tokensOut: 0, costUsd: 0 };
@@ -25,10 +26,11 @@ export async function askReviewer(input: {
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const stop = input.signal ? AbortSignal.any([ctrl.signal, input.signal]) : ctrl.signal;
   try {
+    const system = input.mcp ? `${REVIEW_SYSTEM}\n${MCP_REVIEW_LINE}` : REVIEW_SYSTEM;
     const body = {
       model,
       messages: [
-        { role: "system", content: REVIEW_SYSTEM },
+        { role: "system", content: system },
         { role: "user", content: text },
       ],
       temperature: 0,

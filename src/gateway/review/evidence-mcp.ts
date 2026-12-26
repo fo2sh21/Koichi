@@ -91,5 +91,6 @@ export function mcpEvidence(info: McpReviewInfo, args: unknown): EvidenceDraft {
     sections,
     gaps: [],
     sendsOut: true,
+    mcp: true,
   };
 }

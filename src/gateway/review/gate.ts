@@ -168,6 +168,7 @@ export async function runReviewer(input: {
       timeoutMs: input.reviewer?.timeoutMs ?? REVIEWER_TIMEOUT_DEFAULT,
       ...(input.headers ? { headers: input.headers } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(evidence?.mcp ? { mcp: true } : {}),
     });
     used.tokensIn += reply.tokensIn;
     used.tokensOut += reply.tokensOut;

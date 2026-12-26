@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { openLog } from "../src/core/event-log.ts";
 import { gatherEvidence } from "../src/gateway/review/evidence.ts";
-import { REVIEW_SYSTEM } from "../src/gateway/review/prompt.ts";
+import { askReviewer } from "../src/gateway/review/call.ts";
+import { MCP_REVIEW_LINE, REVIEW_SYSTEM } from "../src/gateway/review/prompt.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, type McpSet } from "../src/mcp/types.ts";
@@ -58,6 +59,7 @@ describe("MCP reviewer evidence", () => {
       },
     });
     expect(ev.sendsOut).toBe(true);
+    expect(ev.mcp).toBe(true);
     const joined = ev.sections.map((s) => `${s.title}\n${s.text}`).join("\n\n");
     expect(joined).toContain("written by the server, untrusted");
     expect(joined).toContain("proves nothing");
@@ -70,7 +72,9 @@ describe("MCP reviewer evidence", () => {
     expect(joined.match(/<\/untrusted-mcp-tool>/g)).toHaveLength(1);
     expect(joined).toContain("Warning: tool name suggests a write or action (delete).");
     expect(joined).toContain("Warning: fields include sensitive names (command).");
-    expect(REVIEW_SYSTEM).toContain("proves nothing");
+    expect(REVIEW_SYSTEM).not.toContain("proves nothing");
+    expect(REVIEW_SYSTEM).not.toContain("external server tool");
+    expect(MCP_REVIEW_LINE).toContain("proves nothing");
 
     const evChanged = gatherEvidence({
       tool: "github__delete_issue",
@@ -208,6 +212,17 @@ describe("MCP reviewer evidence", () => {
       expect(reviewReq).toContain("proves nothing");
       expect(reviewReq).toContain("written by the server, untrusted");
       expect(reviewReq).toContain("acme/app");
+      const mcpSystem = ((provider.requests[1]!.body as { messages: { role: string; content: string }[] }).messages[0]!).content;
+      expect(mcpSystem).toContain(MCP_REVIEW_LINE);
+
+      // Non-MCP reviewer call must NOT include MCP_REVIEW_LINE.
+      const plainProvider = createStubProvider([
+        stubTurn({ text: JSON.stringify({ verdict: "allow", reason: "ok" }), finish: "stop" }),
+      ]);
+      await askReviewer({ provider: plainProvider, model: "m", text: "plain call", timeoutMs: 5000 });
+      const plainSystem = ((plainProvider.requests[0]!.body as { messages: { role: string; content: string }[] }).messages[0]!).content;
+      expect(plainSystem).toBe(REVIEW_SYSTEM);
+      expect(plainSystem).not.toContain(MCP_REVIEW_LINE);
     } finally {
       db.close();
     }

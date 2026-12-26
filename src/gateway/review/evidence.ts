@@ -23,6 +23,8 @@ export interface ReviewEvidence {
   sendsOut: boolean;
   /** It publishes something: a push, a release, a message to a service. */
   publishes?: boolean;
+  /** True when the reviewed call is an external MCP server tool. */
+  mcp?: true;
   digest: string;
 }
 
