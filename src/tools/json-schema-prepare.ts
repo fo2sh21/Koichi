@@ -200,7 +200,9 @@ function target(root: JsonObject, ref: string): unknown {
   let node: unknown = root;
   for (const part of ref.slice(2).split("/")) {
     const key = decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~");
-    if (typeof node !== "object" || node === null) return undefined;
+    if (typeof node !== "object" || node === null || !Object.hasOwn(node, key)) {
+      throw new Error("the schema points to a reference Koichi cannot find");
+    }
     node = (node as JsonObject)[key];
   }
   return node;

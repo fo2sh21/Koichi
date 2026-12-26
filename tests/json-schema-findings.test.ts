@@ -144,4 +144,10 @@ describe("prepared schema hardening", () => {
     }
     expect(message).toContain("too large");
   });
+
+  test("references do not follow inherited object properties", () => {
+    for (const ref of ["#/constructor/prototype", "#/__proto__/toString"]) {
+      expect(() => jsonSchemaInput({ type: "object", properties: { a: { $ref: ref } } })).toThrow("cannot find");
+    }
+  });
 });
