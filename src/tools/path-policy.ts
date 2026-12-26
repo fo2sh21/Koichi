@@ -51,6 +51,20 @@ const PACKAGE_SETTINGS_BASENAMES = new Set([
 ]);
 const PACKAGE_SETTINGS_SUFFIXES = ["/pnpm/rc", "/.cargo/config", "/.cargo/config.toml", "/.bundle/config", "/.m2/settings.xml"];
 const SKILL_FOLDERS = ["/.agents/skills", "/.claude/skills"];
+const PROTECTED_SETTINGS_FOLDERS = [
+  "/.cargo",
+  "/.agents",
+  "/.agents/skills",
+  "/.claude",
+  "/.claude/skills",
+  "/.github/workflows",
+  "/.vscode",
+  "/.bundle",
+  "/.m2",
+  "/.git",
+  "/.git/hooks",
+  `/${APP_DIR.toLowerCase()}`,
+];
 
 function realpathOrMissing(p: string): string | null {
   try {
@@ -260,8 +274,18 @@ export function isSelfConfigPath(absPath: string, harnessRoot?: string, memo?: M
   return canonicalAbs !== absPath && matchesSelfConfigPathSuffix(absPath);
 }
 
+function isProtectedSettingsFolderLower(lower: string): boolean {
+  const trimmed = lower.replace(/\/+$/, "");
+  return trimmed.length > 0 && PROTECTED_SETTINGS_FOLDERS.some((dir) => trimmed === dir || trimmed.endsWith(dir));
+}
+
+export function isProtectedSettingsFolderPath(targetPath: string): boolean {
+  return isProtectedSettingsFolderLower(rootedComparablePath(targetPath));
+}
+
 function matchesSelfConfigWritePathSuffix(targetPath: string): boolean {
   const lower = rootedComparablePath(targetPath);
+  if (isProtectedSettingsFolderLower(lower)) return true;
   if (lower.includes("/.github/workflows/") || lower.endsWith("/.github/workflows")) return true;
   const appSeg = `/${APP_DIR.toLowerCase()}/`;
   if (lower.includes(appSeg) || lower.endsWith(`/${APP_DIR.toLowerCase()}`)) return true;

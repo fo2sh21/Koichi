@@ -1,8 +1,9 @@
+import { isProtectedSettingsFolderPath } from "../path-policy.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
 import { gawkTargets, perlTargets, sedTargets } from "./write-programs-inplace.ts";
 import { gitTargets, tarTargets } from "./write-programs-vcs.ts";
 
-export interface RawWriteTarget { path: string; wholeTree: boolean; base?: string; }
+export interface RawWriteTarget { path: string; wholeTree: boolean; base?: string; folderTarget?: string; }
 
 const set = (s: string): Set<string> => new Set(s.trim().split(/\s+/));
 const plain = (paths: readonly string[], wholeTree = false): RawWriteTarget[] =>
@@ -11,25 +12,11 @@ const plain = (paths: readonly string[], wholeTree = false): RawWriteTarget[] =>
 const CMD_SWITCH = /^\/(?:[a-z?]|[a-z]:[a-z0-9_-]+)$/i;
 const PS_PATH = set("path literalpath filepath");
 const PS_PATH_ALL = new Set([...PS_PATH, "destination"]);
-const PS_SWITCHES = set(
-  "recurse force whatif confirm passthru append noclobber nonewline verbose debug container leaf dynamicparam asbytestream wait usetransaction followsymlink",
-);
+const PS_SWITCHES = set("recurse force whatif confirm passthru append noclobber nonewline verbose debug container leaf dynamicparam asbytestream wait usetransaction followsymlink");
 const PS_VALUED = new Set([...PS_PATH, ...set("destination value encoding inputobject name newname itemtype filter include exclude credential stream erroraction warningaction informationaction errorvariable warningvariable outvariable pipelinevariable progressaction width height delimiter totalcount head tail property displayname")]);
 
-interface HybridScan {
-  positionals: string[];
-  paths: string[];
-  destinations: string[];
-  switches: Set<string>;
-  flags: string[];
-  captured: string[];
-}
-
-interface HybridOpts {
-  valued?: ReadonlySet<string>;
-  targetDir?: boolean;
-  captureFlags?: ReadonlySet<string>;
-}
+interface HybridScan { positionals: string[]; paths: string[]; destinations: string[]; folderDestinations: string[]; switches: Set<string>; flags: string[]; captured: string[]; }
+interface HybridOpts { valued?: ReadonlySet<string>; targetDir?: boolean; captureFlags?: ReadonlySet<string>; }
 
 function psToken(a: string): { name: string; inline?: string } | null {
   if (!a.startsWith("-") || a.length < 2 || a.startsWith("--")) return null;
@@ -41,22 +28,23 @@ function psToken(a: string): { name: string; inline?: string } | null {
 }
 
 function scanHybrid(argv: readonly string[], opts: HybridOpts = {}): HybridScan {
-  const res: HybridScan = { positionals: [], paths: [], destinations: [], switches: new Set(), flags: [], captured: [] };
+  const res: HybridScan = { positionals: [], paths: [], destinations: [], folderDestinations: [], switches: new Set(), flags: [], captured: [] };
+  const setTarget = (a: string, i: number): number | null => {
+    if (!opts.targetDir) return null;
+    let v: string | undefined;
+    if (a === "-t" || a === "--target-directory") v = argv[++i];
+    else if (a.startsWith("--target-directory=")) v = a.slice("--target-directory=".length);
+    else if (a[1] === "t" && a.length > 2 && a[2] !== "-") v = a.slice(2);
+    else return null;
+    if (v !== undefined) { res.destinations.push(v); res.folderDestinations.push(v); }
+    return i;
+  };
   let end = false;
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
-    if (end) {
-      res.positionals.push(a);
-      continue;
-    }
-    if (a === "--") {
-      end = true;
-      continue;
-    }
-    if (CMD_SWITCH.test(a)) {
-      res.flags.push(a);
-      continue;
-    }
+    if (end) { res.positionals.push(a); continue; }
+    if (a === "--") { end = true; continue; }
+    if (CMD_SWITCH.test(a)) { res.flags.push(a); continue; }
     if (a.startsWith("-") && a.length > 1) {
       res.flags.push(a);
       const ps = psToken(a);
@@ -73,38 +61,24 @@ function scanHybrid(argv: readonly string[], opts: HybridOpts = {}): HybridScan 
         continue;
       }
       if (opts.targetDir) {
-        if (a === "-t" || a === "--target-directory") {
-          const v = argv[++i];
-          if (v !== undefined) res.destinations.push(v);
-          continue;
-        }
-        if (a.startsWith("--target-directory=")) {
-          res.destinations.push(a.slice("--target-directory=".length));
-          continue;
-        }
-        if (a[1] === "t" && a.length > 2 && a[2] !== "-") {
-          res.destinations.push(a.slice(2));
-          continue;
-        }
+        const next = setTarget(a, i);
+        if (next !== null) { i = next; continue; }
       }
       if (a.startsWith("--")) {
         const eq = a.indexOf("=");
         const name = eq > 0 ? a.slice(0, eq) : a;
         if (eq > 0) {
           if (opts.valued?.has(name) && opts.captureFlags?.has(name)) res.captured.push(a.slice(eq + 1));
-          continue;
-        }
-        if (opts.valued?.has(a)) {
+        } else if (opts.valued?.has(a)) {
           const v = argv[++i];
           if (opts.captureFlags?.has(a) && v !== undefined) res.captured.push(v);
         }
         continue;
       }
-      const two = a.slice(0, 2);
       if (opts.valued?.has(a)) {
         const v = argv[++i];
         if (opts.captureFlags?.has(a) && v !== undefined) res.captured.push(v);
-      } else if (a.length > 2 && opts.valued?.has(two) && opts.captureFlags?.has(two)) {
+      } else if (a.length > 2 && opts.valued?.has(a.slice(0, 2)) && opts.captureFlags?.has(a.slice(0, 2))) {
         res.captured.push(a.slice(2));
       }
       continue;
@@ -115,19 +89,12 @@ function scanHybrid(argv: readonly string[], opts: HybridOpts = {}): HybridScan 
 }
 
 function modeTargets(argv: readonly string[], shortFlags: ReadonlySet<string>, extra: ReadonlySet<string>): RawWriteTarget[] {
-  let reference = false;
-  let end = false;
+  let reference = false, end = false;
   const pos: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
-    if (end || !a.startsWith("-") || a.length === 1) {
-      pos.push(a);
-      continue;
-    }
-    if (a === "--") {
-      end = true;
-      continue;
-    }
+    if (end || !a.startsWith("-") || a.length === 1) { pos.push(a); continue; }
+    if (a === "--") { end = true; continue; }
     if (a.startsWith("--")) {
       const eq = a.indexOf("=");
       const name = eq > 0 ? a.slice(0, eq) : a;
@@ -140,9 +107,7 @@ function modeTargets(argv: readonly string[], shortFlags: ReadonlySet<string>, e
   return plain(reference ? pos : pos.slice(1));
 }
 
-const PRETTIER_VALUED = set(
-  "--config --ignore-path --parser --plugin --print-width --tab-width --cache-location --log-level --stdin-filepath --prose-wrap --end-of-line --quote-props --arrow-parens --trailing-comma --html-whitespace-sensitivity --vue-indent-script-and-style --range-start --range-end --cursor-offset --config-precedence --embedded-language-formatting --plugin-search-dir",
-);
+const PRETTIER_VALUED = set("--config --ignore-path --parser --plugin --print-width --tab-width --cache-location --log-level --stdin-filepath --prose-wrap --end-of-line --quote-props --arrow-parens --trailing-comma --html-whitespace-sensitivity --vue-indent-script-and-style --range-start --range-end --cursor-offset --config-precedence --embedded-language-formatting --plugin-search-dir");
 
 function prettierTargets(argv: readonly string[]): RawWriteTarget[] {
   const scan = scanHybrid(argv, { valued: PRETTIER_VALUED });
@@ -150,9 +115,7 @@ function prettierTargets(argv: readonly string[]): RawWriteTarget[] {
   return writes ? plain(scan.positionals, true) : [];
 }
 
-const ESLINT_VALUED = set(
-  "-c --config --ext --ignore-pattern --ignore-path --parser-options --plugin --rule --global --env --cache-location --fix-type -o --output-file -f --format --max-warnings --max-old-space-size --parser --resolve-plugins-relative-to --rulesdir",
-);
+const ESLINT_VALUED = set("-c --config --ext --ignore-pattern --ignore-path --parser-options --plugin --rule --global --env --cache-location --fix-type -o --output-file -f --format --max-warnings --max-old-space-size --parser --resolve-plugins-relative-to --rulesdir");
 
 function eslintTargets(argv: readonly string[]): RawWriteTarget[] {
   const scan = scanHybrid(argv, { valued: ESLINT_VALUED, captureFlags: set("-o --output-file") });
@@ -200,30 +163,81 @@ function deleteTargets(exe: string, argv: readonly string[]): RawWriteTarget[] {
   return plain([...scan.paths, ...scan.destinations, ...scan.positionals], tree);
 }
 
-function moveTargets(argv: readonly string[]): RawWriteTarget[] {
+const operandBase = (p: string): string => {
+  const s = p.replace(/[\\/]+$/, "");
+  const slash = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+  return slash >= 0 ? s.slice(slash + 1) : s;
+};
+
+const trimFolder = (p: string): string => (p === "/" || p === "\\" ? p : p.replace(/[\\/]+$/, "") || p);
+
+const isExplicitFolderSyntax = (dest: string): boolean =>
+  /^[\\/]+$/.test(dest) || /[\\/]$/.test(dest) || [".", ".."].includes(operandBase(dest));
+
+const joinDest = (dest: string, name: string): string => {
+  const base = trimFolder(dest);
+  return dest === "/" || dest === "\\" ? `${dest}${name}` : base.length > 0 ? `${base}/${name}` : name;
+};
+
+function folderDestinationTargets(dest: string, sources: readonly string[], folder: boolean): RawWriteTarget[] {
+  if (!folder) return plain([dest]);
+  const names = [...new Set(sources.map(operandBase).filter((b) => b.length > 0 && b !== "." && b !== ".."))];
+  if (names.length === 0) return plain([dest]);
+  const folderTarget = trimFolder(dest);
+  return names.map((name) => ({ path: joinDest(dest, name), wholeTree: false, folderTarget }));
+}
+
+interface CopyMoveOperands { sources: string[]; destinations: string[]; folderDestinations: string[]; }
+
+function copyMoveOperands(argv: readonly string[]): CopyMoveOperands {
   const scan = scanHybrid(argv, { valued: set("-S --suffix"), targetDir: true });
-  const sources = [...scan.paths];
-  const dests = [...scan.destinations];
-  const pos = scan.positionals;
-  if (dests.length > 0) sources.push(...pos);
-  else if (scan.paths.length > 0 && pos.length > 0) {
-    dests.push(pos[0]!);
-    sources.push(...pos.slice(1));
-  } else if (pos.length >= 2) {
-    sources.push(...pos.slice(0, -1));
-    dests.push(pos[pos.length - 1]!);
-  } else if (pos.length === 1) sources.push(pos[0]!);
-  return [...plain(sources, true), ...plain(dests)];
+  const sources = [...scan.paths], destinations = [...scan.destinations], positionals = [...scan.positionals];
+  if (destinations.length > 0) sources.push(...positionals);
+  else if ((scan.paths.length > 0 && positionals.length > 0) || positionals.length >= 2) {
+    destinations.push(positionals.pop()!);
+    sources.push(...positionals);
+  } else if (positionals.length === 1) sources.push(positionals[0]!);
+  return { sources, destinations, folderDestinations: scan.folderDestinations };
+}
+
+function expandCopyDestinations(ops: CopyMoveOperands): RawWriteTarget[] {
+  return ops.destinations.flatMap((dest) => {
+    const folder =
+      ops.destinations.length > 1 || ops.sources.length > 1 || ops.folderDestinations.includes(dest) ||
+      isProtectedSettingsFolderPath(dest) || isExplicitFolderSyntax(dest);
+    return folderDestinationTargets(dest, ops.sources, folder);
+  });
+}
+
+function moveTargets(argv: readonly string[]): RawWriteTarget[] {
+  const ops = copyMoveOperands(argv);
+  return [...plain(ops.sources, true), ...expandCopyDestinations(ops)];
 }
 
 function copyTargets(argv: readonly string[]): RawWriteTarget[] {
-  const scan = scanHybrid(argv, { valued: set("-S --suffix"), targetDir: true });
-  const dests = [...scan.destinations];
-  if (dests.length === 0) {
-    if (scan.paths.length > 0 && scan.positionals.length > 0) dests.push(scan.positionals[0]!);
-    else if (scan.paths.length === 0 && scan.positionals.length >= 2) dests.push(scan.positionals[scan.positionals.length - 1]!);
-  }
-  return plain(dests);
+  return expandCopyDestinations(copyMoveOperands(argv));
+}
+
+function robocopyTargets(argv: readonly string[]): RawWriteTarget[] {
+  const ops = scanHybrid(argv).positionals;
+  if (ops.length < 2) return plain(ops);
+  return ops.length === 2 ? plain([ops[1]!]) : folderDestinationTargets(ops[1]!, ops.slice(2), true);
+}
+
+function xcopyTargets(argv: readonly string[]): RawWriteTarget[] {
+  const ops = scanHybrid(argv).positionals;
+  if (ops.length < 2) return plain(ops);
+  return folderDestinationTargets(ops[1]!, [ops[0]!], isExplicitFolderSyntax(ops[1]!) || isProtectedSettingsFolderPath(ops[1]!));
+}
+
+const RSYNC_VALUED = set("-e --rsh --exclude --include --filter --exclude-from --include-from --files-from --log-file --password-file --partial-dir --compare-dest --copy-dest --link-dest --backup-dir --suffix --chmod --chown --usermap --groupmap --bwlimit --timeout -B --block-size --out-format --max-size --min-size --max-delete --port --address --rsync-path --temp-dir --protocol --compress-level --skip-compress --iconv -f --from0 --log-file-format --info --debug");
+
+function rsyncTargets(argv: readonly string[]): RawWriteTarget[] {
+  const ops = [...scanHybrid(argv, { valued: RSYNC_VALUED }).positionals];
+  if (ops.length < 2) return plain(ops);
+  const dest = ops.pop()!;
+  const folder = ops.length > 1 || isExplicitFolderSyntax(dest) || isProtectedSettingsFolderPath(dest);
+  return folderDestinationTargets(dest, ops, folder);
 }
 
 function psPathTargets(argv: readonly string[], wholeTree = false): RawWriteTarget[] {
@@ -237,6 +251,9 @@ const stagePaths = (exe: string, argv: readonly string[]): RawWriteTarget[] => p
 export function programWriteTargets(exe: string, argv: readonly string[]): RawWriteTarget[] {
   if (exe === "git") return gitTargets(argv);
   if (exe === "tar") return tarTargets(argv);
+  if (exe === "robocopy") return robocopyTargets(argv);
+  if (exe === "xcopy") return xcopyTargets(argv);
+  if (exe === "rsync") return rsyncTargets(argv);
   if (exe === "sed") return sedTargets(argv);
   if (exe === "perl") return perlTargets(argv);
   if (exe === "gawk" || exe === "awk") return [...gawkTargets(argv), ...stagePaths(exe, argv)];
@@ -250,21 +267,10 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
   if (exe === "prettier") return prettierTargets(argv);
   if (exe === "eslint") return eslintTargets(argv);
   if (exe === "find") return findTargets(argv);
-  if (exe === "rm" || exe === "remove-item" || exe === "ri" || exe === "del" || exe === "erase" || exe === "rd" || exe === "rmdir") {
-    return deleteTargets(exe, argv);
-  }
+  if (exe === "rm" || exe === "remove-item" || exe === "ri" || exe === "del" || exe === "erase" || exe === "rd" || exe === "rmdir") return deleteTargets(exe, argv);
   if (exe === "mv" || exe === "move" || exe === "move-item" || exe === "mi") return moveTargets(argv);
   if (exe === "cp" || exe === "copy" || exe === "copy-item" || exe === "cpi") return copyTargets(argv);
-  if (
-    exe === "set-content" ||
-    exe === "sc" ||
-    exe === "add-content" ||
-    exe === "ac" ||
-    exe === "out-file" ||
-    exe === "clear-content" ||
-    exe === "new-item" ||
-    exe === "ni"
-  ) {
+  if (["set-content", "sc", "add-content", "ac", "out-file", "clear-content", "new-item", "ni"].includes(exe)) {
     return psPathTargets(argv);
   }
   if (exe === "ren" || exe === "rename" || exe === "rename-item" || exe === "rni") return psPathTargets(argv, true);
@@ -275,8 +281,10 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
 export function gateWriteTargets(exe: string, argv: string[]): string[] {
   const out = new Set(stageWriteTargets(exe, argv));
   for (const t of programWriteTargets(exe, argv)) {
-    const path = t.base !== undefined && !/^(?:\/|\\|[A-Za-z]:[\\/])/.test(t.path) ? `${t.base.replace(/[\\/]+$/, "")}/${t.path}` : t.path;
-    out.add(path);
+    const join = (path: string): string =>
+      t.base !== undefined && !/^(?:\/|\\|[A-Za-z]:[\\/])/.test(path) ? `${t.base.replace(/[\\/]+$/, "")}/${path}` : path;
+    out.add(join(t.path));
+    if (t.folderTarget !== undefined) out.add(join(t.folderTarget));
   }
   return [...out];
 }
