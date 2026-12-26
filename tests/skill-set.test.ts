@@ -8,6 +8,7 @@ import { inspectItem } from "../src/outside/inspect.ts";
 import { makeSkillApprovalCheck, skillOutsideItem } from "../src/skills/skill-approval.ts";
 import { SkillSet, skillKeyOf } from "../src/skills/skill-set.ts";
 import { touchedRelativePaths } from "../src/skills/skill-paths.ts";
+import type { Skill } from "../src/skills/types.ts";
 
 const person: Approver = { clientId: "c1", name: "owner", kind: "human", scopes: ["admin"] };
 const NOW = "2026-01-01T00:00:00.000Z";
@@ -562,5 +563,124 @@ describe("SkillSet", () => {
     set.refresh();
     expect(set.checksNeeded().map((s) => s.name)).toEqual(["pair-off"]);
     set.close();
+  });
+
+  test("same-job chain: a loser never beats the next skill", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const home = join(base, "home");
+    const project = join(base, "project");
+    mkdirSync(project, { recursive: true });
+    for (const name of ["chain-a", "chain-b", "chain-c"]) writeSkill(home, name, `${name} body`);
+    const set = makeSet(state, project, { home });
+    for (const name of ["chain-a", "chain-b", "chain-c"]) markClean(set, name);
+    const a = set.skill("chain-a")!;
+    const b = set.skill("chain-b")!;
+    const c = set.skill("chain-c")!;
+    set.checkStore.savePair({ a: a.hash, b: b.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.checkStore.savePair({ a: b.hash, b: c.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    const va = { ...skillKeyOf(a), hash: a.hash };
+    const vb = { ...skillKeyOf(b), hash: b.hash };
+    const vc = { ...skillKeyOf(c), hash: c.hash };
+    set.settingsStore.choose(va, vb, va, person);
+    set.settingsStore.choose(vb, vc, vb, person);
+    set.refresh();
+
+    expect(set.status("chain-a")?.state).toBe("on");
+    expect(set.status("chain-b")?.state).toBe("pair-loser");
+    expect(set.status("chain-b")?.winner).toBe("chain-a");
+    expect(set.status("chain-c")?.state).toBe("on");
+    expect(set.status("chain-c")?.winner).toBeUndefined();
+    expect(set.listable().map((s) => s.name)).toEqual(["chain-a", "chain-c"]);
+    set.close();
+  });
+
+  test("a pick against a conflict leaves the third skill on", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    for (const name of ["pick-a", "pick-b", "pick-c"]) writeSkill(project, name, `${name} body`);
+    const set = makeSet(state, project);
+    for (const name of ["pick-a", "pick-b", "pick-c"]) markClean(set, name);
+    const a = set.skill("pick-a")!;
+    const b = set.skill("pick-b")!;
+    const c = set.skill("pick-c")!;
+    set.checkStore.savePair({ a: a.hash, b: b.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.checkStore.savePair({ a: b.hash, b: c.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    const va = { ...skillKeyOf(a), hash: a.hash };
+    const vb = { ...skillKeyOf(b), hash: b.hash };
+    set.settingsStore.choose(va, vb, va, person);
+    set.refresh();
+
+    expect(set.status("pick-a")?.state).toBe("on");
+    expect(set.status("pick-b")?.state).toBe("pair-loser");
+    expect(set.status("pick-b")?.winner).toBe("pick-a");
+    expect(set.status("pick-c")?.state).toBe("on");
+    expect(set.status("pick-c")?.reason).toBeUndefined();
+    set.close();
+  });
+
+  test("a skill freed from an undecided one still waits when it conflicts with a winner", () => {
+    const base = tempDir();
+    const project = join(base, "project");
+    const names = ["free-a", "free-b", "free-c", "free-d"];
+    for (const name of names) writeSkill(project, name, `${name} body`);
+    const set = makeSet(join(base, "state"), project);
+    for (const name of names) markClean(set, name);
+    const [a, b, c, d] = names.map((name) => set.skill(name)!) as [Skill, Skill, Skill, Skill];
+    for (const [x, y] of [[a, b], [c, b], [c, d]] as const) {
+      set.checkStore.savePair({ a: x.hash, b: y.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    }
+    const vb = { ...skillKeyOf(b), hash: b.hash };
+    const vc = { ...skillKeyOf(c), hash: c.hash };
+    set.settingsStore.choose(vb, vc, vc, person);
+    set.refresh();
+
+    expect(names.map((name) => set.status(name)?.state)).toEqual(["on", "pair-conflict", "pair-conflict", "pair-conflict"]);
+    expect(set.status("free-b")?.reason).toContain("free-a");
+    set.close();
+  });
+
+  test("picks in a circle leave all of them waiting for a pick and ignore file order", () => {
+    const run = (order: string[]) => () => {
+      const base = tempDir();
+      const state = join(base, "state");
+      const home = join(base, "home");
+      const project = join(base, "project");
+      mkdirSync(project, { recursive: true });
+      for (const name of order) writeSkill(home, name, `${name} body`);
+      const set = makeSet(state, project, { home });
+      for (const name of ["ring-a", "ring-b", "ring-c"]) markClean(set, name);
+      const a = set.skill("ring-a")!;
+      const b = set.skill("ring-b")!;
+      const c = set.skill("ring-c")!;
+      for (const [x, y] of [[a, b], [b, c], [a, c]] as const) {
+        set.checkStore.savePair({ a: x.hash, b: y.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+      }
+      const va = { ...skillKeyOf(a), hash: a.hash };
+      const vb = { ...skillKeyOf(b), hash: b.hash };
+      const vc = { ...skillKeyOf(c), hash: c.hash };
+      set.settingsStore.choose(va, vb, va, person);
+      set.settingsStore.choose(vb, vc, vb, person);
+      set.settingsStore.choose(va, vc, vc, person);
+      set.refresh();
+
+      const summary = ["ring-a", "ring-b", "ring-c"].map((name) => {
+        const st = set.status(name)!;
+        return [name, st.state, st.usable, st.listable, st.winner ?? null, st.reason ?? ""] as const;
+      });
+      for (const [name, stateName, usable, listable, winner, reason] of summary) {
+        expect(stateName).toBe("pair-conflict");
+        expect(usable).toBe(false);
+        expect(listable).toBe(false);
+        expect(winner).toBeNull();
+        expect(reason).toContain("pick one");
+      }
+      expect(summary[0]![5]).toContain("ring-b");
+      expect(summary[0]![5]).toContain("ring-c");
+      set.close();
+      return summary;
+    };
+    expect(run(["ring-a", "ring-b", "ring-c"])()).toEqual(run(["ring-c", "ring-a", "ring-b"])());
   });
 });
