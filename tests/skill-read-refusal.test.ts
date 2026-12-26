@@ -211,4 +211,43 @@ describe("skill read refusal and extra home skill files", () => {
     expect(writeAsk.verdict).toBe("ask");
     set.close();
   });
+
+  test("lifted user-layer pair-loser allows reading its own extra files; unlifted loser stays out", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const home = join(base, "home");
+    const project = join(base, "project");
+    mkdirSync(project, { recursive: true });
+    const winDir = writeSkill(home, "win-u", "win", { "ref/a.md": "WIN_EXTRA\n" });
+    const loseDir = writeSkill(home, "lose-u", "lose", { "ref/b.md": "LOSE_EXTRA\n" });
+    const set = new SkillSet({
+      home,
+      projectRoot: project,
+      projectTrusted: true,
+      stateDir: state,
+      attended: true,
+      toolNames: new Set(["read_file", "skill"]),
+      isApproved: makeSkillApprovalCheck(state, project),
+    });
+    const w = set.skill("win-u")!;
+    const l = set.skill("lose-u")!;
+    set.checkStore.saveCheck({ hash: w.hash, outcome: "clean", findings: [], model: "m", at: NOW });
+    set.checkStore.saveCheck({ hash: l.hash, outcome: "clean", findings: [], model: "m", at: NOW });
+    set.checkStore.savePair({ a: w.hash, b: l.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.settingsStore.choose(
+      { ...skillKeyOf(w), hash: w.hash },
+      { ...skillKeyOf(l), hash: l.hash },
+      { ...skillKeyOf(w), hash: w.hash },
+      person,
+    );
+    set.refresh();
+
+    expect(set.status("lose-u")?.state).toBe("pair-loser");
+    expect("reason" in checkReadPath({ path: join(loseDir, "ref", "b.md") }, project, { stateDir: state, allowedSkillRoots: set.allowedSkillRoots() })).toBe(true);
+    expect("abs" in checkReadPath({ path: join(winDir, "ref", "a.md") }, project, { stateDir: state, allowedSkillRoots: set.allowedSkillRoots() })).toBe(true);
+
+    expect(set.liftRefusal("lose-u")).toEqual({ ok: true });
+    expect("abs" in checkReadPath({ path: join(loseDir, "ref", "b.md") }, project, { stateDir: state, allowedSkillRoots: set.allowedSkillRoots() })).toBe(true);
+    set.close();
+  });
 });

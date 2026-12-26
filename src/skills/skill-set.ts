@@ -263,7 +263,7 @@ export class SkillSet {
     for (const skill of this.skills) {
       if (skill.layer !== "user") continue;
       const st = this.statusByName.get(skill.name);
-      if (st?.usable) out.push(canonicalDir(skill.dir));
+      if (st?.usable || st?.lifted) out.push(canonicalDir(skill.dir));
     }
     return out;
   }
