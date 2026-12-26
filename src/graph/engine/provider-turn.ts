@@ -16,6 +16,7 @@ import {
 import { MAX_IMAGE_BYTES } from "../../context/attachments.ts";
 import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
+import { nestedInstructionFiles, nestedInstructionText } from "../../context/nested-instructions.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
 import { firstInstructionCall, hasHumanMessage, planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
@@ -306,11 +307,17 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const turnParts = promptPartsFor(rawPrompt, rc.opts.promptParts);
   const hasUserMessage = hasHumanMessage(inputs, turnParts ?? rc.opts.promptParts);
   const files = filesOn ? readInstructionFiles(opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot }) : [];
+  const nested = filesOn
+    ? nestedInstructionFiles(seen, opts.projectRoot, { stateDir: opts.stateDir, harnessRoot: opts.harnessRoot })
+    : { files: [], skipped: 0 };
   const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
   const mapEntries = await repoMapEntries(opts, seen);
   if (!filesOn) inputs.push(...mapEntries);
   else {
-    hfileEntries = [...instructionFileEntries(seen, files), ...mapEntries];
+    hfileEntries = [
+      ...instructionFileEntries(seen, [...files, ...nested.files], nestedInstructionText(nested.skipped)),
+      ...mapEntries,
+    ];
     const hasThinking = transcript
       .slice(rc.stripThinkingBefore ?? 0)
       .some((i) => i.kind === "assistant" && i.reasoning.some((r) => !r.dropped && (r.field === "thinking" || r.field === "redacted_thinking")));

@@ -57,7 +57,7 @@ function newestDeliveredContent(transcript: readonly TranscriptItem[]): Map<stri
     const item = transcript[i]!;
     i++;
     if (item.kind !== "assistant" || item.toolCalls.length === 0) continue;
-    if (item.text !== "" || item.reasoning.length > 0) continue;
+    if (item.reasoning.length > 0) continue;
     if (!item.toolCalls.every((c) => typeof c.id === "string" && /^hfile\d+_\d+$/.test(c.id) && !c.idGenerated && c.name === "read_file")) {
       continue;
     }
@@ -95,6 +95,7 @@ function newestDeliveredContent(transcript: readonly TranscriptItem[]): Map<stri
 export function instructionFileEntries(
   transcript: readonly TranscriptItem[],
   files: readonly InstructionFile[],
+  assistantText?: (duePaths: readonly string[]) => string | undefined,
 ): TranscriptEntry[] {
   if (files.length === 0) return [];
   const scrubbedByPath = new Map<string, string>();
@@ -112,7 +113,7 @@ export function instructionFileEntries(
     args: { path: f.path },
   }));
   const entries: TranscriptEntry[] = [
-    { source: "harness", item: { kind: "assistant", text: "", reasoning: [], toolCalls } },
+    { source: "harness", item: { kind: "assistant", text: assistantText?.(due.map((f) => f.path)) ?? "", reasoning: [], toolCalls } },
   ];
   due.forEach((f, i) => {
     entries.push({
