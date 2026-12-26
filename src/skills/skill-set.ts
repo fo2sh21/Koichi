@@ -225,6 +225,7 @@ export class SkillSet {
 
   checksNeeded(): Skill[] {
     return this.skills.filter((skill) => {
+      if (this.statusByName.get(skill.name)?.state === "off") return false;
       if (this.checkAttemptsExhausted(skill.hash)) return false;
       if (this.changedNeedCheck.has(skill.name)) return true;
       return this.checkStore.check(skill.hash) === null;

@@ -534,4 +534,33 @@ describe("SkillSet", () => {
     expect(set.warnings().some((w) => w.message.includes("not trusted"))).toBe(true);
     set.close();
   });
+
+  test("off skills are skipped by checksNeeded and pairCandidates and do not disable their pair partner", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    writeSkill(project, "pair-off", "database schema migration helper");
+    writeSkill(project, "pair-on", "database schema migration helper");
+    const set = makeSet(state, project);
+    const sOff = set.skill("pair-off")!;
+    const sOn = set.skill("pair-on")!;
+    set.settingsStore.set(skillKeyOf(sOff), { use: "off" }, person);
+    set.refresh();
+
+    expect(set.checksNeeded().map((s) => s.name)).toEqual(["pair-on"]);
+    expect(set.pairCandidates()).toEqual([]);
+
+    // Even with a saved same-job verdict, the off skill must not turn off its partner
+    set.checkStore.saveCheck({ hash: sOn.hash, outcome: "clean", findings: [], model: "m", at: NOW });
+    set.checkStore.savePair({ a: sOff.hash, b: sOn.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.refresh();
+    expect(set.status("pair-on")?.state).toBe("on");
+    expect(set.status("pair-on")?.usable).toBe(true);
+
+    // When switched back on, pair-off is due for a check on the next turn
+    set.settingsStore.set(skillKeyOf(sOff), { use: "automatic" }, person);
+    set.refresh();
+    expect(set.checksNeeded().map((s) => s.name)).toEqual(["pair-off"]);
+    set.close();
+  });
 });
