@@ -110,6 +110,11 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
         const { skills: _skills, ...rest } = cfg;
         cfg = rest;
       }
+      if (cfg.guides !== undefined) {
+        ruleWarnings.push(`operator config ${f.path}: guides is only read from the user file, ignored`);
+        const { guides: _guides, ...rest } = cfg;
+        cfg = rest;
+      }
       if (cfg.reviewer?.fewerStops !== undefined) {
         ruleWarnings.push(`operator config ${f.path}: reviewer.fewerStops is only read from the user file, ignored`);
         const { fewerStops: _own, ...reviewer } = cfg.reviewer;

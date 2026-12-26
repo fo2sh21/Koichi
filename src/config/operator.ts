@@ -10,6 +10,7 @@ import { parsePricingConfig, mergePricingConfig, UNSAFE_KEYS, type PricingConfig
 import { parseCodeGraph, parseCodeMode, mergeCodeGraph, type CodeGraphConfig, type CodeModeConfig } from "./code-graph-config.ts";
 import { MIN_SOFT_WINDOW } from "../context/governor.ts";
 import { parseContextConfig, parsePositiveWindow, type ContextConfig } from "./context-config.ts";
+import { mergeGuidesConfig, parseGuidesConfig, type GuidesConfig } from "./guides.ts";
 import { parsePermissions, type PartialPermTable } from "../gateway/permissions/config.ts";
 import { resolveReviewerConfig } from "../gateway/review/index.ts";
 import type { ReviewerConfig } from "../gateway/review/index.ts";
@@ -100,6 +101,7 @@ export interface OperatorConfig {
   permissions?: PartialPermTable;
   reviewer?: ReviewerConfig;
   skills?: SkillsConfig;
+  guides?: GuidesConfig;
   update?: UpdateConfig;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
@@ -175,7 +177,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "skills" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "skills" || key === "guides" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
       continue;
     }
     if (key === "$schema") {
@@ -403,6 +405,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   if ("codeGraph" in record) config.codeGraph = parseCodeGraph(path, record.codeGraph, warnings);
   if ("codeMode" in record) config.codeMode = parseCodeMode(path, record.codeMode, warnings);
   if ("context" in record) config.context = parseContextConfig(path, record.context, warnings);
+  if ("guides" in record) config.guides = parseGuidesConfig(path, record.guides, warnings);
   return { path, text, config, warnings };
 }
 
@@ -421,6 +424,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let permissions: PartialPermTable | undefined;
   let reviewer: ReviewerConfig | undefined;
   let skills: SkillsConfig | undefined;
+  let guides: GuidesConfig | undefined;
   let updateManifestUrl: string | undefined;
   let codeGraph: CodeGraphConfig | undefined;
   let codeMode: CodeModeConfig | undefined;
@@ -477,6 +481,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.skills !== undefined) {
       skills = { ...skills, ...layer.skills };
     }
+    if (layer.guides !== undefined) guides = mergeGuidesConfig(guides, layer.guides);
     if (layer.update?.manifestUrl !== undefined) {
       updateManifestUrl = layer.update.manifestUrl;
     }
@@ -496,6 +501,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (permissions !== undefined) out.permissions = permissions;
   if (reviewer !== undefined) out.reviewer = reviewer;
   if (skills !== undefined) out.skills = skills;
+  if (guides !== undefined) out.guides = guides;
   if (updateManifestUrl !== undefined) out.update = { manifestUrl: updateManifestUrl };
   if (codeGraph !== undefined) out.codeGraph = codeGraph;
   if (codeMode !== undefined) out.codeMode = codeMode;

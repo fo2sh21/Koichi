@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig, SkillsConfig } from "../config/operator.ts";
+import type { GuidesConfig } from "../config/guides.ts";
 import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
@@ -20,6 +21,8 @@ export interface CliOperatorConfig {
   pricing?: PricingConfig;
   reviewer?: ReviewerConfig;
   skills?: SkillsConfig;
+  guides?: GuidesConfig;
+  userConfigPath?: string;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
   softWindow?: number;
@@ -31,7 +34,8 @@ export function cliUserConfigPath(stateDir: string): string {
 }
 
 export function loadCliOperatorConfig(stateDir: string, projectRoot: string, knownTools: ReadonlySet<string>): CliOperatorConfig {
-  const loaded = loadOperatorConfig({ stateDir, projectRoot, userPath: cliUserConfigPath(stateDir) });
+  const userPath = cliUserConfigPath(stateDir);
+  const loaded = loadOperatorConfig({ stateDir, projectRoot, userPath });
   const warnings = [...loaded.warnings];
   if (loaded.untrustedProject) {
     const paths = loaded.untrustedProject.files.map((f) => f.path).join(", ");
@@ -64,6 +68,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string, kno
     ...(loaded.config.pricing ? { pricing: loaded.config.pricing } : {}),
     ...(loaded.config.reviewer ? { reviewer: loaded.config.reviewer } : {}),
     ...(loaded.config.skills ? { skills: loaded.config.skills } : {}),
+    ...(loaded.config.guides ? { guides: loaded.config.guides, userConfigPath: userPath } : {}),
     ...(loaded.config.codeGraph ? { codeGraph: loaded.config.codeGraph } : {}),
     ...(loaded.config.codeMode ? { codeMode: loaded.config.codeMode } : {}),
     ...(loaded.config.context?.softWindow !== undefined ? { softWindow: loaded.config.context.softWindow } : {}),
