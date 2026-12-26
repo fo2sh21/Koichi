@@ -115,6 +115,27 @@ describe("outside programs through the daemon", () => {
     await client.close();
   });
 
+  test("a client kept to this folder can list it but cannot approve, since approvals count everywhere", async () => {
+    const args = await approveArgs("a");
+    const client = await other("human", ["read", "admin"], [project]);
+    try {
+      const approveErr = await client.request("outside.approve", args).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(await codeOf(client.request("outside.approve", args))).toBe(ERROR_CODES.forbidden_scope);
+      const removeErr = await client.request("outside.remove", { kind: "mcp-server", name: "a" }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(approveErr).toBe(removeErr);
+      expect((await list()).approvals).toEqual([]);
+      expect((await client.request<OutsideListResult>("outside.list", { projectRoot: project })).items.map((i) => i.name)).toEqual(["a", "b"]);
+    } finally {
+      await client.close();
+    }
+  });
+
   test("with sign-in switched off nobody can approve", () => {
     const item = outsideItem("mcp-server", "a", { command: "node", args: ["./a.js"] }, { layer: "project", definedIn: "config.json", projectRoot: project });
     const approvals = new OutsideApprovals(stateDir);

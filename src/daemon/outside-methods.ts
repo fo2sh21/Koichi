@@ -55,6 +55,7 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
   if (method === "outside.approve") {
     const p = parsed(OutsideApproveParams, params, method);
     if (!ctx.client) throw new NotAPersonError("only a signed-in person's client can approve an outside program");
+    if (limited) throw jsonRpcError(ERROR_CODES.forbidden_scope, "an approval counts in every folder, and this client is kept to some of them");
     const projectRoot = projectDir(p.projectRoot);
     const item = itemsFor(projectRoot).items.find((i) => i.kind === p.kind && i.name === p.name);
     if (!item) throw jsonRpcError(ERROR_CODES.not_found, `no ${p.kind} named ${p.name} is set up here`);
