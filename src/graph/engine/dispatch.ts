@@ -40,6 +40,8 @@ import {
 } from "./outside-open-ask.ts";
 import { checkChangedMcpTool } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
+import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
+import { McpConnectionLost } from "../../mcp/types.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -547,12 +549,27 @@ export async function dispatchSingleTool(
     await scriptCaller?.drain();
     const stopped = scriptCaller?.stopped();
     if (stopped) return { result: { ok: false, error: "run_script stopped: the run was paused", earlyOutcome: stopped }, earlyReturn: stopped };
+    if (e instanceof McpConnectionLost && def.mcp !== undefined) {
+      const lost = recordMcpLostCall({
+        rc,
+        def,
+        toolName,
+        effectClass: verdict.effectiveEffectClass ?? def.effectClass ?? "opaque",
+        approvedEventId: approvedEv.id,
+        proposalEventId,
+        toolCallId,
+        detail: e.message || undefined,
+      });
+      return { result: { ok: false, error: lost.message, eventId: lost.event.id } };
+    }
     if (e instanceof InterruptedError) {
       const interruptedTamper = checkForegroundPolicyTamper();
-      const interruptedMsg =
+      const baseMsg =
         interruptedTamper.length > 0
           ? `${e.message} (policy file write reverted: ${interruptedTamper.map((t) => t.path).join(", ")})`
           : e.message;
+      const interruptedMsg =
+        def.mcp !== undefined ? noteMcpLostResult(rc, def, toolName, toolCallId, "cancelled") : baseMsg;
       const early = finishInterrupted(rc, interruptedMsg, approvedEv.id);
       return {
         result: { ok: false, error: interruptedMsg, earlyOutcome: early },
@@ -580,10 +597,12 @@ export async function dispatchSingleTool(
       }
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const watchdogTamper = checkForegroundPolicyTamper();
-      const watchdogMsg =
+      const baseWatchdogMsg =
         watchdogTamper.length > 0
           ? `${e.message} (policy file write reverted: ${watchdogTamper.map((t) => t.path).join(", ")})`
           : e.message;
+      const watchdogMsg =
+        def.mcp !== undefined ? noteMcpLostResult(rc, def, toolName, toolCallId, "timed out") : baseWatchdogMsg;
       const early = handleBreakerTrigger(
         rc,
         "no_progress",
