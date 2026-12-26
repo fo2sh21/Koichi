@@ -1,14 +1,13 @@
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { USER_CONFIG_ENV } from "../core/app-name.ts";
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
 import { plainLine } from "../outside/card.ts";
 import { loadSkillEvals, type LoadedSkillEvals, type SkillEvalCase } from "../skills/test-cases.ts";
-import type { JudgeAnswer, JudgeInput, JudgeVerdict } from "../skills/test-judge.ts";
+import type { JudgeAnswer, JudgeVerdict } from "../skills/test-judge.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import { norm } from "../tools/paths.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
@@ -222,6 +221,20 @@ function signedUsd(value: number): string {
   return formatUsd(0);
 }
 
+function summarize(results: readonly CaseResult[]) {
+  const t = { yesWith: 0, yesWithout: 0, total: 0, tokensWith: 0, tokensWithout: 0, costWith: 0, costWithout: 0 };
+  for (const r of results) {
+    t.yesWith += r.with.yes;
+    t.yesWithout += r.without.yes;
+    t.total += r.with.total;
+    t.tokensWith += r.with.tokens;
+    t.tokensWithout += r.without.tokens;
+    t.costWith += r.with.costUsd;
+    t.costWithout += r.without.costUsd;
+  }
+  return t;
+}
+
 function padCell(text: string, width: number): string {
   return text + " ".repeat(Math.max(0, width - text.length));
 }
@@ -240,22 +253,7 @@ function renderTable(results: readonly CaseResult[]): string {
   const separator = widths.map((w) => "-".repeat(w)).join("-+-");
   const lines = [line(header), separator, ...rows.map(line)];
 
-  let yesWith = 0;
-  let yesWithout = 0;
-  let total = 0;
-  let tokensWith = 0;
-  let tokensWithout = 0;
-  let costWith = 0;
-  let costWithout = 0;
-  for (const r of results) {
-    yesWith += r.with.yes;
-    yesWithout += r.without.yes;
-    total += r.with.total;
-    tokensWith += r.with.tokens;
-    tokensWithout += r.without.tokens;
-    costWith += r.with.costUsd;
-    costWithout += r.without.costUsd;
-  }
+  const { yesWith, yesWithout, total, tokensWith, tokensWithout, costWith, costWithout } = summarize(results);
   const pctWith = percent(yesWith, total);
   const pctWithout = percent(yesWithout, total);
   const points = pctWith - pctWithout;
@@ -282,22 +280,7 @@ function sideJson(side: SideResult): Record<string, unknown> {
 }
 
 function jsonReport(results: readonly CaseResult[], skillName: string): Record<string, unknown> {
-  let yesWith = 0;
-  let yesWithout = 0;
-  let total = 0;
-  let tokensWith = 0;
-  let tokensWithout = 0;
-  let costWith = 0;
-  let costWithout = 0;
-  for (const r of results) {
-    yesWith += r.with.yes;
-    yesWithout += r.without.yes;
-    total += r.with.total;
-    tokensWith += r.with.tokens;
-    tokensWithout += r.without.tokens;
-    costWith += r.with.costUsd;
-    costWithout += r.without.costUsd;
-  }
+  const { yesWith, yesWithout, total, tokensWith, tokensWithout, costWith, costWithout } = summarize(results);
   const withPercent = percent(yesWith, total);
   const withoutPercent = percent(yesWithout, total);
   return {
