@@ -108,6 +108,52 @@ describe("mcp prepareArguments", () => {
     if (out.ok) expect(out.args.value).toBe("5");
   });
 
+  test("never silently changes numeric values when coercing text", () => {
+    const intDef = def({ type: "object", properties: { accountId: { type: "integer" } }, required: ["accountId"] });
+    const numDef = def({ type: "object", properties: { amount: { type: "number" } }, required: ["amount"] });
+    expect(prepareArguments(intDef, { accountId: "9007199254740993" }).ok).toBe(false);
+    expect(prepareArguments(intDef, { accountId: "9007199254740992" }).ok).toBe(false);
+    expect(prepareArguments(intDef, { accountId: "1.5" }).ok).toBe(false);
+    const safe = prepareArguments(intDef, { accountId: "9007199254740991" });
+    expect(safe.ok).toBe(true);
+    if (safe.ok) expect(safe.args).toEqual({ accountId: 9007199254740991 });
+    const fromExponent = prepareArguments(intDef, { accountId: "1e3" });
+    expect(fromExponent.ok).toBe(true);
+    if (fromExponent.ok) expect(fromExponent.args).toEqual({ accountId: 1000 });
+
+    expect(prepareArguments(numDef, { amount: "1e-400" }).ok).toBe(false);
+    expect(prepareArguments(numDef, { amount: "1e400" }).ok).toBe(false);
+    expect(prepareArguments(numDef, { amount: "1.0000000000000001" }).ok).toBe(false);
+    expect(prepareArguments(numDef, { amount: "9007199254740993" }).ok).toBe(false);
+    const kept = [
+      ["1.0", 1],
+      ["1.00e2", 100],
+      ["0", 0],
+      ["-0", 0],
+      ["0.30000000000000004", 0.30000000000000004],
+      ["1e-7", 1e-7],
+      ["5e-324", 5e-324],
+    ] as const;
+    for (const [text, expected] of kept) {
+      const out = prepareArguments(numDef, { amount: text });
+      expect(out.ok).toBe(true);
+      if (out.ok) expect(out.args).toEqual({ amount: expected });
+    }
+  });
+
+  test("never wraps an empty string or null into a list", () => {
+    const arrDef = def({ type: "object", properties: { targets: { type: "array", items: { type: "string" } } }, required: ["targets"] });
+    expect(prepareArguments(arrDef, { targets: "" }).ok).toBe(false);
+    expect(prepareArguments(arrDef, { targets: "   " }).ok).toBe(false);
+    expect(prepareArguments(arrDef, { targets: null }).ok).toBe(false);
+    const one = prepareArguments(arrDef, { targets: "bug" });
+    expect(one.ok).toBe(true);
+    if (one.ok) expect(one.args).toEqual({ targets: ["bug"] });
+    const empty = prepareArguments(arrDef, { targets: [] });
+    expect(empty.ok).toBe(true);
+    if (empty.ok) expect(empty.args).toEqual({ targets: [] });
+  });
+
   test("special keys do not pollute prototypes", () => {
     const args = JSON.parse("{\"count\":\"2\",\"__proto__\":{\"polluted\":true}}") as Record<string, unknown>;
     const out = prepareArguments(def({ type: "object", properties: { count: { type: "integer" } }, required: ["count"] }), args);

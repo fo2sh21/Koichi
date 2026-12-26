@@ -48,6 +48,42 @@ function writeOwn(root: unknown, path: readonly PropertyKey[], value: unknown): 
   return { ok: true, value: root };
 }
 
+interface DecimalParts {
+  negative: boolean;
+  digits: string;
+  exponent: number;
+}
+
+/** Exact decimal digits and power of ten, with leading and trailing zeros dropped. */
+function decimalParts(text: string): DecimalParts | null {
+  const match = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match) return null;
+  const fraction = match[3] ?? "";
+  const exponent = match[4] === undefined ? 0 : Number(match[4]);
+  if (!Number.isSafeInteger(exponent)) return null;
+  let digits = (match[2]! + fraction).replace(/^0+/, "");
+  if (digits.length === 0) return { negative: false, digits: "0", exponent: 0 };
+  let trailing = 0;
+  while (digits.endsWith("0")) {
+    digits = digits.slice(0, -1);
+    trailing++;
+  }
+  return { negative: match[1] === "-", digits, exponent: exponent - fraction.length + trailing };
+}
+
+function sameNumber(text: string, number: number): boolean {
+  if (!Number.isFinite(number)) return false;
+  const before = decimalParts(text);
+  if (!before) return false;
+  if ((before.digits === "0") !== (number === 0)) return false;
+  const after = decimalParts(String(number));
+  return after !== null && before.negative === after.negative && before.digits === after.digits && before.exponent === after.exponent;
+}
+
+function emptyForList(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+}
+
 function replacements(value: unknown, expected: readonly string[]): unknown[] {
   const out: unknown[] = [];
   const wants = (type: string): boolean => expected.includes(type);
@@ -55,7 +91,10 @@ function replacements(value: unknown, expected: readonly string[]): unknown[] {
     const text = value.trim();
     if ((wants("number") || wants("integer")) && NUMBER_TEXT.test(text)) {
       const number = Number(text);
-      if (Number.isFinite(number) && (wants("number") || Number.isInteger(number))) out.push(number);
+      const integerOnly = wants("integer") && !wants("number");
+      if (Number.isFinite(number) && (!integerOnly || Number.isSafeInteger(number)) && sameNumber(text, number)) {
+        out.push(number === 0 ? 0 : number);
+      }
     }
     if (wants("boolean") && (value === "true" || value === "false")) out.push(value === "true");
     if (wants("object") || wants("array")) {
@@ -68,7 +107,7 @@ function replacements(value: unknown, expected: readonly string[]): unknown[] {
       }
     }
   }
-  if (wants("array") && !Array.isArray(value)) out.push([value]);
+  if (wants("array") && !Array.isArray(value) && !emptyForList(value)) out.push([value]);
   return out;
 }
 
