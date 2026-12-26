@@ -342,7 +342,7 @@ describe("proof item 2: one changed letter turns only that server off until appr
     }, 20000);
   }
 
-  test.failing("stops old warm server process immediately when its local program file changes on disk", async () => {
+  test("stops old warm server process immediately when its local program file changes on disk", async () => {
     const root = tempDir("koichi-h2-local-kill-");
     const stateDir = join(root, "state");
     const projectRoot = join(root, "project");

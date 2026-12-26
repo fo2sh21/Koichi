@@ -62,6 +62,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       return hash;
     } catch {
       approvalCache.set(entry.item.name, { approved: false, hash: null });
+      void stopServerClients(entry.item.name);
       return null;
     }
   };
