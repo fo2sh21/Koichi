@@ -18,6 +18,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { nestedInstructionFiles, nestedInstructionText } from "../../context/nested-instructions.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
+import { runSkillChecks } from "./skill-checks.ts";
 import { prepareSkillTurn } from "./skill-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
 import { firstInstructionCall, hasHumanMessage, planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
@@ -298,6 +299,7 @@ function newInputs(rc: RunContext, transcript: readonly TranscriptItem[], prompt
 
 export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: string, prompt: string | undefined, signal: AbortSignal): Promise<SentTurn> {
   const { db, runId, opts } = rc;
+  await runSkillChecks(rc, provider, nodeId, signal);
   const transcript = runTranscript(rc);
   const inputs = newInputs(rc, transcript, prompt);
   const skillTurn = prepareSkillTurn(rc, transcript, inputs);

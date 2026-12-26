@@ -1,10 +1,7 @@
-import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { entropySeed } from "../../core/clock.ts";
-import { storeDbBlob } from "../../core/db-blobs.ts";
-import { appendEvent, budgetWindowStatus, readRun, withEventTransaction } from "../../core/event-log.ts";
-import { canonicalJson } from "../../core/jcs.ts";
-import { sha256Hex } from "../../core/state-dir.ts";
-import { ingestTranscriptItems, loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
+import { appendEvent, readRun } from "../../core/event-log.ts";
+import { loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
 import { compact, type CompactionResult, type CompactionStep } from "../../context/compaction.ts";
 import { appendHistoryCards, chainHistory, historyCards, stripHistoryCards } from "../../context/fold/chain.ts";
 import { appendFilesRead, CARRY_FILE_MAX_CHARS, filesReadBlock, stripFilesRead } from "../../context/fold/read-carry.ts";
@@ -26,15 +23,14 @@ import {
   type SummaryAttempt,
   type SummarySend,
 } from "../../context/summary.ts";
-import { summarizerPrefix } from "../../context/summary-flatten.ts";
-import { assembleResponse, buildAssistantItem } from "../../providers/assemble.ts";
 import { newSessionId } from "../../providers/profiles.ts";
 import type { Provider } from "../../providers/types.ts";
 import { activeVerifierErrors } from "../gate.ts";
 import { checkReadPath } from "../../tools/read_file.ts";
-import { markDistinctProgress, markStreamActivity } from "./guards.ts";
-import { compileRunRequest, isFatalProviderError, isUnknownTurnCost, pinnedPrefix, pinnedSession, ProviderTurnError, responsePromptTokens } from "./provider-turn.ts";
+import { sendBudgetedCall } from "./budgeted-send.ts";
+import { pinnedPrefix } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
 
@@ -44,91 +40,20 @@ export function compactionTarget(cfg: GovernorConfig): number {
   return Math.floor(COMPACTION_PROVISIONAL.targetFraction * Math.min(cfg.reminderTokens, cfg.soonTokens ?? Infinity));
 }
 
-// noTools comes only with a flattened transcript: Anthropic rejects tool_use history without tool definitions.
-function summarizerPrefixRef(): { ref: string; bytes: string; stored: boolean } {
-  const bytes = summarizerPrefix();
-  return { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
-}
-
 export function summarySender(rc: RunContext, provider: Provider, nodeId: string, signal: AbortSignal): SummarySend {
   return async (items, stage, opts) => {
-    if (budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause) {
-      return { text: "", toolCalls: 0, error: "budget threshold reached", stop: true };
-    }
-    const prefix = opts?.noTools === true ? summarizerPrefixRef() : pinnedPrefix(rc);
-    const strip = stage === "second_half" && provider.capabilities.passBack === "omit-as-run" ? items.length : undefined;
-    const req = compileRunRequest(rc, provider, items, prefix, strip);
-    const sessionHeader = rc.opts.profile?.sessionHeader;
-    const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
-    if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
-    let resp;
-    try {
-      resp = await assembleResponse(provider.send(req, signal), { toolNames: req.toolNames, idPrefix: "summary", onDelta: () => markStreamActivity(rc) });
-    } catch (e) {
-      if (signal.aborted) throw e;
-      return { text: "", toolCalls: 0, error: e instanceof Error ? e.message : String(e) };
-    }
-    if (resp.error) {
-      if (isFatalProviderError(resp.error) || resp.error.kind === "aborted" || signal.aborted) {
-        throw new ProviderTurnError(resp.error);
-      }
-      return { text: "", toolCalls: 0, error: resp.error.message };
-    }
-    const hop = resp.fallbacks[resp.fallbacks.length - 1];
-    const promptTokens = responsePromptTokens(resp.usage, rc.opts.profile, hop);
-    const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
-    const requestHash = sha256Hex(canonicalJson(sentBody));
-    const model = (sentBody.model as string | undefined) ?? undefined;
-    const providerId = hop?.to ?? provider.id;
-    const estimatedCostUsd = resp.usage?.priceUsd !== undefined ? resp.usage.priceUsd : resp.usage?.providerCostUsd;
-    const unknownCost = isUnknownTurnCost(estimatedCostUsd, rc.opts.profile?.id);
-    const assistant: TranscriptItem = buildAssistantItem(resp);
-    withEventTransaction(rc.db, () => {
-      if (!prefix.stored) storeDbBlob(rc.db, prefix.bytes);
-      for (const f of resp.fallbacks) appendEvent(rc.db, rc.runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
-      for (const cause of resp.degraded) appendEvent(rc.db, rc.runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
-      appendEvent(
-        rc.db,
-        rc.runId,
-        "model.request",
-        {
-          nodeId,
-          provider: providerId,
-          ...(model ? { model } : {}),
-          requestHash,
-          ...(sessionId ? { sessionId } : {}),
-          ...(provider.capabilities.passBack === "omit-as-run" ? { passBack: provider.capabilities.passBack } : {}),
-          prefixRef: prefix.ref,
-          purpose: opts?.purpose ?? "summary",
-        },
-        { actor: "kernel" },
-      );
-      const stored = ingestTranscriptItems(rc.db, [{ source: "model", item: assistant }]);
-      appendEvent(
-        rc.db,
-        rc.runId,
-        "model.response",
-        {
-          nodeId,
-          blobRef: stored.meta[0]!.blobRef,
-          finishReason: resp.finishReason,
-          parsedVia: resp.parsedVia,
-          ...(resp.usage ? { usage: resp.usage } : {}),
-          ...(promptTokens !== undefined ? { promptTokens } : {}),
-          ...(unknownCost ? { usageEstimated: true } : {}),
-          purpose: opts?.purpose ?? "summary",
-        },
-        {
-          actor: "kernel",
-          ...(resp.usage ? { tokensIn: resp.usage.inputTokens, tokensOut: resp.usage.outputTokens } : {}),
-          costUsd: unknownCost ? null : (estimatedCostUsd ?? 0),
-        },
-      );
+    const res = await sendBudgetedCall(rc, provider, nodeId, items, signal, {
+      noTools: opts?.noTools === true,
+      purpose: opts?.purpose ?? "summary",
+      idPrefix: "summary",
+      stripThinking: stage === "second_half" && provider.capabilities.passBack === "omit-as-run",
     });
-    prefix.stored = true;
-    markDistinctProgress(rc);
-    const stop = budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly }).shouldPause;
-    return { text: resp.text, toolCalls: resp.toolCalls.length + resp.brokenCalls.length, ...(stop ? { stop: true } : {}) };
+    return {
+      text: res.text,
+      toolCalls: res.toolCalls,
+      ...(res.error !== undefined ? { error: res.error } : {}),
+      ...(res.stop ? { stop: true } : {}),
+    };
   };
 }
 
