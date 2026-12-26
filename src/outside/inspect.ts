@@ -28,7 +28,7 @@ export interface InspectOptions {
   readonly env?: NodeJS.ProcessEnv;
 }
 
-const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|python[\d.]*|py)$/;
+const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
