@@ -342,19 +342,25 @@ export async function runSkillsTestCommand(
     });
     let loaded: LoadedSkillEvals;
     let skillDir: string;
+    let hasPaths = false;
     try {
       const skill = set.skill(name);
       if (!skill) return fail(`unknown skill "${name}"`);
       const status = set.status(name)!;
+      if (status.manual) return fail(`skill "${name}" is manual-only; the test cannot call it`);
       const flagged = status.check?.outcome === "flagged" && status.setting.acceptedHash !== status.hash;
       if (!status.usable || flagged) {
         const reason = flagged && status.reason === undefined ? `skill "${name}" was flagged by check` : (status.reason ?? status.state);
         return fail(`skill "${name}" is not usable: ${reason}`);
       }
       skillDir = skill.dir;
+      hasPaths = skill.paths.length > 0;
       loaded = loadSkillEvals(skill);
     } finally {
       set.close();
+    }
+    if (hasPaths) {
+      io.stderr(`warning: skill "${name}" has paths and only appears after a matching file is read; the test runs may not offer it\n`);
     }
     const cases = onlyCase !== undefined ? loaded.cases.filter((c) => c.id === onlyCase) : loaded.cases;
     if (onlyCase !== undefined && cases.length === 0) {
