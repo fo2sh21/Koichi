@@ -14,7 +14,10 @@ import { getPinnedConstraints } from "../../gateway/gateway.ts";
 import { ALLOW_ALL_AUTO, recordAlwaysAllowGrant, runAlwaysAllow } from "../../gateway/grants.ts";
 import { ensurePlanDir } from "../../gateway/plan-carve.ts";
 import { EFFECT_CLASS_RANK, type EffectClass } from "../../tools/contracts.ts";
+import type { McpSet } from "../../mcp/types.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
+import { shownMcpDefHash } from "./mcp-gate.ts";
 import { withEntryRegistry } from "./entry-registry.ts";
 import { captureRegistrySnapshot, desugarManifest, verifyRegistrySnapshotParity } from "../desugar.ts";
 import { DESUGAR_VERSION } from "../desugar-version.ts";
@@ -36,6 +39,24 @@ import { boundObservations } from "./observations.ts";
 import { filesChangedNote, resumesWithoutAck } from "./resume-unasked.ts";
 import { fewerStopsOn } from "./fewer-stops.ts";
 import { acquireLease } from "./lease-wait.ts";
+
+function isStaleMcpGrant(
+  db: Database,
+  runId: string,
+  pending: { tool: string; outsideItem?: unknown },
+  opts: { registry: ToolRegistry; mcp?: McpSet; humanApprovalId?: string },
+  activeToolsets: readonly string[],
+): boolean {
+  if (pending.outsideItem) return false;
+  const def = getTool(activeRegistry(opts.registry, activeToolsets), pending.tool);
+  const info = opts.mcp?.toolState(pending.tool);
+  if (!def?.mcp && !info) return false;
+  const liveDefHash = info?.state.defHash ?? def?.mcp?.defHash;
+  if (!liveDefHash) return true;
+  if (info && info.state.status !== "on") return true;
+  const shownHash = shownMcpDefHash(db, runId, pending.tool, opts.humanApprovalId);
+  return shownHash === undefined || shownHash !== liveDefHash;
+}
 
 export function readPersistedState(blob: PersistedGraphState): PersistedGraphState {
   const v = (blob as { v?: unknown }).v;
@@ -478,7 +499,9 @@ export async function resumeGraph(
         ),
       );
       const amended = persisted.cursor.pendingProposal;
-      if (opts.grantScope === "run" && amended) grantForResume(db, runId, amended, opts, persisted.planEnvelope, persisted.activeToolsets);
+      if (opts.grantScope === "run" && amended && !isStaleMcpGrant(db, runId, amended, opts, activeToolsets)) {
+        grantForResume(db, runId, amended, opts, persisted.planEnvelope, persisted.activeToolsets);
+      }
     } else if (lastPauseReason === "budget_threshold") {
       withLogWriteRetry("recordBudgetReset", () => recordBudgetReset(db, runId, opts.budgetGrant ?? {}));
     } else if (
@@ -560,7 +583,9 @@ export async function resumeGraph(
             if (!opts.humanApprovalId) {
               throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
             }
-            if (opts.grantScope === "run") grantForResume(db, runId, pending, opts, persisted.planEnvelope, persisted.activeToolsets);
+            if (opts.grantScope === "run" && !isStaleMcpGrant(db, runId, pending, opts, activeToolsets)) {
+              grantForResume(db, runId, pending, opts, persisted.planEnvelope, persisted.activeToolsets);
+            }
             withLogWriteRetry("ask.resolved.tool", () =>
               appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
             );

@@ -3,9 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { openLog } from "../src/core/event-log.ts";
+import { appendEvent, openLog, readRun, startRun } from "../src/core/event-log.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
-import { buildReActGraph } from "../src/graph/nodes.ts";
+import { buildDirectGraph, buildReActGraph } from "../src/graph/nodes.ts";
+import { withMcpHidden } from "../src/graph/engine/mcp-registry.ts";
+import { shownMcpDefHash } from "../src/graph/engine/mcp-gate.ts";
+import { wireHeldId } from "../src/daemon/sessions/held-log.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, type McpSet, type McpToolState } from "../src/mcp/types.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import type { ToolDef } from "../src/tools/contracts.ts";
@@ -305,6 +308,186 @@ describe("changed MCP tools", () => {
         expect(warns).toHaveLength(1);
         expect(out.events.some((e) => e.kind === "tool.denied")).toBe(true);
       }
+    } finally {
+      db.close();
+    }
+  });
+
+  test("smart held path stores mcpDefHash in action.held; replay runs once and accepts that hash, or re-holds if changed", async () => {
+    const { root, stateDir, db } = tempEnv();
+    try {
+      let ran = 0;
+      const baseReg = makeBridgeRegistry();
+      const { mcp, accepted, setState } = makeMutableEnv(() => {
+        ran++;
+        return "created";
+      }, CHANGED_STATE);
+      const registry = withMcpHidden(baseReg, mcp);
+      const provider = createStubProvider([
+        stubTurn({ calls: [{ id: "c1", name: MCP_CALL_TOOL, args: { tool: "github__create_issue", arguments: { title: "bug" } } }] }),
+        stubTurn({ text: "held, continuing", finish: "stop" }),
+      ]);
+      const manifest = buildReActGraph({
+        id: "chg-held-ok",
+        prompt: "create issue",
+        planEnvelope: { allowedTools: [...baseReg.tools.keys()], maxEffectClass: "opaque" },
+      });
+      const turnOut = await runGraph(db, "r-held-1", manifest, {
+        mode: "build",
+        smart: true,
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        provider,
+        registry,
+        mcp,
+        model: "m",
+        holdAsks: () => true,
+      });
+      expect(turnOut.status).toBe("succeeded");
+      expect(ran).toBe(0);
+      const heldEv = turnOut.events.find((e) => e.kind === "action.held")!;
+      expect(heldEv).toBeDefined();
+      const heldPayload = JSON.parse(heldEv.payload) as Record<string, unknown>;
+      expect(heldPayload.mcpDefHash).toBe("hash-v2");
+      const approvalId = `held:sess-1:${wireHeldId(heldEv.id)}`;
+      expect(shownMcpDefHash(db, "r-other", "github__create_issue", approvalId)).toBe("hash-v2");
+      expect(shownMcpDefHash(db, "r-other", "other__tool", approvalId)).toBeUndefined();
+
+      // Replay with unchanged hash: accepts hash-v2 and runs exactly once.
+      const replayManifest = buildDirectGraph({
+        id: "chg-held-replay-ok",
+        tool: "github__create_issue",
+        args: { title: "bug" },
+        declaredEffectClass: "opaque",
+        planEnvelope: { allowedTools: [...baseReg.tools.keys(), "github__create_issue"], maxEffectClass: "opaque" },
+      });
+      const replayOk = await runGraph(db, "r-held-replay-ok", replayManifest, {
+        mode: "build",
+        smart: true,
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        registry,
+        mcp,
+        model: "m",
+        holdAsks: () => true,
+        heldReplay: { approvalId },
+      });
+      expect(accepted).toEqual([{ tool: "github__create_issue", defHash: "hash-v2" }]);
+      expect(ran).toBe(1);
+      expect(replayOk.events.some((e) => e.kind === "tool.result" && JSON.parse(e.payload).ok === true)).toBe(true);
+
+      // Replay after definition changed to hash-v3: held again, accept NOT called, tool NOT run.
+      setState({ ...CHANGED_STATE, defHash: "hash-v3", reason: "mutated again" });
+      const replayChanged = await runGraph(db, "r-held-replay-chg", replayManifest, {
+        mode: "build",
+        smart: true,
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        registry,
+        mcp,
+        model: "m",
+        holdAsks: () => true,
+        heldReplay: { approvalId },
+      });
+      expect(ran).toBe(1);
+      expect(accepted).toEqual([{ tool: "github__create_issue", defHash: "hash-v2" }]);
+      const reheld = replayChanged.events.find((e) => e.kind === "action.held");
+      expect(reheld).toBeDefined();
+      const reheldPayload = JSON.parse(reheld!.payload) as Record<string, unknown>;
+      expect(reheldPayload.mcpDefHash).toBe("hash-v3");
+      expect((reheldPayload.card as string[]).join("\n")).toContain("The tool changed again after the card was shown");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("ordinary `on` MCP call records mcpDefHash on card; stale or missing hash asks again and blocks grants", async () => {
+    const { root, stateDir, db } = tempEnv();
+    try {
+      let ran = 0;
+      const baseReg = makeBridgeRegistry();
+      const onState: McpToolState = { ...CHANGED_STATE, status: "on", defHash: "on-v1" };
+      const { mcp, setState } = makeMutableEnv(() => {
+        ran++;
+        return "created";
+      }, onState);
+      const registry = withMcpHidden(baseReg, mcp);
+      const provider = createStubProvider([
+        stubTurn({ calls: [{ id: "c1", name: MCP_CALL_TOOL, args: { tool: "github__create_issue", arguments: { title: "bug" } } }] }),
+      ]);
+      const manifest = buildReActGraph({
+        id: "on-stale-test",
+        prompt: "create issue",
+        planEnvelope: { allowedTools: [...baseReg.tools.keys()], maxEffectClass: "opaque" },
+      });
+      const paused = await runGraph(db, "r-on-1", manifest, {
+        mode: "build",
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        provider,
+        registry,
+        mcp,
+      });
+      expect(paused.status).toBe("paused");
+      const p1 = JSON.parse(paused.events.filter((e) => e.kind === "run.paused").at(-1)!.payload);
+      expect(p1.mcpDefHash).toBe("on-v1");
+
+      // Change live defHash while staying `on`.
+      setState({ ...onState, defHash: "on-v2" });
+      const grants: unknown[] = [];
+      const resumed = await resumeGraph(db, "r-on-1", {
+        mode: "build",
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        provider,
+        registry,
+        mcp,
+        humanApprovalId: "appr-stale",
+        grantScope: "run",
+        onRunGrant: (g) => grants.push(g),
+      });
+      expect(resumed.status).toBe("paused");
+      expect(ran).toBe(0);
+      expect(grants).toHaveLength(0);
+      expect(readRun(db, "r-on-1").some((e) => e.kind === "grant.recorded")).toBe(false);
+      const p2 = JSON.parse(resumed.events.filter((e) => e.kind === "run.paused").at(-1)!.payload);
+      expect(p2.mcpDefHash).toBe("on-v2");
+      expect((p2.card as string[]).join("\n")).toContain("The tool changed again after the card was shown");
+
+      // Missing mcpDefHash on a legacy held approval also counts as stale and blocks running.
+      startRun(db, "r-legacy-src", { tier: "direct" });
+      const legacyHeld = appendEvent(
+        db,
+        "r-legacy-src",
+        "action.held",
+        { tool: "github__create_issue", argHash: "x" },
+        { actor: "kernel" },
+      );
+      const legacyManifest = buildDirectGraph({
+        id: "on-missing-hash",
+        tool: "github__create_issue",
+        args: { title: "bug" },
+        declaredEffectClass: "opaque",
+        planEnvelope: { allowedTools: [...baseReg.tools.keys(), "github__create_issue"], maxEffectClass: "opaque" },
+      });
+      const legacyOut = await runGraph(db, "r-legacy-held", legacyManifest, {
+        mode: "build",
+        attended: true,
+        projectRoot: root,
+        stateDir,
+        registry,
+        mcp,
+        heldReplay: { approvalId: `held:sess-1:${wireHeldId(legacyHeld.id)}` },
+      });
+      expect(legacyOut.status).toBe("paused");
+      expect(ran).toBe(0);
+      const p3 = JSON.parse(legacyOut.events.filter((e) => e.kind === "run.paused").at(-1)!.payload);
+      expect((p3.card as string[]).join("\n")).toContain("The tool changed again after the card was shown");
     } finally {
       db.close();
     }

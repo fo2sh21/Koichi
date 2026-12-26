@@ -38,7 +38,7 @@ import {
   resolveOutsideOpenAsk,
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
-import { checkChangedMcpTool } from "./mcp-gate.ts";
+import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
 import { McpConnectionLost } from "../../mcp/types.ts";
@@ -232,14 +232,23 @@ export async function dispatchSingleTool(
     }
   }
   let mcpDefHash: string | undefined;
+  const calledDef = getTool(rcRegistry(rc), toolName);
+  if (calledDef?.mcp && !verdict.outsideItem) {
+    mcpDefHash = opts.mcp?.toolState(toolName)?.state.defHash ?? calledDef.mcp.defHash;
+  }
   if (verdict.verdict !== "deny" || opts.mode === "plan") {
     const changed = checkChangedMcpTool(rc, toolName, verdict, callApprovalId);
     if (changed) {
       verdict = changed.verdict;
       mcpDefHash = changed.mcpDefHash;
+    } else if (verdict.verdict !== "deny") {
+      const stale = checkStaleMcpApproval(rc, toolName, calledDef, verdict, callApprovalId);
+      if (stale) {
+        verdict = stale.verdict;
+        mcpDefHash = stale.mcpDefHash;
+      }
     }
   }
-  const calledDef = getTool(rcRegistry(rc), toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
   if (!verdict.outsideItem) {

@@ -3,7 +3,9 @@ import { scrubStringWithFlag } from "../../core/scrub.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Verdict } from "../../gateway/chain-types.ts";
 import type { McpToolDefinition, McpToolState } from "../../mcp/types.ts";
+import type { ToolDef } from "../../tools/contracts.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
+import { parseHeldApprovalId } from "./outside-open-ask.ts";
 import type { RunContext } from "./run-context.ts";
 
 const MAX_TEXT = 240;
@@ -96,7 +98,28 @@ function alreadyWarnedChanged(db: Database, sessionId: string, runId: string, to
   }
 }
 
-export function shownMcpDefHash(db: Database, runId: string, tool: string): string | undefined {
+export function shownMcpDefHash(
+  db: Database,
+  runId: string,
+  tool: string,
+  approvalId?: string,
+): string | undefined {
+  const heldId = parseHeldApprovalId(approvalId);
+  if (heldId !== undefined) {
+    try {
+      const row = db
+        .query(
+          "SELECT json_extract(payload, '$.tool') AS tool, json_extract(payload, '$.mcpDefHash') AS defHash FROM events WHERE id = ? AND kind = 'action.held'",
+        )
+        .get(heldId) as { tool: string | null; defHash: string | null } | null;
+      if (row && row.tool === tool && typeof row.defHash === "string" && row.defHash.length > 0) {
+        return row.defHash;
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
   try {
     const row = db
       .query(
@@ -110,6 +133,38 @@ export function shownMcpDefHash(db: Database, runId: string, tool: string): stri
   } catch {
     return undefined;
   }
+}
+
+export const MCP_CHANGED_AGAIN_MESSAGE = "The tool changed again after the card was shown; check it again.";
+
+/**
+ * Checks whether an ordinary MCP call's approval still matches the live tool defHash.
+ * A missing or mismatched shown hash makes the old approval stale and asks again.
+ */
+export function checkStaleMcpApproval(
+  rc: RunContext,
+  toolName: string,
+  def: ToolDef | undefined,
+  verdict: Verdict,
+  callApprovalId: string | undefined,
+): ChangedToolOutcome | null {
+  if (!def?.mcp || verdict.outsideItem || callApprovalId === undefined) return null;
+  const liveDefHash = rc.opts.mcp?.toolState(toolName)?.state.defHash ?? def.mcp.defHash;
+  const shownHash = shownMcpDefHash(rc.db, rc.runId, toolName, callApprovalId);
+  if (shownHash === liveDefHash) return null;
+  const extraLines = [MCP_CHANGED_AGAIN_MESSAGE, ...(verdict.outsideItemCard ?? [])];
+  return {
+    mcpDefHash: liveDefHash,
+    verdict: {
+      ...verdict,
+      verdict: "ask",
+      askScope: "always_ask_class",
+      reversibility: "irreversible",
+      permission: undefined,
+      reason: MCP_CHANGED_AGAIN_MESSAGE,
+      outsideItemCard: extraLines,
+    },
+  };
 }
 
 export interface ChangedToolOutcome {
@@ -174,7 +229,7 @@ export function checkChangedMcpTool(
 
   // If the person just approved a card showing THIS exact defHash, accept it before running.
   if (callApprovalId !== undefined) {
-    const shownHash = shownMcpDefHash(db, runId, toolName);
+    const shownHash = shownMcpDefHash(db, runId, toolName, callApprovalId);
     if (shownHash === state.defHash) {
       if (mcp.accept(toolName, state.defHash)) {
         return null;
@@ -182,7 +237,7 @@ export function checkChangedMcpTool(
     }
   }
 
-  const extra = callApprovalId !== undefined ? ["The tool changed again after the card was shown; check it again."] : [];
+  const extra = callApprovalId !== undefined ? [MCP_CHANGED_AGAIN_MESSAGE] : [];
   const card = [...extra, `Server: ${info.server}`, `Tool: ${toolName}`, ...changeLines];
   const reason = [
     ...extra,

@@ -211,13 +211,19 @@ export function guideOutsideOpenRequest(
 
 const HELD_APPROVAL_ID = /^held:.+:h(\d+)$/;
 
+/** Parses the event id from a `heldReplay` approval id (`held:<sessionId>:h<id>`). */
+export function parseHeldApprovalId(approvalId: string | undefined): number | undefined {
+  if (!approvalId) return undefined;
+  const match = HELD_APPROVAL_ID.exec(approvalId);
+  if (!match) return undefined;
+  const heldId = Number(match[1]);
+  return Number.isSafeInteger(heldId) ? heldId : undefined;
+}
+
 /** True when a `heldReplay` approval id answered an MCP server card rather than the call itself. */
 export function isHeldMcpServerApproval(db: Database, approvalId: string | undefined): boolean {
-  if (!approvalId) return false;
-  const match = HELD_APPROVAL_ID.exec(approvalId);
-  if (!match) return false;
-  const heldId = Number(match[1]);
-  if (!Number.isSafeInteger(heldId)) return false;
+  const heldId = parseHeldApprovalId(approvalId);
+  if (heldId === undefined) return false;
   try {
     const row = db
       .query("SELECT json_extract(payload, '$.outsideItem') AS outsideItem FROM events WHERE id = ? AND kind = 'action.held'")

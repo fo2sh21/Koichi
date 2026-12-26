@@ -51,6 +51,7 @@ export function holdCall(input: {
   resumed: boolean;
   proposalEventId: number | undefined;
   toolCallId: string | undefined;
+  mcpDefHash?: string;
 }): { result: ToolDispatchResult } | null {
   const { rc, verdict, nodeId, toolName, frozenArgs, formatted, proposalEventId, toolCallId } = input;
   const { db, opts, runId } = rc;
@@ -67,7 +68,12 @@ export function holdCall(input: {
         ...(typeof scrubbedLogArgs === "object" && scrubbedLogArgs !== null ? (scrubbedLogArgs as Record<string, unknown>) : {}),
         outsideItemHash: verdict.outsideItem!.hash,
       })
-    : argHash(toolName, scrubbedLogArgs);
+    : input.mcpDefHash !== undefined
+      ? argHash(toolName, {
+          ...(typeof scrubbedLogArgs === "object" && scrubbedLogArgs !== null ? (scrubbedLogArgs as Record<string, unknown>) : {}),
+          mcpDefHash: input.mcpDefHash,
+        })
+      : argHash(toolName, scrubbedLogArgs);
   if (!isOutsideItem && !opts.holdAsks({ tool: toolName, argHash: hash })) return null;
 
   const earlier = earlierHold(db, runId, opts.sessionId ?? runId, hash);
@@ -109,6 +115,7 @@ export function holdCall(input: {
             ...(verdict.effectiveEffectClass ? { effectClass: verdict.effectiveEffectClass } : {}),
             ...(verdict.outsideItem ? { outsideItem: verdict.outsideItem } : {}),
             ...(verdict.outsideItemCard ? { card: verdict.outsideItemCard } : {}),
+            ...(input.mcpDefHash !== undefined ? { mcpDefHash: input.mcpDefHash } : {}),
             ...(replay ? { recheck: true } : {}),
             ...(earlier?.answer === "yes" ? { repeatOf: earlier.heldId } : {}),
             ...permission,
