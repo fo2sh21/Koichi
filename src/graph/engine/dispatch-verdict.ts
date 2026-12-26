@@ -34,6 +34,7 @@ export function handleGateVerdict(input: {
   frozenArgs: unknown;
   formatted: ReturnType<typeof formatProposalArgsForLog>;
   resumed: boolean;
+  mcpDefHash?: string;
 }): { result: ToolDispatchResult; earlyReturn?: GraphRunOutcome } | null {
   const { rc, verdict, nodeId, toolName, proposalEventId, isDeferred, deferredProposalId, nextNodeAfterPending, retryCursorNodeId, frames, breakerFrames, remainingProposals, stageDeferredIfNeeded, buildPendingState, toolCallId } = input;
   const { db, opts, runId, desugared, observations, maxFailuresCap } = rc;
@@ -94,6 +95,7 @@ export function handleGateVerdict(input: {
         ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
         ...(verdict.outsideItem ? { outsideItem: verdict.outsideItem } : {}),
         ...(verdict.outsideItemCard ? { card: verdict.outsideItemCard } : {}),
+        ...(input.mcpDefHash !== undefined ? { mcpDefHash: input.mcpDefHash } : {}),
       },
       nextNodeAfterPending,
       frames,

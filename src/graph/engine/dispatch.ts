@@ -38,6 +38,7 @@ import {
   resolveOutsideOpenAsk,
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
+import { checkChangedMcpTool } from "./mcp-gate.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -226,6 +227,14 @@ export async function dispatchSingleTool(
       verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
     }
   }
+  let mcpDefHash: string | undefined;
+  if (verdict.verdict !== "deny" || opts.mode === "plan") {
+    const changed = checkChangedMcpTool(rc, toolName, verdict, callApprovalId);
+    if (changed) {
+      verdict = changed.verdict;
+      mcpDefHash = changed.mcpDefHash;
+    }
+  }
   const calledDef = getTool(rcRegistry(rc), toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
@@ -281,6 +290,7 @@ export async function dispatchSingleTool(
     frozenArgs,
     formatted,
     resumed: deferredResumeMeta !== undefined,
+    ...(mcpDefHash !== undefined ? { mcpDefHash } : {}),
   };
   const gated = handleGateVerdict(gateInput);
   if (gated) return gated;
