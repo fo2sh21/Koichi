@@ -1,5 +1,5 @@
 import { escapeUntrustedMarkers } from "../context/markers.ts";
-import { scrubStringWithFlag } from "../core/scrub.ts";
+import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
 import { defineTool, MAX_ADDED_DESCRIPTION } from "../tools/added-tools.ts";
 import { deriveValidate, type ToolDef } from "../tools/contracts.ts";
 import { jsonSchemaInput, type JsonSchemaInput } from "../tools/json-schema-input.ts";
@@ -71,14 +71,14 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 export function cleanMcpGuide(text: string, maxChars = 4_000): string {
-  const scrubbed = scrubStringWithFlag(text).out.trim();
+  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(text)).out.trim();
   const chars = Array.from(scrubbed);
   const cut = chars.length > maxChars ? `${chars.slice(0, maxChars).join("")}\n…(guide cut at ${maxChars.toLocaleString("en-US")} characters)` : scrubbed;
   return escapeUntrustedMarkers(cut);
 }
 
 export function shortMcpError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = stripTerminalEscapes(err instanceof Error ? err.message : String(err));
   const flat = scrubStringWithFlag(raw).out.replace(/\s+/g, " ").trim();
   return flat.length > 200 ? `${flat.slice(0, 200)}…` : flat || "unknown error";
 }
@@ -136,7 +136,7 @@ export function formatMcpCallResult(result: McpCallResult): string {
 }
 
 function safeDescription(raw: string, server: string, tool: string): string {
-  const scrubbed = scrubStringWithFlag(raw).out;
+  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(raw)).out;
   const escaped = escapeUntrustedMarkers(scrubbed).trim();
   if (escaped.length === 0) return `Tool "${tool}" from server "${server}".`;
   if (escaped.length <= MAX_ADDED_DESCRIPTION) return escaped;

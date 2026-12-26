@@ -1,7 +1,7 @@
 import { loadMcpServers } from "../config/mcp.ts";
 import { userConfigPath } from "../config/operator.ts";
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
-import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag } from "../core/scrub.ts";
+import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
 import { openAllowedTools, type AllowedBy, type AllowedTool } from "../mcp/allowed.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
@@ -41,7 +41,7 @@ const TERMINAL_PERSON: AllowedBy = { clientId: "koichi-mcp", name: "koichi mcp (
 const FAILED = 1;
 
 function sanitizeAndScrub(text: string, scrub: (value: string) => string): string {
-  return sanitizeText(scrub(sanitizeText(text)));
+  return sanitizeText(scrub(sanitizeText(stripTerminalEscapes(text))));
 }
 
 /** Koichi's own text or config values: secrets scrubbed, controls and terminal escapes removed, decimals shown. */

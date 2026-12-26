@@ -1,5 +1,5 @@
 import { escapeUntrustedMarkers } from "../context/markers.ts";
-import { scrubStringWithFlag } from "../core/scrub.ts";
+import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
 import { MCP_NAME_SEPARATOR, type McpRemembered, type McpResourceInfo, type McpToolState } from "./types.ts";
 
 export const MAX_SEARCH_CHARS = 12000;
@@ -54,7 +54,7 @@ function oneLine(text: string): string {
 }
 
 function cleanText(text: unknown, limit?: number): string {
-  const raw = typeof text === "string" ? text : String(text ?? "");
+  const raw = stripTerminalEscapes(typeof text === "string" ? text : String(text ?? ""));
   const flat = oneLine(scrubStringWithFlag(raw).out);
   if (limit === undefined) return escapeUntrustedMarkers(flat);
   const chars = Array.from(flat);
@@ -196,7 +196,7 @@ function schemaText(schema: unknown): string {
   } catch {
     raw = "[schema unavailable]";
   }
-  const scrubbed = scrubStringWithFlag(raw).out;
+  const scrubbed = scrubStringWithFlag(stripTerminalEscapes(raw)).out;
   const chars = Array.from(scrubbed);
   const cut = chars.length > MAX_SEARCH_SCHEMA ? chars.slice(0, MAX_SEARCH_SCHEMA).join("") + CUT : scrubbed;
   return escapeUntrustedMarkers(cut);
@@ -223,7 +223,7 @@ function resourceLine(entry: ResourceEntry): string {
   const uri = cleanText(entry.resource.uri);
   let uriJson: string;
   try {
-    uriJson = JSON.stringify(String(entry.resource.uri ?? "")) ?? "\"\"";
+    uriJson = JSON.stringify(stripTerminalEscapes(String(entry.resource.uri ?? ""))) ?? "\"\"";
   } catch {
     uriJson = "\"\"";
   }

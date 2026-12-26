@@ -1,10 +1,10 @@
-import { scrubStringWithFlag } from "../../core/scrub.ts";
+import { scrubStringWithFlag, stripTerminalEscapes } from "../../core/scrub.ts";
 import { mcpWarnings } from "../../gateway/review/mcp-warnings.ts";
 
 export const MCP_CALL_CARD_MAX_ARGS_CHARS = 2_000;
 
 function cleanLine(raw: string): string {
-  return scrubStringWithFlag(raw).out.replace(/[\x00-\x1f\x7f]/g, " ").trim();
+  return scrubStringWithFlag(stripTerminalEscapes(raw)).out.replace(/[\x00-\x1f\x7f]/g, " ").trim();
 }
 
 export function formatMcpCallArgs(args: unknown, maxChars = MCP_CALL_CARD_MAX_ARGS_CHARS): string {
@@ -14,7 +14,7 @@ export function formatMcpCallArgs(args: unknown, maxChars = MCP_CALL_CARD_MAX_AR
   } catch {
     raw = String(args);
   }
-  const clean = scrubStringWithFlag(raw).out.replace(/[\x00-\x1f\x7f]/g, " ");
+  const clean = scrubStringWithFlag(stripTerminalEscapes(raw)).out.replace(/[\x00-\x1f\x7f]/g, " ");
   if (clean.length <= maxChars) return clean;
   const cut = clean.length - maxChars;
   return `${clean.slice(0, maxChars)} ... (${cut} characters cut)`;

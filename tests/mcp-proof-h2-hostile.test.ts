@@ -164,8 +164,7 @@ describe("hostile server text, limits, and schema proofs", () => {
     }
   });
 
-  // Product bug: src/mcp/search.ts and src/mcp/server-tool.ts do not call stripTerminalEscapes().
-  test.failing("ANSI terminal escape codes are stripped from search output and server guide", async () => {
+  test("ANSI terminal escape codes are stripped from search output and server guide", async () => {
     const env = tempEnv("koichi-h2-hostile-ansi-");
     const { mcp } = setupHostile(env, "hostile-text");
     try {
