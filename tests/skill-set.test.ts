@@ -129,6 +129,35 @@ describe("SkillSet", () => {
     set.close();
   });
 
+  test("acceptedHash lifts a saved unchecked project skill keeping unchecked mark, but never a null check", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    const neverDir = writeSkill(project, "proj-null", "body");
+    const unchkDir = writeSkill(project, "proj-unchk", "body");
+
+    const set = makeSet(state, project);
+    const pNull = set.skill("proj-null")!;
+    const pUnchk = set.skill("proj-unchk")!;
+
+    // acceptedHash on a null check (never asked) must NOT lift it
+    set.settingsStore.set(skillKeyOf(pNull), { acceptedHash: pNull.hash }, person);
+    set.checkStore.saveCheck({ hash: pUnchk.hash, outcome: "unchecked", findings: [], model: "", at: NOW });
+    set.settingsStore.set(skillKeyOf(pUnchk), { acceptedHash: pUnchk.hash }, person);
+    set.refresh();
+
+    expect(set.status("proj-null")?.state).toBe("held");
+    expect(set.status("proj-null")?.usable).toBe(false);
+    expect(set.refusedFile(join(neverDir, "SKILL.md"))).not.toBeNull();
+
+    expect(set.status("proj-unchk")?.state).toBe("on");
+    expect(set.status("proj-unchk")?.usable).toBe(true);
+    expect(set.status("proj-unchk")?.unchecked).toBe(true);
+    expect(set.refusedFile(join(unchkDir, "SKILL.md"))).toBeNull();
+    expect(set.open("proj-unchk", undefined, "model").ok).toBe(true);
+    set.close();
+  });
+
   test("project skill with scripts needs approval or authored record for its exact hash", () => {
     const base = tempDir();
     const state = join(base, "state");

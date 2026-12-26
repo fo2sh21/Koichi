@@ -167,10 +167,11 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
     const setting = input.settingsStore.get(skillKeyOf(skill)) ?? {};
     const check = input.checkStore.check(skill.hash);
     const manual = skill.manualOnly || setting.use === "manual";
+    const acceptedUnchecked = check?.outcome === "unchecked" && setting.acceptedHash === skill.hash;
     const checkBlocked =
       skill.layer === "project" &&
       (check === null ||
-        check.outcome === "unchecked" ||
+        (check.outcome === "unchecked" && !acceptedUnchecked) ||
         (check.outcome === "flagged" && setting.acceptedHash !== skill.hash) ||
         input.changedNeedCheck.has(skill.name));
     if (checkBlocked) checkBlockedNames.add(skill.name);
@@ -235,7 +236,11 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
           runtimeWarnings.push({ path: join(skill.dir, "SKILL.md"), message: base.warning });
         }
       } else if (check === null || check.outcome === "unchecked" || input.changedNeedCheck.has(skill.name)) {
-        if (skill.layer === "project") {
+        if (skill.layer === "project" && acceptedUnchecked && !input.changedNeedCheck.has(skill.name)) {
+          base.state = "on";
+          base.usable = true;
+          base.unchecked = true;
+        } else if (skill.layer === "project") {
           base.state = "held";
           base.usable = false;
           base.listable = false;
