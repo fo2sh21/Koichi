@@ -150,8 +150,20 @@ function collectArgKeys(value: unknown, out: string[], depth: number, state: Sca
 }
 
 const CHILD_SCHEMA_KEYS = ["anyOf", "oneOf", "allOf", "prefixItems"] as const;
-const SINGLE_SCHEMA_KEYS = ["additionalProperties", "if", "then", "else"] as const;
-const SCHEMA_MAP_KEYS = ["patternProperties", "$defs", "definitions"] as const;
+const SINGLE_SCHEMA_KEYS = [
+  "additionalProperties",
+  "unevaluatedProperties",
+  "additionalItems",
+  "unevaluatedItems",
+  "propertyNames",
+  "if",
+  "then",
+  "else",
+  "not",
+  "contains",
+  "contentSchema",
+] as const;
+const SCHEMA_MAP_KEYS = ["patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"] as const;
 
 function resolveLocalRef(root: Record<string, unknown>, ref: string): Record<string, unknown> | undefined {
   if (ref === "#") return root;
