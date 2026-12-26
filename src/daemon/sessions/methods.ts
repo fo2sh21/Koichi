@@ -9,7 +9,7 @@ import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
-import { skillSlashCommands } from "./skill-command.ts";
+import { skillSlashCommands, type SkillSlashCommand } from "./skill-command.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
 import { ledgerConfirm, ledgerList, ledgerRemove } from "./ledger-methods.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
@@ -75,6 +75,31 @@ const SESSION_METHODS = new Set([
   "sessions.setModel",
   "sessions.fork",
 ]);
+
+const MAX_COMMANDS_LIST_BYTES = 1024 * 1024;
+
+interface CommandListEntry {
+  name: string;
+  description: string;
+  args?: unknown;
+  source: string;
+}
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function fitCommandsList(builtins: readonly CommandListEntry[], skills: readonly SkillSlashCommand[]): CommandListEntry[] {
+  const commands: CommandListEntry[] = [...builtins];
+  let bytes = jsonBytes({ commands });
+  for (const command of skills) {
+    const added = jsonBytes(command) + (commands.length > 0 ? 1 : 0);
+    if (bytes + added > MAX_COMMANDS_LIST_BYTES) break;
+    commands.push(command);
+    bytes += added;
+  }
+  return commands;
+}
 
 export function isSessionMethod(method: string): boolean {
   return SESSION_METHODS.has(method);
@@ -213,7 +238,7 @@ export async function handleSessionMethod(
     }
     const builtinNames = new Set(SLASH_COMMANDS.map((c) => c.name));
     const skills = root !== null ? skillSlashCommands(deps, root, builtinNames, session) : [];
-    return { commands: [...SLASH_COMMANDS, ...skills] };
+    return { commands: fitCommandsList([...SLASH_COMMANDS], skills) };
   }
   if (method === "models.list") {
     const p = params as { projectRoot?: string };

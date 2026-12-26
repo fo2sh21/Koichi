@@ -30,7 +30,7 @@ Instructions for the agent go here. Use $ARGUMENTS where the user's text should 
 - `name` is required, uses lowercase letters, digits and single hyphens, is at most 64 characters, and must equal the folder name.
 - `description` is required and is what the model sees in the skill list.
 - `paths` limits when the skill is offered to files the model has read or changed in this project (globs such as `src/**`).
-- `argument-hint` is shown next to `/name` in the slash menu and in the command list sent to clients.
+- `argument-hint` is shown next to `/name` in the slash menu and in the command list sent to clients; it is cut at 200 characters there.
 - `disable-model-invocation: true` makes the skill manual: the model may not open it, a person calls it with `/name`.
 - `metadata.requires-tools` lists tools that must be present; if one is missing, the skill is not usable and says which tool it needs.
 - `allowed-tools` is **ignored** by Koichi. It does not pre-approve a tool or restrict one; the normal permissions and approvals apply. It is shown as ignored when you inspect a skill.
@@ -118,7 +118,7 @@ At attended turn starts Koichi compares likely similar pairs of skills and recor
 - The model gets a `skill` tool only when at least one skill can be used in this run: usable now, or in attended runs still waiting for its check (`held` with no saved result) or for a script approval that opening it would ask for. Flagged, missing-tool, off, same-job loser and same-job conflict skills alone do not add the tool. The `guide` tool exists only when your user config defines a guide. With neither, the prompt and tool list are byte-identical to a run without the feature. The tool can list skills, search up to 10 matches, or open one by name. Koichi also delivers a skill list as a harness-made call/result pair, after instruction files, once per transcript unless it was folded away. The list holds skill names and descriptions (each description cut at 200 characters) and is capped at 1% of the context window; it is not repeated while it is still in the transcript.
 - Opening a skill delivers its body as untrusted text: the body plus the skill's folder path, cut at 5,000 tokens with a cut notice, with wrapper tags escaped. It is not a user message and cannot answer an approval question or add a rule.
 - After compaction the newest opened skills are opened again through the same gate: at most 5,000 tokens each and 10,000 together. Nothing from the skill goes into the summary item.
-- `/name args` in the terminal or another human client calls a skill directly. Built-in commands win: if a skill is named `compact`, `/compact` still runs the built-in command. For a skill, the typed text stays your message and the skill body arrives as a harness pair right after it. `$ARGUMENTS` in the body is replaced by `args`; without it, an `Arguments: args` line is added when arguments are given. Only a human client may call a skill this way. `/name` lifts a pair loser or a manual skill for that session; it does **not** lift an untrusted folder, unapproved scripts, a flagged or unchecked result you have not accepted, a skill not yet checked, or a skill set to off. Refusals tell you what to do next. An unknown `/x` gets the same answer as before. The slash menu lists usable skills after the built-in commands, with the argument hint cleaned for display.
+- `/name args` in the terminal or another human client calls a skill directly. Built-in commands win: if a skill is named `compact`, `/compact` still runs the built-in command. For a skill, the typed text stays your message and the skill body arrives as a harness pair right after it. `$ARGUMENTS` in the body is replaced by `args`; without it, an `Arguments: args` line is added when arguments are given. Only a human client may call a skill this way. `/name` lifts a pair loser or a manual skill for that session; it does **not** lift an untrusted folder, unapproved scripts, a flagged or unchecked result you have not accepted, a skill not yet checked, or a skill set to off. Refusals tell you what to do next. An unknown `/x` gets the same answer as before. The slash menu lists usable skills after the built-in commands, with the argument hint cleaned for display and cut at 200 characters. The command list sent to clients is kept under 1 MB: if skill commands push it over, the skill commands at the end are left out; built-in commands are always included.
 - `koichi skills show` and `koichi skills list` report how much context a skill costs: the list line, the body, and where it comes from.
 
 ## Scripts and approval
@@ -222,6 +222,8 @@ Because `evals/evals.json` is a non-text file inside the skill folder, a project
 | Opened skill body in context | 5,000 tokens, with the cut shown |
 | Skills reopened after compaction | 5,000 tokens each, 10,000 together |
 | Description in the skill list | 200 characters, then cut |
+| `/name` argument hint in command lists | 200 characters, then cut |
+| Command list size | 1 MB; skill commands at the end are left out when over |
 | Skill list size | 1% of the context window |
 | Eval cases per skill | 50 |
 | Nested instruction files in context | 8 |

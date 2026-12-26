@@ -126,7 +126,7 @@ export function skillSlashCommands(
       const commandName = `/${skill.name}`;
       if (builtinNames.has(commandName)) continue;
       const description = safeSkillLine(scrubStringWithFlag(skill.description).out, 1000) || `Run skill ${skill.name}`;
-      const args = skill.argumentHint !== undefined ? safeSkillLine(scrubStringWithFlag(skill.argumentHint).out) : undefined;
+      const args = skill.argumentHint !== undefined ? safeSkillLine(scrubStringWithFlag(skill.argumentHint).out, 200) : undefined;
       out.push({
         name: commandName,
         description,
