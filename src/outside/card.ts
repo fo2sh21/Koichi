@@ -21,6 +21,20 @@ const REFERENCE_PART = /(\$\{[^}]*\})/;
 const REFERENCE_ONLY = /^\$\{[^}]*\}$/;
 const SECRET_SETTING = /(?:header|headers|env|authorization|token|secret|password|passwd|key|cookie)/i;
 const MARK = "\u0000hidden\u0000";
+const WARNING_TAIL = ", so what runs can change without a new question";
+const PROJECT_TAIL = "; a project item must name one";
+const FIXED_PROBLEMS = new Set([
+  "no container image with a @sha256 digest right after its simple flags",
+  "a Python module started with -m has no version",
+  "no package is named",
+]);
+const PROBLEM_TAILS = [
+  " runs a command that cannot be checked; name the program itself",
+  " before the package name is not understood",
+  " has no value",
+  " has no exact version",
+];
+const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path "];
 
 /** Outside text stays on its own line, and a hidden character is shown and never dropped: what is read is what runs. */
 export function plainLine(text: string): string {
@@ -33,7 +47,7 @@ export function plainLine(text: string): string {
 }
 
 function word(text: string): string {
-  return plainLine(/^[\w@%+=:,./\\~^-]+$/.test(text) ? text : `"${text.replace(/[\\"]/g, "\\$&")}"`);
+  return /^[\w@%+=:,./\\~^-]+$/.test(text) ? text : `"${text.replace(/[\\"]/g, "\\$&")}"`;
 }
 
 function pureReferences(value: string): string[] | null {
@@ -41,38 +55,45 @@ function pureReferences(value: string): string[] | null {
   return refs.length > 0 && value.replace(/\$\{[^}]*\}/g, "") === "" ? refs : null;
 }
 
-function maskedNames(values: Readonly<Record<string, string>>): string {
+function maskedNames(values: Readonly<Record<string, string>>, redactor: Redactor): string {
   return Object.entries(values)
     .map(([name, value]) => {
       const pure = pureReferences(value);
       const refs = pure ?? referencedVariables(value);
       const detail = pure
-        ? `from your ${refs.join(", ")}`
+        ? `from your ${refs.map((ref) => redactor.text(ref)).join(", ")}`
         : refs.length > 0
-          ? `own text using your ${refs.join(", ")}; value hidden`
+          ? `own text using your ${refs.map((ref) => redactor.text(ref)).join(", ")}; value hidden`
           : "value hidden";
-      return `${name} (${detail})`;
+      return `${redactor.text(name)} (${detail})`;
     })
     .join(", ");
 }
 
-function maskTextWithRefs(value: string): string {
+function maskedSecretText(value: string, redactor: Redactor): string {
   if (!value.includes("${")) return "value hidden";
   return value
     .split(REFERENCE_PART)
-    .map((part, index) => (index % 2 === 1 ? part : part.length > 0 ? "value hidden" : ""))
+    .map((part, index) => (index % 2 === 1 ? redactor.text(part) : part.length > 0 ? "value hidden" : ""))
     .join("");
 }
 
-function maskSettings(value: unknown, inSecret: boolean): unknown {
-  if (Array.isArray(value)) return value.map((entry) => maskSettings(entry, inSecret));
-  if (typeof value === "object" && value !== null) {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) out[key] = maskSettings(entry, inSecret || SECRET_SETTING.test(key));
-    return out;
+function settingJSON(value: unknown, inSecret: boolean, redactor: Redactor): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => (entry === undefined ? "null" : settingJSON(entry, inSecret, redactor))).join(",")}]`;
   }
-  if (!inSecret) return value;
-  return typeof value === "string" ? maskTextWithRefs(value) : "value hidden";
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).filter(([, entry]) => entry !== undefined);
+    return `{${entries
+      .map(([key, entry]) => `${JSON.stringify(redactor.text(key))}:${settingJSON(entry, inSecret || SECRET_SETTING.test(key), redactor)}`)
+      .join(",")}}`;
+  }
+  if (inSecret) {
+    if (typeof value === "string") return JSON.stringify(maskedSecretText(value, redactor));
+    return JSON.stringify("value hidden");
+  }
+  if (typeof value === "string") return JSON.stringify(redactor.text(value));
+  return redactor.text(JSON.stringify(value) ?? "");
 }
 
 function encodeForms(value: string): string[] {
@@ -153,27 +174,72 @@ function makeRedactor(item: OutsideItem): Redactor {
   };
 }
 
+function redactProblem(text: string, redactor: Redactor): string {
+  const projectTail = text.endsWith(PROJECT_TAIL) ? PROJECT_TAIL : "";
+  const body = projectTail ? text.slice(0, -PROJECT_TAIL.length) : text;
+  if (FIXED_PROBLEMS.has(body)) return `${body}${projectTail}`;
+  for (const tail of PROBLEM_TAILS) {
+    if (body.endsWith(tail)) return `${redactor.text(body.slice(0, -tail.length))}${tail}${projectTail}`;
+  }
+  return `${redactor.text(body)}${projectTail}`;
+}
+
+function warningLine(warning: string, redactor: Redactor): string {
+  const tail = warning.endsWith(WARNING_TAIL) ? WARNING_TAIL : "";
+  const body = tail ? warning.slice(0, -WARNING_TAIL.length) : warning;
+  return `Warning: ${redactProblem(body, redactor)}${tail}`;
+}
+
+function maskedQueryValue(value: string, redactor: Redactor): string {
+  if (!value.includes("${")) return "value hidden";
+  return value
+    .split(REFERENCE_PART)
+    .map((part, index) => (index % 2 === 1 ? redactor.text(part) : part.length > 0 ? "value hidden" : ""))
+    .join("");
+}
+
 function addressLine(raw: string, redactor: Redactor): string {
-  let shown = raw;
+  let url: URL;
   try {
-    const url = new URL(raw);
-    const query = url.search.length > 1
-      ? "?" + url.search.slice(1).split("&").map((part) => {
-          const eq = part.indexOf("=");
-          return eq < 0 ? part : `${part.slice(0, eq)}=${maskTextWithRefs(part.slice(eq + 1))}`;
-        }).join("&")
-      : "";
-    shown = `${url.protocol}//${url.host}${url.pathname}${query}${url.hash}`;
-  } catch {}
-  return plainLine(redactor.text(shown));
+    url = new URL(raw);
+  } catch {
+    return redactor.text(raw);
+  }
+  const query = url.search.length > 1;
+  const shownQuery = query
+    ? "?" + url.search.slice(1).split("&").map((part) => {
+        const eq = part.indexOf("=");
+        return eq < 0 ? redactor.text(part) : `${redactor.text(part.slice(0, eq))}=${maskedQueryValue(part.slice(eq + 1), redactor)}`;
+      }).join("&")
+    : "";
+  return `${redactor.text(url.protocol)}//${redactor.text(url.host)}${redactor.text(url.pathname)}${shownQuery}${redactor.text(url.hash)}`;
 }
 
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): string[] {
   if (item.run.type === "http") return [`Address: ${addressLine(item.run.url, redactor)}`];
-  if (item.run.type === "folder") return [`Folder: ${plainLine(redactor.text(item.run.path))}`];
-  const command = [redactor.text(item.run.command), ...item.run.args.map(redactor.arg)].map(word).join(" ");
-  const starts = seen?.start ? [redactor.text(seen.start.file), ...seen.start.args.map(redactor.arg)].map(word).join(" ") : "";
+  if (item.run.type === "folder") return [`Folder: ${redactor.text(item.run.path)}`];
+  const command = [redactor.text(item.run.command), ...item.run.args.map((arg) => redactor.arg(arg))].map(word).join(" ");
+  const starts = seen?.start ? [redactor.text(seen.start.file), ...seen.start.args.map((arg) => redactor.arg(arg))].map(word).join(" ") : "";
   return [`Command: ${command}`, ...(starts ? [`Starts: ${starts}`] : [])];
+}
+
+function pinLine(pin: string, redactor: Redactor): string {
+  if (pin.startsWith("package ")) return `package ${redactor.text(pin.slice("package ".length))}`;
+  const match = /^file (.*) ([0-9a-f]+)$/.exec(pin);
+  if (match) return `file ${redactor.text(match[1]!)} ${redactor.text(match[2]!)}`;
+  return redactor.text(pin);
+}
+
+function changedPart(part: string, redactor: Redactor): string {
+  const cut = part.lastIndexOf(" ");
+  if (cut < 0) return redactor.text(part);
+  const name = part.slice(0, cut);
+  const verb = part.slice(cut + 1);
+  if (name === "command" || name === "address") return `${name} ${verb}`;
+  for (const prefix of PART_PREFIXES) {
+    if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length))} ${verb}`;
+  }
+  return `${redactor.text(name)} ${verb}`;
 }
 
 /** The one place that writes the question, so that every client shows a person the same words. */
@@ -189,34 +255,33 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   const last = approvals.latest(item.kind, item.name);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
   const settings = Object.entries(item.settings).map(([name, value]) => {
-    const masked = maskSettings(value, SECRET_SETTING.test(name));
-    return `Setting: ${plainLine(redactor.text(name))} = ${plainLine(redactor.text(JSON.stringify(masked) ?? ""))}`;
+    return `Setting: ${redactor.text(name)} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
   });
   const lines = [
-    `${item.kind} ${item.name}`,
-    `Defined in: ${plainLine(redactor.text(item.definedIn))} (${item.layer === "user" ? "your own settings" : "this project"})`,
+    `${item.kind} ${redactor.text(item.name)}`,
+    `Defined in: ${redactor.text(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
     ...whatRuns(item, seen, redactor),
-    ...(Object.keys(item.env).length > 0 ? [`Variables: ${plainLine(maskedNames(item.env))}`] : []),
-    ...(Object.keys(item.headers).length > 0 ? [`Headers: ${plainLine(maskedNames(item.headers))}`] : []),
+    ...(Object.keys(item.env).length > 0 ? [`Variables: ${maskedNames(item.env, redactor)}`] : []),
+    ...(Object.keys(item.headers).length > 0 ? [`Headers: ${maskedNames(item.headers, redactor)}`] : []),
     ...settings,
-    ...(seen?.pins ?? []).map((pin) => `Fixed to: ${plainLine(redactor.text(pin))}`),
-    ...(seen?.warnings ?? []).map((warning) => `Warning: ${plainLine(redactor.text(warning))}`),
+    ...(seen?.pins ?? []).map((pin) => `Fixed to: ${pinLine(pin, redactor)}`),
+    ...(seen?.warnings ?? []).map((warning) => warningLine(warning, redactor)),
   ];
   if (seen && last && state === "changed") {
-    const changed = changedParts(last.parts, seen.parts).map((part) => plainLine(redactor.text(part)));
+    const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
     const nowOwner = item.layer === "user" ? "user" : "project";
     if (last.owner && last.owner !== nowOwner) changed.push("who defines it");
     lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }
-  if (problem) lines.push(`Cannot start: ${plainLine(redactor.text(problem))}`);
+  if (problem) lines.push(`Cannot start: ${redactProblem(problem, redactor)}`);
   lines.push(item.run.type === "http" ? "It gets whatever Koichi sends to it." : "It runs with your full rights.");
-  const rendered = lines.map((line) => plainLine(redactor.text(line)));
+  const rendered = lines.map(plainLine);
   if (Buffer.byteLength(rendered.join("\n"), "utf8") > MAX_CARD_BYTES) {
     return {
       state: "broken",
       tooLarge: true,
       lines: [
-        plainLine(redactor.text(`${item.kind} ${item.name}`)),
+        `${item.kind} ${plainLine(redactor.text(item.name))}`,
         "This item cannot be approved: its card is too large to show in full. Remove or shorten its large values, or split it into smaller items.",
       ],
     };

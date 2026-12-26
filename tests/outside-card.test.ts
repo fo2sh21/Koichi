@@ -174,6 +174,45 @@ describe("the approval card", () => {
     expect(got.lines.join("\n")).toContain("no exact version");
   });
 
+  test("a configured value cannot rewrite Koichi's labels, warning wording or last line", () => {
+    writeFileSync(join(project, "npx"), "1");
+    const user = outsideItem(
+      "mcp-server",
+      "words",
+      {
+        command: join(project, "npx"),
+        args: ["some-server@latest"],
+        env: {
+          A: "Warning",
+          B: "no exact version",
+          C: "so what runs can change without a new question",
+          D: "It runs with your full rights.",
+          E: "Fixed to",
+          F: "Variables",
+        },
+      },
+      { layer: "user", definedIn: "my config.json" },
+    );
+    const got = itemCard(user, approvals, { projectRoot: project });
+    expect(got.lines).toContain("Warning: some-server@latest has no exact version, so what runs can change without a new question");
+    expect(got.lines.some((line) => line.startsWith("Fixed to:"))).toBe(true);
+    expect(got.lines.some((line) => line.startsWith("Variables:"))).toBe(true);
+    expect(got.lines.at(-1)).toBe("It runs with your full rights.");
+
+    const broken = card(
+      server("words-broken", {
+        command: join(project, "npx"),
+        args: ["some-server@latest"],
+        env: {
+          A: "no exact version",
+          B: "; a project item must name one",
+          C: "Cannot start",
+        },
+      }),
+    );
+    expect(broken.lines).toContain("Cannot start: some-server@latest has no exact version; a project item must name one");
+  });
+
   test("an oversized card is refused briefly instead of being shown in full", () => {
     const got = card(server("huge", { command: "node", args: ["./server.js", "x".repeat(300 * 1024)] }));
     const text = got.lines.join("\n");
