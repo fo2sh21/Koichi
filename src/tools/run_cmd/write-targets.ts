@@ -2,6 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import { unscrubHomeDir } from "../home-path.ts";
 import { mapMsysWinPath } from "../path-policy.ts";
 import { parseCommand, type ParsedStage } from "./parse.ts";
+import { redirectsAsTee } from "./shell-redirects.ts";
 import { exeBaseOf } from "./table.ts";
 import { shellInlineScript, unwrapDirect } from "./keystore-unwrap.ts";
 import { ENV_LONG_VALUE_FLAGS, ENV_SHORT_VALUE_FLAGS, START_SKIP_FLAGS, START_VALUE_FLAGS, WRAPPER_SPECS } from "./unwrap-tables.ts";
@@ -374,7 +375,7 @@ function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, out: RunC
 
   const script = shellInlineScript(argv);
   if (script !== null) {
-    const parsed = parseCommand(separateUnquotedParens(script));
+    const parsed = parseCommand(separateUnquotedParens(redirectsAsTee(script)));
     if (parsed.ok) {
       collectStages(parsed.chain.stages, cwd, depth + 1, out);
     } else {
