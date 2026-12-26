@@ -151,7 +151,12 @@ export function hashFolder(root: string): Record<string, string> {
     for (const name of readdirSync(folder).sort()) {
       const abs = join(folder, name);
       const label = slashed(relative(base, abs));
-      const real = realpathSync.native(abs);
+      let real: string;
+      try {
+        real = realpathSync.native(abs);
+      } catch {
+        throw new OutsideItemError(`${label} is a broken link or cannot be read`);
+      }
       if (!containedIn(base, real)) throw new OutsideItemError(`${label} is a link that leads out of the folder`);
       if (++files > MAX_FOLDER_FILES) throw new OutsideItemError(`the folder has more than ${MAX_FOLDER_FILES} files`);
       const stat = lstatSync(abs);
