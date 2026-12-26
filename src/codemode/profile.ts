@@ -1,7 +1,8 @@
+import { MCP_CALL_TOOL, MCP_SEARCH_TOOL } from "../mcp/types.ts";
 import { effectClassOf, type ToolDef } from "../tools/contracts.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 
-const NEVER = new Set(["run_script", "ask_user", "request_tool", "request_toolset", "todo", "run_cmd", "web_fetch", "gh"]);
+const NEVER = new Set(["run_script", "ask_user", "request_tool", "request_toolset", "todo", "run_cmd", "web_fetch", "gh", MCP_SEARCH_TOOL, MCP_CALL_TOOL]);
 
 export const CODE_MODE_CAPS = Object.freeze({
   timeoutMs: 30_000,
@@ -13,7 +14,7 @@ export const CODE_MODE_CAPS = Object.freeze({
 });
 
 export function isScriptTool(def: ToolDef): boolean {
-  if (def.added || NEVER.has(def.name)) return false;
+  if (def.added || def.mcp !== undefined || NEVER.has(def.name)) return false;
   if (def.tier !== "read" || effectClassOf(def) !== "read") return false;
   if (def.classify || def.classifyRange) return false;
   return def.taintsOutput === undefined || def.taintsOutput === false;

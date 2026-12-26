@@ -1,8 +1,9 @@
 import { CODE_MODE_CAPS, scriptToolNames } from "./profile.ts";
 import { appendEvent, scrubSecrets } from "../core/event-log.ts";
 import type { PermissionVerdictInfo } from "../gateway/permissions/apply.ts";
+import { MCP_CALL_TOOL, MCP_SEARCH_TOOL } from "../mcp/types.ts";
 import type { ScriptHost } from "../tools/contracts.ts";
-import { wireSchema } from "../tools/registry.ts";
+import { getTool, wireSchema } from "../tools/registry.ts";
 import { formatProposalArgsForLog } from "../tools/write_file.ts";
 import { checkProposal } from "../graph/engine/batch-plan.ts";
 import { dispatchScriptCall } from "../graph/engine/dispatch-seam.ts";
@@ -38,7 +39,10 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
     if (closed) throw new Error("run_script has finished; no more tool calls");
     const frozen = structuredClone(args ?? {});
     if (++calls > CODE_MODE_CAPS.maxCalls) throw logRefusal(rc, nodeId, callId, tool, frozen, `run_script: more than ${CODE_MODE_CAPS.maxCalls} tool calls`);
-    if (!tools.includes(tool)) throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
+    const def = getTool(registry, tool);
+    if (tool === MCP_SEARCH_TOOL || tool === MCP_CALL_TOOL || def?.mcp !== undefined || !tools.includes(tool)) {
+      throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} is not available in run_script (read-only tools only: ${tools.join(", ")})`);
+    }
     const verdict = checkProposal(rc, tool, frozen);
     if (verdict.verdict === "ask") throw logRefusal(rc, nodeId, callId, tool, frozen, `${tool} needs approval here; call it directly instead of from run_script`, verdict.permission);
     if (verdict.verdict === "allow" && (verdict.effectiveEffectClass ?? "read") !== "read") {
@@ -75,8 +79,10 @@ export function makeScriptCaller(rc: RunContext, nodeId: string, callId: string)
       return next;
     },
     help(tool) {
-      const def = registry.tools.get(tool);
-      if (!def || !tools.includes(tool)) return `${tool} is not available in run_script. Tools: ${tools.join(", ")}`;
+      const def = getTool(registry, tool);
+      if (!def || def.mcp !== undefined || tool === MCP_SEARCH_TOOL || tool === MCP_CALL_TOOL || !tools.includes(tool)) {
+        return `${tool} is not available in run_script. Tools: ${tools.join(", ")}`;
+      }
       return `${tool}: ${def.description}\narguments (JSON schema): ${JSON.stringify(wireSchema(def))}\nreturns: the tool's result as a plain object (or a string for text results)`;
     },
     stopped: () => early,

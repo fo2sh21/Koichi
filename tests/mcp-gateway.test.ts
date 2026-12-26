@@ -3,7 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { makeScriptCaller } from "../src/codemode/caller.ts";
+import { isScriptTool, scriptToolNames } from "../src/codemode/profile.ts";
 import { openLog, startRun } from "../src/core/event-log.ts";
+import type { RunContext } from "../src/graph/engine/run-context.ts";
 import { alwaysAsks, sessionGrantRefused, sessionRepeatRefused } from "../src/daemon/sessions/session-allow-rule.ts";
 import { check } from "../src/gateway/gateway.ts";
 import { argHash, recordDenial, recordGrant } from "../src/gateway/grants.ts";
@@ -334,5 +337,104 @@ describe("session_grant rules for server tools", () => {
 
     // Exact session repeat without defHash grant stays refused for irreversible server tools.
     expect(sessionRepeatRefused(registry, { askScope: "always_ask_class", irreversible: true }, { tool: tool.name, args: {} })).toBe(true);
+  });
+});
+
+describe("code mode refuses bridge tools and tools with mcp marker", () => {
+  test("isScriptTool, scriptToolNames, and caller.call/help refuse mcp_search, mcp_call, and mcp-marked tools", async () => {
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r1");
+      const bridgeSearch: ToolDef = {
+        name: "mcp_search",
+        description: "Search server tools.",
+        inputSchema: z.strictObject({ query: z.string().optional() }),
+        schemaVersion: 1,
+        tier: "read",
+        effectClass: "read",
+        validate: () => null,
+        run: async () => "ok",
+      };
+      const bridgeCall: ToolDef = {
+        name: "mcp_call",
+        description: "Call server tool.",
+        inputSchema: z.strictObject({ tool: z.string(), arguments: z.unknown().optional() }),
+        schemaVersion: 1,
+        tier: "read",
+        effectClass: "read",
+        validate: () => null,
+        run: async () => "ok",
+      };
+      // Even a read-tier untainted mcp-marked tool must be refused by marker.
+      const readMcp: ToolDef = {
+        name: "github__read_thing",
+        mcp: { server: "github", tool: "read_thing", defHash: "h1" },
+        description: "Read-tier server tool.",
+        inputSchema: z.strictObject({}),
+        schemaVersion: 1,
+        tier: "read",
+        effectClass: "read",
+        validate: () => null,
+        run: async () => "ok",
+      };
+      const baseTools = [...defaultRegistry().tools.values(), bridgeSearch, bridgeCall];
+      const map = new Map(baseTools.map((t) => [t.name, t]));
+      const reg: ToolRegistry = Object.freeze({
+        tools: map,
+        version: defaultRegistry().version,
+        byName: Object.freeze(Object.fromEntries(map)),
+        hidden: (name: string) => (name === readMcp.name ? readMcp : undefined),
+      });
+
+      expect(isScriptTool(bridgeSearch)).toBe(false);
+      expect(isScriptTool(bridgeCall)).toBe(false);
+      expect(isScriptTool(readMcp)).toBe(false);
+      expect(isScriptTool(reg.tools.get("read_file")!)).toBe(true);
+
+      const allowed = ["read_file", "mcp_search", "mcp_call", readMcp.name];
+      const names = scriptToolNames(reg, allowed);
+      expect(names).toContain("read_file");
+      expect(names).not.toContain("mcp_search");
+      expect(names).not.toContain("mcp_call");
+      expect(names).not.toContain(readMcp.name);
+
+      // Even if a registry mistakenly puts an mcp-marked tool inside tools, scriptToolNames excludes it.
+      const leakyMap = new Map(map);
+      leakyMap.set(readMcp.name, readMcp);
+      const leakyReg: ToolRegistry = Object.freeze({
+        tools: leakyMap,
+        version: reg.version,
+        byName: Object.freeze(Object.fromEntries(leakyMap)),
+      });
+      expect(scriptToolNames(leakyReg, allowed)).not.toContain(readMcp.name);
+
+      const rc = {
+        db,
+        runId: "r1",
+        opts: { registry: leakyReg, projectRoot: tmpdir() },
+        activeToolsets: undefined,
+        currentEnvelope: { allowedTools: allowed, maxEffectClass: "opaque" },
+        consecutiveFailures: 0,
+        callHistory: [],
+      } as unknown as RunContext;
+      const caller = makeScriptCaller(rc, "n1", "c1");
+      expect(caller.tools).not.toContain("mcp_search");
+      expect(caller.tools).not.toContain("mcp_call");
+      expect(caller.tools).not.toContain(readMcp.name);
+
+      for (const blocked of ["mcp_search", "mcp_call", readMcp.name]) {
+        let caught: Error | undefined;
+        try {
+          await caller.call(blocked, {});
+        } catch (e) {
+          caught = e as Error;
+        }
+        expect(caught?.message).toContain("not available in run_script");
+        expect(caller.help(blocked)).toContain("not available in run_script");
+      }
+      expect(caller.help("read_file")).toContain("read_file:");
+    } finally {
+      db.close();
+    }
   });
 });
