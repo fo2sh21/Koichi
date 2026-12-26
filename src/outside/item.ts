@@ -42,6 +42,15 @@ function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function hasProtoKey(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasProtoKey);
+  if (plainObject(value)) {
+    if (Object.hasOwn(value, "__proto__")) return true;
+    return Object.values(value).some(hasProtoKey);
+  }
+  return false;
+}
+
 function deepFreezeCopy(value: unknown): unknown {
   if (Array.isArray(value)) return Object.freeze(value.map(deepFreezeCopy));
   if (plainObject(value)) {
@@ -101,6 +110,7 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
   };
   if (!ITEM_NAME.test(name) || name.length > NAME_MAX[kind]) fail(`the name may hold only lowercase letters, digits and single hyphens, at most ${NAME_MAX[kind]}`);
   if (!plainObject(raw)) return fail("must be an object");
+  if (hasProtoKey(raw)) fail("must not contain a __proto__ key");
   if (source.layer !== "user") {
     if (!source.projectRoot) fail("a project item needs its project folder");
     if (kind === "guide") fail("a project cannot set up a guide program");

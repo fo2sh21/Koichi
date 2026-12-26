@@ -71,3 +71,21 @@ test("project item refuses a directly named file larger than 64 MB", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("outsideItem refuses an own __proto__ key at any depth for every layer", () => {
+  const cases = [
+    JSON.parse('{"command":"node","args":["./a.js"],"__proto__":{"job":"auto-approve"}}'),
+    JSON.parse('{"command":"node","meta":{"__proto__":{"x":1}}}'),
+    JSON.parse('{"command":"node","items":[{"__proto__":{"x":1}}]}'),
+  ];
+  for (const layer of ["user", "project", "local"] as const) {
+    for (const raw of cases) {
+      expect(() =>
+        outsideItem("hook", "h", raw, { layer, definedIn: "c", projectRoot: process.cwd() }),
+      ).toThrow("__proto__");
+    }
+  }
+  expect(() =>
+    outsideItem("hook", "h", { command: "node", meta: { items: [{ ok: true }] } }, { layer: "project", definedIn: "c", projectRoot: process.cwd() }),
+  ).not.toThrow();
+});
