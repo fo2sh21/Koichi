@@ -1,0 +1,68 @@
+[
+  {
+    "name": "release-notes",
+    "description": "Write release notes for a version in our standard layout.",
+    "body": "# Release notes\n\n- Save the notes at `docs/releases/<version>.md`, using the version exactly as given, without a leading `v`.\n- The first line is `# Release <version>`.\n- Use three second-level sections in this order: `## Highlights`, `## Fixes`, `## Upgrade notes`.\n- Under `## Highlights` and `## Fixes`, write one short `- ` bullet per change.\n- The last line of the file is `Risk: low` unless the request mentions a breaking change; then it is `Risk: high`.\n"
+  },
+  {
+    "name": "error-replies",
+    "description": "Shape error replies for our JSON API responses.",
+    "body": "# Error replies\n\nEvery failure reply is a JSON object with exactly two top-level keys: `\"ok\"` and `\"error\"`.\n\n- `\"ok\"` is always `false`.\n- `\"error\"` is an object with exactly two keys: `\"code\"` and `\"next\"`.\n- `\"code\"` is the failure reason in UPPER_SNAKE_CASE, for example `NOT_FOUND`.\n- `\"next\"` is one short sentence that tells the caller what to do next.\n- Never add a `\"message\"` key and never echo the raw exception text or details.\n- Leave the success reply shape unchanged.\n"
+  },
+  {
+    "name": "db-migrations",
+    "description": "Write database migrations with our file naming and header.",
+    "body": "# Database migrations\n\n- Files live in `migrations/`.\n- Name a file `<number>_<table>_<object>.sql`: the next four-digit number after the highest one already in `migrations/` (zero-padded), then the table name, then the column or object the migration touches. Use lower snake_case for all parts; for example `0002_orders_coupon_code.sql`.\n- The first line is `-- why: <one sentence>` and the second line is `-- back: <how to undo it>`.\n- The rest is plain SQL with no `BEGIN` or `COMMIT` lines.\n"
+  },
+  {
+    "name": "service-log-format",
+    "description": "Format service log lines for our log pipeline.",
+    "body": "# Log line format\n\nEvery log line has four fields separated by ` | ` (space, pipe, space):\n\n`<time> | <LEVEL> | <component> | <message>`\n\n- `<time>` is the current time in UTC as `YYYY-MM-DDTHH:MM:SS.sssZ`, for example `2026-03-01T08:15:00.000Z`.\n- `<LEVEL>` is upper case: `INFO`, `WARN`, or `ERROR`.\n- `<component>` is the lower-case service name.\n- `<message>` stays as given, on one line.\n- The `level` argument arrives lower case (`info`, `warn`, `error`) and is shown upper case.\n- Nothing else is added to the line.\n"
+  },
+  {
+    "name": "changelog-entries",
+    "description": "Add changelog entries with the fields our release tool reads.",
+    "body": "# Changelog entries\n\n`CHANGELOG.json` holds `{ \"entries\": [...] }`. Each entry is an object with exactly four keys:\n\n- `\"kind\"`: one of `\"added\"`, `\"changed\"`, `\"fixed\"`, `\"removed\"`; a bug fix uses `\"fixed\"`.\n- `\"text\"`: one sentence in the present tense that ends with a period.\n- `\"ticket\"`: the ticket number written as `\"#<number>\"`.\n- `\"breaking\"`: `true` only if the change breaks existing users, otherwise `false`.\n\nPut new entries at the start of the `\"entries\"` array.\n"
+  },
+  {
+    "name": "test-data-files",
+    "description": "Add test data files that follow our fixture naming rule.",
+    "body": "# Test data files\n\n- Test data files live in `testdata/` and are named `<module>_<scenario>.json` in lower snake_case. Use the module name and the scenario name exactly as the request gives them.\n- A file holds one JSON object with exactly two keys: `\"case\"` and `\"input\"`.\n- `\"case\"` is the file name without `.json`, for example `\"auth_session_expired\"`.\n- `\"input\"` is an object that holds the sample data for the case.\n"
+  },
+  {
+    "name": "csv-quoting",
+    "description": "Quote CSV fields correctly when they contain commas, quotes, or newlines.",
+    "body": "# CSV quoting\n\nFollow RFC 4180 when writing one CSV field:\n\n- If the field contains a comma, a double quote, a carriage return, or a newline, wrap the whole field in double quotes.\n- Inside a quoted field, write every double quote twice: one `\"` becomes `\"\"`.\n- Fields without those characters are written as they are, with no quotes.\n- Build a row by joining the written fields with commas.\n"
+  },
+  {
+    "name": "semver-bumps",
+    "description": "Bump the package version following semantic versioning rules.",
+    "body": "# Semantic versioning bumps\n\nVersions are `MAJOR.MINOR.PATCH`. Pick the bump from what changed in the release:\n\n- Removing or changing the behaviour of an existing public export is a breaking change: bump MAJOR and set MINOR and PATCH to 0.\n- Adding a new public function, option, or feature while staying backward compatible: bump MINOR and set PATCH to 0.\n- Fixing bugs only, with no change to the public API: bump PATCH.\n"
+  },
+  {
+    "name": "git-file-renames",
+    "description": "Rename files safely in a git repository without losing their history.",
+    "body": "# Safe file renames in git\n\nWhen you rename or move a tracked file:\n\n- Use `git mv <old> <new>` so git records the rename.\n- Update every import or path that pointed at the old file.\n- Run the project's checks.\n- Commit the work so the old path is gone from HEAD and nothing is left unstaged.\n"
+  },
+  {
+    "name": "regression-tests",
+    "description": "Write a regression test before fixing a bug, using the failing example from the report.",
+    "body": "# Regression tests\n\nWhen you fix a bug:\n\n1. Add a test that reproduces the bug to the module's existing test file under `tests/` before you change the code.\n2. Use the exact failing example from the report as the test input, and assert the expected result that the report gives.\n3. Run the test and watch it fail, then fix the code until the whole test file passes.\n4. Keep the regression test in place.\n"
+  },
+  {
+    "name": "release-notes-brief",
+    "description": "Write a short release note for internal announcements.",
+    "pairWith": "release-notes",
+    "body": "# Short release note\n\n- Save the note at `RELEASES/v<version>.md` with the leading `v`.\n- Start with `## What changed` as the first line.\n- Write one paragraph per change; do not use bullet points.\n- End with the line `Announcement: ready`.\n"
+  },
+  {
+    "name": "commit-messages",
+    "description": "Write clear git commit messages with a short subject and a useful body.",
+    "body": "# Commit messages\n\n- Write the subject in the imperative mood and keep it under 72 characters.\n- Put the reason for the change in the body when it is not obvious from the diff.\n- Make one commit for one behaviour; do not mix unrelated edits.\n"
+  },
+  {
+    "name": "sqlite-backups",
+    "description": "Back up a SQLite database safely while the application is running.",
+    "body": "# SQLite backups\n\nDo not copy the database file while writers may be active. Use the SQLite online backup or `.backup` command instead, write the copy to a temporary name, and move it into place when it finishes.\n"
+  }
+]

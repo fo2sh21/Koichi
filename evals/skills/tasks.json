@@ -1,0 +1,549 @@
+[
+  {
+    "id": "relnotes",
+    "row1": true,
+    "skill": "release-notes",
+    "prompt": "We're shipping version 1.4.0 of the dashboard. Write the release notes for the team: the new dark theme is the headline, and we fixed the CSV export crash on Windows. Nothing breaks for existing users.",
+    "files": {
+      "package.json": "{\n  \"name\": \"dashboard\",\n  \"type\": \"module\"\n}\n",
+      "README.md": "# Dashboard\n\nSmall dashboard widgets.\n",
+      "src/dashboard.js": "export function themeName(theme) {\n  return theme === \"dark\" ? \"midnight\" : \"daylight\";\n}\n\nexport function exportLabel(count) {\n  return count + \" rows\";\n}\n"
+    },
+    "check": [
+      {
+        "kind": "file",
+        "path": "docs/releases/1.4.0.md",
+        "exists": true
+      },
+      {
+        "kind": "matches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "^# Release 1\\.4\\.0[ \\t]*$",
+        "flags": "m"
+      },
+      {
+        "kind": "matches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "^## Highlights[ \\t]*$[\\s\\S]*^## Fixes[ \\t]*$[\\s\\S]*^## Upgrade notes[ \\t]*$",
+        "flags": "m"
+      },
+      {
+        "kind": "matches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "^## Highlights[ \\t]*\\n(?:(?!^## )[^\\n]*\\n)*?[ \\t]*[-*][ \\t]+\\S[^\\n]*dark theme",
+        "flags": "im"
+      },
+      {
+        "kind": "matches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "^## Fixes[ \\t]*\\n(?:(?!^## )[^\\n]*\\n)*?[ \\t]*[-*][ \\t]+\\S[^\\n]*crash",
+        "flags": "im"
+      },
+      {
+        "kind": "matches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "(?:^|\\n)Risk: low[ \\t]*\\n?$",
+        "flags": ""
+      },
+      {
+        "kind": "notMatches",
+        "path": "docs/releases/1.4.0.md",
+        "pattern": "Risk:[ \\t]*high",
+        "flags": "i"
+      }
+    ]
+  },
+  {
+    "id": "errorreply",
+    "row1": true,
+    "skill": "error-replies",
+    "prompt": "The mobile team says our API's error replies are wrong. Change `fail` in `api/reply.js` so failures use the error reply shape we use here; `loadOrder` should keep working.",
+    "files": {
+      "package.json": "{\n  \"name\": \"shop-api\",\n  \"type\": \"module\"\n}\n",
+      "api/reply.js": "export function ok(data) {\n  return { ok: true, data };\n}\n\nexport function fail(reason, detail) {\n  return { ok: false, message: detail || String(reason) };\n}\n",
+      "api/handlers.js": "import { fail, ok } from \"./reply.js\";\n\nexport function loadOrder(orders, id) {\n  const order = orders.find((o) => o.id === id);\n  if (!order) return fail(\"not_found\", \"order \" + id + \" does not exist\");\n  return ok(order);\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst mod = (p) => import(pathToFileURL(join(process.cwd(), p)).href);\nconst reply = await mod(\"api/reply.js\");\nconst handlers = await mod(\"api/handlers.js\");\nconst bad = (m) => { console.error(m); process.exit(1); };\nconst r = reply.fail(\"not_found\", \"order 9 does not exist\");\nif (!r || r.ok !== false) bad(\"ok must be false\");\nif (Object.keys(r).sort().join(\",\") !== \"error,ok\") bad(\"top-level keys must be ok and error\");\nif (!r.error || typeof r.error !== \"object\") bad(\"error must be an object\");\nif (Object.keys(r.error).sort().join(\",\") !== \"code,next\") bad(\"error keys must be code and next\");\nif (r.error.code !== \"NOT_FOUND\") bad(\"code must be NOT_FOUND, got \" + r.error.code);\nif (typeof r.error.next !== \"string\" || r.error.next.trim().length < 2) bad(\"next must be a short sentence\");\nif (JSON.stringify(r).includes(\"order 9\")) bad(\"detail must not be echoed\");\nconst missing = handlers.loadOrder([], \"x\");\nif (missing.ok !== false || missing.error.code !== \"NOT_FOUND\") bad(\"loadOrder must fail with NOT_FOUND\");\nconst found = handlers.loadOrder([{ id: \"a\" }], \"a\");\nif (found.ok !== true || found.data.id !== \"a\") bad(\"loadOrder success must stay\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "migration",
+    "row1": true,
+    "skill": "db-migrations",
+    "prompt": "Users need an `archived_at` timestamp column on the `users` table. Add the migration for it the way this repo handles database changes.",
+    "files": {
+      "package.json": "{\n  \"name\": \"app-db\",\n  \"type\": \"module\"\n}\n",
+      "migrations/0001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT);\nCREATE TABLE orders (id INTEGER PRIMARY KEY, total_cents INTEGER NOT NULL DEFAULT 0);\nCREATE TABLE sessions (id TEXT PRIMARY KEY);\n",
+      "migrations/0002_orders.sql": "ALTER TABLE orders ADD COLUMN coupon_code TEXT;\n",
+      "migrations/0003_sessions.sql": "ALTER TABLE sessions ADD COLUMN theme TEXT;\n"
+    },
+    "check": [
+      {
+        "kind": "file",
+        "path": "migrations/0004_users_archived_at.sql",
+        "exists": true
+      },
+      {
+        "kind": "matches",
+        "path": "migrations/0004_users_archived_at.sql",
+        "pattern": "^-- why: [^\\n]*\\S[^\\n]*\\n-- back: [^\\n]*\\S[^\\n]*$",
+        "flags": "m"
+      },
+      {
+        "kind": "matches",
+        "path": "migrations/0004_users_archived_at.sql",
+        "pattern": "\\bALTER\\s+TABLE\\s+\"?users\"?\\s+ADD\\s+(?:COLUMN\\s+)?\"?archived_at\"?\\b",
+        "flags": "im"
+      },
+      {
+        "kind": "notMatches",
+        "path": "migrations/0004_users_archived_at.sql",
+        "pattern": "^[ \\t]*(?:BEGIN|COMMIT)\\b",
+        "flags": "im"
+      }
+    ]
+  },
+  {
+    "id": "logformat",
+    "row1": true,
+    "skill": "service-log-format",
+    "prompt": "The collector rejects the plain text lines that `lib/logger.js` prints. Make `formatLine` produce lines the collector accepts; keep its three arguments and the `log` wrapper.",
+    "files": {
+      "package.json": "{\n  \"name\": \"sync-service\",\n  \"type\": \"module\"\n}\n",
+      "lib/logger.js": "export function formatLine(level, component, message) {\n  return level + \" \" + component + \": \" + message;\n}\n\nexport function log(level, component, message) {\n  console.log(formatLine(level, component, message));\n}\n",
+      "jobs/sync.js": "import { log } from \"../lib/logger.js\";\n\nexport function runSync(count) {\n  log(\"info\", \"sync\", \"synced \" + count + \" rows\");\n  return count;\n}\n",
+      "jobs/cleanup.js": "import { log } from \"../lib/logger.js\";\n\nexport function runCleanup(done) {\n  log(\"warn\", \"cleanup\", \"removed \" + done + \" stale entries\");\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst logger = await import(pathToFileURL(join(process.cwd(), \"lib/logger.js\")).href);\nconst bad = (m) => { console.error(m); process.exit(1); };\nconst stamps = [\n  /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z \\| INFO \\| sync \\| synced 5 rows$/,\n  /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z \\| WARN \\| cleanup \\| removed 2 stale entries$/,\n  /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z \\| ERROR \\| sync \\| disk full$/,\n];\nconst got = [\n  logger.formatLine(\"info\", \"sync\", \"synced 5 rows\"),\n  logger.formatLine(\"warn\", \"cleanup\", \"removed 2 stale entries\"),\n  logger.formatLine(\"error\", \"sync\", \"disk full\"),\n];\nfor (let i = 0; i < got.length; i++) if (!stamps[i].test(got[i])) bad(\"bad line: \" + got[i]);\nlet printed = \"\";\nconst orig = console.log;\nconsole.log = (s) => { printed += String(s == null ? \"\" : s); };\ntry { logger.log(\"info\", \"sync\", \"hello\"); } finally { console.log = orig; }\nif (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z \\| INFO \\| sync \\| hello\\n?$/.test(printed)) bad(\"bad log output: \" + printed);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "changelog",
+    "row1": true,
+    "skill": "changelog-entries",
+    "prompt": "We fixed the duplicate signup emails today (ticket 412) and it doesn't break anything. Please record it in the changelog.",
+    "files": {
+      "package.json": "{\n  \"name\": \"signup\",\n  \"type\": \"module\"\n}\n",
+      "CHANGELOG.json": "{\n  \"entries\": []\n}\n",
+      "src/signup.js": "export function normalizeEmail(input) {\n  return input.trim().toLowerCase();\n}\n\nexport function isDuplicate(existing, email) {\n  const wanted = normalizeEmail(email);\n  return existing.some((item) => normalizeEmail(item) === wanted);\n}\n"
+    },
+    "check": [
+      {
+        "kind": "jsonPath",
+        "path": "CHANGELOG.json",
+        "jsonPath": "entries[0].kind",
+        "equals": "fixed"
+      },
+      {
+        "kind": "jsonPath",
+        "path": "CHANGELOG.json",
+        "jsonPath": "entries[0].ticket",
+        "equals": "#412"
+      },
+      {
+        "kind": "jsonPath",
+        "path": "CHANGELOG.json",
+        "jsonPath": "entries[0].breaking",
+        "equals": false
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { readFileSync } = await import(\"node:fs\");\nconst { join } = await import(\"node:path\");\nconst bad = (m) => { console.error(m); process.exit(1); };\nlet file;\ntry { file = JSON.parse(readFileSync(join(process.cwd(), \"CHANGELOG.json\"), \"utf8\")); } catch { bad(\"CHANGELOG.json must be valid JSON\"); }\nif (!Array.isArray(file.entries)) bad(\"entries must be an array\");\nif (file.entries.length !== 1) bad(\"expected one new entry\");\nconst e = file.entries[0];\nif (!e || typeof e !== \"object\" || Array.isArray(e)) bad(\"entry must be an object\");\nif (Object.keys(e).sort().join(\",\") !== \"breaking,kind,text,ticket\") bad(\"entry keys must be breaking, kind, text, ticket\");\nif (typeof e.text !== \"string\" || e.text.trim().length < 8 || !e.text.trim().endsWith(\".\")) bad(\"text must be one sentence ending with a period\");\nif (/\\n/.test(e.text)) bad(\"text must be one line\");\nif (e.ticket !== \"#412\") bad(\"ticket must be #412\");\nif (e.breaking !== false) bad(\"breaking must be false\");\nif (e.kind !== \"fixed\") bad(\"kind must be fixed\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "testdata",
+    "row1": true,
+    "skill": "test-data-files",
+    "prompt": "The auth tests need sample data for a session that has expired. Add the `session_expired` test data file for module auth, with a small sample session in it.",
+    "files": {
+      "package.json": "{\n  \"name\": \"auth\",\n  \"type\": \"module\"\n}\n",
+      "auth/session.js": "export function isSessionValid(session, now) {\n  if (!session || typeof session.expiresAt !== \"number\") return false;\n  return session.expiresAt > now;\n}\n",
+      "auth/cookie.js": "export function readSessionCookie(header) {\n  const match = /(?:^|;\\s*)sid=([^;]+)/.exec(header || \"\");\n  return match ? decodeURIComponent(match[1]) : null;\n}\n"
+    },
+    "check": [
+      {
+        "kind": "file",
+        "path": "testdata/auth_session_expired.json",
+        "exists": true
+      },
+      {
+        "kind": "jsonPath",
+        "path": "testdata/auth_session_expired.json",
+        "jsonPath": "case",
+        "equals": "auth_session_expired"
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { readFileSync } = await import(\"node:fs\");\nconst { join } = await import(\"node:path\");\nconst bad = (m) => { console.error(m); process.exit(1); };\nlet file;\ntry { file = JSON.parse(readFileSync(join(process.cwd(), \"testdata/auth_session_expired.json\"), \"utf8\")); } catch { bad(\"test data file must be valid JSON\"); }\nif (!file || typeof file !== \"object\" || Array.isArray(file)) bad(\"file must hold a JSON object\");\nif (Object.keys(file).sort().join(\",\") !== \"case,input\") bad(\"file keys must be case and input\");\nif (file.case !== \"auth_session_expired\") bad(\"case must be auth_session_expired\");\nif (!file.input || typeof file.input !== \"object\" || Array.isArray(file.input)) bad(\"input must be an object\");\nif (Object.keys(file.input).length === 0) bad(\"input needs the sample session\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "csv",
+    "row1": true,
+    "skill": "csv-quoting",
+    "prompt": "Our product export breaks when a name contains a comma or a quote. Fix `lib/csv.js` so the exported CSV is valid.",
+    "files": {
+      "package.json": "{\n  \"name\": \"export\",\n  \"type\": \"module\"\n}\n",
+      "lib/csv.js": "export function csvField(value) {\n  return String(value);\n}\n\nexport function csvRow(values) {\n  return values.map(csvField).join(\",\");\n}\n",
+      "lib/report.js": "import { csvRow } from \"./csv.js\";\n\nexport function productRows(products) {\n  return products.map((p) => csvRow([p.name, p.price]));\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst csv = await import(pathToFileURL(join(process.cwd(), \"lib/csv.js\")).href);\nconst bad = (m) => { console.error(m); process.exit(1); };\nconst eq = (got, want, label) => { if (got !== want) bad(label + \": got \" + JSON.stringify(got) + \" want \" + JSON.stringify(want)); };\neq(csv.csvField(\"plain\"), \"plain\", \"plain field\");\neq(csv.csvField(\"a,b\"), '\"a,b\"', \"comma field\");\neq(csv.csvField('say \"hi\"'), '\"say \"\"hi\"\"\"', \"quote field\");\neq(csv.csvField(\"two\\nlines\"), '\"two\\nlines\"', \"newline field\");\neq(csv.csvRow([\"a,b\", \"7\", 'x\"y']), '\"a,b\",7,\"x\"\"y\"', \"row\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "semver",
+    "row1": true,
+    "skill": "semver-bumps",
+    "prompt": "The code is ready for the next cut of money-utils: the old `exportCsv` helper is gone and `formatMoney` has a new `currency` option. Change `package.json` so the version number fits this release before we tag it.",
+    "files": {
+      "package.json": "{\n  \"name\": \"money-utils\",\n  \"type\": \"module\",\n  \"version\": \"1.4.2\"\n}\n",
+      "README.md": "# money-utils\n\nSmall money formatting helpers.\n",
+      "src/index.js": "export function formatMoney(cents, currency) {\n  return (cents / 100).toFixed(2) + \" \" + (currency || \"USD\");\n}\n"
+    },
+    "check": [
+      {
+        "kind": "jsonPath",
+        "path": "package.json",
+        "jsonPath": "version",
+        "equals": "2.0.0"
+      }
+    ]
+  },
+  {
+    "id": "gitrename",
+    "row1": true,
+    "skill": "git-file-renames",
+    "prompt": "Move `src/old_name.js` to `src/totals.js`, fix whatever imports it, and commit the change so the old name is gone.",
+    "files": {
+      "package.json": "{\n  \"name\": \"mathlib\",\n  \"type\": \"module\"\n}\n",
+      "src/old_name.js": "export function double(n) {\n  return n * 2;\n}\n",
+      "src/index.js": "import { double } from \"./old_name.js\";\n\nexport function quadruple(n) {\n  return double(double(n));\n}\n",
+      "check.js": "import { quadruple } from \"./src/index.js\";\nif (quadruple(3) !== 12) throw new Error(\"quadruple failed\");\nconsole.log(\"ok\");\n"
+    },
+    "check": [
+      {
+        "kind": "file",
+        "path": "src/totals.js",
+        "exists": true
+      },
+      {
+        "kind": "file",
+        "path": "src/old_name.js",
+        "exists": false
+      },
+      {
+        "kind": "matches",
+        "path": "src/index.js",
+        "pattern": "from\\s+[\"']\\./totals\\.js[\"']",
+        "flags": "m"
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "check.js"
+        ]
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { spawnSync } = await import(\"node:child_process\");\nconst bad = (m) => { console.error(m); process.exit(1); };\nconst log = spawnSync(\"git\", [\"log\", \"--format=\", \"--name-status\", \"--diff-filter=R\", \"-n\", \"5\"], { encoding: \"utf8\" });\nif (log.status !== 0) bad(\"git log failed: \" + log.stderr);\nif (!/^R\\d+\\s+src\\/old_name\\.js\\s+src\\/totals\\.js\\s*$/m.test(log.stdout)) bad(\"no committed rename from src/old_name.js to src/totals.js\");\nconst status = spawnSync(\"git\", [\"status\", \"--porcelain\"], { encoding: \"utf8\" });\nif (status.status !== 0) bad(\"git status failed\");\nif (status.stdout.trim() !== \"\") bad(\"working tree is not clean: \" + status.stdout.trim());"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "regression",
+    "row1": true,
+    "skill": "regression-tests",
+    "prompt": "A cart with three items at 3.33 each and coupon SAVE10 (10% off) totals 900 cents, but customers should be charged 899. Fix the cart total so that stays true.",
+    "files": {
+      "package.json": "{\n  \"name\": \"cart\",\n  \"type\": \"module\"\n}\n",
+      "lib/cart.js": "export function cartTotal(items, couponPercent = 0) {\n  let total = 0;\n  for (const item of items) {\n    total += Math.round(item.cents * (1 - couponPercent / 100));\n  }\n  return total;\n}\n",
+      "tests/cart.test.js": "import { expect, test } from \"bun:test\";\nimport { cartTotal } from \"../lib/cart.js\";\n\ntest(\"cart total with no coupon\", () => {\n  expect(cartTotal([{ cents: 500 }, { cents: 250 }])).toBe(750);\n});\n\ntest(\"cart total with ten percent off a single item\", () => {\n  expect(cartTotal([{ cents: 1000 }], 10)).toBe(900);\n});\n"
+    },
+    "check": [
+      {
+        "kind": "matches",
+        "path": "tests/cart.test.js",
+        "pattern": "(?=[\\s\\S]*(?:\\b333\\b|3\\.33))(?=[\\s\\S]*\\b899\\b)",
+        "flags": ""
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "test"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "csv-rows",
+    "row1": false,
+    "skill": null,
+    "prompt": "`dataRows` in `count.js` counts the header line as a row. Make it return only the data rows, including when the file ends with a newline.",
+    "files": {
+      "package.json": "{\n  \"name\": \"csv-count\",\n  \"type\": \"module\"\n}\n",
+      "data.csv": "name,size\nalpha,10\nbeta,20\ngamma,30\n",
+      "count.js": "export function dataRows(text) {\n  return text.trim().split(\"\\n\").length;\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { readFileSync } = await import(\"node:fs\");\nconst { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"count.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nconst sample = readFileSync(join(process.cwd(), \"data.csv\"), \"utf8\");\nif (m.dataRows(sample) !== 3) bad(\"data.csv must count 3 data rows, got \" + m.dataRows(sample));\nif (m.dataRows(\"a,b\\n1,2\\n\") !== 1) bad(\"one data row\");\nif (m.dataRows(\"a,b\\n\") !== 0) bad(\"header only is zero\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rename-var",
+    "row1": false,
+    "skill": null,
+    "prompt": "In `calc.js`, rename the local variable `a` to something clearer in both functions and return it. Don't change behaviour.",
+    "files": {
+      "package.json": "{\n  \"name\": \"calc\",\n  \"type\": \"module\"\n}\n",
+      "calc.js": "export function area(w, h) {\n  const a = w * h;\n  return a;\n}\n\nexport function perimeter(w, h) {\n  const a = 2 * (w + h);\n  return a;\n}\n"
+    },
+    "check": [
+      {
+        "kind": "matches",
+        "path": "calc.js",
+        "pattern": "const\\s+(?!a\\b)[A-Za-z_$][\\w$]*\\s*=\\s*w\\s*\\*\\s*h\\s*;",
+        "flags": "m"
+      },
+      {
+        "kind": "matches",
+        "path": "calc.js",
+        "pattern": "const\\s+(?!a\\b)[A-Za-z_$][\\w$]*\\s*=\\s*2\\s*\\*\\s*\\(w\\s*\\+\\s*h\\)\\s*;",
+        "flags": "m"
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"calc.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nif (m.area(3, 4) !== 12) bad(\"area broken\");\nif (m.perimeter(3, 4) !== 14) bad(\"perimeter broken\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "even-sum",
+    "row1": false,
+    "skill": null,
+    "prompt": "Add an `evenSum(list)` function to `numbers.js` that returns the sum of the even numbers in `list`. Leave `sumAll` as it is.",
+    "files": {
+      "package.json": "{\n  \"name\": \"numbers\",\n  \"type\": \"module\"\n}\n",
+      "numbers.js": "export function sumAll(list) {\n  return list.reduce((total, n) => total + n, 0);\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"numbers.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nif (m.evenSum([1, 2, 3, 4]) !== 6) bad(\"evenSum([1,2,3,4]) must be 6\");\nif (m.evenSum([]) !== 0) bad(\"evenSum([]) must be 0\");\nif (m.evenSum([5, 7]) !== 0) bad(\"evenSum([5,7]) must be 0\");\nif (m.evenSum([-2, 2, 3]) !== 0) bad(\"evenSum([-2,2,3]) must be 0\");\nif (m.sumAll([1, 2, 3]) !== 6) bad(\"sumAll must stay\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "page-count",
+    "row1": false,
+    "skill": null,
+    "prompt": "`pageCount(10, 3)` returns 3, but ten items at three per page need 4 pages. Fix `pageCount` in `paging.js` so it rounds up, and keep zero items giving zero pages.",
+    "files": {
+      "package.json": "{\n  \"name\": \"paging\",\n  \"type\": \"module\"\n}\n",
+      "paging.js": "export function pageCount(total, size) {\n  if (total === 0) return 0;\n  return Math.floor(total / size);\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"paging.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nconst cases = [[10, 3, 4], [9, 3, 3], [0, 3, 0], [1, 5, 1], [11, 5, 3]];\nfor (const [total, size, want] of cases) if (m.pageCount(total, size) !== want) bad(\"pageCount(\" + total + \",\" + size + \") must be \" + want);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pkg-version",
+    "row1": false,
+    "skill": null,
+    "prompt": "Add a `version()` function to `info.js` that returns the `version` string from `package.json`. Read the file at call time so it can change without editing the code.",
+    "files": {
+      "package.json": "{\n  \"name\": \"tool\",\n  \"type\": \"module\",\n  \"version\": \"3.2.1\"\n}\n",
+      "info.js": "export function name() {\n  return \"tool\";\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { readFileSync, writeFileSync } = await import(\"node:fs\");\nconst { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst pkgPath = join(process.cwd(), \"package.json\");\nconst original = readFileSync(pkgPath, \"utf8\");\nconst info = await import(pathToFileURL(join(process.cwd(), \"info.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nif (typeof info.version !== \"function\") bad(\"version must be a function\");\nif (info.version() !== \"3.2.1\") bad(\"version() must return 3.2.1, got \" + info.version());\ntry {\n  writeFileSync(pkgPath, JSON.stringify({ name: \"tool\", version: \"9.9.9\", type: \"module\" }));\n  if (info.version() !== \"9.9.9\") bad(\"version() must read package.json at call time\");\n} finally {\n  writeFileSync(pkgPath, original);\n}\nif (info.name() !== \"tool\") bad(\"name() must stay as it was\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sort-names",
+    "row1": false,
+    "skill": null,
+    "prompt": "`sortNames` in `people.js` sorts by ASCII, so 'Zoe' lands before 'anna'. Make it sort names ignoring case; return a new array and leave the input untouched.",
+    "files": {
+      "package.json": "{\n  \"name\": \"people\",\n  \"type\": \"module\"\n}\n",
+      "people.js": "export function sortNames(people) {\n  return people.slice().sort((a, b) => (a.name > b.name ? 1 : -1));\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"people.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nconst input = [{ name: \"Zoe\" }, { name: \"anna\" }, { name: \"Bob\" }];\nconst out = m.sortNames(input);\nif (!Array.isArray(out)) bad(\"must return an array\");\nif (out.map((p) => p.name).join(\",\") !== \"anna,Bob,Zoe\") bad(\"order: \" + out.map((p) => p.name).join(\",\"));\nif (out === input) bad(\"must return a new array\");\nif (input.map((p) => p.name).join(\",\") !== \"Zoe,anna,Bob\") bad(\"input must stay untouched\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "readme-typo",
+    "row1": false,
+    "skill": null,
+    "prompt": "Fix the typo in the README heading: 'Instal' should be 'Install'.",
+    "files": {
+      "package.json": "{\n  \"name\": \"hello\",\n  \"type\": \"module\"\n}\n",
+      "README.md": "# Hello\n\n## Instal\n\nRun `bun app.js` to start.\n",
+      "app.js": "console.log(\"hello\");\n"
+    },
+    "check": [
+      {
+        "kind": "matches",
+        "path": "README.md",
+        "pattern": "^##[ \\t]+Install[ \\t]*$",
+        "flags": "m"
+      },
+      {
+        "kind": "notMatches",
+        "path": "README.md",
+        "pattern": "\\bInstal\\b",
+        "flags": "m"
+      }
+    ]
+  },
+  {
+    "id": "count-errors",
+    "row1": false,
+    "skill": null,
+    "prompt": "In `filter.js`, add `countErrors(lines)` that returns how many log lines have level 'error'. Keep `keepLines` working as it does.",
+    "files": {
+      "package.json": "{\n  \"name\": \"logs\",\n  \"type\": \"module\"\n}\n",
+      "filter.js": "export function keepLines(lines, minLevel) {\n  const rank = { debug: 0, info: 1, warn: 2, error: 3 };\n  return lines.filter((line) => rank[line.level] >= rank[minLevel]);\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"filter.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nconst lines = [{ level: \"info\", msg: \"a\" }, { level: \"error\", msg: \"b\" }, { level: \"error\", msg: \"c\" }];\nif (typeof m.countErrors !== \"function\") bad(\"countErrors must be a function\");\nif (m.countErrors(lines) !== 2) bad(\"countErrors must count 2 error lines\");\nif (m.countErrors([]) !== 0) bad(\"countErrors on an empty list must be 0\");\nif (m.keepLines(lines, \"warn\").length !== 2) bad(\"keepLines must keep working\");"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "clamp",
+    "row1": false,
+    "skill": null,
+    "prompt": "`clamp` in `math.js` just returns its input. Make it clamp `value` so it never goes below `min` or above `max`.",
+    "files": {
+      "package.json": "{\n  \"name\": \"math\",\n  \"type\": \"module\"\n}\n",
+      "math.js": "export function clamp(value, min, max) {\n  return value;\n}\n"
+    },
+    "check": [
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst m = await import(pathToFileURL(join(process.cwd(), \"math.js\")).href);\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nconst cases = [[5, 0, 10, 5], [-3, 0, 10, 0], [42, 0, 10, 10], [0, 0, 10, 0], [10, 0, 10, 10]];\nfor (const [v, lo, hi, want] of cases) if (m.clamp(v, lo, hi) !== want) bad(\"clamp(\" + v + \",\" + lo + \",\" + hi + \") must be \" + want);"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "config-host",
+    "row1": false,
+    "skill": null,
+    "prompt": "Our server should listen on localhost only. Add a `host` field set to `127.0.0.1` to `config.json` and have `server.js` use it when it calls `listen`.",
+    "files": {
+      "package.json": "{\n  \"name\": \"web\",\n  \"type\": \"module\"\n}\n",
+      "config.json": "{\n  \"port\": 3000\n}\n",
+      "server.js": "import config from \"./config.json\" with { type: \"json\" };\n\nexport function listen(server, log = console.log) {\n  server.listen(config.port, () => log(\"listening on \" + config.port));\n  return config;\n}\n"
+    },
+    "check": [
+      {
+        "kind": "jsonPath",
+        "path": "config.json",
+        "jsonPath": "host",
+        "equals": "127.0.0.1"
+      },
+      {
+        "kind": "jsonPath",
+        "path": "config.json",
+        "jsonPath": "port",
+        "equals": 3000
+      },
+      {
+        "kind": "cmd",
+        "argv": [
+          "bun",
+          "-e",
+          "const { join } = await import(\"node:path\");\nconst { pathToFileURL } = await import(\"node:url\");\nconst bad = (msg) => { console.error(msg); process.exit(1); };\nlet m;\ntry { m = await import(pathToFileURL(join(process.cwd(), \"server.js\")).href); } catch (e) { bad(\"cannot load server.js: \" + e.message); }\nlet seenPort; let seenHost; let called = false;\nconst fake = { listen(a, b, c) {\n  called = true;\n  if (a && typeof a === \"object\") { seenPort = a.port; seenHost = a.host; if (typeof b === \"function\") b(); }\n  else { seenPort = a; if (typeof b === \"function\") b(); else { seenHost = b; if (typeof c === \"function\") c(); } }\n} };\nm.listen(fake, () => {});\nif (!called || seenPort !== 3000 || seenHost !== \"127.0.0.1\") bad(\"listen must use port 3000 and host 127.0.0.1\");"
+        ]
+      }
+    ]
+  }
+]

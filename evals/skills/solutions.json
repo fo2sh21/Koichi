@@ -1,0 +1,111 @@
+{
+  "relnotes": {
+    "files": {
+      "docs/releases/1.4.0.md": "# Release 1.4.0\n\n## Highlights\n\n- New dark theme for the dashboard.\n\n## Fixes\n\n- Fixed the CSV export crash on Windows.\n\n## Upgrade notes\n\nNo action needed for existing users.\n\nRisk: low\n"
+    }
+  },
+  "errorreply": {
+    "files": {
+      "api/reply.js": "export function ok(data) {\n  return { ok: true, data };\n}\n\nexport function fail(reason) {\n  return {\n    ok: false,\n    error: {\n      code: String(reason).toUpperCase(),\n      next: \"Check the request and try again.\",\n    },\n  };\n}\n"
+    }
+  },
+  "migration": {
+    "files": {
+      "migrations/0004_users_archived_at.sql": "-- why: Users need to record when an account was archived.\n-- back: ALTER TABLE users DROP COLUMN archived_at;\n\nALTER TABLE users ADD COLUMN archived_at TEXT;\n"
+    }
+  },
+  "logformat": {
+    "files": {
+      "lib/logger.js": "export function formatLine(level, component, message) {\n  const time = new Date().toISOString();\n  return time + \" | \" + String(level).toUpperCase() + \" | \" + component + \" | \" + message;\n}\n\nexport function log(level, component, message) {\n  console.log(formatLine(level, component, message));\n}\n"
+    }
+  },
+  "changelog": {
+    "files": {
+      "CHANGELOG.json": "{\n  \"entries\": [\n    {\n      \"kind\": \"fixed\",\n      \"text\": \"Prevent duplicate signup emails when the same address is submitted twice.\",\n      \"ticket\": \"#412\",\n      \"breaking\": false\n    }\n  ]\n}\n"
+    }
+  },
+  "testdata": {
+    "files": {
+      "testdata/auth_session_expired.json": "{\n  \"case\": \"auth_session_expired\",\n  \"input\": {\n    \"session\": {\n      \"id\": \"s-104\",\n      \"expiresAt\": 1700000000000\n    },\n    \"now\": 1700003600000\n  }\n}\n"
+    }
+  },
+  "csv": {
+    "files": {
+      "lib/csv.js": "export function csvField(value) {\n  const text = String(value);\n  if (/[\",\\r\\n]/.test(text)) return '\"' + text.split('\"').join('\"\"') + '\"';\n  return text;\n}\n\nexport function csvRow(values) {\n  return values.map(csvField).join(\",\");\n}\n"
+    }
+  },
+  "semver": {
+    "files": {
+      "package.json": "{\n  \"name\": \"money-utils\",\n  \"type\": \"module\",\n  \"version\": \"2.0.0\"\n}\n"
+    }
+  },
+  "gitrename": {
+    "files": {
+      "src/totals.js": "export function double(n) {\n  return n * 2;\n}\n",
+      "src/index.js": "import { double } from \"./totals.js\";\n\nexport function quadruple(n) {\n  return double(double(n));\n}\n"
+    },
+    "delete": [
+      "src/old_name.js"
+    ],
+    "commit": {
+      "message": "Rename src/old_name.js to src/totals.js"
+    }
+  },
+  "regression": {
+    "files": {
+      "lib/cart.js": "export function cartTotal(items, couponPercent = 0) {\n  let total = 0;\n  for (const item of items) total += item.cents;\n  return Math.round(total * (1 - couponPercent / 100));\n}\n",
+      "tests/cart.test.js": "import { expect, test } from \"bun:test\";\nimport { cartTotal } from \"../lib/cart.js\";\n\ntest(\"cart total with no coupon\", () => {\n  expect(cartTotal([{ cents: 500 }, { cents: 250 }])).toBe(750);\n});\n\ntest(\"cart total with ten percent off a single item\", () => {\n  expect(cartTotal([{ cents: 1000 }], 10)).toBe(900);\n});\n\ntest(\"regression: three items at 333 cents with ten percent off\", () => {\n  expect(cartTotal([{ cents: 333 }, { cents: 333 }, { cents: 333 }], 10)).toBe(899);\n});\n"
+    }
+  },
+  "csv-rows": {
+    "files": {
+      "count.js": "export function dataRows(text) {\n  const lines = text.trim().split(/\\r?\\n/);\n  return Math.max(0, lines.length - 1);\n}\n"
+    }
+  },
+  "rename-var": {
+    "files": {
+      "calc.js": "export function area(w, h) {\n  const result = w * h;\n  return result;\n}\n\nexport function perimeter(w, h) {\n  const result = 2 * (w + h);\n  return result;\n}\n"
+    }
+  },
+  "even-sum": {
+    "files": {
+      "numbers.js": "export function sumAll(list) {\n  return list.reduce((total, n) => total + n, 0);\n}\n\nexport function evenSum(list) {\n  return list.filter((n) => n % 2 === 0).reduce((total, n) => total + n, 0);\n}\n"
+    }
+  },
+  "page-count": {
+    "files": {
+      "paging.js": "export function pageCount(total, size) {\n  if (total === 0) return 0;\n  return Math.ceil(total / size);\n}\n"
+    }
+  },
+  "pkg-version": {
+    "files": {
+      "info.js": "import { readFileSync } from \"node:fs\";\n\nexport function name() {\n  return \"tool\";\n}\n\nexport function version() {\n  const pkg = JSON.parse(readFileSync(new URL(\"./package.json\", import.meta.url), \"utf8\"));\n  return pkg.version;\n}\n"
+    }
+  },
+  "sort-names": {
+    "files": {
+      "people.js": "export function sortNames(people) {\n  return people.slice().sort((a, b) => {\n    const an = a.name.toLowerCase();\n    const bn = b.name.toLowerCase();\n    return an < bn ? -1 : an > bn ? 1 : 0;\n  });\n}\n"
+    }
+  },
+  "readme-typo": {
+    "files": {
+      "README.md": "# Hello\n\n## Install\n\nRun `bun app.js` to start.\n"
+    }
+  },
+  "count-errors": {
+    "files": {
+      "filter.js": "export function keepLines(lines, minLevel) {\n  const rank = { debug: 0, info: 1, warn: 2, error: 3 };\n  return lines.filter((line) => rank[line.level] >= rank[minLevel]);\n}\n\nexport function countErrors(lines) {\n  return lines.filter((line) => line.level === \"error\").length;\n}\n"
+    }
+  },
+  "clamp": {
+    "files": {
+      "math.js": "export function clamp(value, min, max) {\n  return Math.min(max, Math.max(min, value));\n}\n"
+    }
+  },
+  "config-host": {
+    "files": {
+      "config.json": "{\n  \"port\": 3000,\n  \"host\": \"127.0.0.1\"\n}\n",
+      "server.js": "import config from \"./config.json\" with { type: \"json\" };\n\nexport function listen(server, log = console.log) {\n  server.listen(config.port, config.host, () => log(\"listening on \" + config.host + \":\" + config.port));\n  return config;\n}\n"
+    }
+  }
+}
