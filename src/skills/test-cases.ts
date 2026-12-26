@@ -128,6 +128,9 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
         fail(skill.name, `${where}.files[${fileIndex}] must be a non-empty relative path string`);
       }
       const real = insideRoot(root, file, skill.name, `${where}.files[${fileIndex}]`);
+      if (real === evalFile) {
+        fail(skill.name, `${where}.files[${fileIndex}] must not be evals/evals.json because it holds the expected answers`);
+      }
       const rel = relative(root, real).split(sep).join("/");
       if (!seenFiles.has(rel)) {
         seenFiles.add(rel);

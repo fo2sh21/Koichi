@@ -281,4 +281,35 @@ describe("skills test command", () => {
     expect(res.exitCode).toBe(0);
     expect(out.join("")).toContain("0/1 (0%)");
   });
+
+  test("leaves the evals folder out of the copied skill but keeps its other files", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    const { io, out } = capture();
+    let sawSkill = false;
+    let sawInput = false;
+    let sawEvals = true;
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) => {
+          if (req.withSkill) {
+            const copied = join(req.skillsHome, ".agents", "skills", "demo");
+            sawSkill = existsSync(join(copied, "SKILL.md"));
+            sawInput = existsSync(join(copied, "input.txt"));
+            sawEvals = existsSync(join(copied, "evals")) || existsSync(join(copied, "evals", "evals.json"));
+          }
+          return { ok: true, answer: "The demo is done", tokens: 1, costUsd: 0 };
+        },
+        judge: async () => ({ verdict: "yes", quote: "done" }),
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    expect(sawSkill).toBe(true);
+    expect(sawInput).toBe(true);
+    expect(sawEvals).toBe(false);
+    expect(out.join("")).toContain("1/1 (100%)");
+  });
 });

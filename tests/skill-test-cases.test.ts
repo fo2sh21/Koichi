@@ -141,6 +141,21 @@ describe("skill eval cases", () => {
     expect(errorOf(dir)).toContain("not a regular file");
   });
 
+  test("refuses evals/evals.json as a case file but allows other files under evals", () => {
+    const bad = validFile();
+    (bad.evals as Record<string, unknown>[])[0]!.files = ["evals/evals.json"];
+    expect(errorOf(makeSkill(bad))).toContain("must not be evals/evals.json");
+
+    const good = validFile();
+    (good.evals as Record<string, unknown>[])[0]!.files = ["evals/fixtures/input.txt"];
+    const dir = makeSkill(good, (d) => {
+      mkdirSync(join(d, "evals", "fixtures"), { recursive: true });
+      writeFileSync(join(d, "evals", "fixtures", "input.txt"), "fixture", "utf8");
+    });
+    const loaded = loadSkillEvals({ name: "my-skill", dir });
+    expect(loaded.cases[0]!.files.map((f) => f.path)).toEqual(["evals/fixtures/input.txt"]);
+  });
+
   test.if(process.platform !== "win32")("rejects a symlinked eval file or case file that leaves the skill folder", () => {
     const base = mkdtempSync(join(tmpdir(), "skill-evals-link-"));
     roots.push(base);

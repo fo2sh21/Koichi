@@ -10,6 +10,7 @@ import { plainLine } from "../outside/card.ts";
 import { loadSkillEvals, type LoadedSkillEvals, type SkillEvalCase } from "../skills/test-cases.ts";
 import type { JudgeAnswer, JudgeInput, JudgeVerdict } from "../skills/test-judge.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
+import { norm } from "../tools/paths.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
 import { openSkillSet } from "./skills-home.ts";
@@ -116,8 +117,13 @@ function copyCaseFiles(item: SkillEvalCase, projectDir: string): void {
 
 function copySkill(skillDir: string, homeDir: string, skillName: string): void {
   const dest = join(homeDir, ".agents", "skills", skillName);
+  const evalsDir = norm(resolve(skillDir, "evals"));
   mkdirSync(dirname(dest), { recursive: true });
-  cpSync(skillDir, dest, { recursive: true, dereference: true });
+  cpSync(skillDir, dest, {
+    recursive: true,
+    dereference: true,
+    filter: (src) => norm(resolve(src)) !== evalsDir,
+  });
 }
 
 function normalizeVerdict(value: unknown): JudgeVerdict {
