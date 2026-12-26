@@ -1,6 +1,6 @@
 import { registerMcpConfigSecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
-import { estimateTokens } from "../context/measure.ts";
+import { BYTES_PER_TOKEN, estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
@@ -68,8 +68,36 @@ export interface McpService extends McpSet {
   rereadApproval(): void;
 }
 
+function toolWireJson(def: ToolDef): string {
+  return JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: wireSchema(def) } });
+}
+
 export function toolTokens(def: ToolDef): number {
-  return estimateTokens(JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: wireSchema(def) } }));
+  return estimateTokens(toolWireJson(def));
+}
+
+/** Keeps shown-in-full tools within the shared limit as one JSON array, brackets and commas included. */
+export function limitShownInFullTools(
+  candidates: readonly { name: string; def: ToolDef }[],
+  skip: (name: string) => boolean,
+  warnings: string[],
+): ToolDef[] {
+  const out: ToolDef[] = [];
+  let usedBytes = 2;
+  let overLimit = false;
+  for (const { name, def } of candidates) {
+    if (skip(name)) continue;
+    const wire = toolWireJson(def);
+    const nextBytes = usedBytes + (out.length > 0 ? 1 : 0) + Buffer.byteLength(wire, "utf8");
+    if (overLimit || Math.ceil(nextBytes / BYTES_PER_TOKEN) > MAX_SHOWN_IN_FULL_TOKENS) {
+      overLimit = true;
+      warnings.push(`${name}: over the ${MAX_SHOWN_IN_FULL_TOKENS.toLocaleString("en-US")}-token limit for shown-in-full tools, search for it instead`);
+      continue;
+    }
+    usedBytes = nextBytes;
+    out.push(def);
+  }
+  return out;
 }
 
 const SERVER_SECTION_HEADER = [
@@ -219,20 +247,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
           warnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
         }
       }
-      const out: ToolDef[] = [];
-      let used = 0;
-      let overLimit = false;
-      for (const { name, def } of valid) {
-        if (clashed.has(name.toLowerCase())) continue;
-        const cost = toolTokens(def);
-        if (overLimit || used + cost > MAX_SHOWN_IN_FULL_TOKENS) {
-          overLimit = true;
-          warnings.push(`${name}: over the ${MAX_SHOWN_IN_FULL_TOKENS.toLocaleString("en-US")}-token limit for shown-in-full tools, search for it instead`);
-          continue;
-        }
-        used += cost;
-        out.push(def);
-      }
+      const out = limitShownInFullTools(valid, (name) => clashed.has(name.toLowerCase()), warnings);
       shownWarnings = warnings;
       return out;
     },

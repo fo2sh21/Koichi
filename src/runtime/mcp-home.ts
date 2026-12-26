@@ -6,9 +6,9 @@ import { cleanMcpToolName, isPlainObject, runWithLimit, shortMcpError, splitMcpT
 import {
   createMcpSet,
   limitPromptServers,
+  limitShownInFullTools,
   MAX_CONCURRENT_STARTS,
   MAX_SHOWN_IN_FULL_TOKENS,
-  toolTokens,
   type McpService,
 } from "../mcp/service.ts";
 import {
@@ -300,20 +300,7 @@ export function createSessionMcp(opts: {
           warnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
         }
       }
-      const out: ToolDef[] = [];
-      let used = 0;
-      let overLimit = false;
-      for (const { name, def } of candidates) {
-        if (clashed.has(name.toLowerCase())) continue;
-        const cost = toolTokens(def);
-        if (overLimit || used + cost > MAX_SHOWN_IN_FULL_TOKENS) {
-          overLimit = true;
-          warnings.push(`${name}: over the ${MAX_SHOWN_IN_FULL_TOKENS.toLocaleString("en-US")}-token limit for shown-in-full tools, search for it instead`);
-          continue;
-        }
-        used += cost;
-        out.push(def);
-      }
+      const out = limitShownInFullTools(candidates, (name) => clashed.has(name.toLowerCase()), warnings);
       mergedWarnings = warnings;
       return out;
     },

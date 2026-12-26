@@ -25,7 +25,7 @@ Add an `mcp` block to your user config file (`~/.koichi/config.json`), or to a p
 - `command` and `args` are the program Koichi starts. `env` adds variables to it; `${NAME}` is filled in from your own environment when the server starts.
 - `disabled: true` leaves a server out. `type: "stdio"` is accepted and optional.
 - `purpose` is one line that tells the model what the server is for. Only the user config file sets it; a project file's `purpose` is ignored with a warning.
-- `showInFull` lists real tool names (`<server>__<tool>`) that are offered to the model directly besides `mcp_search` and `mcp_call`. Only the user config file sets it, and the list stops at 10,000 tokens.
+- `showInFull` lists real tool names (`<server>__<tool>`) that are offered to the model directly besides `mcp_search` and `mcp_call`. Only the user config file sets it, and the list stops at 10,000 tokens: the tools are measured together as the serialized tools list, with its brackets and commas, and a tool that would go over is dropped with a warning.
 - `url` and `headers` are refused for now: servers reached over the internet are not supported yet.
 - Unknown keys give a warning and are ignored.
 
