@@ -14,6 +14,7 @@ import {
 } from "./prefix-sections.ts";
 import type { DialectProfile } from "../providers/profiles.ts";
 import type { CompiledRequest, PassBackRule } from "../providers/types.ts";
+import type { ToolDef } from "../tools/contracts.ts";
 import { wireSchema, type ToolRegistry } from "../tools/registry.ts";
 import { scriptToolNames } from "../codemode/profile.ts";
 
@@ -37,9 +38,21 @@ export interface PinnedPrefix {
 
 export function compilePrefix(
   registry: ToolRegistry,
-  extra: { contract?: TaskContract; operatorInstructions?: string; nodeProfile?: NodeProfile } = {},
+  extra: {
+    contract?: TaskContract;
+    operatorInstructions?: string;
+    nodeProfile?: NodeProfile;
+    mcpShownInFull?: readonly ToolDef[];
+  } = {},
 ): string {
-  const tools: WireTool[] = [...registry.tools.values()]
+  const extraTools = (extra.mcpShownInFull ?? []).filter((d) => !registry.tools.has(d.name));
+  const seenExtra = new Set<string>();
+  const uniqueExtra = extraTools.filter((d) => {
+    if (seenExtra.has(d.name)) return false;
+    seenExtra.add(d.name);
+    return true;
+  });
+  const tools: WireTool[] = [...registry.tools.values(), ...uniqueExtra]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .map((d) => ({ type: "function", function: { name: d.name, description: d.description, parameters: wireSchema(d) } }));
   const sections = [KERNEL_INSTRUCTIONS];

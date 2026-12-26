@@ -9,8 +9,10 @@ import type { PlanEnvelope } from "../../gateway/gateway.ts";
 import type { DesugaredGraph } from "../desugar.ts";
 import type { GraphNodeSpec } from "../nodes.ts";
 import { boundObservations } from "./observations.ts";
+import type { ToolDef } from "../../tools/contracts.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
+import { withMcpHidden } from "./mcp-registry.ts";
 import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, PersistedGraphState, PromptOrigin, SubgraphStackFrame } from "./types.ts";
 import type { SeenReads } from "../../tools/seen-reads.ts";
@@ -127,6 +129,7 @@ export class RunContext {
   readonly desugared: DesugaredGraph;
   readonly persisted: PersistedGraphState;
   readonly opts: ResolvedExecutorOptions;
+  readonly mcpShownInFull: readonly ToolDef[];
   readonly pinnedUsedTools: ReadonlySet<string>;
   readonly runId: string;
   readonly stateMap: Map<string, unknown>;
@@ -191,6 +194,7 @@ export class RunContext {
     this.desugared = desugared;
     this.persisted = persisted;
     this.opts = withEntryRegistry(opts);
+    this.mcpShownInFull = opts.mcp ? Object.freeze([...opts.mcp.shownInFull()]) : [];
     this.pinnedUsedTools = pinnedUsedTools;
     this.runId = persisted.runId;
     this.stateMap = new Map<string, unknown>(persisted.cursor.stateEntries);
@@ -228,5 +232,5 @@ export function bindRc<A extends unknown[], R>(rc: RunContext, f: (rc: RunContex
 }
 
 export function rcRegistry(rc: RunContext): ToolRegistry {
-  return activeRegistry(rc.opts.registry, rc.activeToolsets);
+  return withMcpHidden(activeRegistry(rc.opts.registry, rc.activeToolsets), rc.opts.mcp);
 }

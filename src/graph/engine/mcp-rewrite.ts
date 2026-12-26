@@ -7,19 +7,35 @@ export function rewriteMcpProposal(
   mcp: McpSet | undefined,
   registry: ToolRegistry,
 ): ModelToolProposal {
-  if (!mcp || proposal.tool !== MCP_CALL_TOOL) return proposal;
-  const rewritten = mcp.rewrite(proposal.args);
-  if (!rewritten.ok) return proposal;
-  if (
-    rewritten.tool === MCP_CALL_TOOL ||
-    rewritten.tool === MCP_SEARCH_TOOL ||
-    registry.tools.has(rewritten.tool)
-  ) {
-    return proposal;
+  if (!mcp) return proposal;
+  if (proposal.tool === MCP_CALL_TOOL) {
+    const rewritten = mcp.rewrite(proposal.args);
+    if (!rewritten.ok) return proposal;
+    if (
+      rewritten.tool === MCP_CALL_TOOL ||
+      rewritten.tool === MCP_SEARCH_TOOL ||
+      registry.tools.has(rewritten.tool)
+    ) {
+      return proposal;
+    }
+    return {
+      tool: rewritten.tool,
+      args: rewritten.args,
+      ...(proposal.toolCallId !== undefined ? { toolCallId: proposal.toolCallId } : {}),
+    };
   }
-  return {
-    tool: rewritten.tool,
-    args: rewritten.args,
-    ...(proposal.toolCallId !== undefined ? { toolCallId: proposal.toolCallId } : {}),
-  };
+  if (
+    proposal.tool !== MCP_SEARCH_TOOL &&
+    !registry.tools.has(proposal.tool) &&
+    mcp.lookup(proposal.tool) !== undefined
+  ) {
+    const rewritten = mcp.rewrite({ tool: proposal.tool, arguments: proposal.args });
+    if (!rewritten.ok || rewritten.tool !== proposal.tool) return proposal;
+    return {
+      tool: rewritten.tool,
+      args: rewritten.args,
+      ...(proposal.toolCallId !== undefined ? { toolCallId: proposal.toolCallId } : {}),
+    };
+  }
+  return proposal;
 }

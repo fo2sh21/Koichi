@@ -184,6 +184,7 @@ export function pinnedPrefix(rc: RunContext): NonNullable<RunContext["prefix"]> 
       contract: { ...prefixContract(rc), ...(rc.activeToolsets.length > 0 ? { activeToolsets: [...rc.activeToolsets] } : {}) },
       ...(rc.opts.operatorInstructions ? { operatorInstructions: rc.opts.operatorInstructions } : {}),
       nodeProfile: rc.desugared.profile,
+      ...(rc.mcpShownInFull.length > 0 ? { mcpShownInFull: rc.mcpShownInFull } : {}),
     });
     rc.prefix = { ref: sha256Hex(Buffer.from(bytes, "utf8")), bytes, stored: false };
   }
