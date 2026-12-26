@@ -1,7 +1,7 @@
 import { deepFreeze } from "../../core/freeze.ts";
 import { check, type Verdict } from "../../gateway/gateway.ts";
 import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
-import type { ToolRegistry } from "../../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
@@ -16,7 +16,7 @@ export interface BatchPlanEntry {
 }
 
 export function isSerialTool(registry: ToolRegistry, toolName: string): boolean {
-  const def = registry.tools.get(toolName);
+  const def = getTool(registry, toolName);
   return !def || concurrencyOf(def) === "serial";
 }
 

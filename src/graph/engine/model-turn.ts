@@ -3,6 +3,7 @@ import { writeManifest } from "../../core/state-dir.ts";
 import { desugarManifest, type DesugaredGraph, type DesugaredNode } from "../desugar.ts";
 import { getPinnedConstraints } from "../../gateway/gateway.ts";
 import { effectClassOf } from "../../tools/contracts.ts";
+import { getTool } from "../../tools/registry.ts";
 import { validateAmendmentConstraints, verifyStaticMaxSurface } from "../gate.ts";
 import type { GraphManifestSpec } from "../nodes.ts";
 import type { ModelTurnKernelOutcome, ModelTurnKernelRequest, SealedNodeRuntime } from "../runtime.ts";
@@ -380,7 +381,7 @@ export async function executeModelTurn(
   if (turnResp.brokenCalls.length > 0) {
     const registry = rcRegistry(rc);
     const allReads = turnResp.proposals.every((p) => {
-      const def = registry.tools.get(p.tool);
+      const def = getTool(registry, p.tool);
       return def !== undefined && effectClassOf(def) === "read";
     });
     if (!allReads) runnable = [];

@@ -1,6 +1,7 @@
 import { deepFreeze } from "../../core/freeze.ts";
 import { editPolicyOf } from "../../providers/profiles.ts";
 import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
+import { getTool } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { checkProposal, type BatchPlanEntry } from "./batch-plan.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
@@ -38,7 +39,7 @@ export function startGroupPrefetch(
     const frozenArgs = deepFreeze(structuredClone(prop.args));
     const verdict = checkProposal(rc, prop.tool, frozenArgs, nodeReversibility);
     if (verdict.verdict !== "allow") continue;
-    const def = registry.tools.get(prop.tool);
+    const def = getTool(registry, prop.tool);
     if (!def || concurrencyOf(def) !== "parallel") continue;
     if (verdict.classification?.readOnly === false) continue;
     const skills = rc.opts.skills;

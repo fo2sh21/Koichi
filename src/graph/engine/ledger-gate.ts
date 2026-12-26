@@ -6,6 +6,7 @@ import { readLedger } from "../../context/ledger/store.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { runCmdWriteTargetDetails } from "../../tools/run_cmd/write-targets.ts";
 import { activeRegistry } from "../../tools/toolsets.ts";
+import { getTool } from "../../tools/registry.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -28,7 +29,7 @@ export function ledgerBreach(
   args: unknown,
 ): { entry: LedgerEntry; matcher: RuleMatcher; detail: string } | null {
   const active = readLedger(rc.db, { runId: rc.runId }).active;
-  const def = activeRegistry(rc.opts.registry, rc.activeToolsets).tools.get(toolName);
+  const def = getTool(activeRegistry(rc.opts.registry, rc.activeToolsets), toolName);
   const writePaths: string[] = [];
   const treePaths: string[] = [];
   const pushUnique = (list: string[], seen: Set<string>, value: string): void => {

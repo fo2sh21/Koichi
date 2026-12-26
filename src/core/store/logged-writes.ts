@@ -4,7 +4,7 @@ import { readManifest } from "../state-dir.ts";
 import { getRollbackIntervals, isSeqRolledBack } from "../event-log.ts";
 import { hashCanonicalPath, resolveInAllowedRoots, rootRealOf, type Reversibility } from "../../tools/contracts.ts";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "../checkpoint-multipath.ts";
-import type { ToolRegistry } from "../../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import { listTreeFiles } from "./diff.ts";
 export interface LoggedWrite {
   abs: string;
@@ -91,14 +91,15 @@ export function collectLoggedWrites(
       }
       if (p.ok !== true) continue;
       const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-      if (toolName === "read_file" || p.effectClass === "read") continue;
-      let tier: string | undefined;
+      if (toolName === "read_file") continue;
+      let def: ReturnType<typeof getTool>;
       try {
-        tier = registry.tools.get(toolName)?.tier;
+        def = getTool(registry, toolName);
       } catch {
-        tier = undefined;
+        def = undefined;
       }
-      if (tier === "read") continue;
+      if (def?.tier === "read") continue;
+      if (def !== undefined && p.effectClass === "read") continue;
       const output = p.output;
       if (typeof output !== "object" || output === null) continue;
       const rev = (typeof p.reversibility === "string" ? p.reversibility : undefined) as Reversibility | undefined;

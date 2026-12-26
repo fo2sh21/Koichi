@@ -7,7 +7,7 @@ import {
   type LogEvent,
 } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
-import type { ToolRegistry } from "../../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import type { ConstraintSpec } from "../../gateway/gateway.ts";
 import { sessionTurnRuns } from "../session-projections.ts";
@@ -136,6 +136,7 @@ export async function restoreSessionToCheckpoint(
 
   const runEvents = new Map<string, LogEvent[]>();
   const runComps = new Map<string, CompensableEvent[]>();
+  const extraFlags: IrreversibleFlag[] = [];
   for (const t of affected) {
     const events = readRun(db, t.runId);
     runEvents.set(t.runId, events);
@@ -162,9 +163,14 @@ export async function restoreSessionToCheckpoint(
       }
       if (p.ok !== true) continue;
       const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-      const def = registry.tools.get(toolName);
+      const def = getTool(registry, toolName);
       if (def?.tier === "read" || toolName === "read_file") continue;
-      const rev = (typeof p.reversibility === "string" ? p.reversibility : def?.reversibility ?? "reversible") as string;
+      if (def?.mcp !== undefined) {
+        extraFlags.push({ kind: "opaque", tool: toolName, seq: e.seq, runId: t.runId });
+      } else if (def === undefined) {
+        extraFlags.push({ kind: "irreversible", tool: toolName, seq: e.seq, runId: t.runId, detail: "unknown tool effect cannot be undone" });
+      }
+      const rev = (typeof p.reversibility === "string" ? p.reversibility : def?.reversibility ?? (def ? "reversible" : "irreversible")) as string;
       if (rev === "compensable") {
         comps.push({
           tool: toolName,
@@ -238,6 +244,12 @@ export async function restoreSessionToCheckpoint(
     }
 
     const flags = affected.flatMap((t) => collectIrreversibleFlags(db, t.runId, cutSeqs.get(t.runId) ?? -1));
+    const flaggedSeqs = new Set(flags.map((f) => `${f.runId}:${f.seq}`));
+    for (const ef of extraFlags) {
+      if (flaggedSeqs.has(`${ef.runId}:${ef.seq}`)) continue;
+      flags.push(ef);
+    }
+    flags.sort((a, b) => a.seq - b.seq);
     const targetRow = db.query("SELECT reversible FROM checkpoints WHERE id = ?").get(checkpointId) as { reversible: number };
     if (targetRow.reversible === 0) {
       flags.unshift({ kind: "irreversible", tool: "checkpoint", seq: target.seq, runId: target.runId, detail: "checkpoint marked irreversible" });

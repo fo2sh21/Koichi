@@ -2,7 +2,7 @@ import type { SqlDb as Database } from "./sqlite.ts";
 import { appendEvent, isSeqRolledBack, type LogEvent, type RollbackInterval } from "./event-log.ts";
 import { readManifest, writeManifest } from "./state-dir.ts";
 import { hashCanonicalPath } from "../tools/contracts.ts";
-import type { ToolRegistry } from "../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type PlanEnvelope } from "../gateway/gateway.ts";
 
 export interface NodeCompensateSpec {
@@ -117,7 +117,7 @@ export async function runCompensations(
   for (let i = comps.length - 1; i >= 0; i--) {
     const comp = comps[i];
     if (skipSeqs.has(comp.seq)) continue;
-    const def = registry.tools.get(comp.tool);
+    const def = getTool(registry, comp.tool);
     const nodeComp = comp.nodeId ? ctx.nodeCompensateMap.get(comp.nodeId) : undefined;
     const customComp = comp.nodeId ? opts.nodeCompensators?.get(comp.nodeId) : undefined;
     try {
@@ -136,7 +136,7 @@ export async function runCompensations(
         await customComp(nodeComp, comp.payload);
         ranComp = true;
       } else if (nodeComp?.tool) {
-        const compTool = registry.tools.get(nodeComp.tool);
+        const compTool = getTool(registry, nodeComp.tool);
         if (!compTool) {
           throw new Error(`node compensate tool '${nodeComp.tool}' is not registered`);
         }

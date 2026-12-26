@@ -7,7 +7,7 @@ import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { hashCanonicalPath } from "../../tools/paths.ts";
-import type { ToolRegistry } from "../../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 
 export function laterRunRestoreBlocked(abs: string, reason: string): Error {
   return Object.assign(new Error(`later turn restore blocked for ${abs}: ${reason}`), { blocked: true });
@@ -36,7 +36,7 @@ export function restoreLaterRunWrites(opts: {
     }
     if (p.ok !== true) continue;
     const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-    if (toolName === "read_file" || registry.tools.get(toolName)?.tier === "read") continue;
+    if (toolName === "read_file" || getTool(registry, toolName)?.tier === "read") continue;
     const out = p.output as Record<string, unknown> | undefined;
     if (!out) continue;
     if (typeof out.abs === "string" && typeof out.postSha256 === "string") {

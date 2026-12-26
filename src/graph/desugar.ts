@@ -9,7 +9,7 @@ import {
   type EffectClass,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { defaultRegistry, toolFingerprint, type ToolRegistry } from "../tools/registry.ts";
+import { defaultRegistry, getTool, toolFingerprint, type ToolRegistry } from "../tools/registry.ts";
 import { check, type ConstraintSpec, type OutsideRootPolicy, type PlanEnvelope } from "../gateway/gateway.ts";
 import type { HostVerifierFn } from "./verifier.ts";
 import { profileTools } from "../gateway/profile-tools.ts";
@@ -375,7 +375,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
     let inProjectRoot = true;
 
     if (n.kind === "retrieve" || n.kind === "act") {
-      const def = n.tool ? registry.tools.get(n.tool) : undefined;
+      const def = n.tool ? getTool(registry, n.tool) : undefined;
       if (!n.tool || !def) {
         throw new Error(`desugar unknown tool '${String(n.tool)}' on node '${n.id}' at [${formatSpan(nodeSpan)}]`);
       }
@@ -422,7 +422,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
       throw new Error(`desugar compensable node '${n.id}' must declare a compensate spec at [${formatSpan(nodeSpan)}]`);
     }
     if (n.compensate?.tool) {
-      const compDef = registry.tools.get(n.compensate.tool);
+      const compDef = getTool(registry, n.compensate.tool);
       if (!compDef) {
         throw new Error(
           `desugar node '${n.id}' compensate declares unknown tool '${n.compensate.tool}' at [${formatSpan(nodeSpan)}]`,
@@ -545,7 +545,7 @@ export function desugarManifest(manifest: GraphManifestSpec, opts: DesugarOption
           );
         }
         for (const bodyTool of desugaredBody.planEnvelope.allowedTools) {
-          if (registry.tools.has(bodyTool)) referencedTools.add(bodyTool);
+          if (getTool(registry, bodyTool)) referencedTools.add(bodyTool);
         }
         if (!isValidDeclaredEffectClass(declared, desugaredBody.maxEffectClass)) {
           throw new Error(

@@ -1,4 +1,5 @@
 import { effectClassOf } from "../../tools/contracts.ts";
+import { getTool } from "../../tools/registry.ts";
 import { rcRegistry } from "./run-context.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -7,7 +8,7 @@ export function noteTextForDuplicateRead(toolName: string): string {
 }
 
 export function maybeNoteDuplicateRead(rc: RunContext, toolName: string, sig: string, resultHash: string): void {
-  const def = rcRegistry(rc).tools.get(toolName);
+  const def = getTool(rcRegistry(rc), toolName);
   if (!def || effectClassOf(def) !== "read") return;
   if (!rc.callHistory.slice(0, -1).some((e) => e.sig === sig && e.resultHash === resultHash)) return;
   const text = noteTextForDuplicateRead(toolName);
