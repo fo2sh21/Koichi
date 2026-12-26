@@ -12,7 +12,7 @@ import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
-import { answererId, buildProvenance, execPolicyMayAnswerRunCmdAmendment, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
+import { answererId, buildProvenance, mayAnswerRunCmdAmendment, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { sessionGrantRefused, sessionRepeatRefused } from "./session-allow-rule.ts";
 import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
 import type { PendingAsk, SessionRecord } from "./store.ts";
@@ -176,11 +176,12 @@ export async function respondApproval(
     ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
     ...(amendProposal ? { args: amendProposal.args } : {}),
   });
-  const execPolicyRunCmdAmendment = execPolicyMayAnswerRunCmdAmendment(
+  const runCmdAmendmentAllowed = mayAnswerRunCmdAmendment(
     {
       kind: pend.kind,
       ...(pend.tool !== undefined ? { tool: pend.tool } : {}),
       ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
+      ...(pend.outsideRoot !== undefined ? { outsideRoot: pend.outsideRoot } : {}),
     },
     provenance,
   );
@@ -273,7 +274,7 @@ export async function respondApproval(
     if (pend.outsideItem.kind === "mcp-server") {
       session.mcp?.rereadServerApproval(pend.outsideItem.name);
     }
-  } else if (params.decision !== "deny" && humanOnly && !provenance.human && !execPolicyRunCmdAmendment) {
+  } else if (params.decision !== "deny" && humanOnly && !provenance.human && !runCmdAmendmentAllowed) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
     } catch {}

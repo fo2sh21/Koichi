@@ -13,7 +13,7 @@ import { detailBudget, heldDetail } from "./held-detail.ts";
 import { throttleRejection } from "./approvals.ts";
 import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
 import { drainHeld, exactArgs } from "./held-run.ts";
-import { buildProvenance, execPolicyMayAnswerRunCmdAmendment } from "./provenance.ts";
+import { buildProvenance, mayAnswerRunCmdAmendment } from "./provenance.ts";
 import type { SessionRecord } from "./store.ts";
 import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
 
@@ -97,10 +97,11 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
     const call = calls.get(heldId);
     const outsideRef = call ? parseOutsideItemRef(call.payload["outsideItem"]) : undefined;
     const heldEffectClass = typeof call?.payload["effectClass"] === "string" ? (call.payload["effectClass"] as string) : undefined;
-    const execPolicyRunCmdAmendment =
+    const runCmdAmendmentAllowed =
       call !== undefined &&
-      execPolicyMayAnswerRunCmdAmendment(
-        { kind: call.askKind, tool: call.tool, ...(heldEffectClass !== undefined ? { effectClass: heldEffectClass } : {}) },
+      call.payload["irreversible"] !== true &&
+      mayAnswerRunCmdAmendment(
+        { kind: call.askKind, tool: call.tool, outsideRoot: call.payload["inProjectRoot"] === false, ...(heldEffectClass !== undefined ? { effectClass: heldEffectClass } : {}) },
         provenance,
       );
     let outcome: HeldOutcome =
@@ -108,7 +109,7 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
       : call.answer || answered.has(heldId) ? "already_answered"
       : call.superseded ? "stale"
       : decision === "yes" && outsideRef && !canApproveOutsideItem(ctx.client) ? "needs_human"
-      : decision === "yes" && call.humanOnly && !provenance.human && !execPolicyRunCmdAmendment ? "needs_human"
+      : decision === "yes" && call.humanOnly && !provenance.human && !runCmdAmendmentAllowed ? "needs_human"
       : "accepted";
     if (outcome === "accepted" && call && decision === "yes" && outsideRef) {
       const items = deps.outsideItems

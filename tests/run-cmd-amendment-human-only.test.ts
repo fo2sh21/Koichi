@@ -7,10 +7,9 @@ import { appendEvent, openLog } from "../src/core/event-log.ts";
 import { createDispatcher } from "../src/daemon/dispatch.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
 import { heldNeedsHuman } from "../src/daemon/sessions/held-log.ts";
-import { isHumanOnlyAsk } from "../src/daemon/sessions/provenance.ts";
+import { isHumanOnlyAsk, mayAnswerRunCmdAmendment } from "../src/daemon/sessions/provenance.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
-import { ERROR_CODES } from "../src/protocol/errors.ts";
 import { defaultCatalog } from "../src/tools/catalog.ts";
 import { scripted } from "./scripted-provider.ts";
 
@@ -146,15 +145,6 @@ async function waitIdle(sessions: SessionStore, sessionId: string): Promise<void
   throw new Error("turn did not end");
 }
 
-async function errorCode(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-    return undefined;
-  } catch (e) {
-    return (e as { code?: unknown } | null)?.code;
-  }
-}
-
 afterEach(() => {
   if (prevEnv.userConfig === undefined) delete process.env[USER_CONFIG_ENV];
   else process.env[USER_CONFIG_ENV] = prevEnv.userConfig;
@@ -178,7 +168,22 @@ describe("run_cmd amendment asks use the normal human-only class check", () => {
     }
   });
 
-  test("build mode: agent refused with and without autoApprovedBy; exec-policy and human accepted", async () => {
+  test("unit: agent clients and exec-policy may answer only an ordinary in-project command", () => {
+    const ask = { kind: "amendment", tool: "run_cmd", effectClass: "opaque", outsideRoot: false };
+    const agent = { kind: "agent" as const };
+    const exec = { kind: "human" as const, autoApprovedBy: "exec-policy" as const };
+    for (const who of [agent, exec]) {
+      expect(mayAnswerRunCmdAmendment(ask, who)).toBe(true);
+      expect(mayAnswerRunCmdAmendment({ ...ask, outsideRoot: true }, who)).toBe(false);
+      expect(mayAnswerRunCmdAmendment({ ...ask, effectClass: "self_config" }, who)).toBe(false);
+      expect(mayAnswerRunCmdAmendment({ ...ask, effectClass: "persistent_effect" }, who)).toBe(false);
+      expect(mayAnswerRunCmdAmendment({ kind: "amendment", tool: "run_cmd" }, who)).toBe(false);
+      expect(mayAnswerRunCmdAmendment({ ...ask, tool: "write_file" }, who)).toBe(false);
+    }
+    expect(mayAnswerRunCmdAmendment(ask, { ...agent, autoApprovedBy: "exec-policy" })).toBe(false);
+  });
+
+  test("build mode: agent, exec-policy and human accepted; an agent claiming exec-policy is logged as the agent", async () => {
     const f = await setupFixture("run-cmd-amend-build-", "build");
     try {
       const { sessionId, rec } = await newAmendSession(f, "build");
@@ -188,28 +193,6 @@ describe("run_cmd amendment asks use the normal human-only class check", () => {
       expect(pend.kind).toBe("amendment");
       expect(pend.tool).toBe("run_cmd");
 
-      const agentCode = await errorCode(
-        f.dispatcher.handle(
-          "approvals.respond",
-          { sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once" },
-          agentCtx,
-        ),
-      );
-      expect(agentCode).toBe(ERROR_CODES.forbidden_scope);
-      expect(existsSync(f.marker)).toBe(false);
-
-      const forgedCode = await errorCode(
-        f.dispatcher.handle(
-          "approvals.respond",
-          { sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once", autoApprovedBy: "exec-policy" },
-          agentCtx,
-        ),
-      );
-      expect(forgedCode).toBe(ERROR_CODES.forbidden_scope);
-      expect(existsSync(f.marker)).toBe(false);
-      expect(rec!.turn?.phase).toBe("waiting");
-      expect(rec!.turn?.pendingAsk?.askId).toBe(pend.askId);
-
       const execAnswer = await f.dispatcher.handle(
         "approvals.respond",
         { sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once", autoApprovedBy: "exec-policy" },
@@ -217,6 +200,24 @@ describe("run_cmd amendment asks use the normal human-only class check", () => {
       );
       expect(execAnswer).toEqual({ accepted: true });
       await waitIdle(f.sessions, sessionId);
+      expect(existsSync(f.marker)).toBe(true);
+
+      rmSync(f.marker, { force: true });
+      const agent = await newAmendSession(f, "build");
+      await f.dispatcher.handle("prompt", { sessionId: agent.sessionId, text: "hi" }, ownerCtx);
+      await waitWaiting(f.sessions, agent.sessionId);
+      const agentPend = agent.rec!.turn!.pendingAsk!;
+      const agentAnswer = await f.dispatcher.handle(
+        "approvals.respond",
+        { sessionId: agent.sessionId, askId: agentPend.askId, argHash: agentPend.argHash, decision: "once", autoApprovedBy: "exec-policy" },
+        agentCtx,
+      );
+      expect(agentAnswer).toEqual({ accepted: true });
+      await waitIdle(f.sessions, agent.sessionId);
+      const logged = f.db.query("SELECT payload FROM events WHERE kind = 'approval.answered' ORDER BY rowid DESC LIMIT 1").get() as { payload: string };
+      const provenance = (JSON.parse(logged.payload) as { provenance: Record<string, unknown> }).provenance;
+      expect(provenance).toMatchObject({ kind: "agent", clientId: "bot", human: false });
+      expect(provenance["autoApprovedBy"]).toBeUndefined();
       expect(existsSync(f.marker)).toBe(true);
 
       rmSync(f.marker, { force: true });
