@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
@@ -74,6 +74,24 @@ function candidateExists(cand: string, projectRoot: string | undefined): boolean
   } catch {
     return false;
   }
+}
+
+function hasUvScriptDependencies(abs: string): boolean {
+  if (statSync(abs).size > MAX_PROJECT_FILE_BYTES) return false;
+  const text = readFileSync(abs, "utf8");
+  for (const match of text.matchAll(/^# \/\/\/ script[ \t]*\r?\n([\s\S]*?)^# \/\/\/[ \t]*$/gm)) {
+    const body = match[1]!
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^# ?/, ""))
+      .join("\n");
+    const deps = /^\s*dependencies\s*=\s*\[([\s\S]*?)\]/m.exec(body);
+    if (deps) {
+      if (deps[1]!.replace(/#[^\n]*/g, "").replace(/[\s,]/g, "").length > 0) return true;
+    } else if (/^\s*dependencies\s*=/m.test(body)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function envCandidates(value: string): string[] {
@@ -268,6 +286,14 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (path.state === "file" && !prefix && !args[i - 1]?.startsWith("-")) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
+  if (programName(command) === "uv" && args[0] === "run" && args[1]) {
+    const script = namedPath(args[1], item.projectRoot);
+    if (script?.state === "file" && hasUvScriptDependencies(script.abs)) {
+      const problem = `${script.label} lists packages in its # /// script header that cannot be checked`;
+      if (item.layer !== "user") throw new OutsideItemError(`${problem}; a project item must name one`);
+      warnings.push(`${problem}, so what runs can change without a new question`);
+    }
+  }
   return { pins, warnings, start: Object.freeze({ file: program.file, args: Object.freeze([...program.before, ...finalArgs]) }) };
 }
 

@@ -112,4 +112,17 @@ describe("runner flags and subcommands", () => {
     expect(packagesOf("python3", ["-X", "dev", "-um", "server"]).type).toBe("unclear");
     expect(packagesOf("python3", ["-c", "print('-m')"]).type).toBe("none");
   });
+
+  test("treats uv run scripts with # /// script dependencies as unclear for projects and warns for users", () => {
+    const withDeps = join(proj, "with-deps.py");
+    const emptyDeps = join(proj, "empty-deps.py");
+    writeFileSync(withDeps, '# /// script\n# dependencies = [\n#   "requests<3",\n# ]\n# ///\nprint(1)\n');
+    writeFileSync(emptyDeps, '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\nprint(1)\n');
+
+    expect(() => look("uv", ["run", "./with-deps.py"], "project")).toThrow("script header");
+    const userSeen = look("uv", ["run", withDeps], "user");
+    expect(userSeen.warnings.some((w) => w.includes("script header"))).toBe(true);
+    expect(() => look("uv", ["run", "./empty-deps.py"], "project")).not.toThrow();
+    expect(() => look("uv", ["run", "./x.py"], "project")).not.toThrow();
+  });
 });
