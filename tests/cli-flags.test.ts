@@ -165,6 +165,15 @@ describe("shared --state-dir and --project-root parser", () => {
     expect(() => parseExecArgs(["--state-dir=", "hi"])).toThrow("missing value for --state-dir");
     expect(parseExecArgs(["--model", "m", `--state-dir=${otherDir}`, `--project-root=${root}`, "hi"]).stateDir).toBe(otherDir);
 
+    const dashPrompt = parseExecArgs(["--mode", "plan", "--state-dir", otherDir, "--", "--explain what this flag does"]);
+    expect(dashPrompt.prompt).toBe("--explain what this flag does");
+    expect(dashPrompt.mode).toBe("plan");
+    expect(dashPrompt.stateDir).toBe(otherDir);
+    expect(parseExecArgs(["--", "--json"]).prompt).toBe("--json");
+    expect(parseExecArgs(["--", "--json"]).json).toBe(false);
+    expect(() => parseExecArgs(["--", "one", "two"])).toThrow("usage:");
+    expect(() => parseExecArgs(["--", "--mode", "plan"])).toThrow("usage:");
+
     expect(() => parseTuiArgs(["--model", `--state-dir=${otherDir}`])).toThrow("missing value for --model");
     expect(() => parseTuiArgs(["--title", ""])).toThrow("missing value for --title");
     expect(() => parseTuiArgs(["--session", "--continue"])).toThrow("missing value for --session");

@@ -40,6 +40,10 @@ export function parseExecArgs(raw: string[]): ExecOptions {
   let i = 0;
   while (i < raw.length) {
     const arg = raw[i]!;
+    if (arg === "--") {
+      positionals.push(...raw.slice(i + 1));
+      break;
+    }
     if (arg === "--json") {
       json = true;
       i++;

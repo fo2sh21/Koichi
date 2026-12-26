@@ -72,7 +72,7 @@ export function makeAgentRunner(userConfigPath: string): (req: AgentRunRequest) 
       const out: string[] = [];
       const err: string[] = [];
       const code = await runExec(
-        ["--no-daemon", "--project-root", req.projectDir, "--state-dir", req.stateDir, "--approve", "deny", req.prompt],
+        ["--no-daemon", "--project-root", req.projectDir, "--state-dir", req.stateDir, "--approve", "deny", "--", req.prompt],
         { stdout: (s) => out.push(s), stderr: (s) => err.push(s) },
       );
       const stats = readBudgetStats(req.stateDir);

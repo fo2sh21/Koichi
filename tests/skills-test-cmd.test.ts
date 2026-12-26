@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSkillsTestCommand, type AgentRunRequest } from "../src/runtime/skills-test-cmd.ts";
+import { makeAgentRunner } from "../src/runtime/skills-test-run.ts";
 import type { JudgeInput } from "../src/skills/test-judge.ts";
 import { baseEval, capture, cleanupRoots, setup, withInput, type EvalSpec } from "./skills-test-fixtures.ts";
 
@@ -531,6 +533,40 @@ describe("skills test command", () => {
     if (fileLinkMade) expect(sawSuffixFile).toBe(false);
     expect(sawRef).toBe(true);
     expect(sawRefLink).toBe(true);
+  });
+
+  test("agent runner sends a prompt starting with -- as the prompt, not as a flag", async () => {
+    const base = mkdtempSync(join(tmpdir(), "skills-test-runner-"));
+    try {
+      const stateDir = join(base, "state");
+      const projectDir = join(base, "project");
+      const skillsHome = join(base, "home");
+      mkdirSync(stateDir, { recursive: true });
+      mkdirSync(projectDir, { recursive: true });
+      mkdirSync(skillsHome, { recursive: true });
+      const userConfig = join(stateDir, "user.json");
+      writeFileSync(userConfig, JSON.stringify({ provider: "no-such-provider-xyz" }), "utf8");
+      const res = await makeAgentRunner(userConfig)({
+        prompt: "--explain what this flag does",
+        projectDir,
+        stateDir,
+        skillsHome,
+        withSkill: false,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error ?? "").not.toContain("unknown flag");
+      expect(res.error ?? "").not.toContain("usage:");
+      expect(res.error ?? "").toContain("no-such-provider-xyz");
+    } finally {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        try {
+          rmSync(base, { recursive: true, force: true });
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+    }
   });
 
   test("scrubs fake keys from runner errors, expectations, case ids, skill names and quotes in JSON", async () => {
