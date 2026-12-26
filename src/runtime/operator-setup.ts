@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { USER_CONFIG_ENV } from "../core/app-name.ts";
-import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig } from "../config/operator.ts";
+import type { PricingConfig, ProviderConfig, QuotaConfig, ReviewerConfig, SkillsConfig } from "../config/operator.ts";
 import type { CodeGraphConfig, CodeModeConfig } from "../config/code-graph-config.ts";
 import type { PartialPermTable } from "../gateway/permissions/config.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../config/trust.ts";
@@ -19,6 +19,7 @@ export interface CliOperatorConfig {
   quota?: QuotaConfig;
   pricing?: PricingConfig;
   reviewer?: ReviewerConfig;
+  skills?: SkillsConfig;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
   softWindow?: number;
@@ -62,6 +63,7 @@ export function loadCliOperatorConfig(stateDir: string, projectRoot: string, kno
     ...(loaded.config.quota ? { quota: loaded.config.quota } : {}),
     ...(loaded.config.pricing ? { pricing: loaded.config.pricing } : {}),
     ...(loaded.config.reviewer ? { reviewer: loaded.config.reviewer } : {}),
+    ...(loaded.config.skills ? { skills: loaded.config.skills } : {}),
     ...(loaded.config.codeGraph ? { codeGraph: loaded.config.codeGraph } : {}),
     ...(loaded.config.codeMode ? { codeMode: loaded.config.codeMode } : {}),
     ...(loaded.config.context?.softWindow !== undefined ? { softWindow: loaded.config.context.softWindow } : {}),

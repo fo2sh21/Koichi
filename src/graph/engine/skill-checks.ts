@@ -1,9 +1,27 @@
+import type { SkillsConfig } from "../../config/operator.ts";
+import type { ReviewerConfig } from "../../gateway/review/index.ts";
 import type { Provider } from "../../providers/types.ts";
 import { checkSkill, type AskModel } from "../../skills/check.ts";
 import { MAX_OUTPUT_TOKENS } from "../../skills/model-call.ts";
 import { comparePair } from "../../skills/pairs.ts";
 import { sendBudgetedCall } from "./budgeted-send.ts";
 import type { RunContext } from "./run-context.ts";
+
+export function skillCheckModels(
+  skills: SkillsConfig | undefined,
+  reviewer: ReviewerConfig | undefined,
+  sessionModel: string | undefined,
+): { primary?: string; second?: string } {
+  const primary = skills?.checkModel ?? sessionModel;
+  const second =
+    skills?.checkFallbackModel ??
+    reviewer?.fallbackModel ??
+    (skills?.checkModel && sessionModel && sessionModel !== skills.checkModel ? sessionModel : primary);
+  return {
+    ...(primary !== undefined ? { primary } : {}),
+    ...(second !== undefined ? { second } : {}),
+  };
+}
 
 export const SKILL_CHECK_CONCURRENCY = 6;
 export const SKILL_CHECK_TIMEOUT_MS = 20_000;
@@ -66,13 +84,15 @@ export async function runSkillChecks(
   let pairCount = 0;
   let budgetStopped = false;
 
-  const makeAsk = (p: Provider, purpose: string, markTransport: () => void): AskModel => {
+  const models = skillCheckModels(rc.opts.skillChecks, rc.opts.reviewer, rc.opts.model);
+  const makeAsk = (p: Provider, purpose: string, model: string | undefined, markTransport: () => void): AskModel => {
     return async ({ system, user, maxOutputTokens, signal }) => {
       const res = await sendBudgetedCall(rc, p, nodeId, [{ kind: "user_text", text: user }], baseSignal, {
         noTools: true,
         purpose,
         idPrefix: "skillcheck",
         system,
+        ...(model !== undefined ? { model } : {}),
         maxOutputTokens: Math.min(maxOutputTokens, MAX_OUTPUT_TOKENS),
         signal: signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal,
         fatalThrows: false,
@@ -95,14 +115,11 @@ export async function runSkillChecks(
       await runPool(needed, concurrency, ctrl.signal, async (skill) => {
         if (ctrl.signal.aborted || budgetStopped) return;
         let sawTransportError = false;
-        const primary = makeAsk(provider, "skill_check", () => {
+        const mark = () => {
           sawTransportError = true;
-        });
-        const fallback = opts.fallbackProvider
-          ? makeAsk(opts.fallbackProvider, "skill_check", () => {
-              sawTransportError = true;
-            })
-          : undefined;
+        };
+        const primary = makeAsk(provider, "skill_check", models.primary, mark);
+        const fallback = makeAsk(opts.fallbackProvider ?? provider, "skill_check", models.second, mark);
         const result = await checkSkill(skill, primary, fallback, {
           signal: ctrl.signal,
           timeoutMs,
@@ -120,8 +137,8 @@ export async function runSkillChecks(
       if (pairs.length > 0) {
         await runPool(pairs, concurrency, ctrl.signal, async (pair) => {
           if (ctrl.signal.aborted || budgetStopped) return;
-          const primary = makeAsk(provider, "skill_pair", () => {});
-          const fallback = opts.fallbackProvider ? makeAsk(opts.fallbackProvider, "skill_pair", () => {}) : undefined;
+          const primary = makeAsk(provider, "skill_pair", models.primary, () => {});
+          const fallback = makeAsk(opts.fallbackProvider ?? provider, "skill_pair", models.second, () => {});
           const verdict = await comparePair(pair.a, pair.b, primary, fallback, {
             signal: ctrl.signal,
             timeoutMs,

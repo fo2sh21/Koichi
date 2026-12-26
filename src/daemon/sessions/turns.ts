@@ -136,6 +136,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     ...(live.op.toolsOutputBudget !== undefined ? { toolsOutputBudget: live.op.toolsOutputBudget } : {}),
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
     ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
+    ...(live.op.skills ? { skillChecks: live.op.skills } : {}),
     ...toolOpts,
     registry,
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),

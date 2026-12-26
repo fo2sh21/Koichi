@@ -16,6 +16,7 @@ export interface BudgetedSendOptions {
   idPrefix: string;
   stripThinking?: boolean;
   system?: string;
+  model?: string;
   maxOutputTokens?: number;
   signal?: AbortSignal;
   fatalThrows?: boolean;
@@ -50,6 +51,9 @@ export async function sendBudgetedCall(
   const prefix = opts.noTools === true ? noToolsPrefixRef(opts.system) : pinnedPrefix(rc);
   const strip = opts.stripThinking ? items.length : undefined;
   const req = compileRunRequest(rc, provider, items, prefix, strip);
+  if (opts.model !== undefined) {
+    req.body = { ...req.body, model: opts.model };
+  }
   if (opts.maxOutputTokens !== undefined) {
     const field = rc.opts.profile?.maxTokensField ?? "max_tokens";
     req.body = { ...req.body, [field]: opts.maxOutputTokens };

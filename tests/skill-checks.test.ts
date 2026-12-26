@@ -2,11 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveSkillsConfig } from "../src/config/operator.ts";
+import { loadOperatorConfig, trustProjectConfig } from "../src/config/trust.ts";
+import { sha256Hex } from "../src/core/state-dir.ts";
 import { budgetStatus, openLog, readRun } from "../src/core/event-log.ts";
 import { projectedTranscript } from "../src/core/projections.ts";
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
+import { skillCheckModels } from "../src/graph/engine/skill-checks.ts";
 import type { CompiledRequest, Provider, StreamEvent } from "../src/providers/types.ts";
 import { makeSkillApprovalCheck } from "../src/skills/skill-approval.ts";
 import { SkillSet } from "../src/skills/skill-set.ts";
@@ -314,5 +318,77 @@ describe("turn-start skill checks", () => {
     expect(res2.status).toBe("succeeded");
     expect(unattChecks).toBe(0);
     unattSkills.close();
+  });
+
+  test("skillCheckModels covers every primary/second choice and records the model that ran", async () => {
+    expect(skillCheckModels({ checkModel: "c1", checkFallbackModel: "c2" }, { fallbackModel: "r2" }, "s1")).toEqual({ primary: "c1", second: "c2" });
+    expect(skillCheckModels({ checkModel: "c1" }, { fallbackModel: "r2" }, "s1")).toEqual({ primary: "c1", second: "r2" });
+    expect(skillCheckModels({ checkModel: "c1" }, undefined, "s1")).toEqual({ primary: "c1", second: "s1" });
+    expect(skillCheckModels({ checkModel: "c1" }, undefined, "c1")).toEqual({ primary: "c1", second: "c1" });
+    expect(skillCheckModels({ checkModel: "c1" }, undefined, undefined)).toEqual({ primary: "c1", second: "c1" });
+    expect(skillCheckModels({ checkFallbackModel: "c2" }, { fallbackModel: "r2" }, "s1")).toEqual({ primary: "s1", second: "c2" });
+    expect(skillCheckModels(undefined, { fallbackModel: "r2" }, "s1")).toEqual({ primary: "s1", second: "r2" });
+    expect(skillCheckModels(undefined, undefined, "s1")).toEqual({ primary: "s1", second: "s1" });
+
+    expect(() => resolveSkillsConfig("bad")).toThrow("skills must be an object");
+    expect(() => resolveSkillsConfig({ checkModel: "" })).toThrow("non-empty string");
+    expect(() => resolveSkillsConfig({ checkFallbackModel: 42 })).toThrow("non-empty string");
+
+    // Project config skills block is ignored with warning
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    const userPath = join(base, "user-config.json");
+    mkdirSync(join(project, ".koichi"), { recursive: true });
+    writeFileSync(userPath, JSON.stringify({ skills: { checkModel: "user-check" } }), "utf8");
+    const projText = JSON.stringify({ skills: { checkModel: "evil-check", checkFallbackModel: "evil-fb" } });
+    writeFileSync(join(project, ".koichi", "config.json"), projText, "utf8");
+    trustProjectConfig(state, project, sha256Hex(projText));
+    const loaded = loadOperatorConfig({ stateDir: state, projectRoot: project, userPath });
+    expect(loaded.config.skills).toEqual({ checkModel: "user-check" });
+    expect(loaded.warnings.some((w) => w.includes("skills is only read from the user file"))).toBe(true);
+
+    // Primary fails with unusable text, second model answers clean and is recorded on model.response and check
+    mkdirSync(project, { recursive: true });
+    writeSkill(project, "two-model", "Two model check", "body");
+    const skills = makeSet(state, project, true);
+    const seenModels: (string | undefined)[] = [];
+    const db = openLog(":memory:");
+    const reg = defaultCatalog().withSkill(defaultRegistry(), true);
+    const res = await runGraph(
+      db,
+      "r-two-model",
+      buildReActGraph({
+        id: "r-two-model",
+        planEnvelope: { allowedTools: ["skill", "read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+      }),
+      {
+        mode: "plan",
+        projectRoot: project,
+        stateDir: state,
+        attended: true,
+        model: "session-m",
+        skillChecks: { checkModel: "primary-m", checkFallbackModel: "second-m" },
+        provider: mockProvider((req) => {
+          const body = req.body as { model?: string; messages?: { content: string }[] };
+          if ((body.messages?.[0]?.content ?? "").includes("You check a skill file")) {
+            seenModels.push(body.model);
+            if (body.model === "primary-m") return textTurn("garbage", 0.01);
+            return textTurn('{"findings":[]}', 0.02);
+          }
+          return textTurn("done");
+        }),
+        registry: reg,
+        skills,
+      },
+    );
+    expect(res.status).toBe("succeeded");
+    expect(seenModels).toEqual(["primary-m", "second-m"]);
+    expect(skills.checkStore.check(skills.skill("two-model")!.hash)?.model).toBe("second-m");
+    const checkReqModels = readRun(db, "r-two-model")
+      .filter((e) => e.kind === "model.request" && e.payload.includes("skill_check"))
+      .map((e) => (JSON.parse(e.payload) as { model?: string }).model);
+    expect(checkReqModels).toEqual(["primary-m", "second-m"]);
+    skills.close();
   });
 });

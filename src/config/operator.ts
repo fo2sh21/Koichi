@@ -54,6 +54,33 @@ export interface UpdateConfig {
   manifestUrl?: string;
 }
 
+export interface SkillsConfig {
+  checkModel?: string;
+  checkFallbackModel?: string;
+}
+
+export function resolveSkillsConfig(raw: unknown): SkillsConfig {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("skills must be an object");
+  }
+  const rec = raw as Record<string, unknown>;
+  const out: SkillsConfig = {};
+  if (rec.checkModel !== undefined) {
+    if (typeof rec.checkModel !== "string" || rec.checkModel.length === 0) {
+      throw new Error("skills.checkModel must be a non-empty string");
+    }
+    out.checkModel = rec.checkModel;
+  }
+  if (rec.checkFallbackModel !== undefined) {
+    if (typeof rec.checkFallbackModel !== "string" || rec.checkFallbackModel.length === 0) {
+      throw new Error("skills.checkFallbackModel must be a non-empty string");
+    }
+    out.checkFallbackModel = rec.checkFallbackModel;
+  }
+  return out;
+}
+
 export interface OperatorConfig {
   instructions?: string;
   provider?: string;
@@ -65,6 +92,7 @@ export interface OperatorConfig {
   tools?: ToolsConfig;
   permissions?: PartialPermTable;
   reviewer?: ReviewerConfig;
+  skills?: SkillsConfig;
   update?: UpdateConfig;
   codeGraph?: CodeGraphConfig;
   codeMode?: CodeModeConfig;
@@ -140,7 +168,7 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "skills" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
       continue;
     }
     if (key === "$schema") {
@@ -302,6 +330,13 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
       throw new Error(`operator config ${path}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  if ("skills" in record) {
+    try {
+      config.skills = resolveSkillsConfig(record.skills);
+    } catch (e) {
+      throw new Error(`operator config ${path}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   if ("tools" in record) {
     const tools = record.tools;
     if (typeof tools !== "object" || tools === null || Array.isArray(tools)) {
@@ -378,6 +413,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   let toolsOutputBudget: number | undefined;
   let permissions: PartialPermTable | undefined;
   let reviewer: ReviewerConfig | undefined;
+  let skills: SkillsConfig | undefined;
   let updateManifestUrl: string | undefined;
   let codeGraph: CodeGraphConfig | undefined;
   let codeMode: CodeModeConfig | undefined;
@@ -431,6 +467,9 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
     if (layer.reviewer !== undefined) {
       reviewer = { ...reviewer, ...layer.reviewer };
     }
+    if (layer.skills !== undefined) {
+      skills = { ...skills, ...layer.skills };
+    }
     if (layer.update?.manifestUrl !== undefined) {
       updateManifestUrl = layer.update.manifestUrl;
     }
@@ -449,6 +488,7 @@ export function mergeConfigs(...layers: (OperatorConfig | null)[]): OperatorConf
   if (toolsOutputBudget !== undefined) out.tools = { outputBudget: toolsOutputBudget };
   if (permissions !== undefined) out.permissions = permissions;
   if (reviewer !== undefined) out.reviewer = reviewer;
+  if (skills !== undefined) out.skills = skills;
   if (updateManifestUrl !== undefined) out.update = { manifestUrl: updateManifestUrl };
   if (codeGraph !== undefined) out.codeGraph = codeGraph;
   if (codeMode !== undefined) out.codeMode = codeMode;
