@@ -111,11 +111,10 @@ export class OutsideLauncher {
     return inspectItem(item, { projectRoot, env });
   }
 
-  /** True while the newest approval is still the one the server started with and the definition and code files are unchanged. */
+  /** True while the approval the server started with is still recorded and the definition and code files are unchanged. */
   stillApproved(item: OutsideItem, projectRoot: string, startedHash: string, startedCodeHash: string): boolean {
     try {
-      const latest = this.opts.approvals.latest(item.kind, item.name);
-      if (!latest || latest.hash !== startedHash) return false;
+      if (!this.opts.approvals.isApproved(item.kind, item.name, startedHash)) return false;
       const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
       const env = envWithoutRoots(this.opts.env ?? process.env, roots);
       return inspectItem(item, { projectRoot, env, codeFileCache: this.codeFileCache }).codeHash === startedCodeHash;
@@ -254,8 +253,7 @@ export class OutsideLauncher {
     this.recheck = setInterval(() => {
       void this.stopWhere((r) => {
         try {
-          const latest = this.opts.approvals.latest(r.item.kind, r.item.name);
-          return !latest || latest.hash !== r.hash;
+          return !this.opts.approvals.isApproved(r.item.kind, r.item.name, r.hash);
         } catch {
           return true;
         }

@@ -212,7 +212,7 @@ describe("what still stops a running server", () => {
     expect(await gone(pid, 1_500)).toBe(true);
   });
 
-  test("replacing the approval with one for the changed data stops the old server", async () => {
+  test("approving changed data keeps the old server running, and taking the approval back stops it", async () => {
     const { project, script, approvals, conn } = scratch();
     const name = "replaced";
     const logFile = join(project, "replaced.log");
@@ -226,11 +226,79 @@ describe("what still stops a running server", () => {
     expect(now.hash).not.toBe(before.hash);
     expect(now.codeHash).toBe(before.codeHash);
     approvals.approve(item, now, HUMAN);
+    await Bun.sleep(200);
+    expect(isPidAlive(pid)).toBe(true);
+    const again = await conn.ensureClient({ item }, ctx(project));
+    const againPid = parsePid((await again.client.call("echo", { text: "still" })).text);
+    expect(againPid).toBe(pid);
+    approvals.remove("mcp-server", name);
     expect(await gone(pid, 2_500)).toBe(true);
-    const next = await conn.ensureClient({ item }, ctx(project, "s2"));
-    const nextPid = parsePid((await next.client.call("echo", { text: "again" })).text);
-    expect(nextPid).not.toBe(pid);
-    expect(isPidAlive(nextPid)).toBe(true);
+    expect(conn.refreshApproval({ item }, project)).toBeNull();
+  });
+
+  test("two projects' different db servers with one name are both approved, run and restart independently", async () => {
+    const dir = mkdtempSync(join(base, "two-projects-"));
+    const stateDir = join(dir, "state");
+    mkdirSync(stateDir);
+    const projectA = join(dir, "project-a");
+    const projectB = join(dir, "project-b");
+    mkdirSync(projectA);
+    mkdirSync(projectB);
+    copyFileSync(FIXTURE, join(projectA, "server.mjs"));
+    copyFileSync(FIXTURE, join(projectB, "server.mjs"));
+    const itemA = outsideItem(
+      "mcp-server",
+      "db",
+      { command: "node", args: ["./server.mjs", "--instructions", "project A"] },
+      { layer: "project", definedIn: ".koichi/config.json", projectRoot: projectA },
+    );
+    const itemB = outsideItem(
+      "mcp-server",
+      "db",
+      { command: "node", args: ["./server.mjs", "--instructions", "project B"] },
+      { layer: "project", definedIn: ".koichi/config.json", projectRoot: projectB },
+    );
+    const approvals = new OutsideApprovals(stateDir);
+    const seenA = inspectItem(itemA, { projectRoot: projectA });
+    const seenB = inspectItem(itemB, { projectRoot: projectB });
+    expect(seenA.hash).not.toBe(seenB.hash);
+    approvals.approve(itemA, seenA, HUMAN);
+    const launcherA = new OutsideLauncher({ stateDir, approvals, recheckMs: 50 });
+    closers.push(() => launcherA.close());
+    const launcherB = new OutsideLauncher({ stateDir, approvals, recheckMs: 50 });
+    closers.push(() => launcherB.close());
+    const connA = createMcpConnections({ projectRoot: projectA, approvals, launcher: launcherA, store: openDefinitionStore(stateDir) });
+    closers.push(() => connA.close());
+    const connB = createMcpConnections({ projectRoot: projectB, approvals, launcher: launcherB, store: openDefinitionStore(stateDir) });
+    closers.push(() => connB.close());
+
+    const firstA = await connA.ensureClient({ item: itemA }, ctx(projectA, "sa"));
+    const pidA = parsePid((await firstA.client.call("echo", { text: "a" })).text);
+    approvals.approve(itemB, seenB, HUMAN);
+    const firstB = await connB.ensureClient({ item: itemB }, ctx(projectB, "sb"));
+    const pidB = parsePid((await firstB.client.call("echo", { text: "b" })).text);
+    expect(pidA).not.toBe(pidB);
+    await Bun.sleep(200);
+    expect(isPidAlive(pidA)).toBe(true);
+    expect(isPidAlive(pidB)).toBe(true);
+    expect(connA.refreshApproval({ item: itemA }, projectA)).toBe(seenA.hash);
+    expect(connB.refreshApproval({ item: itemB }, projectB)).toBe(seenB.hash);
+
+    await connA.stopSession("sa");
+    expect(await gone(pidA, 2_500)).toBe(true);
+    const secondA = await connA.ensureClient({ item: itemA }, ctx(projectA, "sa"));
+    const pidA2 = parsePid((await secondA.client.call("echo", { text: "a again" })).text);
+    expect(pidA2).not.toBe(pidA);
+    expect(isPidAlive(pidA2)).toBe(true);
+    expect(isPidAlive(pidB)).toBe(true);
+
+    await connB.stopSession("sb");
+    expect(await gone(pidB, 2_500)).toBe(true);
+    const secondB = await connB.ensureClient({ item: itemB }, ctx(projectB, "sb"));
+    const pidB2 = parsePid((await secondB.client.call("echo", { text: "b again" })).text);
+    expect(pidB2).not.toBe(pidB);
+    expect(isPidAlive(pidB2)).toBe(true);
+    expect(isPidAlive(pidA2)).toBe(true);
   });
 
   test("a changed -r file stops the live server", async () => {
