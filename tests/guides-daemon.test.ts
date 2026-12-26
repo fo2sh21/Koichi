@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,15 @@ import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { heldSession } from "./daemon-held-fixture.ts";
 
 const bases: string[] = [];
+const savedConfig = process.env.KOICHI_USER_CONFIG;
+
+beforeAll(() => {
+  delete process.env.KOICHI_USER_CONFIG;
+});
+
+afterAll(() => {
+  if (savedConfig !== undefined) process.env.KOICHI_USER_CONFIG = savedConfig;
+});
 
 afterEach(() => {
   for (const base of bases.splice(0)) rmSync(base, { recursive: true, force: true });
