@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isProviderFailure } from "./plan.ts";
 import { parseRunLines, type RunLine } from "./runtime.ts";
 
 export const HINT_RULE =
@@ -98,7 +99,7 @@ function pairKey(line: RunLine): string {
 export function summarizeRow1(lines: readonly RunLine[]): Row1Summary {
   const buckets = new Map<string, { with?: RunLine; without?: RunLine }>();
   for (const line of lines) {
-    if (line.row !== 1 || line.error !== null) continue;
+    if (line.row !== 1 || isProviderFailure(line.error)) continue;
     if (line.arm !== "with" && line.arm !== "without") continue;
     const key = pairKey(line);
     const bucket = buckets.get(key) ?? {};
@@ -156,7 +157,7 @@ function row2Arm(lines: readonly RunLine[]): Row2Arm {
 export function summarizeRow2(lines: readonly RunLine[]): Row2Summary {
   const buckets = new Map<string, { list?: RunLine; hint?: RunLine }>();
   for (const line of lines) {
-    if (line.row !== 2 || line.error !== null) continue;
+    if (line.row !== 2 || isProviderFailure(line.error)) continue;
     if (line.arm !== "list" && line.arm !== "hint") continue;
     const key = pairKey(line);
     const bucket = buckets.get(key) ?? {};
@@ -251,7 +252,7 @@ export function formatReport(summary: ReportSummary): string {
   }
   if (summary.errors.length > 0) {
     if (out.length > 0) out.push("");
-    out.push("Runs with an error (left out of the rates):");
+    out.push("Runs with an error (provider failures are left out of the rates, the rest count as failed):");
     for (const e of summary.errors) {
       out.push(`row ${e.row} | ${e.task} | ${e.arm} | rep ${e.rep} | ${e.error}`);
     }

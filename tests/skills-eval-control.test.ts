@@ -164,6 +164,7 @@ describe("skills eval runner controls", () => {
     expect(isProviderFailure("HTTP 401 unauthorized")).toBe(false);
     expect(isProviderFailure("exec exited with code 3")).toBe(false);
     expect(isProviderFailure(null)).toBe(false);
+    expect(isProviderFailure("timed out after 360000 ms")).toBe(false);
     const ok = line({ row: 1, task: "relnotes", arm: "with", rep: 1 });
     const failed = line({ row: 1, task: "relnotes", arm: "with", rep: 1, error: "repeated_failures: HTTP 429: slow down" });
     expect(providerFailureStreak(0, ok)).toEqual({ streak: 0, stop: false });
@@ -335,6 +336,16 @@ describe("skills eval runner controls", () => {
     expect(oneArm.verdict.available).toBe(false);
     expect(oneArm.verdict.hintOn).toBe(false);
     expect(summarize([line({ row: 1, task: "A", arm: "with", rep: 1, pass: true, error: "provider_error: HTTP 500" })]).row1!.pairs).toBe(0);
+  });
+
+  test("a run that failed for its own reasons counts as failed", () => {
+    const summary = summarize([
+      line({ row: 1, task: "A", arm: "with", rep: 1, pass: true }),
+      line({ row: 1, task: "A", arm: "without", rep: 1, pass: false, error: "timed out after 360000 ms" }),
+    ]);
+    expect(summary.row1!.pairs).toBe(1);
+    expect(summary.row1!.without).toMatchObject({ runs: 1, passes: 0 });
+    expect(summary.errors).toHaveLength(1);
   });
 
   test("runCli reports bad arguments with code 2", async () => {
