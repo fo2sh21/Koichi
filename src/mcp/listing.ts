@@ -6,7 +6,9 @@ import {
   type Client,
   type ServerCapabilities,
 } from "@modelcontextprotocol/client";
+import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubStringWithFlag } from "../core/scrub.ts";
+import { sanitizeText } from "../core/text-sanitize.ts";
 import type { LauncherTransport } from "./transport.ts";
 import {
   MCP_NAME_SEPARATOR,
@@ -104,6 +106,12 @@ export function resolveLimits(input?: OpenMcpClientLimits): ResolvedLimits {
 export function cutText(text: string, maxChars: number): string {
   const scrubbed = scrubStringWithFlag(text).out;
   return scrubbed.length > maxChars ? scrubbed.slice(0, maxChars) : scrubbed;
+}
+
+/** Error text a server may control: hidden characters gone, secrets scrubbed, markers escaped, then cut. */
+export function cleanErrorText(text: string, maxChars: number): string {
+  const cleaned = escapeUntrustedMarkers(scrubStringWithFlag(sanitizeText(text)).out);
+  return cleaned.length > maxChars ? cleaned.slice(0, maxChars) : cleaned;
 }
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -246,12 +254,12 @@ async function paginate(
         return collected;
       }
       if (err instanceof ProtocolError) {
-        throw new McpServerError(cutText(err.message, limits.maxErrorChars));
+        throw new McpServerError(cleanErrorText(err.message, limits.maxErrorChars));
       }
       if (err instanceof SdkError && err.code === SdkErrorCode.InvalidResult) {
-        throw new McpServerError(cutText(err.message, limits.maxErrorChars));
+        throw new McpServerError(cleanErrorText(err.message, limits.maxErrorChars));
       }
-      throw new McpConnectionLost(cutText(err instanceof Error ? err.message : String(err), limits.maxErrorChars));
+      throw new McpConnectionLost(cleanErrorText(err instanceof Error ? err.message : String(err), limits.maxErrorChars));
     }
 
     if (!isPlainObject(result)) break;

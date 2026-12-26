@@ -10,7 +10,7 @@ import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { OutsideProcessError } from "../outside/process.ts";
 import {
-  cutText,
+  cleanErrorText,
   isPlainObject,
   listMcpServer,
   resolveLimits,
@@ -238,11 +238,11 @@ class McpClientImpl implements McpClient {
         throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
       }
       if (err instanceof ProtocolError) {
-        throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
+        throw new McpServerError(cleanErrorText(err.message, this.limits.maxErrorChars));
       }
       if (err instanceof SdkError && err.code === SdkErrorCode.InvalidResult) {
         if (writeState.written) throw new McpConnectionLost(UNREADABLE_RESULT_LOST_MSG);
-        throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
+        throw new McpServerError(cleanErrorText(err.message, this.limits.maxErrorChars));
       }
       const timedOut =
         !abortedByCaller &&
@@ -251,7 +251,7 @@ class McpClientImpl implements McpClient {
       if (timedOut) {
         await this.terminate();
       }
-      const msg = cutText(err instanceof Error ? err.message : String(err), this.limits.maxErrorChars);
+      const msg = cleanErrorText(err instanceof Error ? err.message : String(err), this.limits.maxErrorChars);
       if (!writeState.written) {
         throw new McpServerError(msg);
       }
@@ -363,7 +363,7 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
     if (opts.signal?.aborted) {
       throw new McpServerError("starting the server was cancelled");
     }
-    const msg = cutText(err instanceof Error ? err.message : String(err), limits.maxErrorChars);
+    const msg = cleanErrorText(err instanceof Error ? err.message : String(err), limits.maxErrorChars);
     throw new McpServerError(msg);
   } finally {
     if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
