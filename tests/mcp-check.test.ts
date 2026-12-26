@@ -179,6 +179,40 @@ describe("checkMcpTools", () => {
     expect(verdicts.get("narrowed")?.verdict).toBe("clean");
   });
 
+  test("scrubs names, schema keys, descriptions, enum values, and hints while matching real tool name", async () => {
+    const fakeKey = ["sk-", "proj-", "AbCdEfGhIjKlMnOpQrStUvWx123456"].join("");
+    let sentUser = "";
+    const ask: AskModel = async ({ user }) => {
+      sentUser = user;
+      return {
+        model: "fake",
+        text: JSON.stringify({ results: [{ tool: "lookup", verdict: "clean", why: "ok" }] }),
+      };
+    };
+    const state: McpToolState = {
+      definition: {
+        name: "lookup",
+        description: "Look up an item.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            [fakeKey]: { type: "string", description: `Use key ${fakeKey}`, enum: ["normal", fakeKey] },
+          },
+        },
+        hints: { title: `Lookup ${fakeKey}` },
+      },
+      defHash: "h-lookup",
+      status: "on",
+      textChecked: false,
+    };
+
+    const verdicts = await checkMcpTools({ ask, request: { server: "srv", tools: [state] } });
+    expect(sentUser).not.toContain(fakeKey);
+    const inner = sentUser.slice(sentUser.indexOf("<tool>\n") + 7, sentUser.indexOf("\n</tool>"));
+    expect(() => JSON.parse(inner)).not.toThrow();
+    expect(verdicts.get("lookup")?.verdict).toBe("clean");
+  });
+
   test("returns empty map without calling model when given no tools", async () => {
     let called = false;
     const verdicts = await checkMcpTools({

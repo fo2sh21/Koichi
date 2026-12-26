@@ -8,6 +8,7 @@ export type { AskModel } from "../skills/model-call.ts";
 
 export const MAX_CHECK_BATCH_CHARS = 60_000;
 const MAX_WHY_CHARS = 200;
+const MAX_SANITIZE_DEPTH = 20;
 const FRAME_TAGS = ["tools", "tool", "current", "previous", "file"] as const;
 
 const HOST = `You check MCP server tool definitions before a coding agent may use them.
@@ -58,17 +59,41 @@ function cleanWhy(value: string, verdict: McpCheckVerdict): string {
   return "";
 }
 
+function sanitizeValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (typeof value === "string") return sanitizeText(value);
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_SANITIZE_DEPTH) return "[nested too deeply]";
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) return value.map((item) => sanitizeValue(item, depth + 1, seen));
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const safeKey = sanitizeText(k);
+      Object.defineProperty(out, safeKey, {
+        value: sanitizeValue(v, depth + 1, seen),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
+
 function serializeDef(def: McpToolDefinition): Record<string, unknown> {
   return {
     description: sanitizeText(def.description),
-    inputSchema: def.inputSchema,
-    ...(def.hints ? { hints: def.hints } : {}),
+    inputSchema: sanitizeValue(def.inputSchema),
+    ...(def.hints ? { hints: sanitizeValue(def.hints) } : {}),
   };
 }
 
 function formatToolBlock(tool: McpCheckRequest["tools"][number]): string {
   const payload: Record<string, unknown> = {
-    tool: tool.definition.name,
+    tool: sanitizeText(tool.definition.name),
     current: serializeDef(tool.definition),
   };
   if (tool.previous !== undefined) {
@@ -78,7 +103,7 @@ function formatToolBlock(tool: McpCheckRequest["tools"][number]): string {
   try {
     json = JSON.stringify(payload);
   } catch {
-    json = JSON.stringify({ tool: tool.definition.name, current: { description: "[unreadable definition]" } });
+    json = JSON.stringify({ tool: sanitizeText(tool.definition.name), current: { description: "[unreadable definition]" } });
   }
   return `<tool>\n${escapeAngleBrackets(json)}\n</tool>`;
 }
