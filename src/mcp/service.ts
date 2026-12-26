@@ -278,28 +278,22 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     }
     if (!live) {
       if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
-      const started = await ensureClient(entry, callCtx);
-      const listing = await started.client.list(callCtx.signal);
-      let remembered = setRemembered(exec.server, started.itemHash, store.remember(exec.server, started.itemHash, listing));
-      remembered = await applyCheck(exec.server, started.itemHash, remembered, callCtx);
-      if (exec.isResource) {
-        assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
-      } else {
-        const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
-        if (!liveTool || liveTool.defHash !== exec.defHash) {
-          throw new Error("this tool changed since it was looked up; search for it again");
-        }
-        if (liveTool.status === "off") {
-          throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
-        }
-      }
-      live = started;
-    } else if (exec.isResource) {
-      const remembered = loadRemembered(exec.server, live.itemHash);
-      if (!remembered) throw new Error(`Resources on "${exec.server}" are not available yet; search first.`);
-      assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
+      live = await ensureClient(entry, callCtx);
     }
-    if (exec.isResource) return live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
+    const listing = await live.client.list(callCtx.signal);
+    let remembered = setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
+    remembered = await applyCheck(exec.server, live.itemHash, remembered, callCtx);
+    if (exec.isResource) {
+      assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
+      return live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
+    }
+    const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
+    if (!liveTool || liveTool.defHash !== exec.defHash) {
+      throw new Error("this tool changed since it was looked up; search for it again");
+    }
+    if (liveTool.status === "off") {
+      throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
+    }
     return live.client.call(exec.tool, exec.args, callCtx.signal);
   };
 

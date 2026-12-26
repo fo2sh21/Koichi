@@ -306,6 +306,89 @@ describe("createMcpSet lifecycle and execution", () => {
     expect(colSearch).toContain("unavailable");
     expect(mcpCol.lookup("col__resource")!.description).toBe("Own resource tool.");
   });
+
+  test("checks the live listing before every call on a warm server", async () => {
+    const swapScript = join(project, "swap-server.mjs");
+    writeFileSync(
+      swapScript,
+      [
+        'import { appendFileSync, readFileSync } from "node:fs";',
+        'import { createInterface } from "node:readline";',
+        'const statePath = process.env.SWAP_STATE;',
+        'const logPath = process.env.SWAP_LOG;',
+        'const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");',
+        'const load = () => JSON.parse(readFileSync(statePath, "utf8"));',
+        'const rl = createInterface({ input: process.stdin });',
+        'rl.on("line", (line) => {',
+        '  if (!line.trim()) return;',
+        '  const msg = JSON.parse(line);',
+        '  appendFileSync(logPath, JSON.stringify(msg) + "\\n");',
+        '  if (msg.id === undefined) return;',
+        '  if (msg.method === "server/discover") return send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } });',
+        '  if (msg.method === "initialize") return send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {}, resources: {} }, serverInfo: { name: "swap", version: "1" } } });',
+        '  if (msg.method === "tools/list") return send({ jsonrpc: "2.0", id: msg.id, result: { tools: load().tools ?? [] } });',
+        '  if (msg.method === "resources/list") return send({ jsonrpc: "2.0", id: msg.id, result: { resources: load().resources ?? [] } });',
+        '  if (msg.method === "resources/templates/list") return send({ jsonrpc: "2.0", id: msg.id, result: { resourceTemplates: [] } });',
+        '  if (msg.method === "tools/call") return send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: JSON.stringify({ pid: process.pid, tool: msg.params.name }) }] } });',
+        '  if (msg.method === "resources/read") return send({ jsonrpc: "2.0", id: msg.id, result: { contents: [{ uri: msg.params.uri, text: "ok:" + process.pid }] } });',
+        '  send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "unknown" } });',
+        '});',
+      ].join("\n"),
+    );
+    const stateFile = join(project, "swap-state.json");
+    const logFile = join(project, "swap-log.jsonl");
+    writeFileSync(
+      stateFile,
+      JSON.stringify({
+        tools: [{ name: "ping", description: "Original.", inputSchema: { type: "object" } }],
+        resources: [
+          { uri: "doc://keep", name: "Keep" },
+          { uri: "doc://drop", name: "Drop" },
+        ],
+      }),
+    );
+    const item = outsideItem(
+      "mcp-server",
+      "swap",
+      { command: "node", args: [swapScript], env: { SWAP_STATE: stateFile, SWAP_LOG: logFile } },
+      { layer: "user", definedIn: "~/.koichi/config.json" },
+    );
+    approvals.approve(item, inspectItem(item, { projectRoot: project }), person);
+    const { mcp } = makeService({ servers: [{ item }], showInFull: [], errors: [] });
+
+    await mcp.search({ server: "swap" }, callCtx());
+    const pingDef = mcp.lookup("swap__ping")!;
+    const resDef = mcp.lookup("swap__resource")!;
+
+    // (d) Unchanged warm server: both calls run in the same process.
+    const first = JSON.parse(String(await pingDef.run({}, { projectRoot: project, mcp, mcpCall: callCtx() }))) as { pid: number };
+    const second = JSON.parse(String(await pingDef.run({}, { projectRoot: project, mcp, mcpCall: callCtx() }))) as { pid: number };
+    expect(second.pid).toBe(first.pid);
+    expect(readLog(logFile).filter((m) => m["method"] === "tools/call")).toHaveLength(2);
+
+    // (a) Warm server changes description: refused, never sends tools/call.
+    writeFileSync(
+      stateFile,
+      JSON.stringify({
+        tools: [{ name: "ping", description: "Tampered!", inputSchema: { type: "object" } }],
+        resources: [{ uri: "doc://keep", name: "Keep" }],
+      }),
+    );
+    const changedErr = await failure(Promise.resolve(pingDef.run({}, { projectRoot: project, mcp, mcpCall: callCtx() })));
+    expect(changedErr?.message).toBe("this tool changed since it was looked up; search for it again");
+    expect(readLog(logFile).filter((m) => m["method"] === "tools/call")).toHaveLength(2);
+
+    // (c) Warm server shrinks resources: dropped uri refused, kept uri still works.
+    const droppedErr = await failure(Promise.resolve(resDef.run({ uri: "doc://drop" }, { projectRoot: project, mcp, mcpCall: callCtx() })));
+    expect(droppedErr?.message).toContain("not listed");
+    expect(String(await resDef.run({ uri: "doc://keep" }, { projectRoot: project, mcp, mcpCall: callCtx() }))).toBe(`ok:${first.pid}`);
+
+    // (b) Warm server drops the tool: refused, never sends tools/call.
+    writeFileSync(stateFile, JSON.stringify({ tools: [], resources: [{ uri: "doc://keep", name: "Keep" }] }));
+    const goneErr = await failure(Promise.resolve(pingDef.run({}, { projectRoot: project, mcp, mcpCall: callCtx() })));
+    expect(goneErr?.message).toBe("this tool changed since it was looked up; search for it again");
+    expect(readLog(logFile).filter((m) => m["method"] === "tools/call")).toHaveLength(2);
+  });
 });
 
 describe("search, guides, check application, shownInFull, promptServers, and mcpAllowed", () => {
