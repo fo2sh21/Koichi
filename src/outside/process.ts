@@ -86,7 +86,7 @@ export class OutsideProcess {
         // Its own children may outlive it; on POSIX they still share its process group.
         if (this.child.pid) {
           if (process.platform === "win32") {
-            this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
+            if (this.snapshot === null) this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
           } else {
             void killProcessTree([this.child.pid]);
           }
