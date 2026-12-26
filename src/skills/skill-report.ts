@@ -19,7 +19,6 @@ import { skillVersionOf, type SkillStatus } from "./skill-status.ts";
 import type { Skill, SkillPair } from "./types.ts";
 
 export const MAX_SKILL_LIST_BYTES = 1024 * 1024;
-const SHORT_ENTRY_RESERVE_BYTES = 512;
 const ALLOWED_TOOLS_NOTE = "ignored by Koichi";
 
 export interface SkillOpenStat {
@@ -226,26 +225,57 @@ function buildEntries(set: SkillSet, opens: ReadonlyMap<string, SkillOpenStat>):
   return { entries, pairs: summaryPairs };
 }
 
+function shortWithoutReason(base: SkillEntryWire): SkillEntryWire {
+  const { reason: _reason, ...rest } = base;
+  return {
+    ...rest,
+    dir: "",
+    description: "",
+    tokens: { list: 0, body: 0 },
+    allowedTools: [],
+    check: null,
+    pairs: [],
+    warnings: [],
+    omitted: true,
+  };
+}
+
 function fitEntries(entries: readonly BuiltEntry[], pairs: readonly SkillSummaryPairWire[], warnings: readonly string[]): SkillEntryWire[] {
+  const n = entries.length;
+  if (n === 0) return [];
   const baseBytes = jsonBytes({ skills: [], pairs, warnings });
+  const suffixCost = (shorts: readonly SkillEntryWire[]): number[] => {
+    const suffix = new Array<number>(n + 1).fill(0);
+    for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1]! + jsonBytes(shorts[i]!) + 1;
+    return suffix;
+  };
+  let shorts = entries.map((entry) => entry.short);
+  let suffix = suffixCost(shorts);
+  // The list JSON adds each entry with one comma and has one fewer comma than entries.
+  if (baseBytes + suffix[0]! - 1 > MAX_SKILL_LIST_BYTES) {
+    shorts = entries.map((entry) => shortWithoutReason(entry.base));
+    suffix = suffixCost(shorts);
+  }
+  if (baseBytes + suffix[0]! - 1 > MAX_SKILL_LIST_BYTES) {
+    shorts = entries.map((entry) => ({ ...shortWithoutReason(entry.base), lastOpened: null, allowedToolsNote: "" }));
+    suffix = suffixCost(shorts);
+  }
   const out: SkillEntryWire[] = [];
   let used = baseBytes;
   let exhausted = false;
-  for (let i = 0; i < entries.length; i++) {
+  for (let i = 0; i < n; i++) {
     const entry = entries[i]!;
     if (!exhausted) {
-      const added = jsonBytes(entry.base) + (out.length > 0 ? 1 : 0);
-      const laterShort = (entries.length - i - 1) * SHORT_ENTRY_RESERVE_BYTES;
-      if (used + added + laterShort <= MAX_SKILL_LIST_BYTES) {
+      const added = jsonBytes(entry.base) + 1;
+      if (used + added + suffix[i + 1]! <= MAX_SKILL_LIST_BYTES + 1) {
         out.push(entry.base);
         used += added;
         continue;
       }
       exhausted = true;
     }
-    // The short entry is a fixed size; even a long list of them fits well under the ceiling.
-    out.push(entry.short);
-    used += jsonBytes(entry.short) + 1;
+    out.push(shorts[i]!);
+    used += jsonBytes(shorts[i]!) + 1;
   }
   return out;
 }
