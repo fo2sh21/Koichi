@@ -79,6 +79,7 @@ export interface ComputeStatusInput {
   attended: boolean;
   sessionLifted: ReadonlyMap<string, string>;
   changedNeedCheck: ReadonlySet<string>;
+  shadowed?: readonly { dir: string; reason: string }[];
 }
 
 export interface ComputedStatuses {
@@ -158,6 +159,9 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
   const byName = new Map<string, Skill>();
   const statusByName = new Map<string, SkillStatus>();
   const refusedFiles = new Map<string, string>();
+  for (const hidden of input.shadowed ?? []) {
+    refusedFiles.set(norm(canonicalSkillFile(hidden.dir)), hidden.reason);
+  }
   const runtimeWarnings: SkillWarning[] = [];
   const checkBlockedNames = new Set<string>();
   const eligible: Skill[] = [];

@@ -61,6 +61,7 @@ export class SkillSet {
   private findWarnings: SkillWarning[] = [];
   private changeWarnings: SkillWarning[] = [];
   private runtimeWarnings: SkillWarning[] = [];
+  private shadowedSkills: { dir: string; reason: string }[] = [];
   private refusedFiles = new Map<string, string>();
   private sessionLifted = new Map<string, string>();
   private changedNeedCheck = new Set<string>();
@@ -108,6 +109,7 @@ export class SkillSet {
     }
     this.skills = found.skills;
     this.findWarnings = found.warnings;
+    this.shadowedSkills = found.shadowed ?? [];
     this.changedNeedCheck.clear();
     this.recompute();
   }
@@ -134,6 +136,7 @@ export class SkillSet {
       attended: this.attended,
       sessionLifted: this.sessionLifted,
       changedNeedCheck: this.changedNeedCheck,
+      shadowed: this.shadowedSkills,
     });
     this.byName = computed.byName;
     this.statusByName = computed.statusByName;

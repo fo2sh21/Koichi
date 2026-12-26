@@ -16,9 +16,15 @@ export interface FindSkillsOptions {
   projectTrusted?: boolean;
 }
 
+export interface ShadowedSkill {
+  dir: string;
+  reason: string;
+}
+
 export interface FindSkillsResult {
   skills: Skill[];
   warnings: SkillWarning[];
+  shadowed?: ShadowedSkill[];
 }
 
 export type FreshSkillResult = { skill: Skill } | { warning: SkillWarning };
@@ -236,6 +242,7 @@ function scanLayer(
   base: string,
   projectRoot: string | undefined,
   warnings: SkillWarning[],
+  shadowed: ShadowedSkill[],
 ): Map<string, Skill> {
   const byName = new Map<string, Skill>();
   for (const placeDir of [join(base, ".agents", "skills"), join(base, ".claude", "skills")]) {
@@ -276,10 +283,9 @@ function scanLayer(
       if (existing.hash === skill.hash) continue;
       const existingPath = join(existing.dir, "SKILL.md");
       const otherPath = join(skill.dir, "SKILL.md");
-      warnings.push({
-        path: otherPath,
-        message: `skill "${skill.name}" differs between ${existingPath} and ${otherPath}; using ${existingPath}`,
-      });
+      const reason = `skill "${skill.name}" differs between ${existingPath} and ${otherPath}; using ${existingPath}`;
+      warnings.push({ path: otherPath, message: reason });
+      shadowed.push({ dir: skill.dir, reason });
     }
   }
   return byName;
@@ -296,12 +302,13 @@ function placeLooksPresent(placeDir: string): boolean {
 
 export function findSkills(options: FindSkillsOptions = {}): FindSkillsResult {
   const warnings: SkillWarning[] = [];
-  const user = options.home ? scanLayer("user", resolve(options.home), undefined, warnings) : new Map<string, Skill>();
+  const shadowed: ShadowedSkill[] = [];
+  const user = options.home ? scanLayer("user", resolve(options.home), undefined, warnings, shadowed) : new Map<string, Skill>();
   let project = new Map<string, Skill>();
   if (options.projectRoot) {
     const projectRoot = resolve(options.projectRoot);
     if (options.projectTrusted) {
-      project = scanLayer("project", projectRoot, projectRoot, warnings);
+      project = scanLayer("project", projectRoot, projectRoot, warnings, shadowed);
     } else {
       for (const placeDir of [join(projectRoot, ".agents", "skills"), join(projectRoot, ".claude", "skills")]) {
         if (placeLooksPresent(placeDir)) {
@@ -316,10 +323,20 @@ export function findSkills(options: FindSkillsOptions = {}): FindSkillsResult {
   }
   const merged = new Map<string, Skill>(user);
   for (const [name, skill] of project) {
-    if (!merged.has(name)) merged.set(name, skill);
+    const existing = merged.get(name);
+    if (!existing) {
+      merged.set(name, skill);
+      continue;
+    }
+    if (existing.hash === skill.hash) continue;
+    const winnerPath = join(existing.dir, "SKILL.md");
+    const hiddenPath = join(skill.dir, "SKILL.md");
+    const reason = `skill "${name}" at ${hiddenPath} is hidden by your skill at ${winnerPath}`;
+    warnings.push({ path: hiddenPath, message: reason });
+    shadowed.push({ dir: skill.dir, reason });
   }
   const skills = [...merged.values()].sort((a, b) => compareText(a.name, b.name));
-  return { skills, warnings };
+  return shadowed.length > 0 ? { skills, warnings, shadowed } : { skills, warnings };
 }
 
 function deriveProjectRoot(dir: string): string {

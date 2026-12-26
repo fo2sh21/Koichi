@@ -250,4 +250,106 @@ describe("skill read refusal and extra home skill files", () => {
     expect("abs" in checkReadPath({ path: join(loseDir, "ref", "b.md") }, project, { stateDir: state, allowedSkillRoots: set.allowedSkillRoots() })).toBe(true);
     set.close();
   });
+
+  test("project skill hidden by a same-name user skill warns once and its SKILL.md is refused", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const home = join(base, "home");
+    const project = join(base, "project");
+    mkdirSync(project, { recursive: true });
+    const userDir = writeSkill(home, "deploy", "USER_DEPLOY_BODY");
+    const projectDir = writeSkill(project, "deploy", "PROJECT_DEPLOY_BODY");
+    const userFile = join(userDir, "SKILL.md");
+    const projectFile = join(projectDir, "SKILL.md");
+
+    const set = new SkillSet({
+      home,
+      projectRoot: project,
+      projectTrusted: true,
+      stateDir: state,
+      attended: true,
+      toolNames: new Set(["read_file", "skill"]),
+      isApproved: makeSkillApprovalCheck(state, project),
+    });
+    expect(set.all().map((s) => [s.name, s.layer])).toEqual([["deploy", "user"]]);
+    const warnings = set.warnings();
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]!.message).toContain(userFile);
+    expect(warnings[0]!.message).toContain(projectFile);
+    expect(set.refusedFile(projectFile)).toContain(userFile);
+    expect(set.refusedFile(userFile)).toBeNull();
+
+    const reg = defaultCatalog().withSkill(defaultRegistry(), true);
+    const refused = check("read_file", { path: ".agents/skills/deploy/SKILL.md" }, {
+      registry: reg,
+      mode: "build",
+      projectRoot: project,
+      stateDir: state,
+      refusedSkillFile: (abs) => set.refusedFile(abs),
+      allowedSkillRoots: set.allowedSkillRoots(),
+    });
+    expect(refused.verdict).toBe("deny");
+    expect(refused.reason).toContain(userFile);
+    const userRead = checkReadPath({ path: userFile }, project, {
+      stateDir: state,
+      refusedSkillFile: (abs) => set.refusedFile(abs),
+      allowedSkillRoots: set.allowedSkillRoots(),
+    });
+    expect("abs" in userRead).toBe(true);
+    set.close();
+  });
+
+  test("different same-layer copies hide the second SKILL.md from reads and identical copies stay readable", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    const agentsDir = writeSkill(project, "dup", "AGENTS_COPY");
+    const claudeDir = join(project, ".claude", "skills", "dup");
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(
+      join(claudeDir, "SKILL.md"),
+      `---\nname: "dup"\ndescription: "desc dup"\n---\nCLAUDE_COPY\n`,
+      "utf8",
+    );
+    const identicalAgents = writeSkill(project, "twice", "SAME_COPY");
+    const identicalClaude = join(project, ".claude", "skills", "twice");
+    mkdirSync(identicalClaude, { recursive: true });
+    writeFileSync(
+      join(identicalClaude, "SKILL.md"),
+      `---\nname: "twice"\ndescription: "desc twice"\n---\nSAME_COPY\n`,
+      "utf8",
+    );
+
+    const set = new SkillSet({
+      projectRoot: project,
+      projectTrusted: true,
+      stateDir: state,
+      attended: true,
+      toolNames: new Set(["read_file", "skill"]),
+      isApproved: makeSkillApprovalCheck(state, project),
+    });
+    for (const n of ["dup", "twice"]) {
+      set.checkStore.saveCheck({ hash: set.skill(n)!.hash, outcome: "clean", findings: [], model: "m", at: NOW });
+    }
+    set.refresh();
+    expect(set.warnings().filter((w) => w.message.includes('"dup"')).length).toBe(1);
+    expect(set.warnings().some((w) => w.message.includes('"twice"'))).toBe(false);
+    expect(set.refusedFile(join(claudeDir, "SKILL.md"))).toContain(join(agentsDir, "SKILL.md"));
+    expect(set.refusedFile(join(agentsDir, "SKILL.md"))).toBeNull();
+    expect(set.refusedFile(join(identicalAgents, "SKILL.md"))).toBeNull();
+    expect(set.refusedFile(join(identicalClaude, "SKILL.md"))).toBeNull();
+
+    const reg = defaultCatalog().withSkill(defaultRegistry(), true);
+    const refused = check("read_file", { path: ".claude/skills/dup/SKILL.md" }, {
+      registry: reg,
+      mode: "build",
+      projectRoot: project,
+      stateDir: state,
+      refusedSkillFile: (abs) => set.refusedFile(abs),
+      allowedSkillRoots: set.allowedSkillRoots(),
+    });
+    expect(refused.verdict).toBe("deny");
+    expect(refused.reason).toContain(join(agentsDir, "SKILL.md"));
+    set.close();
+  });
 });

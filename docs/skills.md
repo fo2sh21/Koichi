@@ -9,7 +9,7 @@ Koichi looks for folders that contain `SKILL.md` in four places:
 - `.agents/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md` in your home folder.
 - `.agents/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md` in the project.
 
-A project skill is used only when the project folder is trusted (see [Trusting a folder](#trusting-a-folder)). A home skill with the same name as a project skill wins. A folder whose links lead outside the skill folder is rejected. Files may be `.md`, `.txt`, `LICENSE` or images to stay text-only; anything else, including a script or `evals/evals.json`, counts as "has scripts" (see [Scripts and approval](#scripts-and-approval)).
+A project skill is used only when the project folder is trusted (see [Trusting a folder](#trusting-a-folder)). A home skill with the same name as a project skill wins; a warning names both, and the read tool refuses the hidden project `SKILL.md`. When two different skills share a name in the same layer, the first copy is used, a warning names both, and the read tool refuses the hidden copy. A folder whose links lead outside the skill folder is rejected. Files may be `.md`, `.txt`, `LICENSE` or images to stay text-only; anything else, including a script or `evals/evals.json`, counts as "has scripts" (see [Scripts and approval](#scripts-and-approval)).
 
 When Koichi runs with a non-default state folder, home skills are skipped with one warning so tests and evaluation runs do not see your real home. Set `KOICHI_SKILLS_HOME` to a folder to include home skills from there.
 

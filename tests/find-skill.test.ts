@@ -129,17 +129,31 @@ describe("project folder trust", () => {
 });
 
 describe("duplicates", () => {
-  test("user skill wins over a project skill with the same name", () => {
+  test("user skill wins over a project skill with the same name and warns naming both", () => {
     const base = tempDir();
     const home = join(base, "home");
     const project = join(base, "project");
+    const userFile = join(home, ".agents", "skills", "same", "SKILL.md");
+    const projectFile = join(project, ".agents", "skills", "same", "SKILL.md");
     writeSkill(join(home, ".agents", "skills", "same"), "same", "", "user body");
     writeSkill(join(project, ".agents", "skills", "same"), "same", "", "project body");
     const result = findSkills({ home, projectRoot: project, projectTrusted: true });
     expect(result.skills.length).toBe(1);
     expect(result.skills[0]!.layer).toBe("user");
     expect(result.skills[0]!.body).toBe("user body");
+    expect(result.warnings.length).toBe(1);
+    expect(result.warnings[0]!.message).toContain(userFile);
+    expect(result.warnings[0]!.message).toContain(projectFile);
+    expect(result.shadowed?.map((s) => s.dir)).toEqual([join(project, ".agents", "skills", "same")]);
+  });
+
+  test("a home folder that is also the project does not hide its own skills", () => {
+    const home = join(tempDir(), "home");
+    writeSkill(join(home, ".agents", "skills", "same"), "same", "", "user body");
+    const result = findSkills({ home, projectRoot: home, projectTrusted: true });
+    expect(result.skills.map((s) => s.layer)).toEqual(["user"]);
     expect(result.warnings).toEqual([]);
+    expect(result.shadowed).toBeUndefined();
   });
 
   test("identical same-layer copies are silent and keep .agents", () => {
@@ -166,6 +180,7 @@ describe("duplicates", () => {
     expect(result.warnings.length).toBe(1);
     expect(result.warnings[0]!.message).toContain(join(agents, "SKILL.md"));
     expect(result.warnings[0]!.message).toContain(join(claude, "SKILL.md"));
+    expect(result.shadowed?.map((s) => s.dir)).toEqual([claude]);
   });
 
   test("a broken .agents copy does not hide a valid .claude copy", () => {
