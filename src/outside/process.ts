@@ -30,6 +30,8 @@ export interface ProcessSpec {
   env: Record<string, string>;
   /** Must call `ready()` within this time, or the program is stopped. */
   startLimitMs: number;
+  /** Records all descendants before a stop so ones left mid-chain can be stopped too. */
+  trackDescendants?: boolean;
   onOutput(chunk: Buffer): void;
 }
 
@@ -60,11 +62,13 @@ export class OutsideProcess {
   private wakeGrace: (() => void) | null = null;
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
+  private readonly trackDescendants: boolean;
   private code: number | null = null;
   private exitSeen = false;
 
   constructor(spec: ProcessSpec) {
     this.startedAt = Date.now();
+    this.trackDescendants = spec.trackDescendants === true;
     this.child = spawn(spec.file, [...spec.args], {
       cwd: spec.cwd,
       env: spec.env,
@@ -241,7 +245,9 @@ export class OutsideProcess {
     this.forcedStop = immediate;
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
-    if (running && this.child.pid !== undefined) this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
+    if (running && this.trackDescendants && this.child.pid !== undefined) {
+      this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
+    }
     this.fail(why);
     this.exitHold = null;
     this.rejectWaiting(why);

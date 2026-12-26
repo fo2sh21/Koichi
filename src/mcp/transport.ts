@@ -106,6 +106,7 @@ export class LauncherTransport implements Transport {
       projectRoot: this.opts.projectRoot,
       startLimitMs: this.opts.startLimitMs ?? DEFAULT_START_LIMIT_MS,
       gracefulStop: true,
+      trackDescendants: true,
       onOutput: (chunk) => this.handleChunk(chunk),
     });
     this.proc = proc;

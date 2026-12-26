@@ -46,6 +46,7 @@ export interface StartOptions {
   startLimitMs?: number;
   /** Normal endings close the program's input and wait for it before killing; run() keeps the immediate stop. */
   gracefulStop?: boolean;
+  trackDescendants?: boolean;
   onOutput(chunk: Buffer): void;
 }
 
@@ -177,7 +178,14 @@ export class OutsideLauncher {
       env[name] = filled;
     }
     const workDir = ensureStateSubdir(this.opts.stateDir, "outside", `${item.kind}-${item.name}`);
-    const started = new OutsideProcess({ ...seen.start, cwd: workDir, env, startLimitMs: opts.startLimitMs ?? START_LIMIT_MS, onOutput: opts.onOutput });
+    const started = new OutsideProcess({
+      ...seen.start,
+      cwd: workDir,
+      env,
+      startLimitMs: opts.startLimitMs ?? START_LIMIT_MS,
+      trackDescendants: opts.trackDescendants === true,
+      onOutput: opts.onOutput,
+    });
     const entry: Running = { item, hash: seen.hash, sessionId: opts.sessionId, process: started, graceful: opts.gracefulStop === true };
     this.running.add(entry);
     const settled = started.exited.then(() => started.stop("finished"));
