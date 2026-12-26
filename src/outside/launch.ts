@@ -14,6 +14,7 @@ export const RUN_LIMIT_MS = 8_000;
 export const RUN_OUTPUT_LIMIT_BYTES = 1024 * 1024;
 const RUN_REASON_MAX_CHARS = 300;
 const RECHECK_MS = 2_000;
+const CLOSE_CLEANUP_WAIT_MS = 6_000;
 
 function throughLinks(path: string): string {
   let cur = resolve(path);
@@ -77,6 +78,7 @@ interface Running {
 export class OutsideLauncher {
   private readonly opts: LauncherOptions;
   private readonly running = new Set<Running>();
+  private readonly finishing = new Set<Promise<void>>();
   private readonly stopListening: () => void;
   private recheck: ReturnType<typeof setInterval> | null = null;
   private closed = false;
@@ -170,6 +172,11 @@ export class OutsideLauncher {
     const started = new OutsideProcess({ ...seen.start, cwd: workDir, env, startLimitMs: opts.startLimitMs ?? START_LIMIT_MS, onOutput: opts.onOutput });
     const entry: Running = { item, hash: seen.hash, sessionId: opts.sessionId, process: started };
     this.running.add(entry);
+    const settled = started.exited.then(() => started.stop("finished"));
+    this.finishing.add(settled);
+    void settled.then(() => {
+      this.finishing.delete(settled);
+    });
     void started.exited.then(() => {
       this.running.delete(entry);
       if (this.running.size === 0) this.stopRecheck();
@@ -187,6 +194,20 @@ export class OutsideLauncher {
     this.stopListening();
     this.stopRecheck();
     await this.stopWhere(() => true, "Koichi is shutting down");
+    await this.waitFinishing();
+  }
+
+  private async waitFinishing(): Promise<void> {
+    if (this.finishing.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, CLOSE_CLEANUP_WAIT_MS);
+    });
+    try {
+      await Promise.race([Promise.all([...this.finishing]), deadline]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   private async stopWhere(match: (r: Running) => boolean, why: string): Promise<void> {

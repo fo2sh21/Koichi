@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { scrubStringWithFlag } from "../core/scrub.ts";
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
+import { stopOrphansOf } from "./windows-orphans.ts";
 
 const STDERR_KEEP = 16_384;
 const OUTPUT_GRACE_MS = 500;
@@ -52,10 +53,13 @@ export class OutsideProcess {
   private stderr = Buffer.alloc(0);
   private ended: string | null = null;
   private stopping: Promise<void> | null = null;
+  private cleanup: Promise<void> | null = null;
+  private readonly startedAt: number;
   private code: number | null = null;
   private exitSeen = false;
 
   constructor(spec: ProcessSpec) {
+    this.startedAt = Date.now();
     this.child = spawn(spec.file, [...spec.args], {
       cwd: spec.cwd,
       env: spec.env,
@@ -75,7 +79,13 @@ export class OutsideProcess {
         this.exitSeen = true;
         this.code = code;
         // Its own children may outlive it; on POSIX they still share its process group.
-        if (process.platform !== "win32" && this.child.pid) void killProcessTree([this.child.pid]);
+        if (this.child.pid) {
+          if (process.platform === "win32") {
+            this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
+          } else {
+            void killProcessTree([this.child.pid]);
+          }
+        }
         let grace: ReturnType<typeof setTimeout> | undefined;
         const finish = (): void => {
           if (grace !== undefined) clearTimeout(grace);
@@ -192,20 +202,33 @@ export class OutsideProcess {
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
     this.fail(why);
     this.stopping = running
-      ? killProcessTree([this.child.pid!]).then(async () => {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          const wait = new Promise<void>((resolveWait) => {
-            timer = setTimeout(resolveWait, STOP_WAIT_MS);
-            timer.unref();
-          });
-          try {
-            await Promise.race([this.exited, wait]);
-          } finally {
-            if (timer !== undefined) clearTimeout(timer);
-          }
-        })
-      : Promise.resolve();
+      ? killProcessTree([this.child.pid!])
+          .then(() => this.waitAtMost(this.exited, STOP_WAIT_MS))
+          .then(() => this.waitCleanup())
+      : this.waitCleanup();
     return this.stopping;
+  }
+
+  private waitCleanup(): Promise<void> {
+    const cleanup = this.cleanup;
+    return cleanup === null ? Promise.resolve() : this.waitAtMost(cleanup, STOP_WAIT_MS);
+  }
+
+  private waitAtMost(work: Promise<void>, limitMs: number): Promise<void> {
+    return new Promise<void>((resolveWait) => {
+      const timer = setTimeout(resolveWait, limitMs);
+      timer.unref();
+      work.then(
+        () => {
+          clearTimeout(timer);
+          resolveWait();
+        },
+        () => {
+          clearTimeout(timer);
+          resolveWait();
+        },
+      );
+    });
   }
 
   private fail(why: string): void {
