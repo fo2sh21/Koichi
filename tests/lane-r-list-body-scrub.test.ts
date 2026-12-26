@@ -33,6 +33,25 @@ describe("lane r skill list and body scrub before cutting", () => {
     expect(text).toContain("…(cut)");
   });
 
+  test("skillListText scrubs encoded and split forms too", () => {
+    const key = ["Lr2", "Enc", "Value", "JkLmNp", "556677"].join("");
+    registerLoadedSecret(key);
+    const b64 = Buffer.from(key, "utf8").toString("base64");
+    const pct = encodeURIComponent(key).replace(/[A-Z]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    const split = key.slice(0, 6) + String.fromCharCode(0x200b) + key.slice(6);
+    const skills = [
+      makeSkill("b64", `use ${b64} here`),
+      makeSkill("pct", `use ${pct} here`),
+      makeSkill("split", `use ${split} here`),
+      makeSkill("json", JSON.stringify({ token: key })),
+    ];
+    const text = skillListText({ skills, windowTokens: 200_000 });
+    expect(text).not.toContain(key);
+    expect(text).not.toContain(b64);
+    expect(text).not.toContain(encodeURIComponent(key));
+    expect(text).not.toContain(split);
+  });
+
   test("skillListText leaves plain skills byte-identical", () => {
     const plain = makeSkill("plain", "Sort rows.\nThen report.");
     expect(skillListText({ skills: [plain], windowTokens: 200_000 })).toBe(
