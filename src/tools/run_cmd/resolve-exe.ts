@@ -38,8 +38,55 @@ const BUILTIN_HINTS: Readonly<Record<string, string>> = {
 };
 
 const DEFAULT_PATHEXT = [".COM", ".EXE", ".BAT", ".CMD"];
-const SHIM_TARGET = /"([^"\r\n]*?\.(?:js|mjs|cjs))"/g;
 const SHIM_SET = /^\s*SET\s+"([A-Za-z_][A-Za-z0-9_]*)=([^"\r\n]*)"/gim;
+const SHIM_JS = /\.(?:js|mjs|cjs)$/i;
+const PRELOAD_FLAGS = new Set(["--require", "-r", "--import", "--loader", "--experimental-loader"]);
+
+function splitCommands(line: string): string[] {
+  const commands: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && (ch === "&" || ch === "|")) {
+      if (line[i + 1] === ch) i++;
+      commands.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  commands.push(cur);
+  return commands;
+}
+
+function splitCommandLine(line: string): string[] | null {
+  const tokens: string[] = [];
+  let cur = "";
+  let quoted = false;
+  let started = false;
+  for (const ch of line) {
+    if (ch === '"') {
+      quoted = !quoted;
+      started = true;
+      continue;
+    }
+    if (!quoted && /\s/.test(ch)) {
+      if (started) {
+        tokens.push(cur);
+        cur = "";
+        started = false;
+      }
+      continue;
+    }
+    cur += ch;
+    started = true;
+  }
+  if (quoted) return null;
+  if (started) tokens.push(cur);
+  return tokens;
+}
 
 function envValue(env: Record<string, string | undefined>, key: string): string | undefined {
   if (process.platform === "win32") {
@@ -83,20 +130,66 @@ function resolveShim(name: string, shimPath: string): ExeResolution {
     if (!vars.has(key)) vars.set(key, dp0(sm[2]!));
   }
   const lines = text.split(/\r?\n/);
-  const runLines = lines.filter((l) => l.includes("%*") && !/^\s*SET\s/i.test(l));
-  const quoted = [...runLines, ...lines.filter((l) => !/^\s*SET\s/i.test(l))].join("\n");
-  const scan = quoted.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (whole, v: string) => vars.get(v.toUpperCase()) ?? whole);
-  SHIM_TARGET.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = SHIM_TARGET.exec(scan)) !== null) {
-    const expanded = dp0(m[1]!);
-    if (/%[^%]*%/.test(expanded)) continue;
-    const abs = resolve(dir, expanded);
-    if (!/\.(js|mjs|cjs)$/i.test(abs)) continue;
+  const tryScript = (token: string): ExeResolution | null => {
+    if (!SHIM_JS.test(token) || /%[^%]*%/.test(token)) return null;
+    const abs = resolve(dir, token);
+    if (!SHIM_JS.test(abs)) return null;
     try {
       if (statSync(abs).isFile()) return { kind: "node-shim", script: abs };
-    } catch {
-      continue;
+    } catch {}
+    return null;
+  };
+  for (const line of lines) {
+    if (!line.includes("%*") || /^\s*SET\s/i.test(line)) continue;
+    for (const command of splitCommands(line)) {
+      if (!command.includes("%*")) continue;
+      const rawTokens = splitCommandLine(command);
+      if (rawTokens === null) continue;
+      const tokens: string[] = [];
+      for (const raw of rawTokens) {
+        let token = raw.startsWith("@") ? raw.replace(/^@+/, "") : raw;
+        if (token.length === 0 || token === "%*" || token === "(" || token === ")" || token === "&" || token === "&&" || token === "|" || token === "||") continue;
+        token = token.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (whole, v: string) => vars.get(v.toUpperCase()) ?? whole);
+        tokens.push(dp0(token));
+      }
+      if (tokens.length === 0) continue;
+      const first = tokens[0]!;
+      if (SHIM_JS.test(first)) {
+        const direct = tryScript(first);
+        if (direct !== null) return direct;
+      }
+      let i = 1;
+      while (i < tokens.length) {
+        const token = tokens[i]!;
+        if (token === "--") {
+          const rest = tokens[i + 1];
+          if (rest !== undefined) {
+            const chosen = tryScript(rest);
+            if (chosen !== null) return chosen;
+          }
+          break;
+        }
+        if (token.startsWith("-")) {
+          if (PRELOAD_FLAGS.has(token)) {
+            i += 2;
+            continue;
+          }
+          if (!token.includes("=")) {
+            const next = tokens[i + 1];
+            if (next !== undefined && !next.startsWith("-")) {
+              const chosen = tryScript(next);
+              if (chosen !== null) return chosen;
+              i += 2;
+              continue;
+            }
+          }
+          i += 1;
+          continue;
+        }
+        const chosen = tryScript(token);
+        if (chosen !== null) return chosen;
+        break;
+      }
     }
   }
   return batchRefused(name);
