@@ -39,7 +39,7 @@ function oneLine(text: string): string {
 }
 
 export function escapeSkillText(text: string): string {
-  return escapeMarkers(text).replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
+  return escapeMarkers(text);
 }
 
 function displayName(skill: Skill): string {

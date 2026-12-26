@@ -13,7 +13,7 @@ export interface SkillBodyInput {
 }
 
 function escapeSkillText(text: string): string {
-  return escapeMarkers(text).replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
+  return escapeMarkers(text);
 }
 
 function escapeAttribute(text: string): string {

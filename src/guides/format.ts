@@ -1,8 +1,8 @@
+import { escapeMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import { scrubStringWithFlag } from "../core/scrub.ts";
 import { sha256Hex } from "../core/state-dir.ts";
 import { plainLine } from "../outside/card.ts";
-import { escapeSkillText } from "../skills/list.ts";
 import type { Skill, SkillCheck } from "../skills/types.ts";
 
 export const GUIDE_MAX_TOKENS = 5_000;
@@ -11,7 +11,7 @@ const DESCRIPTION_LIMIT = 200;
 export type GuideCheckStatus = "clean" | "flagged" | "unchecked";
 
 export function escapeGuideText(text: string): string {
-  return escapeSkillText(text).replace(/<(?=\s*\/?\s*untrusted\s*-?\s*guides?\b)/gi, "&lt;");
+  return escapeMarkers(text);
 }
 
 function escapeAttribute(text: string): string {
