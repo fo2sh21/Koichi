@@ -79,14 +79,14 @@ koichi skills pick <winner> <over>       # choose the winner between two skills 
 
 Per-skill states you may see:
 
-- **automatic**: offered to the model and callable with `/name`. The default.
-- **manual**: only a person can call it with `/name`. Set with `use manual` or `disable-model-invocation: true`.
+- **on**: checked and usable. How it is offered follows its setting: `automatic` (offered to the model and callable with `/name`; the default) or `manual` (only a person can call it with `/name`; set with `use manual` or `disable-model-invocation: true`).
+- **unchecked**: usable, but no check result is saved for this content yet.
 - **off**: not listed and not usable. `/name` does not lift an off skill; turn it back on with `koichi skills use <name> automatic` (or `manual`).
 - **held**: a project skill waiting for its safety check, or a changed project skill waiting for a fresh check.
 - **flagged**: the check reported findings and you have not accepted this hash.
-- **needs approval**: a project skill has files that count as scripts (see below).
-- **missing tool**: `metadata.requires-tools` names a tool this run does not have.
-- **pair loser / pair conflict**: another skill does the same job (see [Same-job pairs](#same-job-pairs)).
+- **needs-approval**: a project skill has files that count as scripts (see below).
+- **missing-tool**: `metadata.requires-tools` names a tool this run does not have.
+- **pair-loser / pair-conflict**: another skill does the same job (see [Same-job pairs](#same-job-pairs)).
 
 User settings go in your user config file (`~/.koichi/config.json`, or the file named by `KOICHI_USER_CONFIG`). A project config may not set this block; Koichi ignores it there with a warning.
 
@@ -114,7 +114,7 @@ At attended turn starts Koichi compares likely similar pairs of skills and recor
 
 ## Calling a skill
 
-- The model gets a `skill` tool only when at least one skill or guide is usable. With no usable skills or guides, the prompt and tool list are byte-identical to a run without the feature. The tool can list skills, search up to 10 matches, or open one by name. Koichi also delivers a skill list as a harness-made call/result pair, after instruction files, once per transcript unless it was folded away. The list holds skill names and descriptions (each description cut at 200 characters) and is capped at 1% of the context window; it is not repeated while it is still in the transcript.
+- The model gets a `skill` tool only when at least one skill is usable, and a `guide` tool only when your user config defines a guide. With neither, the prompt and tool list are byte-identical to a run without the feature. The tool can list skills, search up to 10 matches, or open one by name. Koichi also delivers a skill list as a harness-made call/result pair, after instruction files, once per transcript unless it was folded away. The list holds skill names and descriptions (each description cut at 200 characters) and is capped at 1% of the context window; it is not repeated while it is still in the transcript.
 - Opening a skill delivers its body as untrusted text: the body plus the skill's folder path, cut at 5,000 tokens with a cut notice, with wrapper tags escaped. It is not a user message and cannot answer an approval question or add a rule.
 - After compaction the newest opened skills are opened again through the same gate: at most 5,000 tokens each and 10,000 together. Nothing from the skill goes into the summary item.
 - `/name args` in the terminal or another human client calls a skill directly. Built-in commands win: if a skill is named `compact`, `/compact` still runs the built-in command. For a skill, the typed text stays your message and the skill body arrives as a harness pair right after it. `$ARGUMENTS` in the body is replaced by `args`; without it, an `Arguments: args` line is added when arguments are given. Only a human client may call a skill this way. `/name` lifts a pair loser or a manual skill for that session; it does **not** lift an untrusted folder, unapproved scripts, a flagged or unchecked result you have not accepted, a skill not yet checked, or a skill set to off. Refusals tell you what to do next. An unknown `/x` gets the same answer as before. The slash menu lists usable skills after the built-in commands, with the argument hint cleaned for display.
@@ -148,7 +148,7 @@ The hash covers every file in the folder. Koichi checks it at every open, not on
 - A project skill with scripts that is not approved (or whose hash changed) is off with a warning and never asks.
 - A user skill is used; if it has no saved result it is delivered marked unchecked, and a saved flag gives a warning line.
 
-Attended modes differ for project skills with scripts: build asks once when the skill is opened, smart holds it for a person while the run continues, auto asks a person and keeps the skill off meanwhile, plan keeps it off with no ask. Flagged project skills are off until accepted in every mode. Attended modes do start checks at turn start; plan mode does the check as a model call only and starts no program.
+Attended modes differ for project skills with scripts: build asks once when the skill is opened, smart holds it for a person while the run continues, auto keeps the skill off, prints the command that approves it and continues without waiting, plan keeps it off with no ask. Flagged project skills are off until accepted in every mode. Attended modes do start checks at turn start; plan mode does the check as a model call only and starts no program.
 
 ## Guides
 
@@ -168,7 +168,7 @@ A guide is a program that prints its own instructions for agents (for example `s
 
 - Each guide is an outside item of kind `guide` in your user layer. It is listed by `koichi outside list` and approved by a person with `koichi outside approve guide <name>`. The command is run only after approval, through the same outside launcher as other outside programs; the hash is recomputed right before each start, so a changed program or removed approval stops it at once.
 - The `guide` tool exists only when your user config defines at least one guide. Without a name it returns the guide names and descriptions. With a name it starts the program, which always goes through the normal gateway verdict for starting a program. Plan mode denies it.
-- Not approved: build asks through the normal approval card and names the command to approve; smart holds the request for a person while the run continues; auto keeps the guide off and says what you must do without waiting; unattended runs skip it with a warning. The run goes on in all cases.
+- Not approved: build asks through the normal approval card and names the command to approve; smart holds the request for a person while the run continues; auto keeps the guide off, prints the command that approves it and continues without waiting; unattended runs skip it with a warning. The run goes on in all cases.
 - Output is scrubbed, cut at 5,000 tokens with the cut shown, and wrapper tags are escaped. In attended runs the text is checked once per hash with the same check used for skills: a flagged result is delivered with a warning line, and an unchecked result is delivered marked unchecked. It is delivered as external text, not as your words.
 
 ## `AGENTS.md` in subfolders
@@ -233,7 +233,7 @@ Because `evals/evals.json` is a non-text file inside the skill folder, a project
 - **Shell commands can still read a switched-off skill.** Koichi refuses `read_file` (and its read variants) on the `SKILL.md` of a skill set to off or held, comparing canonical paths so other spellings are refused too. A shell command started with `run_cmd` can still read the file; shell reads are not blocked.
 - **`allowed-tools` is ignored.** It never grants or removes permissions.
 - **The check is not a sandbox.** It checks `SKILL.md` wording, not scripts or other files. Approving scripts or accepting a flagged skill is your call.
-- **The skill tool changes the tool list.** When the first usable skill or guide appears, the `skill` tool (or `guide`) enters the registry. A project's approved policy file (`.koichi/policy.json`) is tied to the registry version, so it needs one re-approval with `koichi policy approve` the first time skills or guides become usable in that project. Without any usable skill or guide, the prompt and tool list are unchanged.
+- **The skill tool changes the tool list.** When the first usable skill appears, the `skill` tool enters the registry; the same goes for the first guide and the `guide` tool. A project's approved policy file (`.koichi/policy.json`) is tied to the registry version, so it needs one re-approval with `koichi policy approve` the first time skills or guides become usable in that project. Without any usable skill or guide, the prompt and tool list are unchanged.
 - **Changed policy files need approval again.** Editing `.koichi/policy.json` also requires `koichi policy approve` again; the approval stores its hash.
 - **Text in skills is data.** Skill text cannot answer an approval, add a rule, count as your words in smart review, or start a program by itself except through the normal tools and approvals.
 - **Home skills with a custom state folder.** Unless `KOICHI_SKILLS_HOME` names a folder, home skills are skipped, with one warning.
@@ -255,6 +255,6 @@ Things that are easily forgotten:
 - Say what to do when something is missing instead of assuming a file exists.
 - Do not put real keys, tokens, personal paths or private data in a skill.
 
-Avoid templates with fixed paths and values. Do not hardcode `/Users/...`, `C:\Users\...`, a project name, a branch name, a package version, a date, a sample commit hash, or an expected answer. A skill that says "run `npm test` in `acme-web`" breaks everywhere else, and a skill that tells the model the exact output of a command hides mistakes when the output differs. Instead detect the project, read the real value, or use a placeholder such as `<version>` and say how to find it. If an example needs data, mark it clearly as an example and tell the model to use the real value from the repository.
+Avoid templates with fixed paths and values. Do not hardcode a path from your own machine, a project name, a branch name, a package version, a date, a sample commit hash, or an expected answer. A skill that says "run `npm test` in `acme-web`" breaks everywhere else, and a skill that tells the model the exact output of a command hides mistakes when the output differs. Instead detect the project, read the real value, or use a placeholder such as `<version>` and say how to find it. If an example needs data, mark it clearly as an example and tell the model to use the real value from the repository.
 
 Test the skill with a few small cases in `evals/evals.json`: one where it should help, one where the answer is easy to check, and one with a real input file. Keep the prompt like a real request and the expectations concrete enough to judge yes or no. Run `koichi skills test <name>` and look at both columns; a skill that does not beat its own absence is not ready.
