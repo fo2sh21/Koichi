@@ -7,6 +7,13 @@ const STOP_WAIT_MS = 5_000;
 const IDLE_LIMIT_BYTES = 8 * 1024 * 1024;
 const IDLE_LIMIT_WINDOW_MS = 60_000;
 const IDLE_LIMIT_REASON = "wrote more than 8 MB of output in a minute outside a call";
+const MAX_LIMIT = 2_147_483_647;
+
+function clampLimit(value: number): number {
+  if (Number.isNaN(value)) return 0;
+  if (value === Number.POSITIVE_INFINITY) return MAX_LIMIT;
+  return Math.max(0, Math.min(Math.floor(value), MAX_LIMIT));
+}
 
 interface OutputWatcher {
   stdout(bytes: number): void;
@@ -95,7 +102,8 @@ export class OutsideProcess {
         void this.stop(IDLE_LIMIT_REASON);
       }
     });
-    this.startTimer = setTimeout(() => void this.stop(`did not start within ${spec.startLimitMs} ms`), spec.startLimitMs);
+    const startLimitMs = clampLimit(spec.startLimitMs);
+    this.startTimer = setTimeout(() => void this.stop(`did not start within ${startLimitMs} ms`), startLimitMs);
   }
 
   get pid(): number | undefined {
@@ -129,8 +137,11 @@ export class OutsideProcess {
     if (this.ended !== null) throw new OutsideProcessError(this.ended);
     let fail!: (error: OutsideProcessError) => void;
     const failed = new Promise<never>((_, reject) => (fail = reject));
-    const limit = setTimeout(() => void this.stop(`a call took longer than ${limits.limitMs} ms`), limits.limitMs);
-    const newStall = () => setTimeout(() => void this.stop(`a call was silent for ${limits.stallMs} ms`), limits.stallMs);
+    const limitMs = clampLimit(limits.limitMs);
+    const stallMs = clampLimit(limits.stallMs);
+    const maxOutputBytes = clampLimit(limits.maxOutputBytes);
+    const limit = setTimeout(() => void this.stop(`a call took longer than ${limitMs} ms`), limitMs);
+    const newStall = () => setTimeout(() => void this.stop(`a call was silent for ${stallMs} ms`), stallMs);
     let stall = newStall();
     let bytes = 0;
     let errBytes = 0;
@@ -139,11 +150,11 @@ export class OutsideProcess {
         clearTimeout(stall);
         stall = newStall();
         bytes += n;
-        if (bytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+        if (bytes > maxOutputBytes) void this.stop(`a call returned more than ${maxOutputBytes} bytes`);
       },
       stderr: (n) => {
         errBytes += n;
-        if (errBytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+        if (errBytes > maxOutputBytes) void this.stop(`a call returned more than ${maxOutputBytes} bytes`);
       },
     };
     this.waiting.add(fail);
