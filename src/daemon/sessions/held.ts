@@ -6,7 +6,7 @@ import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
-import { formatApprovalCard } from "../card-title.ts";
+import { formatApprovalCard, cleanCardLine } from "../card-title.ts";
 import { askTitle } from "../ask-title.ts";
 import { clip, scrubText, toolTitle } from "../project-items.ts";
 import { detailBudget, heldDetail } from "./held-detail.ts";
@@ -31,6 +31,12 @@ export function smartOpts(session: SessionRecord): { smart?: true; holdAsks?: (a
   };
 }
 
+const CUT_ARGUMENTS = /(?:…\(cut\)|\.\.\. \(\d+ characters cut\))$/;
+
+function argumentsWereShortened(card: string): boolean {
+  return card.split("\n").some((line) => line.startsWith("Arguments: ") && CUT_ARGUMENTS.test(line));
+}
+
 function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction {
   const proposal = readProposalArgs(deps.db, call.proposalId);
   const scope = typeof call.payload["askScope"] === "string" ? call.payload["askScope"] : undefined;
@@ -42,6 +48,13 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     rawCard.some((line) => typeof line === "string") && (outsideRef?.kind === "mcp-server" || mcpDefHash !== null)
       ? formatApprovalCard(rawCard, { hash: outsideRef?.kind === "mcp-server" ? null : mcpDefHash })
       : undefined;
+  const argsDetail = proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : "";
+  const detail =
+    card !== undefined
+      ? argumentsWereShortened(card) && argsDetail.length > 0
+        ? `${card}\nFull arguments:\n${cleanCardLine(argsDetail)}`
+        : card
+      : argsDetail;
   return {
     heldId: wireHeldId(call.id),
     turnId: call.runId,
@@ -54,7 +67,7 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     ...(call.irreversible ? { irreversible: true } : {}),
     ...(call.recheck ? { recheck: true } : {}),
     // The log has only a hash for a large write; the exact call has its text.
-    detail: card ?? (proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : ""),
+    detail,
     state: running ? "running" : call.answer ? "approved" : "waiting",
   };
 }
