@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
+import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { type ConnectionContext, METHOD_NOT_FOUND } from "../connection.ts";
 import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
+import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
 import { skillSlashCommands } from "./skill-command.ts";
@@ -197,16 +199,20 @@ export async function handleSessionMethod(
   }
   if (method === "commands.list") {
     const p = params as { projectRoot?: string; sessionId?: string };
-    let rawRoot = p.projectRoot;
-    if (rawRoot === undefined && p.sessionId !== undefined) rawRoot = requireSession(deps, p.sessionId).projectRoot;
+    const earlySession = p.projectRoot === undefined && p.sessionId !== undefined ? requireSession(deps, p.sessionId) : null;
+    const rawRoot = p.projectRoot ?? earlySession?.projectRoot;
     const root = rawRoot !== undefined ? canonicalProjectDir(rawRoot) : null;
     if (rawRoot !== undefined && root === null) throw jsonRpcError(ERROR_CODES.invalid_params, "not a folder");
     const projects = ctx.client?.projects ?? [];
     if (root !== null && projects.length > 0 && !isInsideProjects(root, projects)) {
       throw jsonRpcError(ERROR_CODES.forbidden_scope, "this client is kept to some folders, and this one is not among them");
     }
+    const session = p.sessionId !== undefined ? (earlySession ?? requireSession(deps, p.sessionId)) : null;
+    if (session !== null && root !== null && norm(resolve(unscrubHomeDir(session.projectRoot))) !== norm(resolve(root))) {
+      throw jsonRpcError(ERROR_CODES.invalid_params, `session ${p.sessionId} is in another folder`);
+    }
     const builtinNames = new Set(SLASH_COMMANDS.map((c) => c.name));
-    const skills = root !== null ? skillSlashCommands(deps, root, builtinNames) : [];
+    const skills = root !== null ? skillSlashCommands(deps, root, builtinNames, session) : [];
     return { commands: [...SLASH_COMMANDS, ...skills] };
   }
   if (method === "models.list") {

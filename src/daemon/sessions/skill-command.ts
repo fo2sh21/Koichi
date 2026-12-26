@@ -4,10 +4,11 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { safeSkillLine } from "../../skills/skill-report.ts";
 import { isLiftableStatus, type SkillStatus } from "../../skills/skill-status.ts";
+import type { SkillSet } from "../../skills/skill-set.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
 import type { SessionRecord } from "./store.ts";
-import { ensureSessionSkills, type SessionDeps } from "./turns.ts";
+import { ensureSessionSkills, sessionRegistry, type SessionDeps } from "./turns.ts";
 
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -57,7 +58,7 @@ export function resolveSkillCall(
   args: string,
   ctx?: Pick<ConnectionContext, "client">,
 ): { name: string; args: string } {
-  const { skills } = ensureSessionSkills(deps, session, deps.catalog.base, session.attended !== false);
+  const { skills } = ensureSessionSkills(deps, session, sessionRegistry(deps, session), session.attended !== false);
   const skill = skills.skill(name);
   if (!skill) {
     const untrusted = skills.warnings().some((w) => w.message.includes("not trusted"));
@@ -96,13 +97,26 @@ export interface SkillSlashCommand {
   source: "skill";
 }
 
-export function skillSlashCommands(deps: SessionDeps, projectRoot: string, builtinNames: ReadonlySet<string>): SkillSlashCommand[] {
+function openedSlashSkillSet(deps: SessionDeps, projectRoot: string, session: SessionRecord | null): SkillSet {
+  const baseRegistry = session ? sessionRegistry(deps, session) : deps.catalog.base;
   const set = openSkillSet({
     stateDir: deps.stateDir,
     projectRoot,
-    attended: true,
-    toolNames: deps.catalog.knownTools,
+    attended: session ? session.attended !== false : true,
+    toolNames: new Set(baseRegistry.tools.keys()),
   });
+  const registry = deps.catalog.withSkill(baseRegistry, set.hasSkillTool());
+  if (registry !== baseRegistry) set.setToolNames(new Set(registry.tools.keys()));
+  return set;
+}
+
+export function skillSlashCommands(
+  deps: SessionDeps,
+  projectRoot: string,
+  builtinNames: ReadonlySet<string>,
+  session: SessionRecord | null = null,
+): SkillSlashCommand[] {
+  const set = openedSlashSkillSet(deps, projectRoot, session);
   try {
     const out: SkillSlashCommand[] = [];
     for (const skill of set.all()) {
