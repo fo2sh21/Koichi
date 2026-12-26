@@ -48,3 +48,23 @@ describe("schemas with unrunnable property patterns", () => {
     expect(input.safeParse({ foo: "bar" }).success).toBe(false);
   });
 });
+
+describe("schemas that declare __proto__", () => {
+  test("are refused with a clear reason", () => {
+    const cases = [
+      '{"type":"object","properties":{"__proto__":{"type":"string"}}}',
+      '{"type":"object","required":["__proto__"]}',
+      '{"type":"object","patternProperties":{"__proto__":{"type":"string"}}}',
+      '{"type":"object","dependentSchemas":{"__proto__":{"type":"object"}}}',
+      '{"type":"object","dependentRequired":{"__proto__":["x"]}}',
+      '{"type":"object","dependentRequired":{"x":["__proto__"]}}',
+    ];
+    for (const text of cases) expect(() => jsonSchemaInput(JSON.parse(text))).toThrow('declares "__proto__"');
+  });
+
+  test("ordinary names still validate", () => {
+    const input = jsonSchemaInput({ type: "object", properties: { name: { type: "string" } }, required: ["name"] });
+    expect(input.safeParse({ name: "ok" }).success).toBe(true);
+    expect(input.safeParse({}).success).toBe(false);
+  });
+});

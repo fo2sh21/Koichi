@@ -113,8 +113,31 @@ function patternDrops(root: JsonObject): Set<object> {
   return drops;
 }
 
+function declaresProto(node: JsonObject): boolean {
+  for (const key of ["properties", "patternProperties", "dependentSchemas", "dependencies"]) {
+    const map = node[key];
+    if (isObject(map) && Object.hasOwn(map, "__proto__")) return true;
+  }
+  const required = node.required;
+  if (Array.isArray(required) && required.includes("__proto__")) return true;
+  const dependentRequired = node.dependentRequired;
+  if (isObject(dependentRequired)) {
+    if (Object.hasOwn(dependentRequired, "__proto__")) return true;
+    for (const names of Object.values(dependentRequired)) {
+      if (Array.isArray(names) && names.includes("__proto__")) return true;
+    }
+  }
+  if (isObject(node.dependencies)) {
+    for (const names of Object.values(node.dependencies)) {
+      if (Array.isArray(names) && names.includes("__proto__")) return true;
+    }
+  }
+  return false;
+}
+
 function walk(node: unknown, unchecked: string[], drops: Set<object>): unknown {
   if (!isObject(node)) return node;
+  if (declaresProto(node)) throw new Error('the schema declares "__proto__", which is not allowed');
   if (node.$async !== undefined) throw new Error("the schema asks for an asynchronous check");
   const out: JsonObject = {};
   for (const [key, value] of Object.entries(node)) {
