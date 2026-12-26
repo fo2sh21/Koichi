@@ -18,12 +18,14 @@ import type { OutsideApprovals } from "../../outside/approvals.ts";
 import type { OutsideLauncher } from "../../outside/launch.ts";
 import type { ToolCatalog } from "../../tools/catalog.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
+import type { EffectClass } from "../../tools/contracts.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { OutsideItemSource } from "../outside-methods.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { pauseAskId } from "../ask-id.ts";
 import { applySessionAllow } from "./approvals.ts";
+import { isEffectClass } from "./provenance.ts";
 import { sessionToolOpts } from "./graph-switch.ts";
 import { smartOpts } from "./held.ts";
 import { heldNote } from "./held-note.ts";
@@ -273,6 +275,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let unverified: number[] = [];
   let outsideItem: OutsideItemRef | undefined;
   let mcpDefHash: string | undefined;
+  let effectiveEffectClass: EffectClass | undefined;
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
@@ -282,6 +285,8 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
     outsideItem = parseOutsideItemRef(rec["outsideItem"]);
     if (typeof rec["mcpDefHash"] === "string" && rec["mcpDefHash"].length > 0) mcpDefHash = rec["mcpDefHash"];
+    if (isEffectClass(rec["effectiveEffectClass"])) effectiveEffectClass = rec["effectiveEffectClass"];
+    else if (isEffectClass(rec["effectClass"])) effectiveEffectClass = rec["effectClass"];
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
@@ -310,6 +315,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
     ...(outsideItem ? { outsideItem } : {}),
     ...(mcpDefHash !== undefined ? { mcpDefHash } : {}),
+    ...(effectiveEffectClass !== undefined ? { effectiveEffectClass } : {}),
   };
 }
 

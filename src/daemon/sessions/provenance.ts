@@ -2,7 +2,7 @@ import type { ConnectionContext } from "../connection.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { MCP_CALL_TOOL, MCP_NAME_SEPARATOR, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
 import { classifyContext, runClassify } from "../../gateway/classify.ts";
-import { ALWAYS_ASK_EFFECT_CLASSES, type EffectClass, type ToolDef } from "../../tools/contracts.ts";
+import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, type EffectClass, type ToolDef } from "../../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { PendingAsk } from "./store.ts";
 
@@ -41,6 +41,10 @@ export function answererId(ctx: ConnectionContext, askId: string): string {
   return `daemon:${ctx.connectionId}:${askId}`;
 }
 
+export function isEffectClass(value: unknown): value is EffectClass {
+  return typeof value === "string" && Object.hasOwn(EFFECT_CLASS_RANK, value);
+}
+
 const HUMAN_ONLY_ASK_SCOPES: ReadonlySet<string> = new Set(["always_ask_class", "outside_root", "policy_file"]);
 
 const READ_PATH_TOOLS: ReadonlySet<string> = new Set(["read_file", "list_dir", "search_corpus"]);
@@ -61,6 +65,12 @@ export interface HumanOnlyAskHint {
   effectClass?: string;
 }
 
+function readOnlyNetworkCall(def: ToolDef | undefined, hint?: HumanOnlyAskHint): boolean {
+  if (!def?.classify || !hint || hint.args === undefined || hint.projectRoot === undefined) return false;
+  const out = runClassify(def, hint.args, classifyContext(hint.projectRoot, { ...(hint.stateDir ? { stateDir: hint.stateDir } : {}) }));
+  return "classification" in out && out.classification.effectClass === "network_call" && out.classification.readOnly;
+}
+
 function normalAlwaysAsks(def: ToolDef, hint?: HumanOnlyAskHint): boolean {
   let effectClass: string | undefined = hint?.effectClass;
   let readOnly = false;
@@ -78,8 +88,14 @@ function normalAlwaysAsks(def: ToolDef, hint?: HumanOnlyAskHint): boolean {
         : def.effectClass !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(def.effectClass);
     }
   }
-  if (!effectClass || !ALWAYS_ASK_EFFECT_CLASSES.has(effectClass as EffectClass)) return false;
+  if (!isEffectClass(effectClass) || !ALWAYS_ASK_EFFECT_CLASSES.has(effectClass)) return false;
   return !(effectClass === "network_call" && readOnly);
+}
+
+function effectiveClassNeedsHuman(effectClass: EffectClass, def: ToolDef | undefined, hint?: HumanOnlyAskHint): boolean {
+  if (!ALWAYS_ASK_EFFECT_CLASSES.has(effectClass)) return false;
+  if (effectClass === "network_call" && readOnlyNetworkCall(def, hint)) return false;
+  return true;
 }
 
 export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?: HumanOnlyAskHint): boolean {
@@ -90,8 +106,11 @@ export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?:
       if (READ_PATH_TOOLS.has(pend.tool)) return true;
       if (pend.outsideRoot === true && WRITE_PATH_TOOLS.has(pend.tool)) return true;
       if (isMcpOrMissingMcpTool(pend.tool, registry)) return true;
-      if (hint?.effectClass !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(hint.effectClass as EffectClass)) return true;
       const def = registry ? getTool(registry, pend.tool) : undefined;
+      const logged = isEffectClass(pend.effectiveEffectClass) ? pend.effectiveEffectClass : undefined;
+      const hinted = logged === undefined && isEffectClass(hint?.effectClass) ? hint.effectClass : undefined;
+      const effectiveClass = logged ?? hinted;
+      if (effectiveClass !== undefined) return effectiveClassNeedsHuman(effectiveClass, def, hint);
       if (def !== undefined && def.mcp === undefined && normalAlwaysAsks(def, hint)) return true;
     }
     return false;

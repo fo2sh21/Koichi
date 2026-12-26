@@ -1,5 +1,5 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { isHumanOnlyAsk } from "./provenance.ts";
+import { isEffectClass, isHumanOnlyAsk } from "./provenance.ts";
 
 export interface HeldCall {
   id: number;
@@ -38,6 +38,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 export function heldNeedsHuman(p: Record<string, unknown>): boolean {
   const effectClass = typeof p["effectClass"] === "string" ? p["effectClass"] : undefined;
+  const knownClass = isEffectClass(effectClass) ? effectClass : undefined;
   return (
     p["irreversible"] === true ||
     isHumanOnlyAsk(
@@ -50,9 +51,10 @@ export function heldNeedsHuman(p: Record<string, unknown>): boolean {
         tool: text(p["tool"]),
         ...(typeof p["inProjectRoot"] === "boolean" ? { outsideRoot: !p["inProjectRoot"] } : {}),
         ...(typeof p["mcpDefHash"] === "string" && p["mcpDefHash"].length > 0 ? { mcpDefHash: p["mcpDefHash"] } : {}),
+        ...(knownClass !== undefined ? { effectiveEffectClass: knownClass } : {}),
       },
       undefined,
-      { ...(effectClass !== undefined ? { effectClass } : {}) },
+      { ...(knownClass !== undefined ? { effectClass: knownClass } : {}) },
     )
   );
 }

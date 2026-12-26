@@ -1,4 +1,5 @@
 import type { ToolRegistry } from "../../tools/registry.ts";
+import type { EffectClass } from "../../tools/contracts.ts";
 import type { SkillSet } from "../../skills/skill-set.ts";
 import type { SessionMcp } from "../../runtime/mcp-home.ts";
 import { randomBytes } from "node:crypto";
@@ -34,6 +35,7 @@ export interface PendingAsk {
   outsideRoot?: boolean;
   outsideItem?: OutsideItemRef;
   mcpDefHash?: string;
+  effectiveEffectClass?: EffectClass;
 }
 
 export interface SessionAllow {

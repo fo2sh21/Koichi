@@ -173,6 +173,7 @@ export async function respondApproval(
   const humanOnly = isHumanOnlyAsk(pend, sessionRegistry(deps, session), {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
     ...(amendProposal ? { args: amendProposal.args } : {}),
   });
   const execPolicyRunCmdAmendment =
@@ -342,6 +343,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   if (!allow || (isHumanOnlyAsk(pend, sessionRegistry(deps, session), {
     projectRoot: session.projectRoot,
     stateDir: deps.stateDir,
+    ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
     ...(proposal ? { args: proposal.args } : {}),
   }) && !allow.human)) return false;
   if ((allow.mcpDefHash !== undefined || pend.mcpDefHash !== undefined) && allow.mcpDefHash !== pend.mcpDefHash) return false;
