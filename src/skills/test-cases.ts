@@ -28,6 +28,15 @@ function fail(skillName: string, message: string): never {
   throw new Error(`evals for skill "${skillName}" are not valid: ${message}`);
 }
 
+export function fileIdentity(path: string): string | null {
+  try {
+    const stats = statSync(path, { bigint: true });
+    return stats.isFile() && stats.ino !== 0n ? `${stats.dev}:${stats.ino}` : null;
+  } catch {
+    return null;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

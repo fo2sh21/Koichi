@@ -1,11 +1,11 @@
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
-import { loadSkillEvals, type LoadedSkillEvals, type SkillEvalCase } from "../skills/test-cases.ts";
+import { fileIdentity, loadSkillEvals, type LoadedSkillEvals, type SkillEvalCase } from "../skills/test-cases.ts";
 import type { JudgeAnswer, JudgeVerdict } from "../skills/test-judge.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import { containedIn } from "../tools/paths.ts";
@@ -96,11 +96,46 @@ function copyCaseFiles(item: SkillEvalCase, projectDir: string): void {
   }
 }
 
+function collectFileIdentities(dir: string, out: Set<string>, seen = new Set<string>()): void {
+  let real: string;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    return;
+  }
+  if (seen.has(real)) return;
+  seen.add(real);
+  let names: string[];
+  try {
+    names = readdirSync(real);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const abs = join(real, name);
+    let stats;
+    try {
+      stats = lstatSync(abs);
+    } catch {
+      continue;
+    }
+    if (stats.isDirectory()) {
+      collectFileIdentities(abs, out, seen);
+      continue;
+    }
+    if (!stats.isFile()) continue;
+    const id = fileIdentity(abs);
+    if (id !== null) out.add(id);
+  }
+}
+
 function copySkill(skillDir: string, homeDir: string, skillName: string): void {
   const dest = join(homeDir, ".agents", "skills", skillName);
   let evalsReal: string | null = null;
+  const evalIds = new Set<string>();
   try {
     evalsReal = realpathSync(join(realpathSync(skillDir), "evals"));
+    collectFileIdentities(evalsReal, evalIds);
   } catch {}
   mkdirSync(dirname(dest), { recursive: true });
   cpSync(skillDir, dest, {
@@ -113,7 +148,12 @@ function copySkill(skillDir: string, homeDir: string, skillName: string): void {
       } catch {
         return false;
       }
-      return evalsReal === null || !containedIn(evalsReal, real);
+      if (evalsReal !== null && containedIn(evalsReal, real)) return false;
+      if (evalIds.size > 0) {
+        const id = fileIdentity(src);
+        if (id !== null && evalIds.has(id)) return false;
+      }
+      return true;
     },
   });
 }
