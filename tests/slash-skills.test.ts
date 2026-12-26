@@ -337,6 +337,27 @@ describe("/name args skill calls", () => {
     expect(alpha.status).toBe("held");
   });
 
+  test("skills.list for a session leaves a skill change notice for the next turn", async () => {
+    const alphaDir = writeSkill(project, "alpha", "ALPHA_V1");
+    check("alpha", "clean");
+    const sessionId = await newSession();
+    await startSkillTurn(sessionId, "hello");
+    const v1Hash = (await snapshotOf(sessionId)).skills.find((s) => s.name === "alpha")!.hash;
+
+    writeFileSync(join(alphaDir, "SKILL.md"), '---\nname: "alpha"\ndescription: "Help with alpha"\n---\nALPHA_V2\n', "utf8");
+    const listed = await snapshotOf(sessionId);
+    expect(listed.skills.find((s) => s.name === "alpha")!.hash).toBe(v1Hash);
+
+    await startSkillTurn(sessionId, "after the listing");
+    const after = await snapshotOf(sessionId);
+    expect(after.warnings.join("\n")).toContain("skill alpha changed");
+    const alpha = after.skills.find((s) => s.name === "alpha")!;
+    expect(alpha.warnings).toContain("skill alpha changed");
+    expect(alpha.status).toBe("held");
+    const again = await snapshotOf(sessionId);
+    expect(again.warnings.join("\n")).toContain("skill alpha changed");
+  });
+
   test("commands.list offers usable skills after built-ins with cleaned argument hints and source skill", async () => {
     writeSkill(project, "hint-skill", "body", {
       rawText:
