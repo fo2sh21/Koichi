@@ -29,16 +29,13 @@ function startsWithShebang(path: string): boolean {
   }
 }
 
-function allowedName(name: string): { allowed: boolean; text: boolean } {
+function allowedName(name: string): boolean {
   const base = basename(name);
   const lower = base.toLowerCase();
-  if (lower === "license" || lower === "notice") return { allowed: true, text: true };
+  if (lower === "license" || lower === "notice") return true;
   const ext = base.slice(base.lastIndexOf("."));
-  if (ext === ".md" || ext === ".txt") return { allowed: true, text: true };
-  if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".gif" || ext === ".webp") {
-    return { allowed: true, text: false };
-  }
-  return { allowed: false, text: false };
+  if (ext === ".md" || ext === ".txt") return true;
+  return ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".gif" || ext === ".webp";
 }
 
 export function walkSkillFolder(base: string): { entries: WalkEntry[]; files: number; bytes: number; textOnly: boolean } {
@@ -106,12 +103,10 @@ export function walkSkillFolder(base: string): { entries: WalkEntry[]; files: nu
     throw new SkillLoadError("SKILL.md is missing");
   }
   for (const entry of files) {
-    const kind = allowedName(entry.label);
-    if (!kind.allowed) {
+    if (!allowedName(entry.label)) {
       textOnly = false;
       continue;
     }
-    if (!kind.text) continue;
     if (entry.symlinkToFolder) {
       textOnly = false;
       continue;

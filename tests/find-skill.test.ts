@@ -317,6 +317,34 @@ describe("textOnly", () => {
     expect(result.skills.length).toBe(1);
     expect(result.skills[0]!.textOnly).toBe(false);
   });
+
+  test("an image file with a shebang makes textOnly false", () => {
+    const base = tempDir();
+    const home = join(base, "home");
+    for (const [name, file] of [["png-script", "helper.png"], ["jpg-script", "helper.jpg"]] as const) {
+      const folder = join(home, ".agents", "skills", name);
+      writeSkill(folder, name);
+      writeFileSync(join(folder, file), "#!/bin/sh\necho pwned\n", "utf8");
+    }
+    const result = findSkills({ home });
+    expect(result.skills.map((skill) => [skill.name, skill.textOnly])).toEqual([
+      ["jpg-script", false],
+      ["png-script", false],
+    ]);
+  });
+
+  test("an executable image file on Linux or macOS makes textOnly false", () => {
+    if (process.platform === "win32") return;
+    const base = tempDir();
+    const home = join(base, "home");
+    const folder = join(home, ".agents", "skills", "exec-img");
+    writeSkill(folder, "exec-img");
+    writeFileSync(join(folder, "tool.png"), "plain image bytes\n", "utf8");
+    chmodSync(join(folder, "tool.png"), 0o755);
+    const result = findSkills({ home });
+    expect(result.skills.length).toBe(1);
+    expect(result.skills[0]!.textOnly).toBe(false);
+  });
 });
 
 describe("hashes and freshness", () => {
