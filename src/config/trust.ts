@@ -90,7 +90,7 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
       .map((c) => {
         if (c.status === "missing") return null;
         if (c.status === "rejected") throw new Error(c.reason);
-        return readConfigFile(c.displayPath, c.abs);
+        return readConfigFile(c.displayPath, c.abs, "project");
       })
       .filter((f): f is ConfigFile => f !== null);
     if (projectFiles.length === 0) {
@@ -103,16 +103,6 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
       if (cfg.permissions !== undefined) {
         ruleWarnings.push(`operator config ${f.path}: permissions is only read from the user file or .koichi/policy.json, ignored`);
         const { permissions: _perm, ...rest } = cfg;
-        cfg = rest;
-      }
-      if (cfg.skills !== undefined) {
-        ruleWarnings.push(`operator config ${f.path}: skills is only read from the user file, ignored`);
-        const { skills: _skills, ...rest } = cfg;
-        cfg = rest;
-      }
-      if (cfg.guides !== undefined) {
-        ruleWarnings.push(`operator config ${f.path}: guides is only read from the user file, ignored`);
-        const { guides: _guides, ...rest } = cfg;
         cfg = rest;
       }
       if (cfg.reviewer?.fewerStops !== undefined) {
@@ -151,13 +141,16 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
       continue;
     }
     try {
-      const f = readConfigFile(c.displayPath, c.abs);
+      const f = readConfigFile(c.displayPath, c.abs, "project");
       if (f) projectFiles.push(f);
     } catch (e) {
       skipWarnings.push(e instanceof Error ? e.message : String(e));
     }
   }
   const errorExtras = skipWarnings.length > 0 ? { projectConfigErrors: skipWarnings } : {};
+  const ignoredProjectWarnings = projectFiles.flatMap((f) =>
+    f.warnings.filter((w) => ["skills", "guides"].some((key) => w === `operator config ${f.path}: ${key} is only read from the user file, ignored`)),
+  );
   if (projectFiles.length === 0) {
     return {
       config: mergeConfigs(user?.config ?? null),
@@ -169,7 +162,7 @@ export function loadOperatorConfig(o: { stateDir: string; projectRoot: string; u
   const first = projectFiles[0]!;
   return {
     config: mergeConfigs(user?.config ?? null),
-    warnings: [...userWarnings, ...skipWarnings],
+    warnings: [...userWarnings, ...skipWarnings, ...ignoredProjectWarnings],
     untrustedProject: { path: first.path, sha256: sha256Hex(first.text), text: first.text, files: projectFiles.map((f) => ({ path: f.path, text: f.text })) },
     ...errorExtras,
   };

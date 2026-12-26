@@ -160,7 +160,7 @@ function parseQuotaSources(path: string, raw: unknown, warnings: string[]): Reco
   return sources;
 }
 
-export function readConfigFile(path: string, readPath = path): ConfigFile | null {
+export function readConfigFile(path: string, readPath = path, layer: "user" | "project" = "user"): ConfigFile | null {
   if (!existsSync(readPath)) {
     return null;
   }
@@ -340,10 +340,14 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
     }
   }
   if ("skills" in record) {
-    try {
-      config.skills = resolveSkillsConfig(record.skills);
-    } catch (e) {
-      throw new Error(`operator config ${path}: ${e instanceof Error ? e.message : String(e)}`);
+    if (layer === "project") {
+      warnings.push(`operator config ${path}: skills is only read from the user file, ignored`);
+    } else {
+      try {
+        config.skills = resolveSkillsConfig(record.skills);
+      } catch (e) {
+        throw new Error(`operator config ${path}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
   if ("tools" in record) {
@@ -405,7 +409,13 @@ export function readConfigFile(path: string, readPath = path): ConfigFile | null
   if ("codeGraph" in record) config.codeGraph = parseCodeGraph(path, record.codeGraph, warnings);
   if ("codeMode" in record) config.codeMode = parseCodeMode(path, record.codeMode, warnings);
   if ("context" in record) config.context = parseContextConfig(path, record.context, warnings);
-  if ("guides" in record) config.guides = parseGuidesConfig(path, record.guides, warnings);
+  if ("guides" in record) {
+    if (layer === "project") {
+      warnings.push(`operator config ${path}: guides is only read from the user file, ignored`);
+    } else {
+      config.guides = parseGuidesConfig(path, record.guides, warnings);
+    }
+  }
   return { path, text, config, warnings };
 }
 
