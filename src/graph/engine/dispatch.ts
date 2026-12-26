@@ -410,7 +410,7 @@ export async function dispatchSingleTool(
       ? [verdict.autoRoot]
       : opts.outsideRootPolicy?.allowedRoots;
   const policyTamperChecked = isTamperCheckedRunCmd(toolName, frozenArgs, verdict.classification?.readOnly);
-  const policySnap = policyTamperChecked ? snapshotPolicyFiles(opts.projectRoot) : null;
+  const policySnap = policyTamperChecked ? snapshotPolicyFiles(opts.projectRoot, opts.stateDir) : null;
   const policyHumanApproved = callApprovalId != null;
   const checkForegroundPolicyTamper = (): PolicyTamper[] =>
     policySnap

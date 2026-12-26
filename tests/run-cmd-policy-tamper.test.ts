@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openLog, readRun, startRun } from "../src/core/event-log.ts";
+import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
 import { dispatchSingleTool } from "../src/graph/engine/dispatch.ts";
 import { RunContext } from "../src/graph/engine/run-context.ts";
@@ -159,6 +160,59 @@ describe("run_cmd policy-file tamper check", () => {
     } finally {
       teardown(fx);
     }
+  });
+
+  test("a run_cmd script that rewrites the config beside a custom state dir is handled like project config tampering", async () => {
+    const tamperLogged = async (kind: "beside" | "project") => {
+      const fx = setup(`tamper-${kind}`, '{"allow":[]}');
+      try {
+        const savedEnv = {
+          userConfig: process.env[USER_CONFIG_ENV],
+          home: process.env["HOME"],
+          userProfile: process.env["USERPROFILE"],
+        };
+        delete process.env[USER_CONFIG_ENV];
+        process.env["HOME"] = join(fx.root, "..", "fake-home");
+        process.env["USERPROFILE"] = join(fx.root, "..", "fake-home");
+        const target = kind === "beside" ? join(fx.root, "..", "config.json") : join(fx.root, ".koichi", "config.json");
+        mkdirSync(join(target, ".."), { recursive: true });
+        writeFileSync(target, '{"allow":[]}');
+        const command = writeUserConfigB64(target, '{"tampered":true}');
+        const out = await runFx(fx, command, `t-${kind}-1`);
+        if (savedEnv.userConfig === undefined) delete process.env[USER_CONFIG_ENV];
+        else process.env[USER_CONFIG_ENV] = savedEnv.userConfig;
+        if (savedEnv.home === undefined) delete process.env["HOME"];
+        else process.env["HOME"] = savedEnv.home;
+        if (savedEnv.userProfile === undefined) delete process.env["USERPROFILE"];
+        else process.env["USERPROFILE"] = savedEnv.userProfile;
+        const blocked = payloads(fx, "self_config_blocked");
+        const results = payloads(fx, "tool.result");
+        expect(readFileSync(target, "utf8")).toBe('{"allow":[]}');
+        expect(out.result.ok).toBe(false);
+        expect(blocked).toHaveLength(1);
+        expect(blocked[0]).toMatchObject({ tool: "run_cmd", restored: true });
+        expect(String(blocked[0]!.reason ?? "")).toMatch(/^run_cmd modified policy file\(s\) without human approval: /);
+        expect(blocked[0]!.paths).toHaveLength(1);
+        expect(String((blocked[0]!.paths as unknown[])[0]).endsWith(kind === "beside" ? "config.json" : join(".koichi", "config.json"))).toBe(true);
+        expect(evts(fx, "self_config_blocked")[0]!.actor).toBe("kernel");
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ tool: "run_cmd", ok: false });
+        expect(String(results[0]!.error ?? "")).toMatch(/revert/i);
+        return {
+          errorTail: String((out.result as { error?: unknown }).error ?? "").replace(/~[^\s,]+|[A-Za-z]:[\\/][^\s,]+/g, "<path>"),
+          resultError: String(results[0]!.error ?? "").replace(/~[^\s,]+|[A-Za-z]:[\\/][^\s,]+/g, "<path>"),
+          restored: blocked[0]!.restored,
+          tool: blocked[0]!.tool,
+          pathCount: (blocked[0]!.paths as unknown[]).length,
+        };
+      } finally {
+        teardown(fx);
+      }
+    };
+    const beside = await tamperLogged("beside");
+    const project = await tamperLogged("project");
+    expect(beside.pathCount).toBe(1);
+    expect(beside).toEqual(project);
   });
 
   test("an unrelated run_cmd leaves policy files alone", async () => {
