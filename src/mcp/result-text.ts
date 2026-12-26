@@ -74,6 +74,12 @@ function describeBlock(block: Record<string, unknown>): string {
   return `[${shortLabel(type, "unknown")} content]`;
 }
 
+function embeddedText(block: Record<string, unknown>): string | null {
+  if (block["type"] !== "resource") return null;
+  const resource = block["resource"] as { text?: unknown; blob?: unknown } | null | undefined;
+  return typeof resource?.text === "string" && typeof resource.blob !== "string" ? resource.text : null;
+}
+
 function safeJson(value: unknown): string {
   try {
     return JSON.stringify(value) ?? "";
@@ -95,9 +101,13 @@ export function resultText(result: unknown): McpCallResult {
   for (const item of content) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
     const block = item as Record<string, unknown>;
+    const embedded = embeddedText(block);
     if (block["type"] === "text" && typeof block["text"] === "string") {
       parts.push(block["text"]);
       if (block["text"].length > 0) hasText = true;
+    } else if (embedded !== null) {
+      parts.push(describeBlock(block), embedded);
+      if (embedded.length > 0) hasText = true;
     } else {
       parts.push(describeBlock(block));
     }

@@ -35,7 +35,14 @@ describe("resultText", () => {
     expect(out.text).not.toContain(imgData);
     expect(out.text).not.toContain(audioData);
     expect(out.text).not.toContain(blobData);
-    expect(out.text).not.toContain("hello");
+    expect(out.text).toContain("5 bytes]\nhello");
+  });
+
+  test("shows embedded text and then leaves structuredContent out", () => {
+    const resource = { uri: "file:///b.txt", text: "body" };
+    expect(resultText({ content: [{ type: "resource", resource }], structuredContent: { a: 1 } }).text).toBe(
+      "[embedded resource: text/plain, 4 bytes]\nbody",
+    );
   });
 
   test("appends structuredContent JSON only when no text part exists", () => {
