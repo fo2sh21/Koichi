@@ -92,6 +92,31 @@ describe("lane r outside methods mask registered values", () => {
     expect(JSON.stringify(after)).not.toContain(key);
   });
 
+  test("item names hide the item's own env values the same way its card does", () => {
+    const own = ["own", "value", "qrstuv", "86420"].join("");
+    const { state, project } = scratch();
+    const approvals = new OutsideApprovals(state);
+    const item: OutsideItem = { ...makeItem(state, `srv-${own}`), env: { TOKEN: own } };
+    const listed = handleOutsideMethod(
+      "outside.list",
+      { projectRoot: project },
+      human(),
+      { approvals, outsideItems: () => [item] },
+    ) as { items: Array<{ name: string; card: string[] }> };
+    expect(JSON.stringify(listed)).not.toContain(own);
+    expect(listed.items[0]!.name).toBe("srv-value hidden");
+    expect(listed.items[0]!.card[0]).toBe("guide srv-value hidden");
+    const seen = inspectItem(item, { projectRoot: project });
+    const approved = handleOutsideMethod(
+      "outside.approve",
+      { projectRoot: project, kind: "guide", name: item.name, hash: seen.hash },
+      human(),
+      { approvals, outsideItems: () => [item] },
+    ) as { approval: { name: string } };
+    expect(approved.approval.name).toBe("srv-value hidden");
+    expect(JSON.stringify(approved)).not.toContain(own);
+  });
+
   test("thrown error messages mask registered values", () => {
     const key = ["lr3", "throw", "value", "ghijkl", "13579"].join("");
     registerLoadedSecret(key);

@@ -25,6 +25,7 @@ const SHORT_CARD_RESERVE_BYTES = 512;
 
 interface ListedEntry {
   readonly wire: OutsideItemWire;
+  readonly rawName: string;
   readonly refusal?: "tooLarge" | "tooLongToList";
 }
 
@@ -40,11 +41,21 @@ function shownText(text: string): string {
   return plainLine(hidden);
 }
 
-function visibleApprovals(approvals: OutsideApprovals, items: readonly OutsideItem[], limited: boolean): OutsideApprovalWire[] {
+function cardName(kind: string, lines: readonly string[]): string {
+  const prefix = `${kind} `;
+  const first = lines[0] ?? "";
+  return first.startsWith(prefix) ? first.slice(prefix.length) : shownText(kind);
+}
+
+function visibleApprovals(approvals: OutsideApprovals, items: readonly OutsideItem[], limited: boolean, projectRoot: string): OutsideApprovalWire[] {
   return approvals
     .list()
     .filter((a) => !limited || items.some((i) => i.kind === a.kind && i.name === a.name))
-    .map(wire);
+    .map((a) => {
+      const item = items.find((i) => i.kind === a.kind && i.name === a.name);
+      const name = item ? cardName(item.kind, itemCard(item, approvals, { projectRoot }).lines) : undefined;
+      return wire(a, name);
+    });
 }
 
 /** Lay out items in order, showing full cards until the whole-answer budget is used up. */
@@ -58,7 +69,7 @@ function listEntries(items: readonly OutsideItem[], approvals: OutsideApprovals,
       const card = itemCard(item, approvals, { projectRoot });
       const wire: OutsideItemWire = {
         kind: item.kind,
-        name: shownText(item.name),
+        name: cardName(item.kind, card.lines),
         state: card.state,
         ...(card.hash ? { hash: card.hash } : {}),
         card: [...card.lines],
@@ -66,15 +77,20 @@ function listEntries(items: readonly OutsideItem[], approvals: OutsideApprovals,
       const added = jsonBytes(wire) + (entries.length > 0 ? 1 : 0);
       const laterShort = (items.length - index - 1) * SHORT_CARD_RESERVE_BYTES;
       if (used + added + laterShort <= MAX_LIST_BYTES) {
-        entries.push({ wire, ...(card.tooLarge ? { refusal: "tooLarge" } : {}) });
+        entries.push({ wire, rawName: item.name, ...(card.tooLarge ? { refusal: "tooLarge" } : {}) });
         used += added;
         continue;
       }
       exhausted = true;
     }
     const card = listTooLongCard(item);
-    const wire: OutsideItemWire = { kind: item.kind, name: shownText(item.name), state: card.state, card: [...card.lines] };
-    entries.push({ wire, refusal: "tooLongToList" });
+    const wire: OutsideItemWire = {
+      kind: item.kind,
+      name: cardName(item.kind, card.lines),
+      state: card.state,
+      card: [...card.lines],
+    };
+    entries.push({ wire, rawName: item.name, refusal: "tooLongToList" });
     used += jsonBytes(wire) + (entries.length > 1 ? 1 : 0);
   }
   return entries;
@@ -92,8 +108,8 @@ function projectDir(path: string): string {
   return root;
 }
 
-function wire(a: OutsideApproval): OutsideApprovalWire {
-  return { kind: a.kind, name: shownText(a.name), hash: a.hash, by: shownText(a.by.name), at: a.at };
+function wire(a: OutsideApproval, name?: string): OutsideApprovalWire {
+  return { kind: a.kind, name: name ?? shownText(a.name), hash: a.hash, by: shownText(a.by.name), at: a.at };
 }
 
 function answer(method: string, params: unknown, ctx: ConnectionContext, opts: OutsideMethodsOptions): unknown {
@@ -103,7 +119,7 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
   if (method === "outside.list") {
     const projectRoot = projectDir(parsed(OutsideListParams, params, method).projectRoot);
     const { items, errors } = itemsFor(projectRoot);
-    const approvalsWire = visibleApprovals(approvals, items, limited);
+    const approvalsWire = visibleApprovals(approvals, items, limited, projectRoot);
     const errorWires = errors.map(shownText);
     const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
     return {
@@ -120,16 +136,16 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const { items, errors } = itemsFor(projectRoot);
     const item = items.find((i) => i.kind === p.kind && i.name === p.name);
     if (!item) throw jsonRpcError(ERROR_CODES.not_found, `no ${p.kind} named ${p.name} is set up here`);
-    const approvalsWire = visibleApprovals(approvals, items, limited);
+    const approvalsWire = visibleApprovals(approvals, items, limited, projectRoot);
     const errorWires = errors.map(shownText);
     const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
-    const shownName = shownText(p.name);
-    const listed = listEntries(items, approvals, projectRoot, baseBytes).find((entry) => entry.wire.kind === p.kind && entry.wire.name === shownName)!;
+    const listed = listEntries(items, approvals, projectRoot, baseBytes).find((entry) => entry.wire.kind === p.kind && entry.rawName === p.name)!;
     if (listed.refusal === "tooLarge") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too large to show in full, so it cannot be approved`);
     if (listed.refusal === "tooLongToList") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too long to list in full, so it cannot be approved`);
     const seen = inspectItem(item, { projectRoot });
     if (seen.hash !== p.hash) throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} changed since it was shown; look at it again`);
-    return { approval: wire(approvals.approve(item, seen, ctx.client)) };
+    const shownApproved = cardName(item.kind, itemCard(item, approvals, { projectRoot }).lines);
+    return { approval: wire(approvals.approve(item, seen, ctx.client), shownApproved) };
   }
   if (method === "outside.remove") {
     const p = parsed(OutsideRemoveParams, params, method);
