@@ -13,7 +13,7 @@ import { resumeSkillRegistry } from "../src/runtime/resume-skills.ts";
 import { writeManifest } from "../src/core/state-dir.ts";
 import { makeSkillApprovalCheck } from "../src/skills/skill-approval.ts";
 import { skillOpenCounts } from "../src/skills/skill-events.ts";
-import { SkillSet } from "../src/skills/skill-set.ts";
+import { SkillSet, skillKeyOf } from "../src/skills/skill-set.ts";
 import { defaultCatalog, createToolCatalog } from "../src/tools/catalog.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
 import { toolOutputSource } from "../src/tools/contracts.ts";
@@ -44,13 +44,13 @@ function writeSkill(base: string, name: string, description: string, body: strin
   return dir;
 }
 
-function makeSet(state: string, project: string, home?: string, toolNames: string[] = ["read_file", "skill"]): SkillSet {
+function makeSet(state: string, project: string, home?: string, toolNames: string[] = ["read_file", "skill"], attended = true): SkillSet {
   return new SkillSet({
     ...(home !== undefined ? { home } : {}),
     projectRoot: project,
     projectTrusted: true,
     stateDir: state,
-    attended: true,
+    attended,
     toolNames: new Set(toolNames),
     isApproved: makeSkillApprovalCheck(state, project),
   });
@@ -220,6 +220,165 @@ describe("skill tool and catalog", () => {
     skills.close();
   });
 
+  test("hasSkillTool is true only when a skill can be used in this run", () => {
+    const catalog = defaultCatalog();
+    const basePrefix = compilePrefix(catalog.base);
+    const person = { clientId: "c1", name: "owner", kind: "human" as const, scopes: ["admin"] };
+    const fresh = (prefix: string) => {
+      const base = tempDir();
+      const state = join(base, "state");
+      const home = join(base, "home");
+      const project = join(base, "project");
+      mkdirSync(state, { recursive: true });
+      mkdirSync(home, { recursive: true });
+      mkdirSync(project, { recursive: true });
+      return { state, home, project };
+    };
+    const expectNoTool = (set: SkillSet) => {
+      expect(set.hasSkillTool()).toBe(false);
+      const reg = catalog.withSkill(catalog.base, set.hasSkillTool());
+      expect(reg).toBe(catalog.base);
+      expect(reg.version).toBe(catalog.base.version);
+      expect([...reg.tools.keys()]).toEqual([...catalog.base.tools.keys()]);
+      expect(compilePrefix(reg)).toBe(basePrefix);
+    };
+
+    {
+      const d = fresh("none");
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        expectNoTool(set);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("usable");
+      writeSkill(d.home, "user-ok", "User helper", "body");
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        expect(set.hasSkillTool()).toBe(true);
+        expect(catalog.withSkill(catalog.base, set.hasSkillTool()).tools.has("skill")).toBe(true);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("held");
+      writeSkill(d.project, "proj-held", "Held helper", "body");
+      const attended = makeSet(d.state, d.project, d.home, ["read_file", "skill"], true);
+      expect(attended.status("proj-held")?.state).toBe("held");
+      expect(attended.hasSkillTool()).toBe(true);
+      attended.close();
+      const unattended = makeSet(d.state, d.project, d.home, ["read_file", "skill"], false);
+      expect(unattended.status("proj-held")?.state).toBe("held");
+      expectNoTool(unattended);
+      unattended.close();
+    }
+    {
+      const d = fresh("unchecked-saved");
+      writeSkill(d.project, "proj-unchecked", "Unchecked helper", "body");
+      const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], true);
+      set.checkStore.saveCheck({ hash: set.skill("proj-unchecked")!.hash, outcome: "unchecked", findings: [], model: "", at: NOW });
+      set.refresh();
+      expect(set.status("proj-unchecked")?.state).toBe("held");
+      expect(set.status("proj-unchecked")?.check).not.toBeNull();
+      expectNoTool(set);
+      set.close();
+    }
+    {
+      const d = fresh("approval");
+      const dir = writeSkill(d.project, "proj-script", "Script helper", "body");
+      writeFileSync(join(dir, "run.sh"), "echo hi\n", "utf8");
+      const attended = makeSet(d.state, d.project, d.home, ["read_file", "skill"], true);
+      expect(attended.status("proj-script")?.state).toBe("needs-approval");
+      expect(attended.hasSkillTool()).toBe(true);
+      attended.close();
+      const unattended = makeSet(d.state, d.project, d.home, ["read_file", "skill"], false);
+      expectNoTool(unattended);
+      unattended.close();
+    }
+    {
+      const d = fresh("flagged");
+      writeSkill(d.project, "proj-flag", "Flagged helper", "body");
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        set.checkStore.saveCheck({
+          hash: set.skill("proj-flag")!.hash,
+          outcome: "flagged",
+          findings: [{ kind: "prompt", quote: "body" }],
+          model: "m",
+          at: NOW,
+        });
+        set.refresh();
+        expect(set.status("proj-flag")?.state).toBe("flagged");
+        expectNoTool(set);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("missing-tool");
+      const dir = join(d.home, ".agents", "skills", "needs-x");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "SKILL.md"),
+        "---\nname: needs-x\ndescription: needs a missing tool\nmetadata:\n  requires-tools: [missing_tool]\n---\nbody\n",
+        "utf8",
+      );
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        expect(set.status("needs-x")?.state).toBe("missing-tool");
+        expectNoTool(set);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("off");
+      writeSkill(d.home, "user-off", "Off helper", "body");
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        set.settingsStore.set(skillKeyOf(set.skill("user-off")!), { use: "off" }, person);
+        set.refresh();
+        expect(set.status("user-off")?.state).toBe("off");
+        expectNoTool(set);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("conflict");
+      writeSkill(d.home, "conf-a", "Same job", "body a");
+      writeSkill(d.home, "conf-b", "Same job", "body b");
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        const a = set.skill("conf-a")!;
+        const b = set.skill("conf-b")!;
+        set.checkStore.savePair({ a: a.hash, b: b.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+        set.refresh();
+        expect(set.status("conf-a")?.state).toBe("pair-conflict");
+        expect(set.status("conf-b")?.state).toBe("pair-conflict");
+        expectNoTool(set);
+        expect(set.liftRefusal("conf-a")).toEqual({ ok: true });
+        expect(set.hasSkillTool()).toBe(true);
+        set.close();
+      }
+    }
+    {
+      const d = fresh("manual");
+      writeSkill(d.home, "manual-s", "Manual helper", "body");
+      const dir = join(d.home, ".agents", "skills", "manual-s", "SKILL.md");
+      writeFileSync(
+        dir,
+        "---\nname: manual-s\ndescription: Manual helper\ndisable-model-invocation: true\n---\nbody\n",
+        "utf8",
+      );
+      for (const attended of [true, false]) {
+        const set = makeSet(d.state, d.project, d.home, ["read_file", "skill"], attended);
+        expect(set.status("manual-s")?.state).toBe("unchecked");
+        expect(set.status("manual-s")?.usable).toBe(true);
+        expect(set.hasSkillTool()).toBe(true);
+        set.close();
+      }
+    }
+  });
+
   test("resumeSkillRegistry keeps the registry version the paused run started with", () => {
     const base = tempDir();
     const state = join(base, "state");
@@ -242,6 +401,12 @@ describe("skill tool and catalog", () => {
     const refWithSkill = writeManifest(state, { registrySnapshot: { registryVersion: withSkill.version } });
     appendEvent(db, "r1", "plan.state", { planRef: refWithSkill }, { actor: "kernel" });
     expect(resumeSkillRegistry(catalog, db, state, "r1", catalog.base, undefined)).toBe(withSkill);
+
+    writeSkill(project, "proj-held-later", "desc", "body");
+    const noToolNow = makeSet(state, project, undefined, ["read_file", "skill"], false);
+    expect(noToolNow.hasSkillTool()).toBe(false);
+    expect(resumeSkillRegistry(catalog, db, state, "r1", catalog.base, noToolNow)).toBe(withSkill);
+    noToolNow.close();
     skills.close();
   });
 });

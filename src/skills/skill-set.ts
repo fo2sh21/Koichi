@@ -146,7 +146,15 @@ export class SkillSet {
   }
 
   hasSkillTool(): boolean {
-    return this.skills.some((skill) => this.settingsStore.get(skillKeyOf(skill))?.use !== "off");
+    for (const skill of this.skills) {
+      const status = this.statusByName.get(skill.name);
+      if (!status) continue;
+      if (status.usable || status.lifted) return true;
+      if (!this.attended) continue;
+      if (status.state === "needs-approval") return true;
+      if (status.state === "held" && status.check === null) return true;
+    }
+    return false;
   }
 
   all(): readonly Skill[] {
