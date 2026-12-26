@@ -104,6 +104,34 @@ export function cleanMcpToolName(raw: unknown): string {
   return cleanServerText(raw, { oneLine: true, maxChars: MAX_CLEAN_TOOL_NAME_CHARS - 1, suffix: "…" });
 }
 
+/** A copy of a server schema for the model: every string value and key cleaned, colliding keys kept apart. */
+export function cleanMcpModelSchema(raw: Record<string, unknown>): Record<string, unknown> {
+  const changed = { any: false };
+  const clean = (node: unknown): unknown => {
+    if (typeof node === "string") {
+      const out = cleanServerText(node);
+      if (out !== node) changed.any = true;
+      return out;
+    }
+    if (Array.isArray(node)) return node.map(clean);
+    if (node === null || typeof node !== "object") return node;
+    const out: Record<string, unknown> = {};
+    for (const [rawKey, rawValue] of Object.entries(node as Record<string, unknown>)) {
+      const key = cleanServerText(rawKey);
+      if (key !== rawKey) changed.any = true;
+      let unique = key;
+      for (let n = 2; Object.hasOwn(out, unique); n++) {
+        unique = `${key}__${n}`;
+        changed.any = true;
+      }
+      Object.defineProperty(out, unique, { value: clean(rawValue), enumerable: true, writable: true, configurable: true });
+    }
+    return out;
+  };
+  const out = clean(raw) as Record<string, unknown>;
+  return changed.any ? out : raw;
+}
+
 export function mcpToolFinalName(server: string, tool: string): string {
   return `${server}${MCP_NAME_SEPARATOR}${tool}`;
 }
@@ -258,6 +286,8 @@ export function buildServerTool(input: {
   let schema: JsonSchemaInput;
   try {
     schema = jsonSchemaInput(input.state.definition.inputSchema);
+    const model = cleanMcpModelSchema(input.state.definition.inputSchema);
+    if (model !== input.state.definition.inputSchema) schema = { ...schema, modelJsonSchema: model };
   } catch (err) {
     const why = err instanceof Error && err.message.length > 0 ? err.message : "invalid input schema";
     return { ok: false, reason: why };

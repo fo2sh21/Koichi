@@ -32,6 +32,7 @@ const MAX_DESCRIPTION = 200;
 
 // `.nullish()` legacy fields are advertised non-null: the gateway tolerates null, models are never offered it.
 export function wireSchema(def: Pick<ToolDef, "inputSchema">): Record<string, unknown> {
+  if (def.inputSchema.modelJsonSchema) return withoutDialect(def.inputSchema.modelJsonSchema);
   if (def.inputSchema.rawJsonSchema) return withoutDialect(def.inputSchema.rawJsonSchema);
   const json = z.toJSONSchema(def.inputSchema as z.ZodType, {
     override: (ctx) => {

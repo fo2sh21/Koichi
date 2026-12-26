@@ -12,4 +12,6 @@ export interface ToolInputSchema {
   safeParse(data: unknown): { success: true; data?: unknown } | { success: false; error: { issues: readonly ToolInputIssue[] } };
   /** Sent to the model as given (minus `$schema`), in place of a schema derived from a Zod type. */
   readonly rawJsonSchema?: Record<string, unknown>;
+  /** Cleaned copy of `rawJsonSchema` for the model; validation still uses the raw one. */
+  readonly modelJsonSchema?: Record<string, unknown>;
 }
