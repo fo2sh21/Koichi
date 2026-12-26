@@ -51,7 +51,7 @@ export function trustProjectConfig(stateDir: string, projectRoot: string, sha256
   writeTmpThenRename(`${path}.tmp-${process.pid}`, path, Buffer.from(JSON.stringify(store, null, 2) + "\n", "utf8"), 0o600);
 }
 
-function resolveProjectConfig(
+export function resolveProjectConfig(
   projectRoot: string,
   relPath: string,
   displayPath: string,

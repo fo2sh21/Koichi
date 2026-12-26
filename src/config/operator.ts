@@ -177,7 +177,7 @@ export function readConfigFile(path: string, readPath = path, layer: "user" | "p
   const record = value as Record<string, unknown>;
   const warnings: string[] = [];
   for (const key of Object.keys(record)) {
-    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "skills" || key === "guides" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
+    if (key === "instructions" || key === "provider" || key === "fallback" || key === "providers" || key === "approvals" || key === "quota" || key === "pricing" || key === "tools" || key === "permissions" || key === "reviewer" || key === "skills" || key === "guides" || key === "mcp" || key === "update" || key === "codeGraph" || key === "codeMode" || key === "context") {
       continue;
     }
     if (key === "$schema") {

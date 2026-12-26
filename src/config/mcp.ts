@@ -1,0 +1,229 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { APP_DIR } from "../core/app-name.ts";
+import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
+import {
+  OUTSIDE_ITEM_NAME,
+  OUTSIDE_NAME_MAX,
+  outsideItem,
+  withoutNameClashes,
+  type OutsideItem,
+  type OutsideLayer,
+} from "../outside/item.ts";
+import { parseJsonc } from "./jsonc.ts";
+import { localConfigPath, projectConfigPath } from "./operator.ts";
+import { UNSAFE_KEYS } from "./pricing-config.ts";
+import { resolveProjectConfig } from "./trust.ts";
+
+const PURPOSE_MAX = 200;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const SERVER_NAME_MAX = OUTSIDE_NAME_MAX["mcp-server"];
+const LAYER_ORDER: Record<OutsideLayer, number> = { user: 0, local: 1, project: 2 };
+
+function isPlainObject(raw: unknown): raw is Record<string, unknown> {
+  return typeof raw === "object" && raw !== null && !Array.isArray(raw);
+}
+
+function unsafeName(name: string): boolean {
+  return UNSAFE_KEYS.has(name) || Object.hasOwn(Object.prototype, name);
+}
+
+function parsePurpose(path: string, name: string, value: unknown, warnings: string[]): string | undefined {
+  const where = `operator config ${path}: mcp.servers.${name}.purpose`;
+  if (typeof value !== "string") {
+    warnings.push(`${where} must be text, ignored`);
+    return undefined;
+  }
+  if (CONTROL_CHARS.test(value)) {
+    warnings.push(`${where} must be one line without control characters, ignored`);
+    return undefined;
+  }
+  const text = value.trim();
+  if (text.length === 0) {
+    warnings.push(`${where} is empty, ignored`);
+    return undefined;
+  }
+  if ([...text].length > PURPOSE_MAX) {
+    warnings.push(`${where} must be at most ${PURPOSE_MAX} characters, ignored`);
+    return undefined;
+  }
+  return text;
+}
+
+function validShowInFullName(entry: string): boolean {
+  if (CONTROL_CHARS.test(entry) || /\s/.test(entry)) return false;
+  const sep = entry.indexOf(MCP_NAME_SEPARATOR);
+  if (sep <= 0) return false;
+  const server = entry.slice(0, sep);
+  const tool = entry.slice(sep + MCP_NAME_SEPARATOR.length);
+  if (tool.length === 0) return false;
+  return !unsafeName(server) && OUTSIDE_ITEM_NAME.test(server) && server.length <= SERVER_NAME_MAX;
+}
+
+function parseShowInFull(path: string, value: unknown, warnings: string[]): string[] {
+  if (!Array.isArray(value)) {
+    warnings.push(`operator config ${path}: mcp.showInFull must be a list of "<server>${MCP_NAME_SEPARATOR}<tool>" names, ignored`);
+    return [];
+  }
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string" || !validShowInFullName(entry)) {
+      const shown = typeof entry === "string" ? JSON.stringify(entry) : `of type ${typeof entry}`;
+      warnings.push(`operator config ${path}: mcp.showInFull entry ${shown} is not a "<server>${MCP_NAME_SEPARATOR}<tool>" name, ignored`);
+      continue;
+    }
+    if (!out.includes(entry)) out.push(entry);
+  }
+  return out;
+}
+
+function itemSource(path: string, layer: OutsideLayer): { layer: OutsideLayer; definedIn: string; projectRoot?: string } {
+  if (layer === "user") return { layer, definedIn: path };
+  return { layer, definedIn: path, projectRoot: dirname(dirname(resolve(path))) };
+}
+
+export function parseMcpConfig(path: string, raw: unknown, warnings: string[], layer: OutsideLayer): McpConfig {
+  if (!isPlainObject(raw)) throw new Error(`operator config ${path}: mcp must be an object`);
+  const rawServers = raw["servers"];
+  if (rawServers !== undefined && !isPlainObject(rawServers)) {
+    throw new Error(`operator config ${path}: mcp.servers must be an object`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "servers" && key !== "showInFull") {
+      warnings.push(`operator config ${path}: unknown key "mcp.${key}" ignored`);
+    }
+  }
+  const servers: McpServerEntry[] = [];
+  const errors: string[] = [];
+  const source = itemSource(path, layer);
+  for (const [name, rawEntry] of rawServers === undefined ? [] : Object.entries(rawServers)) {
+    const where = `mcp-server ${JSON.stringify(name)} in ${path}`;
+    if (unsafeName(name) || !OUTSIDE_ITEM_NAME.test(name) || name.length > SERVER_NAME_MAX) {
+      errors.push(`${where}: the name may hold only lowercase letters, digits and single hyphens, at most ${SERVER_NAME_MAX}`);
+      continue;
+    }
+    if (!isPlainObject(rawEntry)) {
+      errors.push(`${where}: must be an object`);
+      continue;
+    }
+    if (rawEntry["disabled"] === true) continue;
+    if (rawEntry["url"] !== undefined || rawEntry["headers"] !== undefined) {
+      errors.push(`${where}: servers reached over the internet are not supported yet`);
+      continue;
+    }
+    const entry: Record<string, unknown> = {};
+    let purpose: string | undefined;
+    for (const [field, value] of Object.entries(rawEntry)) {
+      if (field === "command" || field === "args" || field === "env") {
+        entry[field] = value;
+        continue;
+      }
+      if (field === "purpose") {
+        if (layer === "user") purpose = parsePurpose(path, name, value, warnings);
+        else warnings.push(`operator config ${path}: mcp.servers.${name}.purpose is only read from the user file, ignored`);
+        continue;
+      }
+      if (field === "type" && value === "stdio") continue;
+      if (field === "disabled" && value === false) continue;
+      warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.${field}" ignored`);
+    }
+    try {
+      const item: OutsideItem = outsideItem("mcp-server", name, entry, source);
+      servers.push(purpose === undefined ? { item } : { item, purpose });
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  let showInFull: string[] = [];
+  if (raw["showInFull"] !== undefined) {
+    if (layer === "user") showInFull = parseShowInFull(path, raw["showInFull"], warnings);
+    else warnings.push(`operator config ${path}: mcp.showInFull is only read from the user file, ignored`);
+  }
+  return { servers, showInFull, errors };
+}
+
+function layerConfig(path: string, text: string, layer: OutsideLayer, warnings: string[]): McpConfig | null {
+  let value: unknown;
+  try {
+    value = parseJsonc(text);
+  } catch {
+    warnings.push(`operator config ${path}: invalid JSON, ignored`);
+    return null;
+  }
+  if (!isPlainObject(value)) {
+    warnings.push(`operator config ${path}: must be a JSON object, ignored`);
+    return null;
+  }
+  if (!Object.hasOwn(value, "mcp")) return null;
+  const local: string[] = [];
+  try {
+    const parsed = parseMcpConfig(path, value["mcp"], local, layer);
+    warnings.push(...local);
+    return parsed;
+  } catch (e) {
+    warnings.push(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
+function readUserFile(path: string, warnings: string[]): McpConfig | null {
+  if (!existsSync(path)) return null;
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    warnings.push(`operator config ${path}: could not be read, ignored`);
+    return null;
+  }
+  return layerConfig(path, text, "user", warnings);
+}
+
+function readProjectFile(
+  projectRoot: string,
+  relPath: string,
+  displayPath: string,
+  layer: "local" | "project",
+  warnings: string[],
+): McpConfig | null {
+  const found = resolveProjectConfig(projectRoot, relPath, displayPath);
+  if (found.status === "missing") return null;
+  if (found.status === "rejected") {
+    warnings.push(found.reason);
+    return null;
+  }
+  let text: string;
+  try {
+    text = readFileSync(found.abs, "utf8");
+  } catch {
+    warnings.push(`operator config ${displayPath}: could not be read, ignored`);
+    return null;
+  }
+  return layerConfig(displayPath, text, layer, warnings);
+}
+
+export function loadMcpServers(o: { userPath: string; projectRoot: string; warnings: string[] }): McpConfig {
+  const user = readUserFile(o.userPath, o.warnings);
+  const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings);
+  const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings);
+  const layers: readonly (readonly [OutsideLayer, McpConfig | null])[] = [
+    ["user", user],
+    ["local", local],
+    ["project", project],
+  ];
+  const entries: McpServerEntry[] = [];
+  const errors: string[] = [];
+  let showInFull: string[] = [];
+  for (const [layer, cfg] of layers) {
+    if (!cfg) continue;
+    entries.push(...cfg.servers);
+    errors.push(...cfg.errors);
+    if (layer === "user") showInFull = [...cfg.showInFull];
+  }
+  const byItem = new Map<OutsideItem, McpServerEntry>(entries.map((entry) => [entry.item, entry]));
+  const clash = withoutNameClashes(entries.map((entry) => entry.item));
+  errors.push(...clash.errors);
+  const servers = clash.items
+    .map((item) => byItem.get(item)!)
+    .sort((a, b) => LAYER_ORDER[a.item.layer] - LAYER_ORDER[b.item.layer] || (a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0));
+  return { servers, showInFull, errors };
+}
