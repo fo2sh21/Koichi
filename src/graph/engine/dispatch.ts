@@ -28,6 +28,7 @@ import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } fr
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
+import { resolveOutsideOpenAsk, skillOutsideOpenRequest } from "./outside-open-ask.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -142,6 +143,10 @@ export async function dispatchSingleTool(
   rc.singleUseApprovalId = undefined;
   const amendToUse = rc.singleUseAmendmentApproved;
   rc.singleUseAmendmentApproved = false;
+  const outsideApproverToUse = rc.singleUseOutsideApprover;
+  rc.singleUseOutsideApprover = undefined;
+  const outsideShownHashToUse = rc.singleUseOutsideHash;
+  rc.singleUseOutsideHash = undefined;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
   const gateCheck = (): Verdict => toolsetError !== null
@@ -185,12 +190,27 @@ export async function dispatchSingleTool(
   let verdict =
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
   verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
+  if (verdict.verdict === "allow") {
+    const outsideReq = skillOutsideOpenRequest(rc, toolName, frozenArgs, {
+      resumingOutsideAsk: outsideShownHashToUse !== undefined,
+    });
+    if (outsideReq) {
+      const outsideVerdict = resolveOutsideOpenAsk(rc, outsideReq, {
+        ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
+        ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
+        ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
+      });
+      if (outsideVerdict) verdict = outsideVerdict;
+    }
+  }
   const calledDef = rcRegistry(rc).tools.get(toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
-  verdict = await reviewCall(rc, verdict, {
-    nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
-  });
+  if (!verdict.outsideItem) {
+    verdict = await reviewCall(rc, verdict, {
+      nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
+    });
+  }
 
   const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
   const stageDeferredIfNeeded = (): void =>

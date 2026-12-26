@@ -15,6 +15,7 @@ import type { TodoItem } from "../../tools/todo.ts";
 import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, PersistedGraphState, PromptOrigin, SubgraphStackFrame } from "./types.ts";
 import type { SeenReads } from "../../tools/seen-reads.ts";
 import type { RelevanceHit } from "../../context/ledger/relevance.ts";
+import type { OutsideApproverLike } from "./outside-open-ask.ts";
 
 export const cloneFramesList = (list: CursorFrame[]): CursorFrame[] => list.map((f) => ({ ...f }));
 
@@ -117,6 +118,8 @@ export interface ResumeContext {
   notes?: readonly string[];
   /** The caller already holds the run process lock; executeFromState still releases it. */
   runLockHeld?: boolean;
+  outsideApprover?: OutsideApproverLike;
+  outsideShownHash?: string;
 }
 
 export class RunContext {
@@ -147,6 +150,8 @@ export class RunContext {
   currentEnvelope: PlanEnvelope;
   singleUseApprovalId: string | undefined;
   singleUseAmendmentApproved: boolean;
+  singleUseOutsideApprover: OutsideApproverLike | undefined;
+  singleUseOutsideHash: string | undefined;
   singleUseAskAnswer: unknown;
   readonly answerOrigin: PromptOrigin;
   singleUseDenyNote: string | undefined;
@@ -202,6 +207,8 @@ export class RunContext {
     this.currentEnvelope = persisted.planEnvelope;
     this.singleUseApprovalId = resumeCtx.humanApprovalId ?? opts.heldReplay?.approvalId;
     this.singleUseAmendmentApproved = Boolean(resumeCtx.amendmentApproved ?? opts.heldReplay?.amendment);
+    this.singleUseOutsideApprover = resumeCtx.outsideApprover;
+    this.singleUseOutsideHash = resumeCtx.outsideShownHash;
     this.singleUseAskAnswer = resumeCtx.askAnswer;
     this.answerOrigin = resumeCtx.answerOrigin ?? "human";
     this.singleUseDenyNote = resumeCtx.denyNote;

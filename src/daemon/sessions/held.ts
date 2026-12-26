@@ -1,5 +1,7 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { HoldAsk } from "../../graph/engine/dispatch-hold.ts";
+import { approveOutsideItemFromClient, canApproveOutsideItem, parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
+import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { askTitle } from "../ask-title.ts";
@@ -61,12 +63,25 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
   const results = params.answers.map((answer): { heldId: string; outcome: HeldOutcome } => {
     const { heldId, decision, reason } = answer;
     const call = calls.get(heldId);
-    const outcome: HeldOutcome =
+    const outsideRef = call ? parseOutsideItemRef(call.payload["outsideItem"]) : undefined;
+    let outcome: HeldOutcome =
       !call || call.argHash !== answer.argHash ? "stale"
       : call.answer || answered.has(heldId) ? "already_answered"
       : call.superseded ? "stale"
+      : decision === "yes" && outsideRef && !canApproveOutsideItem(ctx.client) ? "needs_human"
       : decision === "yes" && call.humanOnly && !provenance.human ? "needs_human"
       : "accepted";
+    if (outcome === "accepted" && call && decision === "yes" && outsideRef) {
+      const items = deps.outsideItems ? deps.outsideItems(session.projectRoot) : skillOutsideItemsForProject(deps.stateDir, session.projectRoot);
+      const approved = approveOutsideItemFromClient({
+        stateDir: deps.stateDir,
+        projectRoot: session.projectRoot,
+        items,
+        ref: outsideRef,
+        client: ctx.client,
+      });
+      if (!approved.ok) outcome = approved.code;
+    }
     if (outcome === "accepted" && call) {
       appendEvent(deps.db, session.sessionId, "held.answered", { heldId: call.id, decision, ...(reason ? { reason } : {}), provenance }, { actor: "user" });
       answered.add(heldId);

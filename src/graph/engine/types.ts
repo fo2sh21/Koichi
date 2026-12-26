@@ -1,4 +1,5 @@
 import type { HoldAsk } from "./dispatch-hold.ts";
+import type { OutsideApproverLike, OutsideItemRef } from "./outside-open-ask.ts";
 import type { AttachmentPart } from "../../context/attachments.ts";
 import type { Caller } from "../../core/caller.ts";
 import type { DialectProfile } from "../../providers/profiles.ts";
@@ -51,6 +52,7 @@ export interface PendingProposalState {
   toolCallId?: string;
   reviewReason?: string;
   caller?: Caller;
+  outsideItem?: OutsideItemRef;
 }
 
 export interface PendingSubgraphState {
@@ -228,6 +230,8 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   /** Persist a run-scoped grant for the pending call before resuming with the approval. */
   grantScope?: "run";
   onRunGrant?: (grant: GrantRecord) => void;
+  /** Approver identity for resuming a paused outside-item (`skill` / `guide`) approval ask. */
+  outsideApprover?: OutsideApproverLike;
 }
 
 export interface GraphRunOutcome {

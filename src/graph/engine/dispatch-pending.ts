@@ -89,6 +89,7 @@ export function buildPendingProposal(input: {
     ...(toolCallId ? { toolCallId } : {}),
     ...(caller?.kind === "script" ? { caller } : {}),
     ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
+    ...(verdict.outsideItem ? { outsideItem: verdict.outsideItem } : {}),
   };
 }
 

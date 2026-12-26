@@ -5,6 +5,7 @@ import { effectivePermissions } from "../../gateway/permissions/effective.ts";
 import { argHash } from "../../gateway/grants.ts";
 import { runGraph, type GraphRunOutcome } from "../../graph/executor.ts";
 import type { GraphExecutorOptions, PromptOrigin, PromptPart } from "../../graph/engine/types.ts";
+import { parseOutsideItemRef, type OutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
@@ -12,6 +13,7 @@ import { openSkillSet } from "../../runtime/skills-home.ts";
 import type { ToolCatalog } from "../../tools/catalog.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
+import type { OutsideItemSource } from "../outside-methods.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { applySessionAllow } from "./approvals.ts";
@@ -32,6 +34,7 @@ export interface SessionDeps {
   fanout: Fanout;
   stateDir: string;
   catalog: ToolCatalog;
+  outsideItems?: OutsideItemSource;
   providerFactory?: () => Provider;
 }
 
@@ -183,6 +186,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   let irreversible = false;
   let inProjectRoot: boolean | null = null;
   let unverified: number[] = [];
+  let outsideItem: OutsideItemRef | undefined;
   try {
     const rec = JSON.parse(paused.payload) as Record<string, unknown>;
     if (typeof rec["reason"] === "string") reason = rec["reason"];
@@ -190,6 +194,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     if (typeof rec["askScope"] === "string") askScope = rec["askScope"];
     irreversible = rec["irreversible"] === true;
     if (typeof rec["inProjectRoot"] === "boolean") inProjectRoot = rec["inProjectRoot"];
+    outsideItem = parseOutsideItemRef(rec["outsideItem"]);
     const ids = rec["unverifiedEventIds"] ?? rec["pendingUnverifiedEventIds"];
     if (Array.isArray(ids)) unverified = ids.filter((id): id is number => typeof id === "number");
   } catch {
@@ -216,6 +221,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
     ...(irreversible ? { irreversible: true as const } : {}),
     tool: proposal.tool,
     ...(inProjectRoot !== null ? { outsideRoot: inProjectRoot === false } : {}),
+    ...(outsideItem ? { outsideItem } : {}),
   };
 }
 

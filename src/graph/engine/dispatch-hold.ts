@@ -60,8 +60,15 @@ export function holdCall(input: {
   if (toolCallId === undefined && caller === undefined && !replay) return null;
   const recipe = heldArgsRecipe(formatted, frozenArgs);
   if (recipe === null) return null;
-  const hash = argHash(toolName, scrubSecrets(formatted.logArgs));
-  if (!opts.holdAsks({ tool: toolName, argHash: hash })) return null;
+  const isOutsideItem = verdict.outsideItem !== undefined;
+  const scrubbedLogArgs = scrubSecrets(formatted.logArgs);
+  const hash = isOutsideItem
+    ? argHash(toolName, {
+        ...(typeof scrubbedLogArgs === "object" && scrubbedLogArgs !== null ? (scrubbedLogArgs as Record<string, unknown>) : {}),
+        outsideItemHash: verdict.outsideItem!.hash,
+      })
+    : argHash(toolName, scrubbedLogArgs);
+  if (!isOutsideItem && !opts.holdAsks({ tool: toolName, argHash: hash })) return null;
 
   const earlier = earlierHold(db, runId, opts.sessionId ?? runId, hash);
   const refused = earlier?.answer === "no";
@@ -100,6 +107,8 @@ export function holdCall(input: {
             ...(verdict.reversibility === "irreversible" ? { irreversible: true } : {}),
             ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
             ...(verdict.effectiveEffectClass ? { effectClass: verdict.effectiveEffectClass } : {}),
+            ...(verdict.outsideItem ? { outsideItem: verdict.outsideItem } : {}),
+            ...(verdict.outsideItemCard ? { card: verdict.outsideItemCard } : {}),
             ...(replay ? { recheck: true } : {}),
             ...(earlier?.answer === "yes" ? { repeatOf: earlier.heldId } : {}),
             ...permission,

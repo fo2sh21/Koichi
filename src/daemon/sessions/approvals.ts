@@ -1,4 +1,6 @@
 import { appendEvent } from "../../core/event-log.ts";
+import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
+import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import type { GrantRecord } from "../../gateway/grants.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { resumeGraph } from "../../graph/executor.ts";
@@ -39,6 +41,7 @@ type ResumeOpts = {
   rejectUnverified?: true;
   answer?: unknown;
   answerOrigin?: PromptOrigin;
+  outsideApprover?: OutsideApproverLike;
 };
 
 function resumeWaitingTurn(deps: SessionDeps, session: SessionRecord, askId: string, resumeOpts: ResumeOpts): void {
@@ -155,7 +158,34 @@ export async function respondApproval(
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   const humanOnly = isHumanOnlyAsk(pend);
-  if (params.decision !== "deny" && humanOnly && !provenance.human) {
+  if (params.decision !== "deny" && pend.outsideItem) {
+    if (!canApproveOutsideItem(ctx.client)) {
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human_admin", provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(
+        ERROR_CODES.forbidden_scope,
+        "only a person's client with the admin scope and no folder limit can approve an outside item",
+      );
+    }
+    const items = deps.outsideItems ? deps.outsideItems(session.projectRoot) : skillOutsideItemsForProject(deps.stateDir, session.projectRoot);
+    const approved = approveOutsideItemFromClient({
+      stateDir: deps.stateDir,
+      projectRoot: session.projectRoot,
+      items,
+      ref: pend.outsideItem,
+      client: ctx.client,
+    });
+    if (!approved.ok) {
+      try {
+        appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: approved.code, provenance }, { actor: "user" });
+      } catch {}
+      throw jsonRpcError(
+        approved.code === "needs_human" ? ERROR_CODES.forbidden_scope : ERROR_CODES.invalid_state,
+        approved.reason,
+      );
+    }
+  } else if (params.decision !== "deny" && humanOnly && !provenance.human) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
     } catch {}
@@ -187,8 +217,9 @@ export async function respondApproval(
       : {
           humanApprovalId: answererId(ctx, params.askId),
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
+          ...(pend.outsideItem && ctx.client ? { outsideApprover: ctx.client } : {}),
         }),
-    ...(params.decision === "run" ? { grantScope: "run" as const } : {}),
+    ...(params.decision === "run" && !pend.outsideItem ? { grantScope: "run" as const } : {}),
     ...(params.decision === "session_grant" ? { grantScope: "run" as const, onRunGrant: (g: GrantRecord) => {
           session.sessionGrants.push(g);
           session.grantAsks.set(g, params.askId);

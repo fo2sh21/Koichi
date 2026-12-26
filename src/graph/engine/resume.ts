@@ -539,6 +539,23 @@ export async function resumeGraph(
             withLogWriteRetry("grant.denied", () =>
               denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
             );
+            if (pending.outsideItem) {
+              withLogWriteRetry("tool.denied.outside_item", () =>
+                appendEvent(
+                  db,
+                  runId,
+                  "tool.denied",
+                  {
+                    nodeId: pending.nodeId,
+                    tool: pending.tool,
+                    reason: opts.denyReason ?? "refused by person",
+                    refusedBy: "person",
+                    outsideItem: pending.outsideItem,
+                  },
+                  { parentId: pending.proposalEventId, actor: "kernel" },
+                ),
+              );
+            }
           } else {
             if (!opts.humanApprovalId) {
               throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
@@ -641,12 +658,15 @@ export async function resumeGraph(
     persisted = seedV1Transcript(db, persisted);
     leaseHandedOff = true;
     const resumeOpts = opts.promptParts === undefined && persisted.promptParts !== undefined ? { ...opts, promptParts: persisted.promptParts } : opts;
+    const resumeOutsideHash = persisted.cursor.pendingProposal?.outsideItem?.hash;
     return await executeFromState(db, desugared, persisted, resumeOpts, {
       humanApprovalId: effectiveApprovalId,
       amendmentApproved,
       askAnswer,
       ...(opts.answerOrigin !== undefined ? { answerOrigin: opts.answerOrigin } : {}),
       ...(denyNote !== undefined ? { denyNote } : {}),
+      ...(opts.outsideApprover !== undefined ? { outsideApprover: opts.outsideApprover } : {}),
+      ...(resumeOutsideHash !== undefined ? { outsideShownHash: resumeOutsideHash } : {}),
       heldLease,
       notes: resumeNotes,
       runLockHeld: Boolean(opts.stateDir),

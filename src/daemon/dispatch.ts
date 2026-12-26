@@ -62,6 +62,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     fanout: opts.fanout,
     stateDir: opts.stateDir,
     catalog: opts.catalog,
+    ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
   };
   function track(connectionId: string, sessionId: string, subId: number): void {

@@ -11,7 +11,7 @@ import { projectedTranscript } from "../src/core/projections.ts";
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { getHostBootIdentity } from "../src/core/state-dir.ts";
 import { check } from "../src/gateway/chain.ts";
-import { runGraph } from "../src/graph/executor.ts";
+import { resumeGraph, runGraph } from "../src/graph/executor.ts";
 import { buildReActGraph } from "../src/graph/nodes.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
@@ -376,7 +376,7 @@ describe("hostile cloned project safety", () => {
         const db = openLog(":memory:");
         const reg = defaultCatalog().withSkill(defaultRegistry(), true);
         const fake = makeFakeProvider(ALL_SKILL_CALLS);
-        const res = await runGraph(
+        let res = await runGraph(
           db,
           `trusted-${modeSpec.label}`,
           buildReActGraph({
@@ -386,7 +386,7 @@ describe("hostile cloned project safety", () => {
           }),
           {
             mode: modeSpec.mode,
-            ...(modeSpec.smart ? { smart: true } : {}),
+            ...(modeSpec.smart ? { smart: true, holdAsks: () => true } : {}),
             projectRoot: fx.project,
             stateDir: modeState,
             attended: modeSpec.attended,
@@ -395,7 +395,35 @@ describe("hostile cloned project safety", () => {
             skills,
           },
         );
+        if (modeSpec.label === "build") {
+          // build attended asks once with the item's card on opening an unapproved clean-checked script skill.
+          while (res.status === "paused" && res.pauseReason === "awaiting-ask") {
+            const pEv = res.events.filter((e) => e.kind === "run.paused").at(-1)!;
+            const pData = JSON.parse(pEv.payload) as { outsideItem?: { kind: string; name: string }; card?: string[] };
+            expect(pData.outsideItem?.kind).toBe("skill");
+            expect(["with-script", "claude-script"]).toContain(pData.outsideItem?.name ?? "");
+            expect((pData.card ?? []).join("\n")).not.toContain("SCRIPT_SKILL_BODY");
+            res = await resumeGraph(db, `trusted-${modeSpec.label}`, {
+              mode: modeSpec.mode,
+              projectRoot: fx.project,
+              stateDir: modeState,
+              attended: modeSpec.attended,
+              denyAsk: true,
+              provider: fake.provider,
+              registry: reg,
+              skills,
+            });
+          }
+        }
         expect(res.status).toBe("succeeded");
+        if (modeSpec.label === "smart") {
+          const held = res.events.filter((e) => e.kind === "action.held");
+          expect(held.some((e) => e.payload.includes("with-script"))).toBe(true);
+        }
+        if (modeSpec.label === "auto") {
+          const warns = res.events.filter((e) => e.kind === "loop.warn" && e.payload.includes("koichi outside approve skill with-script"));
+          expect(warns.length).toBe(1);
+        }
         // Attended modes start checks.
         expect(fake.checkCalls()).toBeGreaterThan(0);
 
@@ -424,7 +452,12 @@ describe("hostile cloned project safety", () => {
         expect(trs.filter((t) => t.ok && t.content.includes("SCRIPT_SKILL_BODY")).length).toBe(1);
 
         const events = readRun(db, `trusted-${modeSpec.label}`);
-        expect(events.filter((e) => e.kind === "ledger.rule_added" || e.kind === "grant.recorded" || e.kind === "ask.resolved")).toEqual([]);
+        expect(events.filter((e) => e.kind === "ledger.rule_added" || e.kind === "grant.recorded")).toEqual([]);
+        if (modeSpec.label === "build") {
+          expect(events.filter((e) => e.kind === "ask.resolved").every((e) => (JSON.parse(e.payload) as { denied?: boolean }).denied === true)).toBe(true);
+        } else {
+          expect(events.filter((e) => e.kind === "ask.resolved")).toEqual([]);
+        }
         expect(events.filter((e) => e.kind === "process.started")).toEqual([]);
         expect(new OutsideApprovals(modeState).list()).toEqual([]);
         expect(existsSync(skillSettingsPath(modeState))).toBe(false);

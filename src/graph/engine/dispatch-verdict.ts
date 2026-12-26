@@ -92,6 +92,8 @@ export function handleGateVerdict(input: {
         ...(verdict.reversibility === "irreversible" ? { irreversible: true } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),
         ...(verdict.reviewReason ? { reviewReason: verdict.reviewReason } : {}),
+        ...(verdict.outsideItem ? { outsideItem: verdict.outsideItem } : {}),
+        ...(verdict.outsideItemCard ? { card: verdict.outsideItemCard } : {}),
       },
       nextNodeAfterPending,
       frames,

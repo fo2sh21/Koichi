@@ -3,6 +3,7 @@ import type { ToolRegistry } from "../tools/registry.ts";
 import type { Classification, EffectClass, Reversibility } from "../tools/contracts.ts";
 import type { ConstraintSpec } from "./constraints-check.ts";
 import type { ProjectGrants } from "./policy.ts";
+import type { OutsideItemRef } from "../graph/engine/outside-open-ask.ts";
 import type { MergedPermissions, PermissionVerdictInfo } from "./permissions/index.ts";
 
 export type Mode = "plan" | "build";
@@ -70,4 +71,6 @@ export interface Verdict {
   refusedBy?: "reviewer";
   reviewReason?: string;
   reviewerModel?: string;
+  outsideItem?: OutsideItemRef;
+  outsideItemCard?: readonly string[];
 }

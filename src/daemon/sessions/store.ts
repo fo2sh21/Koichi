@@ -17,6 +17,7 @@ import type { GrantRecord } from "../../gateway/grants.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import type { SessionResolver } from "../fanout.ts";
 import { runCanHandover } from "./run-setup.ts";
+import type { OutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { removeScratchDir } from "./scratch.ts";
 
 export type SessionMode = "plan" | "build" | "smart" | "auto";
@@ -30,6 +31,7 @@ export interface PendingAsk {
   irreversible?: true;
   tool?: string;
   outsideRoot?: boolean;
+  outsideItem?: OutsideItemRef;
 }
 
 export interface SessionAllow {
