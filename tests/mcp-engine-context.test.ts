@@ -231,13 +231,19 @@ describe("MCP ToolContext and check helper", () => {
       const baCtx = buildMcpToolContext(buildAttended.rc, "n1", buildAttended.real, sig, dummyRunner)!;
       expect(baCtx.mcpCall.mayStart).toBe(true);
       expect(baCtx.mcpCall.acceptClean).toBe(false);
-      expect(baCtx.mcpCall.check).toBeDefined();
+      expect(baCtx.mcpCall.check).toBeUndefined();
+      expect(makeMcpCheckFn(buildAttended.rc, "n1", dummyRunner)).toBeUndefined();
 
       const smartAttended = makeRc(db, root, stateDir, { mode: "build", smart: true, attended: true, provider });
       const saCtx = buildMcpToolContext(smartAttended.rc, "n1", smartAttended.call, sig, dummyRunner)!;
       expect(saCtx.mcpCall.mayStart).toBe(true);
       expect(saCtx.mcpCall.acceptClean).toBe(true);
       expect(saCtx.mcpCall.check).toBeDefined();
+
+      const autoAttended = makeRc(db, root, stateDir, { mode: "build", attended: true, provider }, "auto");
+      const aaCtx = buildMcpToolContext(autoAttended.rc, "n1", autoAttended.real, sig, dummyRunner)!;
+      expect(aaCtx.mcpCall.acceptClean).toBe(true);
+      expect(aaCtx.mcpCall.check).toBeDefined();
 
       const autoUnattended = makeRc(db, root, stateDir, { mode: "build", attended: false, provider }, "auto");
       const auCtx = buildMcpToolContext(autoUnattended.rc, "n1", autoUnattended.real, sig, dummyRunner)!;
@@ -262,7 +268,9 @@ describe("MCP ToolContext and check helper", () => {
       const provider = createStubProvider([
         stubTurn({ text: "ok-json", finish: "stop" }),
       ]);
-      const { rc } = makeRc(db, root, stateDir, { mode: "build", attended: true, provider, model: "m-test" });
+      const buildOnly = makeRc(db, root, stateDir, { mode: "build", attended: true, provider, model: "m-test" }).rc;
+      expect(makeMcpCheckFn(buildOnly, "n1", async () => new Map())).toBeUndefined();
+      const { rc } = makeRc(db, root, stateDir, { mode: "build", smart: true, attended: true, provider, model: "m-test" });
       const runner: McpCheckRunner = async ({ ask, request }) => {
         const res = await ask({ system: "sys", user: "usr", maxOutputTokens: 128 });
         expect(res.text).toBe("ok-json");

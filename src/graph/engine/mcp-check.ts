@@ -32,6 +32,9 @@ export function makeMcpCheckFn(
   if (rc.opts.attended !== true || rc.opts.mode === "plan" || !rc.opts.provider || !runner) {
     return undefined;
   }
+  if (rc.opts.smart !== true && rc.desugared.tier !== "auto") {
+    return undefined;
+  }
   const provider = rc.opts.provider;
   return async (req: McpCheckRequest, signal?: AbortSignal) => {
     const baseSignal = signal ?? rc.opts.signal ?? new AbortController().signal;
