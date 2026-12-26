@@ -30,6 +30,7 @@ import { runQuotaCommand } from "./quota-cmd.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runOutsideCommand } from "./outside-cmd.ts";
+import { runSkillsTestCommand } from "./skills-test-cmd.ts";
 import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
@@ -719,6 +720,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "outside") {
       return runOutsideCommand(args.slice(1), { stateDir, projectRoot });
+    }
+
+    if (cmd === "skills" && args[1] === "test") {
+      return await runSkillsTestCommand(args.slice(2), { stateDir, projectRoot });
     }
 
     if (cmd === "clients") {
