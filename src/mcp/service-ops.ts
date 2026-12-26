@@ -20,6 +20,36 @@ import type {
 
 export const MAX_GUIDE_DISPLAY_CHARS = 4_000;
 export const MAX_CONCURRENT_STARTS = 4;
+export const MAX_UNANSWERED_CHECK_ATTEMPTS = 3;
+
+const checkAttempts = new WeakMap<object, Map<string, number>>();
+const checkWarnings = new WeakMap<object, Set<string>>();
+
+export function mcpCheckWarnings(conn: object): string[] {
+  return [...(checkWarnings.get(conn) ?? [])];
+}
+
+function attemptsFor(conn: object): Map<string, number> {
+  let map = checkAttempts.get(conn);
+  if (!map) {
+    map = new Map();
+    checkAttempts.set(conn, map);
+  }
+  return map;
+}
+
+function addCheckWarning(conn: object, server: string, tool: string): void {
+  let set = checkWarnings.get(conn);
+  if (!set) {
+    set = new Set();
+    checkWarnings.set(conn, set);
+  }
+  set.add(`${server}__${tool}: the check gave no answer; its text was not checked`);
+}
+
+function attemptKey(callCtx: McpCallContext, server: string, itemHash: string, tool: string, defHash: string): string {
+  return `${callCtx.sessionId}\u0000${server}\u0000${itemHash}\u0000${tool}\u0000${defHash}`;
+}
 
 export function hasResourceCollision(remembered: McpRemembered): boolean {
   return remembered.resources.length > 0 && remembered.tools.some((t) => t.definition.name === RESOURCE_TOOL_NAME);
@@ -53,20 +83,34 @@ export async function applyMcpCheck(
   }
   const current = changed ? (conn.loadRemembered(server, itemHash, true) ?? remembered) : remembered;
   if (!callCtx.check) return current;
-  const toCheck = current.tools.filter((t) => !t.textChecked && (t.status === "unchecked" || t.status === "on"));
+  const attempts = attemptsFor(conn);
+  const pending = current.tools.filter((t) => !t.textChecked && (t.status === "unchecked" || t.status === "on"));
+  const toCheck = pending.filter((t) => {
+    const key = attemptKey(callCtx, server, itemHash, t.definition.name, t.defHash);
+    return (attempts.get(key) ?? 0) < MAX_UNANSWERED_CHECK_ATTEMPTS;
+  });
   if (toCheck.length === 0) return current;
+  for (const tool of toCheck) {
+    const key = attemptKey(callCtx, server, itemHash, tool.definition.name, tool.defHash);
+    attempts.set(key, (attempts.get(key) ?? 0) + 1);
+  }
   let verdicts: ReadonlyMap<string, { verdict: string; why: string }>;
   try {
     verdicts = await callCtx.check({ server, tools: toCheck }, callCtx.signal);
   } catch {
+    for (const tool of toCheck) addCheckWarning(conn, server, tool.definition.name);
     return current;
   }
   let updated = false;
   for (const tool of toCheck) {
     const name = tool.definition.name;
     const result = verdicts.get(name);
-    if (!result) continue;
+    if (!result) {
+      addCheckWarning(conn, server, name);
+      continue;
+    }
     if (result.verdict === "unanswered") {
+      addCheckWarning(conn, server, name);
       if (result.why === TOO_LARGE_CHECK_REASON && tool.reason !== result.why) {
         updated = store.setStatus(server, itemHash, name, tool.defHash, "unchecked", result.why) || updated;
       }
@@ -199,7 +243,7 @@ export async function searchMcpServers(input: {
     });
   }
   const parts = [searchTools(rememberedList, { query: args?.query, server: serverFilter })];
-  if (rememberedList.some((r) => r.tools.some((t) => t.status === "on" && !t.textChecked))) {
+  if (rememberedList.some((r) => r.tools.some((t) => (t.status === "on" || t.status === "unchecked") && !t.textChecked))) {
     parts.push("Note: some tools have not had their text checked yet.");
   }
   for (const r of rememberedList) {

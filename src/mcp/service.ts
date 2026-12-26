@@ -27,6 +27,7 @@ import {
   hasResourceCollision,
   MAX_CONCURRENT_STARTS,
   MAX_GUIDE_DISPLAY_CHARS,
+  mcpCheckWarnings,
   runMcpCall,
   searchMcpServers,
 } from "./service-ops.ts";
@@ -234,7 +235,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       return out;
     },
 
-    warnings: () => [...shownWarnings, ...schemaWarnings],
+    warnings: () => [...shownWarnings, ...schemaWarnings, ...mcpCheckWarnings(conn)],
 
     rewrite(rawArgs): McpRewrite {
       if (!isPlainObject(rawArgs)) return { ok: false, message: "mcp_call arguments must be an object. Search with mcp_search first." };
