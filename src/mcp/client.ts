@@ -129,16 +129,21 @@ class McpClientImpl implements McpClient {
     return this.isClosed || this.transport.closed;
   }
 
-  list(signal?: AbortSignal): Promise<McpFullListing> {
-    return listMcpServer(
-      this.serverName,
-      this.protocol,
-      this.client,
-      this.transport,
-      this.limits,
-      () => this.closed,
-      signal,
-    );
+  async list(signal?: AbortSignal): Promise<McpFullListing> {
+    try {
+      return await listMcpServer(
+        this.serverName,
+        this.protocol,
+        this.client,
+        this.transport,
+        this.limits,
+        () => this.closed,
+        signal,
+      );
+    } catch (err) {
+      if (err instanceof McpConnectionLost) await this.terminate();
+      throw err;
+    }
   }
 
   async call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult> {
