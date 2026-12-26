@@ -201,6 +201,7 @@ export async function runExec(args: string[], io: ExecIO): Promise<number> {
     const created = await client.request<{ session: { sessionId: string } }>("sessions.create", {
       projectRoot: opts.projectRoot,
       mode: opts.mode,
+      attended: false,
       ...(opts.model !== undefined ? { model: opts.model } : {}),
     });
     sessionId = created.session.sessionId;

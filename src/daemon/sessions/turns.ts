@@ -8,6 +8,7 @@ import type { GraphExecutorOptions, PromptOrigin, PromptPart } from "../../graph
 import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
+import { openSkillSet } from "../../runtime/skills-home.ts";
 import type { ToolCatalog } from "../../tools/catalog.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -69,11 +70,32 @@ export function ensureTurnExecBase(deps: SessionDeps, session: SessionRecord, tu
   return turn.execBase;
 }
 
+function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegistry: ToolRegistry, attended: boolean) {
+  const toolNames = new Set(baseRegistry.tools.keys());
+  if (!session.skills) {
+    session.skills = openSkillSet({
+      stateDir: deps.stateDir,
+      projectRoot: session.projectRoot,
+      attended,
+      toolNames,
+    });
+  } else {
+    session.skills.refresh(toolNames);
+  }
+  const registry = deps.catalog.withSkill(baseRegistry, session.skills.hasSkillTool());
+  if (registry !== baseRegistry) {
+    session.skills.setToolNames(new Set(registry.tools.keys()));
+  }
+  return { skills: session.skills, registry };
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
+  const attended = session.mode !== "auto" && session.attended !== false;
   if (deps.providerFactory) {
-    const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, deps.catalog.base.version);
+    const { skills, registry } = ensureSessionSkills(deps, session, deps.catalog.base, attended);
+    const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
     return {
       mode: execMode(session),
       ...smartOpts(session),
@@ -82,7 +104,9 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
       projectRoot: session.projectRoot,
       stateDir: deps.stateDir,
       provider: deps.providerFactory(),
-      registry: deps.catalog.base,
+      registry,
+      skills,
+      attended,
       outsideRootPolicy,
       scratchDir,
       permissions: effectivePermissions(undefined, policy.status === "approved" ? policy.permissions : undefined),
@@ -91,7 +115,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
-  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, toolOpts.registry.version);
+  const { skills, registry } = ensureSessionSkills(deps, session, toolOpts.registry, attended);
+  const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
     mode: execMode(session),
@@ -103,6 +128,8 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     outsideRootPolicy,
     scratchDir,
     permissions,
+    skills,
+    attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
     ...(live.op.operatorInstructions ? { operatorInstructions: live.op.operatorInstructions } : {}),
@@ -110,6 +137,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     ...(live.op.approvalsAllow ? { approvalsAllow: live.op.approvalsAllow } : {}),
     ...(live.op.reviewer ? { reviewer: live.op.reviewer } : {}),
     ...toolOpts,
+    registry,
     ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
   };
 }

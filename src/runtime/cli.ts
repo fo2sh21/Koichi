@@ -47,6 +47,8 @@ import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectCla
 import { REWRITE_KINDS } from "../core/transcript.ts";
 import { effectiveCodeGraph } from "../config/code-graph-config.ts";
 import { resumeCodeGraphOpts } from "./resume-code-graph.ts";
+import { resumeSkillRegistry } from "./resume-skills.ts";
+import { openSkillSet } from "./skills-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -633,7 +635,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const { op, primaryId, modelOpts, quota } = live;
       warnIfProviderSwitched(db, runId, primaryId);
       const resumeTools = resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode));
-      const policy = loadProjectPolicy(stateDir, projectRoot, (resumeTools.registry ?? catalog.base).version);
+      const baseResumeReg = resumeTools.registry ?? catalog.base;
+      const resumeSkills = openSkillSet({ stateDir, projectRoot, attended: false, toolNames: new Set(baseResumeReg.tools.keys()) });
+      const resumeReg = resumeSkillRegistry(catalog, db, stateDir, runId, baseResumeReg, resumeSkills);
+      if (resumeReg !== baseResumeReg) resumeSkills.setToolNames(new Set(resumeReg.tools.keys()));
+      const policy = loadProjectPolicy(stateDir, projectRoot, resumeReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       const res = await resumeGraph(db, runId, {
         mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -642,6 +648,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
         stateDir,
         harnessRoot,
+        skills: resumeSkills,
+        attended: false,
         approvePlan,
         approveAmendment,
         ackDrift,
@@ -659,6 +667,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
         ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
         ...resumeTools,
+        registry: resumeReg,
         permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
         budgetGrant: {
           ...(grantSteps !== undefined ? { grantSteps } : {}),

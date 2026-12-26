@@ -7,6 +7,7 @@ import { enableWorkspaceWatching } from "../core/store/watcher.ts";
 import type { ToolCatalog } from "../tools/catalog.ts";
 import { startDaemon } from "./server.ts";
 import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
+import { skillOutsideItemsForProject } from "../runtime/skills-home.ts";
 
 export interface ServeOptions {
   catalog: ToolCatalog;
@@ -33,6 +34,7 @@ export async function runServeCommand(opts: ServeOptions): Promise<{ exitCode: n
       db,
       stdio: opts.stdio,
       idleExitMs: opts.idleExitMs,
+      outsideItems: (projectRoot) => skillOutsideItemsForProject(stateDir, projectRoot),
     });
   } catch (e) {
     if (ownedDb) {

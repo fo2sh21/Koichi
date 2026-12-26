@@ -4,6 +4,7 @@ import { catalogExecOpts } from "../tools/code-graph-registry.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { loadCliOperatorConfig, type CliOperatorConfig } from "./operator-setup.ts";
+import { openSkillSet } from "./skills-home.ts";
 
 export type CliConfigLoad =
   | { ok: true; op: CliOperatorConfig }
@@ -33,5 +34,11 @@ export function loadProjectRegistry(
   const loaded = loadCliConfigOrError(stateDir, projectRoot, catalog.knownTools);
   if (!loaded.ok) return loaded;
   const { op } = loaded;
-  return { ok: true, registry: catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry };
+  const baseRegistry = catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry;
+  const skills = openSkillSet({ stateDir, projectRoot, attended: false, toolNames: new Set(baseRegistry.tools.keys()) });
+  try {
+    return { ok: true, registry: catalog.withSkill(baseRegistry, skills.hasSkillTool()) };
+  } finally {
+    skills.close();
+  }
 }

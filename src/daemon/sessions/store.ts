@@ -1,4 +1,5 @@
 import type { ToolRegistry } from "../../tools/registry.ts";
+import type { SkillSet } from "../../skills/skill-set.ts";
 import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { appendEvent, readRun, scrubSecrets, setRunStatus, startRun } from "../../core/event-log.ts";
@@ -85,6 +86,10 @@ export interface SessionRecord {
   lastTurnEnd: number;
   /** The registry of the session's latest turn; asks and rewinds judge its tools by it. */
   registry?: ToolRegistry;
+  /** False when opened by an unattended client such as koichi exec. */
+  attended?: boolean;
+  /** Session SkillSet, refreshed at the start of each turn. */
+  skills?: SkillSet;
 }
 
 export interface SessionCreate {
@@ -93,6 +98,7 @@ export interface SessionCreate {
   mode: SessionMode;
   model?: string;
   effort?: SessionRecord["effort"];
+  attended?: boolean;
 }
 
 export interface SessionListQuery {
@@ -161,6 +167,17 @@ export class SessionStore implements SessionResolver {
     rec.lastRead = row.last_read;
     rec.lastTurnEnd = row.last_turn_end;
     rec.pendingCompact = row.compact_pending === 1;
+    if (rec.attended === undefined) {
+      try {
+        const created = readRun(this.db, rec.sessionId).find((e) => e.kind === "session.created");
+        if (created) {
+          const parsed = JSON.parse(created.payload) as { attended?: unknown };
+          rec.attended = parsed.attended !== false;
+        }
+      } catch {
+        rec.attended = true;
+      }
+    }
     return rec;
   }
 
@@ -178,6 +195,7 @@ export class SessionStore implements SessionResolver {
         ...(init.title !== undefined ? { title: init.title } : {}),
         ...(init.model !== undefined ? { model: init.model } : {}),
         ...(init.effort !== undefined ? { effort: init.effort } : {}),
+        ...(init.attended === false ? { attended: false } : {}),
       },
       { actor: "user" },
     );

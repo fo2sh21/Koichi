@@ -45,6 +45,7 @@ export const SessionsCreateParams = z.strictObject({
   mode: Mode,
   model: z.string().min(1).max(256).optional(),
   effort: Effort.optional(),
+  attended: z.boolean().optional(),
 });
 export const SessionsCreateResult = z.strictObject({ session: Session });
 
