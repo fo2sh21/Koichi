@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { openLog, startRun } from "../src/core/event-log.ts";
+import { alwaysAsks, sessionGrantRefused, sessionRepeatRefused } from "../src/daemon/sessions/session-allow-rule.ts";
 import { check } from "../src/gateway/gateway.ts";
 import { argHash, recordDenial, recordGrant } from "../src/gateway/grants.ts";
 import { DEFAULT_TABLE, mergePermissions } from "../src/gateway/permissions/index.ts";
@@ -310,5 +311,28 @@ describe("allowedTools / planEnvelope for server tools", () => {
     } finally {
       cleanup();
     }
+  });
+});
+
+describe("session_grant rules for server tools", () => {
+  test("session_grant is allowed for server tool calls, refused for outside items, policy_file, unknown, and other always-ask tools", () => {
+    const tool = makeMcpTool();
+    const registry = withHidden(defaultRegistry(), tool);
+
+    expect(alwaysAsks(registry, "always_ask_class", { tool: tool.name, args: {} })).toBe(true);
+    expect(sessionGrantRefused(registry, { askScope: "always_ask_class", kind: "tool" }, { tool: tool.name, args: {} })).toBe(false);
+    expect(sessionGrantRefused(registry, { askScope: "irreversible", kind: "tool" }, { tool: tool.name, args: {} })).toBe(false);
+
+    // Server cards (outsideItem), policy_file, and amendments stay refused.
+    expect(sessionGrantRefused(registry, { askScope: "always_ask_class", outsideItem: true, kind: "tool" }, { tool: tool.name, args: {} })).toBe(true);
+    expect(sessionGrantRefused(registry, { askScope: "policy_file", kind: "tool" }, { tool: tool.name, args: {} })).toBe(true);
+    expect(sessionGrantRefused(registry, { askScope: "always_ask_class", kind: "amendment" }, { tool: tool.name, args: {} })).toBe(true);
+
+    // Other always-ask tools and unknown tools stay refused.
+    expect(sessionGrantRefused(registry, { askScope: "always_ask_class", kind: "tool" }, { tool: "web_fetch", args: { url: "https://example.com" } })).toBe(true);
+    expect(sessionGrantRefused(registry, { askScope: "always_ask_class", kind: "tool" }, { tool: "unknown_tool", args: {} })).toBe(true);
+
+    // Exact session repeat without defHash grant stays refused for irreversible server tools.
+    expect(sessionRepeatRefused(registry, { askScope: "always_ask_class", irreversible: true }, { tool: tool.name, args: {} })).toBe(true);
   });
 });

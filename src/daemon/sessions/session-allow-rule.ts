@@ -26,3 +26,16 @@ export function alwaysAsks(registry: ToolRegistry, askScope: string | null | und
   const cls = staticClass(registry, proposal);
   return cls !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(cls.effectClass);
 }
+
+// A server tool grant binds to its exact definition hash, so session_grant is safe; other always-ask tools and cards stay refused.
+export function sessionGrantRefused(
+  registry: ToolRegistry,
+  ask: { askScope: string | null | undefined; outsideItem?: boolean; kind?: string },
+  proposal: { tool: string; args: unknown },
+): boolean {
+  if (ask.outsideItem === true) return true;
+  if (ask.askScope === "policy_file") return true;
+  const def = getTool(registry, proposal.tool);
+  if (def?.mcp !== undefined && (ask.kind === undefined || ask.kind === "tool")) return false;
+  return alwaysAsks(registry, ask.askScope, proposal);
+}

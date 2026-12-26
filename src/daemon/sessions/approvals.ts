@@ -9,7 +9,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
 import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
-import { alwaysAsks, sessionRepeatRefused } from "./session-allow-rule.ts";
+import { sessionGrantRefused, sessionRepeatRefused } from "./session-allow-rule.ts";
 import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import type { PendingAsk, SessionRecord } from "./store.ts";
@@ -126,8 +126,12 @@ function refuseAnswer(
 
 type Proposal = { tool: string; args: unknown };
 
-function alwaysAsksFor(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
-  return pend.outsideItem !== undefined || alwaysAsks(registry, pend.askScope, proposal);
+function sessionGrantRefusedFor(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
+  return sessionGrantRefused(
+    registry,
+    { askScope: pend.askScope, outsideItem: pend.outsideItem !== undefined, kind: pend.kind },
+    proposal,
+  );
 }
 
 function repeatRefused(registry: ToolRegistry, pend: PendingAsk, proposal: Proposal): boolean {
@@ -165,7 +169,7 @@ export async function respondApproval(
   const humanOnly = isHumanOnlyAsk(pend);
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
-    const refused = params.decision === "session" ? repeatRefused : alwaysAsksFor;
+    const refused = params.decision === "session" ? repeatRefused : sessionGrantRefusedFor;
     if (!proposal || refused(sessionRegistry(deps, session), pend, proposal)) {
       throttleRejection(deps, session, params.askId, provenance, ctx);
       try {
