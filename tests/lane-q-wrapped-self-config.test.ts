@@ -132,4 +132,35 @@ describe("wrapped shell self_config detection", () => {
     const cmd = "sh -c \"cat <<'EOF' > .agents/skills/s/SKILL.md # it's ok\r\nit's evil\r\nEOF\r\n\"";
     expect(classifyCommand(cmd, { projectRoot: root }).effectClass).toBe("self_config");
   });
+
+  test("keeps shell-fed heredoc bodies, arithmetic shifts, and unclosed heredocs visible", () => {
+    const { root } = scratch();
+    const shellFed = [
+      "bash -c 'bash <<EOF\ncp a AGENTS.md\nEOF'",
+      "bash -c 'bash <<EOF\necho x > AGENTS.md\nEOF'",
+      "bash -c 'bash <<EOF\ntee AGENTS.md\nEOF'",
+      "bash -c 'cat <<EOF | sh\ncp a AGENTS.md\nEOF'",
+      "bash -c 'cat <<EOF | /bin/bash\necho x > AGENTS.md\nEOF'",
+      "bash -c 'cat <<EOF | sh.exe\ntee AGENTS.md\nEOF'",
+      "bash -c 'env FOO=1 sh <<EOF\ncp a AGENTS.md\nEOF'",
+      "bash -c 'sudo -u root dash <<EOF\necho x > AGENTS.md\nEOF'",
+      "bash -c 'echo $((1<<2))\necho x > AGENTS.md'",
+      "bash -c 'echo $((1 + (2 << 3)))\necho x > AGENTS.md'",
+      "bash -c 'cat <<EOF > notes.txt\necho x > AGENTS.md'",
+    ];
+    for (const command of shellFed) {
+      expect([command, runCmdWriteTargetDetails({ command }, root).map((t) => t.path)]).toEqual([
+        command,
+        expect.arrayContaining([join(root, "AGENTS.md")]),
+      ]);
+      expect([command, classifyCommand(command, { projectRoot: root }).effectClass]).toEqual([command, "self_config"]);
+    }
+
+    const dataDoc = "bash -c 'cat <<EOF > notes.txt\ncp a AGENTS.md\necho x > AGENTS.md\ntee AGENTS.md\nEOF'";
+    expect(runCmdWriteTargetDetails({ command: dataDoc }, root).map((t) => t.path)).toEqual([join(root, "notes.txt")]);
+    expect(classifyCommand(dataDoc, { projectRoot: root }).effectClass).toBe("opaque");
+
+    const commentOnly = "bash -c '# cat <<EOF | sh\necho hi'";
+    expect(runCmdWriteTargetDetails({ command: commentOnly }, root)).toEqual([]);
+  });
 });

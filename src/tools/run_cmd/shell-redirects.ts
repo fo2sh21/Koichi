@@ -1,3 +1,6 @@
+import { POSIX_SHELLS } from "./keystore-unwrap.ts";
+import { exeBaseOf } from "./table.ts";
+
 export type ShellKind = "posix" | "cmd" | "powershell" | "other";
 
 const NO_FILE = new Set(["/dev/null", "/dev/stdout", "/dev/stderr", "nul", "$null"]);
@@ -59,21 +62,54 @@ function wordAt(text: string, from: number, shell: ShellKind): { word: string; e
   return { word: text.slice(start, i), end: i };
 }
 
-function consumeHeredocs(script: string, from: number, docs: readonly { delim: string; stripTabs: boolean }[]): number {
+function headerRunsShell(headerLine: string): boolean {
+  for (const raw of headerLine.split(/[\s;|&(){}<>]+/)) {
+    if (!raw) continue;
+    const tok = unescapePosixWord(raw);
+    if (tok !== "" && POSIX_SHELLS.has(exeBaseOf(tok))) return true;
+  }
+  return false;
+}
+
+function findHeredocEnd(
+  script: string,
+  from: number,
+  delim: string,
+  stripTabs: boolean,
+): { lineStart: number; lineEnd: number } | null {
   let i = from;
+  while (i < script.length) {
+    const lineStart = i;
+    let end = i;
+    while (end < script.length && script[end] !== "\n" && script[end] !== "\r") end++;
+    const line = script.slice(lineStart, end);
+    const cmp = stripTabs ? line.replace(/^\t+/, "") : line;
+    i = end;
+    if (script[i] === "\r" && script[i + 1] === "\n") i += 2;
+    else if (script[i] === "\n" || script[i] === "\r") i += 1;
+    if (cmp === delim) return { lineStart, lineEnd: i };
+  }
+  return null;
+}
+
+function processHeredocs(
+  script: string,
+  from: number,
+  docs: readonly { delim: string; stripTabs: boolean }[],
+  keepBody: boolean,
+): { script: string; next: number } {
+  let src = script;
+  let cursor = from;
   for (const doc of docs) {
-    while (i < script.length) {
-      let end = i;
-      while (end < script.length && script[end] !== "\n" && script[end] !== "\r") end++;
-      const line = script.slice(i, end);
-      const cmp = doc.stripTabs ? line.replace(/^\t+/, "") : line;
-      i = end;
-      if (script[i] === "\r" && script[i + 1] === "\n") i += 2;
-      else if (script[i] === "\n" || script[i] === "\r") i += 1;
-      if (cmp === doc.delim) break;
+    const found = findHeredocEnd(src, cursor, doc.delim, doc.stripTabs);
+    if (found === null) continue;
+    if (keepBody) {
+      src = src.slice(0, found.lineStart) + src.slice(found.lineEnd);
+    } else {
+      cursor = found.lineEnd;
     }
   }
-  return i;
+  return { script: src, next: cursor };
 }
 
 function appendSep(out: string, script: string, i: number, shell: ShellKind): string {
@@ -83,87 +119,144 @@ function appendSep(out: string, script: string, i: number, shell: ShellKind): st
   return out + (more ? " ; " : " ");
 }
 
+function looksLikeArithStart(script: string, i: number): boolean {
+  if (script[i] === "$" && script[i + 1] === "(" && script[i + 2] === "(") return true;
+  if (script[i] !== "(" || script[i + 1] !== "(") return false;
+  if (i > 0 && !/[\s;|&({]/.test(script[i - 1]!)) return false;
+  let depth = 2;
+  for (let j = i + 2; j < script.length; j++) {
+    const ch = script[j]!;
+    if (ch === ";" || ch === "\n" || ch === "\r") return false;
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) return script[j - 1] === ")";
+    }
+  }
+  return false;
+}
+
 export function redirectsAsTee(script: string, shell: ShellKind = "posix"): string {
+  let src = script;
   let out = "";
   let quote = "";
+  let headerLine = "";
+  let arithDepth = 0;
   const pendingHeredocs: { delim: string; stripTabs: boolean }[] = [];
-  for (let i = 0; i < script.length; i++) {
-    const c = script[i]!;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
     if (quote !== "") {
       out += c;
-      if (c === "\\" && quote === '"' && i + 1 < script.length) out += script[++i]!;
-      else if (c === quote) quote = "";
+      headerLine += c;
+      if (c === "\\" && quote === '"' && i + 1 < src.length) {
+        const next = src[++i]!;
+        out += next;
+        headerLine += next;
+      } else if (c === quote) quote = "";
       continue;
     }
-    if (shell === "posix" && c === "\\" && i + 1 < script.length) {
-      const next = script[i + 1]!;
+    if (shell === "posix" && c === "\\" && i + 1 < src.length) {
+      const next = src[i + 1]!;
       out += /[A-Za-z0-9._~\/+-]/.test(next) ? next : c + next;
+      headerLine += c + next;
       i++;
       continue;
     }
     if ((shell === "posix" || shell === "powershell") && c === "#") {
-      if (i === 0 || /[\s;|&(){}<>]/.test(script[i - 1]!)) {
-        while (i + 1 < script.length && script[i + 1] !== "\n" && script[i + 1] !== "\r") i++;
+      if (i === 0 || /[\s;|&(){}<>]/.test(src[i - 1]!)) {
+        while (i + 1 < src.length && src[i + 1] !== "\n" && src[i + 1] !== "\r") i++;
         continue;
       }
     }
     if (c === "'" || c === '"') {
       quote = c;
       out += c;
+      headerLine += c;
       continue;
     }
-    if (c === "\n" || c === "\r") {
-      if (c === "\r" && script[i + 1] === "\n") i++;
-      if (pendingHeredocs.length > 0) {
-        const docs = pendingHeredocs.splice(0);
-        const next = consumeHeredocs(script, i + 1, docs);
-        out = appendSep(out, script, next - 1, shell);
-        i = next - 1;
+    if (shell === "posix") {
+      if (arithDepth > 0) {
+        if (c === "(") arithDepth++;
+        else if (c === ")") arithDepth--;
+        if (c !== "\n" && c !== "\r") {
+          out += c;
+          headerLine += c;
+          continue;
+        }
+      } else if (looksLikeArithStart(src, i)) {
+        if (c === "$") {
+          out += "$((";
+          headerLine += "$((";
+          i += 2;
+        } else {
+          out += "((";
+          headerLine += "((";
+          i += 1;
+        }
+        arithDepth = 2;
         continue;
       }
-      out = appendSep(out, script, i, shell);
+    }
+    if (c === "\n" || c === "\r") {
+      if (c === "\r" && src[i + 1] === "\n") i++;
+      if (pendingHeredocs.length > 0) {
+        const docs = pendingHeredocs.splice(0);
+        const keepBody = headerRunsShell(headerLine);
+        headerLine = "";
+        const res = processHeredocs(src, i + 1, docs, keepBody);
+        src = res.script;
+        out = appendSep(out, src, res.next - 1, shell);
+        i = res.next - 1;
+        continue;
+      }
+      headerLine = "";
+      out = appendSep(out, src, i, shell);
       continue;
     }
     if (shell === "powershell") {
       if (c === "{" || c === "}") {
-        out = appendSep(out, script, i, shell);
+        out = appendSep(out, src, i, shell);
         continue;
       }
-      if (c === "&" && script[i + 1] !== "&" && script[i - 1] !== ">" && script[i - 1] !== "<") {
+      if (c === "&" && src[i + 1] !== "&" && src[i - 1] !== ">" && src[i - 1] !== "<") {
         out += " ";
         continue;
       }
     }
     if (c === "<") {
-      if (shell === "posix" && script[i + 1] === "<" && script[i + 2] !== "<") {
-        const stripTabs = script[i + 2] === "-";
-        const { word, end } = wordAt(script, i + (stripTabs ? 3 : 2), shell);
+      if (shell === "posix" && src[i + 1] === "<" && src[i + 2] !== "<") {
+        const stripTabs = src[i + 2] === "-";
+        const { word, end } = wordAt(src, i + (stripTabs ? 3 : 2), shell);
         const delim = unescapePosixWord(word);
         if (delim !== "") {
           pendingHeredocs.push({ delim, stripTabs });
           out += " ";
+          headerLine += src.slice(i, end);
           i = end - 1;
           continue;
         }
       }
       out += " ";
+      headerLine += c;
       continue;
     }
     if (c !== ">") {
       out += c;
+      headerLine += c;
       continue;
     }
     out = out.replace(/(^|\s)(?:\d+|&|\*)$/, "$1");
     if (out.endsWith("&") && !out.endsWith("&&")) out = out.slice(0, -1);
-    if (script[i + 1] === ">") i++;
-    if (script[i + 1] === "|") i++;
-    const dup = script[i + 1] === "&";
-    const { word, end } = wordAt(script, i + (dup ? 2 : 1), shell);
+    if (src[i + 1] === ">") i++;
+    if (src[i + 1] === "|") i++;
+    const dup = src[i + 1] === "&";
+    const { word, end } = wordAt(src, i + (dup ? 2 : 1), shell);
     const bare = (shell === "posix" ? unescapePosixWord(word) : word.replace(/^["']|["']$/g, "")).toLowerCase();
     if (word !== "" && !(dup && /^(?:\d+-?|-)$/.test(bare)) && !NO_FILE.has(bare)) {
       const target = formatTargetWord(word, shell);
       out += `${out.trim() === "" || /[;|&(]\s*$/.test(out) ? "" : " |"} tee ${target} `;
     } else out += " ";
+    headerLine += " " + word;
     i = end - 1;
   }
   return out;
