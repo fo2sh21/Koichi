@@ -9,7 +9,7 @@ import {
   type EffectClass,
 } from "../contracts.ts";
 import { inExtraRoot } from "../paths.ts";
-import { mapMsysWinPath } from "../path-policy.ts";
+import { isDotGitWritePath, isSelfConfigWritePath, mapMsysWinPath } from "../path-policy.ts";
 import { stageReadPathOperands } from "./operands.ts";
 import { parseCommand } from "./parse.ts";
 import { isHarnessCli } from "./channel-deny.ts";
@@ -17,12 +17,14 @@ import { outwardEffects } from "./outward-effects.ts";
 import { unparsedPathArgs } from "./outside-args.ts";
 import { classifyStage, exeBaseOf, grantArity } from "./table.ts";
 import { isVercelExe, vercelGrantKey, vercelOutsideWritePaths } from "./vercel.ts";
+import { runCmdWriteTargetDetails } from "./write-targets.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 
 export interface RunCmdClassifyContext {
   projectRoot: string;
   cwd?: string;
   extraRoots?: readonly string[];
+  harnessRoot?: string;
 }
 
 function rootOf(projectRoot: string): string {
@@ -130,7 +132,19 @@ export function classifyCommand(text: string, ctx: RunCmdClassifyContext): Class
   const grantKey = isVercelExe(strictestExe)
     ? vercelGrantKey(strictestExe, strictest.slice(1))
     : `run_cmd:${strictest.slice(0, grantArity(strictestExe)).join(" ")}`;
+  const wrappedSelfConfig =
+    effectClass === "opaque" &&
+    runCmdWriteTargetDetails({ command: text, ...(cwd !== undefined ? { cwd } : {}) }, ctx.projectRoot).some((target) =>
+      [target.path, ...(target.folderTarget === undefined ? [] : [target.folderTarget])].some(
+        (path) => isSelfConfigWritePath(path, ctx.harnessRoot) || isDotGitWritePath(path),
+      ),
+    );
   outward.delete(effectClass);
+  if (wrappedSelfConfig) {
+    effectClass = "self_config";
+    outward.delete("self_config");
+    outward.add("opaque");
+  }
   return {
     effectClass,
     readOnly,

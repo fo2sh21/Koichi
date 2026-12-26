@@ -147,9 +147,14 @@ export async function startBackground(args: unknown, ctx: ToolContext): Promise<
   const parsed = parseCommand(command);
   if (!parsed.ok) throw new Error(`cannot run an unparseable command: ${parsed.reason}`);
   const cwdInput = typeof rec.cwd === "string" && rec.cwd.length > 0 ? rec.cwd : undefined;
-  const classification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd: cwdInput, ...(ctx.scratchDir ? { extraRoots: [ctx.scratchDir] } : {}) });
-  if (classification.effectClass === "opaque" && !ctx.approvedBy) {
-    throw new Error("effect class 'opaque' requires approval");
+  const classification = classifyCommand(command, {
+    projectRoot: ctx.projectRoot,
+    cwd: cwdInput,
+    ...(ctx.scratchDir ? { extraRoots: [ctx.scratchDir] } : {}),
+    ...(ctx.harnessRoot ? { harnessRoot: ctx.harnessRoot } : {}),
+  });
+  if ((classification.effectClass === "opaque" || classification.effectClass === "self_config") && !ctx.approvedBy) {
+    throw new Error(`effect class '${classification.effectClass}' requires approval`);
   }
   let cwd = ctx.projectRoot;
   if (cwdInput !== undefined) {

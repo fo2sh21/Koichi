@@ -23,6 +23,7 @@ import { channelDenyReason } from "./channel-deny.ts";
 import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
+import { runCmdWriteTargetDetails } from "./write-targets.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 import { foldCommandOutput, runRunCmd } from "./exec.ts";
 import { isWinSlashSwitch, recursiveWalkTargets, resolveOperandAbs, stageOperandCandidates } from "./operands.ts";
@@ -132,6 +133,14 @@ function uniqueStrings(values: readonly string[]): string[] {
   return out;
 }
 
+function selfConfigWriteTargets(args: unknown, projectRoot: string, cwdAbs?: string): string[] {
+  const rec = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+  const input = cwdAbs === undefined ? args : { ...rec, cwd: cwdAbs };
+  return runCmdWriteTargetDetails(input, projectRoot).flatMap((target) =>
+    target.folderTarget === undefined ? [target.path] : [target.path, target.folderTarget],
+  );
+}
+
 function checkRunCmd(
   args: unknown,
   projectRoot: string,
@@ -227,6 +236,7 @@ function checkRunCmd(
     return { reason: `cannot run an unparseable command: ${parsed.reason}` };
   }
   let selfConfig = false;
+  let selfConfigFromWrap = false;
   let irreversible = false;
   for (const stage of parsed.chain.stages) {
     if (gitDestroysWork(stage.argv, cwdAbs)) irreversible = true;
@@ -302,6 +312,15 @@ function checkRunCmd(
       }
     }
   }
+  if (!selfConfig) {
+    for (const target of selfConfigWriteTargets(args, projectRoot, cwdAbs)) {
+      if (memoSelfConfigWrite(target) || memoDotGitWrite(target)) {
+        selfConfig = true;
+        selfConfigFromWrap = true;
+        break;
+      }
+    }
+  }
   let size = 0;
   let exists = true;
   try {
@@ -310,7 +329,15 @@ function checkRunCmd(
     size = 0;
     exists = false;
   }
-  return { abs: cwdAbs, size, exists, ...base, ...(selfConfig ? { effectiveEffectClass: "self_config" as const } : {}), ...(irreversible ? { reversibility: "irreversible" as const } : {}) };
+  const keepDetachedPersistent = selfConfigFromWrap && rec.background === "detached";
+  return {
+    abs: cwdAbs,
+    size,
+    exists,
+    ...base,
+    ...(selfConfig && !keepDetachedPersistent ? { effectiveEffectClass: "self_config" as const } : {}),
+    ...(irreversible ? { reversibility: "irreversible" as const } : {}),
+  };
 }
 
 export const runCmdTool: ToolDef = {
@@ -331,10 +358,22 @@ export const runCmdTool: ToolDef = {
     }
     const command = rec.command as string;
     const cwd = typeof rec.cwd === "string" ? rec.cwd : undefined;
-    const baseClassification = classifyCommand(command, { projectRoot: ctx.projectRoot, cwd, ...(ctx.extraProjectRoots ? { extraRoots: ctx.extraProjectRoots } : {}) });
+    const baseClassification = classifyCommand(command, {
+      projectRoot: ctx.projectRoot,
+      cwd,
+      ...(ctx.extraProjectRoots ? { extraRoots: ctx.extraProjectRoots } : {}),
+      ...(ctx.harnessRoot ? { harnessRoot: ctx.harnessRoot } : {}),
+    });
     if (rec.background === "run" || rec.background === "detached") delete baseClassification.outsideReadOnly;
     if (rec.background === "detached") {
-      return { ...baseClassification, effectClass: "persistent_effect", readOnly: false };
+      const alsoEffects = new Set(baseClassification.alsoEffects ?? []);
+      if (baseClassification.effectClass === "self_config") alsoEffects.add("self_config");
+      return {
+        ...baseClassification,
+        effectClass: "persistent_effect",
+        readOnly: false,
+        ...(alsoEffects.size > 0 ? { alsoEffects: [...alsoEffects] } : {}),
+      };
     }
     if (rec.background === "run") {
       return { ...baseClassification, readOnly: false };

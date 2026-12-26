@@ -12,6 +12,7 @@ const MAX_UNWRAP_DEPTH = 5;
 export interface RunCmdWriteTarget {
   path: string;
   wholeTree: boolean;
+  folderTarget?: string;
 }
 
 type Cwd = string | null;
@@ -331,7 +332,8 @@ function addTargets(raws: readonly RawWriteTarget[], cwd: Cwd, out: RunCmdWriteT
     const base = raw.base === undefined ? cwd : resolveTarget(cwd, raw.base);
     const path = resolveTarget(base, raw.path);
     if (path === null) continue;
-    out.push({ path, wholeTree: raw.wholeTree });
+    const folderTarget = raw.folderTarget === undefined ? null : resolveTarget(base, raw.folderTarget);
+    out.push({ path, wholeTree: raw.wholeTree, ...(folderTarget !== null ? { folderTarget } : {}) });
   }
 }
 
