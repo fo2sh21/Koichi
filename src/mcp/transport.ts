@@ -1,7 +1,7 @@
 import type { JSONRPCMessage, Transport, TransportSendOptions } from "@modelcontextprotocol/client";
 import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
-import type { OutsideProcess } from "../outside/process.ts";
+import type { CallLimits, OutsideProcess } from "../outside/process.ts";
 
 export const DEFAULT_MAX_LINE_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_MAX_CONSECUTIVE_NON_JSON = 20;
@@ -36,6 +36,7 @@ export class LauncherTransport implements Transport {
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;
+  onMessageWritten?: (message: JSONRPCMessage) => void;
 
   private readonly opts: LauncherTransportOptions;
   private readonly maxLineBytes: number;
@@ -73,6 +74,11 @@ export class LauncherTransport implements Transport {
     this.proc?.ready();
   }
 
+  watchCall<T>(answer: Promise<T>, limits: CallLimits): Promise<T> {
+    if (!this.proc) return answer;
+    return this.proc.call(answer, limits);
+  }
+
   async start(): Promise<void> {
     if (this.started) throw new Error("MCP transport was already started");
     if (this.closing || this.isClosed) throw new Error(this.reason ?? "MCP connection is closed");
@@ -94,6 +100,7 @@ export class LauncherTransport implements Transport {
       throw new Error(this.reason ?? "MCP connection is closed");
     }
     this.proc.write(`${JSON.stringify(message)}\n`);
+    this.onMessageWritten?.(message);
   }
 
   close(): Promise<void> {

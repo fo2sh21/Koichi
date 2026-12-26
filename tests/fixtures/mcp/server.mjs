@@ -181,8 +181,15 @@ function send(msg) {
   writeRawLine(JSON.stringify(msg));
 }
 
-function replyResult(id, result) {
-  const payload = era === "modern" ? { _meta: {}, resultType: "complete", ...result } : result;
+function replyResult(id, result, cacheable = false) {
+  const payload = era === "modern"
+    ? {
+        _meta: {},
+        resultType: "complete",
+        ...(cacheable ? { ttlMs: 0, cacheScope: "private" } : {}),
+        ...result,
+      }
+    : result;
   send({ jsonrpc: "2.0", id, result: payload });
 }
 
@@ -359,8 +366,9 @@ async function handleToolCall(msg) {
 
   const delay = typeof args.delayMs === "number" ? args.delayMs : opts.replyDelayMs;
   const progressCount = typeof args.progressCount === "number" ? args.progressCount : opts.progressCount;
+  const progressIntervalMs = typeof args.progressIntervalMs === "number" ? args.progressIntervalMs : opts.progressIntervalMs;
   if (progressCount > 0) {
-    await emitProgress(progressToken, progressCount, opts.progressIntervalMs);
+    await emitProgress(progressToken, progressCount, progressIntervalMs);
   }
   if (delay > 0) {
     await new Promise((r) => setTimeout(r, delay));
@@ -395,7 +403,7 @@ async function handleMessage(msg) {
       id,
       result: {
         _meta: {
-          "io.modelcontextprotocol/server-info": { name: "fixture-server", version: "1.0.0" },
+          "io.modelcontextprotocol/serverInfo": { name: "fixture-server", version: "1.0.0" },
         },
         resultType: "complete",
         supportedVersions: [opts.modernVersion],
@@ -428,10 +436,14 @@ async function handleMessage(msg) {
       return;
     }
     const page = paginate(config.tools, params?.cursor);
-    replyResult(id, {
-      tools: page.items,
-      ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-    });
+    replyResult(
+      id,
+      {
+        tools: page.items,
+        ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+      },
+      true,
+    );
     return;
   }
 
@@ -441,10 +453,14 @@ async function handleMessage(msg) {
       return;
     }
     const page = paginate(config.resources, params?.cursor);
-    replyResult(id, {
-      resources: page.items,
-      ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-    });
+    replyResult(
+      id,
+      {
+        resources: page.items,
+        ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+      },
+      true,
+    );
     return;
   }
 
@@ -454,10 +470,14 @@ async function handleMessage(msg) {
       return;
     }
     const page = paginate(config.resourceTemplates, params?.cursor);
-    replyResult(id, {
-      resourceTemplates: page.items,
-      ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
-    });
+    replyResult(
+      id,
+      {
+        resourceTemplates: page.items,
+        ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
+      },
+      true,
+    );
     return;
   }
 
@@ -474,9 +494,13 @@ async function handleMessage(msg) {
       return;
     }
     const uri = params?.uri ?? "";
-    replyResult(id, {
-      contents: [{ uri, mimeType: "text/plain", text: `content of ${uri}` }],
-    });
+    replyResult(
+      id,
+      {
+        contents: [{ uri, mimeType: "text/plain", text: `content of ${uri}` }],
+      },
+      true,
+    );
     return;
   }
 
