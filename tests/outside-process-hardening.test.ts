@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { registerLoadedSecret } from "../src/core/scrub.ts";
 import { OutsideProcess } from "../src/outside/process.ts";
 
 let base: string;
@@ -67,4 +68,15 @@ test("stop clears its five second wait timer once the program is gone", async ()
     globalThis.clearTimeout = realClearTimeout;
   }
   expect(pending.size).toBe(0);
+});
+
+test("stderrTail scrubs secrets and copies the tail bytes", async () => {
+  const secret = "hardening-secret-value-98765";
+  registerLoadedSecret(secret);
+  const p = start(`process.stderr.write("leak ${secret} end\\n");`, "stderr-secret.js");
+  await p.exited;
+  const tail = p.stderrTail();
+  expect(tail).not.toContain(secret);
+  expect(tail).toContain("[REDACTED:VALUE]");
+  expect(tail).toContain("end");
 });

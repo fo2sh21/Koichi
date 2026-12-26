@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
 
 const STDERR_KEEP = 16_384;
@@ -99,7 +100,7 @@ export class OutsideProcess {
       if (this.ended === null) spec.onOutput(chunk);
     });
     this.child.stderr!.on("data", (chunk: Buffer) => {
-      this.stderr = Buffer.concat([this.stderr, chunk]).subarray(-STDERR_KEEP);
+      this.stderr = Buffer.from(Buffer.concat([this.stderr, chunk]).subarray(-STDERR_KEEP));
       if (this.ended !== null) return;
       if (this.watchers.size > 0) {
         for (const watcher of this.watchers) watcher.stderr(chunk.length);
@@ -125,7 +126,8 @@ export class OutsideProcess {
   }
 
   stderrTail(): string {
-    return this.stderr.toString("utf8");
+    const copy = Buffer.from(this.stderr);
+    return scrubStringWithFlag(copy.toString("utf8")).out;
   }
 
   ready(): void {
