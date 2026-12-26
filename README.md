@@ -30,7 +30,8 @@ Seven milestones are built, and the last digit counts them. The bigger half of t
 | Context engineering for long runs | Working |
 | Smart mode, where a second model reviews risky calls | Working, being extended |
 | Skills and guides | Working |
-| Hooks, MCP and language servers | Next, not built yet |
+| MCP servers that run on this computer | Working |
+| Hooks and language servers | Next, not built yet |
 | Teams of agents, custom workflows, many devices | Planned, not built yet |
 
 ## What works today
@@ -297,6 +298,12 @@ koichi skills test <name>           # run evals/evals.json with and without the 
 In a session, `/name args` calls a skill directly. You can also define guides in your user config, and `AGENTS.md` files in subfolders apply to work on files there, closest first.
 
 Where skills come from, the limits, what the safety check does and does not promise, what unattended runs do, and a short guide for skill writers are in [docs/skills.md](docs/skills.md).
+
+## MCP servers
+
+Koichi can use tools from MCP servers that run on this computer. Servers are listed in your config and approved once like other outside programs. Everything a server sends is treated as data. Each call asks unless you allow that tool for the session or for good, and a changed tool asks again. `koichi mcp list`, `allow`, `accept` and `forget` show and manage them, and none of those commands starts a server.
+
+Setup, commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet are in [docs/mcp.md](docs/mcp.md).
 
 ## Known limits
 

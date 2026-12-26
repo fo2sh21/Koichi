@@ -27,6 +27,34 @@ Skills live in `.agents/skills` or `.claude/skills`, in your home and in trusted
 
 Nested `AGENTS.md` files (with `CLAUDE.md` as a per-folder fallback) are covered in [that section](skills.md#agentsmd-in-subfolders).
 
+## MCP servers
+
+MCP servers are programs on this computer that offer tools to Koichi. Set them up in the `mcp` block of your user config file, or of a project config file. See [MCP servers](mcp.md) for setup, the commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet.
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "github": { "command": "npx", "args": ["-y", "some-mcp-server@1.2.3"], "env": { "GITHUB_TOKEN": "${GITHUB_TOKEN}" }, "purpose": "issues and pull requests" }
+    },
+    "showInFull": ["github__list_issues"]
+  }
+}
+```
+
+| key | read from | effect |
+|---|---|---|
+| `mcp.servers.<name>.command` | user, project, local | Program to start. Names use lowercase letters, digits and single hyphens, up to 32 characters. |
+| `mcp.servers.<name>.args` | user, project, local | List of text arguments. |
+| `mcp.servers.<name>.env` | user, project, local | Variables for the program. `${NAME}` is filled in at start from your own environment. Names starting with `KOICHI_` are refused. |
+| `mcp.servers.<name>.type` | user, project, local | Only `"stdio"` is accepted; other values give a warning and are ignored. |
+| `mcp.servers.<name>.disabled` | user, project, local | `true` leaves this server out. |
+| `mcp.servers.<name>.purpose` | user only | One line (at most 200 characters) shown to the model with the server name. Ignored in project files; not part of the approved hash. |
+| `mcp.servers.<name>.url`, `mcp.servers.<name>.headers` | refused | Refused for now: servers reached over the internet are not supported yet. |
+| `mcp.showInFull` | user only | Real tool names `<server>__<tool>` offered to the model directly, up to 10,000 tokens. Ignored in project files. |
+
+A project file never replaces a user server with the same name. Project servers in an untrusted folder are still read, but as unapproved servers: nothing starts until you approve them. Unknown keys give a warning and are ignored.
+
 ## Limits of the command checks
 
 Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
