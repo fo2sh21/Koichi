@@ -10,6 +10,8 @@ import type { Mode } from "../protocol/common.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { resolveGraphRunSetup, applyClientEnvelope } from "../runtime/graph-run.ts";
 import { PlanEnvelope } from "../protocol/files.ts";
+import type { OutsideApprovals } from "../outside/approvals.ts";
+import type { OutsideLauncher } from "../outside/launch.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import { collectSessionTurnRuns, canonicalProjectDir, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
@@ -65,7 +67,12 @@ function newRunId(db: DispatcherOptions["db"]): string {
   return `run-${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`;
 }
 
-async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: DispatcherOptions): Promise<unknown> {
+async function handleRunsStart(
+  params: unknown,
+  ctx: ConnectionContext,
+  opts: DispatcherOptions,
+  outside?: { outsideApprovals?: OutsideApprovals; outsideLauncher?: OutsideLauncher },
+): Promise<unknown> {
   const p = params as { manifest: unknown; mode: Mode; projectRoot: string; envelope?: unknown; limits?: unknown };
   if (p.mode === "auto") requireApproveScope(ctx);
   if (typeof p.projectRoot !== "string" || !isAbsolute(p.projectRoot) || !existsSync(p.projectRoot)) {
@@ -81,6 +88,8 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
     projectRoot: canonicalRoot,
     stateDir: opts.stateDir,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
+    ...(outside?.outsideApprovals ? { outsideApprovals: outside.outsideApprovals } : {}),
+    ...(outside?.outsideLauncher ? { outsideLauncher: outside.outsideLauncher } : {}),
     ...readLimits(p.limits),
   });
   if (!setup.ok) throw jsonRpcError(ERROR_CODES.invalid_params, setup.output);
@@ -122,9 +131,11 @@ async function handleRunsStart(params: unknown, ctx: ConnectionContext, opts: Di
   pending.then(
     () => {
       graphRuns.delete(runId);
+      void setup.execOpts.guides?.close();
     },
     () => {
       graphRuns.delete(runId);
+      void setup.execOpts.guides?.close();
     },
   );
   return { runId };
@@ -189,8 +200,9 @@ export async function handleRunsMethod(
   params: unknown,
   ctx: ConnectionContext,
   opts: DispatcherOptions,
+  outside?: { outsideApprovals?: OutsideApprovals; outsideLauncher?: OutsideLauncher },
 ): Promise<unknown> {
-  if (method === "runs.start") return handleRunsStart(params, ctx, opts);
+  if (method === "runs.start") return handleRunsStart(params, ctx, opts, outside);
   if (method === "runs.list") return handleRunsList(params, ctx, opts);
   if (method === "runs.cancel") return handleRunsCancel(params, ctx, opts);
   throw Object.assign(new Error(`method not implemented: ${method}`), { code: METHOD_NOT_FOUND });

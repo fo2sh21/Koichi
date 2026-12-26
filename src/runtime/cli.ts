@@ -49,6 +49,7 @@ import { effectiveCodeGraph } from "../config/code-graph-config.ts";
 import { resumeCodeGraphOpts } from "./resume-code-graph.ts";
 import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
+import { openGuideSet } from "./guides-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -606,7 +607,12 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       });
       if (!setup.ok) return { exitCode: setup.exitCode, output: setup.output };
       if (setup.policyIgnored) console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`));
-      const out = await runGraph(db, runId, manifest, setup.execOpts);
+      let out;
+      try {
+        out = await runGraph(db, runId, manifest, setup.execOpts);
+      } finally {
+        await setup.execOpts.guides?.close();
+      }
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
 
@@ -637,46 +643,59 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const resumeTools = resumeCodeGraphOpts(catalog, db, stateDir, runId, effectiveCodeGraph(op.codeGraph, op.codeMode));
       const baseResumeReg = resumeTools.registry ?? catalog.base;
       const resumeSkills = openSkillSet({ stateDir, projectRoot, attended: false, toolNames: new Set(baseResumeReg.tools.keys()) });
-      const resumeReg = resumeSkillRegistry(catalog, db, stateDir, runId, baseResumeReg, resumeSkills);
+      const resumeGuides =
+        op.guides && Object.keys(op.guides).length > 0
+          ? openGuideSet({ stateDir, guides: op.guides, definedIn: op.userConfigPath ?? "" })
+          : undefined;
+      const resumeReg = catalog.withGuide(
+        resumeSkillRegistry(catalog, db, stateDir, runId, baseResumeReg, resumeSkills),
+        Boolean(resumeGuides?.hasGuideTool()),
+      );
       if (resumeReg !== baseResumeReg) resumeSkills.setToolNames(new Set(resumeReg.tools.keys()));
       const policy = loadProjectPolicy(stateDir, projectRoot, resumeReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
-      const res = await resumeGraph(db, runId, {
-        mode: (getFlag("--mode") as "plan" | "build") ?? "build",
-        projectRoot,
-        outsideRootPolicy,
-        alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
-        stateDir,
-        harnessRoot,
-        skills: resumeSkills,
-        attended: false,
-        approvePlan,
-        approveAmendment,
-        ackDrift,
-        ackRegistryChange,
-        rejectUnverified,
-        ...(notifyOnly ? { notifyOnly: true } : {}),
-        answer,
-        humanApprovalId,
-        denyAsk: hasFlag("--deny-ask"),
-        ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
-        ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
-        ...modelOpts,
-        ...(quota ? { quota } : {}),
-        ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
-        ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
-        ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-        ...(op.skills ? { skillChecks: op.skills } : {}),
-        ...resumeTools,
-        registry: resumeReg,
-        permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
-        budgetGrant: {
-          ...(grantSteps !== undefined ? { grantSteps } : {}),
-          ...(grantTokens !== undefined ? { grantTokens } : {}),
-          ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
+      let res;
+      try {
+        res = await resumeGraph(db, runId, {
+          mode: (getFlag("--mode") as "plan" | "build") ?? "build",
+          projectRoot,
+          outsideRootPolicy,
+          alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+          stateDir,
+          harnessRoot,
+          skills: resumeSkills,
+          ...(resumeGuides ? { guides: resumeGuides } : {}),
+          attended: false,
+          approvePlan,
+          approveAmendment,
+          ackDrift,
+          ackRegistryChange,
+          rejectUnverified,
           ...(notifyOnly ? { notifyOnly: true } : {}),
-        },
-      });
+          answer,
+          humanApprovalId,
+          denyAsk: hasFlag("--deny-ask"),
+          ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
+          ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
+          ...modelOpts,
+          ...(quota ? { quota } : {}),
+          ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+          ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
+          ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+          ...(op.skills ? { skillChecks: op.skills } : {}),
+          ...resumeTools,
+          registry: resumeReg,
+          permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
+          budgetGrant: {
+            ...(grantSteps !== undefined ? { grantSteps } : {}),
+            ...(grantTokens !== undefined ? { grantTokens } : {}),
+            ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
+            ...(notifyOnly ? { notifyOnly: true } : {}),
+          },
+        });
+      } finally {
+        await resumeGuides?.close();
+      }
       return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };
     }
 

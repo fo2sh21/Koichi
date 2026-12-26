@@ -10,6 +10,10 @@ import { buildReActGraph } from "../../graph/nodes.ts";
 import type { Provider } from "../../providers/types.ts";
 import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
+import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
+import type { GuidesConfig } from "../../config/guides.ts";
+import type { OutsideApprovals } from "../../outside/approvals.ts";
+import type { OutsideLauncher } from "../../outside/launch.ts";
 import type { ToolCatalog } from "../../tools/catalog.ts";
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -36,6 +40,8 @@ export interface SessionDeps {
   catalog: ToolCatalog;
   outsideItems?: OutsideItemSource;
   providerFactory?: () => Provider;
+  outsideApprovals?: OutsideApprovals;
+  outsideLauncher?: OutsideLauncher;
 }
 
 export function execMode(session: SessionRecord): "plan" | "build" {
@@ -92,12 +98,34 @@ function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegi
   return { skills: session.skills, registry };
 }
 
+function sessionGuides(
+  deps: SessionDeps,
+  registry: ToolRegistry,
+  loaded: { guides: GuidesConfig; definedIn: string } | null,
+) {
+  if (!loaded || Object.keys(loaded.guides).length === 0) {
+    return { registry };
+  }
+  const guides = openGuideSet({
+    stateDir: deps.stateDir,
+    guides: loaded.guides,
+    definedIn: loaded.definedIn,
+    ...(deps.outsideApprovals ? { approvals: deps.outsideApprovals } : {}),
+    ...(deps.outsideLauncher ? { launcher: deps.outsideLauncher } : {}),
+  });
+  return {
+    guides,
+    registry: deps.catalog.withGuide(registry, guides.hasGuideTool()),
+  };
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
   const attended = session.attended !== false;
   if (deps.providerFactory) {
-    const { skills, registry } = ensureSessionSkills(deps, session, deps.catalog.base, attended);
+    const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended);
+    const { guides, registry } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
     return {
       mode: execMode(session),
@@ -109,6 +137,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
       provider: deps.providerFactory(),
       registry,
       skills,
+      ...(guides ? { guides } : {}),
       attended,
       outsideRootPolicy,
       scratchDir,
@@ -118,7 +147,12 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
-  const { skills, registry } = ensureSessionSkills(deps, session, toolOpts.registry, attended);
+  const { skills, registry: skillReg } = ensureSessionSkills(deps, session, toolOpts.registry, attended);
+  const { guides, registry } = sessionGuides(
+    deps,
+    skillReg,
+    live.op.guides ? { guides: live.op.guides, definedIn: live.op.userConfigPath ?? "" } : null,
+  );
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
@@ -132,6 +166,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
     scratchDir,
     permissions,
     skills,
+    ...(guides ? { guides } : {}),
     attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),

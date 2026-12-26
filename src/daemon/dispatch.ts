@@ -17,6 +17,7 @@ import { jsonRpcError } from "./sessions/errors.ts";
 import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
+import { OutsideLauncher } from "../outside/launch.ts";
 import { handleOutsideMethod, type OutsideItemSource } from "./outside-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
 import { handleDiffGet } from "./diff.ts";
@@ -47,12 +48,14 @@ export interface Dispatcher {
   handle(method: string, params: unknown, ctx: ConnectionContext): Promise<unknown>;
   publishDelta(sessionId: string, params: unknown): void;
   releaseConnection(connectionId: string): void;
+  close(): Promise<void>;
 }
 
 export function createDispatcher(opts: DispatcherOptions): Dispatcher {
   const owned = new Map<string, Map<string, Set<number>>>();
   const revokedClients = new Set<string>();
   const outsideApprovals = new OutsideApprovals(opts.stateDir);
+  const outsideLauncher = new OutsideLauncher({ stateDir: opts.stateDir, approvals: outsideApprovals });
   function markClientRevoked(clientId: string): void {
     revokedClients.add(clientId);
   }
@@ -63,6 +66,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     stateDir: opts.stateDir,
     catalog: opts.catalog,
     ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
+    outsideApprovals,
+    outsideLauncher,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
   };
   function track(connectionId: string, sessionId: string, subId: number): void {
@@ -124,7 +129,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);
       if (method === "diff.get") return handleDiffGet(params, deps);
-      if (method.startsWith("runs.")) return handleRunsMethod(method, params, ctx, opts);
+      if (method.startsWith("runs.")) return handleRunsMethod(method, params, ctx, opts, { outsideApprovals, outsideLauncher });
       if (isSessionMethod(method)) return handleSessionMethod(method, params, ctx, opts, deps);
       if (method === "prompt") {
         const p = params as { sessionId: string; text: string };
@@ -221,6 +226,9 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           opts.fanout.unsubscribe(subId);
         }
       }
+    },
+    close(): Promise<void> {
+      return outsideLauncher.close();
     },
   };
 }

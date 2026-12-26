@@ -37,7 +37,8 @@ export function loadProjectRegistry(
   const baseRegistry = catalogExecOpts(catalog, effectiveCodeGraph(op.codeGraph, op.codeMode)).registry;
   const skills = openSkillSet({ stateDir, projectRoot, attended: false, toolNames: new Set(baseRegistry.tools.keys()) });
   try {
-    return { ok: true, registry: catalog.withSkill(baseRegistry, skills.hasSkillTool()) };
+    const withSkill = catalog.withSkill(baseRegistry, skills.hasSkillTool());
+    return { ok: true, registry: catalog.withGuide(withSkill, Boolean(op.guides && Object.keys(op.guides).length > 0)) };
   } finally {
     skills.close();
   }

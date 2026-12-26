@@ -12,6 +12,9 @@ import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.ts";
 import { resolveCliLiveOptions } from "./cli-live.ts";
 import { openSkillSet } from "./skills-home.ts";
+import { loadUserGuides, openGuideSet } from "./guides-home.ts";
+import type { OutsideApprovals } from "../outside/approvals.ts";
+import type { OutsideLauncher } from "../outside/launch.ts";
 
 export interface GraphRunSetupInput {
   catalog: ToolCatalog;
@@ -20,6 +23,8 @@ export interface GraphRunSetupInput {
   stateDir: string;
   harnessRoot?: string;
   outsideRootPolicy?: OutsideRootPolicy;
+  outsideApprovals?: OutsideApprovals;
+  outsideLauncher?: OutsideLauncher;
   providerFactory?: () => Provider;
   flagProviders?: string[];
   alwaysAllow?: boolean;
@@ -79,8 +84,19 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       attended,
       toolNames: new Set(input.catalog.base.tools.keys()),
     });
-    const registry = input.catalog.withSkill(input.catalog.base, skills.hasSkillTool());
-    if (registry !== input.catalog.base) skills.setToolNames(new Set(registry.tools.keys()));
+    const skillReg = input.catalog.withSkill(input.catalog.base, skills.hasSkillTool());
+    if (skillReg !== input.catalog.base) skills.setToolNames(new Set(skillReg.tools.keys()));
+    const userGuides = loadUserGuides(input.stateDir);
+    const guides = userGuides
+      ? openGuideSet({
+          stateDir: input.stateDir,
+          guides: userGuides.guides,
+          definedIn: userGuides.definedIn,
+          ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+          ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
+        })
+      : undefined;
+    const registry = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -89,6 +105,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       provider: input.providerFactory(),
       registry,
       skills,
+      ...(guides ? { guides } : {}),
       attended,
     };
   } else {
@@ -103,8 +120,18 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       attended,
       toolNames: new Set(cgOpts.registry.tools.keys()),
     });
-    const registry = input.catalog.withSkill(cgOpts.registry, skills.hasSkillTool());
-    if (registry !== cgOpts.registry) skills.setToolNames(new Set(registry.tools.keys()));
+    const skillReg = input.catalog.withSkill(cgOpts.registry, skills.hasSkillTool());
+    if (skillReg !== cgOpts.registry) skills.setToolNames(new Set(skillReg.tools.keys()));
+    const guides = live.op.guides && Object.keys(live.op.guides).length > 0
+      ? openGuideSet({
+          stateDir: input.stateDir,
+          guides: live.op.guides,
+          definedIn: live.op.userConfigPath ?? "",
+          ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+          ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
+        })
+      : undefined;
+    const registry = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -120,6 +147,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       ...cgOpts,
       registry,
       skills,
+      ...(guides ? { guides } : {}),
       attended,
     };
   }

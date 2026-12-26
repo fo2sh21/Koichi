@@ -205,6 +205,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     if (idleTimer) clearInterval(idleTimer);
     await stopAllTurns(sessions, 5000);
     await stopAllGraphRuns(db, 5000);
+    await dispatcher.close().catch(() => undefined);
     await closeIndexServices().catch(() => undefined);
     closeWorkspaceWatchers();
     fanout.close();

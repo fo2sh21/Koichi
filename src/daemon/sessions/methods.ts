@@ -132,7 +132,9 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.archive") {
     const p = params as { sessionId: string };
-    return { session: toSession(opts.sessions.archive(p.sessionId)) };
+    const session = opts.sessions.archive(p.sessionId);
+    void deps.outsideLauncher?.stopSession(p.sessionId);
+    return { session: toSession(session) };
   }
   if (method === "sessions.unarchive") {
     const p = params as { sessionId: string };
@@ -140,7 +142,9 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.delete") {
     const p = params as { sessionId: string };
-    return { sessionId: opts.sessions.delete(p.sessionId) };
+    const sessionId = opts.sessions.delete(p.sessionId);
+    void deps.outsideLauncher?.stopSession(p.sessionId);
+    return { sessionId };
   }
   if (method === "sessions.search") {
     const p = params as { query: string; limit?: number };
