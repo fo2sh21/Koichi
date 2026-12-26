@@ -3,6 +3,7 @@ import { CONTEXT_TOOLS } from "./context.ts";
 import type { ToolDef } from "./contracts.ts";
 import { guideTool } from "./guide.ts";
 import { HISTORY_TOOLS } from "./history.ts";
+import { MCP_BRIDGE_TOOLS } from "./mcp-bridge.ts";
 import { noteDecisionTool } from "./note-decision.ts";
 import { defaultRegistry, getTool, type ToolRegistry } from "./registry.ts";
 import { runScriptTool } from "./run_script.ts";
@@ -14,9 +15,17 @@ let extras: ReadonlyMap<string, ToolDef> | undefined;
 
 function extraBuiltins(): ReadonlyMap<string, ToolDef> {
   return (extras ??= new Map(
-    [...CODE_GRAPH_TOOLS, dependentsTool, ...CONTEXT_TOOLS, ...HISTORY_TOOLS, noteDecisionTool, runScriptTool, skillTool, guideTool].map(
-      (t) => [t.name, t] as const,
-    ),
+    [
+      ...CODE_GRAPH_TOOLS,
+      dependentsTool,
+      ...CONTEXT_TOOLS,
+      ...HISTORY_TOOLS,
+      noteDecisionTool,
+      runScriptTool,
+      skillTool,
+      guideTool,
+      ...MCP_BRIDGE_TOOLS,
+    ].map((t) => [t.name, t] as const),
   ));
 }
 

@@ -12,6 +12,8 @@ import { runScriptTool } from "./run_script.ts";
 import { searchCorpusSymbols } from "./search-corpus-symbols.ts";
 import { skillTool } from "./skill.ts";
 import { guideTool } from "./guide.ts";
+import { MCP_BRIDGE_TOOLS, mcpCallTool, mcpSearchTool } from "./mcp-bridge.ts";
+import type { McpSet } from "../mcp/types.ts";
 import { TOOLSETS } from "./toolsets.ts";
 
 export type CodeGraphShape = Pick<EffectiveCodeGraph, "enabled" | "outlineFirstRead"> & {
@@ -35,6 +37,7 @@ export interface ToolCatalog {
   forCodeGraph(cg: CodeGraphShape | undefined): ToolRegistry;
   withSkill(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
   withGuide(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
+  withMcp(baseRegistry: ToolRegistry, mcp: McpSet | undefined): ToolRegistry;
 }
 
 function keepHidden(from: ToolRegistry, next: ToolRegistry): ToolRegistry {
@@ -52,11 +55,12 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
   const built = new Map<string, ToolRegistry>();
   const withSkills = new WeakMap<ToolRegistry, ToolRegistry>();
   const withGuides = new WeakMap<ToolRegistry, ToolRegistry>();
+  const withMcpBridges = new WeakMap<ToolRegistry, ToolRegistry>();
   let known: ReadonlySet<string> | undefined;
   const catalog: ToolCatalog = {
     base,
     get knownTools() {
-      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name, guideTool.name]));
+      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name, guideTool.name, mcpSearchTool.name, mcpCallTool.name]));
     },
     withSkill(baseRegistry, enabled) {
       if (!enabled || baseRegistry.tools.has(skillTool.name)) return baseRegistry;
@@ -75,6 +79,35 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
         withGuides.set(baseRegistry, reg);
       }
       return reg;
+    },
+    withMcp(baseRegistry, mcp) {
+      if (!mcp) return baseRegistry;
+      let bridged = withMcpBridges.get(baseRegistry);
+      if (!bridged) {
+        const missing = MCP_BRIDGE_TOOLS.filter((tool) => !baseRegistry.tools.has(tool.name));
+        bridged = missing.length === 0 ? baseRegistry : createRegistry([...baseRegistry.tools.values(), ...missing]);
+        withMcpBridges.set(baseRegistry, bridged);
+      }
+      const baseHidden = baseRegistry.hidden;
+      const hidden = (name: string): ToolDef | undefined => baseHidden?.(name) ?? mcp.lookup(name);
+      const shown = mcp.shownInFull();
+      if (shown.length === 0) {
+        return Object.freeze({
+          ...bridged,
+          hidden,
+        });
+      }
+      const map = new Map(bridged.tools);
+      for (const def of shown) {
+        if (!map.has(def.name)) map.set(def.name, def);
+      }
+      const byName = Object.freeze(Object.fromEntries(map)) as Readonly<Record<string, ToolDef>>;
+      return Object.freeze({
+        tools: map as ReadonlyMap<string, ToolDef>,
+        version: bridged.version,
+        byName,
+        hidden,
+      });
     },
     forCodeGraph(cg) {
       if (!cg?.enabled) return base;
