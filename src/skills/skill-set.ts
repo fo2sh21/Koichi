@@ -11,6 +11,7 @@ import { matchesAnyPath } from "./skill-paths.ts";
 import {
   computeSkillStatuses,
   isApprovedOrAuthored,
+  isLiftableStatus,
   skillKeyOf,
   type SkillOpenResult,
   type SkillOpenWho,
@@ -56,9 +57,10 @@ export class SkillSet {
   private byName = new Map<string, Skill>();
   private statusByName = new Map<string, SkillStatus>();
   private findWarnings: SkillWarning[] = [];
+  private changeWarnings: SkillWarning[] = [];
   private runtimeWarnings: SkillWarning[] = [];
   private refusedFiles = new Map<string, string>();
-  private sessionLifted = new Set<string>();
+  private sessionLifted = new Map<string, string>();
   private changedNeedCheck = new Set<string>();
   private searchIndex: SkillSearchIndex | null = null;
   private indexListKey = "";
@@ -80,11 +82,23 @@ export class SkillSet {
 
   refresh(toolNames?: ReadonlySet<string>): void {
     if (toolNames) this.toolNames = new Set(toolNames);
+    const prevHashes = new Map(this.skills.map((s) => [s.name, s.hash]));
     const found = findSkills({
       ...(this.home !== undefined ? { home: this.home } : {}),
       projectRoot: this.projectRoot,
       projectTrusted: this.projectTrusted,
     });
+    this.changeWarnings = [];
+    for (const skill of found.skills) {
+      const liftedHash = this.sessionLifted.get(skill.name);
+      if (liftedHash !== undefined && liftedHash !== skill.hash) {
+        this.sessionLifted.delete(skill.name);
+      }
+      const prev = prevHashes.get(skill.name);
+      if (prev !== undefined && prev !== skill.hash) {
+        this.changeWarnings.push({ path: join(skill.dir, "SKILL.md"), message: `skill ${skill.name} changed` });
+      }
+    }
     this.skills = found.skills;
     this.findWarnings = found.warnings;
     this.changedNeedCheck.clear();
@@ -142,7 +156,7 @@ export class SkillSet {
   }
 
   warnings(): SkillWarning[] {
-    return [...this.extraWarnings, ...this.findWarnings, ...this.runtimeWarnings];
+    return [...this.extraWarnings, ...this.findWarnings, ...this.changeWarnings, ...this.runtimeWarnings];
   }
 
   pins(): Set<string> {
@@ -176,15 +190,26 @@ export class SkillSet {
     return this.searchIndex.search(query, limit);
   }
 
-  liftRefusal(name: string): boolean {
-    if (!this.byName.has(name)) return false;
-    this.sessionLifted.add(name);
+  liftRefusal(name: string): { ok: true } | { ok: false; reason: string } {
+    const skill = this.byName.get(name);
+    if (!skill) return { ok: false, reason: `unknown skill "${name}"` };
+    const status = this.statusByName.get(name)!;
+    if (!isLiftableStatus(status)) {
+      return {
+        ok: false,
+        reason: status.reason ?? `cannot lift refusal for skill "${name}" (${status.state})`,
+      };
+    }
+    this.sessionLifted.set(name, skill.hash);
     this.recompute();
-    return true;
+    return { ok: true };
   }
 
   isSessionLifted(name: string): boolean {
-    return this.sessionLifted.has(name);
+    const skill = this.byName.get(name);
+    const status = this.statusByName.get(name);
+    if (!skill || !status) return false;
+    return this.sessionLifted.get(name) === skill.hash && isLiftableStatus(status);
   }
 
   checksNeeded(): Skill[] {
@@ -242,12 +267,12 @@ export class SkillSet {
     name: string,
     args?: string,
     who: SkillOpenWho = "model",
-    opts?: { maxTokens?: number; allowManual?: boolean },
+    opts?: { maxTokens?: number; originalWho?: SkillOpenWho },
   ): SkillOpenResult {
     const skill = this.byName.get(name);
     if (!skill) return { ok: false, reason: `unknown skill "${name}"` };
     const status = this.statusByName.get(name)!;
-    const lifted = this.sessionLifted.has(name);
+    const lifted = status.lifted;
 
     if (!lifted && !status.usable) {
       if (status.state === "pair-conflict" && who === "user") {
@@ -260,7 +285,8 @@ export class SkillSet {
         };
       }
     }
-    if (status.manual && who !== "user" && !opts?.allowManual) {
+    const manualAllowed = who === "user" || (who === "compaction" && opts?.originalWho === "user") || lifted;
+    if (status.manual && !manualAllowed) {
       return { ok: false, reason: `skill "${name}" can only be called by the user` };
     }
 
@@ -275,10 +301,14 @@ export class SkillSet {
       const idx = this.skills.indexOf(skill);
       if (idx >= 0) this.skills[idx] = active;
       this.byName.set(name, active);
+      this.sessionLifted.delete(name);
       noticeWarning = { path: join(active.dir, "SKILL.md"), message: `skill ${name} changed` };
+      this.changeWarnings.push(noticeWarning);
+      const savedClean = this.checkStore.check(active.hash)?.outcome === "clean";
 
       if (active.layer === "project") {
         if (!active.textOnly && !isApprovedOrAuthored(active, this.isApproved, this.authoredStore)) {
+          if (!savedClean) this.changedNeedCheck.add(name);
           this.recompute();
           return {
             ok: false,
@@ -287,7 +317,7 @@ export class SkillSet {
             warning: noticeWarning,
           };
         }
-        this.changedNeedCheck.add(name);
+        if (!savedClean) this.changedNeedCheck.add(name);
         this.recompute();
         return {
           ok: false,
@@ -297,7 +327,7 @@ export class SkillSet {
         };
       }
 
-      this.changedNeedCheck.add(name);
+      if (!savedClean) this.changedNeedCheck.add(name);
       this.recompute();
     }
 

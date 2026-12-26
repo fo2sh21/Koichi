@@ -30,6 +30,7 @@ export interface SkillStatus {
   usable: boolean;
   listable: boolean;
   unchecked: boolean;
+  lifted: boolean;
   reason?: string;
   winner?: string;
   warning?: string;
@@ -76,7 +77,7 @@ export interface ComputeStatusInput {
   isApproved: (skill: Skill) => boolean;
   toolNames: ReadonlySet<string>;
   attended: boolean;
-  sessionLifted: ReadonlySet<string>;
+  sessionLifted: ReadonlyMap<string, string>;
   changedNeedCheck: ReadonlySet<string>;
 }
 
@@ -87,12 +88,16 @@ export interface ComputedStatuses {
   runtimeWarnings: SkillWarning[];
 }
 
+export function isLiftableStatus(status: SkillStatus): boolean {
+  if (status.state === "pair-loser" || status.state === "pair-conflict") return true;
+  return status.manual && (status.state === "on" || status.state === "unchecked");
+}
+
 function resolvePairs(
   eligible: readonly Skill[],
   settingsStore: SkillSettingsStore,
   checkStore: SkillCheckStore,
   statusByName: Map<string, SkillStatus>,
-  sessionLifted: ReadonlySet<string>,
 ): void {
   const losers = new Map<string, { winner: string; reason: string }>();
   const conflicts = new Map<string, Set<string>>();
@@ -130,7 +135,6 @@ function resolvePairs(
   }
 
   for (const [name, info] of losers) {
-    if (sessionLifted.has(name)) continue;
     const status = statusByName.get(name)!;
     status.state = "pair-loser";
     status.usable = false;
@@ -140,7 +144,7 @@ function resolvePairs(
   }
 
   for (const [name, others] of conflicts) {
-    if (losers.has(name) || sessionLifted.has(name)) continue;
+    if (losers.has(name)) continue;
     const status = statusByName.get(name)!;
     const list = [...others].sort(compareText).join(", ");
     status.state = "pair-conflict";
@@ -155,6 +159,7 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
   const statusByName = new Map<string, SkillStatus>();
   const refusedFiles = new Map<string, string>();
   const runtimeWarnings: SkillWarning[] = [];
+  const checkBlockedNames = new Set<string>();
   const eligible: Skill[] = [];
 
   for (const skill of input.skills) {
@@ -162,7 +167,14 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
     const setting = input.settingsStore.get(skillKeyOf(skill)) ?? {};
     const check = input.checkStore.check(skill.hash);
     const manual = skill.manualOnly || setting.use === "manual";
-    const lifted = input.sessionLifted.has(skill.name);
+    const checkBlocked =
+      skill.layer === "project" &&
+      (check === null ||
+        check.outcome === "unchecked" ||
+        (check.outcome === "flagged" && setting.acceptedHash !== skill.hash) ||
+        input.changedNeedCheck.has(skill.name));
+    if (checkBlocked) checkBlockedNames.add(skill.name);
+
     const base: SkillStatus = {
       name: skill.name,
       layer: skill.layer,
@@ -174,11 +186,12 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
       usable: true,
       listable: !manual,
       unchecked: false,
+      lifted: false,
       setting,
       check,
     };
 
-    if (setting.use === "off" && !lifted) {
+    if (setting.use === "off") {
       base.state = "off";
       base.usable = false;
       base.listable = false;
@@ -186,8 +199,7 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
     } else if (
       skill.layer === "project" &&
       !skill.textOnly &&
-      !isApprovedOrAuthored(skill, input.isApproved, input.authoredStore) &&
-      !lifted
+      !isApprovedOrAuthored(skill, input.isApproved, input.authoredStore)
     ) {
       base.state = "needs-approval";
       base.usable = false;
@@ -200,14 +212,14 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
         base.usable = false;
         base.listable = false;
         base.reason = `skill "${skill.name}" needs tool ${missing.join(", ")}`;
-      } else if (input.changedNeedCheck.has(skill.name) && skill.layer === "project" && !lifted) {
+      } else if (input.changedNeedCheck.has(skill.name) && skill.layer === "project") {
         base.state = "held";
         base.usable = false;
         base.listable = false;
         base.reason = `skill ${skill.name} changed`;
       } else if (check?.outcome === "flagged") {
         if (skill.layer === "project") {
-          if (setting.acceptedHash === skill.hash || lifted) {
+          if (setting.acceptedHash === skill.hash) {
             base.state = "on";
             base.usable = true;
           } else {
@@ -223,7 +235,7 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
           runtimeWarnings.push({ path: join(skill.dir, "SKILL.md"), message: base.warning });
         }
       } else if (check === null || check.outcome === "unchecked" || input.changedNeedCheck.has(skill.name)) {
-        if (skill.layer === "project" && !lifted) {
+        if (skill.layer === "project") {
           base.state = "held";
           base.usable = false;
           base.listable = false;
@@ -242,21 +254,32 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
     if (base.usable) eligible.push(skill);
   }
 
-  resolvePairs(eligible, input.settingsStore, input.checkStore, statusByName, input.sessionLifted);
+  resolvePairs(eligible, input.settingsStore, input.checkStore, statusByName);
 
   for (const status of statusByName.values()) {
+    const liftedHash = input.sessionLifted.get(status.name);
+    status.lifted = liftedHash === status.hash && isLiftableStatus(status);
+    const checkBlocked = checkBlockedNames.has(status.name);
     const shouldRefuse =
       status.state === "off" ||
-      status.state === "pair-loser" ||
-      (status.layer === "project" && (status.state === "held" || status.state === "flagged"));
-    if (shouldRefuse && !input.sessionLifted.has(status.name)) {
+      (status.state === "pair-loser" && !status.lifted) ||
+      (status.layer === "project" && (status.state === "held" || status.state === "flagged" || checkBlocked));
+    if (shouldRefuse) {
       const key = norm(canonicalSkillFile(status.dir));
-      refusedFiles.set(key, status.reason ?? `skill "${status.name}" is turned off`);
+      const fallback =
+        checkBlocked && status.check?.outcome === "flagged"
+          ? `skill "${status.name}" was flagged by check`
+          : checkBlocked
+            ? input.attended
+              ? `skill "${status.name}" is waiting for a safety check`
+              : `skill "${status.name}" needs a safety check (not run unattended)`
+            : `skill "${status.name}" is turned off`;
+      refusedFiles.set(key, status.state === "needs-approval" && checkBlocked ? fallback : (status.reason ?? fallback));
     }
-    if (!input.attended && status.layer === "project" && status.state === "held") {
+    if (!input.attended && status.layer === "project" && (status.state === "held" || (status.state === "needs-approval" && checkBlocked))) {
       runtimeWarnings.push({
         path: join(status.dir, "SKILL.md"),
-        message: status.reason ?? `skill "${status.name}" needs a safety check`,
+        message: status.state === "held" ? (status.reason ?? `skill "${status.name}" needs a safety check`) : `skill "${status.name}" needs a safety check (not run unattended)`,
       });
     }
   }

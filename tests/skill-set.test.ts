@@ -274,9 +274,157 @@ describe("SkillSet", () => {
     expect(set.open("off-s", undefined, "model").ok).toBe(false);
     expect(set.status("need-tool")?.state).toBe("missing-tool");
 
-    expect(set.liftRefusal("off-s")).toBe(true);
-    expect(set.open("off-s", undefined, "model").ok).toBe(true);
-    expect(set.refusedFile(join(project, ".agents", "skills", "off-s", "SKILL.md"))).toBeNull();
+    expect(set.liftRefusal("off-s").ok).toBe(false);
+    expect(set.open("off-s", undefined, "model").ok).toBe(false);
+    expect(set.open("off-s", undefined, "user").ok).toBe(false);
+    expect(set.refusedFile(join(project, ".agents", "skills", "off-s", "SKILL.md"))).toContain("turned off");
+
+    expect(set.liftRefusal("manual-s").ok).toBe(true);
+    expect(set.open("manual-s", undefined, "model").ok).toBe(true);
+    expect(set.open("manual-s", undefined, "compaction").ok).toBe(true);
+    expect(set.listable(touched).some((s) => s.name === "manual-s")).toBe(false);
+    expect(set.search("manual", 10, touched)).toEqual([]);
+    set.close();
+  });
+
+  test("liftRefusal lifts only pair-loser, pair-conflict, and manual; never off, scripts, flagged, held, or missing-tool", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const home = join(base, "home");
+    const project = join(base, "project");
+    writeSkill(project, "off-s", "off");
+    const scriptDir = writeSkill(project, "script-s", "script", { extra: { "run.sh": "echo hi\n" } });
+    writeSkill(project, "flagged-s", "flag");
+    writeSkill(project, "held-s", "held");
+    writeSkill(project, "tool-s", "tool", { front: { metadata: { "requires-tools": ["nope"] } } });
+    writeSkill(project, "manual-s", "manual", { front: { "disable-model-invocation": true } });
+    writeSkill(home, "user-win", "same");
+    const loserDir = writeSkill(project, "proj-lose", "same");
+    writeSkill(project, "pair-x", "x");
+    writeSkill(project, "pair-y", "y");
+
+    const set = makeSet(state, project, { home, toolNames: ["read_file"] });
+    for (const n of ["off-s", "script-s", "tool-s", "manual-s", "user-win", "proj-lose", "pair-x", "pair-y"]) {
+      markClean(set, n);
+    }
+    const flagged = set.skill("flagged-s")!;
+    set.checkStore.saveCheck({ hash: flagged.hash, outcome: "flagged", findings: [{ kind: "k", quote: "flag" }], model: "m", at: NOW });
+    set.settingsStore.set(skillKeyOf(set.skill("off-s")!), { use: "off" }, person);
+    const uw = set.skill("user-win")!;
+    const pl = set.skill("proj-lose")!;
+    const px = set.skill("pair-x")!;
+    const py = set.skill("pair-y")!;
+    set.checkStore.savePair({ a: uw.hash, b: pl.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.checkStore.savePair({ a: px.hash, b: py.hash, sameJob: true, contradict: false, why: "same", model: "m", at: NOW });
+    set.refresh();
+
+    for (const bad of ["off-s", "script-s", "flagged-s", "held-s", "tool-s"]) {
+      const res = set.liftRefusal(bad);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.reason.length).toBeGreaterThan(0);
+      for (const who of ["model", "user", "compaction"] as const) {
+        expect(set.open(bad, undefined, who).ok).toBe(false);
+      }
+    }
+    expect(set.refusedFile(join(project, ".agents", "skills", "off-s", "SKILL.md"))).not.toBeNull();
+    expect(set.refusedFile(join(project, ".agents", "skills", "flagged-s", "SKILL.md"))).not.toBeNull();
+    expect(set.refusedFile(join(project, ".agents", "skills", "held-s", "SKILL.md"))).not.toBeNull();
+    expect(set.refusedFile(join(scriptDir, "SKILL.md"))).toBeNull();
+
+    // Unapproved script skill with missing/unchecked/flagged check IS refused by read_file
+    const scriptCheck = set.skill("script-s")!;
+    set.checkStore.saveCheck({ hash: scriptCheck.hash, outcome: "flagged", findings: [{ kind: "k", quote: "script" }], model: "m", at: NOW });
+    set.refresh();
+    expect(set.status("script-s")?.state).toBe("needs-approval");
+    expect(set.refusedFile(join(scriptDir, "SKILL.md"))).toContain("flagged");
+
+    // Lift works on pair-loser, pair-conflict, manual; keeps them out of list/search
+    expect(set.liftRefusal("proj-lose")).toEqual({ ok: true });
+    expect(set.status("proj-lose")?.state).toBe("pair-loser");
+    expect(set.status("proj-lose")?.listable).toBe(false);
+    expect(set.listable().some((s) => s.name === "proj-lose")).toBe(false);
+    expect(set.search("proj-lose", 10)).toEqual([]);
+    expect(set.refusedFile(join(loserDir, "SKILL.md"))).toBeNull();
+    for (const who of ["model", "user", "compaction"] as const) {
+      expect(set.open("proj-lose", undefined, who).ok).toBe(true);
+    }
+    expect(set.liftRefusal("pair-x")).toEqual({ ok: true });
+    expect(set.open("pair-x", undefined, "model").ok).toBe(true);
+    expect(set.liftRefusal("manual-s")).toEqual({ ok: true });
+    expect(set.open("manual-s", undefined, "model").ok).toBe(true);
+
+    // Hash change drops the lift and applies all normal rules
+    writeFileSync(join(loserDir, "SKILL.md"), `---\nname: "proj-lose"\ndescription: "same"\n---\nchanged\n`, "utf8");
+    const afterChange = set.open("proj-lose", undefined, "model");
+    expect(afterChange.ok).toBe(false);
+    expect(set.isSessionLifted("proj-lose")).toBe(false);
+    expect(set.refusedFile(join(loserDir, "SKILL.md"))).toContain("changed");
+    set.refresh();
+    expect(set.refusedFile(join(loserDir, "SKILL.md"))).toContain("safety check");
+    set.close();
+  });
+
+  test("unapproved project skill with scripts and missing/unchecked check is refused by read_file", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    const dir = writeSkill(project, "unapproved-unchecked", "body", { extra: { "a.py": "print(1)\n" } });
+    const set = makeSet(state, project);
+    expect(set.status("unapproved-unchecked")?.state).toBe("needs-approval");
+    expect(set.refusedFile(join(dir, "SKILL.md"))).toContain("safety check");
+
+    const skill = set.skill("unapproved-unchecked")!;
+    set.checkStore.saveCheck({ hash: skill.hash, outcome: "unchecked", findings: [], model: "", at: NOW });
+    set.refresh();
+    expect(set.status("unapproved-unchecked")?.state).toBe("needs-approval");
+    expect(set.refusedFile(join(dir, "SKILL.md"))).toContain("safety check");
+    set.close();
+  });
+
+  test("refresh reports changed skills and does not hold content with a saved clean check", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const home = join(base, "home");
+    const project = join(base, "project");
+    const pDir = writeSkill(project, "p-change", "v1");
+    const uDir = writeSkill(home, "u-change", "v1");
+
+    const set = makeSet(state, project, { home });
+    const pV1Hash = set.skill("p-change")!.hash;
+    markClean(set, "p-change");
+    markClean(set, "u-change");
+
+    writeFileSync(join(pDir, "SKILL.md"), `---\nname: "p-change"\ndescription: "Help with p-change"\n---\nv2\n`, "utf8");
+    writeFileSync(join(uDir, "SKILL.md"), `---\nname: "u-change"\ndescription: "Help with u-change"\n---\nv2\n`, "utf8");
+    set.refresh();
+    const msgs = set.warnings().map((w) => w.message);
+    expect(msgs).toContain("skill p-change changed");
+    expect(msgs).toContain("skill u-change changed");
+    expect(set.status("p-change")?.state).toBe("held");
+    expect(set.status("u-change")?.state).toBe("unchecked");
+
+    // Switching back to v1 (already saved clean) reports changed but does NOT stay held
+    writeFileSync(join(pDir, "SKILL.md"), `---\nname: "p-change"\ndescription: "Help with p-change"\n---\nv1\n`, "utf8");
+    set.refresh();
+    expect(set.skill("p-change")?.hash).toBe(pV1Hash);
+    expect(set.warnings().map((w) => w.message)).toContain("skill p-change changed");
+    expect(set.status("p-change")?.state).toBe("on");
+    set.close();
+  });
+
+  test("compaction reopens a manual skill only when the earlier open was by the user", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    writeSkill(project, "manual-ok", "secret steps", { front: { "disable-model-invocation": true } });
+    const set = makeSet(state, project);
+    markClean(set, "manual-ok");
+
+    expect(set.open("manual-ok", undefined, "compaction").ok).toBe(false);
+    expect(set.open("manual-ok", undefined, "compaction", { originalWho: "model" }).ok).toBe(false);
+    const ok = set.open("manual-ok", undefined, "compaction", { originalWho: "user" });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.text).toContain("secret steps");
     set.close();
   });
 
