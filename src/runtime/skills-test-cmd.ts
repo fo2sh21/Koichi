@@ -22,6 +22,7 @@ import {
 } from "./skills-test-run.ts";
 import {
   cleanCell,
+  failedRunCount,
   jsonReport,
   renderTable,
   type CaseResult,
@@ -114,6 +115,19 @@ function normalizeVerdict(value: unknown): JudgeVerdict {
   return value === "yes" || value === "no" || value === "cannot tell" ? value : "cannot tell";
 }
 
+function normalizedRun(result: AgentRunResult): AgentRunResult {
+  const ok = result.ok === true;
+  const rawError = result.error !== undefined ? cleanError(result.error).trim() : "";
+  const error = rawError !== "" ? rawError : ok ? undefined : "agent run failed";
+  return {
+    ok,
+    answer: typeof result.answer === "string" ? result.answer : "",
+    tokens: Number.isFinite(result.tokens) ? result.tokens : 0,
+    costUsd: Number.isFinite(result.costUsd) ? result.costUsd : 0,
+    ...(error !== undefined ? { error } : {}),
+  };
+}
+
 async function runSide(
   item: SkillEvalCase,
   base: string,
@@ -134,22 +148,30 @@ async function runSide(
 
   let run: AgentRunResult;
   try {
-    const result = await deps.runAgent({
-      prompt: item.prompt,
-      projectDir,
-      stateDir,
-      skillsHome,
-      withSkill: side === "with",
-    });
-    run = {
-      ok: result.ok === true,
-      answer: typeof result.answer === "string" ? result.answer : "",
-      tokens: Number.isFinite(result.tokens) ? result.tokens : 0,
-      costUsd: Number.isFinite(result.costUsd) ? result.costUsd : 0,
-      ...(result.error !== undefined ? { error: cleanError(result.error) } : {}),
-    };
+    run = normalizedRun(
+      await deps.runAgent({
+        prompt: item.prompt,
+        projectDir,
+        stateDir,
+        skillsHome,
+        withSkill: side === "with",
+      }),
+    );
   } catch (e) {
-    run = { ok: false, answer: "", tokens: 0, costUsd: 0, error: cleanError(e) };
+    const message = cleanError(e).trim() || "agent run failed";
+    run = { ok: false, answer: "", tokens: 0, costUsd: 0, error: message };
+  }
+
+  if (!run.ok) {
+    return {
+      ok: false,
+      error: run.error ?? "agent run failed",
+      tokens: run.tokens,
+      costUsd: run.costUsd,
+      yes: 0,
+      total: 0,
+      expectations: [],
+    };
   }
 
   const expectations: ExpectationResult[] = [];
@@ -272,7 +294,7 @@ export async function runSkillsTestCommand(
     } else {
       io.stdout(renderTable(results));
     }
-    return { exitCode: EXIT_CODES.SUCCESS, output: undefined };
+    return { exitCode: failedRunCount(results) > 0 ? EXIT_CODES.ERROR : EXIT_CODES.SUCCESS, output: undefined };
   } catch (e) {
     return fail(cleanError(e));
   }

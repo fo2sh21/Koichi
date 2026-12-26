@@ -266,6 +266,7 @@ describe("skills test command", () => {
     });
     expect(usage.exitCode).toBe(3);
     const { io, out } = capture();
+    let judgeCalls = 0;
     const res = await runSkillsTestCommand(["demo", "--yes"], {
       stateDir: scenario.stateDir,
       projectRoot: scenario.projectRoot,
@@ -273,13 +274,183 @@ describe("skills test command", () => {
       deps: {
         runAgent: async (req) => {
           if (req.withSkill) throw new Error("boom");
-          return { ok: false, answer: "", tokens: 0, costUsd: 0, error: "exec exited with code 1" };
+          return { ok: false, answer: "", tokens: 5, costUsd: 0.001, error: "exec exited with code 1" };
         },
-        judge: async () => ({ verdict: "cannot tell", quote: "" }),
+        judge: async () => {
+          judgeCalls++;
+          return { verdict: "cannot tell", quote: "" };
+        },
       },
     });
-    expect(res.exitCode).toBe(0);
-    expect(out.join("")).toContain("0/1 (0%)");
+    expect(res.exitCode).toBe(3);
+    const text = out.join("");
+    expect(judgeCalls).toBe(0);
+    expect(text).not.toContain("0/1 (0%)");
+    const lines = text.trimEnd().split("\n");
+    const row = lines.find((line) => line.startsWith("one "))!;
+    expect(row).toContain("failed | failed");
+    expect(row).toContain("0 / 5");
+    expect(row).toContain("$0.0000 / $0.0010");
+    expect(text).toContain("failed: case one (with): boom");
+    expect(text).toContain("failed: case one (without): exec exited with code 1");
+    const last = lines[lines.length - 1]!;
+    expect(last).toContain("difference: no score to compare");
+    expect(last).not.toContain("%");
+    expect(last).toContain("-5");
+    expect(last).toContain("-$0.0010");
+    expect(last.endsWith("(2 runs failed)")).toBe(true);
+  });
+
+  test("a single failed side shows failed, keeps its costs and leaves its case out of the score", async () => {
+    const scenario = setup("user", [baseEval("one")]);
+    withInput(scenario);
+    const { io, out } = capture();
+    let judgeCalls = 0;
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) => {
+          if (req.withSkill) {
+            return { ok: false, answer: "", tokens: 7, costUsd: 0.003, error: "exec exited with code 1" };
+          }
+          return { ok: true, answer: "The demo is done", tokens: 2, costUsd: 0.001 };
+        },
+        judge: async () => {
+          judgeCalls++;
+          return { verdict: "yes", quote: "done" };
+        },
+      },
+    });
+    expect(res.exitCode).toBe(3);
+    expect(judgeCalls).toBe(1);
+    const text = out.join("");
+    const lines = text.trimEnd().split("\n");
+    const row = lines.find((line) => line.startsWith("one "))!;
+    expect(row).toContain("failed");
+    expect(row).toContain("1/1 (100%)");
+    expect(row).toContain("7 / 2");
+    expect(row).toContain("$0.0030 / $0.0010");
+    expect(text).toContain("failed: case one (with): exec exited with code 1");
+    const last = lines[lines.length - 1]!;
+    expect(last).toContain("difference: no score to compare");
+    expect(last).not.toContain("%");
+    expect(last).toContain("+5");
+    expect(last).toContain("+$0.0020");
+    expect(last.endsWith("(1 runs failed)")).toBe(true);
+  });
+
+  test("compares the score only across cases whose two sides both ran", async () => {
+    const evals = [baseEval("one"), { ...baseEval("two"), prompt: "Do demo again" }];
+    const scenario = setup("user", evals);
+    withInput(scenario);
+    const { io, out } = capture();
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) => {
+          if (req.prompt === "Do the demo" && !req.withSkill) throw new Error("without broke");
+          return { ok: true, answer: req.withSkill ? "The demo is done" : "no", tokens: 2, costUsd: 0 };
+        },
+        judge: async (input) =>
+          input.answer === "The demo is done" ? { verdict: "yes", quote: "done" } : { verdict: "no", quote: "no" },
+      },
+    });
+    expect(res.exitCode).toBe(3);
+    const text = out.join("");
+    const last = text.trimEnd().split("\n").at(-1)!;
+    expect(last).toContain("with 100% (1/1)");
+    expect(last).toContain("without 0% (0/1)");
+    expect(last).toContain("+100 points");
+    expect(last.endsWith("(1 runs failed)")).toBe(true);
+    expect(text).toContain("failed: case one (without): without broke");
+  });
+
+  test("all runs failing prints failed cells, no score comparison and calls no judge", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    const { io, out } = capture();
+    let judgeCalls = 0;
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async () => ({ ok: false, answer: "", tokens: 3, costUsd: 0.002, error: "no provider" }),
+        judge: async () => {
+          judgeCalls++;
+          return { verdict: "yes", quote: "" };
+        },
+      },
+    });
+    expect(res.exitCode).toBe(3);
+    expect(judgeCalls).toBe(0);
+    const text = out.join("");
+    const row = text.trimEnd().split("\n").find((line) => line.startsWith("one "))!;
+    expect(row).toContain("failed | failed");
+    expect(text).toContain("failed: case one (with): no provider");
+    expect(text).toContain("failed: case one (without): no provider");
+    const last = text.trimEnd().split("\n").at(-1)!;
+    expect(last).toContain("difference: no score to compare");
+    expect(last).not.toContain("%");
+    expect(last.endsWith("(2 runs failed)")).toBe(true);
+  });
+
+  test("never calls the judge for a failed side", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    const { io } = capture();
+    const seen: JudgeInput[] = [];
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) =>
+          req.withSkill
+            ? { ok: false, answer: "", tokens: 0, costUsd: 0, error: "failed with side" }
+            : { ok: true, answer: "good answer", tokens: 1, costUsd: 0 },
+        judge: async (input) => {
+          seen.push(input);
+          return { verdict: "yes", quote: "ok" };
+        },
+      },
+    });
+    expect(res.exitCode).toBe(3);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.answer).toBe("good answer");
+  });
+
+  test("JSON reports failedRuns and omits expectations for a failed side", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    const { io, out } = capture();
+    const res = await runSkillsTestCommand(["demo", "--yes", "--json"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) =>
+          req.withSkill
+            ? { ok: false, answer: "", tokens: 6, costUsd: 0.004, error: "boom" }
+            : { ok: true, answer: "The demo is done", tokens: 1, costUsd: 0.001 },
+        judge: async () => ({ verdict: "yes", quote: "done" }),
+      },
+    });
+    expect(res.exitCode).toBe(3);
+    const parsed = JSON.parse(out.join("")) as Record<string, any>;
+    expect(parsed.failedRuns).toBe(1);
+    expect(parsed.cases[0].with.ok).toBe(false);
+    expect(parsed.cases[0].with.error).toBe("boom");
+    expect(parsed.cases[0].with.expectations).toBeUndefined();
+    expect(parsed.cases[0].with.tokens).toBe(6);
+    expect(parsed.cases[0].with.costUsd).toBeCloseTo(0.004);
+    expect(parsed.cases[0].without.ok).toBe(true);
+    expect(parsed.cases[0].without.expectations).toHaveLength(1);
+    expect(parsed.difference.total).toBe(0);
   });
 
   test("leaves the evals folder out of the copied skill but keeps its other files", async () => {
@@ -326,21 +497,22 @@ describe("skills test command", () => {
       deps: {
         runAgent: async (req) =>
           req.withSkill
-            ? { ok: false, answer: "", tokens: 0, costUsd: 0, error: `exec failed with key ${fakeKey}` }
-            : { ok: true, answer: `answer ${fakeKey}`, tokens: 1, costUsd: 0 },
+            ? { ok: true, answer: `answer ${fakeKey}`, tokens: 1, costUsd: 0 }
+            : { ok: false, answer: "", tokens: 0, costUsd: 0, error: `exec failed with key ${fakeKey}` },
         judge: async () => ({ verdict: "yes", quote: `quoted ${fakeKey}` }),
       },
     });
-    expect(res.exitCode).toBe(0);
+    expect(res.exitCode).toBe(3);
     const text = out.join("");
     expect(text).not.toContain(fakeKey);
     expect(text).toContain("[REDACTED:VALUE]");
     const parsed = JSON.parse(text) as Record<string, any>;
     expect(parsed.skill).not.toContain(fakeKey);
     expect(parsed.cases[0].id).not.toContain(fakeKey);
-    expect(parsed.cases[0].with.error).not.toContain(fakeKey);
+    expect(parsed.cases[0].without.error).not.toContain(fakeKey);
     expect(parsed.cases[0].with.expectations[0].expectation).not.toContain(fakeKey);
     expect(parsed.cases[0].with.expectations[0].quote).not.toContain(fakeKey);
+    expect(parsed.cases[0].without.expectations).toBeUndefined();
   });
 
   test("judges a case without expectations once against expected_output and counts it", async () => {

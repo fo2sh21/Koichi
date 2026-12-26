@@ -34,7 +34,7 @@ function percent(yes: number, total: number): number {
 }
 
 function scoreCell(side: SideResult): string {
-  return `${side.yes}/${side.total} (${percent(side.yes, side.total)}%)`;
+  return side.ok ? `${side.yes}/${side.total} (${percent(side.yes, side.total)}%)` : "failed";
 }
 
 function formatUsd(value: number): string {
@@ -45,6 +45,10 @@ function signedUsd(value: number): string {
   if (value > 0) return `+${formatUsd(value)}`;
   if (value < 0) return `-${formatUsd(Math.abs(value))}`;
   return formatUsd(0);
+}
+
+function signedInt(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value}`;
 }
 
 function summarize(results: readonly CaseResult[]) {
@@ -59,6 +63,33 @@ function summarize(results: readonly CaseResult[]) {
     t.costWithout += r.without.costUsd;
   }
   return t;
+}
+
+export function failedRunCount(results: readonly CaseResult[]): number {
+  let n = 0;
+  for (const r of results) {
+    if (!r.with.ok) n++;
+    if (!r.without.ok) n++;
+  }
+  return n;
+}
+
+function badSides(result: CaseResult): { side: "with" | "without"; run: SideResult }[] {
+  const bad: { side: "with" | "without"; run: SideResult }[] = [];
+  if (!result.with.ok) bad.push({ side: "with", run: result.with });
+  if (!result.without.ok) bad.push({ side: "without", run: result.without });
+  return bad;
+}
+
+function failedLines(results: readonly CaseResult[]): string[] {
+  const lines: string[] = [];
+  for (const result of results) {
+    for (const { side, run } of badSides(result)) {
+      const reason = cleanCell(run.error ?? "agent run failed");
+      lines.push(`failed: case ${cleanCell(result.id)} (${side}): ${reason}`);
+    }
+  }
+  return lines;
 }
 
 function padCell(text: string, width: number): string {
@@ -77,18 +108,26 @@ export function renderTable(results: readonly CaseResult[]): string {
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (cells: string[]): string => cells.map((c, i) => padCell(c, widths[i]!)).join(" | ").trimEnd();
   const separator = widths.map((w) => "-".repeat(w)).join("-+-");
-  const lines = [line(header), separator, ...rows.map(line)];
+  const lines = [line(header), separator, ...rows.map(line), ...failedLines(results)];
 
-  const { yesWith, yesWithout, total, tokensWith, tokensWithout, costWith, costWithout } = summarize(results);
-  const pctWith = percent(yesWith, total);
-  const pctWithout = percent(yesWithout, total);
-  const points = pctWith - pctWithout;
-  const tokenDiff = tokensWith - tokensWithout;
-  const costDiff = costWith - costWithout;
+  const all = summarize(results);
+  const good = results.filter((r) => r.with.ok && r.without.ok);
+  const scored = summarize(good);
+  const failed = failedRunCount(results);
+  const suffix = failed > 0 ? ` (${failed} runs failed)` : "";
+  const tokenDiff = all.tokensWith - all.tokensWithout;
+  const costDiff = all.costWith - all.costWithout;
   lines.push("note: judge calls are not included in the token or cost totals.");
-  lines.push(
-    `difference: with ${pctWith}% (${yesWith}/${total}), without ${pctWithout}% (${yesWithout}/${total}), ${points >= 0 ? "+" : ""}${points} points; tokens ${tokenDiff >= 0 ? "+" : ""}${tokenDiff}; cost ${signedUsd(costDiff)}`,
-  );
+  if (good.length === 0) {
+    lines.push(`difference: no score to compare; tokens ${signedInt(tokenDiff)}; cost ${signedUsd(costDiff)}${suffix}`);
+  } else {
+    const pctWith = percent(scored.yesWith, scored.total);
+    const pctWithout = percent(scored.yesWithout, scored.total);
+    const points = pctWith - pctWithout;
+    lines.push(
+      `difference: with ${pctWith}% (${scored.yesWith}/${scored.total}), without ${pctWithout}% (${scored.yesWithout}/${scored.total}), ${signedInt(points)} points; tokens ${signedInt(tokenDiff)}; cost ${signedUsd(costDiff)}${suffix}`,
+    );
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -101,26 +140,28 @@ function sideJson(side: SideResult): Record<string, unknown> {
     percent: percent(side.yes, side.total),
     tokens: side.tokens,
     costUsd: side.costUsd,
-    expectations: side.expectations,
+    ...(side.ok ? { expectations: side.expectations } : {}),
   };
 }
 
 export function jsonReport(results: readonly CaseResult[], skillName: string): Record<string, unknown> {
-  const { yesWith, yesWithout, total, tokensWith, tokensWithout, costWith, costWithout } = summarize(results);
-  const withPercent = percent(yesWith, total);
-  const withoutPercent = percent(yesWithout, total);
+  const all = summarize(results);
+  const scored = summarize(results.filter((r) => r.with.ok && r.without.ok));
+  const withPercent = percent(scored.yesWith, scored.total);
+  const withoutPercent = percent(scored.yesWithout, scored.total);
   return {
     skill: cleanCell(skillName),
+    failedRuns: failedRunCount(results),
     cases: results.map((r) => ({ id: cleanCell(r.id), with: sideJson(r.with), without: sideJson(r.without) })),
     difference: {
       withPercent,
       withoutPercent,
       points: withPercent - withoutPercent,
-      withYes: yesWith,
-      withoutYes: yesWithout,
-      total,
-      tokens: tokensWith - tokensWithout,
-      costUsd: costWith - costWithout,
+      withYes: scored.yesWith,
+      withoutYes: scored.yesWithout,
+      total: scored.total,
+      tokens: all.tokensWith - all.tokensWithout,
+      costUsd: all.costWith - all.costWithout,
     },
   };
 }
