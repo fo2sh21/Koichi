@@ -37,11 +37,15 @@ export interface ToolCatalog {
   withGuide(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
 }
 
+function keepHidden(from: ToolRegistry, next: ToolRegistry): ToolRegistry {
+  return from.hidden ? Object.freeze({ ...next, hidden: from.hidden }) : next;
+}
+
 export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef[] = []): ToolCatalog {
   if (added.length === 0) return catalogOf(builtIn);
   const toolsetNames = Object.values(TOOLSETS).flatMap((set) => set.tools.map((t) => t.name));
   assertNoNameClash([...catalogOf(builtIn).knownTools, ...toolsetNames], added);
-  return catalogOf(createRegistry([...builtIn.tools.values(), ...added]));
+  return catalogOf(keepHidden(builtIn, createRegistry([...builtIn.tools.values(), ...added])));
 }
 
 function catalogOf(base: ToolRegistry): ToolCatalog {
@@ -58,7 +62,7 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
       if (!enabled || baseRegistry.tools.has(skillTool.name)) return baseRegistry;
       let reg = withSkills.get(baseRegistry);
       if (!reg) {
-        reg = createRegistry([...baseRegistry.tools.values(), skillTool]);
+        reg = keepHidden(baseRegistry, createRegistry([...baseRegistry.tools.values(), skillTool]));
         withSkills.set(baseRegistry, reg);
       }
       return reg;
@@ -67,7 +71,7 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
       if (!enabled || baseRegistry.tools.has(guideTool.name)) return baseRegistry;
       let reg = withGuides.get(baseRegistry);
       if (!reg) {
-        reg = createRegistry([...baseRegistry.tools.values(), guideTool]);
+        reg = keepHidden(baseRegistry, createRegistry([...baseRegistry.tools.values(), guideTool]));
         withGuides.set(baseRegistry, reg);
       }
       return reg;
@@ -93,7 +97,7 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
         const swap = (d: ToolDef): ToolDef =>
           d.name === "read_file" ? readFile : tools && d.name === "search_corpus" ? search : compact && d.name === "list_dir" ? listDirCompactTool : d;
         const swapped = [...base.tools.values()].map(swap);
-        reg = createRegistry([...swapped, ...(nav ? CODE_GRAPH_TOOLS : []), ...(dependents ? [dependentsTool] : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]);
+        reg = keepHidden(base, createRegistry([...swapped, ...(nav ? CODE_GRAPH_TOOLS : []), ...(dependents ? [dependentsTool] : []), ...(script ? [runScriptTool] : []), ...(history ? HISTORY_TOOLS : []), ...(context ? CONTEXT_TOOLS : []), ...(ledger ? [noteDecisionTool] : [])]));
         built.set(key, reg);
       }
       return reg;
