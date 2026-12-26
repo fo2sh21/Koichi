@@ -68,6 +68,13 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return projectVerifier(row, payload);
     case "governor.compacted":
       return projectCompaction(row, payload);
+    case "skill.opened": {
+      const name = payload.name;
+      const who = payload.who;
+      if (typeof name !== "string" || name.length === 0) return null;
+      if (who !== "model" && who !== "user" && who !== "compaction") return null;
+      return { type: "skill.opened", name: name.slice(0, 256), who };
+    }
     case "transcript.rewrite":
       return projectTranscriptRewrite(row, payload);
     case "session.renamed":

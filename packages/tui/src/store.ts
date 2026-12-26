@@ -3,6 +3,10 @@ import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, Verifi
 import { applyReviewToAsk, applyReviewed } from "./review.ts";
 import { turnEndedRow } from "./turn-ended.ts";
 
+function escapeSkillTag(text: string): string {
+  return text.replace(/<(?=\s*\/?\s*untrusted\s*-?\s*skills?\b)/gi, "&lt;");
+}
+
 export type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
 
 type LiveStream = "text" | "reasoning" | "tool_output";
@@ -25,6 +29,7 @@ export class TuiStore {
   sessionId: string;
   private lastCursor = -1;
   private rows: Row[] = [];
+  private skillNotices: Row[] = [];
   private byItem = new Map<string, Row>();
   private live = new Map<string, { turnId: string; stream: LiveStream; text: string }>();
   private asks = new Map<string, OpenAsk>();
@@ -54,6 +59,7 @@ export class TuiStore {
     this.sessionId = sessionId;
     this.lastCursor = -1;
     this.rows = [];
+    this.skillNotices = [];
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
@@ -70,6 +76,7 @@ export class TuiStore {
     this.sessionId = "";
     this.lastCursor = -1;
     this.rows = [];
+    this.skillNotices = [];
     this.byItem = new Map();
     this.live = new Map();
     this.asks = new Map();
@@ -95,7 +102,7 @@ export class TuiStore {
 
   getSnapshot(): TuiSnapshot {
     return {
-      rows: [...this.rows, ...this.pendingRows(), ...this.liveRows()],
+      rows: [...this.skillNotices, ...this.rows, ...this.pendingRows(), ...this.liveRows()],
       asks: [...this.asks.values()],
       heldRev: this.heldRev,
       turnState: this.asks.size > 0 ? "waiting" : this.runningTurnId !== undefined ? "running" : this.pending !== null ? "starting" : "idle",
@@ -126,6 +133,18 @@ export class TuiStore {
 
   pushNote(text: string): void {
     this.rows.push({ kind: "command-output", key: `local-note-${this.rows.length}`, name: "note", text });
+    this.emit();
+  }
+
+  setSkillNotices(rows: Row[]): void {
+    const same =
+      rows.length === this.skillNotices.length &&
+      rows.every((row, i) => {
+        const old = this.skillNotices[i]!;
+        return old.kind === row.kind && old.key === row.key && JSON.stringify(old) === JSON.stringify(row);
+      });
+    if (same) return;
+    this.skillNotices = rows;
     this.emit();
   }
 
@@ -222,6 +241,9 @@ export class TuiStore {
         break;
       case "compaction":
         this.rows.push({ kind: "compaction", key, turnId: item.turnId, before: item.before, after: item.after });
+        break;
+      case "skill.opened":
+        this.rows.push({ kind: "note", key, text: `Skill opened: ${escapeSkillTag(item.name)} (by ${item.who})` });
         break;
       case "session.updated": {
         const fields = item.fields as Record<string, unknown>;

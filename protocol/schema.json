@@ -1740,6 +1740,34 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "name": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "skill.opened",
+                    "type": "string"
+                  },
+                  "who": {
+                    "enum": [
+                      "model",
+                      "user",
+                      "compaction"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "name",
+                  "who"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "fields": {
                     "additionalProperties": {},
                     "propertyNames": {

@@ -103,6 +103,12 @@ export const Compaction = z.strictObject({
   after: z.number().int().min(0),
 });
 
+export const SkillOpened = z.strictObject({
+  type: z.literal("skill.opened"),
+  name: z.string().min(1).max(256),
+  who: z.enum(["model", "user", "compaction"]),
+});
+
 export const SessionUpdated = z.strictObject({
   type: z.literal("session.updated"),
   fields: z.record(z.string(), z.unknown()),
@@ -164,6 +170,7 @@ export const EventItem = z.discriminatedUnion("type", [
   HeldAnswered,
   Verifier,
   Compaction,
+  SkillOpened,
   SessionUpdated,
   ModeChanged,
   ModelChanged,

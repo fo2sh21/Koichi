@@ -10,6 +10,7 @@ export interface CompletionCallbacks {
   submit(text: string): void;
   setPrompt(text: string, cursor?: number): void;
   notify(): void;
+  projectRoot?(): Promise<string | undefined> | string | undefined;
 }
 
 const PALETTE_QUERY = /^\/(\S*)$/;
@@ -124,7 +125,11 @@ export class CompletionHost {
   }
 
   private async loadCommands() {
-    const res = await this.client.request<{ commands?: Array<{ name: string; description: string; args?: unknown }> }>("commands.list", {});
+    const root = await this.cb.projectRoot?.();
+    const res = await this.client.request<{ commands?: Array<{ name: string; description: string; args?: unknown }> }>(
+      "commands.list",
+      root !== undefined && root.length > 0 ? { projectRoot: root } : {},
+    );
     return toPaletteCommands(res.commands ?? []);
   }
 

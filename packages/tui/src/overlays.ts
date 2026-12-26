@@ -68,6 +68,7 @@ export class OverlayHost {
       submit: (text) => cb.submit(text),
       setPrompt: (text, cursor) => this.setPromptText(text, cursor),
       notify: () => cb.notify(),
+      projectRoot: () => cb.projectRoot(),
     }, theme);
     this.picker = new SessionPicker(client);
     this.diff = new DiffViewer(async (source: DiffSource, turnId?: string) => {

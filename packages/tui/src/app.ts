@@ -21,6 +21,7 @@ import { createStatus } from "./views/status.ts";
 import { createInput } from "./views/input.ts";
 import { HeldController } from "./held.ts";
 import { createHeldPanel } from "./views/held.ts";
+import { skillNoticeRows, type SkillNoticeEntry } from "./skill-notices.ts";
 
 export interface RunTuiOptions {
   sessionId?: string;
@@ -160,6 +161,25 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
     paint();
   };
 
+  let noticeSid: string | null | undefined;
+  const refreshSkillNotices = (): void => {
+    noticeSid = sid;
+    if (sid === null) {
+      store.setSkillNotices([]);
+      return;
+    }
+    const wanted = sid;
+    const root = store.getSnapshot().projectRoot ?? process.cwd();
+    void client
+      .request<{ skills?: unknown }>("skills.list", { projectRoot: root, sessionId: wanted })
+      .then((res) => {
+        if (sid !== wanted) return;
+        const entries = Array.isArray(res?.skills) ? (res.skills as SkillNoticeEntry[]) : [];
+        store.setSkillNotices(skillNoticeRows(entries));
+      })
+      .catch(() => {});
+  };
+
   const input = createInput(renderer, (text: string) => {
     if (asks.submit(text)) {
       paint();
@@ -297,18 +317,20 @@ export function attachTui(client: DaemonClient, sessionId: string | null, store:
   let turnWasRunning = false;
   store.subscribe(() => {
     const snap = store.getSnapshot();
+    if (noticeSid !== sid) refreshSkillNotices();
     if (snap.rows.some((r) => r.kind === "user")) opts?.onActivity?.(sid ?? "");
     host.syncHistory(snap.rows);
     if (snap.asks.length > 0) host.closeOverlays();
     held.sync();
     asks.syncFocus();
     const running = snap.turnState === "running" || snap.turnState === "waiting";
-    if (turnWasRunning && !running) void actions.refresh().then(() => schedulePaint());
+    if (turnWasRunning && !running) void actions.refresh().then(() => { refreshSkillNotices(); schedulePaint(); });
     turnWasRunning = running;
     if (deltaBurst) schedulePaint();
     else paint();
   });
   paint();
+  refreshSkillNotices();
 
   if (isDraftSid(sid)) draft.start();
 
