@@ -175,6 +175,11 @@ export async function respondApproval(
     stateDir: deps.stateDir,
     ...(amendProposal ? { args: amendProposal.args } : {}),
   });
+  const execPolicyRunCmdAmendment =
+    pend.kind === "amendment" &&
+    pend.tool === "run_cmd" &&
+    provenance.kind !== "agent" &&
+    provenance.autoApprovedBy === "exec-policy";
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
     const refused = params.decision === "session" ? repeatRefused : sessionGrantRefusedFor;
@@ -264,7 +269,7 @@ export async function respondApproval(
     if (pend.outsideItem.kind === "mcp-server") {
       session.mcp?.rereadServerApproval(pend.outsideItem.name);
     }
-  } else if (params.decision !== "deny" && humanOnly && !provenance.human) {
+  } else if (params.decision !== "deny" && humanOnly && !provenance.human && !execPolicyRunCmdAmendment) {
     try {
       appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human", provenance }, { actor: "user" });
     } catch {}

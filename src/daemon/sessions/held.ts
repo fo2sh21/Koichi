@@ -96,12 +96,18 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
     const { heldId, decision, reason } = answer;
     const call = calls.get(heldId);
     const outsideRef = call ? parseOutsideItemRef(call.payload["outsideItem"]) : undefined;
+    const execPolicyRunCmdAmendment =
+      call !== undefined &&
+      call.askKind === "amendment" &&
+      call.tool === "run_cmd" &&
+      provenance.kind !== "agent" &&
+      provenance.autoApprovedBy === "exec-policy";
     let outcome: HeldOutcome =
       !call || call.argHash !== answer.argHash ? "stale"
       : call.answer || answered.has(heldId) ? "already_answered"
       : call.superseded ? "stale"
       : decision === "yes" && outsideRef && !canApproveOutsideItem(ctx.client) ? "needs_human"
-      : decision === "yes" && call.humanOnly && !provenance.human ? "needs_human"
+      : decision === "yes" && call.humanOnly && !provenance.human && !execPolicyRunCmdAmendment ? "needs_human"
       : "accepted";
     if (outcome === "accepted" && call && decision === "yes" && outsideRef) {
       const items = deps.outsideItems
