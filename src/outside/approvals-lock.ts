@@ -48,10 +48,14 @@ export function withStateLock<T>(stateDir: string, lockFile: string, busyMessage
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
     let fd: number | null = null;
+    let denied: unknown = null;
     try {
       fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw e;
+      const code = (e as NodeJS.ErrnoException | null)?.code;
+      // Windows answers EPERM while the previous holder's lock file is still being deleted.
+      if (process.platform === "win32" && code === "EPERM") denied = e;
+      else if (code !== "EEXIST") throw e;
     }
     if (fd !== null) {
       try {
@@ -85,6 +89,7 @@ export function withStateLock<T>(stateDir: string, lockFile: string, busyMessage
       }
     } catch {}
     if (Date.now() >= deadline) {
+      if (denied !== null) throw denied;
       throw new Error(busyMessage);
     }
     sleepSyncMs(10);
