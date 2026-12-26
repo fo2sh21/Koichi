@@ -6,45 +6,23 @@ import { skillBodyText } from "./body.ts";
 import { SkillCheckStore } from "./check-store.ts";
 import { findSkills, readSkillFresh } from "./find.ts";
 import { SkillSearchIndex, type SimilarSkillPair } from "./index-search.ts";
-import { SkillSettingsStore, type SkillKey, type SkillVersion } from "./settings-store.ts";
+import { SkillSettingsStore } from "./settings-store.ts";
 import { matchesAnyPath } from "./skill-paths.ts";
+import {
+  computeSkillStatuses,
+  isApprovedOrAuthored,
+  skillKeyOf,
+  type SkillOpenResult,
+  type SkillOpenWho,
+  type SkillState,
+  type SkillStatus,
+} from "./skill-status.ts";
 import { skillStoreLock } from "./store-file.ts";
-import type { Skill, SkillCheck, SkillLayer, SkillSetting, SkillWarning } from "./types.ts";
+import type { Skill, SkillWarning } from "./types.ts";
 
-export type SkillOpenWho = "model" | "user" | "compaction";
-
-export type SkillState =
-  | "on"
-  | "unchecked"
-  | "off"
-  | "held"
-  | "flagged"
-  | "needs-approval"
-  | "missing-tool"
-  | "pair-conflict"
-  | "pair-loser";
-
-export interface SkillStatus {
-  name: string;
-  layer: SkillLayer;
-  dir: string;
-  hash: string;
-  textOnly: boolean;
-  manual: boolean;
-  state: SkillState;
-  usable: boolean;
-  listable: boolean;
-  unchecked: boolean;
-  reason?: string;
-  winner?: string;
-  warning?: string;
-  setting: SkillSetting;
-  check: SkillCheck | null;
-}
-
-export type SkillOpenResult =
-  | { ok: true; skill: Skill; text: string; hash: string; who: SkillOpenWho; warning?: SkillWarning }
-  | { ok: false; reason: string; changed?: boolean; winner?: string; warning?: SkillWarning };
+export { skillKeyOf };
+export { touchedRelativePaths } from "./skill-paths.ts";
+export type { SkillOpenResult, SkillOpenWho, SkillState, SkillStatus };
 
 export interface SkillSetOptions {
   home?: string;
@@ -57,40 +35,14 @@ export interface SkillSetOptions {
   extraWarnings?: readonly SkillWarning[];
 }
 
-export function skillKeyOf(skill: Pick<Skill, "layer" | "name" | "dir">): SkillKey {
-  return skill.layer === "user"
-    ? { layer: "user", name: skill.name }
-    : { layer: "project", name: skill.name, dir: skill.dir };
-}
-
-function skillVersionOf(skill: Pick<Skill, "layer" | "name" | "dir" | "hash">): SkillVersion {
-  return { ...skillKeyOf(skill), hash: skill.hash };
-}
-
-export { touchedRelativePaths } from "./skill-paths.ts";
-
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
 function canonicalDir(dir: string): string {
   return safeCanonicalAbs(resolve(dir));
-}
-
-function canonicalSkillFile(dir: string): string {
-  return safeCanonicalAbs(join(resolve(dir), "SKILL.md"));
-}
-
-function isApprovedOrAuthored(skill: Skill, isApproved: (s: Skill) => boolean, authored: SkillAuthoredStore): boolean {
-  if (skill.layer === "user" || skill.textOnly) return true;
-  return isApproved(skill) || authored.isAuthored(skill.dir, skill.hash);
 }
 
 export class SkillSet {
   private readonly home: string | undefined;
   private readonly projectRoot: string;
   private readonly projectTrusted: boolean;
-  private readonly stateDir: string;
   private readonly attended: boolean;
   private readonly isApproved: (skill: Skill) => boolean;
   private readonly extraWarnings: SkillWarning[];
@@ -115,7 +67,6 @@ export class SkillSet {
     this.home = opts.home;
     this.projectRoot = resolve(opts.projectRoot);
     this.projectTrusted = opts.projectTrusted;
-    this.stateDir = opts.stateDir;
     this.attended = opts.attended;
     this.toolNames = new Set(opts.toolNames);
     this.isApproved = opts.isApproved;
@@ -152,169 +103,22 @@ export class SkillSet {
   }
 
   private recompute(): void {
-    this.byName.clear();
-    this.statusByName.clear();
-    this.refusedFiles.clear();
-    this.runtimeWarnings = [];
-    const eligible: Skill[] = [];
-
-    for (const skill of this.skills) {
-      this.byName.set(skill.name, skill);
-      const setting = this.settingsStore.get(skillKeyOf(skill)) ?? {};
-      const check = this.checkStore.check(skill.hash);
-      const manual = skill.manualOnly || setting.use === "manual";
-      const lifted = this.sessionLifted.has(skill.name);
-      const base: SkillStatus = {
-        name: skill.name,
-        layer: skill.layer,
-        dir: skill.dir,
-        hash: skill.hash,
-        textOnly: skill.textOnly,
-        manual,
-        state: "on",
-        usable: true,
-        listable: !manual,
-        unchecked: false,
-        setting,
-        check,
-      };
-
-      if (setting.use === "off" && !lifted) {
-        base.state = "off";
-        base.usable = false;
-        base.listable = false;
-        base.reason = `skill "${skill.name}" is turned off`;
-      } else if (skill.layer === "project" && !skill.textOnly && !isApprovedOrAuthored(skill, this.isApproved, this.authoredStore) && !lifted) {
-        base.state = "needs-approval";
-        base.usable = false;
-        base.listable = false;
-        base.reason = `skill "${skill.name}" has scripts and needs approval`;
-      } else {
-        const missing = skill.requiresTools.filter((t) => !this.toolNames.has(t));
-        if (missing.length > 0) {
-          base.state = "missing-tool";
-          base.usable = false;
-          base.listable = false;
-          base.reason = `skill "${skill.name}" needs tool ${missing.join(", ")}`;
-        } else if (this.changedNeedCheck.has(skill.name) && skill.layer === "project" && !lifted) {
-          base.state = "held";
-          base.usable = false;
-          base.listable = false;
-          base.reason = `skill ${skill.name} changed`;
-        } else if (check?.outcome === "flagged") {
-          if (skill.layer === "project") {
-            if (setting.acceptedHash === skill.hash || lifted) {
-              base.state = "on";
-              base.usable = true;
-            } else {
-              base.state = "flagged";
-              base.usable = false;
-              base.listable = false;
-              base.reason = `skill "${skill.name}" was flagged by check`;
-            }
-          } else {
-            base.state = "on";
-            base.usable = true;
-            base.warning = `skill "${skill.name}" was flagged by check`;
-            this.runtimeWarnings.push({ path: join(skill.dir, "SKILL.md"), message: base.warning });
-          }
-        } else if (check === null || check.outcome === "unchecked" || this.changedNeedCheck.has(skill.name)) {
-          if (skill.layer === "project" && !lifted) {
-            base.state = "held";
-            base.usable = false;
-            base.listable = false;
-            base.reason = this.attended
-              ? `skill "${skill.name}" is waiting for a safety check`
-              : `skill "${skill.name}" needs a safety check (not run unattended)`;
-          } else {
-            base.state = "unchecked";
-            base.usable = true;
-            base.unchecked = true;
-          }
-        }
-      }
-
-      this.statusByName.set(skill.name, base);
-      if (base.usable) eligible.push(skill);
-    }
-
-    this.resolvePairs(eligible);
-
-    for (const status of this.statusByName.values()) {
-      const shouldRefuse =
-        status.state === "off" ||
-        status.state === "pair-loser" ||
-        (status.layer === "project" && (status.state === "held" || status.state === "flagged"));
-      if (shouldRefuse && !this.sessionLifted.has(status.name)) {
-        const key = norm(canonicalSkillFile(status.dir));
-        this.refusedFiles.set(key, status.reason ?? `skill "${status.name}" is turned off`);
-      }
-      if (!this.attended && status.layer === "project" && status.state === "held") {
-        this.runtimeWarnings.push({
-          path: join(status.dir, "SKILL.md"),
-          message: status.reason ?? `skill "${status.name}" needs a safety check`,
-        });
-      }
-    }
-
+    const computed = computeSkillStatuses({
+      skills: this.skills,
+      settingsStore: this.settingsStore,
+      checkStore: this.checkStore,
+      authoredStore: this.authoredStore,
+      isApproved: this.isApproved,
+      toolNames: this.toolNames,
+      attended: this.attended,
+      sessionLifted: this.sessionLifted,
+      changedNeedCheck: this.changedNeedCheck,
+    });
+    this.byName = computed.byName;
+    this.statusByName = computed.statusByName;
+    this.refusedFiles = computed.refusedFiles;
+    this.runtimeWarnings = computed.runtimeWarnings;
     this.close();
-  }
-
-  private resolvePairs(eligible: readonly Skill[]): void {
-    const losers = new Map<string, { winner: string; reason: string }>();
-    const conflicts = new Map<string, Set<string>>();
-
-    for (let i = 0; i < eligible.length; i++) {
-      for (let j = i + 1; j < eligible.length; j++) {
-        const a = eligible[i]!;
-        const b = eligible[j]!;
-        const verdict = this.checkStore.pair(a.hash, b.hash);
-        if (!verdict?.sameJob) continue;
-        const picked = this.settingsStore.chosen(skillVersionOf(a), skillVersionOf(b));
-        if (picked) {
-          const winner = picked.layer === a.layer && picked.name === a.name ? a : b;
-          const loser = winner === a ? b : a;
-          losers.set(loser.name, {
-            winner: winner.name,
-            reason: `skill "${loser.name}" is off because "${winner.name}" was picked for the same job`,
-          });
-          continue;
-        }
-        if (a.layer !== b.layer) {
-          const winner = a.layer === "user" ? a : b;
-          const loser = winner === a ? b : a;
-          losers.set(loser.name, {
-            winner: winner.name,
-            reason: `skill "${loser.name}" is off because your skill "${winner.name}" does the same job`,
-          });
-          continue;
-        }
-        if (!conflicts.has(a.name)) conflicts.set(a.name, new Set());
-        if (!conflicts.has(b.name)) conflicts.set(b.name, new Set());
-        conflicts.get(a.name)!.add(b.name);
-        conflicts.get(b.name)!.add(a.name);
-      }
-    }
-
-    for (const [name, info] of losers) {
-      if (this.sessionLifted.has(name)) continue;
-      const status = this.statusByName.get(name)!;
-      status.state = "pair-loser";
-      status.usable = false;
-      status.listable = false;
-      status.winner = info.winner;
-      status.reason = info.reason;
-    }
-
-    for (const [name, others] of conflicts) {
-      if (losers.has(name) || this.sessionLifted.has(name)) continue;
-      const status = this.statusByName.get(name)!;
-      const list = [...others].sort(compareText).join(", ");
-      status.state = "pair-conflict";
-      status.usable = false;
-      status.listable = false;
-      status.reason = `skill "${name}" does the same job as ${list}; pick one to turn automatic use back on`;
-    }
   }
 
   hasSkillTool(): boolean {
@@ -465,7 +269,7 @@ export class SkillSet {
       return { ok: false, reason: `skill "${name}" could not be read: ${fresh.warning.message}`, warning: fresh.warning };
     }
 
-    let active = fresh.skill;
+    const active = fresh.skill;
     let noticeWarning: SkillWarning | undefined;
     if (active.hash !== skill.hash) {
       const idx = this.skills.indexOf(skill);
