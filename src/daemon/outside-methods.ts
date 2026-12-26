@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { NotAPersonError, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, listTooLongCard, plainLine } from "../outside/card.ts";
 import { inspectItem } from "../outside/inspect.ts";
@@ -31,6 +32,14 @@ function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
+const REDACTED_VALUE = "[REDACTED:VALUE]";
+
+function shownText(text: string): string {
+  const scrubbed = scrubSecretValuesOnlyWithFlag(text);
+  const hidden = scrubbed.matchedSecretValue ? scrubbed.out.split(REDACTED_VALUE).join("value hidden") : text;
+  return plainLine(hidden);
+}
+
 function visibleApprovals(approvals: OutsideApprovals, items: readonly OutsideItem[], limited: boolean): OutsideApprovalWire[] {
   return approvals
     .list()
@@ -49,7 +58,7 @@ function listEntries(items: readonly OutsideItem[], approvals: OutsideApprovals,
       const card = itemCard(item, approvals, { projectRoot });
       const wire: OutsideItemWire = {
         kind: item.kind,
-        name: item.name,
+        name: shownText(item.name),
         state: card.state,
         ...(card.hash ? { hash: card.hash } : {}),
         card: [...card.lines],
@@ -64,7 +73,7 @@ function listEntries(items: readonly OutsideItem[], approvals: OutsideApprovals,
       exhausted = true;
     }
     const card = listTooLongCard(item);
-    const wire: OutsideItemWire = { kind: item.kind, name: item.name, state: card.state, card: [...card.lines] };
+    const wire: OutsideItemWire = { kind: item.kind, name: shownText(item.name), state: card.state, card: [...card.lines] };
     entries.push({ wire, refusal: "tooLongToList" });
     used += jsonBytes(wire) + (entries.length > 1 ? 1 : 0);
   }
@@ -84,7 +93,7 @@ function projectDir(path: string): string {
 }
 
 function wire(a: OutsideApproval): OutsideApprovalWire {
-  return { kind: a.kind, name: a.name, hash: a.hash, by: a.by.name, at: a.at };
+  return { kind: a.kind, name: shownText(a.name), hash: a.hash, by: shownText(a.by.name), at: a.at };
 }
 
 function answer(method: string, params: unknown, ctx: ConnectionContext, opts: OutsideMethodsOptions): unknown {
@@ -95,7 +104,7 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const projectRoot = projectDir(parsed(OutsideListParams, params, method).projectRoot);
     const { items, errors } = itemsFor(projectRoot);
     const approvalsWire = visibleApprovals(approvals, items, limited);
-    const errorWires = errors.map(plainLine);
+    const errorWires = errors.map(shownText);
     const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
     return {
       items: listEntries(items, approvals, projectRoot, baseBytes).map((entry) => entry.wire),
@@ -112,9 +121,10 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const item = items.find((i) => i.kind === p.kind && i.name === p.name);
     if (!item) throw jsonRpcError(ERROR_CODES.not_found, `no ${p.kind} named ${p.name} is set up here`);
     const approvalsWire = visibleApprovals(approvals, items, limited);
-    const errorWires = errors.map(plainLine);
+    const errorWires = errors.map(shownText);
     const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
-    const listed = listEntries(items, approvals, projectRoot, baseBytes).find((entry) => entry.wire.kind === p.kind && entry.wire.name === p.name)!;
+    const shownName = shownText(p.name);
+    const listed = listEntries(items, approvals, projectRoot, baseBytes).find((entry) => entry.wire.kind === p.kind && entry.wire.name === shownName)!;
     if (listed.refusal === "tooLarge") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too large to show in full, so it cannot be approved`);
     if (listed.refusal === "tooLongToList") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too long to list in full, so it cannot be approved`);
     const seen = inspectItem(item, { projectRoot });
@@ -133,9 +143,9 @@ export function handleOutsideMethod(method: string, params: unknown, ctx: Connec
   try {
     return answer(method, params, ctx, opts);
   } catch (e) {
-    if (e instanceof NotAPersonError) throw jsonRpcError(ERROR_CODES.forbidden_scope, plainLine(e.message));
+    if (e instanceof NotAPersonError) throw jsonRpcError(ERROR_CODES.forbidden_scope, shownText(e.message));
     if (e instanceof Error) {
-      e.message = plainLine(e.message);
+      e.message = shownText(e.message);
       if ("code" in e && typeof e.code === "number") throw e;
       throw jsonRpcError(ERROR_CODES.invalid_state, e.message);
     }
