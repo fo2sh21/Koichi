@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { scrubStringWithFlag } from "../../core/scrub.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { safeSkillLine } from "../../skills/skill-report.ts";
@@ -124,8 +125,8 @@ export function skillSlashCommands(
       if (!status || !(status.usable || isLiftableStatus(status))) continue;
       const commandName = `/${skill.name}`;
       if (builtinNames.has(commandName)) continue;
-      const description = safeSkillLine(skill.description, 1000) || `Run skill ${skill.name}`;
-      const args = skill.argumentHint !== undefined ? safeSkillLine(skill.argumentHint) : undefined;
+      const description = safeSkillLine(scrubStringWithFlag(skill.description).out, 1000) || `Run skill ${skill.name}`;
+      const args = skill.argumentHint !== undefined ? safeSkillLine(scrubStringWithFlag(skill.argumentHint).out) : undefined;
       out.push({
         name: commandName,
         description,
