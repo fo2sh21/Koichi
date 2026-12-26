@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
 import { scrubStringWithFlag } from "../core/scrub.ts";
 import { estimateTokens } from "../context/measure.ts";
@@ -80,13 +80,9 @@ export function projectSkillRunIds(db: Database, projectRoot: string): string[] 
   return out;
 }
 
-function insideDir(file: string, dir: string): boolean {
-  try {
-    const rel = relative(resolve(dir), resolve(file));
-    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-  } catch {
-    return false;
-  }
+function comparablePath(path: string): string {
+  const full = resolve(path);
+  return process.platform === "win32" ? full.toLowerCase() : full;
 }
 
 function listLineOf(skill: Skill): string {
@@ -159,14 +155,16 @@ function buildEntries(set: SkillSet, opens: ReadonlyMap<string, SkillOpenStat>):
     at: safeSkillLine(pair.at, 80),
   }));
 
-  const allWarnings = set.warnings();
+  const allWarnings = set.warnings().map((w) => ({ path: comparablePath(w.path), message: w.message }));
   const entries: BuiltEntry[] = [];
   for (const skill of skills) {
     const status = set.status(skill.name) ?? set.statuses().find((s) => s.name === skill.name)!;
     const stat = opens.get(skill.name);
     const entryWarnings: string[] = [];
+    const dir = comparablePath(skill.dir);
+    const inside = dir.endsWith(sep) ? dir : dir + sep;
     for (const warning of allWarnings) {
-      if (insideDir(warning.path, skill.dir)) entryWarnings.push(safeSkillLine(warning.message, 500));
+      if (warning.path === dir || warning.path.startsWith(inside)) entryWarnings.push(safeSkillLine(warning.message, 500));
     }
     if (status.warning) {
       const text = safeSkillLine(status.warning, 500);
