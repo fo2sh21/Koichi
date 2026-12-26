@@ -3,7 +3,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPidAlive } from "../src/core/state-dir.ts";
-import { openMcpClient, type OpenMcpClientLimits } from "../src/mcp/client.ts";
+import {
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_PROBE_TIMEOUT_MS,
+  openMcpClient,
+  type OpenMcpClientLimits,
+} from "../src/mcp/client.ts";
 import { McpConnectionLost, McpServerError, type McpProtocol } from "../src/mcp/types.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
@@ -157,9 +162,11 @@ describe("protocol negotiation and startup", () => {
     await c.close();
   });
 
-  test("falls back to legacy when server ignores server/discover", async () => {
+  test("falls back to legacy when server ignores server/discover using only handshakeTimeoutMs", async () => {
+    expect(DEFAULT_HANDSHAKE_TIMEOUT_MS).toBe(30_000);
+    expect(DEFAULT_PROBE_TIMEOUT_MS).toBe(8_000);
     const c = await openFixture(["--mode", "ignore-discover"], {
-      limits: { probeTimeoutMs: 300, handshakeTimeoutMs: 4_000 },
+      limits: { handshakeTimeoutMs: 1_000 },
     });
     expect(c.protocol).toBe("legacy");
     await c.close();
@@ -305,6 +312,33 @@ describe("list()", () => {
     await c.close();
   });
 
+  test("cuts resource name at 200 and mimeType at 100 and skips URIs over 2000", async () => {
+    const okUri = `fixture://${"u".repeat(2_000 - "fixture://".length)}`;
+    const badUri = `fixture://${"u".repeat(2_001 - "fixture://".length)}`;
+    const toolsFile = join(project, "res-bounds.json");
+    writeFileSync(
+      toolsFile,
+      JSON.stringify({
+        tools: [],
+        resources: [
+          { uri: okUri, name: "n".repeat(250), mimeType: "m".repeat(150) },
+          { uri: badUri, name: "too-long-uri" },
+        ],
+        resourceTemplates: [
+          { uriTemplate: okUri, name: "t".repeat(250), mimeType: "x".repeat(150) },
+          { uriTemplate: badUri, name: "too-long-template" },
+        ],
+      }),
+    );
+    const c = await openFixture(["--tools-file", toolsFile]);
+    const list = await c.list();
+    expect(list.resources).toEqual([
+      { uri: okUri, name: "n".repeat(200), mimeType: "m".repeat(100) },
+      { uri: okUri, name: "t".repeat(200), mimeType: "x".repeat(100), template: true },
+    ]);
+    await c.close();
+  });
+
   test("returns empty lists when server lacks tools or resources", async () => {
     const c = await openFixture(["--no-tools", "--no-resources"]);
     const listing = await c.list();
@@ -329,7 +363,8 @@ describe("list()", () => {
 
 describe("call() and readResource()", () => {
   test("calls tools and formats rich/structured/error results", async () => {
-    const c = await openFixture();
+    const log = join(project, "calls.jsonl");
+    const c = await openFixture(["--log", log]);
     const echo = await c.call("echo", { text: "hi" });
     expect(echo.isError).toBe(false);
     expect(echo.text).toContain('"text":"hi"');
@@ -354,6 +389,9 @@ describe("call() and readResource()", () => {
 
     const res = await c.readResource("fixture://readme");
     expect(res).toEqual({ text: "content of fixture://readme", isError: false });
+    const entries = readLog(log);
+    expect(entries.filter((e) => e["method"] === "tools/call").length).toBe(5);
+    expect(entries.filter((e) => e["method"] === "resources/read").length).toBe(1);
     await c.close();
   });
 
@@ -371,35 +409,47 @@ describe("call() and readResource()", () => {
     await c.close();
   });
 
-  test("throws McpConnectionLost when server dies, times out, or signal fires after write, and kills spawned child", async () => {
-    const cDie = await openFixture(["--call-behavior", "die"]);
+  test("server death mid-call sends one request, closes client, and throws McpConnectionLost", async () => {
+    const log = join(project, "die.jsonl");
+    const cDie = await openFixture(["--call-behavior", "die", "--log", log]);
     expect(await failure(cDie.call("echo", {}))).toBeInstanceOf(McpConnectionLost);
     expect(cDie.closed).toBe(true);
+    expect(readLog(log).filter((e) => e["method"] === "tools/call").length).toBe(1);
     await cDie.close();
+  });
 
+  test("no-news timeout stops the whole server tree and sends only one request", async () => {
+    const log = join(project, "nonews.jsonl");
     const pidFile = join(project, "spawn-hang-parent.pid");
     const childPidFile = join(project, "spawn-hang-child.pid");
     const cHang = await openFixture(
-      ["--pid-file", pidFile, "--child-pid-file", childPidFile, "--call-behavior", "spawn-and-hang"],
+      ["--log", log, "--pid-file", pidFile, "--child-pid-file", childPidFile, "--call-behavior", "spawn-and-hang"],
       { limits: { noNewsTimeoutMs: 250, callTimeoutMs: 2_000 } },
     );
     const hangErr = await failure(cHang.call("echo", {}));
     expect(hangErr).toBeInstanceOf(McpConnectionLost);
+    expect(cHang.closed).toBe(true);
     await waitForFile(childPidFile);
-    await cHang.close();
     for (const pid of [...readPids(pidFile), ...readPids(childPidFile)]) {
       expect(await gone(pid)).toBe(true);
     }
+    expect(readLog(log).filter((e) => e["method"] === "tools/call").length).toBe(1);
+  });
 
-    const cAbort = await openFixture();
+  test("caller abort after write throws McpConnectionLost, sends one request, and keeps server running", async () => {
+    const log = join(project, "abort.jsonl");
+    const cAbort = await openFixture(["--log", log]);
     const ac = new AbortController();
     const p = failure(cAbort.call("echo", { delayMs: 500 }, ac.signal));
     await Bun.sleep(50);
     ac.abort();
     expect(await p).toBeInstanceOf(McpConnectionLost);
+    expect(cAbort.closed).toBe(false);
+    expect(readLog(log).filter((e) => e["method"] === "tools/call").length).toBe(1);
     await Bun.sleep(550);
     const followUp = await cAbort.call("echo", { text: "after-late" });
     expect(followUp.text).toContain("after-late");
+    expect(readLog(log).filter((e) => e["method"] === "tools/call").length).toBe(2);
     await cAbort.close();
   });
 
@@ -413,20 +463,31 @@ describe("call() and readResource()", () => {
     await c.close();
   });
 
-  test("progress notifications reset the no-news timer while overall call limit still applies", async () => {
-    const c = await openFixture([], {
+  test("progress notifications reset no-news timer while overall limit stops the whole tree", async () => {
+    const logOk = join(project, "progress-ok.jsonl");
+    const c = await openFixture(["--log", logOk], {
       limits: { noNewsTimeoutMs: 200, callTimeoutMs: 2_000 },
     });
     const ok = await c.call("echo", { progressCount: 4, progressIntervalMs: 80, delayMs: 50 });
     expect(ok.isError).toBe(false);
+    expect(readLog(logOk).filter((e) => e["method"] === "tools/call").length).toBe(1);
+    await c.close();
 
-    const cCap = await openFixture([], {
-      limits: { noNewsTimeoutMs: 500, callTimeoutMs: 220 },
-    });
+    const logCap = join(project, "progress-cap.jsonl");
+    const pidFile = join(project, "cap-parent.pid");
+    const childPidFile = join(project, "cap-child.pid");
+    const cCap = await openFixture(
+      ["--log", logCap, "--spawn-child", "--pid-file", pidFile, "--child-pid-file", childPidFile],
+      { limits: { noNewsTimeoutMs: 500, callTimeoutMs: 220 } },
+    );
+    await waitForFile(childPidFile);
     const err = await failure(cCap.call("echo", { progressCount: 10, progressIntervalMs: 60 }));
     expect(err).toBeInstanceOf(McpConnectionLost);
-    await c.close();
-    await cCap.close();
+    expect(cCap.closed).toBe(true);
+    for (const pid of [...readPids(pidFile), ...readPids(childPidFile)]) {
+      expect(await gone(pid)).toBe(true);
+    }
+    expect(readLog(logCap).filter((e) => e["method"] === "tools/call").length).toBe(1);
   });
 
   test("refuses input_required in 2026-07-28 mode without retrying", async () => {

@@ -5,77 +5,59 @@ import {
   SdkError,
   SdkErrorCode,
   type JSONRPCMessage,
-  type ServerCapabilities,
 } from "@modelcontextprotocol/client";
 import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
+import { OutsideProcessError } from "../outside/process.ts";
+import {
+  cutText,
+  isPlainObject,
+  listMcpServer,
+  resolveLimits,
+  type McpFullListing,
+  type OpenMcpClientLimits,
+  type ResolvedLimits,
+} from "./listing.ts";
 import { resourceResultText, resultText } from "./result-text.ts";
 import { LauncherTransport } from "./transport.ts";
 import {
-  MCP_NAME_SEPARATOR,
   McpConnectionLost,
   McpServerError,
   type McpCallResult,
   type McpClient,
-  type McpListing,
   type McpProtocol,
-  type McpResourceInfo,
-  type McpToolDefinition,
-  type McpToolHints,
 } from "./types.ts";
+
+export {
+  DEFAULT_CALL_TIMEOUT_MS,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_LIST_TIMEOUT_MS,
+  DEFAULT_MAX_DESCRIPTION_CHARS,
+  DEFAULT_MAX_ERROR_CHARS,
+  DEFAULT_MAX_GUIDE_CHARS,
+  DEFAULT_MAX_PAGES,
+  DEFAULT_MAX_RESOURCES,
+  DEFAULT_MAX_SCHEMA_BYTES,
+  DEFAULT_MAX_TOOLS,
+  DEFAULT_NO_NEWS_TIMEOUT_MS,
+  DEFAULT_PROBE_TIMEOUT_MS,
+  MAX_MIME_TYPE_CHARS,
+  MAX_RESOURCE_NAME_CHARS,
+  MAX_RESOURCE_URI_CHARS,
+  type McpFullListing,
+  type McpSkippedTool,
+  type OpenMcpClientLimits,
+} from "./listing.ts";
 
 const CLIENT_NAME = "koichi";
 const CLIENT_VERSION = "0.0.7";
-
-export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 8_000;
-export const DEFAULT_PROBE_TIMEOUT_MS = 8_000;
-export const DEFAULT_LIST_TIMEOUT_MS = 30_000;
-export const DEFAULT_CALL_TIMEOUT_MS = 10 * 60 * 1000;
-export const DEFAULT_NO_NEWS_TIMEOUT_MS = 120 * 1000;
-export const DEFAULT_MAX_TOOLS = 500;
-export const DEFAULT_MAX_RESOURCES = 500;
-export const DEFAULT_MAX_PAGES = 50;
-export const DEFAULT_MAX_DESCRIPTION_CHARS = 4_000;
-export const DEFAULT_MAX_GUIDE_CHARS = 20_000;
-export const DEFAULT_MAX_SCHEMA_BYTES = 100 * 1024;
-export const DEFAULT_MAX_ERROR_CHARS = 2_000;
 const MAX_CALL_OUTPUT_BYTES = 16 * 1024 * 1024;
-const MAX_LIST_OUTPUT_BYTES = 64 * 1024 * 1024;
-const MAX_HINT_TITLE_CHARS = 200;
-
-const FINAL_TOOL_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const INPUT_REQUEST_ERROR_MSG = "the server asked for more input, which is not supported";
 const INPUT_REQUEST_METHODS = new Set([
   "elicitation/create",
   "sampling/createMessage",
   "roots/list",
 ]);
-
-export interface McpSkippedTool {
-  name: string;
-  reason: string;
-}
-
-export interface McpFullListing extends McpListing {
-  skipped: McpSkippedTool[];
-}
-
-export interface OpenMcpClientLimits {
-  handshakeTimeoutMs?: number;
-  probeTimeoutMs?: number;
-  listTimeoutMs?: number;
-  callTimeoutMs?: number;
-  noNewsTimeoutMs?: number;
-  maxLineBytes?: number;
-  maxConsecutiveNonJson?: number;
-  maxTools?: number;
-  maxResources?: number;
-  maxPages?: number;
-  maxDescriptionChars?: number;
-  maxGuideChars?: number;
-  maxSchemaBytes?: number;
-  maxErrorChars?: number;
-}
 
 export interface OpenMcpClientOptions {
   launcher: OutsideLauncher;
@@ -95,47 +77,6 @@ interface WriteState {
   written: boolean;
 }
 
-interface ResolvedLimits {
-  handshakeTimeoutMs: number;
-  probeTimeoutMs: number;
-  listTimeoutMs: number;
-  callTimeoutMs: number;
-  noNewsTimeoutMs: number;
-  maxTools: number;
-  maxResources: number;
-  maxPages: number;
-  maxDescriptionChars: number;
-  maxGuideChars: number;
-  maxSchemaBytes: number;
-  maxErrorChars: number;
-}
-
-function resolveLimits(input?: OpenMcpClientLimits): ResolvedLimits {
-  const handshakeTimeoutMs = input?.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  return {
-    handshakeTimeoutMs,
-    probeTimeoutMs: input?.probeTimeoutMs ?? Math.min(DEFAULT_PROBE_TIMEOUT_MS, handshakeTimeoutMs),
-    listTimeoutMs: input?.listTimeoutMs ?? DEFAULT_LIST_TIMEOUT_MS,
-    callTimeoutMs: input?.callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS,
-    noNewsTimeoutMs: input?.noNewsTimeoutMs ?? DEFAULT_NO_NEWS_TIMEOUT_MS,
-    maxTools: input?.maxTools ?? DEFAULT_MAX_TOOLS,
-    maxResources: input?.maxResources ?? DEFAULT_MAX_RESOURCES,
-    maxPages: input?.maxPages ?? DEFAULT_MAX_PAGES,
-    maxDescriptionChars: input?.maxDescriptionChars ?? DEFAULT_MAX_DESCRIPTION_CHARS,
-    maxGuideChars: input?.maxGuideChars ?? DEFAULT_MAX_GUIDE_CHARS,
-    maxSchemaBytes: input?.maxSchemaBytes ?? DEFAULT_MAX_SCHEMA_BYTES,
-    maxErrorChars: input?.maxErrorChars ?? DEFAULT_MAX_ERROR_CHARS,
-  };
-}
-
-function cutText(text: string, maxChars: number): string {
-  return text.length > maxChars ? text.slice(0, maxChars) : text;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isOutboundCallRequest(message: JSONRPCMessage): boolean {
   if (!isPlainObject(message)) return false;
   const rec = message as Record<string, unknown>;
@@ -148,105 +89,6 @@ function isInboundRequest(message: JSONRPCMessage): message is JSONRPCMessage & 
   const rec = message as Record<string, unknown>;
   const id = rec["id"];
   return (typeof id === "string" || typeof id === "number") && typeof rec["method"] === "string";
-}
-
-function pickHints(raw: unknown): McpToolHints | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const hints: McpToolHints = {};
-  if (typeof raw["title"] === "string") hints.title = cutText(raw["title"], MAX_HINT_TITLE_CHARS);
-  if (typeof raw["readOnlyHint"] === "boolean") hints.readOnlyHint = raw["readOnlyHint"];
-  if (typeof raw["destructiveHint"] === "boolean") hints.destructiveHint = raw["destructiveHint"];
-  if (typeof raw["idempotentHint"] === "boolean") hints.idempotentHint = raw["idempotentHint"];
-  if (typeof raw["openWorldHint"] === "boolean") hints.openWorldHint = raw["openWorldHint"];
-  return Object.keys(hints).length > 0 ? hints : undefined;
-}
-
-function normalizeResource(raw: unknown, template: boolean, maxDescriptionChars: number): McpResourceInfo | undefined {
-  if (!isPlainObject(raw)) return undefined;
-  const uriKey = template ? "uriTemplate" : "uri";
-  const uri = raw[uriKey];
-  const name = raw["name"];
-  if (typeof uri !== "string" || uri.length === 0 || typeof name !== "string") return undefined;
-  const info: McpResourceInfo = { uri, name };
-  if (typeof raw["description"] === "string" && raw["description"].length > 0) {
-    info.description = cutText(raw["description"], maxDescriptionChars);
-  }
-  if (typeof raw["mimeType"] === "string" && raw["mimeType"].length > 0) {
-    info.mimeType = raw["mimeType"];
-  }
-  if (template) info.template = true;
-  return info;
-}
-
-function normalizeTools(
-  serverName: string,
-  rawTools: unknown[],
-  limits: ResolvedLimits,
-): { tools: McpToolDefinition[]; skipped: McpSkippedTool[] } {
-  const skipped: McpSkippedTool[] = [];
-  const candidates: Array<{ finalName: string; def: McpToolDefinition }> = [];
-  const lowerCounts = new Map<string, number>();
-
-  for (const raw of rawTools) {
-    if (!isPlainObject(raw)) {
-      skipped.push({ name: "", reason: "tool entry is not an object" });
-      continue;
-    }
-    const name = raw["name"];
-    if (typeof name !== "string" || name.length === 0) {
-      skipped.push({ name: typeof name === "string" ? name : "", reason: "tool name is missing" });
-      continue;
-    }
-    const finalName = `${serverName}${MCP_NAME_SEPARATOR}${name}`;
-    if (!FINAL_TOOL_NAME_RE.test(finalName)) {
-      const reason = finalName.length > 64
-        ? "final tool name is longer than 64 characters"
-        : "final tool name contains characters outside A-Z, a-z, 0-9, _ and -";
-      skipped.push({ name, reason });
-      continue;
-    }
-    const key = finalName.toLowerCase();
-    lowerCounts.set(key, (lowerCounts.get(key) ?? 0) + 1);
-
-    const schema = raw["inputSchema"];
-    if (!isPlainObject(schema)) {
-      skipped.push({ name, reason: "input schema is not an object" });
-      continue;
-    }
-    let schemaJson: string;
-    try {
-      schemaJson = JSON.stringify(schema);
-    } catch {
-      skipped.push({ name, reason: "input schema could not be serialized as JSON" });
-      continue;
-    }
-    if (Buffer.byteLength(schemaJson, "utf8") > limits.maxSchemaBytes) {
-      skipped.push({ name, reason: "input schema is larger than 100 KB" });
-      continue;
-    }
-
-    const description = typeof raw["description"] === "string"
-      ? cutText(raw["description"], limits.maxDescriptionChars)
-      : "";
-    const hints = pickHints(raw["annotations"]);
-    const def: McpToolDefinition = {
-      name,
-      description,
-      inputSchema: JSON.parse(schemaJson) as Record<string, unknown>,
-      ...(hints ? { hints } : {}),
-    };
-    candidates.push({ finalName, def });
-  }
-
-  const tools: McpToolDefinition[] = [];
-  for (const candidate of candidates) {
-    if ((lowerCounts.get(candidate.finalName.toLowerCase()) ?? 0) > 1) {
-      skipped.push({ name: candidate.def.name, reason: "name clashes with another tool when ignoring case" });
-      continue;
-    }
-    tools.push(candidate.def);
-  }
-  return { tools, skipped };
 }
 
 class McpClientImpl implements McpClient {
@@ -285,57 +127,20 @@ class McpClientImpl implements McpClient {
     return this.isClosed || this.transport.closed;
   }
 
-  async list(signal?: AbortSignal): Promise<McpFullListing> {
-    if (this.closed) throw new McpServerError("the server connection is closed");
-    const caps: ServerCapabilities | undefined = this.client.getServerCapabilities();
-
-    const rawTools = caps?.tools
-      ? await this.paginate("tools/list", "tools", this.limits.maxTools, signal)
-      : [];
-    const { tools, skipped } = normalizeTools(this.serverName, rawTools, this.limits);
-
-    const resources: McpResourceInfo[] = [];
-    if (caps?.resources) {
-      const remaining1 = this.limits.maxResources - resources.length;
-      if (remaining1 > 0) {
-        const rawResources = await this.paginate("resources/list", "resources", remaining1, signal);
-        for (const raw of rawResources) {
-          if (resources.length >= this.limits.maxResources) break;
-          const info = normalizeResource(raw, false, this.limits.maxDescriptionChars);
-          if (info) resources.push(info);
-        }
-      }
-      const remaining2 = this.limits.maxResources - resources.length;
-      if (remaining2 > 0) {
-        const rawTemplates = await this.paginate("resources/templates/list", "resourceTemplates", remaining2, signal);
-        for (const raw of rawTemplates) {
-          if (resources.length >= this.limits.maxResources) break;
-          const info = normalizeResource(raw, true, this.limits.maxDescriptionChars);
-          if (info) resources.push(info);
-        }
-      }
-    }
-
-    const rawGuide = this.client.getInstructions();
-    const guide = typeof rawGuide === "string" && rawGuide.length > 0
-      ? cutText(rawGuide, this.limits.maxGuideChars)
-      : undefined;
-
-    return {
-      protocol: this.protocol,
-      ...(guide !== undefined ? { guide } : {}),
-      tools,
-      resources,
-      skipped,
-    };
+  list(signal?: AbortSignal): Promise<McpFullListing> {
+    return listMcpServer(
+      this.serverName,
+      this.protocol,
+      this.client,
+      this.transport,
+      this.limits,
+      () => this.closed,
+      signal,
+    );
   }
 
   async call(tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult> {
-    const raw = await this.sendSingleRequest(
-      "tools/call",
-      { name: tool, arguments: args },
-      signal,
-    );
+    const raw = await this.sendSingleRequest("tools/call", { name: tool, arguments: args }, signal);
     return resultText(raw);
   }
 
@@ -357,67 +162,6 @@ class McpClientImpl implements McpClient {
     return this.closePromise;
   }
 
-  private async paginate(
-    method: "tools/list" | "resources/list" | "resources/templates/list",
-    field: "tools" | "resources" | "resourceTemplates",
-    maxItems: number,
-    signal?: AbortSignal,
-  ): Promise<unknown[]> {
-    const collected: unknown[] = [];
-    const seenCursors = new Set<string>();
-    let prevItems: unknown[] | undefined;
-    let cursor: string | undefined;
-
-    for (let page = 0; page < this.limits.maxPages && collected.length < maxItems; page++) {
-      if (this.closed) throw new McpConnectionLost("the server connection ended while listing");
-      if (signal?.aborted) throw new McpServerError("listing was cancelled");
-      let result: unknown;
-      try {
-        const req = cursor !== undefined ? { method, params: { cursor } } : { method };
-        const reqPromise = this.client.request(req, { timeout: this.limits.listTimeoutMs, signal });
-        result = await this.transport.watchCall(reqPromise, {
-          limitMs: this.limits.listTimeoutMs,
-          stallMs: this.limits.listTimeoutMs,
-          maxOutputBytes: MAX_LIST_OUTPUT_BYTES,
-        });
-      } catch (err) {
-        if (err instanceof ProtocolError && err.code === ProtocolErrorCode.MethodNotFound) {
-          return collected;
-        }
-        if (err instanceof ProtocolError) {
-          throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
-        }
-        if (err instanceof SdkError && err.code === SdkErrorCode.InvalidResult) {
-          throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
-        }
-        throw new McpConnectionLost(cutText(err instanceof Error ? err.message : String(err), this.limits.maxErrorChars));
-      }
-
-      if (!isPlainObject(result)) break;
-      const items = result[field];
-      const next = result["nextCursor"];
-      const repeatedCursor = typeof next === "string" && seenCursors.has(next);
-      const isDuplicateLoopPage =
-        typeof next === "string" &&
-        next === cursor &&
-        Array.isArray(items) &&
-        prevItems !== undefined &&
-        JSON.stringify(items) === JSON.stringify(prevItems);
-      if (Array.isArray(items) && !isDuplicateLoopPage) {
-        for (const item of items) {
-          if (collected.length >= maxItems) break;
-          collected.push(item);
-        }
-        prevItems = items;
-      }
-      if (typeof next !== "string" || next.length === 0 || repeatedCursor) break;
-      seenCursors.add(next);
-      cursor = next;
-    }
-
-    return collected;
-  }
-
   private async sendSingleRequest(
     method: "tools/call" | "resources/read",
     params: Record<string, unknown>,
@@ -428,8 +172,12 @@ class McpClientImpl implements McpClient {
 
     const writeState: WriteState = { written: false };
     let inputRequested = false;
+    let abortedByCaller = false;
     const callAbort = new AbortController();
-    const onCallerAbort = () => callAbort.abort(signal?.reason);
+    const onCallerAbort = () => {
+      abortedByCaller = true;
+      callAbort.abort(signal?.reason);
+    };
     signal?.addEventListener("abort", onCallerAbort, { once: true });
 
     const activeCall: ActiveCall = {
@@ -469,6 +217,13 @@ class McpClientImpl implements McpClient {
       }
       if (err instanceof SdkError && err.code === SdkErrorCode.InvalidResult) {
         throw new McpServerError(cutText(err.message, this.limits.maxErrorChars));
+      }
+      const timedOut =
+        !abortedByCaller &&
+        ((err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout) ||
+          err instanceof OutsideProcessError);
+      if (timedOut) {
+        await this.close();
       }
       const msg = cutText(err instanceof Error ? err.message : String(err), this.limits.maxErrorChars);
       if (!writeState.written) {
