@@ -6,6 +6,9 @@ import type { CallLimits, OutsideProcess } from "../outside/process.ts";
 export const DEFAULT_MAX_LINE_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_MAX_CONSECUTIVE_NON_JSON = 20;
 export const DEFAULT_START_LIMIT_MS = 8_000;
+const MAX_NOTIFICATIONS_PER_SECOND = 200;
+const MAX_NOTIFICATIONS_PER_CALL = 10_000;
+const MAX_LINES_PER_TURN = 25;
 
 export interface LauncherTransportOptions {
   launcher: OutsideLauncher;
@@ -42,9 +45,15 @@ export class LauncherTransport implements Transport {
   private readonly maxLineBytes: number;
   private readonly maxConsecutiveNonJson: number;
   private proc: OutsideProcess | undefined;
+  private queue: Buffer[] = [];
+  private pumping = false;
   private pending: Buffer[] = [];
   private pendingBytes = 0;
   private consecutiveNonJson = 0;
+  private notificationWindowStart = Date.now();
+  private notificationsInWindow = 0;
+  private activeRequestId: string | number | null = null;
+  private notificationsInRequest = 0;
   private started = false;
   private closing = false;
   private isClosed = false;
@@ -101,6 +110,11 @@ export class LauncherTransport implements Transport {
       throw new Error(this.reason ?? "MCP connection is closed");
     }
     this.proc.write(`${JSON.stringify(message)}\n`);
+    const rec = message as unknown as Record<string, unknown>;
+    if (typeof rec["method"] === "string" && rec["id"] !== undefined) {
+      this.activeRequestId = rec["id"] as string | number;
+      this.notificationsInRequest = 0;
+    }
     this.onMessageWritten?.(message);
   }
 
@@ -122,6 +136,7 @@ export class LauncherTransport implements Transport {
     }
     this.closing = true;
     this.reason = this.reason ?? why;
+    this.queue = [];
     this.pending = [];
     this.pendingBytes = 0;
     const proc = this.proc;
@@ -142,44 +157,85 @@ export class LauncherTransport implements Transport {
 
   private handleChunk(chunk: Buffer): void {
     if (this.closing || this.isClosed) return;
-    let offset = 0;
-    while (offset < chunk.length) {
-      const nl = chunk.indexOf(0x0a, offset);
-      if (nl === -1) {
-        const rest = chunk.subarray(offset);
-        if (this.pendingBytes + rest.length > this.maxLineBytes) {
-          const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
-          void this.closeWithReason(msg, new Error(msg), true);
-          return;
+    this.queue.push(chunk);
+    if (!this.pumping) void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    this.pumping = true;
+    try {
+      while (!this.closing && !this.isClosed && this.queue.length > 0) {
+        const chunk = this.queue.shift()!;
+        let offset = 0;
+        let lines = 0;
+        while (offset < chunk.length && !this.closing && !this.isClosed) {
+          if (lines >= MAX_LINES_PER_TURN) {
+            this.queue.unshift(chunk.subarray(offset));
+            break;
+          }
+          const nl = chunk.indexOf(0x0a, offset);
+          if (nl === -1) {
+            const rest = chunk.subarray(offset);
+            if (this.pendingBytes + rest.length > this.maxLineBytes) {
+              const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
+              void this.closeWithReason(msg, new Error(msg), true);
+              return;
+            }
+            if (rest.length > 0) {
+              this.pending.push(Buffer.from(rest));
+              this.pendingBytes += rest.length;
+            }
+            break;
+          }
+          const part = chunk.subarray(offset, nl);
+          if (this.pendingBytes + part.length > this.maxLineBytes) {
+            const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
+            void this.closeWithReason(msg, new Error(msg), true);
+            return;
+          }
+          let lineBuf: Buffer;
+          if (this.pending.length === 0) {
+            lineBuf = part;
+          } else {
+            this.pending.push(part);
+            lineBuf = Buffer.concat(this.pending, this.pendingBytes + part.length);
+            this.pending = [];
+            this.pendingBytes = 0;
+          }
+          if (lineBuf.length > 0 && lineBuf[lineBuf.length - 1] === 0x0d) {
+            lineBuf = lineBuf.subarray(0, lineBuf.length - 1);
+          }
+          this.handleLine(lineBuf);
+          lines++;
+          offset = nl + 1;
         }
-        if (rest.length > 0) {
-          this.pending.push(Buffer.from(rest));
-          this.pendingBytes += rest.length;
+        if (!this.closing && !this.isClosed && this.queue.length > 0) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
         }
-        break;
       }
-      const part = chunk.subarray(offset, nl);
-      if (this.pendingBytes + part.length > this.maxLineBytes) {
-        const msg = `the server sent a line larger than ${this.maxLineBytes} bytes`;
-        void this.closeWithReason(msg, new Error(msg), true);
-        return;
-      }
-      let lineBuf: Buffer;
-      if (this.pending.length === 0) {
-        lineBuf = part;
-      } else {
-        this.pending.push(part);
-        lineBuf = Buffer.concat(this.pending, this.pendingBytes + part.length);
-        this.pending = [];
-        this.pendingBytes = 0;
-      }
-      if (lineBuf.length > 0 && lineBuf[lineBuf.length - 1] === 0x0d) {
-        lineBuf = lineBuf.subarray(0, lineBuf.length - 1);
-      }
-      this.handleLine(lineBuf);
-      if (this.closing || this.isClosed) return;
-      offset = nl + 1;
+    } finally {
+      this.pumping = false;
+      if (!this.closing && !this.isClosed && this.queue.length > 0) void this.pump();
     }
+  }
+
+  private countNotification(): string | null {
+    const now = Date.now();
+    if (now - this.notificationWindowStart >= 1000) {
+      this.notificationWindowStart = now;
+      this.notificationsInWindow = 0;
+    }
+    this.notificationsInWindow++;
+    if (this.notificationsInWindow > MAX_NOTIFICATIONS_PER_SECOND) {
+      return `the server sent more than ${MAX_NOTIFICATIONS_PER_SECOND} notifications in one second`;
+    }
+    if (this.activeRequestId !== null) {
+      this.notificationsInRequest++;
+      if (this.notificationsInRequest > MAX_NOTIFICATIONS_PER_CALL) {
+        return `the server sent more than ${MAX_NOTIFICATIONS_PER_CALL} notifications for one call`;
+      }
+    }
+    return null;
   }
 
   private handleLine(lineBuf: Buffer): void {
@@ -197,6 +253,17 @@ export class LauncherTransport implements Transport {
       return;
     }
     this.consecutiveNonJson = 0;
+    const rec = parsed as unknown as Record<string, unknown>;
+    if (typeof rec["method"] === "string" && rec["id"] === undefined) {
+      const problem = this.countNotification();
+      if (problem !== null) {
+        void this.closeWithReason(problem, new Error(problem), true);
+        return;
+      }
+    } else if (rec["method"] === undefined && rec["id"] !== undefined && rec["id"] === this.activeRequestId) {
+      this.activeRequestId = null;
+      this.notificationsInRequest = 0;
+    }
     this.onmessage?.(parsed);
   }
 
