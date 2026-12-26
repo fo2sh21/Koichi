@@ -42,6 +42,27 @@ describe("the approval card", () => {
     expect(text).not.toContain(hidden);
   });
 
+  test("a mixed value says it includes own text as well as the reference", () => {
+    const got = card(
+      server("app", {
+        command: "node",
+        args: ["./server.js"],
+        env: {
+          API_URL: "https://x/?k=${MY_KEY}",
+          OTHER_URL: "${OTHER_KEY}",
+          PLAIN: "hidden-text",
+        },
+      }),
+    );
+    const line = got.lines.find((entry) => entry.startsWith("Variables:"))!;
+    expect(line).toContain("API_URL (own text using your MY_KEY; value hidden)");
+    expect(line).not.toContain("API_URL (from your MY_KEY)");
+    expect(line).not.toContain("https://x");
+    expect(line).not.toContain("hidden-text");
+    expect(line).toContain("OTHER_URL (from your OTHER_KEY)");
+    expect(line).toContain("PLAIN (value hidden)");
+  });
+
   test("configured values never appear on the card, even encoded or inside other fields", () => {
     const envSecret = ["env", "priv", "token", "9876"].join("-");
     const hdrSecret = ["hdr", "priv", "token", "5432"].join("-");

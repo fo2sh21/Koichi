@@ -32,11 +32,22 @@ function word(text: string): string {
   return plainLine(/^[\w@%+=:,./\\~^-]+$/.test(text) ? text : `"${text.replace(/[\\"]/g, "\\$&")}"`);
 }
 
+function pureReferences(value: string): string[] | null {
+  const refs = referencedVariables(value);
+  return refs.length > 0 && value.replace(/\$\{[^}]*\}/g, "") === "" ? refs : null;
+}
+
 function maskedNames(values: Readonly<Record<string, string>>): string {
   return Object.entries(values)
     .map(([name, value]) => {
-      const from = referencedVariables(value);
-      return `${name} (${from.length > 0 ? `from your ${from.join(", ")}` : "value hidden"})`;
+      const pure = pureReferences(value);
+      const refs = pure ?? referencedVariables(value);
+      const detail = pure
+        ? `from your ${refs.join(", ")}`
+        : refs.length > 0
+          ? `own text using your ${refs.join(", ")}; value hidden`
+          : "value hidden";
+      return `${name} (${detail})`;
     })
     .join(", ");
 }
