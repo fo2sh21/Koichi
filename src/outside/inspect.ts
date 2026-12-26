@@ -17,6 +17,8 @@ export interface ItemStart {
 export interface Inspected {
   /** Changes with any part of the definition and with any byte of a file it names. */
   readonly hash: string;
+  /** Changes only with the definition and the files that hold its code. */
+  readonly codeHash?: string;
   /** One hash per part, never the value itself, so that a later card can name what changed. */
   readonly parts: Readonly<Record<string, string>>;
   readonly pins: readonly string[];
@@ -35,6 +37,14 @@ const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py)$/
 const NODE_SCRIPT = /\.[cm]?js$/i;
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
+const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--allow-read|--allow-write|--allow-env|--allow-net|--allow-run|--allow-ffi|--allow-sys|--allow-hrtime|--deny-read|--deny-write|--deny-env|--deny-net|--deny-run|--deny-ffi|--deny-sys|--deny-hrtime|--location|--cert|--seed|--v8-flags|--log-level|--ext|--node-modules-dir|--lock|--vendor|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile|--hot)$/i;
+
+function isInlineFlag(program: string, arg: string): boolean {
+  if (program === "node" || program === "bun") return arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print";
+  if (/^(?:pythonw?[\d.]*t?|py)$/.test(program)) return arg === "-c" || arg === "-m";
+  if (program === "ruby" || program === "perl") return arg === "-e" || arg === "-E";
+  return program === "php" && arg === "-r";
+}
 const PACKAGE_SCHEME = /^(?:npm|jsr|github|gitlab|bitbucket|git\+|https?|workspace|catalog|patch|portal|link):/i;
 const LOADER_ENV_NAMES = new Set([
   "NODE_OPTIONS", "NODE_PATH",
@@ -229,19 +239,26 @@ function nodeScript(script: string, opts: InspectOptions, env: NodeJS.ProcessEnv
   return { file: node.file, before: [script] };
 }
 
-function inspectProgram(item: OutsideItem, command: string, args: readonly string[], opts: InspectOptions, parts: Record<string, string>) {
+function inspectProgram(item: OutsideItem, command: string, args: readonly string[], opts: InspectOptions, parts: Record<string, string>, codeKeys: Set<string>) {
   const { pins, warnings } = checkPackages(item, command, args);
   const program = resolveProgram(command, item, opts);
-  const interpreter = INTERPRETER.test(programName(command));
-  const addFile = (label: string, abs: string): void => {
+  const programKey = programName(command);
+  const interpreter = INTERPRETER.test(programKey);
+  const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
+  const addFile = (label: string, abs: string, code = false): void => {
     const key = `file ${label}`;
     const digest = hashFile(abs, item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined, label);
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
+    if (code) codeKeys.add(key);
   };
-  const addFolder = (label: string, abs: string): void => {
+  const addFolder = (label: string, abs: string, code = false): void => {
     const prefix = label === "." ? "" : `${label}/`;
-    for (const [name, hash] of Object.entries(hashFolder(abs))) parts[`file ${prefix}${name}`] = hash;
+    for (const [name, hash] of Object.entries(hashFolder(abs))) {
+      const key = `file ${prefix}${name}`;
+      parts[key] = hash;
+      if (code) codeKeys.add(key);
+    }
   };
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
@@ -262,29 +279,50 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
         }
         continue;
       }
-      if (path?.state === "file") addFile(path.label, path.abs);
+      if (path?.state === "file") addFile(path.label, path.abs, loader);
     }
   }
   parts["command"] = sha256Hex(command);
   // A well-known runner or interpreter found on the PATH is updated often; the package version or script it runs is the pin.
-  if (program.named || !(interpreter || isRunner(command, args))) addFile(program.named?.label ?? `program ${command}`, program.hashed);
+  if (program.named || !(interpreter || isRunner(command, args))) addFile(program.named?.label ?? `program ${command}`, program.hashed, true);
 
   const use = packagesOf(command, args);
   const specs = new Set(use.type === "packages" ? use.specs : []);
   let scriptSeen = !interpreter;
+  let appArgs = !codeProgram || (programKey === "deno" && args[0] === "eval");
+  let expectValue = false;
+  let jarValue = false;
   const finalArgs = args.map((arg, i) => {
     parts[`argument ${i + 1}`] = sha256Hex(arg);
     if (specs.has(arg)) {
       if (!PACKAGE_SCHEME.test(arg)) {
         const local = namedPath(arg, item.projectRoot);
-        if (local?.state === "file") addFile(local.label, local.abs);
-        else if (local?.state === "folder") addFolder(local.label, local.abs);
+        if (local?.state === "file") addFile(local.label, local.abs, true);
+        else if (local?.state === "folder") addFolder(local.label, local.abs, true);
       }
       return arg;
     }
     const { prefix, value, path } = splitArg(arg, args[i - 1], item.projectRoot);
+    const argCode = codeProgram && !appArgs;
+    let beginApp = false;
+    if (argCode && expectValue) {
+      expectValue = false;
+      if (jarValue) {
+        jarValue = false;
+        beginApp = true;
+      }
+    } else if (argCode) {
+      if (arg !== "--" && isInlineFlag(programKey, arg)) beginApp = true;
+      else if (arg.startsWith("-") && arg.length > 1) {
+        if (!arg.includes("=") && VALUE_FLAG.test(arg) && !/^-[A-Za-z].+/.test(arg)) {
+          expectValue = true;
+          if (programKey === "java" && arg === "-jar") jarValue = true;
+        }
+      } else if (!arg.startsWith("-") && path?.state === "file") beginApp = true;
+    }
+    if (beginApp) appArgs = true;
     if (!path) return arg;
-    if (path.state === "file") addFile(path.label, path.abs);
+    if (path.state === "file") addFile(path.label, path.abs, argCode);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
     else parts[`path ${path.label}`] = path.state;
@@ -305,6 +343,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
 /** Reads the item as it is on disk now. The approval, the start and the card all use this one answer. */
 export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected {
   const parts: Record<string, string> = {};
+  const codeKeys = new Set<string>();
   let pins: string[] = [];
   let warnings: string[] = [];
   let start: ItemStart | undefined;
@@ -318,9 +357,29 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
     for (const [name, hash] of Object.entries(hashFolder(folder.abs))) {
       parts[`file ${name}`] = hash;
       pins.push(`file ${name} ${hash.startsWith("link:") ? hash : hash.slice(0, 12)}`);
+      codeKeys.add(`file ${name}`);
     }
   }
-  if (item.run.type === "program") ({ pins, warnings, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts));
+  if (item.run.type === "program") ({ pins, warnings, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: item.layer === "user" ? "user" : "project", parts }));
-  return { hash, parts, pins, warnings, ...(start ? { start } : {}) };
+  const files: Record<string, string> = {};
+  for (const key of [...codeKeys].sort()) {
+    const value = parts[key];
+    if (value !== undefined) files[key] = value;
+  }
+  const codeHash = sha256Hex(
+    canonical({
+      kind: item.kind,
+      name: item.name,
+      layer: item.layer,
+      definedIn: item.definedIn,
+      folder: item.projectRoot ?? null,
+      run: item.run,
+      env: item.env,
+      headers: item.headers,
+      settings: item.settings,
+      files,
+    }),
+  );
+  return { hash, codeHash, parts, pins, warnings, ...(start ? { start } : {}) };
 }

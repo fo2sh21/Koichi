@@ -110,6 +110,17 @@ export class OutsideLauncher {
     return inspectItem(item, { projectRoot, env });
   }
 
+  /** True while the newest approval is still the one the server started with and only definition or code files could have changed its code hash. */
+  stillApproved(item: OutsideItem, projectRoot: string, startedHash: string, startedCodeHash: string): boolean {
+    try {
+      const latest = this.opts.approvals.latest(item.kind, item.name);
+      if (!latest || latest.hash !== startedHash) return false;
+      return this.inspectNow(item, projectRoot).codeHash === startedCodeHash;
+    } catch {
+      return false;
+    }
+  }
+
   start(item: OutsideItem, opts: StartOptions): OutsideProcess {
     return this.spawnChecked(item, opts).process;
   }
@@ -240,7 +251,8 @@ export class OutsideLauncher {
     this.recheck = setInterval(() => {
       void this.stopWhere((r) => {
         try {
-          return !this.opts.approvals.isApproved(r.item.kind, r.item.name, r.hash);
+          const latest = this.opts.approvals.latest(r.item.kind, r.item.name);
+          return !latest || latest.hash !== r.hash;
         } catch {
           return true;
         }

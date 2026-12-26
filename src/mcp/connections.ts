@@ -25,53 +25,52 @@ export interface McpConnections {
 
 type ApprovalState = { approved: true; hash: string } | { approved: false; hash: null };
 
-function partKey(key: string): string {
-  return key.startsWith("path ") ? `file ${key.slice(5)}` : key;
-}
-
-function partMap(parts: Readonly<Record<string, string>>): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const [key, value] of Object.entries(parts)) map.set(partKey(key), value);
-  return map;
-}
-
-/** Files that did not exist when the item was approved and appeared while it started (pid files, logs). */
-function onlyNewFilesAdded(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): boolean {
-  const oldParts = partMap(before);
-  const newParts = partMap(after);
-  let added = false;
-  for (const key of new Set([...oldParts.keys(), ...newParts.keys()])) {
-    const oldValue = oldParts.get(key);
-    const newValue = newParts.get(key);
-    if (oldValue === newValue) continue;
-    if (oldValue === "missing" && newValue !== undefined && newValue !== "missing") {
-      added = true;
-      continue;
-    }
-    return false;
-  }
-  return added;
+interface LiveClient {
+  client: McpClient;
+  itemHash: string;
+  codeHash: string;
+  root: string;
 }
 
 export function createMcpConnections(opts: McpConnectionsOptions): McpConnections {
   const { projectRoot, approvals, launcher, store, clientLimits } = opts;
   const approvalCache = new Map<string, ApprovalState>();
-  const clients = new Map<string, McpClient>();
-  const clientHashes = new Map<string, string>();
+  const clients = new Map<string, LiveClient>();
   const starting = new Map<string, Promise<{ client: McpClient; itemHash: string }>>();
   let serviceClosed = false;
 
   const clientKey = (sessionId: string, server: string): string => `${sessionId}\0${server}`;
+
+  const liveRecords = (server: string): LiveClient[] => {
+    const out: LiveClient[] = [];
+    const suffix = `\0${server}`;
+    for (const [key, rec] of clients) {
+      if (!key.endsWith(suffix)) continue;
+      if (rec.client.closed) {
+        clients.delete(key);
+        approvalCache.delete(server);
+        continue;
+      }
+      out.push(rec);
+    }
+    return out;
+  };
+
   const stopServerClients = async (server: string): Promise<void> => {
     const suffix = `\0${server}`;
     const toClose: McpClient[] = [];
-    for (const [key, client] of clients) {
+    for (const [key, rec] of clients) {
       if (!key.endsWith(suffix)) continue;
       clients.delete(key);
-      clientHashes.delete(key);
-      toClose.push(client);
+      toClose.push(rec.client);
     }
     await Promise.allSettled(toClose.map((c) => terminateMcpClient(c)));
+  };
+
+  const deny = (server: string): null => {
+    void stopServerClients(server);
+    approvalCache.set(server, { approved: false, hash: null });
+    return null;
   };
 
   const stopListening = approvals.onRemoved((kind, name) => {
@@ -80,20 +79,32 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     void stopServerClients(name);
   });
 
-  const refreshApproval = (entry: McpServerEntry, root = projectRoot): string | null => {
+  const checkFull = (entry: McpServerEntry, root: string): { hash: string; codeHash: string } | null => {
     try {
-      const hash = launcher.approvedNow(entry.item, root).hash;
-      approvalCache.set(entry.item.name, { approved: true, hash });
-      return hash;
+      const seen = launcher.approvedNow(entry.item, root);
+      approvalCache.set(entry.item.name, { approved: true, hash: seen.hash });
+      return { hash: seen.hash, codeHash: seen.codeHash ?? "" };
     } catch {
-      approvalCache.set(entry.item.name, { approved: false, hash: null });
-      void stopServerClients(entry.item.name);
-      return null;
+      return deny(entry.item.name);
     }
   };
 
+  const refreshApproval = (entry: McpServerEntry, root = projectRoot): string | null => {
+    const server = entry.item.name;
+    const live = liveRecords(server);
+    if (live.length > 0) {
+      if (!live.every((rec) => launcher.stillApproved(entry.item, rec.root, rec.itemHash, rec.codeHash))) return deny(server);
+      const hash = live[0]!.itemHash;
+      approvalCache.set(server, { approved: true, hash });
+      return hash;
+    }
+    return checkFull(entry, root)?.hash ?? null;
+  };
+
   const cachedApproval = (entry: McpServerEntry): string | null => {
-    const hit = approvalCache.get(entry.item.name);
+    const server = entry.item.name;
+    if (liveRecords(server).length > 0) return refreshApproval(entry);
+    const hit = approvalCache.get(server);
     if (hit !== undefined) return hit.hash;
     return refreshApproval(entry);
   };
@@ -105,22 +116,21 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
 
   const liveClientFor = (sessionId: string, server: string): { client: McpClient; itemHash: string } | null => {
     const key = clientKey(sessionId, server);
-    const client = clients.get(key);
-    if (!client) return null;
-    if (client.closed) {
+    const rec = clients.get(key);
+    if (!rec) return null;
+    if (rec.client.closed) {
       clients.delete(key);
-      clientHashes.delete(key);
+      approvalCache.delete(server);
       return null;
     }
-    return { client, itemHash: clientHashes.get(key) ?? "" };
+    return { client: rec.client, itemHash: rec.itemHash };
   };
 
   const dropClient = async (sessionId: string, server: string): Promise<void> => {
     const key = clientKey(sessionId, server);
-    const client = clients.get(key);
+    const rec = clients.get(key);
     clients.delete(key);
-    clientHashes.delete(key);
-    if (client) await terminateMcpClient(client).catch(() => {});
+    if (rec) await terminateMcpClient(rec.client).catch(() => {});
   };
 
   const ensureClient = async (entry: McpServerEntry, callCtx: McpCallContext): Promise<{ client: McpClient; itemHash: string }> => {
@@ -138,8 +148,9 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     if (serviceClosed) throw new Error("Koichi is shutting down.");
 
     const startPromise = (async () => {
-      const approved = refreshApproval(entry, callCtx.projectRoot);
-      if (!approved) throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+      const checked = checkFull(entry, callCtx.projectRoot);
+      if (!checked) throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+      const approved = checked.hash;
       const prior = loadRemembered(server, approved);
       const client = await openMcpClient({
         launcher,
@@ -150,22 +161,16 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         ...(callCtx.signal ? { signal: callCtx.signal } : {}),
         ...(clientLimits ? { limits: clientLimits } : {}),
       });
-      let stillApproved = false;
-      const now = launcher.inspectNow(entry.item, callCtx.projectRoot);
-      const stored = approvals.latest(entry.item.kind, entry.item.name);
-      if (stored && stored.hash === approved && (now.hash === approved || onlyNewFilesAdded(stored.parts, now.parts))) {
-        stillApproved = true;
-      }
-      if (!stillApproved) {
+      if (!launcher.stillApproved(entry.item, callCtx.projectRoot, approved, checked.codeHash)) {
         await terminateMcpClient(client).catch(() => {});
+        deny(server);
         throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
       }
       if (serviceClosed) {
         await client.close().catch(() => {});
         throw new Error("Koichi is shutting down.");
       }
-      clients.set(key, client);
-      clientHashes.set(key, approved);
+      clients.set(key, { client, itemHash: approved, codeHash: checked.codeHash, root: callCtx.projectRoot });
       return { client, itemHash: approved };
     })();
 
@@ -190,11 +195,11 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       const prefix = `${sessionId}\0`;
       await Promise.all([...starting].filter(([k]) => k.startsWith(prefix)).map(([, p]) => p.catch(() => {})));
       const toClose: McpClient[] = [];
-      for (const [key, client] of clients) {
+      for (const [key, rec] of clients) {
         if (!key.startsWith(prefix)) continue;
         clients.delete(key);
-        clientHashes.delete(key);
-        toClose.push(client);
+        approvalCache.delete(key.slice(prefix.length));
+        toClose.push(rec.client);
       }
       await Promise.allSettled(toClose.map((c) => c.close()));
       await launcher.stopSession(sessionId);
@@ -204,9 +209,9 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       serviceClosed = true;
       stopListening();
       await Promise.allSettled([...starting.values()]);
-      const toClose = [...clients.values()];
+      const toClose = [...clients.values()].map((rec) => rec.client);
       clients.clear();
-      clientHashes.clear();
+      approvalCache.clear();
       await Promise.allSettled(toClose.map((c) => c.close()));
       await launcher.close();
     },
