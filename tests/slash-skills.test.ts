@@ -238,7 +238,10 @@ describe("/name args skill calls", () => {
     writeSkill(project, "unchecked-skill", "body");
     writeSkill(project, "never-skill", "body");
     writeSkill(project, "manual-skill", "body", { front: { "disable-model-invocation": true } });
-    for (const n of ["off-skill", "script-skill", "flagged-skill", "manual-skill"]) check(n, "clean");
+    writeSkill(project, "tool-skill", "body", {
+      rawText: '---\nname: "tool-skill"\ndescription: "needs a tool"\nmetadata:\n  requires-tools:\n    - missing_tool\n---\nbody\n',
+    });
+    for (const n of ["off-skill", "script-skill", "flagged-skill", "manual-skill", "tool-skill"]) check(n, "clean");
     check("flagged-skill", "flagged", [{ kind: "prompt", quote: "bad" }]);
     check("unchecked-skill", "unchecked");
     const off = await outcome(person.request("skills.set", { projectRoot: project, name: "off-skill", layer: "project", use: "off" }));
@@ -251,6 +254,7 @@ describe("/name args skill calls", () => {
       ["/flagged-skill hi", ["flagged", "koichi skills accept flagged-skill"]],
       ["/unchecked-skill hi", ["no usable answer", "koichi skills accept unchecked-skill"]],
       ["/never-skill hi", ["waiting for a safety check", "koichi skills list"]],
+      ["/tool-skill hi", ["needs tool missing_tool", "requires-tools"]],
     ];
     for (const [text, words] of cases) {
       const res = await outcome(person.request("prompt", { sessionId, text }));

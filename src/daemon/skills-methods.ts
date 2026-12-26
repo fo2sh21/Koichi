@@ -92,7 +92,6 @@ function listResult(opts: SkillsMethodsOptions, p: z.infer<typeof SkillsListPara
       throw jsonRpcError(ERROR_CODES.invalid_params, `session ${p.sessionId} is in another folder`);
     }
     if (rec.skills) {
-      rec.skills.refresh();
       set = rec.skills;
     } else {
       ownSet = openSet(opts, projectRoot, rec.attended !== false);

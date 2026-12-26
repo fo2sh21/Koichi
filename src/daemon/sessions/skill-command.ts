@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { plainLine } from "../../outside/card.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { safeSkillLine } from "../../skills/skill-report.ts";
@@ -32,7 +31,7 @@ function refusalFor(status: SkillStatus, name: string): string | null {
     case "flagged":
       return `skill "${name}" was flagged by check; run koichi skills accept ${name} to accept it`;
     case "missing-tool":
-      return status.reason ?? `skill "${name}" needs a tool that is not available`;
+      return `${status.reason ?? `skill "${name}" needs a tool that is not available`}; turn on that tool or edit its requires-tools list`;
     case "held": {
       const reason = status.reason ?? "";
       if (reason.includes("not run unattended")) {
@@ -112,7 +111,7 @@ export function skillSlashCommands(deps: SessionDeps, projectRoot: string, built
       const commandName = `/${skill.name}`;
       if (builtinNames.has(commandName)) continue;
       const description = safeSkillLine(skill.description, 1000) || `Run skill ${skill.name}`;
-      const args = skill.argumentHint !== undefined ? plainLine(skill.argumentHint) : undefined;
+      const args = skill.argumentHint !== undefined ? safeSkillLine(skill.argumentHint) : undefined;
       out.push({
         name: commandName,
         description,

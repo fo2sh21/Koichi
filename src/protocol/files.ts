@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { Effort, Mode, Scope, SessionId, TurnId } from "./common.ts";
 
-export const CommandsListParams = z.strictObject({ projectRoot: z.string().min(1).max(4096).optional() });
+export const CommandsListParams = z.strictObject({
+  projectRoot: z.string().min(1).max(4096).optional(),
+  sessionId: z.string().min(1).max(256).optional(),
+});
 export const Command = z.strictObject({
   name: z.string().min(1).max(128),
   description: z.string().min(1).max(1024),

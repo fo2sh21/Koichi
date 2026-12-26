@@ -196,9 +196,11 @@ export async function handleSessionMethod(
     return { sessionId: p.sessionId, unread: rec.lastTurnEnd > rec.lastRead };
   }
   if (method === "commands.list") {
-    const p = params as { projectRoot?: string };
-    const root = p.projectRoot !== undefined ? canonicalProjectDir(p.projectRoot) : null;
-    if (p.projectRoot !== undefined && root === null) throw jsonRpcError(ERROR_CODES.invalid_params, "not a folder");
+    const p = params as { projectRoot?: string; sessionId?: string };
+    let rawRoot = p.projectRoot;
+    if (rawRoot === undefined && p.sessionId !== undefined) rawRoot = requireSession(deps, p.sessionId).projectRoot;
+    const root = rawRoot !== undefined ? canonicalProjectDir(rawRoot) : null;
+    if (rawRoot !== undefined && root === null) throw jsonRpcError(ERROR_CODES.invalid_params, "not a folder");
     const projects = ctx.client?.projects ?? [];
     if (root !== null && projects.length > 0 && !isInsideProjects(root, projects)) {
       throw jsonRpcError(ERROR_CODES.forbidden_scope, "this client is kept to some folders, and this one is not among them");

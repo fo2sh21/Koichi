@@ -119,7 +119,11 @@ async function list(client: DaemonClient, projectRoot: string, opts: { json: boo
 async function findEntry(client: DaemonClient, projectRoot: string, name: string): Promise<{ res: SkillsListResult; entry: SkillEntryWire }> {
   const res = await fetchList(client, projectRoot);
   const entry = res.skills.find((item) => item.name === name);
-  if (!entry) throw new Error(`no skill named ${shown(name)} is set up here`);
+  if (!entry) {
+    const untrusted = res.warnings.some((warning) => warning.includes("not trusted"));
+    const hint = untrusted ? "; project skills are not trusted, run koichi trust" : "";
+    throw new Error(`no skill named ${shown(name)} is set up here${hint}`);
+  }
   return { res, entry };
 }
 
