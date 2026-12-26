@@ -33,8 +33,52 @@ const NODE_SCRIPT = /\.[cm]?js$/i;
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
 const PACKAGE_SCHEME = /^(?:npm|jsr|github|gitlab|bitbucket|git\+|https?|workspace|catalog|patch|portal|link):/i;
+const LOADER_ENV_NAMES = new Set([
+  "NODE_OPTIONS", "NODE_PATH",
+  "BUN_OPTIONS",
+  "DENO_DIR", "DENO_IMPORT_MAP",
+  "UV_CONFIG_FILE",
+  "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME",
+  "RUBYOPT", "RUBYLIB",
+  "PERL5OPT", "PERL5LIB", "PERL5DB",
+  "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH",
+  "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+  "PATH", "PATHEXT", "COMSPEC",
+  "BASH_ENV", "ENV",
+  "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_EXEC_PATH", "GIT_PAGER", "GIT_CORE_PAGER",
+  "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_EXTERNAL_DIFF", "GIT_TEMPLATE_DIR", "GIT_PROXY_COMMAND", "GIT_HOOKS_PATH",
+]);
+const LOADER_ENV_PREFIX = /^(?:BUN_CONFIG_|NPM_CONFIG_|YARN_|PNPM_|UV_INDEX|PIP_|DYLD_|GIT_CONFIG_|DENO_.*(?:CONFIG|IMPORT_MAP|PRELOAD))/;
+const isLoaderEnv = (name: string): boolean => {
+  const upper = name.toUpperCase();
+  return LOADER_ENV_NAMES.has(upper) || LOADER_ENV_PREFIX.test(upper);
+};
 const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
 const isRunner = (command: string, args: readonly string[]): boolean => packagesOf(command, args).type === "packages";
+
+function envCandidates(value: string): string[] {
+  const out = new Set<string>();
+  const add = (raw: string): void => {
+    const t = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
+    if (!t) return;
+    if (t.includes(";") && !isFileUrl(t)) {
+      for (const part of t.split(";")) if (part !== t) add(part);
+      return;
+    }
+    if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
+      for (const part of t.split(":")) if (part !== t) add(part);
+      return;
+    }
+    out.add(t);
+    const eq = t.indexOf("=");
+    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1));
+    const glued = /^-[A-Za-z](.+)$/.exec(t);
+    if (glued && isPathStart(glued[1]!)) add(glued[1]!);
+  };
+  add(value);
+  for (const word of value.split(/\s+/)) add(word);
+  return [...out];
+}
 
 function requirePath(value: string, projectRoot: string | undefined): NamedPath | null {
   if (isFileUrl(value)) return null;
@@ -113,13 +157,27 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const program = resolveProgram(command, item, opts);
   const interpreter = INTERPRETER.test(programName(command));
   const addFile = (label: string, abs: string): void => {
-    parts[`file ${label}`] = hashFile(abs);
-    pins.push(`file ${label} ${parts[`file ${label}`]!.slice(0, 12)}`);
+    const key = `file ${label}`;
+    const digest = hashFile(abs);
+    if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
+    parts[key] = digest;
   };
   const addFolder = (label: string, abs: string): void => {
     const prefix = label === "." ? "" : `${label}/`;
     for (const [name, hash] of Object.entries(hashFolder(abs))) parts[`file ${prefix}${name}`] = hash;
   };
+  for (const [name, value] of Object.entries(item.env)) {
+    if (isLoaderEnv(name)) {
+      if (item.layer !== "user") {
+        throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
+      }
+      warnings.push(`variable ${name} can load extra code or settings`);
+    }
+    for (const cand of envCandidates(value)) {
+      const path = namedPath(cand, item.projectRoot);
+      if (path?.state === "file") addFile(path.label, path.abs);
+    }
+  }
   parts["command"] = sha256Hex(command);
   // A well-known runner or interpreter found on the PATH is updated often; the package version or script it runs is the pin.
   if (program.named || !(interpreter || isRunner(command, args))) addFile(program.named?.label ?? `program ${command}`, program.hashed);

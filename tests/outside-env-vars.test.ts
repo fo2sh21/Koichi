@@ -1,0 +1,107 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { inspectItem } from "../src/outside/inspect.ts";
+import { outsideItem } from "../src/outside/item.ts";
+
+let base: string;
+let proj: string;
+let fakeBin: string;
+
+beforeAll(() => {
+  base = realpathSync(mkdtempSync(join(tmpdir(), "outside-env-vars-")));
+  proj = join(base, "proj");
+  fakeBin = join(base, "bin");
+  mkdirSync(proj, { recursive: true });
+  mkdirSync(fakeBin, { recursive: true });
+  writeFileSync(join(proj, "ok.js"), "1");
+  writeFileSync(join(proj, "preload.js"), "1");
+  writeFileSync(join(proj, "extra.js"), "1");
+  writeFileSync(join(proj, "cfg.json"), "{}");
+  writeFileSync(join(fakeBin, "stub.js"), "// stub");
+  const ext = process.platform === "win32" ? ".cmd" : "";
+  const content = process.platform === "win32"
+    ? `@echo off\nnode "%~dp0\\stub.js" %*\n`
+    : `#!/bin/sh\nexit 0\n`;
+  writeFileSync(join(fakeBin, `node${ext}`), content, { mode: 0o755 });
+});
+
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const look = (envVars: Record<string, string>, layer: "project" | "local" | "user" = "project") =>
+  inspectItem(
+    outsideItem(
+      "mcp-server",
+      "env-test",
+      { command: "node", args: [layer === "user" ? join(proj, "ok.js") : "./ok.js"], env: envVars },
+      { layer, definedIn: "config.json", projectRoot: proj },
+    ),
+    { projectRoot: proj, env: { PATH: fakeBin } },
+  );
+
+describe("loader environment variables", () => {
+  test("refuses loader and config variables in project and local items regardless of case", () => {
+    const names = [
+      "NODE_OPTIONS", "node_options", "NODE_PATH",
+      "BUN_OPTIONS", "BUN_CONFIG_REGISTRY",
+      "DENO_CONFIG", "DENO_CONFIG_FILE", "DENO_IMPORT_MAP",
+      "NPM_CONFIG_USERCONFIG", "npm_config_registry",
+      "YARN_RC_FILENAME", "PNPM_HOME",
+      "UV_CONFIG_FILE", "UV_INDEX_URL", "PIP_CONFIG_FILE",
+      "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME",
+      "RUBYOPT", "RUBYLIB",
+      "PERL5OPT", "PERL5LIB", "PERL5DB",
+      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH",
+      "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+      "DYLD_INSERT_LIBRARIES",
+      "PATH", "Path", "PATHEXT", "COMSPEC",
+      "BASH_ENV", "ENV",
+      "GIT_SSH_COMMAND", "GIT_EXEC_PATH", "GIT_CONFIG_COUNT",
+    ];
+    for (const layer of ["project", "local"] as const) {
+      for (const name of names) {
+        expect(() => look({ [name]: "x" }, layer)).toThrow(name);
+      }
+    }
+  });
+
+  test("allows ordinary environment variables", () => {
+    const ordinary = {
+      API_KEY: "abc:def",
+      PORT: "3000",
+      LOG_LEVEL: "info",
+      DATABASE_URL: "postgres://user:pass@localhost/db",
+      NODE_ENV: "production",
+    };
+    expect(() => look(ordinary, "project")).not.toThrow();
+  });
+
+  test("hashes files named in env values (whole, word, after =, file URL, path list) for user and project items", () => {
+    const preload = join(proj, "preload.js");
+    const extra = join(proj, "extra.js");
+    const cfg = join(proj, "cfg.json");
+
+    writeFileSync(preload, "1");
+    const b1 = look({ NODE_OPTIONS: `--require ${preload}` }, "user");
+    expect(b1.warnings.some((w) => w.includes("NODE_OPTIONS"))).toBe(true);
+    writeFileSync(preload, "2");
+    expect(look({ NODE_OPTIONS: `--require ${preload}` }, "user").hash).not.toBe(b1.hash);
+
+    writeFileSync(preload, "1");
+    const b2 = look({ NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` }, "user").hash;
+    writeFileSync(preload, "2");
+    expect(look({ NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` }, "user").hash).not.toBe(b2);
+
+    writeFileSync(cfg, '{"a":1}');
+    const b3 = look({ APP_CONFIG: "./cfg.json" }, "project").hash;
+    writeFileSync(cfg, '{"a":2}');
+    expect(look({ APP_CONFIG: "./cfg.json" }, "project").hash).not.toBe(b3);
+
+    writeFileSync(extra, "1");
+    const b4 = look({ APP_LIST: [preload, extra].join(delimiter) }, "project").hash;
+    writeFileSync(extra, "2");
+    expect(look({ APP_LIST: [preload, extra].join(delimiter) }, "project").hash).not.toBe(b4);
+  });
+});
