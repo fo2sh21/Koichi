@@ -1,3 +1,4 @@
+import { allowedToolsIncludes } from "../gateway/plan-envelope-check.ts";
 import { loadAttachment } from "../context/attachments.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
 import { effectivePermissions } from "../gateway/permissions/effective.ts";
@@ -13,6 +14,8 @@ import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.
 import { resolveCliLiveOptions } from "./cli-live.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { loadUserGuides, openGuideSet } from "./guides-home.ts";
+import { openMcpSetForProject } from "./mcp-home.ts";
+import { sanitizeCliText } from "./cli-sanitize.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 
@@ -44,9 +47,9 @@ export function applyClientEnvelope(
   manifest: GraphManifestSpec,
   clientEnvelope: PlanEnvelope,
   baseline: PlanEnvelope,
+  isMcpTool: (tool: string) => boolean = () => false,
 ): GraphManifestSpec {
-  const baseTools = new Set(baseline.allowedTools);
-  const allowedTools = clientEnvelope.allowedTools.filter((t) => baseTools.has(t));
+  const allowedTools = clientEnvelope.allowedTools.filter((t) => allowedToolsIncludes(baseline.allowedTools, t, isMcpTool(t)));
   const clientRank = EFFECT_CLASS_RANK[clientEnvelope.maxEffectClass];
   const baseRank = EFFECT_CLASS_RANK[baseline.maxEffectClass];
   const maxEffectClass = clientRank <= baseRank ? clientEnvelope.maxEffectClass : baseline.maxEffectClass;
@@ -75,8 +78,12 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
   const attended = false;
   let execOpts: GraphExecutorOptions;
   let policyIgnored: string | undefined;
+  let policyRegistryVersion: string;
   let userRules: Parameters<typeof effectivePermissions>[0];
   let reviewer: GraphExecutorOptions["reviewer"];
+  const warnMcp = (msg: string): void => {
+    console.error(sanitizeCliText(msg));
+  };
   if (input.providerFactory) {
     const skills = openSkillSet({
       stateDir: input.stateDir,
@@ -96,7 +103,15 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
           ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
         })
       : undefined;
-    const registry = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
+    const guideReg = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
+    policyRegistryVersion = guideReg.version;
+    const mcp = openMcpSetForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+      onWarning: warnMcp,
+    });
+    const registry = input.catalog.withMcp(guideReg, mcp);
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -106,6 +121,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       registry,
       skills,
       ...(guides ? { guides } : {}),
+      ...(mcp ? { mcp } : {}),
       attended,
     };
   } else {
@@ -131,7 +147,15 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
           ...(input.outsideLauncher ? { launcher: input.outsideLauncher } : {}),
         })
       : undefined;
-    const registry = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
+    const guideReg = input.catalog.withGuide(skillReg, Boolean(guides?.hasGuideTool()));
+    policyRegistryVersion = guideReg.version;
+    const mcp = openMcpSetForProject({
+      stateDir: input.stateDir,
+      projectRoot: input.projectRoot,
+      ...(input.outsideApprovals ? { approvals: input.outsideApprovals } : {}),
+      onWarning: warnMcp,
+    });
+    const registry = input.catalog.withMcp(guideReg, mcp);
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -148,11 +172,12 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       registry,
       skills,
       ...(guides ? { guides } : {}),
+      ...(mcp ? { mcp } : {}),
       attended,
     };
   }
 
-  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, (execOpts.registry ?? input.catalog.base).version);
+  const policy = loadProjectPolicy(input.stateDir, input.projectRoot, policyRegistryVersion);
   execOpts = {
     ...execOpts,
     permissions: effectivePermissions(userRules, policy.status === "approved" ? policy.permissions : undefined),

@@ -17,6 +17,7 @@ import {
   type McpConfig,
   type McpDefinitionStore,
   type McpServerEntry,
+  type McpSet,
 } from "../mcp/types.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
@@ -396,7 +397,7 @@ export function createSessionMcp(opts: {
 }
 
 export async function runWithMcpCleanup<T>(
-  mcp: McpService | undefined,
+  mcp: McpSet | undefined,
   fn: (signal?: AbortSignal) => Promise<T>,
 ): Promise<T> {
   if (!mcp) return fn(undefined);
