@@ -97,6 +97,15 @@ function pythonUsesModule(args: readonly string[]): boolean {
   return false;
 }
 
+export function shownPackageSpec(spec: string): string {
+  return spec
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)([^\s/?#]+)/i, (_, scheme: string, authority: string) => {
+      const at = authority.lastIndexOf("@");
+      return `${scheme}${at < 0 ? authority : `…@${authority.slice(at + 1)}`}`;
+    })
+    .replace(/\?[^#\s]+/g, "?…");
+}
+
 export function programName(command: string): string {
   return command.split(/[\\/]/).at(-1)!.replace(/[ .]+$/g, "").replace(/\.(exe|cmd|bat|com)$/i, "").toLowerCase();
 }

@@ -4,7 +4,7 @@ import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import { hashFile, hashFolder, isFileUrl, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
-import { packagesOf, programName } from "./packages.ts";
+import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
 export interface ItemStart {
   readonly file: string;
@@ -124,10 +124,15 @@ function canonical(value: unknown): string {
 function checkPackages(item: OutsideItem, command: string, args: readonly string[]): { pins: string[]; warnings: string[] } {
   const use = packagesOf(command, args);
   if (use.type === "none") return { pins: [], warnings: [] };
-  const problem = use.type === "unclear" ? use.reason : use.loose.length > 0 ? `${use.loose.join(", ")} has no exact version` : null;
+  const problem =
+    use.type === "unclear"
+      ? shownPackageSpec(use.reason)
+      : use.loose.length > 0
+        ? `${use.loose.map(shownPackageSpec).join(", ")} has no exact version`
+        : null;
   if (problem && item.layer !== "user") throw new OutsideItemError(`${problem}; a project item must name one`);
   return {
-    pins: use.type === "packages" ? use.specs.map((s) => `package ${s}`) : [],
+    pins: use.type === "packages" ? use.specs.map((s) => `package ${shownPackageSpec(s)}`) : [],
     warnings: problem ? [`${problem}, so what runs can change without a new question`] : [],
   };
 }
