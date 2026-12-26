@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, parse, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { containedIn } from "../tools/contracts.ts";
@@ -8,12 +8,16 @@ import { OutsideItemError } from "./item.ts";
 
 const MAX_FOLDER_FILES = 2_000;
 const MAX_FOLDER_BYTES = 64 * 1024 * 1024;
+export const MAX_PROJECT_FILE_BYTES = MAX_FOLDER_BYTES;
 
-export function hashFile(path: string): string {
+export function hashFile(path: string, maxBytes?: number, label?: string): string {
   const hash = createHash("sha256");
   const chunk = Buffer.allocUnsafe(1 << 16);
   const fd = openSync(path, "r");
   try {
+    if (maxBytes !== undefined && fstatSync(fd).size > maxBytes) {
+      throw new OutsideItemError(`${label ?? path} is larger than ${Math.round(maxBytes / (1024 * 1024))} MB`);
+    }
     for (let n = readSync(fd, chunk); n > 0; n = readSync(fd, chunk)) hash.update(chunk.subarray(0, n));
   } finally {
     closeSync(fd);

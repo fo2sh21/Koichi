@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashFolder } from "../src/outside/files.ts";
+import { inspectItem } from "../src/outside/inspect.ts";
 import { OutsideItemError, fillReferences, outsideItem } from "../src/outside/item.ts";
 
 test("fillReferences ignores inherited object properties", () => {
@@ -53,6 +54,19 @@ test("dangling link in a folder throws OutsideItemError", () => {
     symlinkSync(target, join(folder, "broken"), "junction");
     rmSync(target, { recursive: true, force: true });
     expect(() => hashFolder(folder)).toThrow(OutsideItemError);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("project item refuses a directly named file larger than 64 MB", () => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "outside-bigfile-")));
+  try {
+    const big = join(dir, "big.bin");
+    writeFileSync(big, "");
+    truncateSync(big, 64 * 1024 * 1024 + 1);
+    const item = outsideItem("mcp-server", "big", { command: "node", args: ["./big.bin"] }, { layer: "project", definedIn: "c", projectRoot: dir });
+    expect(() => inspectItem(item, { projectRoot: dir })).toThrow("larger than 64 MB");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

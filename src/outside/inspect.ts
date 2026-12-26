@@ -4,7 +4,7 @@ import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { hashFile, hashFolder, isFileUrl, namedPath, type NamedPath } from "./files.ts";
+import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
@@ -196,7 +196,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const interpreter = INTERPRETER.test(programName(command));
   const addFile = (label: string, abs: string): void => {
     const key = `file ${label}`;
-    const digest = hashFile(abs);
+    const digest = hashFile(abs, item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined, label);
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
   };
