@@ -7,7 +7,7 @@ import { appendEvent, openLog, readRun, startRun, sweepOrphans } from "../src/co
 import { projectedTranscript } from "../src/core/projections.ts";
 import { loadTranscriptItem } from "../src/core/transcript.ts";
 import { resumeGraph, runGraph } from "../src/graph/executor.ts";
-import { buildReActGraph } from "../src/graph/nodes.ts";
+import { buildDirectGraph, buildReActGraph } from "../src/graph/nodes.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL, McpConnectionLost, type McpSet } from "../src/mcp/types.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import type { ToolDef } from "../src/tools/contracts.ts";
@@ -280,6 +280,56 @@ describe("lost MCP calls", () => {
       }
       expect(err).toBeInstanceOf(Error);
       expect((err as Error).message).toContain("interrupted");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("direct-graph MCP call that times out does not repeat on resume", async () => {
+    const { root, stateDir, db } = tempEnv();
+    try {
+      let sends = 0;
+      const { registry, real, mcp } = makeEnv(
+        (signal) =>
+          new Promise((_, reject) => {
+            sends++;
+            signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          }),
+      );
+      const manifest = buildDirectGraph({
+        id: "lost-direct-wd",
+        tool: real.name,
+        args: { title: "once" },
+        declaredEffectClass: "opaque",
+        planEnvelope: { allowedTools: [...registry.tools.keys(), real.name], maxEffectClass: "opaque" },
+      });
+      const paused = await runGraph(db, "r-direct-wd", manifest, {
+        mode: "build",
+        attended: true,
+        approvePlan: true,
+        projectRoot: root,
+        stateDir,
+        registry: Object.freeze({ ...registry, hidden: (name: string) => mcp.lookup(name) }),
+        mcp,
+        approvalsAllow: [real.name],
+        inactivityWatchdogMs: 100,
+      });
+      expect(paused.status).toBe("paused");
+      expect(paused.pauseReason).toBe("no_progress");
+      expect(sends).toBe(1);
+      expect(paused.events.some((e) => e.kind === "unconfirmed_effect")).toBe(true);
+
+      const resumed = await resumeGraph(db, "r-direct-wd", {
+        mode: "build",
+        projectRoot: root,
+        stateDir,
+        registry: Object.freeze({ ...registry, hidden: (name: string) => mcp.lookup(name) }),
+        mcp,
+        answer: "continue",
+      });
+      expect(sends).toBe(1);
+      expect(resumed.status).not.toBe("succeeded");
+      expect(resumed.events.some((e) => e.kind === "unconfirmed_effect")).toBe(true);
     } finally {
       db.close();
     }

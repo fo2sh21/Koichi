@@ -605,7 +605,13 @@ export async function dispatchSingleTool(
           );
         } catch {}
       }
-      const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
+      const retryCursor =
+        def.mcp !== undefined
+          ? nextNodeAfterPending
+          : retryCursorNodeId !== undefined
+            ? retryCursorNodeId
+            : nextNodeAfterPending;
+      const watchdogFrames = def.mcp !== undefined ? frames : breakerFrames;
       const watchdogTamper = checkForegroundPolicyTamper();
       const baseWatchdogMsg =
         watchdogTamper.length > 0
@@ -613,13 +619,16 @@ export async function dispatchSingleTool(
           : e.message;
       const watchdogMsg =
         def.mcp !== undefined ? noteMcpLostResult(rc, def, toolName, toolCallId, "timed out") : baseWatchdogMsg;
+      if (def.mcp !== undefined) {
+        pushObservation(observations, { tool: toolName, ok: false, error: watchdogMsg });
+      }
       const early = handleBreakerTrigger(
         rc,
         "no_progress",
         watchdogMsg,
         { nodeId, tool: toolName, reason: watchdogMsg },
         retryCursor,
-        breakerFrames,
+        watchdogFrames,
         approvedEv.id,
         remainingProposals,
       );
