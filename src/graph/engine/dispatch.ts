@@ -11,7 +11,7 @@ import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
 import { rcRegistry } from "./run-context.ts";
-import { buildMcpToolContext, isMcpToolDef } from "./mcp-registry.ts";
+import { buildMcpToolContext, isMcpToolDef, mcpAllowedOf } from "./mcp-registry.ts";
 import { getTool } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
@@ -194,6 +194,7 @@ export async function dispatchSingleTool(
       refusedSkillFile: (abs: string) => opts.skills!.refusedFile(abs),
       allowedSkillRoots: opts.skills.allowedSkillRoots(),
     } : {}),
+    ...(mcpAllowedOf(opts.mcp) ? { mcpAllowed: mcpAllowedOf(opts.mcp) } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
   let execVerdict: Verdict;

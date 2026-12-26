@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowedToolsIncludes } from "../gateway/plan-envelope-check.ts";
 import { deriveValidate, type ToolDef } from "./contracts.ts";
 
 export const requestToolInputSchema = z.strictObject({
@@ -19,7 +20,7 @@ export const requestToolTool: ToolDef = {
   run: (args, ctx) => {
     const capability = (args as { capability: string }).capability;
     const match = findKnownTool(capability, ctx.knownTools ?? []);
-    if (match !== undefined && !(ctx.allowedTools ?? []).includes(match)) {
+    if (match !== undefined && !allowedToolsIncludes(ctx.allowedTools ?? [], match, ctx.mcp?.lookup(match) !== undefined)) {
       return {
         available: false,
         exists: true,

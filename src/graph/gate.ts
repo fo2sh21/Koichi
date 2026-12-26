@@ -1,7 +1,7 @@
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { appendEvent, finishRun, getRollbackIntervals, isSeqRolledBack, readRun, setRunStatus, type LogEvent } from "../core/event-log.ts";
 import { ALWAYS_ASK_EFFECT_CLASSES, EFFECT_CLASS_RANK, isValidDeclaredEffectClass, type EffectClass } from "../tools/contracts.ts";
-import { getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
+import { allowedToolsIncludes, getPinnedConstraints, getTouchedTargetHashes, type ConstraintSpec } from "../gateway/gateway.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 import { runAlwaysAllow } from "../gateway/grants.ts";
 import { verifyRegistrySnapshotParity, type DesugaredGraph, type RegistrySnapshot } from "./desugar.ts";
@@ -202,6 +202,7 @@ export function validateAmendmentConstraints(
 export function verifyStaticMaxSurface(
   declaredSurface: StaticMaxSurface | undefined,
   emittedGraph: DesugaredGraph,
+  isMcpTool: (name: string) => boolean = () => false,
 ): { ok: true } | { ok: false; reason: string } {
   if (!declaredSurface) {
     return { ok: false, reason: "node emitted a dynamic subgraph without declaring static maxSurface" };
@@ -249,9 +250,9 @@ export function verifyStaticMaxSurface(
       reason: `emitted subgraph performs outside-root write not permitted by maxSurface.allowOutsideRoot`,
     };
   }
-  const allowedSet = new Set(declaredSurface.allowedTools);
+  const isAllowed = (t: string): boolean => allowedToolsIncludes(declaredSurface.allowedTools, t, isMcpTool(t));
   for (const t of emittedGraph.planEnvelope.allowedTools) {
-    if (!allowedSet.has(t)) {
+    if (!isAllowed(t)) {
       return {
         ok: false,
         reason: `emitted subgraph tool '${t}' is outside maxSurface.allowedTools`,
@@ -260,10 +261,10 @@ export function verifyStaticMaxSurface(
   }
   const findViolationInGraph = (g: DesugaredGraph): string | null => {
     for (const n of g.nodes.values()) {
-      if (n.spec.tool && !allowedSet.has(n.spec.tool)) {
+      if (n.spec.tool && !isAllowed(n.spec.tool)) {
         return `emitted subgraph node '${n.id}' uses tool '${n.spec.tool}' outside maxSurface.allowedTools`;
       }
-      if (n.spec.compensate?.tool && !allowedSet.has(n.spec.compensate.tool)) {
+      if (n.spec.compensate?.tool && !isAllowed(n.spec.compensate.tool)) {
         return `emitted subgraph node '${n.id}' uses compensate '${n.spec.compensate.tool}' outside maxSurface.allowedTools`;
       }
       if (n.spec.maxSurface) {
@@ -284,7 +285,7 @@ export function verifyStaticMaxSurface(
           return `emitted subgraph node '${n.id}' maxSurface.allowOutsideRoot exceeds parent maxSurface.allowOutsideRoot`;
         }
         for (const t of cs.allowedTools) {
-          if (!allowedSet.has(t)) {
+          if (!isAllowed(t)) {
             return `emitted subgraph node '${n.id}' maxSurface tool '${t}' is outside parent maxSurface.allowedTools`;
           }
         }

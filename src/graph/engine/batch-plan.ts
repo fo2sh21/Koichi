@@ -4,7 +4,7 @@ import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { declaredConstraints } from "./dispatch.ts";
-import { isMcpToolDef } from "./mcp-registry.ts";
+import { isMcpToolDef, mcpAllowedOf } from "./mcp-registry.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 import { ledgerBlockReason, ledgerBreach } from "./ledger-gate.ts";
@@ -22,6 +22,7 @@ export function isSerialTool(registry: ToolRegistry, toolName: string): boolean 
 }
 
 export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown, nodeReversibility?: Reversibility): Verdict {
+  const mcpAllowed = mcpAllowedOf(rc.opts.mcp);
   const verdict = check(tool, frozenArgs, {
     registry: rcRegistry(rc),
     mode: rc.opts.mode,
@@ -47,6 +48,7 @@ export function checkProposal(rc: RunContext, tool: string, frozenArgs: unknown,
       : {}),
     ...(rc.opts.smart === true ? { smart: true as const } : {}),
     ...(rc.opts.envelopeDefersToTable === true ? { envelopeDefersToTable: true as const } : {}),
+    ...(mcpAllowed ? { mcpAllowed } : {}),
     planHumanApproved: planApprovedByHuman(rc.db, rc.runId),
   });
   if (verdict.verdict !== "deny") {
