@@ -172,7 +172,7 @@ function makeFakeProvider(
   const provider: Provider = {
     id: "fake-hostile",
     capabilities: { passBack: "none", streaming: false, streamingToolCalls: false },
-    send(req: CompiledRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+    send(req: CompiledRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
       const bodyStr = JSON.stringify(req.body);
       if (req.toolNames.length === 0 && bodyStr.includes("You check a skill file")) {
         checks++;
