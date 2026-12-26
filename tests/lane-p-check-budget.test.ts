@@ -137,7 +137,7 @@ describe("skill check pool respects run budgets", () => {
   });
 
   test("a generous money cap still runs six checks at a time", async () => {
-    const out = await runWithSixSkills({ maxCostUsd: 1, priceUsd: 0.02, checkDelayMs: 20 });
+    const out = await runWithSixSkills({ maxCostUsd: 5, priceUsd: 0.02, checkDelayMs: 20 });
     expect(out.checkCalls).toBe(6);
     expect(out.maxActive).toBe(6);
     expect(out.records.every((r) => r?.outcome === "clean")).toBe(true);

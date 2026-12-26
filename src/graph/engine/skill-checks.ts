@@ -2,7 +2,7 @@ import type { SkillsConfig } from "../../config/operator.ts";
 import { estimateTokens } from "../../context/measure.ts";
 import { budgetWindowStatus } from "../../core/event-log.ts";
 import type { ReviewerConfig } from "../../gateway/review/index.ts";
-import type { Provider } from "../../providers/types.ts";
+import type { Provider, Usage } from "../../providers/types.ts";
 import { checkSkill, type AskModel } from "../../skills/check.ts";
 import { MAX_OUTPUT_TOKENS } from "../../skills/model-call.ts";
 import { comparePair } from "../../skills/pairs.ts";
@@ -32,19 +32,113 @@ export const SKILL_CHECK_TIMEOUT_MS = 20_000;
 export const SKILL_PAIR_LIMIT = 20;
 const ESTIMATED_CHECK_COST_USD = 0.15;
 const CHECK_SYSTEM_TOKENS = 1_000;
+const CALLS_PER_CHECK = 2;
 
-function boundedConcurrency(rc: RunContext, requested: number, tokensPerCall: number): number {
-  if (requested <= 1 || rc.opts.notifyOnly === true) return requested;
-  const w = budgetWindowStatus(rc.db, rc.runId, { notifyOnly: rc.opts.notifyOnly });
-  if (w.notifyOnly) return requested;
-  const affordable: boolean[] = [];
-  if (w.windowCostMax !== null) {
-    affordable.push(w.windowCostMax - w.windowCostUsed >= requested * ESTIMATED_CHECK_COST_USD);
+interface BudgetTicket {
+  cost: number;
+  tokens: number;
+}
+
+class CheckBudget {
+  private readonly rc: RunContext;
+  private fixedTokens: number;
+  private observedCost: number | null = null;
+  private observedTokens: number | null = null;
+  private readonly active = new Set<BudgetTicket>();
+  private reservedCost = 0;
+  private reservedTokens = 0;
+  private readonly waiters = new Set<() => void>();
+
+  constructor(rc: RunContext, fixedTokens: number) {
+    this.rc = rc;
+    this.fixedTokens = fixedTokens;
   }
-  if (w.windowTokensMax !== null) {
-    affordable.push(w.windowTokensMax - w.windowTokensUsed >= requested * tokensPerCall);
+
+  setFixedTokens(tokens: number): void {
+    this.fixedTokens = tokens;
   }
-  return affordable.length === 0 || affordable.every(Boolean) ? requested : 1;
+
+  observe(usage: Usage): void {
+    const cost = usage.priceUsd ?? usage.providerCostUsd;
+    if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {
+      this.observedCost = this.observedCost === null ? cost : Math.max(this.observedCost, cost);
+    }
+    const tokens = usage.inputTokens + usage.outputTokens;
+    if (Number.isFinite(tokens) && tokens >= 0) {
+      this.observedTokens = this.observedTokens === null ? tokens : Math.max(this.observedTokens, tokens);
+    }
+  }
+
+  private fits(max: number | null, used: number, reserved: number, reserve: number, running: boolean): boolean {
+    if (max === null) return true;
+    const left = max - used;
+    if (left <= 0) return false;
+    if (left - reserved >= reserve) return true;
+    return !running;
+  }
+
+  async acquire(signal: AbortSignal): Promise<BudgetTicket | null> {
+    while (true) {
+      if (signal.aborted) return null;
+      const w = budgetWindowStatus(this.rc.db, this.rc.runId, { notifyOnly: this.rc.opts.notifyOnly });
+      if (w.notifyOnly || (w.windowCostMax === null && w.windowTokensMax === null)) {
+        const ticket = { cost: 0, tokens: 0 };
+        this.active.add(ticket);
+        return ticket;
+      }
+      const cost = CALLS_PER_CHECK * (this.observedCost ?? ESTIMATED_CHECK_COST_USD);
+      const tokens = CALLS_PER_CHECK * (this.observedTokens ?? this.fixedTokens);
+      const running = this.active.size > 0;
+      const allowed =
+        this.fits(w.windowCostMax, w.windowCostUsed, this.reservedCost, cost, running) &&
+        this.fits(w.windowTokensMax, w.windowTokensUsed, this.reservedTokens, tokens, running);
+      if (allowed) {
+        const ticket = { cost, tokens };
+        this.active.add(ticket);
+        this.reservedCost += cost;
+        this.reservedTokens += tokens;
+        return ticket;
+      }
+      if (!running) return null;
+      await this.wait(signal);
+    }
+  }
+
+  release(ticket: BudgetTicket): void {
+    if (!this.active.delete(ticket)) return;
+    this.reservedCost -= ticket.cost;
+    this.reservedTokens -= ticket.tokens;
+    const list = [...this.waiters];
+    this.waiters.clear();
+    for (const wake of list) wake();
+  }
+
+  private wait(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        this.waiters.delete(done);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      this.waiters.add(done);
+      signal.addEventListener("abort", done, { once: true });
+      if (signal.aborted) done();
+    });
+  }
+}
+
+function observeProvider(provider: Provider, onUsage: (usage: Usage) => void): Provider {
+  return {
+    ...provider,
+    send(req, signal) {
+      return (async function* () {
+        for await (const event of provider.send(req, signal)) {
+          if (event.type === "usage") onUsage(event.usage);
+          yield event;
+        }
+      })();
+    },
+  };
 }
 
 function skillCheckTokens(skills: readonly Skill[]): number {
@@ -122,6 +216,9 @@ export async function runSkillChecks(
   let budgetStopped = false;
 
   const models = skillCheckModels(rc.opts.skillChecks, rc.opts.reviewer, rc.opts.model);
+  const budget = new CheckBudget(rc, 0);
+  const mainProvider = observeProvider(provider, (usage) => budget.observe(usage));
+  const fallbackProvider = observeProvider(opts.fallbackProvider ?? provider, (usage) => budget.observe(usage));
   const makeAsk = (p: Provider, purpose: string, model: string | undefined, markTransport: () => void): AskModel => {
     return async ({ system, user, maxOutputTokens, signal }) => {
       const res = await sendBudgetedCall(rc, p, nodeId, [{ kind: "user_text", text: user }], baseSignal, {
@@ -145,19 +242,34 @@ export async function runSkillChecks(
       return { text: res.text, model: res.model };
     };
   };
+  const withinBudget = async (work: () => Promise<void>): Promise<void> => {
+    const ticket = await budget.acquire(ctrl.signal);
+    if (ticket === null) {
+      if (!ctrl.signal.aborted) {
+        budgetStopped = true;
+        ctrl.abort();
+      }
+      return;
+    }
+    try {
+      await work();
+    } finally {
+      budget.release(ticket);
+    }
+  };
 
   try {
     const needed = skills.checksNeeded();
     if (needed.length > 0 && !ctrl.signal.aborted) {
-      const checkConcurrency = boundedConcurrency(rc, concurrency, skillCheckTokens(needed));
-      await runPool(needed, checkConcurrency, ctrl.signal, async (skill) => {
+      budget.setFixedTokens(skillCheckTokens(needed));
+      await runPool(needed, concurrency, ctrl.signal, (skill) => withinBudget(async () => {
         if (ctrl.signal.aborted || budgetStopped) return;
         let sawTransportError = false;
         const mark = () => {
           sawTransportError = true;
         };
-        const primary = makeAsk(provider, "skill_check", models.primary, mark);
-        const fallback = makeAsk(opts.fallbackProvider ?? provider, "skill_check", models.second, mark);
+        const primary = makeAsk(mainProvider, "skill_check", models.primary, mark);
+        const fallback = makeAsk(fallbackProvider, "skill_check", models.second, mark);
         const result = await checkSkill(skill, primary, fallback, {
           signal: ctrl.signal,
           timeoutMs,
@@ -173,18 +285,18 @@ export async function runSkillChecks(
         }
         skills.checkStore.saveCheck(result);
         checkedCount++;
-      });
+      }));
       skills.refresh(undefined, { keepNotices: true });
     }
 
     if (!ctrl.signal.aborted && !budgetStopped) {
       const pairs = skills.pairCandidates(pairLimit);
       if (pairs.length > 0) {
-        const pairConcurrency = boundedConcurrency(rc, concurrency, pairCheckTokens(pairs));
-        await runPool(pairs, pairConcurrency, ctrl.signal, async (pair) => {
+        budget.setFixedTokens(pairCheckTokens(pairs));
+        await runPool(pairs, concurrency, ctrl.signal, (pair) => withinBudget(async () => {
           if (ctrl.signal.aborted || budgetStopped) return;
-          const primary = makeAsk(provider, "skill_pair", models.primary, () => {});
-          const fallback = makeAsk(opts.fallbackProvider ?? provider, "skill_pair", models.second, () => {});
+          const primary = makeAsk(mainProvider, "skill_pair", models.primary, () => {});
+          const fallback = makeAsk(fallbackProvider, "skill_pair", models.second, () => {});
           const verdict = await comparePair(pair.a, pair.b, primary, fallback, {
             signal: ctrl.signal,
             timeoutMs,
@@ -192,7 +304,7 @@ export async function runSkillChecks(
           if (ctrl.signal.aborted || budgetStopped || verdict === null) return;
           skills.checkStore.savePair(verdict);
           pairCount++;
-        });
+        }));
         skills.refresh(undefined, { keepNotices: true });
       }
     }
