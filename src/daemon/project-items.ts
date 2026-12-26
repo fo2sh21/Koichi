@@ -261,7 +261,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     if (proposal && tool !== "ask_user" && (asksAlways(reason, opts, payload, proposal) || isMcpToolAsk)) {
       item["sessionAllowable"] = !repeatRefused(payload, proposal, opts);
     }
-    if (isMcpToolAsk) item["alwaysAllowable"] = true;
+    if (isMcpToolAsk && mcpDefHash !== null) item["alwaysAllowable"] = true;
     const options = payload["options"];
     if (Array.isArray(options)) {
       const choices = options.filter((o): o is string => typeof o === "string").map((o) => clip(o, 1024)).slice(0, 64);

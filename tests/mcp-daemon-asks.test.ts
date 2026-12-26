@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { connectLocal, type DaemonClient } from "../src/client/index.ts";
 import { USER_CONFIG_ENV } from "../src/core/app-name.ts";
 import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
+import { projectRunPaused } from "../src/daemon/project-items.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
 import { applySessionAllow, respondApproval } from "../src/daemon/sessions/approvals.ts";
 import { smartOpts } from "../src/daemon/sessions/held.ts";
@@ -170,6 +171,34 @@ describe("daemon MCP asks, outside list, and always-allow", () => {
 
     const normalAsk = askChoices({ askId: "a2", turnId: "t1", kind: "tool", title: "run_cmd", argHash: "h2" });
     expect(normalAsk.map((c) => c.decision)).not.toContain("always");
+  });
+
+  test("projectRunPaused sets alwaysAllowable only when mcpDefHash is present", () => {
+    const base = defaultCatalog().base;
+    const mcpTool = {
+      name: "demo__echo",
+      mcp: { server: "demo", tool: "echo", defHash: "hash-1" },
+      description: "echo",
+      inputSchema: base.tools.get("read_file")!.inputSchema,
+      schemaVersion: 1,
+      tier: "opaque" as const,
+      effectClass: "opaque" as const,
+      reversibility: "irreversible" as const,
+      taintsOutput: true,
+      classifyRange: ["opaque" as const],
+      classify: () => ({ effectClass: "opaque" as const, readOnly: false, grantKey: "demo__echo#hash-1", outsideWrite: false, runsProjectCode: false }),
+      validate: () => null,
+      run: async () => "ok",
+    };
+    const registry = Object.freeze({ ...base, hidden: (name: string) => (name === "demo__echo" ? mcpTool : undefined) });
+    const row = { id: 10, run_id: "r1", seq: 1, ts: "2026-01-01T00:00:00Z", parent_id: 9, kind: "run.paused", actor: "kernel" as const, payload: "{}", payload_v: 1, tokens_in: null, tokens_out: null, cost_usd: null };
+    const opts = { registry, proposalArgs: () => ({ tool: "demo__echo", args: { msg: "hi" } }) };
+
+    const withoutHash = projectRunPaused(row, { reason: "awaiting-ask", tool: "demo__echo", askScope: "always_ask_class" }, opts) as Record<string, unknown>;
+    expect(withoutHash["alwaysAllowable"]).toBeUndefined();
+
+    const withHash = projectRunPaused(row, { reason: "awaiting-ask", tool: "demo__echo", askScope: "always_ask_class", mcpDefHash: "hash-1" }, opts) as Record<string, unknown>;
+    expect(withHash["alwaysAllowable"]).toBe(true);
   });
 
   test("server card then call card; always requires human admin without folder limit and binds to defHash", async () => {
