@@ -38,6 +38,8 @@ export const MAX_MIME_TYPE_CHARS = 100;
 const MAX_LIST_OUTPUT_BYTES = 64 * 1024 * 1024;
 const MAX_HINT_TITLE_CHARS = 200;
 const FINAL_TOOL_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const RESERVED_TOOL_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+const RESOURCE_TOOL_NAME = "resource";
 
 export interface McpSkippedTool {
   name: string;
@@ -156,6 +158,10 @@ function normalizeTools(
       skipped.push({ name: typeof name === "string" ? name : "", reason: "tool name is missing" });
       continue;
     }
+    if (RESERVED_TOOL_NAMES.has(name.toLowerCase())) {
+      skipped.push({ name, reason: "tool name is reserved" });
+      continue;
+    }
     const finalName = `${serverName}${MCP_NAME_SEPARATOR}${name}`;
     if (!FINAL_TOOL_NAME_RE.test(finalName)) {
       const reason = finalName.length > 64
@@ -164,8 +170,6 @@ function normalizeTools(
       skipped.push({ name, reason });
       continue;
     }
-    const key = finalName.toLowerCase();
-    lowerCounts.set(key, (lowerCounts.get(key) ?? 0) + 1);
 
     const schema = raw["inputSchema"];
     if (!isPlainObject(schema)) {
@@ -194,6 +198,8 @@ function normalizeTools(
       inputSchema: JSON.parse(schemaJson) as Record<string, unknown>,
       ...(hints ? { hints } : {}),
     };
+    const key = finalName.toLowerCase();
+    lowerCounts.set(key, (lowerCounts.get(key) ?? 0) + 1);
     candidates.push({ finalName, def });
   }
 
@@ -291,7 +297,8 @@ export async function listMcpServer(
   const { tools, skipped } = normalizeTools(serverName, rawTools, limits);
 
   const resources: McpResourceInfo[] = [];
-  if (caps?.resources) {
+  const resourceNameTaken = tools.some((t) => t.name.toLowerCase() === RESOURCE_TOOL_NAME && t.name !== RESOURCE_TOOL_NAME);
+  if (caps?.resources && !resourceNameTaken) {
     const remaining1 = limits.maxResources - resources.length;
     if (remaining1 > 0) {
       const rawResources = await paginate(client, transport, limits, "resources/list", "resources", remaining1, isClosed, signal);
