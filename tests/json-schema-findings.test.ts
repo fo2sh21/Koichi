@@ -68,3 +68,33 @@ describe("schemas that declare __proto__", () => {
     expect(input.safeParse({}).success).toBe(false);
   });
 });
+
+function makeTool(raw: Record<string, unknown>, name = "ext__demo") {
+  const inputSchema = jsonSchemaInput(raw);
+  return defineTool({
+    name,
+    description: "Demo tool.",
+    inputSchema,
+    schemaVersion: 1,
+    tier: "network",
+    effectClass: "network_call",
+    reversibility: "reversible",
+    validate: deriveValidate(inputSchema, () => null),
+    run: () => "ok",
+  });
+}
+
+describe("JSON Schema dialect in tool fingerprints", () => {
+  test("draft-07 and draft/2020-12 schemas with different validation semantics do not share a fingerprint", () => {
+    const shared = {
+      type: "object",
+      allOf: [{ properties: { a: { type: "string" } } }],
+      unevaluatedProperties: false,
+    };
+    const t07 = makeTool({ $schema: "http://json-schema.org/draft-07/schema#", ...shared });
+    const t20 = makeTool({ $schema: "https://json-schema.org/draft/2020-12/schema", ...shared });
+    expect(t07.inputSchema.safeParse({ a: "x", b: 1 }).success).toBe(true);
+    expect(t20.inputSchema.safeParse({ a: "x", b: 1 }).success).toBe(false);
+    expect(toolFingerprint(t07)).not.toBe(toolFingerprint(t20));
+  });
+});

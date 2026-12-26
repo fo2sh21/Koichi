@@ -54,12 +54,23 @@ export function wireSchemaJcs(def: Pick<ToolDef, "inputSchema">): string {
   return canonicalJson(wireSchema(def));
 }
 
+function dialectOf(raw: Record<string, unknown>): string {
+  const dialect = raw.$schema;
+  if (dialect === undefined || (typeof dialect === "string" && /\/draft\/2020-12\/schema#?$/.test(dialect))) return "2020-12";
+  if (typeof dialect === "string") {
+    const older = /\/draft-(06|07)\/schema#?$/.exec(dialect);
+    if (older) return `draft-${older[1]}`;
+  }
+  return String(dialect);
+}
+
 function fingerprintInput(def: ToolDef): Record<string, unknown> {
   return {
     name: def.name,
     version: def.version ?? "1.0.0",
     schemaVersion: def.schemaVersion,
     wireSchema: wireSchema(def),
+    ...(def.inputSchema.rawJsonSchema ? { dialect: dialectOf(def.inputSchema.rawJsonSchema) } : {}),
     tier: def.tier,
     effectClass: effectClassOf(def),
     // Someone else wrote this text and the model acts on it, so a new wording is a new tool.
