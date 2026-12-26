@@ -93,13 +93,23 @@ function homeFallback(): string {
   }
 }
 
-function matchesSecretPathComponents(targetPath: string): boolean {
-  const lower = targetPath
+// Windows drops trailing dots and spaces from names, so "agents.md." is agents.md.
+function comparablePath(targetPath: string): string {
+  return targetPath
     .replace(/\\/g, "/")
     .toLowerCase()
     .split("/")
     .map((s) => s.replace(/[ .]+$/, ""))
     .join("/");
+}
+
+function rootedComparablePath(targetPath: string): string {
+  const lower = comparablePath(targetPath);
+  return lower.startsWith("/") ? lower : "/" + lower;
+}
+
+function matchesSecretPathComponents(targetPath: string): boolean {
+  const lower = comparablePath(targetPath);
   if (lower.endsWith("/.git/config") || lower === ".git/config") return true;
   if (lower.endsWith("/gh/hosts.yml") || lower === "gh/hosts.yml") return true;
   if (lower.endsWith("/.docker/config.json") || lower === ".docker/config.json") return true;
@@ -204,8 +214,7 @@ export function isPolicyWritePath(absPath: string, projectRoot: string, memo?: M
 }
 
 export function matchesSelfConfigPathSuffix(targetPath: string): boolean {
-  const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
-  const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
+  const lower = rootedComparablePath(targetPath);
   return (
     lower.includes("/.git/hooks/") ||
     lower.endsWith("/.git/hooks") ||
@@ -228,8 +237,7 @@ export function isSelfConfigPath(absPath: string, harnessRoot?: string, memo?: M
 }
 
 function matchesSelfConfigWritePathSuffix(targetPath: string): boolean {
-  const rawLower = targetPath.replace(/\\/g, "/").toLowerCase();
-  const lower = rawLower.startsWith("/") ? rawLower : "/" + rawLower;
+  const lower = rootedComparablePath(targetPath);
   if (lower.includes("/.github/workflows/") || lower.endsWith("/.github/workflows")) return true;
   const appSeg = `/${APP_DIR.toLowerCase()}/`;
   if (lower.includes(appSeg) || lower.endsWith(`/${APP_DIR.toLowerCase()}`)) return true;
@@ -245,11 +253,8 @@ export function isSelfConfigWritePath(absPath: string, harnessRoot?: string, mem
 }
 
 function matchesDotGitWriteSegments(targetPath: string): boolean {
-  const parts = targetPath.replace(/\\/g, "/").split("/");
-  if (process.platform === "win32") {
-    return parts.some((seg) => seg.toLowerCase() === ".git");
-  }
-  return parts.includes(".git");
+  if (process.platform === "win32") return comparablePath(targetPath).split("/").includes(".git");
+  return targetPath.replace(/\\/g, "/").split("/").includes(".git");
 }
 
 export function isDotGitWritePath(absPath: string, memo?: Map<string, string>): boolean {
