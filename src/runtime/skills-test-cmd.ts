@@ -261,6 +261,7 @@ function renderTable(results: readonly CaseResult[]): string {
   const points = pctWith - pctWithout;
   const tokenDiff = tokensWith - tokensWithout;
   const costDiff = costWith - costWithout;
+  lines.push("note: judge calls are not included in the token or cost totals.");
   lines.push(
     `difference: with ${pctWith}% (${yesWith}/${total}), without ${pctWithout}% (${yesWithout}/${total}), ${points >= 0 ? "+" : ""}${points} points; tokens ${tokenDiff >= 0 ? "+" : ""}${tokenDiff}; cost ${signedUsd(costDiff)}`,
   );

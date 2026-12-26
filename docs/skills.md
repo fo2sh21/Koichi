@@ -207,7 +207,7 @@ koichi skills test <name> [--case <id>] [--json] [--yes]
 - The skill must be usable first: its folder trusted (for a project skill), approved when it has scripts, and not flagged without an acceptance for this hash. The command never approves anything and never changes settings; it refuses with the reason instead.
 - For each selected case, Koichi makes two fresh temporary folders with copies of the case's `files` (never your project): one run has a copy of the skill in a temporary skills home, the other has no skill. Both runs go through the same path as `koichi exec`, so they are unattended and every tool approval question is denied; Koichi never approves a command. The prompt is sent as written.
 - Each expectation is judged by one model call with no tools for each run. The judge answers yes, no or cannot tell and gives a short quote from the answer.
-- The table has one row per case: case id, score with the skill, score without it, tokens used by each, and cost of each. The last line is the difference between the two sides, in points, tokens and cost.
+- The table has one row per case: case id, score with the skill, score without it, tokens used by each, and cost of each. The last line is the difference between the two sides, in points, tokens and cost. Judge calls are not included in the token or cost totals, and a short line above the difference says so.
 - `--case <id>` runs only that case; `--json` prints the same results as JSON; `--yes` skips the question.
 - The agent may run `koichi skills test` through `run_cmd` under the normal command rules (it is not one of the changing skill commands that are refused). Running it spends model calls on the configured provider.
 

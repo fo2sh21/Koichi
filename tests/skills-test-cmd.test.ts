@@ -372,4 +372,23 @@ describe("skills test command", () => {
     expect(seen.every((input) => input.expectation === "The demo is done")).toBe(true);
     expect(out.join("")).toContain("1/1 (100%)");
   });
+
+  test("says judge calls are not included in the totals", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    const { io, out } = capture();
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async () => ({ ok: true, answer: "The demo is done", tokens: 1, costUsd: 0 }),
+        judge: async () => ({ verdict: "yes", quote: "done" }),
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    const lines = out.join("").trimEnd().split("\n");
+    expect(lines[lines.length - 2]).toContain("judge calls are not included");
+    expect(lines[lines.length - 1]).toContain("difference:");
+  });
 });
