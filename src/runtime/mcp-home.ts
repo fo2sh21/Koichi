@@ -1,4 +1,4 @@
-import { loadMcpServers, registerMcpConfigSecrets } from "../config/mcp.ts";
+import { isMcpEntryApproved, loadMcpServers, registerMcpConfigSecrets } from "../config/mcp.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
@@ -55,6 +55,7 @@ export function loadMcpConfigForProject(
   return loadMcpServers({
     userPath: opts?.userPath ?? cliUserConfigPath(stateDir),
     projectRoot,
+    stateDir,
     warnings,
   });
 }
@@ -201,7 +202,10 @@ export function createSessionMcp(opts: {
 
   const sync = (config: McpConfig): boolean => {
     if (closed) return false;
-    registerMcpConfigSecrets(config);
+    const source = process.env;
+    registerMcpConfigSecrets(config, source, (entry) =>
+      isMcpEntryApproved(entry, opts.stateDir, opts.projectRoot, source),
+    );
     const nextNames = new Set(config.servers.map((e) => e.item.name));
     for (const [name, slot] of slots) {
       if (!nextNames.has(name)) {

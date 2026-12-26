@@ -3,6 +3,8 @@ import { dirname, join, resolve } from "node:path";
 import { APP_DIR } from "../core/app-name.ts";
 import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
+import { OutsideApprovals } from "../outside/approvals.ts";
+import { envWithoutRoots, inspectItem } from "../outside/inspect.ts";
 import {
   OUTSIDE_ITEM_NAME,
   OUTSIDE_NAME_MAX,
@@ -204,7 +206,15 @@ function readProjectFile(
   return layerConfig(displayPath, text, layer, warnings);
 }
 
-export function loadMcpServers(o: { userPath: string; projectRoot: string; warnings: string[] }): McpConfig {
+export interface LoadMcpServersOptions {
+  userPath: string;
+  projectRoot: string;
+  warnings: string[];
+  stateDir?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export function loadMcpServers(o: LoadMcpServersOptions): McpConfig {
   const user = readUserFile(o.userPath, o.warnings);
   const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings);
   const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings);
@@ -229,24 +239,56 @@ export function loadMcpServers(o: { userPath: string; projectRoot: string; warni
     .map((item) => byItem.get(item)!)
     .sort((a, b) => LAYER_ORDER[a.item.layer] - LAYER_ORDER[b.item.layer] || (a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0));
   const config: McpConfig = { servers, showInFull, errors };
-  registerMcpConfigSecrets(config);
+  const source = o.env ?? process.env;
+  registerMcpConfigSecrets(config, source, (entry) =>
+    o.stateDir !== undefined && isMcpEntryApproved(entry, o.stateDir, o.projectRoot, source),
+  );
   return config;
 }
 
-/** Teaches the scrubber the env values a server would receive, resolved the same way starting one does. */
+/** True only when a person approved this exact definition as it is on disk now. */
+export function isMcpEntryApproved(
+  entry: McpServerEntry,
+  stateDir: string,
+  projectRoot: string,
+  source: NodeJS.ProcessEnv = process.env,
+): boolean {
+  try {
+    const item = entry.item;
+    const roots = item.projectRoot ? [projectRoot, item.projectRoot] : [projectRoot];
+    const seen = inspectItem(item, { projectRoot, env: envWithoutRoots(source, roots) });
+    return new OutsideApprovals(stateDir).isApproved(item.kind, item.name, seen.hash);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Teaches the scrubber the env values a server would receive.
+ * User-layer servers always qualify; project and local ones only when `approved` says their exact definition is approved.
+ */
 export function registerMcpConfigSecrets(
   config: McpConfig,
   source: Readonly<Record<string, string | undefined>> = process.env,
+  approved?: (entry: McpServerEntry) => boolean,
 ): void {
   for (const entry of config.servers) {
-    for (const raw of Object.values(entry.item.env)) {
-      for (const name of referencedVariables(raw)) {
-        const value = Object.hasOwn(source, name) ? source[name] : undefined;
-        if (value !== undefined) registerLoadedSecret(value);
-      }
-      try {
-        registerLoadedSecret(fillReferences(raw, source));
-      } catch {}
+    if (entry.item.layer !== "user" && !approved?.(entry)) continue;
+    registerMcpEntrySecrets(entry, source);
+  }
+}
+
+function registerMcpEntrySecrets(
+  entry: McpServerEntry,
+  source: Readonly<Record<string, string | undefined>>,
+): void {
+  for (const raw of Object.values(entry.item.env)) {
+    for (const name of referencedVariables(raw)) {
+      const value = Object.hasOwn(source, name) ? source[name] : undefined;
+      if (value !== undefined) registerLoadedSecret(value);
     }
+    try {
+      registerLoadedSecret(fillReferences(raw, source));
+    } catch {}
   }
 }

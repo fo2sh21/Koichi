@@ -4,6 +4,7 @@ import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag, stripTerminalEscape
 import { sanitizeText } from "../core/text-sanitize.ts";
 import { openAllowedTools, type AllowedBy, type AllowedTool } from "../mcp/allowed.ts";
 import { acceptMcpToolByPerson, openDefinitionStore } from "../mcp/definitions.ts";
+import { mcpEntryMasker } from "../mcp/entry-text.ts";
 import {
   MCP_NAME_SEPARATOR,
   type McpConfig,
@@ -50,17 +51,20 @@ function machineText(text: string): string {
   return plainLine(sanitizeAndScrub(text, (value) => scrubSecretValuesOnlyWithFlag(value).out));
 }
 
-function oneLine(text: string): string {
-  return plainLine(sanitizeAndScrub(text, (value) => scrubSecretValuesOnlyWithFlag(value).out).replace(/\s+/g, " ").trim());
+function oneLine(text: string, mask?: (value: string) => string): string {
+  const prepared = mask ? mask(text) : text;
+  return plainLine(sanitizeAndScrub(prepared, (value) => scrubSecretValuesOnlyWithFlag(value).out).replace(/\s+/g, " ").trim());
 }
 
 /** Text written by a server: secrets scrubbed, controls and terminal escapes removed, one line. */
-function serverLine(text: string): string {
-  return plainLine(sanitizeAndScrub(text, (value) => scrubStringWithFlag(value).out).replace(/\s+/g, " ").trim());
+function serverLine(text: string, mask?: (value: string) => string): string {
+  const prepared = mask ? mask(text) : text;
+  return plainLine(sanitizeAndScrub(prepared, (value) => scrubStringWithFlag(value).out).replace(/\s+/g, " ").trim());
 }
 
-function serverLines(text: string): string[] {
-  const clean = sanitizeAndScrub(text, (value) => scrubStringWithFlag(value).out).replace(/\r\n?/g, "\n");
+function serverLines(text: string, mask?: (value: string) => string): string[] {
+  const prepared = mask ? mask(text) : text;
+  const clean = sanitizeAndScrub(prepared, (value) => scrubStringWithFlag(value).out).replace(/\r\n?/g, "\n");
   return clean.split("\n").map((line) => `  ${plainLine(line.replace(/\t/g, "  "))}`);
 }
 
@@ -76,9 +80,9 @@ function toolStateLabel(state: McpToolState): string {
   return state.status === "on" ? "on" : state.status === "off" ? "off" : "changed";
 }
 
-function toolStateReason(state: McpToolState): string {
+function toolStateReason(state: McpToolState, mask?: (value: string) => string): string {
   if (state.status === "on") return "";
-  return serverLine(state.reason ?? (state.status === "off" ? "turned off" : "not checked yet"));
+  return serverLine(state.reason ?? (state.status === "off" ? "turned off" : "not checked yet"), mask);
 }
 
 function cardStatus(card: ItemCard): string {
@@ -129,6 +133,7 @@ async function listServers(
   for (const entry of config.servers) {
     const item = entry.item;
     const card = itemCard(item, approvals, { projectRoot: opts.projectRoot });
+    const mask = item.layer !== "user" && card.state !== "approved" ? mcpEntryMasker(entry) : undefined;
     const lines = [
       `mcp server ${oneLine(item.name)}`,
       `  defined in: ${machineText(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
@@ -139,8 +144,8 @@ async function listServers(
       lines.push("  tools (tool names and reasons are text from the MCP server):");
       if (remembered.tools.length === 0) lines.push("    none");
       for (const tool of remembered.tools) {
-        const name = oneLine(fullToolName(item.name, tool.definition.name));
-        const reason = toolStateReason(tool);
+        const name = oneLine(fullToolName(item.name, tool.definition.name), mask);
+        const reason = toolStateReason(tool, mask);
         lines.push(`    ${toolStateLabel(tool).padEnd(8)}${name}${reason.length > 0 ? `: ${reason}` : ""}`);
       }
     } else {
@@ -154,7 +159,7 @@ async function listServers(
       for (const entry of mine) {
         const current = remembered?.tools.find((tool) => fullToolName(item.name, tool.definition.name) === entry.tool);
         const stale = current !== undefined && current.defHash !== entry.defHash;
-        lines.push(`    ${oneLine(entry.tool)}${stale ? " (for an earlier version; it will ask again)" : ""}`);
+        lines.push(`    ${oneLine(entry.tool, mask)}${stale ? " (for an earlier version; it will ask again)" : ""}`);
       }
     }
     blocks.push(lines.join("\n"));
@@ -347,7 +352,7 @@ export async function runMcpCommand(
   }
   try {
     const warnings: string[] = [];
-    const config = loadMcpServers({ userPath: cliUserConfigPath(opts.stateDir), projectRoot: opts.projectRoot, warnings });
+    const config = loadMcpServers({ userPath: cliUserConfigPath(opts.stateDir), projectRoot: opts.projectRoot, stateDir: opts.stateDir, warnings });
     if (sub === "list") {
       return { exitCode: await listServers(config, warnings, opts, io), output: undefined };
     }
