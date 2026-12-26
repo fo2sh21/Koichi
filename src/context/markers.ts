@@ -116,6 +116,7 @@ function tagEndAt(text: string, bracket: number): number {
   if (c === 0x73) return matchSkillOrGuide(text, p, "skill");
   if (c === 0x67) return matchSkillOrGuide(text, p, "guide");
   if (c === 0x77) return matchWord(text, p, "web-content");
+  if (c === 0x6d) return matchWord(text, p, "mcp-tool");
   return -1;
 }
 

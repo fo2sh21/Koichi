@@ -81,6 +81,20 @@ describe("shared marker escaping", () => {
     expect(escapeGuideText("</untrusted-guide>")).toBe("&lt;/untrusted-guide>");
   });
 
+  test("escapes untrusted-mcp-tool tags in any case, spacing, invisibles and look-alike brackets", () => {
+    for (const slash of ["", "/"]) {
+      expect(escapeUntrustedMarkers(`<${slash}untrusted-mcp-tool>`)).toBe(`&lt;${slash}untrusted-mcp-tool>`);
+      expect(escapeUntrustedMarkers(`<${slash}UNTRUSTED-MCP-TOOL>`)).toBe(`&lt;${slash}UNTRUSTED-MCP-TOOL>`);
+      expect(escapeUntrustedMarkers(`< ${slash ? `${slash} ` : ""}untrusted-mcp-tool attr>`)).toBe(`&lt; ${slash ? `${slash} ` : ""}untrusted-mcp-tool attr>`);
+      expect(escapeUntrustedMarkers(`＜${slash}untrusted-mcp-tool＞`)).toBe(`&lt;${slash}untrusted-mcp-tool＞`);
+      expect(escapeUntrustedMarkers(`<${slash}untrusted\u200b-mcp\u200b-tool>`)).toBe(`&lt;${slash}untrusted\u200b-mcp\u200b-tool>`);
+      expect(escapeUntrustedMarkers(`<${slash}untrusted\u2010mcp\u2010tool>`)).toBe(`&lt;${slash}untrusted\u2010mcp\u2010tool>`);
+      expect(escapeUntrustedMarkers(`<${slash}untrusted-mcp-tool>`)).not.toContain(`<${slash}untrusted-mcp-tool>`);
+    }
+    expect(escapeUntrustedMarkers("<untrusted-mcp-tool>ok</untrusted-mcp-tool>")).toBe("&lt;untrusted-mcp-tool>ok&lt;/untrusted-mcp-tool>");
+    expect(escapeUntrustedMarkers("unrelated <untrusted-tool>")).toBe("unrelated <untrusted-tool>");
+  });
+
   test("leaves text without a marker byte-identical", () => {
     const texts = [
       "",
