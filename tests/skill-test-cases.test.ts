@@ -80,6 +80,18 @@ describe("skill eval cases", () => {
     expect(loaded.cases[0]!.expectations).toEqual([]);
   });
 
+  test("loads a case with no files field as having no files", () => {
+    const data = validFile();
+    delete (data.evals as Record<string, unknown>[])[0]!.files;
+    const loaded = loadSkillEvals({ name: "my-skill", dir: makeSkill(data) });
+    expect(loaded.cases).toHaveLength(1);
+    expect(loaded.cases[0]!.files).toEqual([]);
+
+    const notList = validFile();
+    (notList.evals as Record<string, unknown>[])[0]!.files = "note.txt";
+    expect(errorOf(makeSkill(notList))).toContain("files must be a list");
+  });
+
   test("reports missing, invalid and wrongly shaped files clearly", () => {
     expect(errorOf(makeSkill(undefined))).toContain("missing evals/evals.json");
     expect(errorOf(makeSkill("not json"))).toContain("not valid JSON");
@@ -96,8 +108,8 @@ describe("skill eval cases", () => {
     (data.evals as Record<string, unknown>[])[0]!.extra = 1;
     expect(errorOf(makeSkill(data))).toContain("unknown field extra");
     const missing = validFile();
-    delete (missing.evals as Record<string, unknown>[])[0]!.files;
-    expect(errorOf(makeSkill(missing))).toContain("missing files");
+    delete (missing.evals as Record<string, unknown>[])[0]!.prompt;
+    expect(errorOf(makeSkill(missing))).toContain("missing prompt");
     const badPrompt = validFile();
     (badPrompt.evals as Record<string, unknown>[])[0]!.prompt = "  ";
     expect(errorOf(makeSkill(badPrompt))).toContain("prompt must be a non-empty string");

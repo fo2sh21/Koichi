@@ -108,7 +108,7 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
     if (!isRecord(entry)) fail(skill.name, `${where} must be an object`);
     const allowed = ["id", "prompt", "expected_output", "files", "expectations", "assertions"];
     const actual = Object.keys(entry);
-    const missing = ["id", "prompt", "expected_output", "files"].filter((key) => !actual.includes(key));
+    const missing = ["id", "prompt", "expected_output"].filter((key) => !actual.includes(key));
     const extra = actual.filter((key) => !allowed.includes(key));
     if (missing.length > 0) fail(skill.name, `${where} is missing ${missing.join(", ")}`);
     if (extra.length > 0) fail(skill.name, `${where} has unknown field ${extra.join(", ")}`);
@@ -129,7 +129,10 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
     if (typeof entry.expected_output !== "string") {
       fail(skill.name, `${where}.expected_output must be a string`);
     }
-    if (!Array.isArray(entry.files)) fail(skill.name, `${where}.files must be a list`);
+    if (entry.files !== undefined && !Array.isArray(entry.files)) {
+      fail(skill.name, `${where}.files must be a list`);
+    }
+    const rawFiles: unknown[] = Array.isArray(entry.files) ? entry.files : [];
     if (entry.expectations !== undefined && entry.assertions !== undefined) {
       fail(skill.name, `${where} has both expectations and assertions; use only one`);
     }
@@ -140,7 +143,7 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
     }
     const files: SkillEvalFile[] = [];
     const seenFiles = new Set<string>();
-    entry.files.forEach((file, fileIndex) => {
+    rawFiles.forEach((file, fileIndex) => {
       if (typeof file !== "string" || file.trim() === "") {
         fail(skill.name, `${where}.files[${fileIndex}] must be a non-empty relative path string`);
       }
