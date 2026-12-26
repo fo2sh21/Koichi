@@ -44,24 +44,10 @@ function keepHidden(from: ToolRegistry, next: ToolRegistry): ToolRegistry {
   return from.hidden ? Object.freeze({ ...next, hidden: from.hidden }) : next;
 }
 
-class KnownToolSet extends Set<string> {
-  private readonly extra: Set<string>;
-
-  constructor(names: Iterable<string>, extra: Iterable<string>) {
-    super(names);
-    this.extra = new Set(extra);
-  }
-
-  override has(value: string): boolean {
-    return super.has(value) || this.extra.has(value);
-  }
-}
-
 export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef[] = []): ToolCatalog {
   if (added.length === 0) return catalogOf(builtIn);
   const toolsetNames = Object.values(TOOLSETS).flatMap((set) => set.tools.map((t) => t.name));
-  const mcpBridgeNames = MCP_BRIDGE_TOOLS.map((tool) => tool.name);
-  assertNoNameClash([...catalogOf(builtIn).knownTools, ...mcpBridgeNames, ...toolsetNames], added);
+  assertNoNameClash([...catalogOf(builtIn).knownTools, ...toolsetNames], added);
   return catalogOf(keepHidden(builtIn, createRegistry([...builtIn.tools.values(), ...added])));
 }
 
@@ -74,10 +60,7 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
   const catalog: ToolCatalog = {
     base,
     get knownTools() {
-      return (known ??= new KnownToolSet(
-        [...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name, guideTool.name],
-        [mcpSearchTool.name, mcpCallTool.name],
-      ));
+      return (known ??= new Set([...base.tools.keys(), ...catalog.forCodeGraph(EVERY_TOOL).tools.keys(), skillTool.name, guideTool.name, mcpSearchTool.name, mcpCallTool.name]));
     },
     withSkill(baseRegistry, enabled) {
       if (!enabled || baseRegistry.tools.has(skillTool.name)) return baseRegistry;
