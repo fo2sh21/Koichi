@@ -35,11 +35,12 @@ export interface InspectOptions {
   readonly codeFileCache?: Map<string, { signature: string; digest: string }>;
 }
 
-const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py)$/;
+const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py|bash|sh|zsh|pwsh|powershell|tsx|ts-node)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
-const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--allow-read|--allow-write|--allow-env|--allow-net|--allow-run|--allow-ffi|--allow-sys|--allow-hrtime|--deny-read|--deny-write|--deny-env|--deny-net|--deny-run|--deny-ffi|--deny-sys|--deny-hrtime|--location|--cert|--seed|--v8-flags|--log-level|--ext|--node-modules-dir|--lock|--vendor|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile|--hot)$/i;
+const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
+const TS_NODE_VALUE_FLAGS = new Set(["--project", "-P", "--compiler-options", "-O", "--ignore"]);
 
 function isInlineFlag(program: string, arg: string): boolean {
   if (program === "node" || program === "bun") return arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print";
@@ -323,8 +324,10 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     const { prefix, value, path } = splitArg(arg, args[i - 1], item.projectRoot);
     const argCode = codeProgram && !appArgs;
     let beginApp = false;
+    let isValue = false;
     if (argCode && expectValue) {
       expectValue = false;
+      isValue = true;
       if (jarValue) {
         jarValue = false;
         beginApp = true;
@@ -332,7 +335,8 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     } else if (argCode) {
       if (arg !== "--" && isInlineFlag(programKey, arg)) beginApp = true;
       else if (arg.startsWith("-") && arg.length > 1) {
-        if (!arg.includes("=") && VALUE_FLAG.test(arg) && !/^-[A-Za-z].+/.test(arg)) {
+        const takesValue = VALUE_FLAG.test(arg) || (programKey === "ts-node" && TS_NODE_VALUE_FLAGS.has(arg));
+        if (!arg.includes("=") && takesValue && !/^-[A-Za-z].+/.test(arg)) {
           expectValue = true;
           if (programKey === "java" && arg === "-jar") jarValue = true;
         }
@@ -344,7 +348,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
     else parts[`path ${path.label}`] = path.state;
-    if (path.state === "file" && !prefix && !args[i - 1]?.startsWith("-")) scriptSeen = true;
+    if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
   if (programName(command) === "uv" && args[0] === "run" && args[1]) {
