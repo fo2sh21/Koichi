@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { OUTSIDE_KINDS } from "../outside/item.ts";
+import { OUTSIDE_ITEM_NAME, OUTSIDE_KINDS, OUTSIDE_NAME_MAX } from "../outside/item.ts";
 
 const Kind = z.enum(OUTSIDE_KINDS);
 const Name = z.string().min(1).max(64);
+const ApproveName = z.string().regex(OUTSIDE_ITEM_NAME).max(64);
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 const ProjectRoot = z.string().min(1);
 
@@ -26,7 +27,12 @@ export const OutsideListResult = z.strictObject({
 });
 export type OutsideListResult = z.infer<typeof OutsideListResult>;
 
-export const OutsideApproveParams = z.strictObject({ projectRoot: ProjectRoot, kind: Kind, name: Name, hash: Hash });
+export const OutsideApproveParams = z
+  .strictObject({ projectRoot: ProjectRoot, kind: Kind, name: ApproveName, hash: Hash })
+  .superRefine((value, ctx) => {
+    const max = OUTSIDE_NAME_MAX[value.kind];
+    if (value.name.length > max) ctx.addIssue({ code: "custom", path: ["name"], message: `name is longer than ${max} characters` });
+  });
 export const OutsideApproveResult = z.strictObject({ approval: OutsideApprovalWire });
 
 export const OutsideRemoveParams = z.strictObject({ kind: Kind, name: Name });

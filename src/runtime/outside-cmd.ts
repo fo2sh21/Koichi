@@ -1,5 +1,6 @@
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import type { DaemonClient } from "../client/types.ts";
+import { plainLine } from "../outside/card.ts";
 import type { OutsideListResult } from "../protocol/outside.ts";
 import { connectDaemon } from "./daemon-connect.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
@@ -21,34 +22,45 @@ const PROCESS_IO: OutsideIO = {
   confirm: ttyConfirm,
 };
 
+function printedList(res: OutsideListResult): OutsideListResult {
+  return {
+    items: res.items.map((item) => ({ ...item, name: plainLine(item.name), card: item.card.map(plainLine) })),
+    approvals: res.approvals.map((a) => ({ ...a, name: plainLine(a.name), by: plainLine(a.by), at: plainLine(a.at) })),
+    errors: res.errors.map(plainLine),
+  };
+}
+
 async function list(client: DaemonClient, projectRoot: string, json: boolean, io: OutsideIO): Promise<void> {
-  const res = await client.request<OutsideListResult>("outside.list", { projectRoot });
+  const raw = await client.request<OutsideListResult>("outside.list", { projectRoot });
+  const res = printedList(raw);
   if (json) {
     io.stdout(`${JSON.stringify(res, null, 2)}\n`);
     return;
   }
-  const blocks = res.items.map((item) => [`[${item.state}]`, ...item.card.map((line) => `  ${line}`)].join("\n"));
+  const blocks = res.items.map((item) => [`[${item.state}]`, ...item.card.map((line) => `  ${plainLine(line)}`)].join("\n"));
   const defined = new Set(res.items.map((i) => `${i.kind} ${i.name}`));
   for (const a of res.approvals) {
-    if (!defined.has(`${a.kind} ${a.name}`)) blocks.push(`[approved, not set up here]\n  ${a.kind} ${a.name}, by ${a.by} at ${a.at}`);
+    if (!defined.has(`${a.kind} ${a.name}`)) blocks.push(`[approved, not set up here]\n  ${a.kind} ${plainLine(a.name)}, by ${plainLine(a.by)} at ${plainLine(a.at)}`);
   }
   io.stdout(`${blocks.length > 0 ? blocks.join("\n\n") : "no outside programs are set up here"}\n`);
-  for (const error of res.errors) io.stderr(`error: ${error}\n`);
+  for (const error of res.errors) io.stderr(`error: ${plainLine(error)}\n`);
 }
 
 async function approve(client: DaemonClient, projectRoot: string, kind: string, name: string, io: OutsideIO): Promise<void> {
-  const res = await client.request<OutsideListResult>("outside.list", { projectRoot });
+  const res = printedList(await client.request<OutsideListResult>("outside.list", { projectRoot }));
   const item = res.items.find((i) => i.kind === kind && i.name === name);
   if (!item) throw new Error(`no ${kind} named ${name} is set up here`);
-  io.stdout(`${item.card.join("\n")}\n`);
+  io.stdout(`${item.card.map(plainLine).join("\n")}\n`);
   if (item.state === "approved") {
     io.stdout("already approved\n");
     return;
   }
+  const shownKind = plainLine(kind);
+  const shownName = plainLine(name);
   if (item.hash === undefined) throw new Error("it cannot be approved until it can start");
-  if (!(await io.confirm(`Approve ${kind} ${name}?`))) throw new Error("not approved; a person must answer y at a terminal");
+  if (!(await io.confirm(`Approve ${shownKind} ${shownName}?`))) throw new Error("not approved; a person must answer y at a terminal");
   await client.request("outside.approve", { projectRoot, kind, name, hash: item.hash });
-  io.stdout(`approved ${kind} ${name}\n`);
+  io.stdout(`approved ${shownKind} ${shownName}\n`);
 }
 
 export async function runOutsideCommand(
@@ -80,11 +92,13 @@ export async function runOutsideCommand(
     else if (sub === "approve") await approve(client, opts.projectRoot, kind!, name!, io);
     else {
       const { removed } = await client.request<{ removed: number }>("outside.remove", { kind, name });
-      io.stdout(removed > 0 ? `removed the approval of ${kind} ${name}\n` : `${kind} ${name} was not approved\n`);
+      const shownKind = plainLine(kind);
+      const shownName = plainLine(name);
+      io.stdout(removed > 0 ? `removed the approval of ${shownKind} ${shownName}\n` : `${shownKind} ${shownName} was not approved\n`);
     }
     return { exitCode: EXIT_CODES.SUCCESS, output: undefined };
   } catch (e) {
-    io.stderr(`error: ${e instanceof Error ? e.message : String(e)}\n`);
+    io.stderr(`error: ${plainLine(e instanceof Error ? e.message : String(e))}\n`);
     return failed;
   } finally {
     await client?.close().catch(() => undefined);

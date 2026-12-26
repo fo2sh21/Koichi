@@ -150,6 +150,42 @@ describe("outside programs through the daemon", () => {
     expect(await codeOf(person.request("outside.approve", args))).toBe(ERROR_CODES.invalid_state);
     expect(await Bun.file(outsideApprovalsPath(stateDir)).text()).toBe("{");
   });
+
+  test("approve takes only strict item names, while remove takes any stored name", async () => {
+    const args = await approveArgs("a");
+    for (const name of ["Bad Name", "a\u001b[31m", "a\nb", "Bad_Name", "a".repeat(33)]) {
+      expect(await codeOf(person.request("outside.approve", { ...args, name }))).toBe(ERROR_CODES.invalid_params);
+    }
+    writeFileSync(
+      outsideApprovalsPath(stateDir),
+      JSON.stringify({
+        version: 1,
+        approvals: [
+          {
+            kind: "mcp-server",
+            name: "Old Name",
+            hash: "a".repeat(64),
+            parts: {},
+            pins: [],
+            by: { clientId: "c1", name: "Old Person" },
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    expect(await person.request("outside.remove", { kind: "mcp-server", name: "Old Name" })).toEqual({ removed: 1 });
+  });
+
+  test("error messages escape control characters from folders", async () => {
+    const badDir = join(project, "no\u001b[31mDIR\n");
+    const dirErr = await person.request("outside.list", { projectRoot: badDir }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(dirErr).not.toMatch(/[\x1b\n\r]/);
+    expect(dirErr).toContain("\\u{1b}");
+    expect(dirErr).toContain("\\u{a}");
+  });
 });
 
 describe("koichi outside", () => {
@@ -172,6 +208,43 @@ describe("koichi outside", () => {
     const no = io(false);
     expect((await run(["approve", "mcp-server", "a"], no.it)).exitCode).not.toBe(0);
     expect(existsSync(outsideApprovalsPath(stateDir))).toBe(false);
+  });
+
+  test("printed names and errors are escaped", async () => {
+    writeFileSync(
+      outsideApprovalsPath(stateDir),
+      JSON.stringify({
+        version: 1,
+        approvals: [
+          {
+            kind: "mcp-server",
+            name: "Old\u001b[31mName",
+            hash: "a".repeat(64),
+            parts: {},
+            pins: [],
+            by: { clientId: "c1", name: "Old\u001b[32mPerson" },
+            at: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    const shown = io(true);
+    await run(["list"], shown.it);
+    expect(shown.text()).toContain("Old\\u{1b}[31mName");
+    expect(shown.text()).toContain("Old\\u{1b}[32mPerson");
+    expect(shown.text()).not.toContain("\u001b");
+    expect(shown.text()).not.toContain("\u001b[32m");
+
+    const json = io(true);
+    await run(["list", "--json"], json.it);
+    const parsed = JSON.parse(json.text()) as OutsideListResult;
+    expect(parsed.approvals[0]!.name).toBe("Old\\u{1b}[31mName");
+    expect(json.text()).not.toContain("\u001b");
+
+    const bad = io(false);
+    expect((await run(["approve", "mcp-server", "bad\u001b[31mName"], bad.it)).exitCode).not.toBe(0);
+    expect(bad.text()).toContain("bad\\u{1b}[31mName");
+    expect(bad.text()).not.toContain("\u001b");
   });
 
   test("a script that pipes in a yes approves nothing", async () => {

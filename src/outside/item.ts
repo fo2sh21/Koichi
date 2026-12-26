@@ -32,8 +32,8 @@ export interface ItemSource {
 
 export class OutsideItemError extends Error {}
 
-const ITEM_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const NAME_MAX: Record<OutsideKind, number> = { "mcp-server": 32, skill: 64, hook: 64, guide: 64 };
+export const OUTSIDE_ITEM_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const OUTSIDE_NAME_MAX: Readonly<Record<OutsideKind, number>> = { "mcp-server": 32, skill: 64, hook: 64, guide: 64 };
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const REFERENCE = /\$\{([^}]*)\}/g;
@@ -108,7 +108,7 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
   const fail = (why: string): never => {
     throw new OutsideItemError(`${kind} ${JSON.stringify(name)} in ${source.definedIn}: ${why}`);
   };
-  if (!ITEM_NAME.test(name) || name.length > NAME_MAX[kind]) fail(`the name may hold only lowercase letters, digits and single hyphens, at most ${NAME_MAX[kind]}`);
+  if (!OUTSIDE_ITEM_NAME.test(name) || name.length > OUTSIDE_NAME_MAX[kind]) fail(`the name may hold only lowercase letters, digits and single hyphens, at most ${OUTSIDE_NAME_MAX[kind]}`);
   if (!plainObject(raw)) return fail("must be an object");
   if (hasProtoKey(raw)) fail("must not contain a __proto__ key");
   if (source.layer !== "user") {

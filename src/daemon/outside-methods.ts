@@ -77,8 +77,12 @@ export function handleOutsideMethod(method: string, params: unknown, ctx: Connec
   try {
     return answer(method, params, ctx, opts);
   } catch (e) {
-    if (e instanceof NotAPersonError) throw jsonRpcError(ERROR_CODES.forbidden_scope, e.message);
-    if (e instanceof Error && !("code" in e && typeof e.code === "number")) throw jsonRpcError(ERROR_CODES.invalid_state, plainLine(e.message));
+    if (e instanceof NotAPersonError) throw jsonRpcError(ERROR_CODES.forbidden_scope, plainLine(e.message));
+    if (e instanceof Error) {
+      e.message = plainLine(e.message);
+      if ("code" in e && typeof e.code === "number") throw e;
+      throw jsonRpcError(ERROR_CODES.invalid_state, e.message);
+    }
     throw e;
   }
 }
