@@ -18,6 +18,7 @@ import { compile, compilePrefix } from "../../context/compiler.ts";
 import { instructionFileEntries, readInstructionFiles } from "../../context/instruction-files.ts";
 import { nestedInstructionFiles, nestedInstructionText } from "../../context/nested-instructions.ts";
 import { repoMapEntries } from "./repo-map-entries.ts";
+import { prepareSkillTurn } from "./skill-entries.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
 import { firstInstructionCall, hasHumanMessage, planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
 import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
@@ -299,6 +300,8 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const { db, runId, opts } = rc;
   const transcript = runTranscript(rc);
   const inputs = newInputs(rc, transcript, prompt);
+  const skillTurn = prepareSkillTurn(rc, transcript, inputs);
+  if (skillTurn.callEntries.length > 0) inputs.push(...skillTurn.callEntries);
   let hfileEntries: TranscriptEntry[] = [];
   let needsInstructionRewrite = false;
   const seen = [...transcript, ...inputs.map((e) => e.item)];
@@ -312,11 +315,12 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     : { files: [], skipped: 0 };
   const filePlan = filesOn ? planFileRules(rc, files, { add: hasUserMessage || firstInstructionCall(rc, transcript), retire: hasUserMessage }) : null;
   const mapEntries = await repoMapEntries(opts, seen);
-  if (!filesOn) inputs.push(...mapEntries);
+  if (!filesOn) inputs.push(...mapEntries, ...skillTurn.listEntries);
   else {
     hfileEntries = [
       ...instructionFileEntries(seen, [...files, ...nested.files], nestedInstructionText(nested.skipped)),
       ...mapEntries,
+      ...skillTurn.listEntries,
     ];
     const hasThinking = transcript
       .slice(rc.stripThinkingBefore ?? 0)
@@ -421,6 +425,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
         }
       }
       if (filesOn) recordInstructionHashes(rc, files);
+      skillTurn.recordOpened();
       logRelevance(rc, relevance.hits);
       for (const f of resp.fallbacks) appendEvent(db, runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
       for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });
