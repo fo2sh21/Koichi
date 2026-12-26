@@ -61,6 +61,10 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "outside.list": "admin",
   "outside.approve": "admin",
   "outside.remove": "admin",
+  "skills.list": "read",
+  "skills.set": "admin",
+  "skills.accept": "admin",
+  "skills.pick": "admin",
 };
 
 export function requiredScope(method: string): Scope | null | undefined {

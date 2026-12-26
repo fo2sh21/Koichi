@@ -6,6 +6,7 @@ import { openLog, startRun } from "../src/core/event-log.ts";
 import { requiredScope } from "../src/daemon/auth/scopes.ts";
 import { resolveDaemonEndpoint } from "../src/daemon/endpoint.ts";
 import { handleOutsideMethod } from "../src/daemon/outside-methods.ts";
+import { handleSkillsMethod } from "../src/daemon/skills-methods.ts";
 import { check } from "../src/gateway/chain.ts";
 import { recordAlwaysAllowGrant } from "../src/gateway/grants.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
@@ -294,7 +295,19 @@ describe("self-trust and self-approval refusals", () => {
     expect(requiredScope("approvals.respond")).toBe("approve");
     expect(requiredScope("held.respond")).toBe("approve");
     expect(requiredScope("permissions.revoke")).toBe("approve");
-    for (const bad of ["trust.folder", "skills.accept", "skills.pick", "skills.approve", "skills.set"]) {
+    const skillRef = { name: "script-s", hash: skillItem.hash };
+    const changes: Array<[string, Record<string, unknown>]> = [
+      ["skills.accept", skillRef],
+      ["skills.pick", { winner: skillRef, loser: { ...skillRef, name: "other-s" } }],
+      ["skills.set", { name: "script-s", layer: "project", use: "manual" }],
+    ];
+    for (const [method, params] of changes) {
+      expect(requiredScope(method)).toBe("admin");
+      for (const client of [noClient, limitedAdmin, { client: { ...humanAdmin.client, kind: "agent" as const } }]) {
+        expect(() => handleSkillsMethod(method, { projectRoot: root, ...params }, client as never, { stateDir })).toThrow(/person|every folder/);
+      }
+    }
+    for (const bad of ["trust.folder", "skills.approve"]) {
       expect(requiredScope(bad)).toBeUndefined();
     }
 

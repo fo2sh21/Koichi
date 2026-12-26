@@ -4993,6 +4993,523 @@
         "type": "object"
       }
     },
+    "skills.accept": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectRoot",
+          "name",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "const": true,
+            "type": "boolean"
+          },
+          "hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "hash",
+          "accepted"
+        ],
+        "type": "object"
+      }
+    },
+    "skills.list": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectRoot"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "pairs": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "b": {
+                  "type": "string"
+                },
+                "contradict": {
+                  "type": "boolean"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "contradict",
+                "why",
+                "model",
+                "at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "accepted": {
+                  "type": "boolean"
+                },
+                "allowedTools": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "allowedToolsNote": {
+                  "type": "string"
+                },
+                "check": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "at": {
+                          "type": "string"
+                        },
+                        "findings": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "quote": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "quote"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "model": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "clean",
+                            "flagged",
+                            "unchecked"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "findings",
+                        "model",
+                        "at"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": {
+                  "type": "string"
+                },
+                "dir": {
+                  "type": "string"
+                },
+                "hash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "lastOpened": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "layer": {
+                  "enum": [
+                    "user",
+                    "project"
+                  ],
+                  "type": "string"
+                },
+                "manual": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "omitted": {
+                  "const": true,
+                  "type": "boolean"
+                },
+                "opens": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "pairs": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "at": {
+                        "type": "string"
+                      },
+                      "contradict": {
+                        "type": "boolean"
+                      },
+                      "model": {
+                        "type": "string"
+                      },
+                      "other": {
+                        "type": "string"
+                      },
+                      "why": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "other",
+                      "contradict",
+                      "why",
+                      "model",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "setting": {
+                  "enum": [
+                    "automatic",
+                    "manual",
+                    "off"
+                  ],
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "on",
+                    "unchecked",
+                    "off",
+                    "held",
+                    "flagged",
+                    "needs-approval",
+                    "missing-tool",
+                    "pair-conflict",
+                    "pair-loser"
+                  ],
+                  "type": "string"
+                },
+                "tokens": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "list": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "list",
+                    "body"
+                  ],
+                  "type": "object"
+                },
+                "usable": {
+                  "type": "boolean"
+                },
+                "warnings": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "layer",
+                "dir",
+                "description",
+                "hash",
+                "status",
+                "setting",
+                "pinned",
+                "accepted",
+                "manual",
+                "usable",
+                "opens",
+                "lastOpened",
+                "tokens",
+                "allowedTools",
+                "allowedToolsNote",
+                "check",
+                "pairs",
+                "warnings"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills",
+          "pairs",
+          "warnings"
+        ],
+        "type": "object"
+      }
+    },
+    "skills.pick": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "loser": {
+            "additionalProperties": false,
+            "properties": {
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "layer": {
+                "enum": [
+                  "user",
+                  "project"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hash"
+            ],
+            "type": "object"
+          },
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "winner": {
+            "additionalProperties": false,
+            "properties": {
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "layer": {
+                "enum": [
+                  "user",
+                  "project"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "hash"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "projectRoot",
+          "winner",
+          "loser"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "loser": {
+            "type": "string"
+          },
+          "loserHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "winner": {
+            "type": "string"
+          },
+          "winnerHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "winner",
+          "loser",
+          "winnerHash",
+          "loserHash"
+        ],
+        "type": "object"
+      }
+    },
+    "skills.set": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "enum": [
+              "user",
+              "project"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "use": {
+            "enum": [
+              "automatic",
+              "manual",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectRoot",
+          "name",
+          "layer"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "layer": {
+            "enum": [
+              "user",
+              "project"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "boolean"
+          },
+          "setting": {
+            "enum": [
+              "automatic",
+              "manual",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "layer",
+          "hash",
+          "setting",
+          "pinned"
+        ],
+        "type": "object"
+      }
+    },
     "status.get": {
       "direction": "request",
       "params": {

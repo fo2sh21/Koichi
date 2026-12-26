@@ -86,6 +86,10 @@ export class SkillCheckStore {
     return found ? oriented(found, lo, hi) : null;
   }
 
+  allPairs(): SkillPair[] {
+    return this.store.read().pairs.map((entry) => ({ ...entry }));
+  }
+
   savePair(pair: SkillPair): void {
     const lo = pair.a <= pair.b ? pair.a : pair.b;
     const hi = pair.a <= pair.b ? pair.b : pair.a;

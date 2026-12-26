@@ -19,6 +19,7 @@ import { handleClientsMethod } from "./clients-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
 import { handleOutsideMethod, type OutsideItemSource } from "./outside-methods.ts";
+import { handleSkillsMethod } from "./skills-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
 import { handleDiffGet } from "./diff.ts";
 import { handleFilesRead } from "./files-read.ts";
@@ -123,6 +124,9 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleClientsMethod(method, params, ctx, { ...opts, markClientRevoked });
       }
       assertProjectAccess(method, params, ctx, deps);
+      if (method.startsWith("skills.")) {
+        return handleSkillsMethod(method, params, ctx, { stateDir: opts.stateDir, catalog: opts.catalog, db: opts.db, sessions: opts.sessions });
+      }
       if (method.startsWith("outside.")) {
         return handleOutsideMethod(method, params, ctx, { approvals: outsideApprovals, ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}) });
       }
