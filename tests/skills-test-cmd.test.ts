@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { runSkillsTestCommand, type AgentRunRequest } from "../src/runtime/skills-test-cmd.ts";
 import type { JudgeInput } from "../src/skills/test-judge.ts";
@@ -482,6 +482,55 @@ describe("skills test command", () => {
     expect(sawInput).toBe(true);
     expect(sawEvals).toBe(false);
     expect(out.join("")).toContain("1/1 (100%)");
+  });
+
+  test("leaves evals content reached through a link out of the copied skill while keeping other internal links", async () => {
+    const scenario = setup("user", [baseEval()]);
+    withInput(scenario);
+    mkdirSync(join(scenario.skillDir, "ref"), { recursive: true });
+    writeFileSync(join(scenario.skillDir, "ref", "guide.txt"), "internal guide", "utf8");
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    symlinkSync(join(scenario.skillDir, "evals"), join(scenario.skillDir, "evals-copy"), linkType);
+    symlinkSync(join(scenario.skillDir, "ref"), join(scenario.skillDir, "ref-link"), linkType);
+    let fileLinkMade = false;
+    if (process.platform !== "win32") {
+      symlinkSync(join(scenario.skillDir, "evals", "evals.json"), join(scenario.skillDir, "hint.txt"));
+      fileLinkMade = true;
+    }
+    const { io } = capture();
+    let sawEvalsLink = true;
+    let sawEvalsFolder = true;
+    let sawSuffixFile = true;
+    let sawRef = false;
+    let sawRefLink = false;
+    let sawSkill = false;
+    const res = await runSkillsTestCommand(["demo", "--yes"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) => {
+          if (req.withSkill) {
+            const copied = join(req.skillsHome, ".agents", "skills", "demo");
+            sawSkill = existsSync(join(copied, "SKILL.md"));
+            sawEvalsFolder = existsSync(join(copied, "evals"));
+            sawEvalsLink = existsSync(join(copied, "evals-copy"));
+            sawSuffixFile = fileLinkMade ? existsSync(join(copied, "hint.txt")) : false;
+            sawRef = existsSync(join(copied, "ref", "guide.txt"));
+            sawRefLink = existsSync(join(copied, "ref-link", "guide.txt"));
+          }
+          return { ok: true, answer: "The demo is done.", tokens: 10, costUsd: 0 };
+        },
+        judge: async () => ({ verdict: "yes", quote: "done" }),
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    expect(sawSkill).toBe(true);
+    expect(sawEvalsFolder).toBe(false);
+    expect(sawEvalsLink).toBe(false);
+    if (fileLinkMade) expect(sawSuffixFile).toBe(false);
+    expect(sawRef).toBe(true);
+    expect(sawRefLink).toBe(true);
   });
 
   test("scrubs fake keys from runner errors, expectations, case ids, skill names and quotes in JSON", async () => {

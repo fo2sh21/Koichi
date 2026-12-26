@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
@@ -8,7 +8,7 @@ import { sanitizeText } from "../core/text-sanitize.ts";
 import { loadSkillEvals, type LoadedSkillEvals, type SkillEvalCase } from "../skills/test-cases.ts";
 import type { JudgeAnswer, JudgeVerdict } from "../skills/test-judge.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
-import { norm } from "../tools/paths.ts";
+import { containedIn } from "../tools/paths.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
 import { openSkillSet } from "./skills-home.ts";
@@ -98,12 +98,23 @@ function copyCaseFiles(item: SkillEvalCase, projectDir: string): void {
 
 function copySkill(skillDir: string, homeDir: string, skillName: string): void {
   const dest = join(homeDir, ".agents", "skills", skillName);
-  const evalsDir = norm(resolve(skillDir, "evals"));
+  let evalsReal: string | null = null;
+  try {
+    evalsReal = realpathSync(join(realpathSync(skillDir), "evals"));
+  } catch {}
   mkdirSync(dirname(dest), { recursive: true });
   cpSync(skillDir, dest, {
     recursive: true,
     dereference: true,
-    filter: (src) => norm(resolve(src)) !== evalsDir,
+    filter: (src) => {
+      let real: string;
+      try {
+        real = realpathSync(src);
+      } catch {
+        return false;
+      }
+      return evalsReal === null || !containedIn(evalsReal, real);
+    },
   });
 }
 
