@@ -7,6 +7,7 @@ import { compileLinearPattern, isObject, prepareSchema, type JsonObject } from "
 export interface JsonSchemaInput extends ToolInputSchema {
   readonly rawJsonSchema: JsonObject;
   readonly uncheckedPatterns: readonly string[];
+  safeParse(data: unknown): { success: true; data?: unknown } | { success: false; error: { issues: readonly ToolInputIssue[] } };
 }
 
 const MAX_ISSUES = 5;
@@ -68,5 +69,10 @@ function toIssue(e: ErrorObject): ToolInputIssue {
   if (e.keyword === "required") return { path: [...path, String(params.missingProperty)], message: "is required" };
   // The compiler's own message would repeat the server's pattern text in a refusal.
   if (e.keyword === "pattern") return { path, message: "does not match the required pattern" };
+  if (e.keyword === "type") {
+    const raw = params.type;
+    const expected = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : typeof raw === "string" ? [raw] : [];
+    return { path, message: e.message ?? "is not valid", expected };
+  }
   return { path, message: e.message ?? "is not valid" };
 }
