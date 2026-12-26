@@ -1,5 +1,6 @@
 import { jsonSchemaInput, type JsonSchemaInput } from "../tools/json-schema-input.ts";
 import type { ToolInputIssue } from "../tools/input-schema.ts";
+import { cleanMcpModelSchema, cleanServerText } from "./server-tool.ts";
 import type { McpToolDefinition } from "./types.ts";
 
 export const MAX_ERROR_SCHEMA_CHARS = 8000;
@@ -126,12 +127,14 @@ function clipWithMark(text: string, maxChars: number, mark: string): string {
 function invalidMessage(def: Pick<McpToolDefinition, "name" | "inputSchema">, issues: readonly ToolInputIssue[]): string {
   const lines = ["The arguments are not valid for this tool."];
   for (const issue of issues.slice(0, MAX_PROBLEMS)) {
-    lines.push(`- ${issue.path.map(String).join(".") || "arguments"}: ${issue.message}`);
+    const path = cleanServerText(issue.path.map(String).join("."), { oneLine: true }) || "arguments";
+    const message = cleanServerText(issue.message, { oneLine: true });
+    lines.push(`- ${path}: ${message}`);
   }
   if (issues.length > MAX_PROBLEMS) lines.push(`- (${issues.length - MAX_PROBLEMS} more problems)`);
   let schema = "{}";
   try {
-    schema = JSON.stringify(def.inputSchema, null, 2) ?? "{}";
+    schema = JSON.stringify(cleanMcpModelSchema(def.inputSchema), null, 2) ?? "{}";
   } catch {
     // Keep the placeholder for an unprintable schema.
   }
