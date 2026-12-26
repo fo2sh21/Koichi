@@ -1,0 +1,50 @@
+import { describe, expect, test } from "bun:test";
+import { defineTool } from "../src/tools/added-tools.ts";
+import { deriveValidate } from "../src/tools/contracts.ts";
+import { jsonSchemaInput } from "../src/tools/json-schema-input.ts";
+import { toolFingerprint, wireSchema } from "../src/tools/registry.ts";
+
+const unrunnable = "^(?!_)";
+
+describe("schemas with unrunnable property patterns", () => {
+  test("allOf, anyOf, oneOf, if/then/else and dependentSchemas drop the enclosing unknown-name check", () => {
+    const below: Record<string, unknown>[] = [
+      { allOf: [{ patternProperties: { [unrunnable]: { type: "string" } } }] },
+      { anyOf: [{ patternProperties: { [unrunnable]: { type: "string" } } }] },
+      { oneOf: [{ patternProperties: { [unrunnable]: { type: "string" } } }] },
+      { if: { patternProperties: { [unrunnable]: { type: "string" } } }, then: true },
+      { then: { patternProperties: { [unrunnable]: { type: "string" } } } },
+      { else: { patternProperties: { [unrunnable]: { type: "string" } } } },
+      { dependentSchemas: { x: { patternProperties: { [unrunnable]: { type: "string" } } } } },
+    ];
+    for (const inner of below) {
+      for (const check of ["unevaluatedProperties", "additionalProperties"]) {
+        const input = jsonSchemaInput({ type: "object", ...inner, [check]: false });
+        expect(input.uncheckedPatterns).toEqual([unrunnable]);
+        expect(input.safeParse({ foo: "bar" }).success).toBe(true);
+      }
+    }
+  });
+
+  test("a $ref below drops the enclosing check too", () => {
+    const input = jsonSchemaInput({
+      type: "object",
+      $defs: { base: { patternProperties: { [unrunnable]: { type: "string" } } } },
+      allOf: [{ $ref: "#/$defs/base" }],
+      unevaluatedProperties: false,
+    });
+    expect(input.uncheckedPatterns).toEqual([unrunnable]);
+    expect(input.safeParse({ foo: "bar" }).success).toBe(true);
+  });
+
+  test("without a dropped pattern the unknown-name check still refuses", () => {
+    const input = jsonSchemaInput({
+      type: "object",
+      allOf: [{ patternProperties: { "^ok_": { type: "string" } } }],
+      unevaluatedProperties: false,
+    });
+    expect(input.uncheckedPatterns).toEqual([]);
+    expect(input.safeParse({ ok_name: "bar" }).success).toBe(true);
+    expect(input.safeParse({ foo: "bar" }).success).toBe(false);
+  });
+});

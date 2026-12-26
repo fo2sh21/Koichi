@@ -42,7 +42,8 @@ export function prepareSchema(raw: JsonObject): PreparedSchema {
   assertDepth(raw, 0);
   if (JSON.stringify(raw).length > MAX_SCHEMA_BYTES) throw new Error("the schema is too large");
   const unchecked: string[] = [];
-  const schema = walk(raw, unchecked) as JsonObject;
+  const drops = patternDrops(raw);
+  const schema = walk(raw, unchecked, drops) as JsonObject;
   assertAffordable(schema);
   return { schema, unchecked };
 }
@@ -53,11 +54,69 @@ function assertDepth(v: unknown, depth: number): void {
   for (const child of Object.values(v)) assertDepth(child, depth + 1);
 }
 
-function walk(node: unknown, unchecked: string[]): unknown {
+function patternDrops(root: JsonObject): Set<object> {
+  const nodes: JsonObject[] = [];
+  const seen = new Set<object>();
+  const collect = (v: unknown): void => {
+    if (!isObject(v) || seen.has(v)) return;
+    seen.add(v);
+    nodes.push(v);
+    for (const value of Object.values(v)) {
+      if (Array.isArray(value)) for (const item of value) collect(item);
+      else collect(value);
+    }
+  };
+  collect(root);
+  const parents = new Map<object, Set<object>>();
+  const link = (child: unknown, parent: JsonObject): void => {
+    if (!isObject(child)) return;
+    let set = parents.get(child);
+    if (!set) parents.set(child, (set = new Set()));
+    set.add(parent);
+  };
+  for (const node of nodes) {
+    for (const key of ["allOf", "anyOf", "oneOf"]) {
+      const list = node[key];
+      if (Array.isArray(list)) for (const child of list) link(child, node);
+    }
+    for (const key of ["if", "then", "else"]) link(node[key], node);
+    for (const key of ["dependentSchemas", "dependencies"]) {
+      const map = node[key];
+      if (isObject(map)) for (const child of Object.values(map)) link(child, node);
+    }
+    for (const key of REFERENCES) {
+      const ref = node[key];
+      if (typeof ref !== "string") continue;
+      try {
+        link(target(root, ref), node);
+      } catch {
+        // Bad references are reported when the schema is checked for cost.
+      }
+    }
+  }
+  const drops = new Set<object>();
+  const queue: JsonObject[] = [];
+  for (const node of nodes) {
+    const pp = node.patternProperties;
+    if (isObject(pp) && Object.keys(pp).some((name) => !patternRuns(name))) {
+      drops.add(node);
+      queue.push(node);
+    }
+  }
+  for (let i = 0; i < queue.length; i++) {
+    for (const parent of parents.get(queue[i]) ?? []) {
+      if (drops.has(parent)) continue;
+      drops.add(parent);
+      queue.push(parent as JsonObject);
+    }
+  }
+  return drops;
+}
+
+function walk(node: unknown, unchecked: string[], drops: Set<object>): unknown {
   if (!isObject(node)) return node;
   if (node.$async !== undefined) throw new Error("the schema asks for an asynchronous check");
   const out: JsonObject = {};
-  let openNames = false;
   for (const [key, value] of Object.entries(node)) {
     // Without inner ids every reference is relative to the root, which is what the cost estimate assumes.
     if (key === "$id" || key === "__proto__") continue;
@@ -67,21 +126,20 @@ function walk(node: unknown, unchecked: string[]): unknown {
     if (key === "pattern" && typeof value === "string" && !patternRuns(value)) {
       unchecked.push(value);
     } else if (LIST.has(key) && Array.isArray(value)) {
-      out[key] = value.map((v) => walk(v, unchecked));
+      out[key] = value.map((v) => walk(v, unchecked, drops));
     } else if (MAP.has(key) && isObject(value)) {
       const entries = Object.entries(value).filter(([name]) => {
         if (key !== "patternProperties" || patternRuns(name)) return true;
         unchecked.push(name);
-        openNames = true;
         return false;
       });
-      out[key] = Object.fromEntries(entries.map(([name, v]) => [name, walk(v, unchecked)]));
+      out[key] = Object.fromEntries(entries.map(([name, v]) => [name, walk(v, unchecked, drops)]));
     } else {
-      out[key] = ONE.has(key) ? walk(value, unchecked) : value;
+      out[key] = ONE.has(key) ? walk(value, unchecked, drops) : value;
     }
   }
   // A name the dropped pattern would have matched must not be refused as unknown.
-  if (openNames) {
+  if (drops.has(node)) {
     delete out.additionalProperties;
     delete out.unevaluatedProperties;
   }
