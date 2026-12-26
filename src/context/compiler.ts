@@ -36,6 +36,16 @@ export interface PinnedPrefix {
   tools: WireTool[];
 }
 
+function renderMcpServers(servers: readonly { name: string; purpose?: string }[]): string {
+  const clean = (s: string) => escapeMarkers(s.replace(/[\r\n]+/g, " ").trim());
+  const lines = servers.map((s) => (s.purpose ? `- ${clean(s.name)}: ${clean(s.purpose)}` : `- ${clean(s.name)}`));
+  return [
+    "## External tool servers",
+    "External tool servers are available. Search first with mcp_search to find a tool and its arguments, then call it with mcp_call.",
+    ...lines,
+  ].join("\n");
+}
+
 export function compilePrefix(
   registry: ToolRegistry,
   extra: {
@@ -43,6 +53,7 @@ export function compilePrefix(
     operatorInstructions?: string;
     nodeProfile?: NodeProfile;
     mcpShownInFull?: readonly ToolDef[];
+    mcpServers?: readonly { name: string; purpose?: string }[];
   } = {},
 ): string {
   const extraTools = (extra.mcpShownInFull ?? []).filter((d) => !registry.tools.has(d.name));
@@ -58,6 +69,7 @@ export function compilePrefix(
   const sections = [KERNEL_INSTRUCTIONS];
   if (registry.tools.has("find_symbol")) sections.push(CODE_GRAPH_GUIDANCE);
   if (registry.tools.has("run_script")) sections.push(codeModeGuidance(scriptToolNames(registry)));
+  if (extra.mcpServers && extra.mcpServers.length > 0) sections.push(renderMcpServers(extra.mcpServers));
   if (extra.contract) sections.push(renderTaskContract(extra.contract));
   if (extra.operatorInstructions || profileOperatorInstruction(extra.nodeProfile)) {
     sections.push(renderOperatorContext(extra.operatorInstructions ?? "", extra.nodeProfile));

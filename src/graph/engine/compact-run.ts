@@ -202,6 +202,12 @@ export async function runCompaction(
     rc.usageMark = null;
   }
   const rotated = result.steps.length > 0 ? logCompacted(result.steps, result.tokens) : undefined;
+  if (result.steps.length > 0) {
+    const resetShownGuides = (rc.opts.mcp as { resetShownGuides?: (sessionId: string) => void } | undefined)?.resetShownGuides;
+    if (typeof resetShownGuides === "function") {
+      resetShownGuides(rc.opts.sessionId ?? rc.runId);
+    }
+  }
   if (rc.opts.codeGraph?.autoPin === true && result.steps.some((s) => s.strategy === "summarize")) {
     await autoPinDecisions(rc.db, rc.runId, async (prompt) => {
       const reply = await sender([{ kind: "user_text", text: prompt }], undefined, { noTools: true, purpose: "auto_pin" });
