@@ -89,7 +89,7 @@ describe("lane D review follow-ups", () => {
       };
       const registry = createRegistry([...defaultRegistry().tools.values(), search, call]);
       const allowedHashes = new Set<string>(["github__list_issues#h1"]);
-      const mcp = {
+      const mcp: McpSet = {
         promptServers: () => [],
         lookup: (name: string) => (name === real.name ? real : undefined),
         shownInFull: () => [],
@@ -113,7 +113,7 @@ describe("lane D review follow-ups", () => {
         stopSession: async () => {},
         close: async () => {},
         mcpAllowed: (tool: string, defHash: string) => allowedHashes.has(`${tool}#${defHash}`),
-      } satisfies McpSet & { mcpAllowed: (tool: string, defHash: string) => boolean };
+      };
 
       const manifest = buildReActGraph({
         id: "mcp-allow-bp",

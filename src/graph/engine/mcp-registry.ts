@@ -50,12 +50,6 @@ export function buildMcpToolContext(
   return { mcp, mcpCall };
 }
 
-type McpAllowedSet = McpSet & {
-  mcpAllowed?: (tool: string, defHash: string) => boolean;
-};
-
 export function mcpAllowedOf(mcp: McpSet | undefined): ((tool: string, defHash: string) => boolean) | undefined {
-  if (!mcp) return undefined;
-  const ext = mcp as McpAllowedSet;
-  return typeof ext.mcpAllowed === "function" ? (tool, defHash) => ext.mcpAllowed!(tool, defHash) : undefined;
+  return mcp?.mcpAllowed ? (tool, defHash) => mcp.mcpAllowed!(tool, defHash) : undefined;
 }

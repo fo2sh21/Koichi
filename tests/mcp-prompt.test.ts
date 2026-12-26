@@ -65,7 +65,7 @@ describe("MCP prompt section and compaction guide reset", () => {
     const { root, stateDir, db } = tempEnv();
     try {
       const resetCalls: string[] = [];
-      const mcp = {
+      const mcp: McpSet = {
         promptServers: () => [],
         lookup: () => undefined,
         shownInFull: () => [],
@@ -80,7 +80,7 @@ describe("MCP prompt section and compaction guide reset", () => {
         resetShownGuides: (sid: string) => {
           resetCalls.push(sid);
         },
-      } satisfies McpSet & { resetShownGuides: (sessionId: string) => void };
+      };
 
       const registry = defaultRegistry();
       const manifest = buildReActGraph({ id: "cmp-reset", prompt: "hi" });

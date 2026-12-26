@@ -157,6 +157,8 @@ export interface McpSet {
   /** The item a call would start, when it still needs a yes. Undefined when nothing needs asking. */
   itemNeedingApproval(tool: string, args: unknown): OutsideItem | undefined;
   items(): OutsideItem[];
+  resetShownGuides?(sessionId: string): void;
+  mcpAllowed?(tool: string, defHash: string): boolean;
   stopSession(sessionId: string): Promise<void>;
   close(): Promise<void>;
 }
