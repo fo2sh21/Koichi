@@ -30,10 +30,13 @@ export function childEnv(
 ): Record<string, string> {
   const win = process.platform === "win32";
   const out: Record<string, string> = {};
+  const seen = new Set<string>();
   for (const [k, v] of Object.entries(source)) {
     if (v === undefined) continue;
-    if (!ALLOW.has(win ? k.toUpperCase() : k)) continue;
-    if (out[k] === undefined) out[k] = v;
+    const key = win ? k.toUpperCase() : k;
+    if (!ALLOW.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out[k] = v;
   }
   out["TERM"] = "dumb";
   out["NO_COLOR"] = "1";
