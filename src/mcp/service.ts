@@ -1,3 +1,4 @@
+import { escapeMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
@@ -64,6 +65,37 @@ export interface McpService extends McpSet {
 
 export function toolTokens(def: ToolDef): number {
   return estimateTokens(JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: wireSchema(def) } }));
+}
+
+const SERVER_SECTION_HEADER = [
+  "## External tool servers",
+  "External tool servers are available. Search first with mcp_search to find a tool and its arguments, then call it with mcp_call.",
+].join("\n");
+
+function promptServerLine(item: { name: string; purpose?: string }): string {
+  const clean = (s: string) => escapeMarkers(s.replace(/[\r\n]+/g, " ").trim());
+  return item.purpose ? `- ${clean(item.name)}: ${clean(item.purpose)}` : `- ${clean(item.name)}`;
+}
+
+/** Fits the server list and its overflow line together with the rendered section header under the token limit. */
+export function limitPromptServers(visible: readonly { name: string; purpose?: string }[]): Array<{ name: string; purpose?: string }> {
+  const out: Array<{ name: string; purpose?: string }> = [];
+  let used = estimateTokens(`${SERVER_SECTION_HEADER}\n`);
+  for (let i = 0; i < visible.length; i++) {
+    const item = visible[i]!;
+    const remaining = visible.length - i;
+    const overflow = { name: `and ${remaining} more: search to see them` };
+    const cost = estimateTokens(`${promptServerLine(item)}\n`);
+    const cutReserve = estimateTokens(`${promptServerLine(overflow)}\n`);
+    if (used + cost + cutReserve <= MAX_PROMPT_SERVERS_TOKENS) {
+      out.push(item);
+      used += cost;
+      continue;
+    }
+    out.push(overflow);
+    break;
+  }
+  return out;
 }
 
 export function createMcpSet(opts: CreateMcpSetOptions): McpService {
@@ -135,24 +167,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       const visible = config.servers
         .filter((entry) => entry.item.layer === "user" || conn.refreshApproval(entry) !== null)
         .map((entry) => (entry.purpose !== undefined ? { name: entry.item.name, purpose: entry.purpose } : { name: entry.item.name }));
-      const lineCost = (item: { name: string; purpose?: string }): number =>
-        estimateTokens(`- ${item.name}${item.purpose ? `: ${item.purpose}` : ""}\n`);
-      const out: Array<{ name: string; purpose?: string }> = [];
-      let used = 0;
-      for (let i = 0; i < visible.length; i++) {
-        const item = visible[i]!;
-        const cost = lineCost(item);
-        const remaining = visible.length - i;
-        const cutReserve = remaining > 1 ? estimateTokens(`- and ${remaining} more: search to see them\n`) : 0;
-        if (used + cost + cutReserve <= MAX_PROMPT_SERVERS_TOKENS) {
-          out.push(item);
-          used += cost;
-          continue;
-        }
-        out.push({ name: `and ${remaining} more: search to see them` });
-        break;
-      }
-      return out;
+      return limitPromptServers(visible);
     },
 
     lookup(finalName) {

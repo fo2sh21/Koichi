@@ -1,13 +1,12 @@
 import { loadMcpServers } from "../config/mcp.ts";
-import { estimateTokens } from "../context/measure.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
 import { isPlainObject, runWithLimit, shortMcpError, splitMcpToolName } from "../mcp/server-tool.ts";
 import {
   createMcpSet,
+  limitPromptServers,
   MAX_CONCURRENT_STARTS,
-  MAX_PROMPT_SERVERS_TOKENS,
   MAX_SHOWN_IN_FULL_TOKENS,
   toolTokens,
   type McpService,
@@ -257,22 +256,7 @@ export function createSessionMcp(opts: {
         if (listed.length === 0) continue;
         visible.push(slot.entry.purpose !== undefined ? { name: slot.entry.item.name, purpose: slot.entry.purpose } : { name: slot.entry.item.name });
       }
-      const out: Array<{ name: string; purpose?: string }> = [];
-      let used = 0;
-      for (let i = 0; i < visible.length; i++) {
-        const item = visible[i]!;
-        const cost = estimateTokens(`- ${item.name}${item.purpose ? `: ${item.purpose}` : ""}\n`);
-        const remaining = visible.length - i;
-        const cutReserve = remaining > 1 ? estimateTokens(`- and ${remaining} more: search to see them\n`) : 0;
-        if (used + cost + cutReserve <= MAX_PROMPT_SERVERS_TOKENS) {
-          out.push(item);
-          used += cost;
-          continue;
-        }
-        out.push({ name: `and ${remaining} more: search to see them` });
-        break;
-      }
-      return out;
+      return limitPromptServers(visible);
     },
 
     lookup(finalName) {
