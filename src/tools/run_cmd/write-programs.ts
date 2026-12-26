@@ -10,13 +10,14 @@ const plain = (paths: readonly string[], wholeTree = false): RawWriteTarget[] =>
   paths.filter((p) => p.length > 0).map((path) => ({ path, wholeTree }));
 
 const CMD_SWITCH = /^\/(?:[a-z?]|[a-z]:[a-z0-9_-]+)$/i;
+const WIN_CMD_EXES = new Set(["copy", "move", "xcopy", "robocopy", "del", "erase", "rd", "rmdir", "md", "ren", "rename"]);
 const PS_PATH = set("path literalpath filepath");
 const PS_PATH_ALL = new Set([...PS_PATH, "destination"]);
 const PS_SWITCHES = set("recurse force whatif confirm passthru append noclobber nonewline verbose debug container leaf dynamicparam asbytestream wait usetransaction followsymlink");
-const PS_VALUED = new Set([...PS_PATH, ...set("destination value encoding inputobject name newname itemtype filter include exclude credential stream erroraction warningaction informationaction errorvariable warningvariable outvariable pipelinevariable progressaction width height delimiter totalcount head tail property displayname")]);
+const PS_VALUED = new Set([...PS_PATH, ...set("destination value encoding inputobject name newname itemtype filter include exclude credential stream erroraction warningaction informationaction errorvariable warningvariable outvariable pipelinevariable progressaction width height delimiter totalcount head tail property displayname variable")]);
 
 interface HybridScan { positionals: string[]; paths: string[]; destinations: string[]; folderDestinations: string[]; switches: Set<string>; flags: string[]; captured: string[]; }
-interface HybridOpts { valued?: ReadonlySet<string>; targetDir?: boolean; captureFlags?: ReadonlySet<string>; psCmdlet?: string; }
+interface HybridOpts { valued?: ReadonlySet<string>; targetDir?: boolean; captureFlags?: ReadonlySet<string>; psCmdlet?: string; cmdSwitches?: boolean; }
 
 type PsParamKind = "path" | "destination" | "value" | "switch" | "possible";
 interface PsParamTable { paths: string[]; destinations: string[]; valued: string[]; switches: string[]; }
@@ -33,12 +34,14 @@ const PS_CMD_TABLES: Record<string, PsParamTable> = {
   "add-content": psTable("path literalpath", "", "value encoding stream credential filter include exclude", "force nonewline passthru asbytestream"),
   "clear-content": psTable("path literalpath", "", "stream credential filter include exclude", "force"),
   "out-file": psTable("filepath literalpath", "", "encoding width inputobject", "append force noclobber nonewline"),
+  "tee-object": psTable("filepath literalpath", "", "inputobject variable encoding", "append"),
   "new-item": psTable("path literalpath", "", "name itemtype value", "force"),
   "rename-item": psTable("path literalpath", "", "newname credential", "force passthru"),
 };
 const PS_CMD_ALIASES: Record<string, string> = {
   copy: "copy-item", cp: "copy-item", cpi: "copy-item", move: "move-item", mv: "move-item", mi: "move-item",
   sc: "set-content", ac: "add-content", clc: "clear-content", ni: "new-item", ren: "rename-item", rename: "rename-item", rni: "rename-item",
+  tee: "tee-object",
 };
 
 function resolvePsToken(cmdlet: string, a: string): { name: string; kind: PsParamKind; inline?: string } | null {
@@ -55,7 +58,7 @@ function resolvePsToken(cmdlet: string, a: string): { name: string; kind: PsPara
   for (const [kind, names] of groups) {
     if (names.includes(name)) return colon >= 0 ? { name, kind, inline: body.slice(colon + 1) } : { name, kind };
   }
-  const min = cmdlet === "cp" || cmdlet === "mv" || cmdlet === "copy" || cmdlet === "move" ? 2 : 1;
+  const min = cmdlet === "cp" || cmdlet === "mv" || cmdlet === "copy" || cmdlet === "move" || cmdlet === "tee" ? 2 : 1;
   if (name.length < min) return null;
   const matches = new Map<string, Exclude<PsParamKind, "possible">>();
   for (const [kind, names] of groups) for (const n of names) if (n.startsWith(name)) matches.set(n, kind);
@@ -90,7 +93,7 @@ function scanHybrid(argv: readonly string[], opts: HybridOpts = {}): HybridScan 
     const a = argv[i]!;
     if (end) { res.positionals.push(a); continue; }
     if (a === "--") { end = true; continue; }
-    if (CMD_SWITCH.test(a)) { res.flags.push(a); continue; }
+    if (opts.cmdSwitches && CMD_SWITCH.test(a)) { res.flags.push(a); continue; }
     if (a.startsWith("-") && a.length > 1) {
       res.flags.push(a);
       if (opts.psCmdlet !== undefined) {
@@ -219,7 +222,7 @@ function hasRecurse(flags: readonly string[]): boolean {
 }
 
 function deleteTargets(exe: string, argv: readonly string[]): RawWriteTarget[] {
-  const scan = scanHybrid(argv);
+  const scan = scanHybrid(argv, { cmdSwitches: WIN_CMD_EXES.has(exe) });
   const tree = exe === "rmdir" || exe === "rd" || hasRecurse(scan.flags);
   return plain([...scan.paths, ...scan.destinations, ...scan.positionals], tree);
 }
@@ -251,7 +254,7 @@ function folderDestinationTargets(dest: string, sources: readonly string[], fold
 interface CopyMoveOperands { sources: string[]; destinations: string[]; folderDestinations: string[]; }
 
 function copyMoveOperands(argv: readonly string[], exe: string): CopyMoveOperands {
-  const scan = scanHybrid(argv, { valued: set("-S --suffix"), targetDir: true, psCmdlet: exe });
+  const scan = scanHybrid(argv, { valued: set("-S --suffix"), targetDir: true, psCmdlet: exe, cmdSwitches: WIN_CMD_EXES.has(exe) });
   const sources = [...scan.paths], destinations = [...scan.destinations], positionals = [...scan.positionals];
   if (destinations.length > 0) sources.push(...positionals);
   else if ((scan.paths.length > 0 && positionals.length > 0) || positionals.length >= 2) {
@@ -280,13 +283,13 @@ function copyTargets(argv: readonly string[], exe: string): RawWriteTarget[] {
 }
 
 function robocopyTargets(argv: readonly string[]): RawWriteTarget[] {
-  const ops = scanHybrid(argv).positionals;
+  const ops = scanHybrid(argv, { cmdSwitches: true }).positionals;
   if (ops.length < 2) return plain(ops);
   return ops.length === 2 ? plain([ops[1]!]) : folderDestinationTargets(ops[1]!, ops.slice(2), true);
 }
 
 function xcopyTargets(argv: readonly string[]): RawWriteTarget[] {
-  const ops = scanHybrid(argv).positionals;
+  const ops = scanHybrid(argv, { cmdSwitches: true }).positionals;
   if (ops.length < 2) return plain(ops);
   return folderDestinationTargets(ops[1]!, [ops[0]!], isExplicitFolderSyntax(ops[1]!) || isProtectedSettingsFolderPath(ops[1]!));
 }
@@ -302,7 +305,7 @@ function rsyncTargets(argv: readonly string[]): RawWriteTarget[] {
 }
 
 function psPathTargets(argv: readonly string[], wholeTree = false, exe?: string): RawWriteTarget[] {
-  const scan = scanHybrid(argv, { psCmdlet: exe });
+  const scan = scanHybrid(argv, { psCmdlet: exe, cmdSwitches: WIN_CMD_EXES.has(exe ?? "") });
   const named = [...scan.paths, ...scan.destinations];
   return plain(named.length > 0 ? named : scan.positionals.slice(0, 1), wholeTree);
 }
@@ -320,7 +323,7 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
   if (exe === "gawk" || exe === "awk") return [...gawkTargets(argv), ...stagePaths(exe, argv)];
   if (exe === "truncate") return plain(scanHybrid(argv, { valued: set("-s --size -r --reference") }).positionals);
   if (exe === "mkdir" || exe === "md") {
-    const scan = scanHybrid(argv, { valued: set("-m --mode --context") });
+    const scan = scanHybrid(argv, { valued: set("-m --mode --context"), cmdSwitches: WIN_CMD_EXES.has(exe) });
     return plain([...scan.positionals, ...scan.paths, ...scan.destinations]);
   }
   if (exe === "chmod") return modeTargets(argv, set("cfvRHLP"), set("--reference"));
@@ -331,8 +334,13 @@ export function programWriteTargets(exe: string, argv: readonly string[]): RawWr
   if (exe === "rm" || exe === "remove-item" || exe === "ri" || exe === "del" || exe === "erase" || exe === "rd" || exe === "rmdir") return deleteTargets(exe, argv);
   if (exe === "mv" || exe === "move" || exe === "move-item" || exe === "mi") return moveTargets(argv, exe);
   if (exe === "cp" || exe === "copy" || exe === "copy-item" || exe === "cpi") return copyTargets(argv, exe);
-  if (["set-content", "sc", "add-content", "ac", "out-file", "clear-content", "new-item", "ni"].includes(exe)) {
+  if (["set-content", "sc", "add-content", "ac", "out-file", "clear-content", "new-item", "ni", "tee-object"].includes(exe)) {
     return psPathTargets(argv, false, exe);
+  }
+  if (exe === "tee") {
+    const scan = scanHybrid(argv, { psCmdlet: exe });
+    const named = [...scan.paths, ...scan.destinations];
+    return plain(named.length > 0 ? named : scan.positionals);
   }
   if (exe === "ren" || exe === "rename" || exe === "rename-item" || exe === "rni") return psPathTargets(argv, true, exe);
   return stagePaths(exe, argv);

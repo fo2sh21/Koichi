@@ -2,11 +2,11 @@ import { isAbsolute, resolve } from "node:path";
 import { unscrubHomeDir } from "../home-path.ts";
 import { mapMsysWinPath } from "../path-policy.ts";
 import { parseCommand, type ParsedStage } from "./parse.ts";
-import { redirectsAsTee } from "./shell-redirects.ts";
+import { redirectsAsTee, type ShellKind } from "./shell-redirects.ts";
 import { exeBaseOf } from "./table.ts";
-import { shellInlineScript, unwrapDirect } from "./keystore-unwrap.ts";
-import { ENV_LONG_VALUE_FLAGS, ENV_SHORT_VALUE_FLAGS, START_SKIP_FLAGS, START_VALUE_FLAGS, WRAPPER_SPECS } from "./unwrap-tables.ts";
-import { MAX_UNWRAP_DEPTH } from "./unwrap-tables.ts";
+import { POWERSHELL_EXES } from "./keystore-tables.ts";
+import { POSIX_SHELLS, shellInlineScript, unwrapDirect } from "./keystore-unwrap.ts";
+import { ENV_LONG_VALUE_FLAGS, ENV_SHORT_VALUE_FLAGS, MAX_UNWRAP_DEPTH, splitScriptStages, START_SKIP_FLAGS, START_VALUE_FLAGS, WRAPPER_SPECS } from "./unwrap-tables.ts";
 import { programWriteTargets, unwrapPackageRunner, type RawWriteTarget } from "./write-programs.ts";
 
 const WRITE_UNWRAP_DEPTH = 5;
@@ -381,6 +381,14 @@ function collectStages(
   return cwd;
 }
 
+function shellKind(argv: readonly string[]): ShellKind {
+  const exe = exeBaseOf(argv[0] ?? "");
+  if (POSIX_SHELLS.has(exe)) return "posix";
+  if (exe === "cmd") return "cmd";
+  if (POWERSHELL_EXES.has(exe)) return "powershell";
+  return "other";
+}
+
 function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, sink: WalkSink): Cwd {
   if (argv.length === 0 || depth >= sink.maxDepth) return cwd;
   sink.onArgv?.(argv, cwd);
@@ -389,11 +397,23 @@ function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, sink: Wal
 
   const script = shellInlineScript(argv);
   if (script !== null) {
-    const parsed = parseCommand(separateUnquotedParens(redirectsAsTee(script)));
+    const rewritten = redirectsAsTee(script, shellKind(argv));
+    const parsed = parseCommand(separateUnquotedParens(rewritten));
     if (parsed.ok) {
       collectStages(parsed.chain.stages, cwd, depth + 1, sink);
     } else {
       collectUnwrapped(argv, cwd, depth, sink, argv.some((a) => a.includes("(")));
+      if (sink.targets) {
+        let fallbackCwd = cwd;
+        for (const stage of splitScriptStages(rewritten)) {
+          const next = changeDir(stage, fallbackCwd);
+          if (next !== undefined) {
+            fallbackCwd = next;
+            continue;
+          }
+          addTargets(programWriteTargets(exeBaseOf(stage[0] ?? ""), stage), fallbackCwd, sink.targets);
+        }
+      }
     }
     return cwd;
   }
