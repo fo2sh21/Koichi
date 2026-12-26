@@ -163,4 +163,24 @@ describe("wrapped shell self_config detection", () => {
     const commentOnly = "bash -c '# cat <<EOF | sh\necho hi'";
     expect(runCmdWriteTargetDetails({ command: commentOnly }, root)).toEqual([]);
   });
+
+  test("strips shell prefix words and keeps relative targets after cd - only", () => {
+    const { root } = scratch();
+    for (const command of [
+      "bash -c '{ cp a AGENTS.md; }'",
+      "bash -c 'X=1 cp a AGENTS.md'",
+      "bash -c 'if true; then cp a AGENTS.md; fi'",
+      "bash -c 'for i in 1; do cp a AGENTS.md; done'",
+      "bash -c 'cd - && cp a AGENTS.md'",
+      "bash -c 'cd - && echo x > AGENTS.md'",
+      "bash -c 'cd - && tee AGENTS.md'",
+    ]) {
+      expect([command, runCmdWriteTargetDetails({ command }, root).map((t) => t.path)]).toEqual([
+        command,
+        expect.arrayContaining([join(root, "AGENTS.md")]),
+      ]);
+      expect([command, classifyCommand(command, { projectRoot: root }).effectClass]).toEqual([command, "self_config"]);
+    }
+    expect(runCmdWriteTargetDetails({ command: "bash -c 'cd $X && cp a AGENTS.md'" }, root)).toEqual([]);
+  });
 });

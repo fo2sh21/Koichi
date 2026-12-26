@@ -10,13 +10,33 @@ import { ENV_LONG_VALUE_FLAGS, ENV_SHORT_VALUE_FLAGS, MAX_UNWRAP_DEPTH, splitScr
 import { programWriteTargets, unwrapPackageRunner, type RawWriteTarget } from "./write-programs.ts";
 
 const WRITE_UNWRAP_DEPTH = 5;
+const CD_DASH = Symbol("cd-dash");
+const SHELL_PREFIX_WORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!"]);
 
 export type ArgvVisitor = (argv: readonly string[], cwd: string | null) => void;
+
+type Cwd = string | null;
+type TrackedCwd = Cwd | typeof CD_DASH;
 
 interface WalkSink {
   targets?: RunCmdWriteTarget[];
   onArgv?: ArgvVisitor;
+  onDroppedHeredoc?: (text: string) => void;
   maxDepth: number;
+  startCwd: Cwd;
+}
+
+function stripStagePrefix(argv: readonly string[]): readonly string[] {
+  let i = 0;
+  while (i < argv.length) {
+    const tok = argv[i]!;
+    if (tok === "{" || SHELL_PREFIX_WORDS.has(tok) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i === 0 ? argv : argv.slice(i);
 }
 
 export interface RunCmdWriteTarget {
@@ -25,7 +45,6 @@ export interface RunCmdWriteTarget {
   folderTarget?: string;
 }
 
-type Cwd = string | null;
 
 const PS_COMMON_VALUE = new Set([
   "erroraction",
@@ -93,19 +112,19 @@ function isUnknownDir(dir: string): boolean {
   return dir.includes("$") || dir.includes("`") || /%[A-Za-z0-9_]+%/.test(dir);
 }
 
-function resolveTarget(base: Cwd, target: string): Cwd {
+function resolveTarget(base: TrackedCwd, target: string): Cwd {
   const mapped = mapMsysWinPath(unscrubHomeDir(target));
   if (isAbsolute(mapped)) return resolve(mapped);
-  if (base === null) return null;
+  if (base === null || base === CD_DASH) return null;
   return resolve(base, mapped);
 }
 
-function dirTarget(cwd: Cwd, dir: string): Cwd {
+function dirTarget(cwd: TrackedCwd, dir: string): Cwd {
   if (isUnknownDir(dir)) return null;
   return resolveTarget(cwd, dir);
 }
 
-function setLocationDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function setLocationDir(argv: readonly string[], cwd: TrackedCwd): Cwd | undefined {
   let named: string | undefined;
   let positional: string | undefined;
   let stack = false;
@@ -143,7 +162,7 @@ function setLocationDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return dirTarget(cwd, dir);
 }
 
-function changeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function changeDir(argv: readonly string[], cwd: TrackedCwd): TrackedCwd | undefined {
   const exe = exeBaseOf(argv[0] ?? "");
   if (exe === "set-location" || exe === "sl" || exe === "chdir") return setLocationDir(argv, cwd);
   if (exe !== "cd" && exe !== "pushd") return undefined;
@@ -161,7 +180,7 @@ function changeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
     }
     if (a === "/d" || a === "/D") continue;
     if (a === "-") {
-      if (exe === "cd") return null;
+      if (exe === "cd") return CD_DASH;
       continue;
     }
     if (a.startsWith("-") && a.length > 1 && exe === "pushd") continue;
@@ -172,7 +191,7 @@ function changeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return dirTarget(cwd, dir);
 }
 
-function envChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function envChangeDir(argv: readonly string[], cwd: TrackedCwd): Cwd | undefined {
   let dir: string | undefined;
   let i = 1;
   while (i < argv.length) {
@@ -234,7 +253,7 @@ function envChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return dirTarget(cwd, dir);
 }
 
-function sudoChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function sudoChangeDir(argv: readonly string[], cwd: TrackedCwd): Cwd | undefined {
   const spec = WRAPPER_SPECS.sudo;
   let dir: string | undefined;
   let i = 1;
@@ -292,7 +311,7 @@ function sudoChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return dirTarget(cwd, dir);
 }
 
-function startChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function startChangeDir(argv: readonly string[], cwd: TrackedCwd): Cwd | undefined {
   let dir: string | undefined;
   let i = 1;
   while (i < argv.length) {
@@ -332,7 +351,7 @@ function startChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return dirTarget(cwd, dir);
 }
 
-function wrapperChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
+function wrapperChangeDir(argv: readonly string[], cwd: TrackedCwd): Cwd | undefined {
   const exe = exeBaseOf(argv[0] ?? "");
   if (exe === "env") return envChangeDir(argv, cwd);
   if (exe === "sudo") return sudoChangeDir(argv, cwd);
@@ -340,10 +359,11 @@ function wrapperChangeDir(argv: readonly string[], cwd: Cwd): Cwd | undefined {
   return undefined;
 }
 
-function addTargets(raws: readonly RawWriteTarget[], cwd: Cwd, out: RunCmdWriteTarget[]): void {
+function addTargets(raws: readonly RawWriteTarget[], cwd: TrackedCwd, out: RunCmdWriteTarget[], startCwd: Cwd): void {
+  const effectiveCwd = cwd === CD_DASH ? startCwd : cwd;
   for (const raw of raws) {
     if (raw.path.length === 0) continue;
-    const base = raw.base === undefined ? cwd : resolveTarget(cwd, raw.base);
+    const base = raw.base === undefined ? effectiveCwd : resolveTarget(effectiveCwd, raw.base);
     const path = resolveTarget(base, raw.path);
     if (path === null) continue;
     const folderTarget = raw.folderTarget === undefined ? null : resolveTarget(base, raw.folderTarget);
@@ -353,12 +373,12 @@ function addTargets(raws: readonly RawWriteTarget[], cwd: Cwd, out: RunCmdWriteT
 
 function collectStages(
   stages: readonly ParsedStage[],
-  cwdIn: Cwd,
+  cwdIn: TrackedCwd,
   depth: number,
   sink: WalkSink,
-): Cwd {
+): TrackedCwd {
   let cwd = cwdIn;
-  const saved: Cwd[] = [];
+  const saved: TrackedCwd[] = [];
   for (const stage of stages) {
     const argv = stage.argv;
     let start = 0;
@@ -389,29 +409,37 @@ function shellKind(argv: readonly string[]): ShellKind {
   return "other";
 }
 
-function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, sink: WalkSink): Cwd {
-  if (argv.length === 0 || depth >= sink.maxDepth) return cwd;
-  sink.onArgv?.(argv, cwd);
+function collectArgv(rawArgv: readonly string[], cwd: TrackedCwd, depth: number, sink: WalkSink): TrackedCwd {
+  if (rawArgv.length === 0 || depth >= sink.maxDepth) return cwd;
+  const argv = stripStagePrefix(rawArgv);
+  const visibleCwd = cwd === CD_DASH ? null : cwd;
+  if (argv !== rawArgv) sink.onArgv?.(rawArgv, visibleCwd);
+  if (argv.length === 0) return cwd;
+  sink.onArgv?.(argv, visibleCwd);
   const nextCwd = changeDir(argv, cwd);
   if (nextCwd !== undefined) return nextCwd;
 
   const script = shellInlineScript(argv);
   if (script !== null) {
-    const rewritten = redirectsAsTee(script, shellKind(argv));
+    const dropped: string[] = [];
+    const rewritten = redirectsAsTee(script, shellKind(argv), sink.onDroppedHeredoc ? dropped : undefined);
+    for (const block of dropped) sink.onDroppedHeredoc?.(block);
     const parsed = parseCommand(separateUnquotedParens(rewritten));
     if (parsed.ok) {
       collectStages(parsed.chain.stages, cwd, depth + 1, sink);
     } else {
       collectUnwrapped(argv, cwd, depth, sink, argv.some((a) => a.includes("(")));
       if (sink.targets) {
-        let fallbackCwd = cwd;
-        for (const stage of splitScriptStages(rewritten)) {
+        let fallbackCwd: TrackedCwd = cwd;
+        for (const rawStage of splitScriptStages(rewritten)) {
+          const stage = stripStagePrefix(rawStage);
+          if (stage.length === 0) continue;
           const next = changeDir(stage, fallbackCwd);
           if (next !== undefined) {
             fallbackCwd = next;
             continue;
           }
-          addTargets(programWriteTargets(exeBaseOf(stage[0] ?? ""), stage), fallbackCwd, sink.targets);
+          addTargets(programWriteTargets(exeBaseOf(stage[0] ?? ""), stage), fallbackCwd, sink.targets, sink.startCwd);
         }
       }
     }
@@ -424,7 +452,7 @@ function collectArgv(argv: readonly string[], cwd: Cwd, depth: number, sink: Wal
 
 function collectUnwrapped(
   argv: readonly string[],
-  cwd: Cwd,
+  cwd: TrackedCwd,
   depth: number,
   sink: WalkSink,
   scanStartingCwd: boolean,
@@ -447,11 +475,16 @@ function collectUnwrapped(
       return;
     }
   }
-  if (sink.targets) addTargets(programWriteTargets(exeBaseOf(argv[0]!), argv), cwd, sink.targets);
+  if (sink.targets) addTargets(programWriteTargets(exeBaseOf(argv[0]!), argv), cwd, sink.targets, sink.startCwd);
 }
 
-export function walkCommandArgvs(argv: readonly string[], cwd: Cwd, onArgv: ArgvVisitor): void {
-  collectArgv(argv, cwd, 0, { onArgv, maxDepth: MAX_UNWRAP_DEPTH });
+export function walkCommandArgvs(
+  argv: readonly string[],
+  cwd: Cwd,
+  onArgv: ArgvVisitor,
+  onDroppedHeredoc?: (text: string) => void,
+): void {
+  collectArgv(argv, cwd, 0, { onArgv, onDroppedHeredoc, maxDepth: MAX_UNWRAP_DEPTH, startCwd: cwd });
 }
 
 export function runCmdWriteTargetDetails(args: unknown, projectRoot: string): RunCmdWriteTarget[] {
@@ -462,6 +495,6 @@ export function runCmdWriteTargetDetails(args: unknown, projectRoot: string): Ru
   const cwd = typeof rec.cwd === "string" && rec.cwd.length > 0 ? mapMsysWinPath(unscrubHomeDir(rec.cwd)) : undefined;
   const base = cwd === undefined ? resolve(projectRoot) : isAbsolute(cwd) ? resolve(cwd) : resolve(projectRoot, cwd);
   const out: RunCmdWriteTarget[] = [];
-  collectStages(parsed.chain.stages, base, 0, { targets: out, maxDepth: WRITE_UNWRAP_DEPTH });
+  collectStages(parsed.chain.stages, base, 0, { targets: out, maxDepth: WRITE_UNWRAP_DEPTH, startCwd: base });
   return out;
 }

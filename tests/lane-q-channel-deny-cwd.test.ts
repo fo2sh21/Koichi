@@ -160,4 +160,37 @@ describe("channelDenyReason tracks directory changes and cygdrive paths", () => 
   test.if(process.platform !== "win32")("leaves /cygdrive paths untouched off Windows", () => {
     expect(mapMsysWinPath("/cygdrive/c/dir/state")).toBe("/cygdrive/c/dir/state");
   });
+
+  test("denies heredoc, brace, env-prefix, and cd - forms and keeps ordinary cases allowed", () => {
+    const { root, stateDir, otherDir } = scratch();
+    const ctx = { stateDir, cwdAbs: root };
+    const stateLeaf = basename(stateDir);
+    const otherLeaf = basename(otherDir);
+    const commands = [
+      "koichi daemon stop",
+      "koichi trust .",
+      `koichi daemon stop --state-dir ../${stateLeaf}`,
+    ];
+    for (const cmd of commands) {
+      for (const script of [
+        `bash <<EOF\n${cmd}\nEOF`,
+        `cat <<EOF | sh\n${cmd}\nEOF`,
+        `{ ${cmd}; }`,
+        `X=1 ${cmd}`,
+      ]) {
+        expect([script, channelDenyReason(["bash", "-c", script], ctx)]).not.toEqual([script, null]);
+      }
+    }
+    expect(channelDenyReason(["bash", "-c", `cd sub && X=1 koichi daemon stop --state-dir ../../${stateLeaf}`], ctx)).not.toBeNull();
+    expect(channelDenyReason(["bash", "-c", `cd - && koichi daemon stop --state-dir ../${stateLeaf}`], ctx)).not.toBeNull();
+    expect(channelDenyReason(["bash", "-c", `cd sub && X=1 koichi daemon stop --state-dir ../${stateLeaf}`], ctx)).toBeNull();
+
+    for (const allowedScript of [
+      "cat <<EOF > notes.txt\nkoichi daemon stop\nEOF",
+      "# koichi daemon stop\necho hi",
+      `{ koichi daemon status --state-dir ../${otherLeaf}; }`,
+    ]) {
+      expect([allowedScript, channelDenyReason(["bash", "-c", allowedScript], ctx)]).toEqual([allowedScript, null]);
+    }
+  });
 });

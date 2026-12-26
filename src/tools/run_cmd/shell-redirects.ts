@@ -97,6 +97,7 @@ function processHeredocs(
   from: number,
   docs: readonly { delim: string; stripTabs: boolean }[],
   keepBody: boolean,
+  dropped?: string[],
 ): { script: string; next: number } {
   let src = script;
   let cursor = from;
@@ -106,6 +107,7 @@ function processHeredocs(
     if (keepBody) {
       src = src.slice(0, found.lineStart) + src.slice(found.lineEnd);
     } else {
+      dropped?.push(src.slice(cursor, found.lineEnd));
       cursor = found.lineEnd;
     }
   }
@@ -136,31 +138,43 @@ function looksLikeArithStart(script: string, i: number): boolean {
   return false;
 }
 
-export function redirectsAsTee(script: string, shell: ShellKind = "posix"): string {
+export function redirectsAsTee(script: string, shell: ShellKind = "posix", dropped?: string[]): string {
   let src = script;
   let out = "";
   let quote = "";
   let headerLine = "";
   let arithDepth = 0;
+  let curWord = "";
+  let inWinDriveWord = false;
   const pendingHeredocs: { delim: string; stripTabs: boolean }[] = [];
   for (let i = 0; i < src.length; i++) {
     const c = src[i]!;
     if (quote !== "") {
       out += c;
       headerLine += c;
+      curWord += c;
       if (c === "\\" && quote === '"' && i + 1 < src.length) {
         const next = src[++i]!;
         out += next;
         headerLine += next;
+        curWord += next;
       } else if (c === quote) quote = "";
       continue;
     }
     if (shell === "posix" && c === "\\" && i + 1 < src.length) {
       const next = src[i + 1]!;
-      out += /[A-Za-z0-9._~\/+-]/.test(next) ? next : c + next;
+      if (/^[A-Za-z]:$/.test(curWord)) inWinDriveWord = true;
+      out += !inWinDriveWord && /[A-Za-z0-9._~\/+-]/.test(next) ? next : c + next;
       headerLine += c + next;
+      curWord += c + next;
       i++;
       continue;
+    }
+    if (/[\s;|&(){}<>]/.test(c)) {
+      curWord = "";
+      inWinDriveWord = false;
+    } else {
+      curWord += c;
     }
     if ((shell === "posix" || shell === "powershell") && c === "#") {
       if (i === 0 || /[\s;|&(){}<>]/.test(src[i - 1]!)) {
@@ -203,7 +217,7 @@ export function redirectsAsTee(script: string, shell: ShellKind = "posix"): stri
         const docs = pendingHeredocs.splice(0);
         const keepBody = headerRunsShell(headerLine);
         headerLine = "";
-        const res = processHeredocs(src, i + 1, docs, keepBody);
+        const res = processHeredocs(src, i + 1, docs, keepBody, dropped);
         src = res.script;
         out = appendSep(out, src, res.next - 1, shell);
         i = res.next - 1;

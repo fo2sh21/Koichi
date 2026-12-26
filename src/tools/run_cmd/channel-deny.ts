@@ -7,7 +7,9 @@ import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
 import { mapMsysWinPath } from "../path-policy.ts";
 import { norm as normPath, sanitizePathInput } from "../paths.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
+import { wrappedArgvs } from "./keystore-unwrap.ts";
 import { exeBaseOf } from "./table.ts";
+import { splitScriptStages } from "./unwrap-tables.ts";
 import { walkCommandArgvs } from "./write-targets.ts";
 
 function endpointFor(stateDir: string | undefined): string | null {
@@ -192,9 +194,28 @@ export function channelDenyReason(
   const liveDir = ctx.stateDir ?? defaultStateDir();
   const endpoint = endpointFor(ctx.stateDir);
   const candidates: Array<{ argv: readonly string[]; cwd: string | null }> = [];
-  walkCommandArgvs(argv, ctx.cwdAbs, (candidate, cwd) => {
-    candidates.push({ argv: candidate, cwd });
-  });
+  const seen = new Set<string>();
+  const droppedKeys = new Set<string>();
+  walkCommandArgvs(
+    argv,
+    ctx.cwdAbs,
+    (candidate, cwd) => {
+      seen.add(JSON.stringify(candidate));
+      candidates.push({ argv: candidate, cwd });
+    },
+    (droppedText) => {
+      for (const stage of splitScriptStages(droppedText)) {
+        droppedKeys.add(JSON.stringify(stage));
+      }
+    },
+  );
+  for (const fallback of wrappedArgvs(argv)) {
+    const key = JSON.stringify(fallback);
+    if (!seen.has(key) && !droppedKeys.has(key)) {
+      seen.add(key);
+      candidates.push({ argv: fallback, cwd: ctx.cwdAbs });
+    }
+  }
   const npmValidatedTails = new Set<string>();
   for (const { argv: candidate, cwd } of candidates) {
     for (const token of candidate) {
