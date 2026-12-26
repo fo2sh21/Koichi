@@ -81,7 +81,7 @@ function catalogOf(base: ToolRegistry): ToolCatalog {
       return reg;
     },
     withMcp(baseRegistry, mcp) {
-      if (!mcp) return baseRegistry;
+      if (!mcp || mcp.items().length === 0) return baseRegistry;
       let bridged = withMcpBridges.get(baseRegistry);
       if (!bridged) {
         const missing = MCP_BRIDGE_TOOLS.filter((tool) => !baseRegistry.tools.has(tool.name));

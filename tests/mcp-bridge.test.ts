@@ -152,9 +152,19 @@ describe("MCP bridge tools", () => {
     expect(String(resSearch)).toContain("docs__search_pages");
   });
 
-  test("withMcp leaves base untouched when absent, keeps version fixed across server tool changes, and preserves hidden", () => {
+  test("withMcp leaves base untouched when absent or empty, keeps version fixed across server tool changes, and preserves hidden", () => {
     const catalog = createToolCatalog(defaultRegistry());
     expect(catalog.withMcp(catalog.base, undefined)).toBe(catalog.base);
+    const emptyMcp = createMcpSet({
+      config: { servers: [], showInFull: [], errors: [] },
+      stateDir,
+      projectRoot: project,
+      approvals,
+      launcher,
+      store: openDefinitionStore(stateDir),
+      allowed: openAllowedTools(stateDir),
+    });
+    expect(catalog.withMcp(catalog.base, emptyMcp)).toBe(catalog.base);
     expect(catalog.knownTools.has("mcp_search")).toBe(true);
     expect(catalog.knownTools.has("mcp_call")).toBe(true);
 
