@@ -67,22 +67,22 @@ describe("isSelfConfigWritePath", () => {
     expect(INSTRUCTION_FILES).toContain("CLAUDE.md");
   });
 
-  test("leaves ordinary source, package.json, and bunfig.toml alone", () => {
+  test("leaves ordinary source and package.json alone, and protects bunfig.toml", () => {
     const root = scratch().root;
     expect(isSelfConfigWritePath(join(root, "src", "a.ts"))).toBe(false);
     expect(isSelfConfigWritePath(join(root, "package.json"))).toBe(false);
-    expect(isSelfConfigWritePath(join(root, "bunfig.toml"))).toBe(false);
+    expect(isSelfConfigWritePath(join(root, "bunfig.toml"))).toBe(true);
   });
 });
 
 describe("chain elevation", () => {
   test("write_file to new paths is self_config, ordinary paths stay file_write", () => {
     const { root, stateDir } = scratch();
-    for (const p of [".github/workflows/ci.yml", "AGENTS.md", "sub/CLAUDE.md"]) {
+    for (const p of [".github/workflows/ci.yml", "AGENTS.md", "sub/CLAUDE.md", "bunfig.toml"]) {
       const v = chainVerdict(root, stateDir, "write_file", { path: p, content: "x" });
       expect(v.effectiveEffectClass).toBe("self_config");
     }
-    for (const p of ["src/a.ts", "package.json", "bunfig.toml"]) {
+    for (const p of ["src/a.ts", "package.json"]) {
       const v = chainVerdict(root, stateDir, "write_file", { path: p, content: "x" });
       expect(v.effectiveEffectClass).toBe("file_write");
     }

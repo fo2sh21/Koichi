@@ -35,6 +35,23 @@ const SECRET_BASENAMES = new Set([
 
 const SECRET_EXTENSIONS = new Set([".pem", ".key", ".p12", ".pfx", ".db", ".db-wal", ".db-shm"]);
 
+// These can point an installer at another package source, which runs a stranger's code later.
+const PACKAGE_SETTINGS_BASENAMES = new Set([
+  "pip.conf",
+  "pip.ini",
+  "uv.toml",
+  ".condarc",
+  "condarc",
+  "bunfig.toml",
+  ".bunfig.toml",
+  ".yarnrc",
+  ".yarnrc.yml",
+  "nuget.config",
+  ".gemrc",
+]);
+const PACKAGE_SETTINGS_SUFFIXES = ["/pnpm/rc", "/.cargo/config", "/.cargo/config.toml", "/.bundle/config", "/.m2/settings.xml"];
+const SKILL_FOLDERS = ["/.agents/skills", "/.claude/skills"];
+
 function realpathOrMissing(p: string): string | null {
   try {
     return realpath(p);
@@ -241,8 +258,10 @@ function matchesSelfConfigWritePathSuffix(targetPath: string): boolean {
   if (lower.includes("/.github/workflows/") || lower.endsWith("/.github/workflows")) return true;
   const appSeg = `/${APP_DIR.toLowerCase()}/`;
   if (lower.includes(appSeg) || lower.endsWith(`/${APP_DIR.toLowerCase()}`)) return true;
+  if (SKILL_FOLDERS.some((dir) => lower.includes(`${dir}/`) || lower.endsWith(dir))) return true;
+  if (PACKAGE_SETTINGS_SUFFIXES.some((s) => lower.endsWith(s))) return true;
   const base = lower.split("/").pop() ?? "";
-  return base === "agents.md" || base === "claude.md";
+  return base === "agents.md" || base === "claude.md" || PACKAGE_SETTINGS_BASENAMES.has(base);
 }
 
 export function isSelfConfigWritePath(absPath: string, harnessRoot?: string, memo?: Map<string, string>): boolean {
