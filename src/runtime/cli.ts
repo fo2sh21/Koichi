@@ -28,6 +28,7 @@ import { resolveGraphRunSetup } from "./graph-run.ts";
 import { runQuotaCommand } from "./quota-cmd.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
+import { runOutsideCommand } from "./outside-cmd.ts";
 import { runUpdateCommand } from "./update/command.ts";
 import { runExec } from "./exec/exec.ts";
 import { runTuiCommand } from "./tui-cmd.ts";
@@ -684,6 +685,10 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 
     if (cmd === "quota") {
       return runQuotaCommand({ stateDir, projectRoot, knownTools: catalog.knownTools, all: hasFlag("--all") });
+    }
+
+    if (cmd === "outside") {
+      return runOutsideCommand(args.slice(1), { stateDir, projectRoot });
     }
 
     if (cmd === "clients") {

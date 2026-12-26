@@ -35,6 +35,14 @@ import {
   ClientsRevokeResult,
 } from "./clients.ts";
 import {
+  OutsideApproveParams,
+  OutsideApproveResult,
+  OutsideListParams,
+  OutsideListResult,
+  OutsideRemoveParams,
+  OutsideRemoveResult,
+} from "./outside.ts";
+import {
   AuthenticateParams,
   AuthenticateResult,
   InitializeParams,
@@ -176,6 +184,9 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "clients.add": { params: ClientsAddParams, result: ClientsAddResult, direction: "request" },
   "clients.revoke": { params: ClientsRevokeParams, result: ClientsRevokeResult, direction: "request" },
   "clients.rename": { params: ClientsRenameParams, result: ClientsRenameResult, direction: "request" },
+  "outside.list": { params: OutsideListParams, result: OutsideListResult, direction: "request" },
+  "outside.approve": { params: OutsideApproveParams, result: OutsideApproveResult, direction: "request" },
+  "outside.remove": { params: OutsideRemoveParams, result: OutsideRemoveResult, direction: "request" },
   "event": { params: EventParams, direction: "notification" },
   "delta": { params: DeltaParams, direction: "notification" },
   "export.chunk": { params: ExportChunkParams, direction: "notification" },

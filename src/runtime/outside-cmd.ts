@@ -1,0 +1,85 @@
+import type { DaemonClient } from "../client/types.ts";
+import type { OutsideListResult } from "../protocol/outside.ts";
+import { connectDaemon } from "./daemon-connect.ts";
+import { EXIT_CODES } from "./exec/exec.ts";
+import { ttyConfirm } from "./land.ts";
+import { KOICHI_VERSION } from "./version.ts";
+
+export interface OutsideIO {
+  stdout(data: string): void;
+  stderr(data: string): void;
+  /** Must be answered by a person at a terminal; false when there is none. */
+  confirm(question: string): Promise<boolean>;
+}
+
+const USAGE = "usage: cli.ts outside <list [--json] | approve <kind> <name> | remove <kind> <name>> [--project-root dir] [--state-dir dir]";
+
+const PROCESS_IO: OutsideIO = {
+  stdout: (s) => process.stdout.write(s),
+  stderr: (s) => process.stderr.write(s),
+  confirm: ttyConfirm,
+};
+
+async function list(client: DaemonClient, projectRoot: string, json: boolean, io: OutsideIO): Promise<void> {
+  const res = await client.request<OutsideListResult>("outside.list", { projectRoot });
+  if (json) {
+    io.stdout(`${JSON.stringify(res, null, 2)}\n`);
+    return;
+  }
+  const blocks = res.items.map((item) => [`[${item.state}]`, ...item.card.map((line) => `  ${line}`)].join("\n"));
+  const defined = new Set(res.items.map((i) => `${i.kind} ${i.name}`));
+  for (const a of res.approvals) {
+    if (!defined.has(`${a.kind} ${a.name}`)) blocks.push(`[approved, not set up here]\n  ${a.kind} ${a.name}, by ${a.by} at ${a.at}`);
+  }
+  io.stdout(`${blocks.length > 0 ? blocks.join("\n\n") : "no outside programs are set up here"}\n`);
+  for (const error of res.errors) io.stderr(`error: ${error}\n`);
+}
+
+async function approve(client: DaemonClient, projectRoot: string, kind: string, name: string, io: OutsideIO): Promise<void> {
+  const res = await client.request<OutsideListResult>("outside.list", { projectRoot });
+  const item = res.items.find((i) => i.kind === kind && i.name === name);
+  if (!item) throw new Error(`no ${kind} named ${name} is set up here`);
+  io.stdout(`${item.card.join("\n")}\n`);
+  if (item.state === "approved") {
+    io.stdout("already approved\n");
+    return;
+  }
+  if (item.hash === undefined) throw new Error("it cannot be approved until it can start");
+  if (!(await io.confirm(`Approve ${kind} ${name}?`))) throw new Error("not approved; a person must answer y at a terminal");
+  await client.request("outside.approve", { projectRoot, kind, name, hash: item.hash });
+  io.stdout(`approved ${kind} ${name}\n`);
+}
+
+export async function runOutsideCommand(
+  argv: string[],
+  opts: { stateDir?: string; projectRoot: string; io?: OutsideIO },
+): Promise<{ exitCode: number; output: unknown }> {
+  const io = opts.io ?? PROCESS_IO;
+  const words: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--state-dir" || argv[i] === "--project-root") i++;
+    else if (!argv[i]!.startsWith("--")) words.push(argv[i]!);
+  }
+  const [sub, kind, name] = words;
+  const failed = { exitCode: EXIT_CODES.ERROR, output: undefined };
+  if (!(sub === "list" || ((sub === "approve" || sub === "remove") && kind && name))) {
+    io.stderr(`error: ${USAGE}\n`);
+    return failed;
+  }
+  let client: DaemonClient | null = null;
+  try {
+    client = await connectDaemon(opts.stateDir, false, undefined, () => {}, { name: "koichi-outside", version: KOICHI_VERSION, kind: "human" });
+    if (sub === "list") await list(client, opts.projectRoot, argv.includes("--json"), io);
+    else if (sub === "approve") await approve(client, opts.projectRoot, kind!, name!, io);
+    else {
+      const { removed } = await client.request<{ removed: number }>("outside.remove", { kind, name });
+      io.stdout(removed > 0 ? `removed the approval of ${kind} ${name}\n` : `${kind} ${name} was not approved\n`);
+    }
+    return { exitCode: EXIT_CODES.SUCCESS, output: undefined };
+  } catch (e) {
+    io.stderr(`error: ${e instanceof Error ? e.message : String(e)}\n`);
+    return failed;
+  } finally {
+    await client?.close().catch(() => undefined);
+  }
+}

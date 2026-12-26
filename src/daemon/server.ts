@@ -8,6 +8,7 @@ import { defaultStateDir } from "../core/state-dir.ts";
 import type { Connection } from "./connection.ts";
 import { createConnection } from "./connection.ts";
 import { createDispatcher } from "./dispatch.ts";
+import type { OutsideItemSource } from "./outside-methods.ts";
 import { resolveDaemonEndpoint } from "./endpoint.ts";
 import { Fanout } from "./fanout.ts";
 import type { Provider } from "../providers/types.ts";
@@ -36,6 +37,7 @@ export interface DaemonOptions {
   pollMs?: number;
   providerFactory?: () => Provider;
   catalog: ToolCatalog;
+  outsideItems?: OutsideItemSource;
   requireAuth?: boolean;
   keyBackend?: KeyBackend;
   unauthTimeoutMs?: number;
@@ -83,6 +85,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     stateDir,
     catalog,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
+    ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
     get clients() {
       return daemonAuth ? daemonAuth.clients : null;
     },

@@ -65,6 +65,9 @@ const PARAM_SAMPLES: Record<string, unknown> = {
   "clients.add": { name: "local", kind: "human", scopes: ["read"], publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
   "clients.revoke": { client: "c-1" },
   "clients.rename": { client: "c-1", name: "renamed" },
+  "outside.list": { projectRoot: "/work/proj" },
+  "outside.approve": { projectRoot: "/work/proj", kind: "mcp-server", name: "docs", hash: "a".repeat(64) },
+  "outside.remove": { kind: "mcp-server", name: "docs" },
   "event": {
     sessionId: "s-1",
     cursor: 0,
@@ -166,6 +169,9 @@ const RESULT_SAMPLES: Record<string, unknown> = {
       createdAt: "2026-01-01T00:00:00.000Z",
     },
   },
+  "outside.list": { items: [{ kind: "mcp-server", name: "docs", state: "new", hash: "a".repeat(64), card: ["mcp-server docs"] }], approvals: [], errors: [] },
+  "outside.approve": { approval: { kind: "mcp-server", name: "docs", hash: "a".repeat(64), by: "local", at: "2026-01-01T00:00:00.000Z" } },
+  "outside.remove": { removed: 1 },
   "clients.revoke": { clientId: "c-1" },
   "clients.rename": {
     client: {

@@ -94,7 +94,7 @@ export function assertProjectAccess(method: string, params: unknown, ctx: Connec
     }
     return;
   }
-  if (method === "runs.start" && typeof rec["projectRoot"] === "string") {
+  if ((method === "runs.start" || method === "outside.list" || method === "outside.approve") && typeof rec["projectRoot"] === "string") {
     if (!isInsideProjects(rec["projectRoot"], projects)) {
       throw jsonRpcError(ERROR_CODES.forbidden_scope, `project root ${rec["projectRoot"]} is outside this client's projects`);
     }

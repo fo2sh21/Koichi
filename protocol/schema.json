@@ -2862,6 +2862,251 @@
         "type": "object"
       }
     },
+    "outside.approve": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "hash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "hook",
+              "mcp-server",
+              "skill",
+              "guide"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectRoot",
+          "kind",
+          "name",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "approval": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "by": {
+                "type": "string"
+              },
+              "hash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "hook",
+                  "mcp-server",
+                  "skill",
+                  "guide"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "hash",
+              "by",
+              "at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "approval"
+        ],
+        "type": "object"
+      }
+    },
+    "outside.list": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "projectRoot": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectRoot"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "at": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string"
+                },
+                "hash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "hook",
+                    "mcp-server",
+                    "skill",
+                    "guide"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "hash",
+                "by",
+                "at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "card": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "hash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "hook",
+                    "mcp-server",
+                    "skill",
+                    "guide"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "new",
+                    "changed",
+                    "approved",
+                    "broken"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "state",
+                "card"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "approvals",
+          "errors"
+        ],
+        "type": "object"
+      }
+    },
+    "outside.remove": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "hook",
+              "mcp-server",
+              "skill",
+              "guide"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "removed": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      }
+    },
     "permissions.list": {
       "direction": "request",
       "params": {

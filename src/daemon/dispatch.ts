@@ -16,6 +16,8 @@ import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
+import { OutsideApprovals } from "../outside/approvals.ts";
+import { handleOutsideMethod, type OutsideItemSource } from "./outside-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
 import { handleDiffGet } from "./diff.ts";
 import { handleFilesRead } from "./files-read.ts";
@@ -33,6 +35,7 @@ export interface DispatcherOptions {
   stateDir: string;
   providerFactory?: () => Provider;
   catalog: ToolCatalog;
+  outsideItems?: OutsideItemSource;
   clients?: ClientStore | null;
   closeClient?: (clientId: string) => void;
   markClientRevoked?: (clientId: string) => void;
@@ -49,6 +52,7 @@ export interface Dispatcher {
 export function createDispatcher(opts: DispatcherOptions): Dispatcher {
   const owned = new Map<string, Map<string, Set<number>>>();
   const revokedClients = new Set<string>();
+  const outsideApprovals = new OutsideApprovals(opts.stateDir);
   function markClientRevoked(clientId: string): void {
     revokedClients.add(clientId);
   }
@@ -113,6 +117,9 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleClientsMethod(method, params, ctx, { ...opts, markClientRevoked });
       }
       assertProjectAccess(method, params, ctx, deps);
+      if (method.startsWith("outside.")) {
+        return handleOutsideMethod(method, params, ctx, { approvals: outsideApprovals, ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}) });
+      }
       if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);
       if (method === "diff.get") return handleDiffGet(params, deps);
