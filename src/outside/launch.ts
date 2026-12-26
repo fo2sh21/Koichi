@@ -7,9 +7,12 @@ import { childEnv } from "../tools/run_cmd/env.ts";
 import type { OutsideApprovals } from "./approvals.ts";
 import { envWithoutRoots, inspectItem, type Inspected } from "./inspect.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "./item.ts";
-import { OutsideProcess } from "./process.ts";
+import { OutsideProcess, OutsideProcessError } from "./process.ts";
 
 export const START_LIMIT_MS = 8_000;
+export const RUN_LIMIT_MS = 8_000;
+export const RUN_OUTPUT_LIMIT_BYTES = 1024 * 1024;
+const RUN_REASON_MAX_CHARS = 300;
 const RECHECK_MS = 2_000;
 
 function throughLinks(path: string): string {
@@ -41,6 +44,26 @@ export interface StartOptions {
   projectRoot: string;
   startLimitMs?: number;
   onOutput(chunk: Buffer): void;
+}
+
+export interface RunOptions {
+  sessionId: string;
+  projectRoot: string;
+  limitMs?: number;
+  maxOutputBytes?: number;
+  signal?: AbortSignal;
+}
+
+export interface RunResult {
+  readonly stdout: string;
+  readonly hash: string;
+}
+
+function shortRunReason(item: OutsideItem, code: number | null, endReason: string | null, stderrTail: string): string {
+  const flat = stderrTail.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+  const tail = flat.length > RUN_REASON_MAX_CHARS ? `${flat.slice(0, RUN_REASON_MAX_CHARS)}…` : flat;
+  const status = code !== null ? `exited with code ${code}` : endReason ?? "did not finish cleanly";
+  return tail.length > 0 ? `${item.kind} ${item.name} ${status}: ${tail}` : `${item.kind} ${item.name} ${status}`;
 }
 
 interface Running {
@@ -77,6 +100,47 @@ export class OutsideLauncher {
   }
 
   start(item: OutsideItem, opts: StartOptions): OutsideProcess {
+    return this.spawnChecked(item, opts).process;
+  }
+
+  /** Runs an approved program once, collects stdout only up to the byte and time limits, and requires exit code 0. */
+  async run(item: OutsideItem, opts: RunOptions): Promise<RunResult> {
+    if (opts.signal?.aborted) throw new OutsideProcessError("cancelled");
+    const limitMs = opts.limitMs ?? RUN_LIMIT_MS;
+    const maxOutputBytes = opts.maxOutputBytes ?? RUN_OUTPUT_LIMIT_BYTES;
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const { process: proc, hash } = this.spawnChecked(item, {
+      sessionId: opts.sessionId,
+      projectRoot: opts.projectRoot,
+      startLimitMs: limitMs,
+      onOutput: (chunk) => {
+        if (bytes + chunk.length > maxOutputBytes) return;
+        bytes += chunk.length;
+        chunks.push(chunk);
+      },
+    });
+    proc.ready();
+    const onAbort = () => {
+      void proc.stop("cancelled");
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await proc.call(proc.exited, { limitMs, stallMs: limitMs, maxOutputBytes });
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      await proc.stop(reason);
+      throw new OutsideProcessError(`${item.kind} ${item.name} stopped: ${reason}`);
+    } finally {
+      opts.signal?.removeEventListener("abort", onAbort);
+    }
+    if (proc.exitCode !== 0) {
+      throw new OutsideProcessError(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()));
+    }
+    return { stdout: Buffer.concat(chunks).toString("utf8"), hash };
+  }
+
+  private spawnChecked(item: OutsideItem, opts: StartOptions): { process: OutsideProcess; hash: string } {
     if (this.closed) throw new OutsideItemError("Koichi is shutting down");
     // From here to the start nothing may wait: what was checked is what starts.
     const seen = this.approvedNow(item, opts.projectRoot);
@@ -105,7 +169,7 @@ export class OutsideLauncher {
       if (this.running.size === 0) this.stopRecheck();
     });
     this.startRecheck();
-    return started;
+    return { process: started, hash: seen.hash };
   }
 
   stopSession(sessionId: string): Promise<void> {
