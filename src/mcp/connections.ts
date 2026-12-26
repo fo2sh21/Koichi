@@ -122,6 +122,11 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         ...(callCtx.signal ? { signal: callCtx.signal } : {}),
         ...(clientLimits ? { limits: clientLimits } : {}),
       });
+      const current = refreshApproval(entry, callCtx.projectRoot);
+      if (current === null || current !== approved) {
+        await terminateMcpClient(client).catch(() => {});
+        throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+      }
       if (serviceClosed) {
         await client.close().catch(() => {});
         throw new Error("Koichi is shutting down.");
