@@ -1,3 +1,5 @@
+import { secretsPossiblyIn } from "./scrub-prefilter.ts";
+
 export interface EncodedSpan {
   start: number;
   end: number;
@@ -117,7 +119,7 @@ function matchSpans(decoded: string, patterns: readonly RegExp[], loaded: Readon
       out.push({ start: m.index, end: m.index + m[0].length });
     }
   }
-  for (const secret of loaded) {
+  for (const secret of secretsPossiblyIn(decoded, loaded)) {
     let pos = 0;
     while ((pos = decoded.indexOf(secret, pos)) !== -1) {
       out.push({ start: pos, end: pos + secret.length });

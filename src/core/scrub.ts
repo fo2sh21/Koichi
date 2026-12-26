@@ -1,3 +1,4 @@
+import { secretsPossiblyIn } from "./scrub-prefilter.ts";
 import { SECRET_VALUE_PATTERNS } from "../tools/contracts.ts";
 import { encodedSecretSpans, percentDecodeMapped } from "./scrub-encoded.ts";
 import { findHomeDirSpans, mergeSpans, type Span } from "./scrub-home.ts";
@@ -133,7 +134,7 @@ function collectDirectSpans(
       if (m[0].length === 0) re.lastIndex++;
     }
   }
-  for (const secret of loadedSecrets) {
+  for (const secret of secretsPossiblyIn(text, loadedSecrets)) {
     let pos = 0;
     while ((pos = text.indexOf(secret, pos)) !== -1) {
       const end = pos + secret.length;
