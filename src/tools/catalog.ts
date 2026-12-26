@@ -37,15 +37,53 @@ export interface ToolCatalog {
   withGuide(baseRegistry: ToolRegistry, enabled: boolean): ToolRegistry;
 }
 
+const EXTRA_BUILTINS: ReadonlyMap<string, ToolDef> = new Map(
+  [
+    ...CODE_GRAPH_TOOLS,
+    dependentsTool,
+    ...CONTEXT_TOOLS,
+    ...HISTORY_TOOLS,
+    noteDecisionTool,
+    runScriptTool,
+    skillTool,
+    guideTool,
+  ].map((t) => [t.name, t] as const),
+);
+
+export function findKnownBuiltin(
+  name: string,
+  toolsets: Readonly<Record<string, { readonly tools: readonly ToolDef[] }>> = TOOLSETS,
+): ToolDef | undefined {
+  const baseDef = defaultRegistry().tools.get(name);
+  if (baseDef) return baseDef;
+  const extra = EXTRA_BUILTINS.get(name);
+  if (extra) return extra;
+  for (const set of Object.values(toolsets)) {
+    const match = set.tools.find((t) => t.name === name);
+    if (match) return match;
+  }
+  return undefined;
+}
+
 function keepHidden(from: ToolRegistry, next: ToolRegistry): ToolRegistry {
-  return from.hidden ? Object.freeze({ ...next, hidden: from.hidden }) : next;
+  if (!from.hidden && !from.known) return next;
+  return Object.freeze({
+    ...next,
+    ...(from.hidden ? { hidden: from.hidden } : {}),
+    ...(from.known ? { known: from.known } : {}),
+  });
+}
+
+function withKnown(base: ToolRegistry): ToolRegistry {
+  if (base.known) return base;
+  return Object.freeze({ ...base, known: (name: string) => findKnownBuiltin(name) });
 }
 
 export function createToolCatalog(builtIn: ToolRegistry, added: readonly ToolDef[] = []): ToolCatalog {
-  if (added.length === 0) return catalogOf(builtIn);
+  if (added.length === 0) return catalogOf(withKnown(builtIn));
   const toolsetNames = Object.values(TOOLSETS).flatMap((set) => set.tools.map((t) => t.name));
   assertNoNameClash([...catalogOf(builtIn).knownTools, ...toolsetNames], added);
-  return catalogOf(keepHidden(builtIn, createRegistry([...builtIn.tools.values(), ...added])));
+  return catalogOf(withKnown(keepHidden(builtIn, createRegistry([...builtIn.tools.values(), ...added]))));
 }
 
 function catalogOf(base: ToolRegistry): ToolCatalog {

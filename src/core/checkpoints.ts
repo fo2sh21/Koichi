@@ -45,7 +45,7 @@ import {
   verifyCanonicalExistingChain,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { getTool, type ToolRegistry } from "../tools/registry.ts";
+import { getTool, restoreTool, type ToolRegistry } from "../tools/registry.ts";
 import { type ConstraintSpec } from "../gateway/gateway.ts";
 import {
   loadCompensationContext,
@@ -700,7 +700,7 @@ export async function rollbackToCheckpoint(
         };
         if (p.ok !== true) continue;
         const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-        const def = getTool(registry, toolName);
+        const def = restoreTool(registry, toolName);
         if (def?.tier === "read" || toolName === "read_file") continue;
         const rev: Reversibility = p.reversibility ?? def?.reversibility ?? (def ? "reversible" : "irreversible");
         if (rev === "irreversible") {
@@ -1012,7 +1012,7 @@ export async function rollbackToCheckpoint(
           const p = JSON.parse(e.payload) as { ok?: unknown; targetHash?: unknown; effectClass?: unknown; tool?: unknown };
           if (p.ok !== true) continue;
           const toolName = typeof p.tool === "string" ? p.tool : "";
-          const def = getTool(registry, toolName);
+          const def = restoreTool(registry, toolName);
           if (toolName === "read_file" || def?.tier === "read" || (def !== undefined && p.effectClass === "read")) continue;
           if (typeof p.targetHash === "string") writtenSincePrior.add(p.targetHash);
         } catch {}

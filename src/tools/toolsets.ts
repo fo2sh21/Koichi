@@ -35,7 +35,12 @@ export function effectiveRegistry(base: ToolRegistry, active: readonly string[])
     }
   }
   const next = createRegistry(defs);
-  return base.hidden ? Object.freeze({ ...next, hidden: base.hidden }) : next;
+  if (!base.hidden && !base.known) return next;
+  return Object.freeze({
+    ...next,
+    ...(base.hidden ? { hidden: base.hidden } : {}),
+    ...(base.known ? { known: base.known } : {}),
+  });
 }
 
 export function activeRegistry(base: ToolRegistry, active: readonly string[] | undefined): ToolRegistry {

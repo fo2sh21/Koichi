@@ -7,7 +7,7 @@ import {
   type LogEvent,
 } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
-import { getTool, type ToolRegistry } from "../../tools/registry.ts";
+import { restoreTool, type ToolRegistry } from "../../tools/registry.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import type { ConstraintSpec } from "../../gateway/gateway.ts";
 import { sessionTurnRuns } from "../session-projections.ts";
@@ -163,7 +163,7 @@ export async function restoreSessionToCheckpoint(
       }
       if (p.ok !== true) continue;
       const toolName = typeof p.tool === "string" ? p.tool : "unknown";
-      const def = getTool(registry, toolName);
+      const def = restoreTool(registry, toolName);
       if (def?.tier === "read" || toolName === "read_file") continue;
       if (def?.mcp !== undefined) {
         extraFlags.push({ kind: "opaque", tool: toolName, seq: e.seq, runId: t.runId });
