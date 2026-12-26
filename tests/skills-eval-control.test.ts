@@ -41,6 +41,7 @@ function line(p: Partial<RunLine> & { row: 1 | 2; task: string; arm: string; rep
     checksPassed: 0,
     checksTotal: 1,
     opened: [],
+    openedByRead: [],
     hinted: [],
     firstOpenedRight: null,
     needless: false,

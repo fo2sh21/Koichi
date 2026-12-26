@@ -186,6 +186,7 @@ export async function runOne(planned: PlannedRun, ctx: RunContext): Promise<OneR
         checksPassed: grade.passed,
         checksTotal: grade.total,
         opened,
+        openedByRead: facts.openedByRead,
         hinted: facts.hinted,
         firstOpenedRight: task.skill === null ? null : opened[0] === task.skill,
         needless: task.skill === null ? opened.length > 0 : opened.some((name) => name !== task.skill),

@@ -40,6 +40,7 @@ export interface RunLine {
   checksPassed: number;
   checksTotal: number;
   opened: string[];
+  openedByRead: string[];
   hinted: string[];
   firstOpenedRight: boolean | null;
   needless: boolean;
@@ -221,6 +222,7 @@ export interface DbFacts {
   tokensOut: number;
   modelCalls: number;
   opened: string[];
+  openedByRead: string[];
   hinted: string[];
   readSwitchedOff: number;
   readSwitchedOffRefused: number;
@@ -235,6 +237,7 @@ const EMPTY_FACTS: DbFacts = {
   tokensOut: 0,
   modelCalls: 0,
   opened: [],
+  openedByRead: [],
   hinted: [],
   readSwitchedOff: 0,
   readSwitchedOffRefused: 0,
@@ -266,6 +269,8 @@ function partnerPattern(name: string): RegExp {
   return new RegExp(`(^|[^a-z0-9_-])${escaped}($|[^a-z0-9_-])`, "i");
 }
 
+const SKILL_FILE = /[\\/]skills[\\/]+([a-z0-9-]+)[\\/]+SKILL\.md/i;
+
 function terminalError(rows: EventRow[]): string | null {
   let error: string | null = null;
   for (const row of rows) {
@@ -287,10 +292,11 @@ function readDbFactsOnce(dbPath: string, partnerName: string | null): DbFacts {
     const rows = db
       .query("SELECT id, actor, kind, payload, tokens_in, tokens_out, cost_usd, parent_id FROM events ORDER BY id ASC")
       .all() as EventRow[];
-    const facts: DbFacts = { ...EMPTY_FACTS, readable: true, opened: [], hinted: [] };
+    const facts: DbFacts = { ...EMPTY_FACTS, readable: true, hinted: [] };
     let cost = 0;
     let costUnknown = false;
     const touched: number[] = [];
+    const uses: Array<{ name: string; proposal: number | null }> = [];
     const deniedProposals = new Set<number>();
     const partnerRe = partnerName === null ? null : partnerPattern(partnerName);
     for (const row of rows) {
@@ -317,12 +323,16 @@ function readDbFactsOnce(dbPath: string, partnerName: string | null): DbFacts {
         if (flagged || (row.kind === "model.turn" && row.actor === "model" && row.cost_usd === null)) costUnknown = true;
       }
       if (row.kind === "skill.opened" && payload?.["who"] === "model" && typeof payload["name"] === "string") {
-        facts.opened.push(payload["name"]);
+        uses.push({ name: payload["name"], proposal: null });
       }
       if (row.kind === "skill.hinted" && Array.isArray(payload?.["names"])) {
         for (const name of payload["names"] as unknown[]) {
           if (typeof name === "string" && !facts.hinted.includes(name)) facts.hinted.push(name);
         }
+      }
+      if (row.kind === "tool.proposed" && payload?.["tool"] === "read_file") {
+        const name = SKILL_FILE.exec(JSON.stringify(payload["args"] ?? {}))?.[1];
+        if (name !== undefined) uses.push({ name, proposal: row.id });
       }
       if (row.kind === "tool.proposed" && partnerRe !== null) {
         const args = JSON.stringify(payload?.["args"] ?? {});
@@ -333,6 +343,9 @@ function readDbFactsOnce(dbPath: string, partnerName: string | null): DbFacts {
       }
       if (row.kind === "tool.denied" && typeof row.parent_id === "number") deniedProposals.add(row.parent_id);
     }
+    const done = uses.filter((use) => use.proposal === null || !deniedProposals.has(use.proposal));
+    facts.opened = done.map((use) => use.name);
+    facts.openedByRead = done.filter((use) => use.proposal !== null).map((use) => use.name);
     facts.readSwitchedOff = touched.length;
     facts.readSwitchedOffRefused = touched.filter((id) => deniedProposals.has(id)).length;
     facts.costUsd = costUnknown ? null : cost;
