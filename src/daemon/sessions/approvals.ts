@@ -169,7 +169,12 @@ export async function respondApproval(
   }
   const turn = session.turn;
   if (!turn) return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
-  const humanOnly = isHumanOnlyAsk(pend, sessionRegistry(deps, session));
+  const amendProposal = pend.kind === "amendment" ? readProposalArgs(deps.db, pend.proposalEventId) : null;
+  const humanOnly = isHumanOnlyAsk(pend, sessionRegistry(deps, session), {
+    projectRoot: session.projectRoot,
+    stateDir: deps.stateDir,
+    ...(amendProposal ? { args: amendProposal.args } : {}),
+  });
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
     const refused = params.decision === "session" ? repeatRefused : sessionGrantRefusedFor;
@@ -325,9 +330,13 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   const pend = turn?.phase === "waiting" ? turn.pendingAsk : null;
   if (!turn || !pend || (pend.kind !== "tool" && pend.kind !== "amendment")) return false;
   const allow = session.sessionAllows.get(pend.argHash);
-  if (!allow || (isHumanOnlyAsk(pend, sessionRegistry(deps, session)) && !allow.human)) return false;
-  if ((allow.mcpDefHash !== undefined || pend.mcpDefHash !== undefined) && allow.mcpDefHash !== pend.mcpDefHash) return false;
   const proposal = readProposalArgs(deps.db, pend.proposalEventId);
+  if (!allow || (isHumanOnlyAsk(pend, sessionRegistry(deps, session), {
+    projectRoot: session.projectRoot,
+    stateDir: deps.stateDir,
+    ...(proposal ? { args: proposal.args } : {}),
+  }) && !allow.human)) return false;
+  if ((allow.mcpDefHash !== undefined || pend.mcpDefHash !== undefined) && allow.mcpDefHash !== pend.mcpDefHash) return false;
   if (!proposal || repeatRefused(sessionRegistry(deps, session), pend, proposal)) return false;
   ensureTurnExecBase(deps, session, turn);
   const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };

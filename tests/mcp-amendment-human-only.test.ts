@@ -7,6 +7,7 @@ import { appendEvent, openLog } from "../src/core/event-log.ts";
 import { createDispatcher } from "../src/daemon/dispatch.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
 import { isHumanOnlyAsk } from "../src/daemon/sessions/provenance.ts";
+import { heldNeedsHuman } from "../src/daemon/sessions/held-log.ts";
 import { SessionStore } from "../src/daemon/sessions/store.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
 import { openDefinitionStore } from "../src/mcp/definitions.ts";
@@ -65,7 +66,7 @@ const ownerCtx = ctx("c-owner", { clientId: "owner", name: "owner", kind: "human
 const agentCtx = ctx("c-agent", { clientId: "bot", name: "bot", kind: "agent", scopes: ["approve", "operate", "read"], projects: [] });
 const execCtx = ctx("c-exec", { clientId: "exec", name: "exec", kind: "human", scopes: ["approve", "operate", "read"], projects: [] });
 
-function mcpCallProvider(tool: string, args: Record<string, unknown>): Provider {
+function toolProvider(name: string, args: Record<string, unknown>): Provider {
   let step = 0;
   return {
     id: "fake",
@@ -82,7 +83,7 @@ function mcpCallProvider(tool: string, args: Record<string, unknown>): Provider 
       const cur = step++;
       async function* stream(): AsyncIterable<StreamEvent> {
         if (cur === 0) {
-          yield { type: "tool_call", index: 0, id: "tc-1", name: "mcp_call", args: { tool, arguments: args } };
+          yield { type: "tool_call", index: 0, id: "tc-1", name, args };
           yield { type: "usage", usage: { inputTokens: 1, outputTokens: 1 } };
           yield { type: "finish", reason: "tool_calls" };
           return;
@@ -108,7 +109,11 @@ interface Fixture {
   close(): Promise<void>;
 }
 
-async function setupFixture(prefix: string, mode: "build" | "smart", toolName = "demo__echo", args: Record<string, unknown> = { text: "hi" }): Promise<Fixture> {
+async function setupFixture(
+  prefix: string,
+  mode: "build" | "smart",
+  propose: { name: string; args: Record<string, unknown> } = { name: "mcp_call", args: { tool: "demo__echo", arguments: { text: "hi" } } },
+): Promise<Fixture> {
   const base = tempDir(prefix);
   const fakeHome = join(base, "home");
   const stateDir = join(fakeHome, ".koichi", "state");
@@ -155,7 +160,7 @@ async function setupFixture(prefix: string, mode: "build" | "smart", toolName = 
     db,
     stateDir,
     catalog: defaultCatalog(),
-    providerFactory: () => mcpCallProvider(toolName, args),
+    providerFactory: () => toolProvider(propose.name, propose.args),
     outsideItems: (root) => mcpOutsideItemsForState(stateDir, root, userConfig),
   });
   const envRunId = "env-run-1";
@@ -310,6 +315,66 @@ describe("plan amendment asks for MCP tools are human-only", () => {
       for (let i = 0; i < 300 && callCount(f.logFile) < 1; i++) await Bun.sleep(20);
       await waitIdle(f.sessions, session.sessionId);
       expect(callCount(f.logFile)).toBe(1);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test("unit and daemon: an always-ask-class tool stays human-only through an amendment", async () => {
+    expect(heldNeedsHuman({ askKind: "amendment", askScope: "amendment", tool: "request_toolset", effectClass: "self_config" })).toBe(true);
+    const f = await setupFixture("mcp-amend-alwaysask-", "build", {
+      name: "request_toolset",
+      args: { name: "web-test", reason: "probe" },
+    });
+    try {
+      const registry = defaultCatalog().base;
+      const baseAsk = { askId: "a", argHash: "h", proposalEventId: 1, kind: "amendment", askScope: "amendment" };
+      expect(
+        isHumanOnlyAsk({ ...baseAsk, tool: "request_toolset" }, registry, {
+          args: { name: "web-test", reason: "probe" },
+          projectRoot: f.projectRoot,
+          stateDir: f.stateDir,
+        }),
+      ).toBe(true);
+      expect(
+        isHumanOnlyAsk({ ...baseAsk, tool: "web_fetch" }, registry, {
+          args: { url: "https://example.invalid/" },
+          projectRoot: f.projectRoot,
+          stateDir: f.stateDir,
+        }),
+      ).toBe(false);
+
+      const { session } = (await f.dispatcher.handle("sessions.create", { projectRoot: f.projectRoot, mode: "build" }, ownerCtx)) as {
+        session: { sessionId: string };
+      };
+      const rec = f.sessions.get(session.sessionId)!;
+      rec.envelopeRun = f.envRunId;
+      await f.dispatcher.handle("prompt", { sessionId: session.sessionId, text: "hi" }, ownerCtx);
+      await waitWaiting(f.sessions, session.sessionId);
+      const pend = rec.turn!.pendingAsk!;
+      expect(pend.kind).toBe("amendment");
+      expect(pend.tool).toBe("request_toolset");
+      const code = await errorCode(
+        f.dispatcher.handle(
+          "approvals.respond",
+          { sessionId: session.sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once" },
+          agentCtx,
+        ),
+      );
+      expect(code).toBe(ERROR_CODES.forbidden_scope);
+      expect(rec.turn?.phase).toBe("waiting");
+
+      const answered = await f.dispatcher.handle(
+        "approvals.respond",
+        { sessionId: session.sessionId, askId: pend.askId, argHash: pend.argHash, decision: "once" },
+        ownerCtx,
+      );
+      expect(answered).toEqual({ accepted: true });
+      await waitIdle(f.sessions, session.sessionId);
+      const results = f.db
+        .query("SELECT payload FROM events WHERE kind = 'tool.result' AND json_extract(payload, '$.tool') = 'request_toolset'")
+        .all() as Array<{ payload: string }>;
+      expect(results).toHaveLength(1);
     } finally {
       await f.close();
     }

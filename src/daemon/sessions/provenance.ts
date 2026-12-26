@@ -1,6 +1,8 @@
 import type { ConnectionContext } from "../connection.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { MCP_CALL_TOOL, MCP_NAME_SEPARATOR, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
+import { classifyContext, runClassify } from "../../gateway/classify.ts";
+import { ALWAYS_ASK_EFFECT_CLASSES, type EffectClass, type ToolDef } from "../../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { PendingAsk } from "./store.ts";
 
@@ -52,15 +54,47 @@ function isMcpOrMissingMcpTool(tool: string, registry?: ToolRegistry): boolean {
   return tool.includes(MCP_NAME_SEPARATOR);
 }
 
-export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry): boolean {
+export interface HumanOnlyAskHint {
+  args?: unknown;
+  projectRoot?: string;
+  stateDir?: string;
+  effectClass?: string;
+}
+
+function normalAlwaysAsks(def: ToolDef, hint?: HumanOnlyAskHint): boolean {
+  let effectClass: string | undefined = hint?.effectClass;
+  let readOnly = false;
+  if (effectClass === undefined) {
+    if (!def.classify) {
+      effectClass = def.effectClass;
+    } else if (hint && hint.args !== undefined && hint.projectRoot !== undefined) {
+      const out = runClassify(def, hint.args, classifyContext(hint.projectRoot, { ...(hint.stateDir ? { stateDir: hint.stateDir } : {}) }));
+      if (!("classification" in out)) return false;
+      effectClass = out.classification.effectClass;
+      readOnly = out.classification.readOnly;
+    } else {
+      return def.classifyRange
+        ? def.classifyRange.some((cls) => ALWAYS_ASK_EFFECT_CLASSES.has(cls))
+        : def.effectClass !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(def.effectClass);
+    }
+  }
+  if (!effectClass || !ALWAYS_ASK_EFFECT_CLASSES.has(effectClass as EffectClass)) return false;
+  return !(effectClass === "network_call" && readOnly);
+}
+
+export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?: HumanOnlyAskHint): boolean {
   if (pend.kind === "ask_node") return true;
   if (pend.kind === "amendment") {
+    if (pend.outsideItem !== undefined || pend.mcpDefHash !== undefined) return true;
     if (pend.tool !== undefined) {
       if (READ_PATH_TOOLS.has(pend.tool)) return true;
       if (pend.outsideRoot === true && WRITE_PATH_TOOLS.has(pend.tool)) return true;
       if (isMcpOrMissingMcpTool(pend.tool, registry)) return true;
+      if (hint?.effectClass !== undefined && ALWAYS_ASK_EFFECT_CLASSES.has(hint.effectClass as EffectClass)) return true;
+      const def = registry ? getTool(registry, pend.tool) : undefined;
+      if (def !== undefined && def.mcp === undefined && normalAlwaysAsks(def, hint)) return true;
     }
-    return pend.mcpDefHash !== undefined;
+    return false;
   }
   if (pend.kind !== "tool") return false;
   return pend.askScope !== undefined && HUMAN_ONLY_ASK_SCOPES.has(pend.askScope);
