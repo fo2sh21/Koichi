@@ -4,6 +4,14 @@ import { killProcessTree } from "../tools/run_cmd/kill.ts";
 const STDERR_KEEP = 16_384;
 const OUTPUT_GRACE_MS = 500;
 const STOP_WAIT_MS = 5_000;
+const IDLE_LIMIT_BYTES = 8 * 1024 * 1024;
+const IDLE_LIMIT_WINDOW_MS = 60_000;
+const IDLE_LIMIT_REASON = "wrote more than 8 MB of output in a minute outside a call";
+
+interface OutputWatcher {
+  stdout(bytes: number): void;
+  stderr(bytes: number): void;
+}
 
 export interface ProcessSpec {
   file: string;
@@ -30,7 +38,9 @@ export class OutsideProcess {
   private readonly child: ChildProcess;
   private readonly startTimer: ReturnType<typeof setTimeout>;
   private readonly waiting = new Set<(error: OutsideProcessError) => void>();
-  private readonly outputListeners = new Set<(bytes: number) => void>();
+  private readonly watchers = new Set<OutputWatcher>();
+  private readonly idleWindow: Array<{ at: number; bytes: number }> = [];
+  private idleBytes = 0;
   private stderr = Buffer.alloc(0);
   private ended: string | null = null;
   private stopping: Promise<void> | null = null;
@@ -67,12 +77,23 @@ export class OutsideProcess {
     });
     this.child.stdin!.on("error", () => {});
     this.child.stdout!.on("data", (chunk: Buffer) => {
-      for (const listener of this.outputListeners) listener(chunk.length);
+      if (this.ended !== null) return;
+      if (this.watchers.size > 0) {
+        for (const watcher of this.watchers) watcher.stdout(chunk.length);
+      } else if (this.overIdleLimit(chunk.length)) {
+        void this.stop(IDLE_LIMIT_REASON);
+        return;
+      }
       if (this.ended === null) spec.onOutput(chunk);
     });
     this.child.stderr!.on("data", (chunk: Buffer) => {
       this.stderr = Buffer.concat([this.stderr, chunk]).subarray(-STDERR_KEEP);
-      for (const listener of this.outputListeners) listener(0);
+      if (this.ended !== null) return;
+      if (this.watchers.size > 0) {
+        for (const watcher of this.watchers) watcher.stderr(chunk.length);
+      } else if (this.overIdleLimit(chunk.length)) {
+        void this.stop(IDLE_LIMIT_REASON);
+      }
     });
     this.startTimer = setTimeout(() => void this.stop(`did not start within ${spec.startLimitMs} ms`), spec.startLimitMs);
   }
@@ -112,22 +133,39 @@ export class OutsideProcess {
     const newStall = () => setTimeout(() => void this.stop(`a call was silent for ${limits.stallMs} ms`), limits.stallMs);
     let stall = newStall();
     let bytes = 0;
-    const onOutput = (n: number): void => {
-      clearTimeout(stall);
-      stall = newStall();
-      bytes += n;
-      if (bytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+    let errBytes = 0;
+    const watcher: OutputWatcher = {
+      stdout: (n) => {
+        clearTimeout(stall);
+        stall = newStall();
+        bytes += n;
+        if (bytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+      },
+      stderr: (n) => {
+        errBytes += n;
+        if (errBytes > limits.maxOutputBytes) void this.stop(`a call returned more than ${limits.maxOutputBytes} bytes`);
+      },
     };
     this.waiting.add(fail);
-    this.outputListeners.add(onOutput);
+    this.watchers.add(watcher);
     try {
       return await Promise.race([answer, failed]);
     } finally {
       clearTimeout(limit);
       clearTimeout(stall);
       this.waiting.delete(fail);
-      this.outputListeners.delete(onOutput);
+      this.watchers.delete(watcher);
     }
+  }
+
+  private overIdleLimit(bytes: number): boolean {
+    const now = Date.now();
+    this.idleWindow.push({ at: now, bytes });
+    this.idleBytes += bytes;
+    while (this.idleWindow.length > 0 && now - this.idleWindow[0]!.at > IDLE_LIMIT_WINDOW_MS) {
+      this.idleBytes -= this.idleWindow.shift()!.bytes;
+    }
+    return this.idleBytes > IDLE_LIMIT_BYTES;
   }
 
   stop(why: string): Promise<void> {
