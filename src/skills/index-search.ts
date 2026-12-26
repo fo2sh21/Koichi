@@ -7,9 +7,9 @@ export interface SimilarSkillPair {
   score: number;
 }
 
-const NAME_WEIGHT = 10;
-const DESCRIPTION_WEIGHT = 5;
-const BODY_WEIGHT = 1;
+export const SKILL_NAME_WEIGHT = 10;
+export const SKILL_DESCRIPTION_WEIGHT = 5;
+export const SKILL_BODY_WEIGHT = 1;
 const DEFAULT_SEARCH_LIMIT = 10;
 const DEFAULT_PAIR_LIMIT = 20;
 const MAX_QUERY_TOKENS = 32;
@@ -17,7 +17,7 @@ const MAX_QUERY_TOKEN_CHARS = 100;
 const MAX_SIMILAR_WORDS = 24;
 const MAX_PAIR_HITS = 50;
 
-const STOPWORDS = new Set(
+export const SKILL_SEARCH_STOPWORDS = new Set(
   (
     "a an the and or but if then than that this these those of to in on for with from by at as is are was were be been being " +
     "it its into your you user users use used uses using when before after over under not no only also any all each per can " +
@@ -82,8 +82,8 @@ export class SkillSearchIndex {
     }
 
     const raw = kept.map((row) => {
-      const nameList = words(row.name).filter((w) => w.length >= 2 && !STOPWORDS.has(w));
-      const descList = words(row.description).filter((w) => w.length >= 2 && !STOPWORDS.has(w));
+      const nameList = words(row.name).filter((w) => w.length >= 2 && !SKILL_SEARCH_STOPWORDS.has(w));
+      const descList = words(row.description).filter((w) => w.length >= 2 && !SKILL_SEARCH_STOPWORDS.has(w));
       const nameWords = new Set(nameList);
       const all = new Set([...nameList, ...descList]);
       return { skill: row.skill, all, nameWords, nameList, descList };
@@ -107,7 +107,7 @@ export class SkillSearchIndex {
     try {
       rows = this.db
         .query(
-          `SELECT rowid AS id, bm25(skill_fts, ${NAME_WEIGHT}, ${DESCRIPTION_WEIGHT}, ${BODY_WEIGHT}) AS score FROM skill_fts WHERE skill_fts MATCH ? ORDER BY score ASC, rowid ASC`,
+          `SELECT rowid AS id, bm25(skill_fts, ${SKILL_NAME_WEIGHT}, ${SKILL_DESCRIPTION_WEIGHT}, ${SKILL_BODY_WEIGHT}) AS score FROM skill_fts WHERE skill_fts MATCH ? ORDER BY score ASC, rowid ASC`,
         )
         .all(expr) as Array<{ id: number; score: number }>;
     } catch {
