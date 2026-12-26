@@ -4,6 +4,7 @@ import { APP_DIR } from "../../core/app-name.ts";
 import { parseSingleFlag } from "../../core/cli-flags.ts";
 import { defaultStateDir } from "../../core/state-dir.ts";
 import { resolveDaemonEndpoint } from "../../daemon/endpoint.ts";
+import { mapMsysWinPath } from "../path-policy.ts";
 import { norm as normPath, sanitizePathInput } from "../paths.ts";
 import { keystoreDenyReason } from "./keystore-deny.ts";
 import { wrappedArgvs } from "./keystore-unwrap.ts";
@@ -157,7 +158,7 @@ function stripWinTrailing(p: string): string {
 }
 
 function canonicalDir(p: string): string {
-  const abs = resolve(stripWinTrailing(p));
+  const abs = resolve(stripWinTrailing(mapMsysWinPath(p)));
   const tail: string[] = [];
   let cur = abs;
   for (;;) {
@@ -225,7 +226,8 @@ export function channelDenyReason(
       if (!sanitizePathInput(flag.value).ok) {
         return "run_cmd may not pass an unsafe --state-dir";
       }
-      const resolved = isAbsolute(flag.value) ? flag.value : resolve(ctx.cwdAbs, flag.value);
+      const mapped = mapMsysWinPath(flag.value);
+      const resolved = isAbsolute(mapped) ? mapped : resolve(ctx.cwdAbs, mapped);
       if (sameDir(resolved, liveDir)) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
       }
