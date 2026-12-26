@@ -159,7 +159,9 @@ describe("skills eval runner controls", () => {
     expect(isProviderFailure("provider_error: HTTP 502")).toBe(true);
     expect(isProviderFailure("repeated_failures: HTTP 500: boom")).toBe(true);
     expect(isProviderFailure("turn failed: network down")).toBe(true);
+    expect(isProviderFailure("Unable to connect. Is the computer able to access the url?")).toBe(true);
     expect(isProviderFailure("turn failed")).toBe(false);
+    expect(isProviderFailure("HTTP 401 unauthorized")).toBe(false);
     expect(isProviderFailure("exec exited with code 3")).toBe(false);
     expect(isProviderFailure(null)).toBe(false);
     const ok = line({ row: 1, task: "relnotes", arm: "with", rep: 1 });

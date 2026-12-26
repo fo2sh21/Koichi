@@ -27,7 +27,7 @@ export function comboKey(item: { row: number; task: string | { id: string }; arm
 
 export function isProviderFailure(error: string | null): boolean {
   if (error === null) return false;
-  return /provider_error|\b429\b|\b5\d\d\b|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|no connection|socket hang up|network|timed out/i.test(error);
+  return /provider_error|\b429\b|\b5\d\d\b|ECONN|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|fetch failed|no connection|unable to connect|connection (?:refused|reset|closed)|socket hang up|network|dns|getaddrinfo|offline|timed out/i.test(error);
 }
 
 export function providerFailureStreak(previous: number, line: Pick<RunLine, "error">, limit = 3): { streak: number; stop: boolean } {
