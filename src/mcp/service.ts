@@ -3,6 +3,7 @@ import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import type { ToolDef } from "../tools/contracts.ts";
+import { wireSchema } from "../tools/registry.ts";
 import { TOOLSETS } from "../tools/toolsets.ts";
 import type { AllowedTools } from "./allowed.ts";
 import { prepareArguments } from "./arguments.ts";
@@ -61,8 +62,8 @@ export interface McpService extends McpSet {
   warnings(): string[];
 }
 
-function toolTokens(def: ToolDef): number {
-  return estimateTokens(JSON.stringify({ name: def.name, description: def.description, inputSchema: def.inputSchema.rawJsonSchema ?? {} }));
+export function toolTokens(def: ToolDef): number {
+  return estimateTokens(JSON.stringify({ type: "function", function: { name: def.name, description: def.description, parameters: wireSchema(def) } }));
 }
 
 export function createMcpSet(opts: CreateMcpSetOptions): McpService {

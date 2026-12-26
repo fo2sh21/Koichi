@@ -53,7 +53,7 @@ import { resumeCodeGraphOpts } from "./resume-code-graph.ts";
 import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
-import { openMcpSetForProject, runWithMcpCleanup } from "./mcp-home.ts";
+import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -621,6 +621,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
           runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts),
         );
       } finally {
+        reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
         await setup.execOpts.guides?.close();
       }
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
@@ -668,6 +669,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         onWarning: (w) => console.error(sanitizeCliText(w)),
       });
       const resumeReg = catalog.withMcp(resumeGuideReg, resumeMcp);
+      const warnResumeMcp = (w: string): void => console.error(sanitizeCliText(w));
+      reportMcpWarnings(resumeMcp, warnResumeMcp);
       const policy = loadProjectPolicy(stateDir, projectRoot, resumeGuideReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
@@ -714,6 +717,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
           }),
         );
       } finally {
+        reportMcpWarnings(resumeMcp, warnResumeMcp);
         await resumeGuides?.close();
       }
       return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };

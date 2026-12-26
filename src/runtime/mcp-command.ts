@@ -15,6 +15,7 @@ import { OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, plainLine, type ItemCard } from "../outside/card.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
+import { openMcpSetForProject } from "./mcp-home.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
 export interface McpCommandIO {
@@ -92,17 +93,33 @@ function fullToolName(server: string, tool: string): string {
   return `${server}${MCP_NAME_SEPARATOR}${tool}`;
 }
 
-function listServers(
+async function listServers(
   config: McpConfig,
   warnings: readonly string[],
   opts: { stateDir: string; projectRoot: string },
   io: McpCommandIO,
-): number {
+): Promise<number> {
   for (const warning of warnings) io.stderr(`warning: ${oneLine(warning)}\n`);
   for (const error of config.errors) io.stderr(`error: ${oneLine(error)}\n`);
   if (config.servers.length === 0) {
     io.stdout("no MCP servers are set up here\n");
     return EXIT_CODES.SUCCESS;
+  }
+  if (config.showInFull.length > 0) {
+    const service = openMcpSetForProject({
+      stateDir: opts.stateDir,
+      projectRoot: opts.projectRoot,
+      userPath: cliUserConfigPath(opts.stateDir),
+      warnings: [],
+    });
+    if (service) {
+      try {
+        service.shownInFull();
+        for (const warning of service.warnings()) io.stderr(`warning: ${oneLine(warning)}\n`);
+      } finally {
+        await service.close();
+      }
+    }
   }
   const approvals = new OutsideApprovals(opts.stateDir);
   const store = openDefinitionStore(opts.stateDir);
@@ -321,7 +338,7 @@ export async function runMcpCommand(
     const warnings: string[] = [];
     const config = loadMcpServers({ userPath: cliUserConfigPath(opts.stateDir), projectRoot: opts.projectRoot, warnings });
     if (sub === "list") {
-      return { exitCode: listServers(config, warnings, opts, io), output: undefined };
+      return { exitCode: await listServers(config, warnings, opts, io), output: undefined };
     }
     const word = rest[0]!;
     if (sub === "allow") return { exitCode: await allowTool(config, opts, word, io), output: undefined };

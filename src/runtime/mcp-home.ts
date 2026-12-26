@@ -9,6 +9,7 @@ import {
   MAX_CONCURRENT_STARTS,
   MAX_PROMPT_SERVERS_TOKENS,
   MAX_SHOWN_IN_FULL_TOKENS,
+  toolTokens,
   type McpService,
 } from "../mcp/service.ts";
 import {
@@ -78,6 +79,25 @@ function reportMcpMessages(warnings: readonly string[], config: McpConfig, onWar
   if (!onWarning) return;
   for (const w of warnings) onWarning(w);
   for (const err of config.errors) onWarning(err);
+}
+
+const reportedWarnings = new WeakMap<object, Set<string>>();
+
+/** Sends each distinct service warning to onWarning once for the life of that service (a run or a session). */
+export function reportMcpWarnings(mcp: object | undefined, onWarning?: (message: string) => void): void {
+  if (!mcp || !onWarning) return;
+  const read = (mcp as { warnings?: () => string[] }).warnings;
+  if (typeof read !== "function") return;
+  let seen = reportedWarnings.get(mcp);
+  if (!seen) {
+    seen = new Set<string>();
+    reportedWarnings.set(mcp, seen);
+  }
+  for (const message of read.call(mcp)) {
+    if (seen.has(message)) continue;
+    seen.add(message);
+    onWarning(message);
+  }
 }
 
 export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | undefined {
@@ -293,7 +313,7 @@ export function createSessionMcp(opts: {
       let overLimit = false;
       for (const { name, def } of candidates) {
         if (clashed.has(name.toLowerCase())) continue;
-        const cost = estimateTokens(JSON.stringify({ name: def.name, description: def.description, inputSchema: def.inputSchema.rawJsonSchema ?? {} }));
+        const cost = toolTokens(def);
         if (overLimit || used + cost > MAX_SHOWN_IN_FULL_TOKENS) {
           overLimit = true;
           warnings.push(`${name}: over the ${MAX_SHOWN_IN_FULL_TOKENS.toLocaleString("en-US")}-token limit for shown-in-full tools, search for it instead`);

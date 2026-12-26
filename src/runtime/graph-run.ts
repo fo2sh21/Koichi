@@ -14,7 +14,7 @@ import type { GraphExecutorOptions, RunAttachment } from "../graph/engine/types.
 import { resolveCliLiveOptions } from "./cli-live.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { loadUserGuides, openGuideSet } from "./guides-home.ts";
-import { openMcpSetForProject } from "./mcp-home.ts";
+import { openMcpSetForProject, reportMcpWarnings } from "./mcp-home.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
@@ -112,6 +112,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       onWarning: warnMcp,
     });
     const registry = input.catalog.withMcp(guideReg, mcp);
+    reportMcpWarnings(mcp, warnMcp);
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
@@ -156,6 +157,7 @@ export function resolveGraphRunSetup(input: GraphRunSetupInput): GraphRunSetupRe
       onWarning: warnMcp,
     });
     const registry = input.catalog.withMcp(guideReg, mcp);
+    reportMcpWarnings(mcp, warnMcp);
     execOpts = {
       mode: execMode,
       ...(smart === true ? { smart: true as const } : {}),
