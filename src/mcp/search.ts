@@ -1,4 +1,4 @@
-import { cleanServerText } from "./server-tool.ts";
+import { cleanServerText, RESOURCE_TOOL_NAME } from "./server-tool.ts";
 import { MCP_NAME_SEPARATOR, type McpRemembered, type McpResourceInfo, type McpToolState } from "./types.ts";
 
 export const MAX_SEARCH_CHARS = 12000;
@@ -277,6 +277,7 @@ function indexResources(entries: readonly McpRemembered[], query: QueryToken[], 
   const seen = new Set<string>();
   for (const remembered of entries) {
     if (serverFilter !== undefined && remembered.server !== serverFilter) continue;
+    if (remembered.tools.some((t) => t.definition.name === RESOURCE_TOOL_NAME)) continue;
     for (const resource of remembered.resources) {
       const key = `${remembered.server}\u0000${resource.uri}`;
       if (seen.has(key)) continue;
