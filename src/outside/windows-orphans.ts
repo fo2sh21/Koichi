@@ -172,18 +172,19 @@ export function selectDescendants(rows: readonly ProcessRow[], rootPid: number, 
     if (list) list.push(row);
     else byParent.set(row.parentPid, [row]);
   }
-  const earliest = startedAt - START_SLACK_MS;
   const chosen: OrphanCandidate[] = [];
   const seen = new Set<number>([rootPid]);
-  const queue: number[] = [rootPid];
+  const queue: Array<{ pid: number; createdAt: number }> = [{ pid: rootPid, createdAt: startedAt }];
   for (let i = 0; i < queue.length; i++) {
-    for (const child of byParent.get(queue[i]!) ?? []) {
+    const parent = queue[i]!;
+    const earliest = parent.createdAt - START_SLACK_MS;
+    for (const child of byParent.get(parent.pid) ?? []) {
       if (seen.has(child.pid)) continue;
       seen.add(child.pid);
-      queue.push(child.pid);
       if (typeof child.createdAt !== "number" || !Number.isFinite(child.createdAt)) continue;
       if (child.createdAt < earliest) continue;
       chosen.push({ pid: child.pid, createdAt: child.createdAt });
+      queue.push({ pid: child.pid, createdAt: child.createdAt });
     }
   }
   return chosen;
