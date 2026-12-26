@@ -30,7 +30,7 @@ export function skillCheckModels(
 export const SKILL_CHECK_CONCURRENCY = 6;
 export const SKILL_CHECK_TIMEOUT_MS = 20_000;
 export const SKILL_PAIR_LIMIT = 20;
-const ESTIMATED_CHECK_COST_USD = 0.1;
+const ESTIMATED_CHECK_COST_USD = 0.15;
 const CHECK_SYSTEM_TOKENS = 1_000;
 
 function boundedConcurrency(rc: RunContext, requested: number, tokensPerCall: number): number {
