@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { entropySeed } from "../../core/clock.ts";
 import { appendEvent, readRun } from "../../core/event-log.ts";
 import { loadTranscriptItem, type TranscriptItem } from "../../core/transcript.ts";
@@ -31,7 +31,6 @@ import { sendBudgetedCall } from "./budgeted-send.ts";
 import { pinnedPrefix } from "./provider-turn.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { stripSkillTextForSummary } from "./skill-reopen.ts";
-import { closeSync, openSync, readSync, statSync } from "node:fs";
 
 export const COMPACTION_PROVISIONAL = { keepTurns: 3, minChars: 2_000, keepTail: 2, targetFraction: 0.5 } as const;
 
