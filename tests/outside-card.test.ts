@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
-import { itemCard } from "../src/outside/card.ts";
+import { itemCard, plainLine } from "../src/outside/card.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
 import { outsideItem } from "../src/outside/item.ts";
 
@@ -98,7 +98,7 @@ describe("the approval card", () => {
           Headers: { Authorization: hdrSecret },
           nested: { deep: { apiKey: deep } },
         },
-        { layer: "project", definedIn: `.koichi/${envSecret}/config.json`, projectRoot: project },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: project },
       ),
     );
     const text = got.lines.join("\n");
@@ -131,11 +131,14 @@ describe("the approval card", () => {
     const item = server("remote-secret", { url: `https://example.com/mcp?key=${secret}`, headers: { Authorization: secret } });
     const crafted = { ...item, run: { type: "http" as const, url: "https://user:pass@example.com/mcp?key=plain" } };
     const text = card(crafted).lines.join("\n");
-    expect(text).toContain("Address: https://example.com/mcp?key=value hidden");
+    expect(text).toContain("Address: https://…@example.com/mcp?key=value hidden");
     expect(text).not.toContain("user");
     expect(text).not.toContain("pass");
     expect(text).not.toContain(secret);
     expect(text).not.toContain("plain");
+
+    const passwordOnly = { ...item, run: { type: "http" as const, url: "https://:pass@example.com/mcp" } };
+    expect(card(passwordOnly).lines.join("\n")).toContain("Address: https://…@example.com/mcp");
   });
 
   test("an argument cannot blur where the next one starts", () => {
@@ -260,6 +263,24 @@ describe("the approval card", () => {
     const pinAt = pinLines.findIndex((line) => line.startsWith("Fixed to: package"));
     expect(pinLines[pinAt]).toBe("Fixed to: package value hidden");
     expect(pinLines[pinAt + 1]).toBe(hiddenWarning(pinItem.definedIn));
+  });
+
+  test("the config path stays readable and escaped even when a value repeats it", () => {
+    const secret = ["path", "secret", "value"].join("-");
+    const definedIn = join(project, ".koichi", `${secret}\u001b[31m`, "config.json");
+    const item = outsideItem(
+      "mcp-server",
+      "path-name",
+      { command: "node", args: ["./server.js", secret], env: { TOKEN: secret } },
+      { layer: "project", definedIn, projectRoot: project },
+    );
+    const lines = card(item).lines;
+    const shown = plainLine(definedIn);
+    expect(lines[1]).toBe(`Defined in: ${shown} (this project)`);
+    const warning = lines.find((line) => line.startsWith("Warning: part of this is hidden"));
+    expect(warning).toBe(
+      `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${shown} before you say yes`,
+    );
   });
 
   test("an oversized card is refused briefly instead of being shown in full", () => {

@@ -254,6 +254,7 @@ function addressLine(raw: string, redactor: Redactor): Shown {
     return shown.text;
   };
   const protocol = keep(url.protocol);
+  const credentials = url.username || url.password ? "…@" : "";
   const host = keep(url.host);
   const pathname = keep(url.pathname);
   const shownQuery = url.search.length > 1
@@ -267,7 +268,7 @@ function addressLine(raw: string, redactor: Redactor): Shown {
       }).join("&")
     : "";
   const hash = keep(url.hash);
-  return { text: `${protocol}//${host}${pathname}${shownQuery}${hash}`, hidden };
+  return { text: `${protocol}//${credentials}${host}${pathname}${shownQuery}${hash}`, hidden };
 }
 
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
@@ -340,13 +341,15 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   const redactor = makeRedactor(item);
   const last = approvals.latest(item.kind, item.name);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
-  const hiddenWarning = `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${redactor.text(item.definedIn).text} before you say yes`;
+  const hiddenWarning = plainLine(
+    `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${item.definedIn} before you say yes`,
+  );
   const settings = Object.entries(item.settings).map(([name, value]) => {
     return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
   });
   const lines = [
     `${item.kind} ${redactor.text(item.name).text}`,
-    `Defined in: ${redactor.text(item.definedIn).text} (${item.layer === "user" ? "your own settings" : "this project"})`,
+    `Defined in: ${plainLine(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
   ];
   for (const line of whatRuns(item, seen, redactor)) {
     lines.push(line.text);
