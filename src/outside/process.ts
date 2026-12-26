@@ -59,6 +59,7 @@ export class OutsideProcess {
   private forcedStop = false;
   private exitHold: Promise<void> | null = null;
   private snapshot: DescendantSnapshot | null = null;
+  private earlyKill: Promise<void> | null = null;
   private wakeGrace: (() => void) | null = null;
   private cleanup: Promise<void> | null = null;
   private readonly startedAt: number;
@@ -245,8 +246,9 @@ export class OutsideProcess {
     this.forcedStop = immediate;
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
-    if (running && this.trackDescendants && this.child.pid !== undefined) {
-      this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
+    if (running && this.child.pid !== undefined) {
+      if (this.trackDescendants) this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
+      if (immediate) this.earlyKill = killProcessTree([this.child.pid]);
     }
     this.fail(why);
     this.exitHold = null;
@@ -258,7 +260,7 @@ export class OutsideProcess {
   private async finishStop(wasRunning: boolean): Promise<void> {
     const pid = this.child.pid;
     const snapshot = this.snapshot;
-    if (snapshot) await this.waitAtMost(snapshot.ready.then(() => {}), STOP_WAIT_MS);
+    if (!this.forcedStop && snapshot) await this.waitAtMost(snapshot.ready.then(() => {}), STOP_WAIT_MS);
     if (!this.forcedStop) {
       if (wasRunning) {
         try {
@@ -268,7 +270,8 @@ export class OutsideProcess {
         if (!this.exitSeen && pid !== undefined) await killProcessTree([pid]);
       }
     } else if (wasRunning && pid !== undefined) {
-      if (!this.exitSeen) await killProcessTree([pid]);
+      if (this.earlyKill) await this.earlyKill;
+      else if (!this.exitSeen) await killProcessTree([pid]);
     }
     await this.waitAtMost(this.exited, STOP_WAIT_MS);
     await Promise.all([this.waitCleanup(), snapshot ? this.stopSnapshotDescendants(snapshot) : Promise.resolve()]);
