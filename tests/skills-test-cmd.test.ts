@@ -312,4 +312,34 @@ describe("skills test command", () => {
     expect(sawEvals).toBe(false);
     expect(out.join("")).toContain("1/1 (100%)");
   });
+
+  test("scrubs fake keys from runner errors, expectations, case ids, skill names and quotes in JSON", async () => {
+    const fakeKey = ["sk-", "live", "0123456789", "abcdef"].join("");
+    const evals = [{ ...baseEval(`case ${fakeKey}`), expectations: [`The answer uses ${fakeKey}`] }];
+    const scenario = setup("user", evals, { name: fakeKey });
+    withInput(scenario);
+    const { io, out } = capture();
+    const res = await runSkillsTestCommand([fakeKey, "--yes", "--json"], {
+      stateDir: scenario.stateDir,
+      projectRoot: scenario.projectRoot,
+      io,
+      deps: {
+        runAgent: async (req) =>
+          req.withSkill
+            ? { ok: false, answer: "", tokens: 0, costUsd: 0, error: `exec failed with key ${fakeKey}` }
+            : { ok: true, answer: `answer ${fakeKey}`, tokens: 1, costUsd: 0 },
+        judge: async () => ({ verdict: "yes", quote: `quoted ${fakeKey}` }),
+      },
+    });
+    expect(res.exitCode).toBe(0);
+    const text = out.join("");
+    expect(text).not.toContain(fakeKey);
+    expect(text).toContain("[REDACTED:VALUE]");
+    const parsed = JSON.parse(text) as Record<string, any>;
+    expect(parsed.skill).not.toContain(fakeKey);
+    expect(parsed.cases[0].id).not.toContain(fakeKey);
+    expect(parsed.cases[0].with.error).not.toContain(fakeKey);
+    expect(parsed.cases[0].with.expectations[0].expectation).not.toContain(fakeKey);
+    expect(parsed.cases[0].with.expectations[0].quote).not.toContain(fakeKey);
+  });
 });

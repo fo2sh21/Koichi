@@ -162,7 +162,7 @@ async function runSide(
       answer: typeof result.answer === "string" ? result.answer : "",
       tokens: Number.isFinite(result.tokens) ? result.tokens : 0,
       costUsd: Number.isFinite(result.costUsd) ? result.costUsd : 0,
-      ...(result.error !== undefined ? { error: result.error } : {}),
+      ...(result.error !== undefined ? { error: cleanError(result.error) } : {}),
     };
   } catch (e) {
     run = { ok: false, answer: "", tokens: 0, costUsd: 0, error: cleanError(e) };
@@ -185,7 +185,7 @@ async function runSide(
     const verdict = normalizeVerdict(judged.verdict);
     const quote = cleanCell(typeof judged.quote === "string" ? judged.quote.slice(0, 200) : "");
     if (verdict === "yes") yes++;
-    expectations.push({ expectation, verdict, quote });
+    expectations.push({ expectation: cleanCell(expectation), verdict, quote });
   }
   const sideResult: SideResult = {
     ok: run.ok,
@@ -295,8 +295,8 @@ function jsonReport(results: readonly CaseResult[], skillName: string): Record<s
   const withPercent = percent(yesWith, total);
   const withoutPercent = percent(yesWithout, total);
   return {
-    skill: skillName,
-    cases: results.map((r) => ({ id: r.id, with: sideJson(r.with), without: sideJson(r.without) })),
+    skill: cleanCell(skillName),
+    cases: results.map((r) => ({ id: cleanCell(r.id), with: sideJson(r.with), without: sideJson(r.without) })),
     difference: {
       withPercent,
       withoutPercent,
