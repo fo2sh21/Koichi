@@ -721,7 +721,13 @@
       "direction": "request",
       "params": {
         "additionalProperties": false,
-        "properties": {},
+        "properties": {
+          "projectRoot": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "result": {
@@ -745,7 +751,8 @@
                 "source": {
                   "enum": [
                     "builtin",
-                    "custom"
+                    "custom",
+                    "skill"
                   ],
                   "type": "string"
                 }

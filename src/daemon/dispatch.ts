@@ -146,7 +146,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
         if (isSlashCommand(p.text)) {
           const out = await handleSlashCommand(deps, p.sessionId, p.text, ctx);
-          void out;
+          if (out.skillCall) {
+            const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), out.skillCall);
+            if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `skill call produced no turn for session ${p.sessionId}`);
+            return { disposition: "started", turnId: runId };
+          }
           return { disposition: "handled" };
         }
         const rec = requireSession(deps, p.sessionId);

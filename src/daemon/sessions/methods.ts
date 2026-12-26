@@ -7,6 +7,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
+import { skillSlashCommands } from "./skill-command.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
 import { ledgerConfirm, ledgerList, ledgerRemove } from "./ledger-methods.ts";
 import { buildSessionExport, EXPORT_CHUNK_SIZE, EXPORT_MAX_BYTES, streamSessionExport } from "./export.ts";
@@ -195,7 +196,16 @@ export async function handleSessionMethod(
     return { sessionId: p.sessionId, unread: rec.lastTurnEnd > rec.lastRead };
   }
   if (method === "commands.list") {
-    return { commands: SLASH_COMMANDS };
+    const p = params as { projectRoot?: string };
+    const root = p.projectRoot !== undefined ? canonicalProjectDir(p.projectRoot) : null;
+    if (p.projectRoot !== undefined && root === null) throw jsonRpcError(ERROR_CODES.invalid_params, "not a folder");
+    const projects = ctx.client?.projects ?? [];
+    if (root !== null && projects.length > 0 && !isInsideProjects(root, projects)) {
+      throw jsonRpcError(ERROR_CODES.forbidden_scope, "this client is kept to some folders, and this one is not among them");
+    }
+    const builtinNames = new Set(SLASH_COMMANDS.map((c) => c.name));
+    const skills = root !== null ? skillSlashCommands(deps, root, builtinNames) : [];
+    return { commands: [...SLASH_COMMANDS, ...skills] };
   }
   if (method === "models.list") {
     const p = params as { projectRoot?: string };

@@ -79,7 +79,7 @@ export function ensureTurnExecBase(deps: SessionDeps, session: SessionRecord, tu
   return turn.execBase;
 }
 
-function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegistry: ToolRegistry, attended: boolean) {
+export function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegistry: ToolRegistry, attended: boolean) {
   const toolNames = new Set(baseRegistry.tools.keys());
   if (!session.skills) {
     session.skills = openSkillSet({
@@ -405,7 +405,7 @@ function turnRewindMemory(
   }
 }
 
-export function startTurn(deps: SessionDeps, sessionId: string, extraText: string, extraOrigin: PromptOrigin = "human"): string | null {
+export function startTurn(deps: SessionDeps, sessionId: string, extraText: string, extraOrigin: PromptOrigin = "human", skillCall?: { name: string; args?: string }): string | null {
   const session = requireSession(deps, sessionId);
   assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
@@ -414,7 +414,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
-  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}) };
+  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}), ...(skillCall ? { skillCall } : {}) };
   const unsent: UnsentPrompt = {
     notes: session.btwNotes.map((n) => ({ ...n })),
     steers: session.steerQueue.map((s) => ({ ...s })),
