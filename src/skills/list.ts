@@ -131,8 +131,10 @@ export function skillListText(input: SkillListInput): string {
     );
   });
 
+  const lines: string[] = [];
   const render = (): string => {
-    const lines = ["<untrusted-skills>"];
+    lines.length = 0;
+    lines.push("<untrusted-skills>");
     let missing = 0;
     for (const entry of entries) {
       if (!entry.kept) {
@@ -146,24 +148,75 @@ export function skillListText(input: SkillListInput): string {
     return lines.join("\n");
   };
 
-  const fits = (text: string): boolean => estimateTokens(text) <= budget;
-  let text = render();
-  if (fits(text)) return text;
-
-  const leastUsedFirst = [...entries].reverse();
-  for (const entry of leastUsedFirst) {
-    if (!entry.withDescription) continue;
-    entry.withDescription = false;
-    text = render();
-    if (fits(text)) return text;
+  const byteLen = (text: string): number => Buffer.byteLength(text, "utf8");
+  const openBytes = byteLen("<untrusted-skills>");
+  const closeBytes = byteLen("</untrusted-skills>");
+  const wrapperBytes = openBytes + closeBytes;
+  const capBytes = budget * 3;
+  const fullBytes = entries.map((e) => byteLen(e.full));
+  const bareBytes = entries.map((e) => byteLen(e.bare));
+  let totalFull = 0;
+  let totalBare = 0;
+  for (let i = 0; i < entries.length; i++) {
+    totalFull += fullBytes[i]!;
+    totalBare += bareBytes[i]!;
   }
-  for (const entry of leastUsedFirst) {
-    if (!entry.kept) continue;
-    entry.kept = false;
-    text = render();
-    if (fits(text)) return text;
+  const n = entries.length;
+  if (wrapperBytes + totalFull + n + 1 <= capBytes) return render();
+
+  const descOrder: number[] = [];
+  for (let i = n - 1; i >= 0; i--) if (entries[i]!.withDescription) descOrder.push(i);
+  const descDelta = new Array<number>(descOrder.length + 1).fill(0);
+  for (let k = 0; k < descOrder.length; k++) {
+    const idx = descOrder[k]!;
+    descDelta[k + 1] = descDelta[k]! + (fullBytes[idx]! - bareBytes[idx]!);
+  }
+  const noMissingBytes = (lineBytes: number): number => wrapperBytes + lineBytes + n + 1;
+  let low = 1;
+  let high = descOrder.length;
+  let bestDesc = -1;
+  if (noMissingBytes(totalFull - descDelta[descOrder.length]!) <= capBytes) {
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (noMissingBytes(totalFull - descDelta[mid]!) <= capBytes) {
+        bestDesc = mid;
+        high = mid - 1;
+      } else {
+        low = mid + 1;
+      }
+    }
+  }
+  if (bestDesc >= 0) {
+    for (let k = 0; k < bestDesc; k++) entries[descOrder[k]!]!.withDescription = false;
+    return render();
+  }
+
+  for (const entry of entries) entry.withDescription = false;
+  const nameOrder: number[] = [];
+  for (let i = n - 1; i >= 0; i--) nameOrder.push(i);
+  const bareDrop = new Array<number>(n + 1).fill(0);
+  for (let j = 0; j < n; j++) bareDrop[j + 1] = bareDrop[j]! + bareBytes[nameOrder[j]!]!;
+  const withMissingBytes = (j: number): number =>
+    wrapperBytes + (totalBare - bareDrop[j]!) + byteLen(moreLine(j)) + (n - j + 2);
+  low = 1;
+  high = n;
+  let bestName = -1;
+  if (withMissingBytes(n) <= capBytes) {
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (withMissingBytes(mid) <= capBytes) {
+        bestName = mid;
+        high = mid - 1;
+      } else {
+        low = mid + 1;
+      }
+    }
+  }
+  if (bestName >= 0) {
+    for (let j = 0; j < bestName; j++) entries[nameOrder[j]!]!.kept = false;
+    return render();
   }
 
   const wrapperOnly = "<untrusted-skills>\n</untrusted-skills>";
-  return fits(wrapperOnly) ? wrapperOnly : "";
+  return wrapperBytes + 1 <= capBytes ? wrapperOnly : "";
 }
