@@ -6,6 +6,7 @@ import type { CallLimits, OutsideProcess } from "../outside/process.ts";
 export const DEFAULT_MAX_LINE_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_MAX_CONSECUTIVE_NON_JSON = 20;
 export const DEFAULT_START_LIMIT_MS = 8_000;
+const DEFAULT_MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 const MAX_NOTIFICATIONS_PER_SECOND = 200;
 const MAX_NOTIFICATIONS_PER_CALL = 10_000;
 const MAX_LINES_PER_TURN = 25;
@@ -18,6 +19,7 @@ export interface LauncherTransportOptions {
   startLimitMs?: number;
   maxLineBytes?: number;
   maxConsecutiveNonJson?: number;
+  maxQueuedBytes?: number;
 }
 
 function isJsonRpcMessage(value: unknown): value is JSONRPCMessage {
@@ -44,8 +46,10 @@ export class LauncherTransport implements Transport {
   private readonly opts: LauncherTransportOptions;
   private readonly maxLineBytes: number;
   private readonly maxConsecutiveNonJson: number;
+  private readonly maxQueuedBytes: number;
   private proc: OutsideProcess | undefined;
   private queue: Buffer[] = [];
+  private queuedBytes = 0;
   private pumping = false;
   private pumpWaiters: Array<() => void> = [];
   private releaseExit: (() => void) | null = null;
@@ -67,6 +71,7 @@ export class LauncherTransport implements Transport {
     this.opts = opts;
     this.maxLineBytes = opts.maxLineBytes ?? DEFAULT_MAX_LINE_BYTES;
     this.maxConsecutiveNonJson = opts.maxConsecutiveNonJson ?? DEFAULT_MAX_CONSECUTIVE_NON_JSON;
+    this.maxQueuedBytes = opts.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES;
   }
 
   get pid(): number | null {
@@ -169,6 +174,7 @@ export class LauncherTransport implements Transport {
     this.closing = true;
     this.reason = this.reason ?? why;
     this.queue = [];
+    this.queuedBytes = 0;
     this.pending = [];
     this.pendingBytes = 0;
     this.releaseExitHold();
@@ -191,7 +197,13 @@ export class LauncherTransport implements Transport {
 
   private handleChunk(chunk: Buffer): void {
     if (this.closing || this.isClosed) return;
+    if (this.queuedBytes + chunk.length > this.maxQueuedBytes) {
+      const msg = `the server sent too much output at once (more than ${this.maxQueuedBytes} bytes)`;
+      void this.closeWithReason(msg, new Error(msg), true);
+      return;
+    }
     this.queue.push(chunk);
+    this.queuedBytes += chunk.length;
     if (!this.pumping) void this.pump();
   }
 
@@ -200,11 +212,14 @@ export class LauncherTransport implements Transport {
     try {
       while (!this.closing && !this.isClosed && this.queue.length > 0) {
         const chunk = this.queue.shift()!;
+        this.queuedBytes -= chunk.length;
         let offset = 0;
         let lines = 0;
         while (offset < chunk.length && !this.closing && !this.isClosed) {
           if (lines >= MAX_LINES_PER_TURN) {
-            this.queue.unshift(chunk.subarray(offset));
+            const rest = chunk.subarray(offset);
+            this.queue.unshift(rest);
+            this.queuedBytes += rest.length;
             break;
           }
           const nl = chunk.indexOf(0x0a, offset);
