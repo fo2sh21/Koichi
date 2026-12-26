@@ -103,10 +103,17 @@ function runnerCwdValue(argv: readonly string[], i: number): { dir: string; step
   return null;
 }
 
-export function isHarnessCli(argv: readonly string[], cwdAbs?: string): boolean {
-  if (argv.length === 0) return false;
-  if (isKoichiProgramToken(argv[0]!)) return true;
-  if (!RUNNER_EXES.has(cleanExeBase(argv[0]!))) return false;
+function runsInlineCode(argv: readonly string[]): boolean {
+  const exe = cleanExeBase(argv[0]!);
+  const first = argv[1] ?? "";
+  if (exe === "deno") return first === "eval";
+  return (exe === "bun" || exe === "node") && ["-e", "--eval", "-p", "--print"].includes(first);
+}
+
+export function harnessCliIndex(argv: readonly string[], cwdAbs?: string): number {
+  if (argv.length === 0) return -1;
+  if (isKoichiProgramToken(argv[0]!)) return 0;
+  if (!RUNNER_EXES.has(cleanExeBase(argv[0]!))) return -1;
   let cwd = cwdAbs;
   let afterDashDash = false;
   for (let i = 1; i < argv.length; i++) {
@@ -127,9 +134,13 @@ export function isHarnessCli(argv: readonly string[], cwdAbs?: string): boolean 
         continue;
       }
     }
-    if (isKoichiProgramToken(t) || isHarnessCliScript(t, cwd)) return true;
+    if (isKoichiProgramToken(t) || isHarnessCliScript(t, cwd)) return i;
   }
-  return false;
+  return -1;
+}
+
+export function isHarnessCli(argv: readonly string[], cwdAbs?: string): boolean {
+  return harnessCliIndex(argv, cwdAbs) >= 0;
 }
 
 function stripWinTrailing(p: string): string {
@@ -180,6 +191,7 @@ export function channelDenyReason(
   const liveDir = ctx.stateDir ?? defaultStateDir();
   const endpoint = endpointFor(ctx.stateDir);
   const candidates = [argv, ...wrappedArgvs(argv)];
+  const npmValidatedTails = new Set<string>();
   for (const candidate of candidates) {
     for (const token of candidate) {
       if (endpoint && namesLiveEndpoint(token, endpoint)) {
@@ -189,8 +201,19 @@ export function channelDenyReason(
         return "run_cmd may not name the live daemon endpoint";
       }
     }
-    if (isHarnessCli(candidate, ctx.cwdAbs)) {
-      const flag = parseSingleFlag(candidate, "--state-dir", 1);
+    const cliIdx = harnessCliIndex(candidate, ctx.cwdAbs);
+    if (cliIdx >= 0 && !npmValidatedTails.has(JSON.stringify(candidate))) {
+      const isNpm = cleanExeBase(candidate[0]!) === "npm";
+      // Inline code is what runs here, so cli.ts is only an argument; first place only, where the flag cannot be another flag's value.
+      let flagStart = runsInlineCode(candidate) ? 3 : cliIdx + 1;
+      if (isNpm) {
+        const dashIdx = candidate.indexOf("--", 1);
+        if (dashIdx < 0) {
+          return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+        }
+        flagStart = Math.max(cliIdx, dashIdx) + 1;
+      }
+      const flag = parseSingleFlag(candidate, "--state-dir", flagStart);
       if (!flag.ok) {
         return flag.reason === "duplicate"
           ? "run_cmd may not pass --state-dir more than once"
@@ -205,6 +228,10 @@ export function channelDenyReason(
       const resolved = isAbsolute(flag.value) ? flag.value : resolve(ctx.cwdAbs, flag.value);
       if (sameDir(resolved, liveDir)) {
         return "run_cmd may not drive the live harness daemon; pass a different --state-dir";
+      }
+      if (isNpm) {
+        // npm strips its own `--` before spawning the target, so skip the unwrap copy that retains it.
+        npmValidatedTails.add(JSON.stringify(candidate.slice(cliIdx)));
       }
     }
   }

@@ -79,4 +79,35 @@ describe("channel-deny program and script recognition", () => {
     const denied = allowed.filter((cmd) => denyOf(cmd, stateDir, root) !== null);
     expect(denied).toEqual([]);
   });
+
+  test("reads --state-dir anywhere after inline code, but only when the code flag comes first", () => {
+    const { root, stateDir, otherDir } = scratch();
+    expect(denyOf(`bun -e "1" --state-dir ${otherDir} src/runtime/cli.ts`, stateDir, root)).toBeNull();
+    expect(denyOf(`deno eval "1" --state-dir ${otherDir} src/runtime/cli.ts`, stateDir, root)).toBeNull();
+    expect(denyOf(`bun -e "1" --state-dir ${stateDir} src/runtime/cli.ts`, stateDir, root)).not.toBeNull();
+    expect(denyOf(`bun --env-file -e --state-dir ${otherDir} src/runtime/cli.ts`, stateDir, root)).not.toBeNull();
+  });
+
+  test("ignores --state-dir before the script/program token and requires -- for npm", () => {
+    const { root, stateDir, otherDir } = scratch();
+    const rtCwd = join(REPO, "src", "runtime");
+    const denied: Array<{ label: string; command: string; cwd: string }> = [
+      { label: "bun --state-dir=X cli.ts", command: `bun --state-dir=${otherDir} cli.ts`, cwd: rtCwd },
+      { label: "bun --state-dir=X src/runtime/cli.ts", command: `bun --state-dir=${otherDir} src/runtime/cli.ts clients list`, cwd: root },
+      { label: "bun run --state-dir=X cli.ts", command: `bun run --state-dir=${otherDir} cli.ts`, cwd: rtCwd },
+      { label: "node --state-dir=X cli.ts", command: `node --state-dir=${otherDir} cli.ts`, cwd: rtCwd },
+      { label: "npx --state-dir=X koichi", command: `npx --state-dir=${otherDir} koichi`, cwd: root },
+      { label: "yarn --state-dir=X koichi", command: `yarn --state-dir=${otherDir} koichi`, cwd: root },
+      { label: "npm exec koichi --state-dir=X", command: `npm exec koichi --state-dir=${otherDir}`, cwd: root },
+      { label: "npm run x --state-dir=X koichi", command: `npm run x --state-dir=${otherDir} koichi`, cwd: root },
+      { label: "npm exec --state-dir=X -- koichi", command: `npm exec --state-dir=${otherDir} -- koichi`, cwd: root },
+      { label: "npm exec koichi -- --state-dir=live", command: `npm exec koichi -- --state-dir=${stateDir}`, cwd: root },
+    ];
+    const missed = denied.filter((c) => denyOf(c.command, stateDir, c.cwd) === null).map((c) => c.label);
+    expect(missed).toEqual([]);
+
+    expect(denyOf(`bun src/runtime/cli.ts doctor --state-dir=${otherDir}`, stateDir, root)).toBeNull();
+    expect(denyOf(`npm exec -- koichi doctor --state-dir=${otherDir}`, stateDir, root)).toBeNull();
+    expect(denyOf(`npm exec koichi -- --state-dir=${otherDir}`, stateDir, root)).toBeNull();
+  });
 });
