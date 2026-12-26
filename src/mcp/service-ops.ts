@@ -2,7 +2,6 @@ import { TOO_LARGE_CHECK_REASON } from "./check.ts";
 import { mcpCallMayAsk } from "./call-context.ts";
 import type { McpConnections } from "./connections.ts";
 import { isAcceptedByPerson } from "./definitions.ts";
-import { maskRememberedForDisplay, mcpEntryMasker } from "./entry-text.ts";
 import { searchTools } from "./search.ts";
 import {
   checkResourceUri,
@@ -259,11 +258,7 @@ export async function searchMcpServers(input: {
       }
     });
   }
-  const displayList = rememberedList.map((r) => {
-    const entry = entries.get(r.server);
-    return entry && entry.item.layer !== "user" ? maskRememberedForDisplay(r, mcpEntryMasker(entry)) : r;
-  });
-  const parts = [searchTools(displayList, { query: args?.query, server: serverFilter })];
+  const parts = [searchTools(rememberedList, { query: args?.query, server: serverFilter })];
   if (rememberedList.some((r) => r.tools.some((t) => (t.status === "on" || t.status === "unchecked") && !t.textChecked))) {
     parts.push("Note: some tools have not had their text checked yet.");
   }
@@ -272,7 +267,7 @@ export async function searchMcpServers(input: {
   }
   if (notes.length > 0) parts.push(notes.join("\n"));
   let shown = shownGuides.get(callCtx.sessionId);
-  for (const r of [...displayList].sort((a, b) => (a.server < b.server ? -1 : a.server > b.server ? 1 : 0))) {
+  for (const r of [...rememberedList].sort((a, b) => (a.server < b.server ? -1 : a.server > b.server ? 1 : 0))) {
     if (!r.guide || r.guide.trim().length === 0) continue;
     if (!shown) shownGuides.set(callCtx.sessionId, (shown = new Set()));
     if (shown.has(r.server)) continue;

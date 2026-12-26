@@ -41,6 +41,7 @@ const PROCESS_IO: McpCommandIO = {
 const TERMINAL_PERSON: AllowedBy = { clientId: "koichi-mcp", name: "koichi mcp (terminal)", kind: "human", scopes: ["admin"] };
 
 const FAILED = 1;
+const MIN_NAME_MASK_CHARS = 8;
 
 function sanitizeAndScrub(text: string, scrub: (value: string) => string): string {
   return sanitizeText(scrub(sanitizeText(stripTerminalEscapes(text))));
@@ -133,7 +134,9 @@ async function listServers(
   for (const entry of config.servers) {
     const item = entry.item;
     const card = itemCard(item, approvals, { projectRoot: opts.projectRoot });
-    const mask = item.layer !== "user" && card.state !== "approved" ? mcpEntryMasker(entry) : undefined;
+    const hiddenOwn = item.layer !== "user" && card.state !== "approved";
+    const mask = hiddenOwn ? mcpEntryMasker(entry) : undefined;
+    const nameMask = hiddenOwn ? mcpEntryMasker(entry, process.env, MIN_NAME_MASK_CHARS) : undefined;
     const lines = [
       `mcp server ${oneLine(item.name)}`,
       `  defined in: ${machineText(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
@@ -144,7 +147,7 @@ async function listServers(
       lines.push("  tools (tool names and reasons are text from the MCP server):");
       if (remembered.tools.length === 0) lines.push("    none");
       for (const tool of remembered.tools) {
-        const name = oneLine(fullToolName(item.name, tool.definition.name), mask);
+        const name = oneLine(fullToolName(item.name, tool.definition.name), nameMask);
         const reason = toolStateReason(tool, mask);
         lines.push(`    ${toolStateLabel(tool).padEnd(8)}${name}${reason.length > 0 ? `: ${reason}` : ""}`);
       }
@@ -159,7 +162,7 @@ async function listServers(
       for (const entry of mine) {
         const current = remembered?.tools.find((tool) => fullToolName(item.name, tool.definition.name) === entry.tool);
         const stale = current !== undefined && current.defHash !== entry.defHash;
-        lines.push(`    ${oneLine(entry.tool, mask)}${stale ? " (for an earlier version; it will ask again)" : ""}`);
+        lines.push(`    ${oneLine(entry.tool, nameMask)}${stale ? " (for an earlier version; it will ask again)" : ""}`);
       }
     }
     blocks.push(lines.join("\n"));

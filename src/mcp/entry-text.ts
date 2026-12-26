@@ -6,7 +6,7 @@ const REDACTED_VALUE = "[REDACTED:VALUE]";
 const REFERENCE_PART = /(\$\{[^}]*\})/;
 const REFERENCE_ONLY = /^\$\{[^}]*\}$/;
 
-function encodeForms(value: string): string[] {
+function encodeForms(value: string, minChars: number): string[] {
   const percent = encodeURIComponent(value);
   const base64 = Buffer.from(value, "utf8").toString("base64");
   const forms = new Set([value, base64, Buffer.from(value, "utf8").toString("base64url"), percent, encodeURI(value)]);
@@ -14,7 +14,7 @@ function encodeForms(value: string): string[] {
   forms.add(percent.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()));
   forms.add(new URLSearchParams([["x", value]]).toString().slice(2));
   for (const form of [...forms]) if (form.endsWith("=")) forms.add(form.replace(/=+$/, ""));
-  return [...forms].filter((form) => form.length >= MIN_MASK_CHARS);
+  return [...forms].filter((form) => form.length >= minChars);
 }
 
 function escapeRegExp(text: string): string {
@@ -25,10 +25,11 @@ function escapeRegExp(text: string): string {
 export function mcpEntryMasker(
   entry: McpServerEntry,
   source: Readonly<Record<string, string | undefined>> = process.env,
+  minChars = MIN_MASK_CHARS,
 ): (text: string) => string {
   const values = new Set<string>();
   const add = (value: string | undefined): void => {
-    if (typeof value === "string" && [...value].length >= MIN_MASK_CHARS) values.add(value);
+    if (typeof value === "string" && [...value].length >= minChars) values.add(value);
   };
   for (const raw of Object.values(entry.item.env)) {
     for (const part of raw.split(REFERENCE_PART)) {
@@ -42,7 +43,7 @@ export function mcpEntryMasker(
     } catch {}
   }
   const forms = new Set<string>();
-  for (const value of values) for (const form of encodeForms(value)) forms.add(form);
+  for (const value of values) for (const form of encodeForms(value, minChars)) forms.add(form);
   if (forms.size === 0) return (text) => text;
   const pattern = [...forms].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
   const re = new RegExp(pattern, "g");
