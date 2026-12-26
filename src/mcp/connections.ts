@@ -28,15 +28,12 @@ type ApprovalState = { approved: true; hash: string } | { approved: false; hash:
 export function createMcpConnections(opts: McpConnectionsOptions): McpConnections {
   const { projectRoot, approvals, launcher, store, clientLimits } = opts;
   const approvalCache = new Map<string, ApprovalState>();
-  const rememberedCache = new Map<string, McpRemembered | undefined>();
   const clients = new Map<string, McpClient>();
   const clientHashes = new Map<string, string>();
   const starting = new Map<string, Promise<{ client: McpClient; itemHash: string }>>();
   let serviceClosed = false;
 
   const clientKey = (sessionId: string, server: string): string => `${sessionId}\0${server}`;
-  const rememberedKey = (server: string, itemHash: string): string => `${server}\0${itemHash}`;
-
   const stopServerClients = async (server: string): Promise<void> => {
     const suffix = `\0${server}`;
     const toClose: McpClient[] = [];
@@ -73,18 +70,10 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     return refreshApproval(entry);
   };
 
-  const loadRemembered = (server: string, itemHash: string, fresh = false): McpRemembered | undefined => {
-    const key = rememberedKey(server, itemHash);
-    if (!fresh && rememberedCache.has(key)) return rememberedCache.get(key);
-    const val = store.get(server, itemHash);
-    rememberedCache.set(key, val);
-    return val;
-  };
+  const loadRemembered = (server: string, itemHash: string, _fresh = false): McpRemembered | undefined =>
+    store.get(server, itemHash);
 
-  const setRemembered = (server: string, itemHash: string, val: McpRemembered): McpRemembered => {
-    rememberedCache.set(rememberedKey(server, itemHash), val);
-    return val;
-  };
+  const setRemembered = (_server: string, _itemHash: string, val: McpRemembered): McpRemembered => val;
 
   const liveClientFor = (sessionId: string, server: string): { client: McpClient; itemHash: string } | null => {
     const key = clientKey(sessionId, server);
