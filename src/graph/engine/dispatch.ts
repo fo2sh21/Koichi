@@ -39,6 +39,7 @@ import {
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
 import { checkChangedMcpTool } from "./mcp-gate.ts";
+import { buildMcpCallCard } from "./mcp-card.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -242,6 +243,20 @@ export async function dispatchSingleTool(
     verdict = await reviewCall(rc, verdict, {
       nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
     });
+  }
+  if (verdict.verdict === "ask" && !verdict.outsideItem && calledDef?.mcp) {
+    const info = opts.mcp?.toolState(toolName);
+    const existing = verdict.outsideItemCard ?? [];
+    const extraLines = existing.filter(
+      (l) => !l.startsWith("Server: ") && !l.startsWith("Tool: "),
+    );
+    verdict = {
+      ...verdict,
+      outsideItemCard: buildMcpCallCard(calledDef.mcp.server, toolName, frozenArgs, {
+        schema: info?.state.definition.inputSchema,
+        ...(extraLines.length > 0 ? { extraLines } : {}),
+      }),
+    };
   }
 
   const deferredProposalId = deferredResumeMeta?.proposalEventId ?? proposalEventId;
