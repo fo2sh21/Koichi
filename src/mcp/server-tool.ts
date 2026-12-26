@@ -155,10 +155,14 @@ function editDistance(a: string, b: string): number {
   return prev[n]!;
 }
 
+const MAX_NEAREST_NAME_CHARS = 128;
+
 export function nearestMcpToolNames(target: string, candidates: readonly string[], limit = 5): string[] {
+  if (typeof target !== "string" || target.length === 0 || target.length > MAX_NEAREST_NAME_CHARS) return [];
   const lower = target.toLowerCase();
   const tokens = lower.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
   return candidates
+    .filter((name) => typeof name === "string" && name.length > 0 && name.length <= MAX_NEAREST_NAME_CHARS)
     .map((name) => {
       const cand = name.toLowerCase();
       let score = editDistance(lower, cand);
@@ -295,8 +299,19 @@ type TemplatePart =
   | { kind: "lit"; text: string }
   | { kind: "expr"; op: string; names: string[] };
 
+const MAX_TEMPLATE_EXPRESSIONS = 16;
+const MAX_TEMPLATE_MATCH_WORK = 2_000_000;
+const GENERIC_URI_REFUSAL = "This resource URI was not listed by the server.";
+
+function countTemplateOpenings(template: string): number {
+  let count = 0;
+  for (let i = 0; i < template.length; i++) if (template.charCodeAt(i) === 0x7b) count++;
+  return count;
+}
+
 function parseUriTemplate(template: string): TemplatePart[] | null {
   const parts: TemplatePart[] = [];
+  let expressions = 0;
   let i = 0;
   while (i < template.length) {
     const open = template.indexOf("{", i);
@@ -318,6 +333,8 @@ function parseUriTemplate(template: string): TemplatePart[] | null {
       .map((s) => s.trim().replace(/\*$/, "").replace(/:\d+$/, ""))
       .filter((s) => s.length > 0);
     if (names.length === 0) return null;
+    expressions++;
+    if (expressions > MAX_TEMPLATE_EXPRESSIONS) return null;
     parts.push({ kind: "expr", op, names });
     if (parts.length > MAX_TEMPLATE_PARTS) return null;
     i = close + 1;
@@ -325,83 +342,152 @@ function parseUriTemplate(template: string): TemplatePart[] | null {
   return parts;
 }
 
-function matchExprSlice(slice: string, op: string, names: readonly string[]): boolean {
-  if (op === "?" || op === "&") {
-    if (slice.length === 0) return true;
-    const lead = op;
-    if (!slice.startsWith(lead) || slice.includes("#")) return false;
-    const allowed = new Set(names);
-    for (const pair of slice.slice(1).split("&")) {
-      if (pair.length === 0) continue;
-      const eq = pair.indexOf("=");
-      const key = eq < 0 ? pair : pair.slice(0, eq);
-      if (!allowed.has(key)) return false;
-    }
-    return true;
-  }
-  if (op === "+" || op === "#" || op === "/") return true;
-  return !slice.includes("/") && !slice.includes("?") && !slice.includes("#");
-}
+type TemplateMatch = "match" | "no" | "complex";
 
-function matchTemplateParts(parts: readonly TemplatePart[], uri: string): boolean {
-  const n = parts.length;
+function matchTemplateParts(parts: readonly TemplatePart[], uri: string): TemplateMatch {
   const m = uri.length;
-  // Iterative memoized DFS over (partIndex, charIndex) — linear bound, no regex backtracking.
-  const visited = new Uint8Array((n + 1) * (m + 1));
-  const stack: number[] = [0, 0];
-  while (stack.length > 0) {
-    const pos = stack.pop()!;
-    const idx = stack.pop()!;
-    if (idx === n) {
-      if (pos === m) return true;
-      continue;
-    }
-    const key = idx * (m + 1) + pos;
-    if (visited[key]) continue;
-    visited[key] = 1;
-    const part = parts[idx]!;
+  let cur = new Uint8Array(m + 1);
+  cur[0] = 1;
+  let work = 0;
+  for (const part of parts) {
+    const next = new Uint8Array(m + 1);
     if (part.kind === "lit") {
-      if (uri.startsWith(part.text, pos)) {
-        stack.push(idx + 1, pos + part.text.length);
+      const { text } = part;
+      const len = text.length;
+      for (let q = len; q <= m; q++) {
+        if (cur[q - len] && uri.startsWith(text, q - len)) next[q] = 1;
       }
-      continue;
-    }
-    const nextPart = parts[idx + 1];
-    if (nextPart?.kind === "lit" && nextPart.text.length > 0) {
-      let from = pos;
-      for (;;) {
-        const hit = uri.indexOf(nextPart.text, from);
-        if (hit < 0) break;
-        if (matchExprSlice(uri.slice(pos, hit), part.op, part.names)) {
-          stack.push(idx + 2, hit + nextPart.text.length);
-        }
-        from = hit + 1;
-      }
-    } else if (nextPart === undefined) {
-      if (matchExprSlice(uri.slice(pos), part.op, part.names)) return true;
     } else {
-      for (let end = pos; end <= m; end++) {
-        if (matchExprSlice(uri.slice(pos, end), part.op, part.names)) {
-          stack.push(idx + 1, end);
+      const op = part.op;
+      if (op === "+" || op === "#" || op === "/") {
+        let seen = 0;
+        for (let q = 0; q <= m; q++) {
+          if (cur[q]) seen = 1;
+          if (seen) next[q] = 1;
         }
+      } else if (op !== "?" && op !== "&") {
+        const limit = new Int32Array(m + 1);
+        limit[m] = m;
+        for (let p = m - 1; p >= 0; p--) {
+          const code = uri.charCodeAt(p);
+          limit[p] = code === 0x2f || code === 0x3f || code === 0x23 ? p : limit[p + 1]!;
+        }
+        let cover = -1;
+        for (let q = 0; q <= m; q++) {
+          if (cur[q] && limit[q]! > cover) cover = limit[q]!;
+          if (q <= cover) next[q] = 1;
+        }
+      } else {
+        const lead = op.charCodeAt(0);
+        const allowed = new Set(part.names);
+        const prefixes = new Set<string>();
+        for (const name of part.names) for (let l = 1; l <= name.length; l++) prefixes.add(name.slice(0, l));
+        let tooComplex = false;
+        for (let p = 0; p <= m; p++) {
+          if (!cur[p]) continue;
+          next[p] = 1;
+          if (p >= m || uri.charCodeAt(p) !== lead) continue;
+          let q = p + 1;
+          if (q <= m) next[q] = 1;
+          let state: 0 | 1 | 2 = 0;
+          let key = "";
+          while (q < m) {
+            if (++work > MAX_TEMPLATE_MATCH_WORK) {
+              tooComplex = true;
+              break;
+            }
+            const ch = uri[q]!;
+            const code = uri.charCodeAt(q);
+            if (code === 0x23) break;
+            if (state === 0) {
+              if (code === 0x26) {
+                q++;
+                if (q <= m) next[q] = 1;
+                continue;
+              }
+              if (code === 0x3d) break;
+              state = 1;
+              key = ch;
+              q++;
+              if (!prefixes.has(key)) break;
+              if (allowed.has(key)) next[q] = 1;
+              continue;
+            }
+            if (state === 1) {
+              if (code === 0x3d) {
+                if (!allowed.has(key)) break;
+                state = 2;
+                q++;
+                if (q <= m) next[q] = 1;
+                continue;
+              }
+              if (code === 0x26) {
+                if (!allowed.has(key)) break;
+                state = 0;
+                q++;
+                if (q <= m) next[q] = 1;
+                continue;
+              }
+              key += ch;
+              q++;
+              if (!prefixes.has(key)) break;
+              if (allowed.has(key)) next[q] = 1;
+              continue;
+            }
+            if (code === 0x26) {
+              state = 0;
+              q++;
+              if (q <= m) next[q] = 1;
+              continue;
+            }
+            q++;
+            if (q <= m) next[q] = 1;
+          }
+          if (tooComplex) break;
+        }
+        if (tooComplex) return "complex";
       }
     }
+    cur = next;
+    work += m;
+    if (work > MAX_TEMPLATE_MATCH_WORK) return "complex";
   }
-  return false;
+  return cur[m] ? "match" : "no";
 }
 
-export function isListedResourceUri(resources: readonly McpResourceInfo[], uri: string): boolean {
-  if (typeof uri !== "string" || uri.length === 0 || uri.length > MAX_RESOURCE_URI_CHARS || CONTROL_CHARS.test(uri)) {
-    return false;
+export type ResourceUriCheck = { allowed: true } | { allowed: false; reason: string };
+
+export function checkResourceUri(resources: readonly McpResourceInfo[], uri: string): ResourceUriCheck {
+  if (typeof uri !== "string" || uri.length === 0) return { allowed: false, reason: GENERIC_URI_REFUSAL };
+  if (uri.length > MAX_RESOURCE_URI_CHARS) {
+    return { allowed: false, reason: `The resource URI is too long: at most ${MAX_RESOURCE_URI_CHARS} characters are allowed.` };
   }
+  if (CONTROL_CHARS.test(uri)) return { allowed: false, reason: GENERIC_URI_REFUSAL };
+  let tooMany = false;
+  let complex = false;
   for (const res of resources) {
     if (!res.template) {
-      if (res.uri === uri) return true;
+      if (res.uri === uri) return { allowed: true };
       continue;
     }
     if (typeof res.uri !== "string" || res.uri.length === 0 || res.uri.length > MAX_RESOURCE_URI_CHARS) continue;
+    if (countTemplateOpenings(res.uri) > MAX_TEMPLATE_EXPRESSIONS) {
+      tooMany = true;
+      continue;
+    }
     const parts = parseUriTemplate(res.uri);
-    if (parts && matchTemplateParts(parts, uri)) return true;
+    if (!parts) continue;
+    const verdict = matchTemplateParts(parts, uri);
+    if (verdict === "match") return { allowed: true };
+    if (verdict === "complex") complex = true;
   }
-  return false;
+  if (tooMany) {
+    return { allowed: false, reason: `This resource template has more than ${MAX_TEMPLATE_EXPRESSIONS} expressions and cannot be checked safely.` };
+  }
+  if (complex) return { allowed: false, reason: "This resource template is too complex to check safely." };
+  return { allowed: false, reason: GENERIC_URI_REFUSAL };
+}
+
+export function isListedResourceUri(resources: readonly McpResourceInfo[], uri: string): boolean {
+  return checkResourceUri(resources, uri).allowed;
 }

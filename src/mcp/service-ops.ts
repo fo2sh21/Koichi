@@ -1,8 +1,8 @@
 import type { McpConnections } from "./connections.ts";
 import { searchTools } from "./search.ts";
 import {
+  checkResourceUri,
   cleanMcpGuide,
-  isListedResourceUri,
   RESOURCE_TOOL_NAME,
   runWithLimit,
   shortMcpError,
@@ -28,8 +28,9 @@ function assertResourceAllowed(server: string, remembered: McpRemembered, uri: s
   if (hasResourceCollision(remembered)) {
     throw new Error(`Resources on "${server}" are unavailable because it has a tool named "${RESOURCE_TOOL_NAME}".`);
   }
-  if (!isListedResourceUri(remembered.resources, uri)) {
-    throw new Error("This resource URI was not listed by the server.");
+  const check = checkResourceUri(remembered.resources, uri);
+  if (!check.allowed) {
+    throw new Error(check.reason);
   }
 }
 
