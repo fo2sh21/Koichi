@@ -48,7 +48,7 @@ export function referencedVariables(value: string): string[] {
 
 export function fillReferences(value: string, source: Readonly<Record<string, string | undefined>>): string {
   return value.replace(REFERENCE, (_, name: string) => {
-    const found = source[name];
+    const found = Object.hasOwn(source, name) ? source[name] : undefined;
     if (found === undefined) throw new OutsideItemError(`the variable ${name} is not set`);
     return found;
   });
