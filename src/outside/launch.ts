@@ -4,7 +4,7 @@ import { containedIn, rootRealOf } from "../tools/contracts.ts";
 import { childEnv } from "../tools/run_cmd/env.ts";
 import type { OutsideApprovals } from "./approvals.ts";
 import { inspectItem, type Inspected } from "./inspect.ts";
-import { fillReferences, OutsideItemError, type OutsideItem } from "./item.ts";
+import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "./item.ts";
 import { OutsideProcess } from "./process.ts";
 
 export const START_LIMIT_MS = 8_000;
@@ -71,6 +71,7 @@ export class OutsideLauncher {
     for (const [name, value] of Object.entries(item.env)) {
       const filled = fillReferences(value, source);
       registerLoadedSecret(filled);
+      for (const ref of referencedVariables(value)) registerLoadedSecret(source[ref]!);
       if (process.platform === "win32") for (const old of Object.keys(env)) if (old.toLowerCase() === name.toLowerCase()) delete env[old];
       env[name] = filled;
     }
