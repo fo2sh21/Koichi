@@ -7,7 +7,6 @@ import { compileLinearPattern, isObject, prepareSchema, type JsonObject } from "
 export interface JsonSchemaInput extends ToolInputSchema {
   readonly rawJsonSchema: JsonObject;
   readonly uncheckedPatterns: readonly string[];
-  safeParse(data: unknown): { success: true; data?: unknown } | { success: false; error: { issues: readonly ToolInputIssue[] } };
 }
 
 const MAX_ISSUES = 5;
