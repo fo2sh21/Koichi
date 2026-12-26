@@ -14,6 +14,7 @@ import { createMcpConnections } from "./connections.ts";
 import {
   buildResourceTool,
   buildServerTool,
+  cleanMcpToolName,
   isPlainObject,
   mcpToolFinalName,
   nearestMcpToolNames,
@@ -239,8 +240,9 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       if (!isPlainObject(rawArgs)) return { ok: false, message: "mcp_call arguments must be an object. Search with mcp_search first." };
       const tool = rawArgs["tool"];
       if (typeof tool !== "string" || tool.trim().length === 0) return { ok: false, message: "Missing tool name. Search with mcp_search first." };
+      const safeTool = cleanMcpToolName(tool);
       if (getBuiltins().has(tool.toLowerCase())) {
-        return { ok: false, message: `"${tool}" is a built-in tool, not a server tool. Call it directly.` };
+        return { ok: false, message: `"${safeTool}" is a built-in tool, not a server tool. Call it directly.` };
       }
       const args = rawArgs["arguments"] === undefined ? {} : rawArgs["arguments"];
       if (!isPlainObject(args)) return { ok: false, message: "arguments must be an object." };
@@ -259,12 +261,12 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
           return prepared.ok ? { ok: true, tool, args: prepared.args } : prepared;
         }
       }
-      const nearest = nearestMcpToolNames(tool, rememberedToolNames());
+      const nearest = nearestMcpToolNames(tool, rememberedToolNames()).map(cleanMcpToolName);
       return {
         ok: false,
         message: nearest.length > 0
-          ? `Unknown tool "${tool}". Closest tools: ${nearest.join(", ")}. Search with mcp_search first.`
-          : `Unknown tool "${tool}". Search with mcp_search first.`,
+          ? `Unknown tool "${safeTool}". Closest tools: ${nearest.join(", ")}. Search with mcp_search first.`
+          : `Unknown tool "${safeTool}". Search with mcp_search first.`,
       };
     },
 

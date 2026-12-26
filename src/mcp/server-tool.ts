@@ -1,5 +1,6 @@
 import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
+import { sanitizeText } from "../core/text-sanitize.ts";
 import { defineTool, MAX_ADDED_DESCRIPTION } from "../tools/added-tools.ts";
 import { deriveValidate, type ToolDef } from "../tools/contracts.ts";
 import { jsonSchemaInput, type JsonSchemaInput } from "../tools/json-schema-input.ts";
@@ -51,6 +52,16 @@ export const RESOURCE_TOOL_DEF_HASH = definitionHash(RESOURCE_TOOL_DEF);
 
 const MAX_TEMPLATE_PARTS = 40;
 const CONTROL_CHARS = /[\0\r\n]/;
+const MAX_CLEAN_TOOL_NAME_CHARS = 128;
+
+export function cleanMcpToolName(raw: unknown): string {
+  const text = sanitizeText(typeof raw === "string" ? raw : String(raw ?? ""));
+  const scrubbed = scrubStringWithFlag(text).out;
+  const escaped = escapeUntrustedMarkers(scrubbed);
+  const chars = Array.from(escaped);
+  const cut = chars.length > MAX_CLEAN_TOOL_NAME_CHARS ? `${chars.slice(0, MAX_CLEAN_TOOL_NAME_CHARS - 1).join("")}…` : escaped;
+  return cut.replace(/\s+/g, " ").trim();
+}
 
 export function mcpToolFinalName(server: string, tool: string): string {
   return `${server}${MCP_NAME_SEPARATOR}${tool}`;
@@ -138,7 +149,7 @@ export function formatMcpCallResult(result: McpCallResult): string {
 function safeDescription(raw: string, server: string, tool: string): string {
   const scrubbed = scrubStringWithFlag(stripTerminalEscapes(raw)).out;
   const escaped = escapeUntrustedMarkers(scrubbed).trim();
-  if (escaped.length === 0) return `Tool "${tool}" from server "${server}".`;
+  if (escaped.length === 0) return `Tool "${cleanMcpToolName(tool)}" from server "${server}".`;
   if (escaped.length <= MAX_ADDED_DESCRIPTION) return escaped;
   return escaped.slice(0, MAX_ADDED_DESCRIPTION - 1) + "…";
 }

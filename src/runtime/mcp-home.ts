@@ -2,7 +2,7 @@ import { loadMcpServers, registerMcpConfigSecrets } from "../config/mcp.ts";
 import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
-import { isPlainObject, runWithLimit, shortMcpError, splitMcpToolName } from "../mcp/server-tool.ts";
+import { cleanMcpToolName, isPlainObject, runWithLimit, shortMcpError, splitMcpToolName } from "../mcp/server-tool.ts";
 import {
   createMcpSet,
   limitPromptServers,
@@ -327,12 +327,13 @@ export function createSessionMcp(opts: {
       if (!isPlainObject(rawArgs)) return { ok: false, message: "mcp_call arguments must be an object. Search with mcp_search first." };
       const tool = rawArgs["tool"];
       if (typeof tool !== "string" || tool.trim().length === 0) return { ok: false, message: "Missing tool name. Search with mcp_search first." };
+      const safeTool = cleanMcpToolName(tool);
       if (getBuiltins().has(tool.toLowerCase())) {
-        return { ok: false, message: `"${tool}" is a built-in tool, not a server tool. Call it directly.` };
+        return { ok: false, message: `"${safeTool}" is a built-in tool, not a server tool. Call it directly.` };
       }
       const args = rawArgs["arguments"] === undefined ? {} : rawArgs["arguments"];
       if (!isPlainObject(args)) return { ok: false, message: "arguments must be an object." };
-      return { ok: false, message: `Unknown tool "${tool}". Search with mcp_search first.` };
+      return { ok: false, message: `Unknown tool "${safeTool}". Search with mcp_search first.` };
     },
 
     async search(args, callCtx) {
