@@ -102,7 +102,7 @@ function rejectUnsafeSpelling(text: string, target: string, projectRoot: string 
 /** The file or folder an argument names, or null when the argument is not a path. */
 export function namedPath(text: string, projectRoot: string | undefined): NamedPath | null {
   if (text.length === 0 || /[\0\r\n]/.test(text)) return null;
-  if (/^(?!file:)[A-Za-z][A-Za-z0-9+.-]*:\/\//i.test(text)) return null;
+  if (/^(?!file:)[A-Za-z][A-Za-z0-9+.-]+:\/\//i.test(text)) return null;
   const fromUrl = isFileUrl(text);
   const target = fromUrl ? fileUrlPath(text) : text;
   const explicit = /^\.{1,2}(?:[\\/]|$)/.test(target);

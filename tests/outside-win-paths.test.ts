@@ -84,4 +84,16 @@ describe("Windows spellings", () => {
     const adsItem = outsideItem("mcp-server", "ads-cmd", { command: "./evil.cmd::$DATA" }, { layer: "project", definedIn: "c", projectRoot: proj });
     expect(() => inspectItem(adsItem, { projectRoot: proj })).toThrow();
   });
+
+  test.if(process.platform === "win32")("treats C:// double-slash drive paths the same as C:/ paths", () => {
+    const single = join(proj, "ok.js").replaceAll("\\", "/");
+    const doubled = single.replace(/^([A-Za-z]:)\//, "$1//");
+    expect(namedPath(doubled, proj)?.label).toBe(namedPath(single, proj)?.label);
+    const i1 = outsideItem("mcp-server", "slash1", { command: "node", args: [single] }, { layer: "project", definedIn: "c", projectRoot: proj });
+    const i2 = outsideItem("mcp-server", "slash2", { command: "node", args: [doubled] }, { layer: "project", definedIn: "c", projectRoot: proj });
+    const parts1 = inspectItem(i1, { projectRoot: proj }).parts;
+    const parts2 = inspectItem(i2, { projectRoot: proj }).parts;
+    expect(parts2["file ok.js"]).toBe(parts1["file ok.js"]);
+    expect(parts2["file ok.js"]).toBeDefined();
+  });
 });
