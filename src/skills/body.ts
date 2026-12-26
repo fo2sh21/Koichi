@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { Skill } from "./types.ts";
 
 const DEFAULT_MAX_TOKENS = 5000;
@@ -40,7 +41,7 @@ export function skillBodyText(input: SkillBodyInput): string {
   const limit = input.maxTokens === undefined ? DEFAULT_MAX_TOKENS : input.maxTokens;
   if (!Number.isFinite(limit) || limit <= 0) return "";
   const rawBody = typeof skill.body === "string" ? skill.body : "";
-  const combined = bodyWithArgs(rawBody, input.args);
+  const combined = scrubStringWithFlag(bodyWithArgs(rawBody, input.args)).out;
   const dir = typeof skill.dir === "string" ? skill.dir : "";
   const safeDir = escapeSkillText(dir);
   const safeFile = escapeSkillText(join(dir, SKILL_FILE));

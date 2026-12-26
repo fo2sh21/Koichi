@@ -1,5 +1,6 @@
 import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { Skill } from "./types.ts";
 
 const DESCRIPTION_LIMIT = 200;
@@ -44,12 +45,12 @@ export function escapeSkillText(text: string): string {
 
 function displayName(skill: Skill): string {
   const raw = typeof skill.name === "string" ? skill.name : String(skill.name ?? "");
-  return escapeSkillText(oneLine(raw));
+  return escapeSkillText(scrubStringWithFlag(oneLine(raw)).out);
 }
 
 function displayDescription(skill: Skill): string {
   const raw = typeof skill.description === "string" ? skill.description : String(skill.description ?? "");
-  const flat = oneLine(raw);
+  const flat = oneLine(scrubStringWithFlag(raw).out);
   const chars = Array.from(flat);
   const cut = chars.length > DESCRIPTION_LIMIT ? chars.slice(0, DESCRIPTION_LIMIT).join("") + CUT_MARK : flat;
   return escapeSkillText(cut);
