@@ -11,6 +11,7 @@ import { skillOpenCounts } from "../../skills/skill-events.ts";
 import { touchedRelativePaths } from "../../skills/skill-paths.ts";
 import type { SkillOpenWho } from "../../skills/skill-set.ts";
 import { rcRegistry } from "./run-context.ts";
+import { getTool } from "../../tools/registry.ts";
 import { argsForDeferredResumeCheck, formatProposalArgsForLog } from "../../tools/write_file.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
@@ -205,7 +206,7 @@ export async function dispatchSingleTool(
       if (outsideVerdict) verdict = outsideVerdict;
     }
   }
-  const calledDef = rcRegistry(rc).tools.get(toolName);
+  const calledDef = getTool(rcRegistry(rc), toolName);
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
   if (!verdict.outsideItem) {
@@ -264,7 +265,13 @@ export async function dispatchSingleTool(
   const gated = handleGateVerdict(gateInput);
   if (gated) return gated;
 
-  const def = rcRegistry(rc).tools.get(toolName)!;
+  const def = getTool(rcRegistry(rc), toolName);
+  if (!def) {
+    return handleGateVerdict({
+      ...gateInput,
+      verdict: { verdict: "deny", reason: `unknown tool: ${toolName}` },
+    })!;
+  }
   const effectiveReversibility: Reversibility =
     verdict.reversibility === "irreversible" || nodeReversibility === "irreversible"
       ? "irreversible"
@@ -364,7 +371,7 @@ export async function dispatchSingleTool(
     toolName === "run_script" ? makeScriptCaller(rc, nodeId, toolCallId ?? `proposal-${proposalEventId}`) : undefined;
   const byScript = rc.currentCaller?.kind === "script";
   const taintLookup = (tool: string, a: unknown): boolean => {
-    const t = rcRegistry(rc).tools.get(tool);
+    const t = getTool(rcRegistry(rc), tool);
     return t !== undefined && toolOutputSource(t, a) === "external";
   };
   try {

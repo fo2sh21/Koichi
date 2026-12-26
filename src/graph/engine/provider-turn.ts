@@ -57,6 +57,7 @@ function scrubbedDeltaSink(nodeId: string, onDelta: (delta: ModelDelta) => void)
   };
 }
 import { noteBillingSource, noteRateLimitedTurn } from "./quota-check.ts";
+import { rewriteMcpProposal } from "./mcp-rewrite.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 import { allocateToolCallIds } from "./tool-call-ids.ts";
 import { markStreamActivity } from "./guards.ts";
@@ -380,7 +381,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
   const sentBody = hop?.model !== undefined ? { ...req.body, model: hop.model } : req.body;
   const requestHash = sha256Hex(canonicalJsonCached(sentBody, rc.jcsCache));
 
-  const proposals: ModelToolProposal[] = resp.toolCalls.map((c) => ({ tool: c.name, args: c.args, toolCallId: c.id }));
+  const activeReg = rcRegistry(rc);
+  const proposals: ModelToolProposal[] = resp.toolCalls.map((c) =>
+    rewriteMcpProposal({ tool: c.name, args: c.args, toolCallId: c.id }, opts.mcp, activeReg),
+  );
   const control = resp.stubControl;
   const derived = proposals.length > 0 || resp.brokenCalls.length > 0 || resp.truncated || resp.finishReason !== "stop" ? "continue" : "completed";
   const stopReason = control?.stopReason ?? derived;
