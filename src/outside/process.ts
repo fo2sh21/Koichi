@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { scrubStringWithFlag } from "../core/scrub.ts";
+import { scrubStringWithFlag, secretBoundaryLookahead } from "../core/scrub.ts";
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
 import { stopOrphansOf } from "./windows-orphans.ts";
 
@@ -113,7 +113,9 @@ export class OutsideProcess {
       if (this.ended === null) spec.onOutput(chunk);
     });
     this.child.stderr!.on("data", (chunk: Buffer) => {
-      this.stderr = Buffer.from(Buffer.concat([this.stderr, chunk]).subarray(-STDERR_KEEP));
+      const keep = STDERR_KEEP + secretBoundaryLookahead();
+      const combined = Buffer.concat([this.stderr, chunk]);
+      this.stderr = Buffer.from(combined.length > keep ? combined.subarray(combined.length - keep) : combined);
       if (this.ended !== null) return;
       if (this.watchers.size > 0) {
         for (const watcher of this.watchers) watcher.stderr(chunk.length);
@@ -139,8 +141,21 @@ export class OutsideProcess {
   }
 
   stderrTail(): string {
-    const copy = Buffer.from(this.stderr);
-    return scrubStringWithFlag(copy.toString("utf8")).out;
+    const raw = this.stderr;
+    let cut = Math.max(0, raw.length - STDERR_KEEP);
+    while (cut < raw.length && (raw[cut]! & 0xc0) === 0x80) cut++;
+    const full = raw.toString("utf8");
+    const cutChars = raw.subarray(0, cut).toString("utf8").length;
+    const whole = scrubStringWithFlag(full).out;
+    if (cutChars === 0) return whole;
+    const prefix = scrubStringWithFlag(full.slice(0, cutChars)).out;
+    if (whole.startsWith(prefix)) return whole.slice(prefix.length);
+    let i = 0;
+    const n = Math.min(prefix.length, whole.length);
+    while (i < n && prefix.charCodeAt(i) === whole.charCodeAt(i)) i++;
+    const marker = "[REDACTED:VALUE]";
+    if (whole.startsWith(marker, i)) return marker + whole.slice(i + marker.length);
+    return whole.slice(i);
   }
 
   ready(): void {

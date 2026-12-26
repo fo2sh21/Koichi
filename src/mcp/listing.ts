@@ -6,6 +6,7 @@ import {
   type Client,
   type ServerCapabilities,
 } from "@modelcontextprotocol/client";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { LauncherTransport } from "./transport.ts";
 import {
   MCP_NAME_SEPARATOR,
@@ -99,7 +100,8 @@ export function resolveLimits(input?: OpenMcpClientLimits): ResolvedLimits {
 }
 
 export function cutText(text: string, maxChars: number): string {
-  return text.length > maxChars ? text.slice(0, maxChars) : text;
+  const scrubbed = scrubStringWithFlag(text).out;
+  return scrubbed.length > maxChars ? scrubbed.slice(0, maxChars) : scrubbed;
 }
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
