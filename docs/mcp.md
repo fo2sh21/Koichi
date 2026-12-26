@@ -90,7 +90,7 @@ Each tool definition has a hash over its name, description, input schema and hin
 ## Limits
 
 - A listing holds at most 500 tools and 500 resources, over at most 50 pages each. Descriptions are cut at 4,000 characters, the server's guide at 20,000, an input schema at 100 KB, and error text at 2,000 characters.
-- Starting a server is limited to 8 seconds, the handshake to 30 seconds, listing to 30 seconds, and one call to 10 minutes.
+- Starting a server is limited to 8 seconds, the handshake to 30 seconds, listing to 30 seconds, and one call to 10 minutes. A call also ends when the server sends nothing for 2 minutes.
 - Results are untrusted text. Pictures, audio and links are described in words; an error answer stays an error answer. Large results go through the same spill as any other tool output.
 - If the connection breaks during a call, Koichi records that the call may have happened and tells the model so. The call is never repeated.
 - Remembered definitions are stored per approved server definition in Koichi's state folder (`mcp/`). A record that cannot be read makes the next listing's tools `changed` until you accept them.
