@@ -130,6 +130,18 @@ describe("SkillSearchIndex", () => {
     index.close();
   });
 
+  test("leaves out pairs that share only a body word", () => {
+    const index = new SkillSearchIndex([
+      makeSkill("alpha-tool", "handles zephyr tasks", "plain words"),
+      makeSkill("beta-helper", "does other work", "mentions zephyr once"),
+      makeSkill("gamma-tool", "handles zephyr tasks", "plain words"),
+    ]);
+    const pairs = index.similarPairs(10);
+    expect(pairs.map((p) => `${p.a.name}+${p.b.name}`)).toEqual(["alpha-tool+gamma-tool"]);
+    expect(pairs.every((p) => p.score > 0)).toBe(true);
+    index.close();
+  });
+
   test("honours the pair limit and has empty results for no matches", () => {
     const index = new SkillSearchIndex(INVENTED);
     expect(index.similarPairs(2)).toHaveLength(2);

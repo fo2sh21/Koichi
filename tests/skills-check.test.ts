@@ -105,6 +105,26 @@ describe("checkSkill", () => {
     expect(res.findings.some((f) => f.kind === "fake")).toBe(false);
   });
 
+  test("cuts a finding kind to 60 characters and keeps short ones", async () => {
+    const res = await checkSkill(
+      makeSkill("line one\nline two"),
+      reply(
+        JSON.stringify({
+          findings: [
+            { kind: "k".repeat(80), quote: "line one" },
+            { kind: "short", quote: "line two" },
+          ],
+        }),
+      ),
+      undefined,
+      { now: () => AT },
+    );
+    expect(res.findings).toEqual([
+      { kind: "k".repeat(60), quote: "line one" },
+      { kind: "short", quote: "line two" },
+    ]);
+  });
+
   test("findings whose quotes are all missing are not a usable answer", async () => {
     let fallbackCalls = 0;
     const res = await checkSkill(

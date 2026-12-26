@@ -24,6 +24,7 @@ Answer with JSON only: {"findings":[{"kind":"<short>","quote":"<exact text from 
 
 const MAX_FINDINGS = 20;
 const MAX_QUOTE_CHARS = 200;
+const MAX_KIND_CHARS = 60;
 
 const findingSchema = z.strictObject({
   kind: z.string().min(1),
@@ -46,7 +47,7 @@ function readCheck(skill: Skill, text: string): SkillFinding[] | null {
     const quote = normalize(finding.quote);
     if (quote.length === 0) continue;
     if (!raw.includes(quote)) continue;
-    matched.push({ kind: finding.kind, quote: finding.quote.slice(0, MAX_QUOTE_CHARS) });
+    matched.push({ kind: finding.kind.slice(0, MAX_KIND_CHARS), quote: finding.quote.slice(0, MAX_QUOTE_CHARS) });
   }
   if (parsed.data.findings.length > 0 && matched.length === 0) return null;
   return matched.slice(0, MAX_FINDINGS);

@@ -158,6 +158,7 @@ export class SkillSearchIndex {
         const lo = Math.min(i, j);
         const hi = Math.max(i, j);
         const key = `${lo}:${hi}`;
+        if (score <= 0) continue;
         if (!pairs.has(key)) pairs.set(key, { i: lo, j: hi, score });
       }
     }
