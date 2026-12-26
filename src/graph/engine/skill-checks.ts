@@ -136,7 +136,7 @@ export async function runSkillChecks(
         skills.checkStore.saveCheck(result);
         checkedCount++;
       });
-      skills.refresh();
+      skills.refresh(undefined, { keepNotices: true });
     }
 
     if (!ctrl.signal.aborted && !budgetStopped) {
@@ -154,7 +154,7 @@ export async function runSkillChecks(
           skills.checkStore.savePair(verdict);
           pairCount++;
         });
-        skills.refresh();
+        skills.refresh(undefined, { keepNotices: true });
       }
     }
   } finally {

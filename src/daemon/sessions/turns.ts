@@ -66,8 +66,8 @@ export function sessionRegistry(deps: Pick<SessionDeps, "catalog">, session: Ses
   return session?.registry ?? deps.catalog.base;
 }
 
-export function turnExecBase(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions {
-  const base = turnExecOpts(deps, session);
+export function turnExecBase(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions {
+  const base = turnExecOpts(deps, session, refreshOpts);
   session.registry = base.registry;
   return base;
 }
@@ -79,7 +79,13 @@ export function ensureTurnExecBase(deps: SessionDeps, session: SessionRecord, tu
   return turn.execBase;
 }
 
-export function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, baseRegistry: ToolRegistry, attended: boolean) {
+export function ensureSessionSkills(
+  deps: SessionDeps,
+  session: SessionRecord,
+  baseRegistry: ToolRegistry,
+  attended: boolean,
+  refreshOpts?: { keepNotices?: boolean },
+) {
   const toolNames = new Set(baseRegistry.tools.keys());
   if (!session.skills) {
     session.skills = openSkillSet({
@@ -89,7 +95,7 @@ export function ensureSessionSkills(deps: SessionDeps, session: SessionRecord, b
       toolNames,
     });
   } else {
-    session.skills.refresh(toolNames);
+    session.skills.refresh(toolNames, refreshOpts);
   }
   const registry = deps.catalog.withSkill(baseRegistry, session.skills.hasSkillTool());
   if (registry !== baseRegistry) {
@@ -119,12 +125,12 @@ function sessionGuides(
   };
 }
 
-function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorOptions & { registry: ToolRegistry } {
+function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
   const attended = session.attended !== false;
   if (deps.providerFactory) {
-    const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended);
+    const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended, refreshOpts);
     const { guides, registry } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, registry.version);
     return {
@@ -147,7 +153,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord): GraphExecutorO
   const live = resolveCliLiveOptions(deps.catalog, session.model ? [session.model] : [], deps.stateDir, session.projectRoot, session.effort ? { effort: session.effort } : undefined);
   if (!live.ok) throw jsonRpcError(ERROR_CODES.invalid_params, live.output);
   const toolOpts = sessionToolOpts(deps, session.sessionId, live.op);
-  const { skills, registry: skillReg } = ensureSessionSkills(deps, session, toolOpts.registry, attended);
+  const { skills, registry: skillReg } = ensureSessionSkills(deps, session, toolOpts.registry, attended, refreshOpts);
   const { guides, registry } = sessionGuides(
     deps,
     skillReg,
@@ -414,7 +420,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
   const forceCompaction = session.pendingCompact;
-  const execBase = { ...turnExecBase(deps, session), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}), ...(skillCall ? { skillCall } : {}) };
+  const execBase = { ...turnExecBase(deps, session, skillCall ? { keepNotices: true } : undefined), ...(session.sessionGrants.length > 0 ? { seedGrants: [...session.sessionGrants] } : {}), turnCheckpoint: true as const, promptParts: built.parts, ...(forceCompaction ? { forceCompaction: true } : {}), ...(skillCall ? { skillCall } : {}) };
   const unsent: UnsentPrompt = {
     notes: session.btwNotes.map((n) => ({ ...n })),
     steers: session.steerQueue.map((s) => ({ ...s })),

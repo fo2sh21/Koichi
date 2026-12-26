@@ -133,7 +133,10 @@ async function startSkillTurn(sessionId: string, text: string, client: DaemonCli
   return res.turnId;
 }
 
-async function snapshotOf(sessionId: string): Promise<{ skills: Array<{ name: string; status: string }> }> {
+async function snapshotOf(sessionId: string): Promise<{
+  skills: Array<{ name: string; status: string; hash: string; warnings: string[] }>;
+  warnings: string[];
+}> {
   return person.request("skills.list", { projectRoot: project, sessionId });
 }
 
@@ -312,6 +315,26 @@ describe("/name args skill calls", () => {
 
     const fresh = (await person.request<{ skills: Array<{ name: string; status: string }> }>("skills.list", { projectRoot: project })).skills;
     expect(fresh.find((s) => s.name === "pair-b")!.status).toBe("pair-loser");
+  });
+
+  test("a skill change on disk is still reported after a /name turn refreshes the session", async () => {
+    const alphaDir = writeSkill(project, "alpha", "ALPHA_V1");
+    writeSkill(project, "other-skill", "OTHER_BODY");
+    check("alpha", "clean");
+    check("other-skill", "clean");
+    const sessionId = await newSession();
+    await startSkillTurn(sessionId, "hello");
+    expect((await snapshotOf(sessionId)).warnings).toEqual([]);
+
+    writeFileSync(join(alphaDir, "SKILL.md"), '---\nname: "alpha"\ndescription: "Help with alpha"\n---\nALPHA_V2\n', "utf8");
+    const turnId = await startSkillTurn(sessionId, "/other-skill go");
+    expect(readRun(db, turnId).some((e) => e.kind === "skill.opened" && JSON.parse(e.payload).name === "other-skill")).toBe(true);
+
+    const after = await snapshotOf(sessionId);
+    expect(after.warnings.join("\n")).toContain("skill alpha changed");
+    const alpha = after.skills.find((s) => s.name === "alpha")!;
+    expect(alpha.warnings).toContain("skill alpha changed");
+    expect(alpha.status).toBe("held");
   });
 
   test("commands.list offers usable skills after built-ins with cleaned argument hints and source skill", async () => {

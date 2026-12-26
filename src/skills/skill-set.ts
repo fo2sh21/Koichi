@@ -83,7 +83,7 @@ export class SkillSet {
     this.refresh(opts.toolNames);
   }
 
-  refresh(toolNames?: ReadonlySet<string>): void {
+  refresh(toolNames?: ReadonlySet<string>, opts?: { keepNotices?: boolean }): void {
     if (toolNames) this.toolNames = new Set(toolNames);
     const prevHashes = new Map(this.skills.map((s) => [s.name, s.hash]));
     const found = findSkills({
@@ -91,7 +91,7 @@ export class SkillSet {
       projectRoot: this.projectRoot,
       projectTrusted: this.isProjectTrusted(),
     });
-    this.changeWarnings = [];
+    if (!opts?.keepNotices) this.changeWarnings = [];
     for (const skill of found.skills) {
       const liftedHash = this.sessionLifted.get(skill.name);
       if (liftedHash !== undefined && liftedHash !== skill.hash) {
@@ -99,7 +99,11 @@ export class SkillSet {
       }
       const prev = prevHashes.get(skill.name);
       if (prev !== undefined && prev !== skill.hash) {
-        this.changeWarnings.push({ path: join(skill.dir, "SKILL.md"), message: `skill ${skill.name} changed` });
+        const path = join(skill.dir, "SKILL.md");
+        const message = `skill ${skill.name} changed`;
+        if (!this.changeWarnings.some((w) => w.path === path && w.message === message)) {
+          this.changeWarnings.push({ path, message });
+        }
       }
     }
     this.skills = found.skills;
