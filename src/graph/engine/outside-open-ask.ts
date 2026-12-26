@@ -188,6 +188,27 @@ export function skillOutsideOpenRequest(
   };
 }
 
+/** Builds an OutsideOpenRequest for a configured guide named in a `guide` tool call. */
+export function guideOutsideOpenRequest(
+  rc: RunContext,
+  toolName: string,
+  args: unknown,
+): OutsideOpenRequest | null {
+  if (toolName !== "guide" || !rc.opts.guides || !rc.opts.stateDir) return null;
+  if (typeof args !== "object" || args === null) return null;
+  const name = (args as Record<string, unknown>).name;
+  if (typeof name !== "string" || name.length === 0) return null;
+  const item = rc.opts.guides.item(name);
+  if (!item) return null;
+  return {
+    kind: "guide",
+    name,
+    item,
+    projectRoot: rc.opts.projectRoot,
+    stateDir: rc.opts.stateDir,
+  };
+}
+
 /**
  * Decides whether opening an unapproved outside item (`skill` or `guide`) asks, holds, warns, or passes through.
  * Returns `null` to let the tool run (already approved, plan mode, or unattended).

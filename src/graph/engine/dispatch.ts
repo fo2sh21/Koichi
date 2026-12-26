@@ -29,7 +29,7 @@ import { buildPendingProposal, promoteDeferredPayload, stageDeferredPayload } fr
 import type { PrefetchedRun } from "./batch-prefetch.ts";
 import { handleGateVerdict } from "./dispatch-verdict.ts";
 import { reviewCall } from "./dispatch-review.ts";
-import { resolveOutsideOpenAsk, skillOutsideOpenRequest } from "./outside-open-ask.ts";
+import { guideOutsideOpenRequest, resolveOutsideOpenAsk, skillOutsideOpenRequest } from "./outside-open-ask.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
@@ -192,9 +192,10 @@ export async function dispatchSingleTool(
     phase1Verdict?.verdict === "ask" && execVerdict.verdict === "allow" ? phase1Verdict : execVerdict;
   verdict = applyLedgerRules(rc, verdict, { nodeId, toolName, args: frozenArgs, proposalId: ensureProposal });
   if (verdict.verdict === "allow") {
-    const outsideReq = skillOutsideOpenRequest(rc, toolName, frozenArgs, {
-      resumingOutsideAsk: outsideShownHashToUse !== undefined,
-    });
+    const outsideReq =
+      skillOutsideOpenRequest(rc, toolName, frozenArgs, {
+        resumingOutsideAsk: outsideShownHashToUse !== undefined,
+      }) ?? guideOutsideOpenRequest(rc, toolName, frozenArgs);
     if (outsideReq) {
       const outsideVerdict = resolveOutsideOpenAsk(rc, outsideReq, {
         ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
