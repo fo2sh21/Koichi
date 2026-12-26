@@ -56,7 +56,7 @@ These commands read your config, approvals, remembered tool definitions and the 
 - **changed**: a definition other than the one last approved or checked, such as a new tool or one whose description or schema changed. The reason is printed next to it.
 - **off**: not usable. The reason is printed next to it.
 
-Tool names and reasons are written by the server. They are scrubbed of secrets, with control characters and terminal escape codes removed, and marked as text from the MCP server. An unapproved project server's own variable values are also hidden on its card and in its listings. Always-allowed tools are listed too; one tied to an earlier version of a tool says it will ask again.
+Tool names and reasons are written by the server. They are scrubbed of secrets, with control characters and terminal escape codes removed, and marked as text from the MCP server. An unapproved project server's own variable values are also hidden on its card and in its listings; in a tool name only values of 8 characters or more are hidden, so ordinary words stay readable for typing a command. Always-allowed tools are listed too; one tied to an earlier version of a tool says it will ask again.
 
 `koichi mcp allow` and `koichi mcp accept` work only from an interactive terminal. They print the tool's description and schema first, marked as text from the server, and ask before writing anything. Inside a Koichi run they are refused, like `koichi outside approve`. Both act only on the definition the person was shown: if it changed while you were reading it, the command fails with a clear message instead of accepting the newer one.
 
