@@ -1,3 +1,4 @@
+import { registerMcpConfigSecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
 import { estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
@@ -100,6 +101,7 @@ export function limitPromptServers(visible: readonly { name: string; purpose?: s
 
 export function createMcpSet(opts: CreateMcpSetOptions): McpService {
   const { config, projectRoot, approvals, launcher, store, allowed, clientLimits } = opts;
+  registerMcpConfigSecrets(config);
   const entries = new Map<string, McpServerEntry>();
   for (const entry of config.servers) entries.set(entry.item.name, entry);
 

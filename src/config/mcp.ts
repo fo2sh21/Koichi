@@ -2,10 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { APP_DIR } from "../core/app-name.ts";
 import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
+import { registerLoadedSecret } from "../core/scrub.ts";
 import {
   OUTSIDE_ITEM_NAME,
   OUTSIDE_NAME_MAX,
+  fillReferences,
   outsideItem,
+  referencedVariables,
   withoutNameClashes,
   type OutsideItem,
   type OutsideLayer,
@@ -225,5 +228,25 @@ export function loadMcpServers(o: { userPath: string; projectRoot: string; warni
   const servers = clash.items
     .map((item) => byItem.get(item)!)
     .sort((a, b) => LAYER_ORDER[a.item.layer] - LAYER_ORDER[b.item.layer] || (a.item.name < b.item.name ? -1 : a.item.name > b.item.name ? 1 : 0));
-  return { servers, showInFull, errors };
+  const config: McpConfig = { servers, showInFull, errors };
+  registerMcpConfigSecrets(config);
+  return config;
+}
+
+/** Teaches the scrubber the env values a server would receive, resolved the same way starting one does. */
+export function registerMcpConfigSecrets(
+  config: McpConfig,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  for (const entry of config.servers) {
+    for (const raw of Object.values(entry.item.env)) {
+      for (const name of referencedVariables(raw)) {
+        const value = Object.hasOwn(source, name) ? source[name] : undefined;
+        if (value !== undefined) registerLoadedSecret(value);
+      }
+      try {
+        registerLoadedSecret(fillReferences(raw, source));
+      } catch {}
+    }
+  }
 }
