@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { norm } from "../tools/paths.ts";
 import type { Skill } from "./types.ts";
 
 export const MAX_EVAL_CASES = 50;
@@ -148,7 +149,7 @@ export function loadSkillEvals(skill: Pick<Skill, "name" | "dir">): LoadedSkillE
         fail(skill.name, `${where}.files[${fileIndex}] must be a non-empty relative path string`);
       }
       const real = insideRoot(root, file, skill.name, `${where}.files[${fileIndex}]`);
-      if (real === evalFile) {
+      if (norm(real) === norm(evalFile)) {
         fail(skill.name, `${where}.files[${fileIndex}] must not be evals/evals.json because it holds the expected answers`);
       }
       const rel = relative(root, real).split(sep).join("/");
