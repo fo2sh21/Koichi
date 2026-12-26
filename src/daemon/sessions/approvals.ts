@@ -2,7 +2,7 @@ import { appendEvent } from "../../core/event-log.ts";
 import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
-import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
+import { mcpOutsideItemsForState, loadMcpConfigForProject } from "../../runtime/mcp-home.ts";
 import { openAllowedTools } from "../../mcp/allowed.ts";
 import { NotAPersonError } from "../../outside/approvals.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
@@ -260,6 +260,10 @@ export async function respondApproval(
         approved.code === "needs_human" ? ERROR_CODES.forbidden_scope : ERROR_CODES.invalid_state,
         approved.reason,
       );
+    }
+    if (pend.outsideItem.kind === "mcp-server" && session.mcp) {
+      session.mcp.sync({ servers: [], showInFull: [], errors: [] });
+      session.mcp.sync(loadMcpConfigForProject(deps.stateDir, session.projectRoot));
     }
   } else if (params.decision !== "deny" && humanOnly && !provenance.human) {
     try {

@@ -1,6 +1,6 @@
 import type { EventItem } from "../../../src/protocol/events.ts";
 import type { UserRow, AssistantRow, ReasoningRow, ToolEditInfo, ToolRow, VerifierRow, CompactionRow, CommandOutputRow, ErrorRow, NoteRow, SteerRow, Row, OpenAsk, TurnState, Snapshot, TuiSnapshot } from "./rows.ts";
-import { applyReviewToAsk, applyReviewed } from "./review.ts";
+import { applyReviewToAsk, applyReviewed, proposalIdOfAskId } from "./review.ts";
 import { turnEndedRow } from "./turn-ended.ts";
 import { safeSkillNoticeText, type SkillChangeNotice } from "./skill-notices.ts";
 
@@ -235,7 +235,10 @@ export class TuiStore {
         const ask = this.asks.get(item.askId);
         this.asks.delete(item.askId);
         if (ask?.kind === "ask_user") this.settleAskUser(ask.turnId);
-        if (item.decision === "denied") this.settleTool(item.askId.replace(/^p/, ""), "denied", item.reason);
+        if (item.decision === "denied") {
+          const toolId = proposalIdOfAskId(item.askId);
+          if (toolId !== null) this.settleTool(toolId, "denied", item.reason);
+        }
         break;
       }
       case "action.held":

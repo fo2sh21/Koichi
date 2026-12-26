@@ -26,6 +26,11 @@ export function reviewReasonLines(reason: string, maxLines: number = REVIEW_REAS
   return lines;
 }
 
+export function proposalIdOfAskId(askId: string): string | null {
+  const match = /^p([0-9]+)(?:-[0-9]+)?$/.exec(askId);
+  return match?.[1] ?? null;
+}
+
 export function applyReviewed(
   rowsByItem: Map<string, Row>,
   asks: Map<string, OpenAsk>,
@@ -33,14 +38,16 @@ export function applyReviewed(
 ): void {
   const row = rowsByItem.get(item.itemId);
   if (row !== undefined && row.kind === "tool") row.review = { verdict: item.verdict, reason: item.reason };
-  const ask = asks.get(`p${item.itemId}`);
-  if (ask !== undefined && item.verdict === "ask") ask.reviewReason = item.reason;
+  if (item.verdict !== "ask") return;
+  for (const ask of asks.values()) {
+    if (proposalIdOfAskId(ask.askId) === item.itemId) ask.reviewReason = item.reason;
+  }
 }
 
 export function applyReviewToAsk(rowsByItem: Map<string, Row>, asks: Map<string, OpenAsk>, askId: string): void {
-  const match = /^p([0-9]+)$/.exec(askId);
-  if (!match) return;
-  const row = rowsByItem.get(match[1]!);
+  const proposalId = proposalIdOfAskId(askId);
+  if (proposalId === null) return;
+  const row = rowsByItem.get(proposalId);
   const ask = asks.get(askId);
   if (row?.kind === "tool" && row.review !== undefined && row.review.verdict === "ask" && ask !== undefined) {
     ask.reviewReason = row.review.reason;

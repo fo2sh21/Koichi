@@ -3,6 +3,7 @@ import { onEventsAppended, scrubSecrets, type LogEvent } from "../core/event-log
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { decodeTranscriptItem } from "../core/transcript.ts";
 import { DeltaParams, EventParams } from "../protocol/events.ts";
+import { askIdAtPause, askIdBeforeRow } from "./ask-id.ts";
 import { projectEvents } from "./project.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 
@@ -372,6 +373,9 @@ export class Fanout {
             ...optionalRegistry(this.sessions.registry?.(sub.sessionId)),
             pausedProposalBefore: (runId, rowId) => this.pausedProposalBefore(runId, rowId),
             pausedEventBefore: (runId, rowId) => this.pausedEventBefore(runId, rowId),
+            pauseAskIdFor: (runId, pauseEventId, proposalId) =>
+              askIdAtPause(this.db, runId, pauseEventId) ?? (proposalId !== null ? `p${proposalId}` : `e${pauseEventId}`),
+            pausedAskBefore: (runId, rowId) => askIdBeforeRow(this.db, runId, rowId),
           });
         } catch {
           items = [];

@@ -24,6 +24,10 @@ export interface ProjectOptions {
   registry?: ToolRegistry;
   pausedProposalBefore?: (runId: string, rowId: number) => number | null;
   pausedEventBefore?: (runId: string, rowId: number) => number | null;
+  /** Ask id of a run.paused row, unique even when a proposal pauses again. */
+  pauseAskIdFor?: (runId: string, pauseEventId: number, proposalId: number | null) => string | null;
+  /** Ask id of the latest run.paused row before rowId, for ask.resolved rows. */
+  pausedAskBefore?: (runId: string, rowId: number) => string | null;
 }
 
 export function projectEvent(row: LogEvent, opts: ProjectOptions = {}): EventItem | null {
@@ -45,13 +49,13 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
     case "tool.result":
       return projectToolResult(row, payload);
     case "tool.denied":
-      return projectToolDenied(row, payload);
+      return projectToolDenied(row, payload, opts);
     case "action.held":
       return projectActionHeld(row, payload, opts);
     case "held.answered":
       return projectHeldAnswered(payload);
     case "tool.approved":
-      return projectToolApproved(row, payload);
+      return projectToolApproved(row, payload, opts);
     case "approval.reviewed":
       return projectToolReviewed(row, payload);
     case "run.paused":

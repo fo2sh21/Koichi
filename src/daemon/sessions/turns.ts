@@ -22,6 +22,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { OutsideItemSource } from "../outside-methods.ts";
 import type { Fanout } from "../fanout.ts";
 import { jsonRpcError } from "../dispatch.ts";
+import { pauseAskId } from "../ask-id.ts";
 import { applySessionAllow } from "./approvals.ts";
 import { sessionToolOpts } from "./graph-switch.ts";
 import { smartOpts } from "./held.ts";
@@ -246,10 +247,19 @@ export function readProposalArgs(db: Database, proposalEventId: number): { tool:
 }
 
 export function extractPendingAsk(db: Database, runId: string): PendingAsk | null {
-  let paused: { parent_id: number | null; payload: string; eventId: number } | null = null;
+  let paused: { parent_id: number | null; payload: string; eventId: number; repeated: boolean } | null = null;
+  const seenProposals = new Set<number>();
   try {
     for (const e of readRun(db, runId)) {
-      if (e.kind === "run.paused") paused = { parent_id: e.parent_id, payload: e.payload, eventId: e.id };
+      if (e.kind !== "run.paused") continue;
+      let isAskPause = false;
+      try {
+        const reason = (JSON.parse(e.payload) as { reason?: unknown }).reason;
+        isAskPause = reason === "awaiting-ask" || reason === "awaiting-amendment";
+      } catch {}
+      const repeated = isAskPause && e.parent_id !== null && seenProposals.has(e.parent_id);
+      if (isAskPause && e.parent_id !== null) seenProposals.add(e.parent_id);
+      paused = { parent_id: e.parent_id, payload: e.payload, eventId: e.id, repeated };
     }
   } catch {
     return null;
@@ -290,7 +300,7 @@ export function extractPendingAsk(db: Database, runId: string): PendingAsk | nul
   const proposal = readProposalArgs(db, paused.parent_id);
   if (!proposal) return null;
   return {
-    askId: `p${paused.parent_id}`,
+    askId: pauseAskId(paused.parent_id, paused.eventId, paused.repeated),
     argHash: argHash(proposal.tool, proposal.args),
     proposalEventId: paused.parent_id,
     kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",

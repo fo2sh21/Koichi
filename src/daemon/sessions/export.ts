@@ -6,6 +6,7 @@ import { projectedSession, sessionTurnRuns, sessionUsage } from "../../core/sess
 import type { SqlDb } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { EventItem } from "../../protocol/events.ts";
+import { askIdAtPause, askIdBeforeRow } from "../ask-id.ts";
 import { projectEvents } from "../project.ts";
 import { jsonRpcError } from "./errors.ts";
 import { clean, renderMarkdown, scrubExportItem } from "./export-render.ts";
@@ -146,7 +147,15 @@ export function buildSessionExport(db: SqlDb, sessionId: string, format: "markdo
     if (carried.has(row.id)) continue;
     let projected: EventItem[];
     try {
-      projected = projectEvents(row, { loadBlob: load, proposalArgs: proposal, pausedProposalBefore: pausedBefore, ...(registry ? { registry } : {}) });
+      projected = projectEvents(row, {
+        loadBlob: load,
+        proposalArgs: proposal,
+        pausedProposalBefore: pausedBefore,
+        pauseAskIdFor: (runId, pauseEventId, proposalId) =>
+          askIdAtPause(db, runId, pauseEventId) ?? (proposalId !== null ? `p${proposalId}` : `e${pauseEventId}`),
+        pausedAskBefore: (runId, rowId) => askIdBeforeRow(db, runId, rowId),
+        ...(registry ? { registry } : {}),
+      });
     } catch {
       continue;
     }

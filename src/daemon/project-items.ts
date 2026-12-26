@@ -56,6 +56,34 @@ function askIdFor(row: LogEvent, payload: Record<string, unknown>): string {
   return `e${row.id}`;
 }
 
+function proposalOfAskId(askId: string): string | null {
+  const match = /^p([0-9]+)(?:-[0-9]+)?$/.exec(askId);
+  return match?.[1] ?? null;
+}
+
+function pauseAskIdFor(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): string {
+  const payloadProposalId = numField(payload, "proposalId");
+  const proposalId =
+    payloadProposalId !== null && Number.isInteger(payloadProposalId) ? payloadProposalId : row.parent_id;
+  if (typeof opts.pauseAskIdFor === "function") {
+    try {
+      const fromLog = opts.pauseAskIdFor(row.run_id, row.id, proposalId);
+      if (typeof fromLog === "string" && fromLog.length > 0) return fromLog;
+    } catch {}
+  }
+  return proposalId !== null ? `p${proposalId}` : `e${row.id}`;
+}
+
+function resolutionAskId(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): string {
+  const direct = askIdFor(row, payload);
+  if (!direct.startsWith("p") || typeof opts.pausedAskBefore !== "function") return direct;
+  try {
+    const latest = opts.pausedAskBefore(row.run_id, row.id);
+    if (latest !== null && proposalOfAskId(latest) === proposalOfAskId(direct)) return latest;
+  } catch {}
+  return direct;
+}
+
 export function toolTitle(tool: string, args: unknown): string {
   if (tool === "run_cmd" && typeof args === "object" && args !== null) {
     const command = (args as Record<string, unknown>)["command"];
@@ -154,22 +182,22 @@ export function projectToolResult(row: LogEvent, payload: Record<string, unknown
   return finish(item);
 }
 
-export function projectToolDenied(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+export function projectToolDenied(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions = {}): EventItem | null {
   const reason = clip(firstLine(scrubText(strField(payload, "reason") ?? "")), 1024);
   return finish({
     type: "ask.resolved",
-    askId: askIdFor(row, payload),
+    askId: resolutionAskId(row, payload, opts),
     decision: "denied",
     by: byFor(row.actor),
     ...(reason.length > 0 ? { reason } : {}),
   });
 }
 
-export function projectToolApproved(row: LogEvent, payload: Record<string, unknown>): EventItem | null {
+export function projectToolApproved(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions = {}): EventItem | null {
   if (strField(payload, "humanApprovalId") === null) return null;
   return finish({
     type: "ask.resolved",
-    askId: askIdFor(row, payload),
+    askId: resolutionAskId(row, payload, opts),
     decision: "approved",
     by: byFor(row.actor),
   });
@@ -210,7 +238,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
       const ids = (unverified as unknown[]).filter((id): id is number => typeof id === "number");
       return finish({
         type: "ask.opened",
-        askId: askIdFor(row, payload),
+        askId: pauseAskIdFor(row, payload, opts),
         turnId: row.run_id,
         kind: "verification",
         title: VERIFY_TITLE,
@@ -250,7 +278,7 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
     const title = clip(cardTitle ?? explicit ?? described ?? reason, 4096) || reason;
     const item: Record<string, unknown> = {
       type: "ask.opened",
-      askId: askIdFor(row, payload),
+      askId: pauseAskIdFor(row, payload, opts),
       turnId: row.run_id,
       kind: reason === "awaiting-amendment" ? "amendment" : tool === "ask_user" ? "ask_user" : "tool",
       title,
@@ -279,6 +307,15 @@ export function projectRunPaused(row: LogEvent, payload: Record<string, unknown>
 
 function resolvedAskId(row: LogEvent, payload: Record<string, unknown>, opts: ProjectOptions): string {
   const direct = askIdFor(row, payload);
+  if (typeof opts.pausedAskBefore === "function") {
+    try {
+      const latest = opts.pausedAskBefore(row.run_id, row.id);
+      if (latest !== null) {
+        if (direct.startsWith("e")) return latest;
+        if (direct.startsWith("p") && proposalOfAskId(latest) === proposalOfAskId(direct)) return latest;
+      }
+    } catch {}
+  }
   if (!direct.startsWith("e")) return direct;
   if (typeof opts.pausedProposalBefore === "function") {
     try {

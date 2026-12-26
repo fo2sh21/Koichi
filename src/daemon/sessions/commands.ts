@@ -1,4 +1,5 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
+import { askIdAtPause, askIdBeforeRow } from "../ask-id.ts";
 import { projectEvents } from "../project.ts";
 import { runRewind } from "./rewind-command.ts";
 export { runRewind, type RewindReport } from "./rewind-command.ts";
@@ -102,7 +103,11 @@ function runRecap(deps: SessionDeps, sessionId: string): string {
     let status = "unknown";
     for (const e of readRun(deps.db, t.runId)) {
       if (TERMINAL_RUN.has(e.kind)) status = e.kind.slice("run.".length);
-      for (const item of projectEvents(e)) {
+      for (const item of projectEvents(e, {
+        pauseAskIdFor: (runId, pauseEventId, proposalId) =>
+          askIdAtPause(deps.db, runId, pauseEventId) ?? (proposalId !== null ? `p${proposalId}` : `e${pauseEventId}`),
+        pausedAskBefore: (runId, rowId) => askIdBeforeRow(deps.db, runId, rowId),
+      })) {
         if (item.type === "tool_call") {
           toolCounts.set(item.tool, (toolCounts.get(item.tool) ?? 0) + 1);
         } else if (item.type === "tool_result" && item.edit) {
