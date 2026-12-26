@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { connectLocal } from "../src/client/index.ts";
 import { handshake, type Transport } from "../src/client/connection.ts";
 import { openLog } from "../src/core/event-log.ts";
+import { MAX_LIST_BYTES } from "../src/daemon/outside-methods.ts";
 import { startDaemon } from "../src/daemon/server.ts";
+import { inspectItem } from "../src/outside/inspect.ts";
 import { outsideItem } from "../src/outside/item.ts";
 import { ERROR_CODES } from "../src/protocol/errors.ts";
 import { DEFAULT_MAX_LINE_BYTES, encodeMessage } from "../src/protocol/framing.ts";
@@ -78,6 +80,61 @@ describe("large messages and large cards", () => {
       );
       expect((error as { code?: number } | null)?.code).toBe(ERROR_CODES.invalid_state);
       expect((error as Error).message).toContain("too large");
+    } finally {
+      await local.close();
+      await daemon.close();
+      db.close();
+    }
+  });
+
+  test("a long list keeps user items first and refuses cards too long to list", async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "outside-long-list-")));
+    made.push(base);
+    const stateDir = join(base, "state");
+    const project = join(base, "proj");
+    mkdirSync(stateDir);
+    mkdirSync(project);
+    writeFileSync(join(project, "s.js"), "1");
+    const chunk = "x".repeat(80 * 1024);
+    const bigItems = Array.from({ length: 8 }, (_, i) =>
+      outsideItem("mcp-server", `big-${i}`, { command: "node", args: ["./s.js", chunk] }, { layer: "project", definedIn: "config.json", projectRoot: project }),
+    );
+    const userItem = outsideItem("mcp-server", "mine", { url: "https://example.com/mcp" }, { layer: "user", definedIn: "user-config.json" });
+    const db = openLog(":memory:");
+    const daemon = await startDaemon({ catalog: defaultCatalog(), stateDir, db, pollMs: 10, outsideItems: () => [...bigItems, userItem] });
+    const local = await connectLocal({ stateDir }, { name: "local", version: "0", kind: "human" });
+    try {
+      const raw = await local.request<OutsideListResult>("outside.list", { projectRoot: project });
+      const listed = OutsideListResult.parse(raw);
+      expect(Buffer.byteLength(JSON.stringify(raw), "utf8")).toBeLessThanOrEqual(MAX_LIST_BYTES);
+      expect(Buffer.byteLength(JSON.stringify(raw), "utf8")).toBeLessThan(DEFAULT_MAX_LINE_BYTES);
+
+      const first = listed.items[0]!;
+      expect(first.name).toBe("mine");
+      expect(typeof first.hash).toBe("string");
+      expect(first.card.join("\n")).not.toContain("too long to list");
+
+      const truncated = listed.items.filter((item) => item.card.join("\n").includes("too long to list"));
+      expect(truncated.length).toBeGreaterThan(0);
+      for (const item of truncated) {
+        expect(item.state).toBe("broken");
+        expect(item.hash).toBeUndefined();
+        expect(Buffer.byteLength(item.card.join("\n"), "utf8")).toBeLessThan(1000);
+      }
+
+      const cut = truncated[0]!;
+      const rawCut = bigItems.find((item) => item.name === cut.name)!;
+      const fullHash = inspectItem(rawCut, { projectRoot: project }).hash;
+      const refused = await local.request("outside.approve", { projectRoot: project, kind: cut.kind, name: cut.name, hash: fullHash }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect((refused as { code?: number } | null)?.code).toBe(ERROR_CODES.invalid_state);
+      expect((refused as Error).message).toContain("too long to list");
+
+      const shown = listed.items.find((item) => item.name.startsWith("big-") && typeof item.hash === "string")!;
+      const approved = await local.request("outside.approve", { projectRoot: project, kind: shown.kind, name: shown.name, hash: shown.hash! });
+      expect(approved).toHaveProperty("approval");
     } finally {
       await local.close();
       await daemon.close();

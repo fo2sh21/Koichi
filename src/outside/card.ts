@@ -316,6 +316,18 @@ function changedPart(part: string, redactor: Redactor): string {
   return `${redactor.text(name).text} ${verb}`;
 }
 
+/** The list exceeded its fixed total, so this item's card was not shown in full and cannot be approved. */
+export function listTooLongCard(item: OutsideItem): ItemCard {
+  const redactor = makeRedactor(item);
+  return {
+    state: "broken",
+    lines: [
+      `${item.kind} ${plainLine(redactor.text(item.name).text)}`,
+      "This item cannot be approved: the list is too long to list this card in full. Remove some items or shorten their values, then look again.",
+    ],
+  };
+}
+
 /** The one place that writes the question, so that every client shows a person the same words. */
 export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: { projectRoot: string; env?: NodeJS.ProcessEnv }): ItemCard {
   let seen: Inspected | null = null;

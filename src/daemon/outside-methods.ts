@@ -1,10 +1,10 @@
 import type { z } from "zod";
 import { NotAPersonError, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
-import { itemCard, plainLine } from "../outside/card.ts";
+import { itemCard, listTooLongCard, plainLine } from "../outside/card.ts";
 import { inspectItem } from "../outside/inspect.ts";
 import { withoutNameClashes, type OutsideItem } from "../outside/item.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
-import { OutsideApproveParams, OutsideListParams, OutsideRemoveParams, type OutsideApprovalWire } from "../protocol/outside.ts";
+import { OutsideApproveParams, OutsideListParams, OutsideRemoveParams, type OutsideApprovalWire, type OutsideItemWire } from "../protocol/outside.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import { canonicalProjectDir } from "./project-access.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
@@ -15,6 +15,60 @@ export type OutsideItemSource = (projectRoot: string) => readonly OutsideItem[];
 export interface OutsideMethodsOptions {
   approvals: OutsideApprovals;
   outsideItems?: OutsideItemSource;
+}
+
+/** Fixed ceiling for one whole outside.list answer, well under the protocol line limit. */
+export const MAX_LIST_BYTES = 1024 * 1024;
+/** Room kept for each later item's short refusal card, so truncating never pushes the answer past the ceiling. */
+const SHORT_CARD_RESERVE_BYTES = 512;
+
+interface ListedEntry {
+  readonly wire: OutsideItemWire;
+  readonly refusal?: "tooLarge" | "tooLongToList";
+}
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+function visibleApprovals(approvals: OutsideApprovals, items: readonly OutsideItem[], limited: boolean): OutsideApprovalWire[] {
+  return approvals
+    .list()
+    .filter((a) => !limited || items.some((i) => i.kind === a.kind && i.name === a.name))
+    .map(wire);
+}
+
+/** Lay out items in order, showing full cards until the whole-answer budget is used up. */
+function listEntries(items: readonly OutsideItem[], approvals: OutsideApprovals, projectRoot: string, baseBytes: number): ListedEntry[] {
+  const entries: ListedEntry[] = [];
+  let used = baseBytes;
+  let exhausted = false;
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
+    if (!exhausted) {
+      const card = itemCard(item, approvals, { projectRoot });
+      const wire: OutsideItemWire = {
+        kind: item.kind,
+        name: item.name,
+        state: card.state,
+        ...(card.hash ? { hash: card.hash } : {}),
+        card: [...card.lines],
+      };
+      const added = jsonBytes(wire) + (entries.length > 0 ? 1 : 0);
+      const laterShort = (items.length - index - 1) * SHORT_CARD_RESERVE_BYTES;
+      if (used + added + laterShort <= MAX_LIST_BYTES) {
+        entries.push({ wire, ...(card.tooLarge ? { refusal: "tooLarge" } : {}) });
+        used += added;
+        continue;
+      }
+      exhausted = true;
+    }
+    const card = listTooLongCard(item);
+    const wire: OutsideItemWire = { kind: item.kind, name: item.name, state: card.state, card: [...card.lines] };
+    entries.push({ wire, refusal: "tooLongToList" });
+    used += jsonBytes(wire) + (entries.length > 1 ? 1 : 0);
+  }
+  return entries;
 }
 
 function parsed<T extends z.ZodType>(schema: T, params: unknown, method: string): z.infer<T> {
@@ -40,16 +94,13 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
   if (method === "outside.list") {
     const projectRoot = projectDir(parsed(OutsideListParams, params, method).projectRoot);
     const { items, errors } = itemsFor(projectRoot);
+    const approvalsWire = visibleApprovals(approvals, items, limited);
+    const errorWires = errors.map(plainLine);
+    const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
     return {
-      items: items.map((item) => {
-        const { state, hash, lines } = itemCard(item, approvals, { projectRoot });
-        return { kind: item.kind, name: item.name, state, ...(hash ? { hash } : {}), card: [...lines] };
-      }),
-      approvals: approvals
-        .list()
-        .filter((a) => !limited || items.some((i) => i.kind === a.kind && i.name === a.name))
-        .map(wire),
-      errors: errors.map(plainLine),
+      items: listEntries(items, approvals, projectRoot, baseBytes).map((entry) => entry.wire),
+      approvals: approvalsWire,
+      errors: errorWires,
     };
   }
   if (method === "outside.approve") {
@@ -57,10 +108,15 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     if (!ctx.client) throw new NotAPersonError("only a signed-in person's client can approve an outside program");
     if (limited) throw jsonRpcError(ERROR_CODES.forbidden_scope, "an approval counts in every folder, and this client is kept to some of them");
     const projectRoot = projectDir(p.projectRoot);
-    const item = itemsFor(projectRoot).items.find((i) => i.kind === p.kind && i.name === p.name);
+    const { items, errors } = itemsFor(projectRoot);
+    const item = items.find((i) => i.kind === p.kind && i.name === p.name);
     if (!item) throw jsonRpcError(ERROR_CODES.not_found, `no ${p.kind} named ${p.name} is set up here`);
-    const shown = itemCard(item, approvals, { projectRoot });
-    if (shown.tooLarge) throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too large to show in full, so it cannot be approved`);
+    const approvalsWire = visibleApprovals(approvals, items, limited);
+    const errorWires = errors.map(plainLine);
+    const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
+    const listed = listEntries(items, approvals, projectRoot, baseBytes).find((entry) => entry.wire.kind === p.kind && entry.wire.name === p.name)!;
+    if (listed.refusal === "tooLarge") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too large to show in full, so it cannot be approved`);
+    if (listed.refusal === "tooLongToList") throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} has a card too long to list in full, so it cannot be approved`);
     const seen = inspectItem(item, { projectRoot });
     if (seen.hash !== p.hash) throw jsonRpcError(ERROR_CODES.invalid_state, `${p.kind} ${p.name} changed since it was shown; look at it again`);
     return { approval: wire(approvals.approve(item, seen, ctx.client)) };
