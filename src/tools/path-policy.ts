@@ -116,7 +116,14 @@ function comparablePath(targetPath: string): string {
     .replace(/\\/g, "/")
     .toLowerCase()
     .split("/")
-    .map((s) => s.replace(/[ .]+$/, ""))
+    .map((s) => {
+      let name = s;
+      if (process.platform === "win32" && !/^[a-z]:$/.test(name)) {
+        const colon = name.indexOf(":");
+        if (colon !== -1) name = name.slice(0, colon);
+      }
+      return name.replace(/[ .]+$/, "");
+    })
     .join("/");
 }
 
@@ -219,7 +226,7 @@ export function policyFilePaths(projectRoot: string): string[] {
 }
 
 function samePath(a: string, b: string): boolean {
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  return comparablePath(a) === comparablePath(b);
 }
 
 export function isPolicyWritePath(absPath: string, projectRoot: string, memo?: Map<string, string>): boolean {
