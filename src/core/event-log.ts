@@ -668,6 +668,7 @@ const KERNEL_ONLY_EXACT_KINDS: ReadonlySet<string> = new Set([
   "context.compact",
   "subgraph.emitted",
   "skill.opened",
+  "skill.hinted",
 ]);
 
 const KERNEL_OR_USER_KINDS: ReadonlySet<string> = new Set([

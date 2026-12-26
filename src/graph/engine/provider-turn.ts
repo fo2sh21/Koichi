@@ -20,6 +20,7 @@ import { nestedInstructionFiles, nestedInstructionText } from "../../context/nes
 import { repoMapEntries } from "./repo-map-entries.ts";
 import { runSkillChecks } from "./skill-checks.ts";
 import { prepareSkillTurn } from "./skill-entries.ts";
+import { prepareSkillHint } from "./skill-hint.ts";
 import { ledgerEntries } from "./ledger-entries.ts";
 import { firstInstructionCall, hasHumanMessage, planFileRules, recordInstructionHashes, recordUserRules } from "./ledger-hooks.ts";
 import { logRelevance, takeRelevance } from "./ledger-relevance.ts";
@@ -354,9 +355,10 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
     ...inputs.map((e) => e.item),
     ...(needsInstructionRewrite ? [...hfileEntries, ...notes].map((e) => e.item) : []),
   ];
+  const skillHint = prepareSkillHint(rc, inputs, items, turnParts ?? rc.opts.promptParts);
   const prefix = pinnedPrefix(rc);
   const stripBefore = needsInstructionRewrite ? transcript.length + inputs.length + 1 : undefined;
-  const req = compileRunRequest(rc, provider, items, prefix, stripBefore, renderTail(rc));
+  const req = compileRunRequest(rc, provider, items, prefix, stripBefore, renderTail(rc, skillHint.text));
   const sessionHeader = opts.profile?.sessionHeader;
   const sessionId = sessionHeader ? pinnedSession(rc) : undefined;
   if (sessionHeader && sessionId) req.headers = { ...req.headers, [sessionHeader]: sessionId };
@@ -428,6 +430,7 @@ export async function sendModelTurn(rc: RunContext, provider: Provider, nodeId: 
       }
       if (filesOn) recordInstructionHashes(rc, files);
       skillTurn.recordOpened();
+      skillHint.record();
       logRelevance(rc, relevance.hits);
       for (const f of resp.fallbacks) appendEvent(db, runId, "provider.fallback", { nodeId, ...f }, { actor: "kernel" });
       for (const cause of resp.degraded) appendEvent(db, runId, "provider.degraded", { nodeId, provider: provider.id, cause }, { actor: "kernel" });

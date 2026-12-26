@@ -7,7 +7,7 @@ import type { RunContext } from "./run-context.ts";
 export const REOPEN_PER_SKILL_TOKENS = 5_000;
 export const REOPEN_TOTAL_TOKENS = 10_000;
 
-function liveOpenedSkillNames(transcript: readonly TranscriptItem[]): Set<string> {
+export function liveOpenedSkillNames(transcript: readonly TranscriptItem[]): Set<string> {
   const nameByCallId = new Map<string, string>();
   for (const item of transcript) {
     if (item.kind !== "assistant") continue;
