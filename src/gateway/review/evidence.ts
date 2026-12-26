@@ -5,6 +5,7 @@ import { sha256Hex } from "../../core/state-dir.ts";
 import { isSecretPath } from "../../tools/path-policy.ts";
 import { resolveInAllowedRoots, statRegular } from "../../tools/paths.ts";
 import { commandEvidence } from "./evidence-command.ts";
+import { mcpEvidence, type McpReviewInfo } from "./evidence-mcp.ts";
 import { scrubText } from "./input.ts";
 
 export interface EvidenceSection {
@@ -127,11 +128,17 @@ function draftFor(tool: string, rec: Record<string, unknown>, abs: string | unde
   return { sections: [], gaps: [], sendsOut: false };
 }
 
-export function gatherEvidence(input: { tool: string; args: unknown; abs: string | undefined; scope: EvidenceScope }): ReviewEvidence {
+export function gatherEvidence(input: {
+  tool: string;
+  args: unknown;
+  abs: string | undefined;
+  scope: EvidenceScope;
+  mcp?: McpReviewInfo;
+}): ReviewEvidence {
   const rec = (typeof input.args === "object" && input.args !== null ? input.args : {}) as Record<string, unknown>;
   let draft: EvidenceDraft;
   try {
-    draft = draftFor(input.tool, rec, input.abs, input.scope);
+    draft = input.mcp ? mcpEvidence(input.mcp, input.args) : draftFor(input.tool, rec, input.abs, input.scope);
   } catch {
     draft = { sections: [], gaps: ["what this call touches: the lookup failed"], sendsOut: true };
   }

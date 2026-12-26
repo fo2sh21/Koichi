@@ -12,6 +12,10 @@ export async function reviewCall(
   if (!reviewerMayAnswer(verdict) || !opts.provider || !opts.model) return verdict;
   // A refusal is only useful to something that reads it and can try another way.
   const agentHears = call.toolCallId !== undefined || rc.currentCaller?.kind === "script";
+  const mcpInfo = opts.mcp?.toolState(call.tool);
+  const mcp = mcpInfo
+    ? { server: mcpInfo.server, tool: call.tool, defHash: mcpInfo.state.defHash, definition: mcpInfo.state.definition }
+    : undefined;
   return runReviewer({
     db: rc.db,
     runId: rc.runId,
@@ -26,7 +30,21 @@ export async function reviewCall(
     args: call.args,
     todo: rc.todo,
     nodeId: call.nodeId,
-    ...(opts.projectRoot ? { evidence: gatherEvidence({ tool: call.tool, args: call.args, abs: verdict.abs, scope: { projectRoot: opts.projectRoot, allowedRoots: opts.outsideRootPolicy?.allowedRoots ?? [], ...(opts.stateDir ? { stateDir: opts.stateDir } : {}) } }) } : {}),
+    ...(opts.projectRoot
+      ? {
+          evidence: gatherEvidence({
+            tool: call.tool,
+            args: call.args,
+            abs: verdict.abs,
+            scope: {
+              projectRoot: opts.projectRoot,
+              allowedRoots: opts.outsideRootPolicy?.allowedRoots ?? [],
+              ...(opts.stateDir ? { stateDir: opts.stateDir } : {}),
+            },
+            ...(mcp ? { mcp } : {}),
+          }),
+        }
+      : {}),
     graphId: rc.persisted.manifest.id,
     proposalEventId: call.proposalEventId,
     ...(opts.projectRoot ? { projectRoot: opts.projectRoot } : {}),
