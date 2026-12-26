@@ -280,6 +280,68 @@ describe("mcp_call proposal rewrite", () => {
     }
   });
 
+  test("mcp_call naming a tool shown in full runs that tool", async () => {
+    const { root, stateDir, db } = tempEnv();
+    try {
+      const serverCalls: unknown[] = [];
+      let bridgeHits = 0;
+      const real = makeMcpTool("github__list_issues", "hash-1", (args) => {
+        serverCalls.push(args);
+        return { issues: [] };
+      });
+      const bridge = makeBridgeTools(() => {
+        bridgeHits++;
+      });
+      const base = createRegistry([...defaultRegistry().tools.values(), bridge.search, bridge.call, real]);
+      const registry = Object.freeze({ ...base, hidden: (name: string) => (name === real.name ? real : undefined) });
+      const mcp = makeFakeMcp({
+        tools: new Map([[real.name, real]]),
+        rewrite: (args) => {
+          const rec = args as { tool?: string; arguments?: { repo?: string; limit?: string } };
+          if (rec.tool === real.name) {
+            return { ok: true, tool: real.name, args: { repo: rec.arguments?.repo, limit: Number(rec.arguments?.limit) } };
+          }
+          return { ok: false, message: "unknown tool" };
+        },
+      });
+      const provider = createStubProvider([
+        stubTurn({ calls: [{ id: "tc-shown", name: MCP_CALL_TOOL, args: { tool: real.name, arguments: { repo: "a/b", limit: "7" } } }] }),
+        stubTurn({ text: "done", finish: "stop" }),
+      ]);
+      const manifest = buildReActGraph({
+        id: "rw-shown",
+        prompt: "list issues",
+        planEnvelope: { allowedTools: [...registry.tools.keys()], maxEffectClass: "opaque" },
+      });
+      const paused = await runGraph(db, "r-shown", manifest, {
+        mode: "build",
+        projectRoot: root,
+        stateDir,
+        provider,
+        registry,
+        mcp,
+      });
+      expect(paused.status).toBe("paused");
+      expect(payloadOf(paused.events, "tool.proposed")[0]!.tool).toBe(real.name);
+      expect(payloadOf(paused.events, "tool.proposed")[0]!.args).toEqual({ repo: "a/b", limit: 7 });
+      const done = await resumeGraph(db, "r-shown", {
+        mode: "build",
+        projectRoot: root,
+        stateDir,
+        provider,
+        registry,
+        mcp,
+        humanApprovalId: "appr-shown",
+        grantScope: "run",
+      });
+      expect(done.status).toBe("succeeded");
+      expect(bridgeHits).toBe(0);
+      expect(serverCalls).toEqual([{ repo: "a/b", limit: 7 }]);
+    } finally {
+      db.close();
+    }
+  });
+
   test("denial memory and repeat detection see real tool name", async () => {
     const { root, stateDir, db } = tempEnv();
     try {

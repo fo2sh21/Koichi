@@ -14,7 +14,7 @@ export function rewriteMcpProposal(
     if (
       rewritten.tool === MCP_CALL_TOOL ||
       rewritten.tool === MCP_SEARCH_TOOL ||
-      registry.tools.has(rewritten.tool)
+      (registry.tools.has(rewritten.tool) && registry.tools.get(rewritten.tool)?.mcp === undefined)
     ) {
       return proposal;
     }
