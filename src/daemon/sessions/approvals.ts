@@ -224,7 +224,7 @@ export async function respondApproval(
     }
   }
   if (params.decision !== "deny" && pend.outsideItem) {
-    if (!canApproveOutsideItem(ctx.client)) {
+    if (!canApproveOutsideItem(ctx.client) || !provenance.human) {
       try {
         appendEvent(deps.db, turn.runId, "approval.rejected", { askId: params.askId, outcome: "needs_human_admin", provenance }, { actor: "user" });
       } catch {}

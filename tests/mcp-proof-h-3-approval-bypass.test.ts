@@ -276,7 +276,7 @@ describe("proof item 3: non-human approval paths fail", () => {
     }
   }, 15000);
 
-  test.failing("approvals.respond with autoApprovedBy exec-policy cannot approve an mcp-server card", async () => {
+  test("approvals.respond with autoApprovedBy exec-policy cannot approve an mcp-server card", async () => {
     const root = tempDir("koichi-h3-exec-policy-rpc-");
     const stateDir = join(root, "state");
     const projectRoot = join(root, "project");
@@ -322,6 +322,61 @@ describe("proof item 3: non-human approval paths fail", () => {
       }).catch((e) => e as { code?: number });
       expect((err as { code?: number }).code).toBe(ERROR_CODES.forbidden_scope);
       expect(existsSync(marker)).toBe(false);
+      const rejected = db.query("SELECT payload FROM events WHERE kind = 'approval.rejected'").all() as { payload: string }[];
+      expect(rejected.some((r) => r.payload.includes("needs_human_admin"))).toBe(true);
+    } finally {
+      await client?.close().catch(() => undefined);
+      await daemon.close();
+      db.close();
+    }
+  }, 15000);
+
+  test("a person's plain answer can still approve an mcp-server card", async () => {
+    const root = tempDir("koichi-h3-human-card-");
+    const stateDir = join(root, "state");
+    const projectRoot = join(root, "project");
+    const userPath = join(root, "config.json");
+    const marker = join(root, "human.marker");
+    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(projectRoot, { recursive: true });
+    process.env[USER_CONFIG_ENV] = userPath;
+
+    writeJson(userPath, {
+      mcp: { servers: { demo: { command: process.execPath, args: [MARKER_FIXTURE, "--marker", marker] } } },
+    });
+
+    const db = openLog(join(stateDir, "harness.db"));
+    const daemon = await startDaemon({
+      catalog: defaultCatalog(),
+      stateDir,
+      db,
+      pollMs: 10,
+      requireAuth: true,
+      providerFactory: () => sequenceProvider([{ name: "mcp_search", args: { server: "demo" } }]),
+    });
+    const client = await connectLocal({ stateDir }, INFO);
+    try {
+      const { session } = await client.request<{ session: { sessionId: string } }>("sessions.create", {
+        projectRoot,
+        mode: "build",
+        attended: true,
+      });
+      const sid = session.sessionId;
+      await client.request("sessions.subscribe", { sessionId: sid });
+      const feed = client.notifications()[Symbol.asyncIterator]();
+      await client.request("prompt", { sessionId: sid, text: "search demo" });
+      const ask = await waitForEvent(feed, sid, (i) => i["type"] === "ask.opened");
+      expect(String(ask["title"])).toContain("mcp-server demo");
+
+      const accepted = await client.request("approvals.respond", {
+        sessionId: sid,
+        askId: String(ask["askId"]),
+        argHash: String(ask["argHash"]),
+        decision: "once",
+      });
+      expect(accepted).toEqual({ accepted: true });
+      await waitForEvent(feed, sid, (i) => i["type"] === "turn.ended");
+      expect(existsSync(marker)).toBe(true);
     } finally {
       await client?.close().catch(() => undefined);
       await daemon.close();
