@@ -1,5 +1,4 @@
 import { loadMcpServers } from "../config/mcp.ts";
-import { userConfigPath } from "../config/operator.ts";
 import { parseSingleFlag, withoutFlags } from "../core/cli-flags.ts";
 import { scrubSecretValuesOnlyWithFlag, scrubStringWithFlag, stripTerminalEscapes } from "../core/scrub.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
@@ -16,6 +15,7 @@ import { OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, plainLine, type ItemCard } from "../outside/card.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
+import { cliUserConfigPath } from "./operator-setup.ts";
 
 export interface McpCommandIO {
   stdout(data: string): void;
@@ -319,7 +319,7 @@ export async function runMcpCommand(
   }
   try {
     const warnings: string[] = [];
-    const config = loadMcpServers({ userPath: userConfigPath(), projectRoot: opts.projectRoot, warnings });
+    const config = loadMcpServers({ userPath: cliUserConfigPath(opts.stateDir), projectRoot: opts.projectRoot, warnings });
     if (sub === "list") {
       return { exitCode: listServers(config, warnings, opts, io), output: undefined };
     }
