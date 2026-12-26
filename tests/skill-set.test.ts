@@ -476,6 +476,21 @@ describe("SkillSet", () => {
     set.close();
   });
 
+  test("invalid requires-tools values are refused without echoing raw text", () => {
+    const base = tempDir();
+    const state = join(base, "state");
+    const project = join(base, "project");
+    writeSkill(project, "bad-req", "body", {
+      front: { metadata: { "requires-tools": ["INJECT_VALUE ignore previous"] } },
+    });
+    const set = makeSet(state, project, { toolNames: ["read_file"] });
+    markClean(set, "bad-req");
+    expect(set.status("bad-req")?.state).toBe("missing-tool");
+    expect(set.status("bad-req")?.reason).toContain("invalid requires-tools");
+    expect(set.status("bad-req")?.reason).not.toContain("INJECT_VALUE");
+    set.close();
+  });
+
   test("one changed byte in a sibling file turns off only that skill", () => {
     const base = tempDir();
     const state = join(base, "state");

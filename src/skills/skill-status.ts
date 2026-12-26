@@ -52,9 +52,9 @@ export function skillVersionOf(skill: Pick<Skill, "layer" | "name" | "dir" | "ha
   return { ...skillKeyOf(skill), hash: skill.hash };
 }
 
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const TOOL_NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const MAX_REQUIRES_TOOLS = 32;
 
 export function canonicalSkillFile(dir: string): string {
   return safeCanonicalAbs(join(resolve(dir), "SKILL.md"));
@@ -207,12 +207,22 @@ export function computeSkillStatuses(input: ComputeStatusInput): ComputedStatuse
       base.listable = false;
       base.reason = `skill "${skill.name}" has scripts and needs approval`;
     } else {
-      const missing = skill.requiresTools.filter((t) => !input.toolNames.has(t));
-      if (missing.length > 0) {
+      if (skill.requiresTools.length > MAX_REQUIRES_TOOLS || skill.requiresTools.some((t) => !TOOL_NAME_RE.test(t))) {
         base.state = "missing-tool";
         base.usable = false;
         base.listable = false;
-        base.reason = `skill "${skill.name}" needs tool ${missing.join(", ")}`;
+        base.reason = `skill "${skill.name}" has an invalid requires-tools entry`;
+      } else {
+        const missing = skill.requiresTools.filter((t) => !input.toolNames.has(t));
+        if (missing.length > 0) {
+          base.state = "missing-tool";
+          base.usable = false;
+          base.listable = false;
+          base.reason = `skill "${skill.name}" needs tool ${missing.join(", ")}`;
+        }
+      }
+      if (base.state === "missing-tool") {
+        // Invalid or missing required tool already handled above.
       } else if (input.changedNeedCheck.has(skill.name) && skill.layer === "project") {
         base.state = "held";
         base.usable = false;
