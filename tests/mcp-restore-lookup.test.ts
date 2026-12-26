@@ -8,9 +8,10 @@ import { sha256Hex, writeManifest } from "../src/core/state-dir.ts";
 import { collectLoggedWrites } from "../src/core/store/logged-writes.ts";
 import { restoreSessionToCheckpoint } from "../src/core/store/user-restore.ts";
 import { z } from "zod";
-import { defaultCatalog, findKnownBuiltin } from "../src/tools/catalog.ts";
+import { defaultCatalog } from "../src/tools/catalog.ts";
 import { hashCanonicalPath, type ToolDef } from "../src/tools/contracts.ts";
-import { defaultRegistry, getTool, restoreTool } from "../src/tools/registry.ts";
+import { defaultRegistry, getTool } from "../src/tools/registry.ts";
+import { findKnownBuiltin, restoreTool } from "../src/tools/restore-tool.ts";
 import { effectiveRegistry } from "../src/tools/toolsets.ts";
 import { writeFileTool } from "../src/tools/write_file.ts";
 
@@ -164,7 +165,7 @@ describe("restore and rollback with base registry across built-in optional tools
     }
   });
 
-  test("findKnownBuiltin finds read tools in TOOLSETS and known never exposes disabled tools to getTool", () => {
+  test("findKnownBuiltin finds read tools in TOOLSETS and never exposes disabled tools to getTool", () => {
     const readToolsetTool: ToolDef = {
       name: "browser_snapshot",
       description: "Read-only toolset test tool.",
@@ -188,7 +189,7 @@ describe("restore and rollback with base registry across built-in optional tools
     expect(restoreTool(base, "guide")?.reversibility).toBe("reversible");
     expect(restoreTool(base, "gone__tool")).toBeUndefined();
 
-    // effectiveRegistry preserves known alongside hidden.
+    // A rebuilt registry finds them too.
     const rebuilt = effectiveRegistry(base, ["web-test"]);
     expect(rebuilt).not.toBe(base);
     expect(rebuilt.version).toBe(defaultRegistry().version);

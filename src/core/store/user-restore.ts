@@ -7,7 +7,8 @@ import {
   type LogEvent,
 } from "../event-log.ts";
 import { acquireWorkspaceLease, releaseWorkspaceLease } from "../lease.ts";
-import { restoreTool, type ToolRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
+import { restoreTool } from "../../tools/restore-tool.ts";
 import { rootRealOf } from "../../tools/contracts.ts";
 import type { ConstraintSpec } from "../../gateway/gateway.ts";
 import { sessionTurnRuns } from "../session-projections.ts";

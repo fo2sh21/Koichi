@@ -4,7 +4,8 @@ import { readManifest } from "../state-dir.ts";
 import { getRollbackIntervals, isSeqRolledBack } from "../event-log.ts";
 import { hashCanonicalPath, resolveInAllowedRoots, rootRealOf, type Reversibility } from "../../tools/contracts.ts";
 import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "../checkpoint-multipath.ts";
-import { restoreTool, type ToolRegistry } from "../../tools/registry.ts";
+import type { ToolRegistry } from "../../tools/registry.ts";
+import { restoreTool } from "../../tools/restore-tool.ts";
 import { listTreeFiles } from "./diff.ts";
 export interface LoggedWrite {
   abs: string;

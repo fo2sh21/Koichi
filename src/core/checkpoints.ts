@@ -45,7 +45,8 @@ import {
   verifyCanonicalExistingChain,
   type Reversibility,
 } from "../tools/contracts.ts";
-import { getTool, restoreTool, type ToolRegistry } from "../tools/registry.ts";
+import { getTool, type ToolRegistry } from "../tools/registry.ts";
+import { restoreTool } from "../tools/restore-tool.ts";
 import { type ConstraintSpec } from "../gateway/gateway.ts";
 import {
   loadCompensationContext,

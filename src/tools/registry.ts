@@ -26,8 +26,6 @@ export interface ToolRegistry {
   readonly byName: Readonly<Record<string, ToolDef>>;
   /** Callable by name but not in the model's list, in `tools` or in `version`. */
   readonly hidden?: (name: string) => ToolDef | undefined;
-  /** Read-only lookup of all built-in tools for restore and rollback logs; never callable. */
-  readonly known?: (name: string) => ToolDef | undefined;
 }
 
 const MAX_DESCRIPTION = 200;
@@ -144,11 +142,6 @@ export function defaultRegistry(): ToolRegistry {
 
 export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {
   return registry.tools.get(name) ?? registry.hidden?.(name);
-}
-
-/** Looks up a logged tool across active, hidden, and all built-in tools for restore/rollback. */
-export function restoreTool(registry: ToolRegistry, name: string): ToolDef | undefined {
-  return getTool(registry, name) ?? registry.known?.(name);
 }
 
 // Test-only; kernel code takes a registry through options.
