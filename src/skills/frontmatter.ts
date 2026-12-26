@@ -48,13 +48,16 @@ function readLine(text: string, start: number): { line: string; next: number } {
 }
 
 function trimBlankLines(text: string): string {
-  let out = text;
-  while (/^[ \t]*\r?\n/.test(out)) out = out.replace(/^[ \t]*\r?\n/, "");
-  if (/^[ \t]*$/.test(out)) return "";
-  out = out.replace(/(?:\r?\n[ \t]*)+$/, "");
-  return out;
+  let first = 0;
+  while (first < text.length && " \t\r\n".includes(text[first]!)) first++;
+  if (first === text.length) return "";
+  let last = text.length;
+  while (" \t\r\n".includes(text[last - 1]!)) last--;
+  const start = text.lastIndexOf("\n", first - 1) + 1;
+  const end = text.indexOf("\n", last);
+  const lineEnd = end === -1 ? text.length : end;
+  return text.slice(first === 0 ? 0 : start, text[lineEnd - 1] === "\r" ? lineEnd - 1 : lineEnd);
 }
-
 
 function cleanDescription(value: string): string {
   return value
@@ -62,7 +65,6 @@ function cleanDescription(value: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
-
 
 export function parseSkillFile(text: string, folderName: string): SkillParseResult {
   if (text.length > MAX_SKILL_CHARS) return fail("SKILL.md is longer than 60,000 characters");
