@@ -13,7 +13,7 @@ import { detailBudget, heldDetail } from "./held-detail.ts";
 import { throttleRejection } from "./approvals.ts";
 import { readHeld, stillOpen, wireHeldId, type HeldCall } from "./held-log.ts";
 import { drainHeld, exactArgs } from "./held-run.ts";
-import { buildProvenance } from "./provenance.ts";
+import { buildProvenance, execPolicyMayAnswerRunCmdAmendment } from "./provenance.ts";
 import type { SessionRecord } from "./store.ts";
 import { assertNotBusy, isSmartMode, readProposalArgs, requireSession, type SessionDeps } from "./turns.ts";
 
@@ -96,12 +96,13 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
     const { heldId, decision, reason } = answer;
     const call = calls.get(heldId);
     const outsideRef = call ? parseOutsideItemRef(call.payload["outsideItem"]) : undefined;
+    const heldEffectClass = typeof call?.payload["effectClass"] === "string" ? (call.payload["effectClass"] as string) : undefined;
     const execPolicyRunCmdAmendment =
       call !== undefined &&
-      call.askKind === "amendment" &&
-      call.tool === "run_cmd" &&
-      provenance.kind !== "agent" &&
-      provenance.autoApprovedBy === "exec-policy";
+      execPolicyMayAnswerRunCmdAmendment(
+        { kind: call.askKind, tool: call.tool, ...(heldEffectClass !== undefined ? { effectClass: heldEffectClass } : {}) },
+        provenance,
+      );
     let outcome: HeldOutcome =
       !call || call.argHash !== answer.argHash ? "stale"
       : call.answer || answered.has(heldId) ? "already_answered"

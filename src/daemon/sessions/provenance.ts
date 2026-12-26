@@ -118,3 +118,15 @@ export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?:
   if (pend.kind !== "tool") return false;
   return pend.askScope !== undefined && HUMAN_ONLY_ASK_SCOPES.has(pend.askScope);
 }
+
+export function execPolicyMayAnswerRunCmdAmendment(
+  ask: { kind: string; tool?: string; effectClass?: string },
+  provenance: Pick<AnswerProvenance, "kind" | "autoApprovedBy">,
+): boolean {
+  if (ask.kind !== "amendment" || ask.tool !== "run_cmd") return false;
+  if (provenance.kind === "agent" || provenance.autoApprovedBy !== "exec-policy") return false;
+  const effectClass = ask.effectClass;
+  if (!isEffectClass(effectClass)) return false;
+  // Exec-policy may still answer an opaque in-project command; protected-path and repeated-surprise classes stay human.
+  return !ALWAYS_ASK_EFFECT_CLASSES.has(effectClass) || effectClass === "opaque";
+}

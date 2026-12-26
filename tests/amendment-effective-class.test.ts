@@ -170,6 +170,12 @@ function respond(f: Fixture, sessionId: string, pend: PendingAsk, decision: stri
   return f.dispatcher.handle("approvals.respond", { sessionId, askId: pend.askId, argHash: pend.argHash, decision, ...extra }, who);
 }
 
+function writeCommand(target: string): string {
+  return process.platform === "win32"
+    ? `powershell -NoProfile -c "Set-Content -LiteralPath '${target}' -Value x -NoNewline"`
+    : `sh -c "printf x > '${target}'"`;
+}
+
 afterEach(() => {
   if (prevEnv.userConfig === undefined) delete process.env[USER_CONFIG_ENV];
   else process.env[USER_CONFIG_ENV] = prevEnv.userConfig;
@@ -264,6 +270,31 @@ describe("the effective effect class decides human-only amendments", () => {
       expect(pend.effectiveEffectClass).toBe("file_write");
       expect(await errorCode(respond(f, sessionId, pend, "once", agentCtx))).toBe(ERROR_CODES.forbidden_scope);
       expect(existsSync(join(f.base, "outside.txt"))).toBe(false);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test("exec-policy cannot answer a run_cmd amendment that writes a protected settings file", async () => {
+    const f = await setupFixture(
+      "amend-runcmd-settings-",
+      [
+        { proposals: [{ tool: "run_cmd", args: { command: writeCommand(".vscode/settings.json") } }], stopReason: "continue", tokensIn: 1, tokensOut: 1 },
+        { finalAnswer: "done", stopReason: "completed", tokensIn: 1, tokensOut: 1 },
+      ],
+      {
+        envelope: { allowedTools: ["read_file"], maxEffectClass: "read", allowOutsideRoot: false },
+        files: { ".vscode/keep.txt": "x" },
+      },
+    );
+    try {
+      const { sessionId, pend } = await pausedTurn(f, true);
+      expect(pend.kind).toBe("amendment");
+      expect(pend.tool).toBe("run_cmd");
+      expect(pend.effectiveEffectClass).toBe("self_config");
+      const code = await errorCode(respond(f, sessionId, pend, "once", execCtx, { autoApprovedBy: "exec-policy" }));
+      expect(code).toBe(ERROR_CODES.forbidden_scope);
+      expect(existsSync(join(f.projectRoot, ".vscode", "settings.json"))).toBe(false);
     } finally {
       await f.close();
     }

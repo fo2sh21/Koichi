@@ -12,7 +12,7 @@ import { resumeGraph } from "../../graph/executor.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "../dispatch.ts";
-import { answererId, buildProvenance, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
+import { answererId, buildProvenance, execPolicyMayAnswerRunCmdAmendment, isHumanOnlyAsk, type AnswerProvenance } from "./provenance.ts";
 import { sessionGrantRefused, sessionRepeatRefused } from "./session-allow-rule.ts";
 import { ensureTurnExecBase, extractPendingAsk, readProposalArgs, requireSession, runStatus, sessionRegistry, settleTurn, type SessionDeps } from "./turns.ts";
 import type { PendingAsk, SessionRecord } from "./store.ts";
@@ -176,11 +176,14 @@ export async function respondApproval(
     ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
     ...(amendProposal ? { args: amendProposal.args } : {}),
   });
-  const execPolicyRunCmdAmendment =
-    pend.kind === "amendment" &&
-    pend.tool === "run_cmd" &&
-    provenance.kind !== "agent" &&
-    provenance.autoApprovedBy === "exec-policy";
+  const execPolicyRunCmdAmendment = execPolicyMayAnswerRunCmdAmendment(
+    {
+      kind: pend.kind,
+      ...(pend.tool !== undefined ? { tool: pend.tool } : {}),
+      ...(pend.effectiveEffectClass !== undefined ? { effectClass: pend.effectiveEffectClass } : {}),
+    },
+    provenance,
+  );
   if (params.decision === "session" || params.decision === "session_grant") {
     const proposal = pend.kind === "verification" ? null : readProposalArgs(deps.db, pend.proposalEventId);
     const refused = params.decision === "session" ? repeatRefused : sessionGrantRefusedFor;
