@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { hasSecretValue } from "../src/core/scrub.ts";
 import type { CheckedFetch } from "../src/mcp/link.ts";
 import {
+  assertResourceMatchesServer,
+  assertSafeLoginUrl,
   assertUsableLoginValues,
   createQuietLogin,
   loginToServer,
@@ -85,6 +87,15 @@ async function driveCallback(authUrl: URL, code: string): Promise<void> {
 async function catchErr(promise: Promise<unknown>): Promise<Error | undefined> {
   try {
     await promise;
+    return undefined;
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+function errorOf(fn: () => unknown): Error | undefined {
+  try {
+    fn();
     return undefined;
   } catch (err) {
     return err instanceof Error ? err : new Error(String(err));
@@ -251,5 +262,35 @@ describe("login values", () => {
     wide["access_token"] = lateSecret;
     registerSecretFieldsFromText(JSON.stringify(wide));
     expect(hasSecretValue(lateSecret)).toBe(false);
+  });
+
+  test("refuses an at sign in the authority while allowing one in the path", () => {
+    const anyPathServer = new URL("https://mcp.example.com/");
+    for (const bad of [
+      "https://@mcp.example.com/api",
+      "https://:@mcp.example.com/api",
+      "https://user:pass@mcp.example.com/api",
+      "https://user@mcp.example.com/api",
+      " \thttps://@mcp.example.com/api",
+    ]) {
+      const err = errorOf(() => assertResourceMatchesServer(anyPathServer, bad));
+      expect(err?.message).toContain("unsupported server address");
+    }
+    const atPathServer = new URL("https://mcp.example.com/api/@team/v1");
+    expect(assertResourceMatchesServer(atPathServer, "https://mcp.example.com/api/@team").href).toBe(
+      "https://mcp.example.com/api/@team",
+    );
+    const serverUrl = new URL("https://mcp.example.com/api");
+    expect(assertResourceMatchesServer(serverUrl, "https://mcp.example.com/api?user=a@b").href).toBe(
+      "https://mcp.example.com/api?user=a@b",
+    );
+
+    expect(assertSafeLoginUrl("https://example.com/login/@team", "The login page address", false).href).toBe(
+      "https://example.com/login/@team",
+    );
+    for (const bad of ["https://@example.com/login", "https://:@example.com/login"]) {
+      const err = errorOf(() => assertSafeLoginUrl(bad, "The login page address", false));
+      expect(err?.message).toContain("must not contain a user name or password");
+    }
   });
 });

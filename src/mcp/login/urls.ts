@@ -13,6 +13,12 @@ export function isLoopbackHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
+function hasAtInAuthority(raw: string): boolean {
+  const trimmed = raw.replace(/^[\u0000-\u0020]+/, "");
+  const match = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]*)/.exec(trimmed);
+  return match !== null && match[1]!.includes("@");
+}
+
 export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopback = true): URL {
   let url: URL;
   try {
@@ -29,7 +35,7 @@ export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopbac
       allowLoopback ? `${what} must use https, or http on a local loopback address` : `${what} must use https`,
     );
   }
-  if (url.username || url.password) {
+  if (url.username || url.password || hasAtInAuthority(raw instanceof URL ? raw.href : raw)) {
     throw new Error(`${what} must not contain a user name or password`);
   }
   if (Buffer.byteLength(url.href, "utf8") > MAX_LOGIN_URL_BYTES) {
@@ -53,7 +59,7 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   } catch {
     throw new Error("The server's login details name an invalid server address.");
   }
-  if (parsed.username || parsed.password || parsed.hash || resource.includes("#")) {
+  if (hasAtInAuthority(resource) || parsed.username || parsed.password || parsed.hash || resource.includes("#")) {
     throw new Error("The server's login details contain an unsupported server address.");
   }
   if (parsed.origin !== serverUrl.origin) {
