@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import http from "node:http";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMcpClient, terminateMcpClient } from "../src/mcp/client.ts";
@@ -68,8 +69,15 @@ interface RecordedReq {
 
 async function startServer(
   handler: (req: RecordedReq, res: http.ServerResponse, rawReq: http.IncomingMessage) => void | Promise<void>,
-): Promise<{ url: string; origin: string; requests: RecordedReq[]; close: () => Promise<void> }> {
+): Promise<{
+  url: string;
+  origin: string;
+  requests: RecordedReq[];
+  openSockets: () => number;
+  close: () => Promise<void>;
+}> {
   const requests: RecordedReq[] = [];
+  const sockets = new Set<Socket>();
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (c: Buffer) => chunks.push(c));
@@ -87,6 +95,10 @@ async function startServer(
       });
     });
   });
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const addr = server.address() as { port: number };
   const origin = `http://127.0.0.1:${addr.port}`;
@@ -96,7 +108,7 @@ async function startServer(
       server.close(() => resolve());
     });
   closers.push(close);
-  return { url: `${origin}/mcp`, origin, requests, close };
+  return { url: `${origin}/mcp`, origin, requests, openSockets: () => sockets.size, close };
 }
 
 function sendJson(res: http.ServerResponse, id: unknown, result: unknown, status = 200, headers?: Record<string, string>) {
@@ -738,6 +750,27 @@ describe("redirects, limits, error scrubbing, probe refusals, and DELETE on clos
     const t0 = Date.now();
     await terminateMcpClient(c2);
     expect(Date.now() - t0).toBeLessThan(1_000);
+  });
+
+  test("close cancels an observed-session DELETE whose body stays open without leaking sockets", async () => {
+    let deleteSeen = 0;
+    const srv = await startServer((req, res) => {
+      if (req.method === "DELETE") {
+        deleteSeen += 1;
+        res.writeHead(200, { "content-type": "text/plain", "transfer-encoding": "chunked" });
+        res.flushHeaders();
+        res.write("deleting");
+        return;
+      }
+      standardReply(req, res, { era: "modern", sessionId: "obs-hang" });
+    });
+    const c = await openHttp(srv.url);
+    const started = Date.now();
+    await c.close();
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(deleteSeen).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(srv.openSockets()).toBe(0);
   });
 });
 

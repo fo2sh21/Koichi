@@ -333,6 +333,7 @@ export class HttpLink implements McpLink {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
       if (this.deleteAbort === deleteAc) this.deleteAbort = null;
+      deleteAc.abort();
     }
   }
 
@@ -347,7 +348,8 @@ export class HttpLink implements McpLink {
         const value = await this.login.access();
         if (value) headers.set("Authorization", `Bearer ${value}`);
       }
-      await this.baseFetch(this.url, { method: "DELETE", headers, redirect: "manual", signal });
+      const response = await this.baseFetch(this.url, { method: "DELETE", headers, redirect: "manual", signal });
+      await response.body?.cancel().catch(() => {});
     } catch {}
   }
 
