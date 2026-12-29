@@ -290,8 +290,17 @@ function addressLine(raw: string, redactor: Redactor): Shown {
 
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
   if (item.run.type === "http") {
+    const lines: CardLine[] = [];
+    try {
+      const hostName = new URL(item.run.url).host;
+      if (hostName) {
+        const host = redactor.text(hostName);
+        lines.push({ text: `Host: ${host.text}`, hidden: host.hidden });
+      }
+    } catch {}
     const address = addressLine(item.run.url, redactor);
-    return [{ text: `Address: ${address.text}`, hidden: address.hidden }];
+    lines.push({ text: `Address: ${address.text}`, hidden: address.hidden });
+    return lines;
   }
   if (item.run.type === "folder") {
     const folder = redactor.text(item.run.path);
@@ -394,7 +403,8 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }
   if (problem) lines.push(`Cannot start: ${redactProblem(problem, redactor)}`);
-  lines.push(item.run.type === "http" ? "It gets whatever Koichi sends to it." : "It runs with your full rights.");
+  const httpLast = "Koichi sends it what the model gives to its tools, and cannot check the code that runs there.";
+  lines.push(item.run.type === "http" ? httpLast : "It runs with your full rights.");
   const rendered = lines.map(plainLine);
   if (Buffer.byteLength(rendered.join("\n"), "utf8") > MAX_CARD_BYTES) {
     return {
