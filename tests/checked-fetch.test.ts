@@ -217,6 +217,18 @@ describe("createCheckedFetch URL and SSRF checks", () => {
       expect(err.message).toBe("Blocked address for v6.example.");
     }
   });
+
+  test("blocks IPv4-translated, site-local, and documentation answers before connecting", async () => {
+    for (const ip of ["::ffff:0:169.254.169.254", "fec0::1", "192.0.2.1", "198.51.100.1", "203.0.113.1"]) {
+      const fn = createCheckedFetch({
+        allowLoopback: false,
+        lookup: async () => [{ address: ip, family: ip.includes(":") ? 6 : 4 }],
+      });
+      const err = await catchError(fn("https://blocked.example/"));
+      expect(err.message).toBe("Blocked address for blocked.example.");
+      expectNotSent(err);
+    }
+  });
 });
 
 describe("createCheckedFetch HTTP behavior", () => {
