@@ -56,6 +56,32 @@ export interface RunOptions {
   limitMs?: number;
   maxOutputBytes?: number;
   signal?: AbortSignal;
+  input?: string | Uint8Array;
+}
+
+export type RunFailureCause = "exit" | "timeout" | "output" | "cancelled" | "start";
+
+export class OutsideRunError extends OutsideProcessError {
+  readonly stdout: string;
+  readonly stderrTail: string;
+  readonly cause: RunFailureCause;
+
+  constructor(message: string, failure: { stdout: string; stderrTail: string; cause: RunFailureCause }) {
+    super(message);
+    this.name = "OutsideRunError";
+    this.stdout = failure.stdout;
+    this.stderrTail = failure.stderrTail;
+    this.cause = failure.cause;
+  }
+}
+
+function runFailureCause(reason: string, proc: OutsideProcess): RunFailureCause {
+  if (reason.startsWith("a call took longer than") || reason.startsWith("a call was silent for")) return "timeout";
+  if (reason.startsWith("a call returned more than")) return "output";
+  if (reason.startsWith("could not start") || reason.startsWith("did not start within")) return "start";
+  if (reason === "cancelled" || reason.includes("approval was removed") || reason.includes("shutting down")) return "cancelled";
+  if (reason.startsWith("ended with")) return "exit";
+  return proc.exitCode !== null ? "exit" : "cancelled";
 }
 
 export interface RunResult {
@@ -129,45 +155,69 @@ export class OutsideLauncher {
 
   /** Runs an approved program once, collects stdout only up to the byte and time limits, and requires exit code 0. */
   async run(item: OutsideItem, opts: RunOptions): Promise<RunResult> {
-    if (opts.signal?.aborted) throw new OutsideProcessError("cancelled");
+    if (opts.signal?.aborted) {
+      throw new OutsideRunError("cancelled", { stdout: "", stderrTail: "", cause: "cancelled" });
+    }
     const limitMs = opts.limitMs ?? RUN_LIMIT_MS;
     const maxOutputBytes = opts.maxOutputBytes ?? RUN_OUTPUT_LIMIT_BYTES;
+    const input = opts.input;
+    const hasInput = input !== undefined;
     const chunks: Buffer[] = [];
     let bytes = 0;
-    const { process: proc, hash } = this.spawnChecked(item, {
+    let outputExceeded = false;
+    let proc: OutsideProcess;
+    const started = this.spawnChecked(item, {
       sessionId: opts.sessionId,
       projectRoot: opts.projectRoot,
       startLimitMs: limitMs,
+      trackDescendants: hasInput,
       onOutput: (chunk) => {
-        if (bytes + chunk.length > maxOutputBytes) return;
+        if (bytes + chunk.length > maxOutputBytes) {
+          if (hasInput) {
+            outputExceeded = true;
+            void proc.stop(`a call returned more than ${maxOutputBytes} bytes`);
+          }
+          return;
+        }
         bytes += chunk.length;
         chunks.push(chunk);
       },
     });
+    proc = started.process;
+    const hash = started.hash;
+    const stdout = (): string => Buffer.concat(chunks).toString("utf8");
+    const fail = (message: string, cause: RunFailureCause): OutsideRunError =>
+      new OutsideRunError(message, { stdout: stdout(), stderrTail: proc.stderrTail(), cause });
     proc.ready();
     const onAbort = () => {
       void proc.stop("cancelled");
     };
     opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const writing = hasInput ? proc.writeAndClose(input, limitMs) : null;
+    const answered = writing === null ? proc.exited : writing.then(() => proc.exited);
     try {
-      await proc.call(proc.exited, { limitMs, stallMs: limitMs, maxOutputBytes });
+      await proc.call(answered, { limitMs, stallMs: limitMs, maxOutputBytes });
     } catch (e) {
       if (proc.exitCode === 0 && proc.endReason === "ended with code 0") {
-        return { stdout: Buffer.concat(chunks).toString("utf8"), hash };
+        if (outputExceeded) throw fail(`${item.kind} ${item.name} stopped: a call returned more than ${maxOutputBytes} bytes`, "output");
+        return { stdout: stdout(), hash };
       }
       if (proc.exitCode !== null && proc.exitCode !== 0) {
-        throw new OutsideProcessError(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()));
+        throw fail(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()), "exit");
       }
       const reason = e instanceof Error ? e.message : String(e);
       await proc.stop(reason);
-      throw new OutsideProcessError(`${item.kind} ${item.name} stopped: ${reason}`);
+      throw fail(`${item.kind} ${item.name} stopped: ${reason}`, runFailureCause(reason, proc));
     } finally {
       opts.signal?.removeEventListener("abort", onAbort);
     }
     if (proc.exitCode !== 0) {
-      throw new OutsideProcessError(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()));
+      throw fail(shortRunReason(item, proc.exitCode, proc.endReason, proc.stderrTail()), "exit");
     }
-    return { stdout: Buffer.concat(chunks).toString("utf8"), hash };
+    if (outputExceeded) {
+      throw fail(`${item.kind} ${item.name} stopped: a call returned more than ${maxOutputBytes} bytes`, "output");
+    }
+    return { stdout: stdout(), hash };
   }
 
   private spawnChecked(item: OutsideItem, opts: StartOptions): { process: OutsideProcess; hash: string } {

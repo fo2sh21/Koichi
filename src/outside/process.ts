@@ -174,6 +174,48 @@ export class OutsideProcess {
     this.child.stdin!.write(data);
   }
 
+  /** Writes `data` to the program's input, waits for back-pressure to clear, then closes the input. */
+  writeAndClose(data: string | Uint8Array, limitMs?: number): Promise<void> {
+    const stdin = this.child.stdin;
+    if (!stdin || this.ended !== null) return Promise.resolve();
+    return new Promise<void>((resolveDone) => {
+      let done = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (): void => {
+        if (done) return;
+        done = true;
+        if (timer !== undefined) clearTimeout(timer);
+        stdin.off("drain", onDrain);
+        stdin.off("error", finish);
+        stdin.off("close", finish);
+        resolveDone();
+      };
+      const close = (): void => {
+        try {
+          stdin.end();
+        } catch {}
+        finish();
+      };
+      const onDrain = (): void => close();
+      stdin.on("drain", onDrain);
+      stdin.on("error", finish);
+      stdin.on("close", finish);
+      void this.exited.then(finish);
+      if (limitMs !== undefined) {
+        const limit = clampLimit(limitMs);
+        timer = setTimeout(() => {
+          void this.stop(`a call took longer than ${limit} ms`);
+          finish();
+        }, limit);
+      }
+      try {
+        if (stdin.write(data)) close();
+      } catch {
+        finish();
+      }
+    });
+  }
+
   /** Waits for `answer` within the limits, and fails at once when the program ends or is stopped. */
   async call<T>(answer: Promise<T>, limits: CallLimits): Promise<T> {
     if (this.ended !== null) throw new OutsideProcessError(this.ended);
