@@ -1,0 +1,484 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import zlib from "node:zlib";
+import { createCheckedFetch } from "../src/net/checked-fetch.ts";
+import type { LookupEntry } from "../src/net/ssrf.ts";
+
+async function catchError(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise;
+  } catch (err) {
+    return err as Error;
+  }
+  throw new Error("Expected promise to reject");
+}
+
+const servers: http.Server[] = [];
+
+async function startServer(handler: http.RequestListener): Promise<{ server: http.Server; port: number; url: string }> {
+  const server = http.createServer(handler);
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { server, port, url: `http://127.0.0.1:${port}` };
+}
+
+afterEach(async () => {
+  while (servers.length > 0) {
+    const server = servers.pop()!;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+describe("createCheckedFetch URL and SSRF checks", () => {
+  test("refuses plain HTTP when allowLoopback is false or host is not loopback", async () => {
+    const noLoop = createCheckedFetch({ allowLoopback: false });
+    const e1 = await catchError(noLoop("http://localhost:8080/secret?k=1"));
+    expect(e1.message).toContain("localhost");
+    expect(e1.message).not.toContain("/secret");
+    expect(e1.message).not.toContain("k=1");
+
+    const e2 = await catchError(noLoop("http://127.0.0.1:8080/"));
+    expect(e2.message).toContain("127.0.0.1");
+
+    const e3 = await catchError(noLoop("http://[::1]:8080/"));
+    expect(e3.message).toContain("[::1]");
+
+    const withLoop = createCheckedFetch({ allowLoopback: true });
+    const e4 = await catchError(withLoop("http://example.com/path?q=2"));
+    expect(e4.message).toContain("example.com");
+    expect(e4.message).not.toContain("path");
+    expect(e4.message).not.toContain("q=2");
+
+    const e5 = await catchError(withLoop("http://127.0.0.2/"));
+    expect(e5.message).toContain("127.0.0.2");
+  });
+
+  test("refuses non-http(s) schemes and URL credentials without leaking them", async () => {
+    const fn = createCheckedFetch({ allowLoopback: true });
+    expect((await catchError(fn("file:///etc/passwd"))).message).toMatch(/HTTPS/i);
+    expect((await catchError(fn("ftp://files.example/a"))).message).toContain("files.example");
+
+    const fakeUser = ["adm", "in"].join("");
+    const fakePass = ["pa", "ss99"].join("");
+    const credErr = await catchError(fn(`https://${fakeUser}:${fakePass}@api.example/v1?x=1`));
+    expect(credErr.message).toContain("api.example");
+    expect(credErr.message).not.toContain(fakeUser);
+    expect(credErr.message).not.toContain(fakePass);
+    expect(credErr.message).not.toContain("/v1");
+  });
+
+  test("refuses private, mixed public/private, and empty DNS answers", async () => {
+    const fnPrivate = createCheckedFetch({
+      allowLoopback: false,
+      lookup: async () => [{ address: "10.0.0.5", family: 4 }],
+    });
+    expect((await catchError(fnPrivate("https://priv.example/a?b=c"))).message).toBe("Blocked address for priv.example.");
+
+    const fnLoop = createCheckedFetch({
+      allowLoopback: false,
+      lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+    });
+    expect((await catchError(fnLoop("https://loop.example/"))).message).toBe("Blocked address for loop.example.");
+
+    const fnMixed = createCheckedFetch({
+      allowLoopback: false,
+      lookup: async () => [
+        { address: "93.184.216.34", family: 4 },
+        { address: "169.254.169.254", family: 4 },
+      ],
+    });
+    expect((await catchError(fnMixed("https://mixed.example/"))).message).toBe("Blocked address for mixed.example.");
+
+    const fnEmpty = createCheckedFetch({
+      allowLoopback: false,
+      lookup: async () => [],
+    });
+    expect((await catchError(fnEmpty("https://empty.example/"))).message).toBe("Could not resolve empty.example.");
+  });
+
+  test("with allowLoopback, localhost only allows loopback and other hosts stay public-only", async () => {
+    let seenHost = "";
+    const { port } = await startServer((req, res) => {
+      seenHost = req.headers.host ?? "";
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("local-ok");
+    });
+
+    const fnGood = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+    });
+    const res = await fnGood(`http://localhost:${port}/ping`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("local-ok");
+    expect(seenHost).toBe(`localhost:${port}`);
+
+    const fnLocalToPublic = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    });
+    expect((await catchError(fnLocalToPublic(`http://localhost:${port}/ping`))).message).toBe("Blocked address for localhost.");
+
+    const fnLocalMixed = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "169.254.169.254", family: 4 },
+      ],
+    });
+    expect((await catchError(fnLocalMixed(`http://localhost:${port}/ping`))).message).toBe("Blocked address for localhost.");
+
+    const fnOtherToLoop = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [{ address: "127.0.0.1", family: 4 }],
+    });
+    expect((await catchError(fnOtherToLoop("https://other.example/"))).message).toBe("Blocked address for other.example.");
+  });
+
+  test("pins the first DNS answer so a second answer cannot change where it connects", async () => {
+    let calls = 0;
+    let hits = 0;
+    const { port } = await startServer((_req, res) => {
+      hits += 1;
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("pinned");
+    });
+
+    const lookup = async (): Promise<readonly LookupEntry[]> => {
+      calls += 1;
+      if (calls === 1) return [{ address: "127.0.0.1", family: 4 }];
+      return [{ address: "169.254.169.254", family: 4 }];
+    };
+
+    const fn = createCheckedFetch({ allowLoopback: true, lookup });
+    const res = await fn(`http://localhost:${port}/rebind`);
+    expect(await res.text()).toBe("pinned");
+    expect(calls).toBe(1);
+    expect(hits).toBe(1);
+  });
+
+  test("blocks NAT64, 6to4, IPv4-compatible, NAT64 local-use, and Teredo answers", async () => {
+    const blockedV6 = [
+      "64:ff9b::127.0.0.1",
+      "64:ff9b::169.254.169.254",
+      "64:ff9b:1::1",
+      "2002:7f00:0001::1",
+      "2002:a9fe:a9fe::",
+      "::127.0.0.1",
+      "2001::1",
+    ];
+    for (const ip of blockedV6) {
+      const fn = createCheckedFetch({
+        allowLoopback: false,
+        lookup: async () => [{ address: ip, family: 6 }],
+      });
+      const err = await catchError(fn("https://v6.example/"));
+      expect(err.message).toBe("Blocked address for v6.example.");
+    }
+  });
+});
+
+describe("createCheckedFetch HTTP behavior", () => {
+  test("returns 302 without following it, and throws when redirect is error", async () => {
+    let targetHits = 0;
+    const { url } = await startServer((req, res) => {
+      if (req.url === "/start") {
+        res.writeHead(302, { Location: "/target", "X-Note": "kept" });
+        res.end("moving");
+        return;
+      }
+      targetHits += 1;
+      res.writeHead(200);
+      res.end("target");
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    for (const redirect of [undefined, "follow", "manual"] as const) {
+      const res = await fn(`${url}/start`, redirect ? { redirect } : undefined);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/target");
+      expect(res.headers.get("x-note")).toBe("kept");
+      expect(await res.text()).toBe("moving");
+    }
+    expect(targetHits).toBe(0);
+
+    const err = await catchError(fn(`${url}/start`, { redirect: "error" }));
+    expect(err.message).toBe("Redirect refused for 127.0.0.1.");
+    expect(targetHits).toBe(0);
+  });
+
+  test("sends string, URLSearchParams, and Uint8Array bodies, sets accept-encoding identity, and keeps multi headers", async () => {
+    const received: Array<{ method: string; body: string; contentType: string; acceptEncoding: string }> = [];
+    const { url } = await startServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        received.push({
+          method: req.method ?? "",
+          body: Buffer.concat(chunks).toString("utf8"),
+          contentType: String(req.headers["content-type"] ?? ""),
+          acceptEncoding: String(req.headers["accept-encoding"] ?? ""),
+        });
+        res.setHeader("Set-Cookie", ["a=1; Path=/", "b=2; HttpOnly"]);
+        res.setHeader("X-Multi", ["one", "two"]);
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("ok");
+      });
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const r1 = await fn(`${url}/s`, { method: "POST", headers: { "Accept-Encoding": "gzip" }, body: "hello" });
+    expect(r1.headers.getSetCookie()).toEqual(["a=1; Path=/", "b=2; HttpOnly"]);
+    expect(r1.headers.get("x-multi")).toBe("one, two");
+    expect(await r1.text()).toBe("ok");
+
+    const r2 = await fn(`${url}/f`, { method: "POST", body: new URLSearchParams({ a: "1", b: "two" }) });
+    await r2.text();
+
+    const r3 = await fn(`${url}/u`, { method: "POST", body: new TextEncoder().encode("bytes") });
+    await r3.text();
+
+    const r4 = await fn(`${url}/d`, { method: "DELETE" });
+    await r4.text();
+
+    expect(received[0]).toEqual({ method: "POST", body: "hello", contentType: "", acceptEncoding: "identity" });
+    expect(received[1]).toEqual({
+      method: "POST",
+      body: "a=1&b=two",
+      contentType: "application/x-www-form-urlencoded;charset=UTF-8",
+      acceptEncoding: "identity",
+    });
+    expect(received[2]).toEqual({ method: "POST", body: "bytes", contentType: "", acceptEncoding: "identity" });
+    expect(received[3]).toEqual({ method: "DELETE", body: "", contentType: "", acceptEncoding: "identity" });
+  });
+
+  test("returns null body for 204, 205, and 304", async () => {
+    const { url } = await startServer((req, res) => {
+      const code = Number(req.url?.slice(1));
+      res.writeHead(code);
+      res.end();
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    for (const status of [204, 205, 304]) {
+      const res = await fn(`${url}/${status}`, { redirect: "error" });
+      expect(res.status).toBe(status);
+      expect(res.body).toBeNull();
+    }
+  });
+
+  test("decodes gzip, deflate, and br responses", async () => {
+    const text = "compressed-hello-world-".repeat(20);
+    const { url } = await startServer((req, res) => {
+      const enc = req.url?.slice(1) ?? "";
+      const payload =
+        enc === "gzip"
+          ? zlib.gzipSync(text)
+          : enc === "deflate"
+            ? zlib.deflateSync(text)
+            : zlib.brotliCompressSync(text);
+      res.writeHead(200, { "content-encoding": enc, "content-type": "text/plain" });
+      res.end(payload);
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    for (const enc of ["gzip", "deflate", "br"]) {
+      const res = await fn(`${url}/${enc}`);
+      expect(res.headers.get("content-encoding")).toBeNull();
+      expect(await res.text()).toBe(text);
+    }
+  });
+
+  test("streams SSE chunks as they arrive before the response ends", async () => {
+    let releaseSecond: () => void;
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.write("data: first\n\n");
+      void secondGate.then(() => {
+        res.write("data: second\n\n");
+        res.end();
+      });
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const res = await fn(`${url}/events`);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+
+    const chunk1 = await reader.read();
+    expect(chunk1.done).toBe(false);
+    expect(decoder.decode(chunk1.value)).toBe("data: first\n\n");
+
+    releaseSecond!();
+    const chunk2 = await reader.read();
+    expect(chunk2.done).toBe(false);
+    expect(decoder.decode(chunk2.value)).toBe("data: second\n\n");
+
+    const done = await reader.read();
+    expect(done.done).toBe(true);
+  });
+
+  test("aborting mid-stream rejects with AbortError and closes the server socket", async () => {
+    let socketClosed: () => void;
+    const closedPromise = new Promise<void>((resolve) => {
+      socketClosed = resolve;
+    });
+
+    const { url } = await startServer((req, res) => {
+      req.socket.on("close", () => socketClosed());
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: open\n\n");
+    });
+
+    const controller = new AbortController();
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const res = await fn(`${url}/stream`, { signal: controller.signal });
+    const reader = res.body!.getReader();
+
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toBe("data: open\n\n");
+
+    const nextPromise = reader.read();
+    controller.abort();
+    const err = await catchError(nextPromise);
+    expect(err.name).toBe("AbortError");
+
+    await Promise.race([
+      closedPromise,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("server socket did not close")), 2_000)),
+    ]);
+  });
+
+  test("cancelling a stream closes the server socket", async () => {
+    let socketClosed: () => void;
+    const closedPromise = new Promise<void>((resolve) => {
+      socketClosed = resolve;
+    });
+
+    const { url } = await startServer((req, res) => {
+      req.socket.on("close", () => socketClosed());
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: open\n\n");
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const res = await fn(`${url}/cancel`);
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+
+    await Promise.race([
+      closedPromise,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("server socket did not close")), 2_000)),
+    ]);
+  });
+
+  test("rejects response headers larger than 64 KB", async () => {
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, { "X-Big": "a".repeat(70 * 1024) });
+      res.end("nope");
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const err = await catchError(fn(`${url}/big-headers`));
+    expect(err.message).toBe("Response headers from 127.0.0.1 exceeded 64 KB.");
+  });
+
+  test("enforces connect timeout on DNS lookup and server response", async () => {
+    const fnSlowDns = createCheckedFetch({
+      allowLoopback: false,
+      timeouts: { connectMs: 50 },
+      lookup: async () => new Promise(() => {}),
+    });
+    const dnsErr = await catchError(fnSlowDns("https://slow.example/a?b=c"));
+    expect(dnsErr.message).toBe("Connection to slow.example timed out.");
+
+    const { url } = await startServer(() => {
+      // Intentionally never respond.
+    });
+    const fnSlowServer = createCheckedFetch({
+      allowLoopback: true,
+      timeouts: { connectMs: 50 },
+    });
+    const srvErr = await catchError(fnSlowServer(`${url}/hang`));
+    expect(srvErr.message).toBe("Connection to 127.0.0.1 timed out.");
+  });
+
+  test("aborting during DNS lookup or while waiting for headers rejects with AbortError", async () => {
+    const dnsAbort = new AbortController();
+    const fnSlowDns = createCheckedFetch({
+      allowLoopback: false,
+      lookup: async () => new Promise(() => {}),
+    });
+    const dnsPromise = fnSlowDns("https://slow-dns.example/", { signal: dnsAbort.signal });
+    setTimeout(() => dnsAbort.abort(), 20);
+    expect((await catchError(dnsPromise)).name).toBe("AbortError");
+
+    const { url } = await startServer(() => {
+      // Intentionally never respond.
+    });
+    const hdrAbort = new AbortController();
+    const fnHang = createCheckedFetch({ allowLoopback: true });
+    const hdrPromise = fnHang(`${url}/hang`, { signal: hdrAbort.signal });
+    setTimeout(() => hdrAbort.abort(), 20);
+    expect((await catchError(hdrPromise)).name).toBe("AbortError");
+  });
+
+  test("applies backpressure until consumer reads the stream", async () => {
+    const chunk = Buffer.alloc(64 * 1024, "x");
+    const totalChunks = 32;
+    let sentChunks = 0;
+
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/octet-stream" });
+      const pump = () => {
+        while (sentChunks < totalChunks) {
+          sentChunks += 1;
+          if (!res.write(chunk)) {
+            res.once("drain", pump);
+            return;
+          }
+        }
+        res.end();
+      };
+      pump();
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const res = await fn(`${url}/big`);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(sentChunks).toBeLessThan(totalChunks);
+
+    const reader = res.body!.getReader();
+    let totalBytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+    }
+    expect(totalBytes).toBe(totalChunks * chunk.byteLength);
+  });
+
+  test("fails cleanly on truncated gzip stream instead of hanging", async () => {
+    const compressed = zlib.gzipSync("hello ".repeat(100));
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, {
+        "content-encoding": "gzip",
+        "content-length": String(compressed.byteLength),
+      });
+      res.write(compressed.subarray(0, 12));
+      res.destroy();
+    });
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const res = await fn(`${url}/trunc-gz`);
+    const err = await catchError(res.text());
+    expect(err.message).toMatch(/127\.0\.0\.1/);
+  });
+});
