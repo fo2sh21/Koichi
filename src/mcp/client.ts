@@ -408,7 +408,10 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
     if (cancelled || opts.signal?.aborted) {
       throw new McpServerError("starting the server was cancelled");
     }
-    const msg = cleanErrorText(err instanceof Error ? err.message : String(err), limits.maxErrorChars);
+    const cause = err instanceof SdkError && err.code === SdkErrorCode.EraNegotiationFailed && err.cause instanceof Error
+      ? err.cause
+      : undefined;
+    const msg = cleanErrorText(cause ? cause.message : err instanceof Error ? err.message : String(err), limits.maxErrorChars);
     throw new McpServerError(msg);
   } finally {
     if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);

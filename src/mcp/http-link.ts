@@ -48,6 +48,17 @@ export {
 
 const DELETE_TIMEOUT_MS = 2_000;
 
+function redirectHost(input: string | URL, response: Response, fallback: URL): string {
+  const location = response.headers.get("location");
+  if (!location) return fallback.hostname;
+  try {
+    const from = new URL(typeof input === "string" ? input : input.href);
+    return new URL(location, from).hostname;
+  } catch {
+    return fallback.hostname;
+  }
+}
+
 export interface HttpLinkOptions {
   item: OutsideItem;
   fetch: CheckedFetch;
@@ -395,12 +406,10 @@ export class HttpLink implements McpLink {
 
     if (REDIRECT_STATUSES.has(response.status)) {
       this.activeFetches.delete(ac);
-      if (sendState && !isSameOriginRedirect(input, response)) {
-        sendState.sawUnfollowedRedirect = true;
-        if (sendState.isProbe) {
-          await response.body?.cancel().catch(() => {});
-          throw new McpNotSentError(`Server "${this.serverName}" answered with a redirect that was not followed (HTTP ${response.status}).`);
-        }
+      if (!isSameOriginRedirect(input, response)) {
+        if (sendState) sendState.sawUnfollowedRedirect = true;
+        await response.body?.cancel().catch(() => {});
+        throw new McpNotSentError(`Redirect refused for ${redirectHost(input, response, this.url)}.`);
       }
       return cappedErrorResponse(response, MAX_ERROR_BODY_BYTES);
     }
