@@ -4,6 +4,7 @@ import { appendEvent, type LogEvent } from "../event-log.ts";
 import { readManifest, writeManifest } from "../state-dir.ts";
 import { containedIn, hashCanonicalPath, rootRealOf } from "../../tools/contracts.ts";
 import { unscrubHomeDir } from "../checkpoint-multipath.ts";
+import type { SnapshotResult } from "./snapshot.ts";
 
 export const HOOK_CHANGED_EVENT = "hook.changed";
 export const HOOK_CHANGED_MAX_FILES = 2000;
@@ -15,12 +16,14 @@ export interface HookChangedFileInput {
   readonly path: string;
   readonly absHash?: string;
   readonly postSha256: string | null;
+  readonly created?: true;
 }
 
 export interface HookChangedFile {
   readonly path: string;
   readonly absHash: string;
   readonly postSha256: string | null;
+  readonly created?: true;
 }
 
 export interface HookChangedPayload {
@@ -63,6 +66,7 @@ function normalizeEntry(rootReal: string, entry: HookChangedFileInput): HookChan
     path: rel,
     absHash: entry.absHash ?? hashCanonicalPath(abs),
     postSha256: entry.postSha256,
+    ...(entry.created === true ? { created: true as const } : {}),
   };
 }
 
@@ -96,6 +100,7 @@ function parseFileEntry(raw: unknown): HookChangedFile | null {
     path: rec.path,
     absHash: rec.absHash,
     postSha256: rec.postSha256,
+    ...(rec.created === true ? { created: true as const } : {}),
   };
 }
 
@@ -175,4 +180,35 @@ export function resolveHookChangedAbs(rootReal: string, file: HookChangedFile): 
   if (parts.length === 0 || parts.some((part) => part === "." || part === "..")) return null;
   const candidate = resolve(join(rootReal, ...parts));
   return containedIn(rootReal, candidate) ? candidate : null;
+}
+
+const IGNORE_FILE_RE = /(^|\/)(\.gitignore|\.git\/info\/exclude)$/i;
+
+function normRel(rel: string): string {
+  const slash = rel.replaceAll("\\", "/").replace(/^\/+/, "");
+  return process.platform === "win32" ? slash.toLowerCase() : slash;
+}
+
+export function hasIgnoreFileChange(changedRels: readonly string[]): boolean {
+  return changedRels.some((rel) => IGNORE_FILE_RE.test(normRel(rel)));
+}
+
+export function isJanitorFileCreated(opts: {
+  rel: string;
+  before: { kind: "f" | "s" } | null;
+  afterSha256: string | null;
+  beforeSnapshot: Pick<SnapshotResult, "stats" | "skipped" | "unreadablePaths">;
+  changedRels: readonly string[];
+}): boolean {
+  if (opts.afterSha256 === null || opts.before !== null) return false;
+  if (hasIgnoreFileChange(opts.changedRels)) return false;
+  const { stats, skipped, unreadablePaths } = opts.beforeSnapshot;
+  if (stats.large > skipped.large.length) return false;
+  if (stats.secret > skipped.secret.length) return false;
+  if (stats.unreadable > unreadablePaths.length) return false;
+  const key = normRel(opts.rel);
+  if (skipped.large.some((p) => normRel(p) === key)) return false;
+  if (skipped.secret.some((p) => normRel(p) === key)) return false;
+  if (unreadablePaths.some((p) => normRel(p) === key)) return false;
+  return true;
 }

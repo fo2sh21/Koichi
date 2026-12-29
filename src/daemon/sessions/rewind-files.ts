@@ -46,7 +46,7 @@ export function restoreLaterRunWrites(opts: {
           throw laterRunRestoreBlocked(file.path, `hook.changed (event ${parsed.eventId}) contained unsafe path`);
         }
         if (!first.has(abs)) {
-          first.set(abs, { existedBefore: false, backupBlobRef: null });
+          first.set(abs, { existedBefore: file.created !== true, backupBlobRef: null });
         }
         latestPost.set(hashCanonicalPath(abs), file.postSha256);
       }

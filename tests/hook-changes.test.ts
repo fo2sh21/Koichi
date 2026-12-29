@@ -7,9 +7,14 @@ import { registerLoadedSecret } from "../src/core/scrub.ts";
 import {
   appendHookChanged,
   HOOK_CHANGED_MAX_FILES,
+  isJanitorFileCreated,
   parseHookChangedEvent,
   resolveHookChangedAbs,
 } from "../src/core/store/hook-changes.ts";
+import { SNAPSHOT_MAX_BYTES } from "../src/core/store/packs.ts";
+import { snapshotWorkspace } from "../src/core/store/snapshot.ts";
+import { diffTrees } from "../src/core/store/diff.ts";
+import { writeFileSync } from "node:fs";
 import { hashCanonicalPath } from "../src/tools/contracts.ts";
 
 let base: string;
@@ -136,5 +141,139 @@ describe("hook.changed writer and reader", () => {
     expect(resolveHookChangedAbs(projectRoot, { path: "src/a.ts", absHash: "x", postSha256: null })).toBe(
       join(projectRoot, "src", "a.ts"),
     );
+  });
+
+  test("preserves created: true in inline payload and manifest", () => {
+    const { db, projectRoot, stateDir } = setup();
+    const files = [
+      { path: "created.ts", postSha256: "a".repeat(64), created: true as const },
+      { path: "existing.ts", postSha256: "b".repeat(64) },
+    ];
+    const ev = appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "c".repeat(64),
+      when: "edit",
+      projectRoot,
+      stateDir,
+      files,
+    });
+    const parsedWithState = parseHookChangedEvent(ev, { stateDir })!;
+    expect(parsedWithState.files[0]!.created).toBe(true);
+    expect("created" in parsedWithState.files[1]!).toBe(false);
+
+    const parsedInline = parseHookChangedEvent(ev)!;
+    expect(parsedInline.files[0]!.created).toBe(true);
+    expect("created" in parsedInline.files[1]!).toBe(false);
+  });
+
+  test("isJanitorFileCreated rejects skipped, capped, present, deleted, and ignore-changed cases", () => {
+    const baseSnap = {
+      stats: { files: 1, dirsWalked: 1, hashed: 1, newBlobs: 1, newTrees: 1, secret: 0, large: 0, ignored: 0, links: 0, unreadable: 0 },
+      skipped: { large: [] as string[], secret: [] as string[] },
+      unreadablePaths: [] as string[],
+    };
+    expect(isJanitorFileCreated({ rel: "new.ts", before: null, afterSha256: "a".repeat(64), beforeSnapshot: baseSnap, changedRels: ["new.ts"] })).toBe(true);
+    expect(isJanitorFileCreated({ rel: "new.ts", before: { kind: "f" }, afterSha256: "a".repeat(64), beforeSnapshot: baseSnap, changedRels: ["new.ts"] })).toBe(false);
+    expect(isJanitorFileCreated({ rel: "new.ts", before: { kind: "s" }, afterSha256: "a".repeat(64), beforeSnapshot: baseSnap, changedRels: ["new.ts"] })).toBe(false);
+    expect(isJanitorFileCreated({ rel: "new.ts", before: null, afterSha256: null, beforeSnapshot: baseSnap, changedRels: ["new.ts"] })).toBe(false);
+    expect(isJanitorFileCreated({ rel: "new.ts", before: null, afterSha256: "a".repeat(64), beforeSnapshot: baseSnap, changedRels: ["new.ts", ".gitignore"] })).toBe(false);
+    expect(isJanitorFileCreated({ rel: "new.ts", before: null, afterSha256: "a".repeat(64), beforeSnapshot: baseSnap, changedRels: ["new.ts", ".git/info/exclude"] })).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "big.bin",
+        before: null,
+        afterSha256: "a".repeat(64),
+        beforeSnapshot: { ...baseSnap, stats: { ...baseSnap.stats, large: 1 }, skipped: { large: ["big.bin"], secret: [] } },
+        changedRels: ["big.bin"],
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "new.ts",
+        before: null,
+        afterSha256: "a".repeat(64),
+        beforeSnapshot: { ...baseSnap, stats: { ...baseSnap.stats, large: 201 }, skipped: { large: Array(200).fill("x"), secret: [] } },
+        changedRels: ["new.ts"],
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "k.env",
+        before: null,
+        afterSha256: "a".repeat(64),
+        beforeSnapshot: { ...baseSnap, stats: { ...baseSnap.stats, secret: 1 }, skipped: { large: [], secret: ["k.env"] } },
+        changedRels: ["k.env"],
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "new.ts",
+        before: null,
+        afterSha256: "a".repeat(64),
+        beforeSnapshot: { ...baseSnap, stats: { ...baseSnap.stats, secret: 201 }, skipped: { large: [], secret: Array(200).fill("y") } },
+        changedRels: ["new.ts"],
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "u.txt",
+        before: null,
+        afterSha256: "a".repeat(64),
+        beforeSnapshot: { ...baseSnap, stats: { ...baseSnap.stats, unreadable: 1 }, unreadablePaths: ["u.txt"] },
+        changedRels: ["u.txt"],
+      }),
+    ).toBe(false);
+  });
+
+  test("isJanitorFileCreated returns false when a janitor shrinks a too-large file or strips a fake key", () => {
+    const { projectRoot, stateDir } = setup();
+    const bigPath = join(projectRoot, "big.txt");
+    const keyPath = join(projectRoot, "cfg.txt");
+    const newPath = join(projectRoot, "brand-new.txt");
+    const fakeKey = ["kZ", "9xQ4mP2nL7", "rT8wV"].join("");
+    registerLoadedSecret(fakeKey);
+    writeFileSync(bigPath, Buffer.alloc(SNAPSHOT_MAX_BYTES + 16, 0x61));
+    writeFileSync(keyPath, `val=${fakeKey}\n`);
+
+    const before = snapshotWorkspace({ rootReal: projectRoot, stateDir });
+    expect(before.skipped.large).toContain("big.txt");
+    expect(before.skipped.secret).toContain("cfg.txt");
+
+    writeFileSync(bigPath, "shrunk\n");
+    writeFileSync(keyPath, "cleaned\n");
+    writeFileSync(newPath, "gen\n");
+
+    const after = snapshotWorkspace({ rootReal: projectRoot, stateDir });
+    const changes = diffTrees(stateDir, before.treeRef, after.treeRef);
+    const changedRels = changes.map((c) => c.rel);
+    const byRel = new Map(changes.map((c) => [c.rel, c]));
+
+    expect(
+      isJanitorFileCreated({
+        rel: "big.txt",
+        before: byRel.get("big.txt")!.before,
+        afterSha256: byRel.get("big.txt")!.after?.hash ?? null,
+        beforeSnapshot: before,
+        changedRels,
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "cfg.txt",
+        before: byRel.get("cfg.txt")!.before,
+        afterSha256: byRel.get("cfg.txt")!.after?.hash ?? null,
+        beforeSnapshot: before,
+        changedRels,
+      }),
+    ).toBe(false);
+    expect(
+      isJanitorFileCreated({
+        rel: "brand-new.txt",
+        before: byRel.get("brand-new.txt")!.before,
+        afterSha256: byRel.get("brand-new.txt")!.after?.hash ?? null,
+        beforeSnapshot: before,
+        changedRels,
+      }),
+    ).toBe(true);
   });
 });

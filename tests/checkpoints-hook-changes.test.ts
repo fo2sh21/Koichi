@@ -6,6 +6,7 @@ import { createCheckpoint, rollbackToCheckpoint } from "../src/core/checkpoints.
 import { appendEvent, openLog, setRunStatus, startRun } from "../src/core/event-log.ts";
 import { sha256Hex, storeBlob, writeManifest } from "../src/core/state-dir.ts";
 import { appendHookChanged, HOOK_CHANGED_MAX_FILES } from "../src/core/store/hook-changes.ts";
+import { SNAPSHOT_MAX_BYTES } from "../src/core/store/packs.ts";
 import { hashCanonicalPath } from "../src/tools/contracts.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
 
@@ -108,7 +109,7 @@ describe("rollbackToCheckpoint with hook.changed", () => {
       files: [
         { path: "a.ts", postSha256: sha256Hex(aFormatted) },
         { path: "b.ts", postSha256: sha256Hex(bFormatted) },
-        { path: "generated.ts", postSha256: sha256Hex(genText) },
+        { path: "generated.ts", postSha256: sha256Hex(genText), created: true },
       ],
     });
 
@@ -173,6 +174,34 @@ describe("rollbackToCheckpoint with hook.changed", () => {
     const ok = await rollbackToCheckpoint(db, "r2", ckpt2.checkpointId, { projectRoot, stateDir, registry });
     expect(ok.ok).toBe(true);
     expect(readFileSync(abs, "utf8")).toBe("original");
+  });
+
+  test("blocks rollback on unmarked janitor-only file and leaves it alone with force", async () => {
+    const { db, projectRoot, stateDir, registry } = setup();
+    const bigAbs = join(projectRoot, "preexisting.bin");
+    writeFileSync(bigAbs, Buffer.alloc(SNAPSHOT_MAX_BYTES + 16, 0x61));
+    const ckpt = createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot, stateDir, registry });
+
+    const shrunk = "shrunk\n";
+    writeFileSync(bigAbs, shrunk);
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "edit",
+      projectRoot,
+      stateDir,
+      files: [{ path: "preexisting.bin", postSha256: sha256Hex(shrunk) }],
+    });
+
+    const blocked = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot, stateDir, registry });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.blocked).toBe(true);
+    expect(blocked.reason).toContain("will not be removed");
+    expect(existsSync(bigAbs)).toBe(true);
+
+    const forced = await rollbackToCheckpoint(db, "r1", ckpt.checkpointId, { projectRoot, stateDir, registry, force: true });
+    expect(forced.ok).toBe(true);
+    expect(readFileSync(bigAbs, "utf8")).toBe(shrunk);
   });
 
   test("blocks rollback when hook.changed exceeded 2000 files", async () => {

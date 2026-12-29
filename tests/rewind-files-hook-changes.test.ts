@@ -82,7 +82,7 @@ describe("restoreLaterRunWrites with hook.changed", () => {
       files: [
         { path: "a.ts", postSha256: sha256Hex(aFmt) },
         { path: "b.ts", postSha256: null },
-        { path: "gen.ts", postSha256: sha256Hex(genText) },
+        { path: "gen.ts", postSha256: sha256Hex(genText), created: true },
       ],
     });
 
@@ -97,6 +97,32 @@ describe("restoreLaterRunWrites with hook.changed", () => {
     expect(readFileSync(aAbs, "utf8")).toBe("orig a\n");
     expect(readFileSync(bAbs, "utf8")).toBe("orig b\n");
     expect(existsSync(genAbs)).toBe(false);
+  });
+
+  test("refuses to unlink an unmarked janitor-only file", () => {
+    const { db, projectRoot, stateDir, registry } = setup();
+    const keepAbs = join(projectRoot, "keep.txt");
+    writeFileSync(join(projectRoot, "a.ts"), "orig");
+    const ckpt = createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot, stateDir, registry });
+    writeFileSync(keepAbs, "important");
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "edit",
+      projectRoot,
+      stateDir,
+      files: [{ path: "keep.txt", postSha256: sha256Hex("important") }],
+    });
+
+    let err: unknown;
+    try {
+      restoreLaterRunWrites({ db, runId: "r1", manifestRef: ckpt.manifestRef, stateDir, registry });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("no checkpoint baseline or pre-write backup");
+    expect(existsSync(keepAbs)).toBe(true);
   });
 
   test("blocks when hook.changed exceeded 2000 files", () => {

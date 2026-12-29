@@ -706,7 +706,7 @@ export async function rollbackToCheckpoint(
           reversibility: "reversible",
           abs,
           absHash: file.absHash,
-          existedBefore: false,
+          existedBefore: file.created !== true,
           preSha256: null,
           postSha256: file.postSha256 ?? "",
           backupBlobRef: null,
@@ -973,6 +973,10 @@ export async function rollbackToCheckpoint(
             restorePlan.push({ abs: latest.abs, action: "unlink" });
           } else if (earliest.backupBlobRef) {
             restorePlan.push({ abs: latest.abs, action: "restore_bytes", blobRef: earliest.backupBlobRef });
+          } else if (earliest.tool === "hook.changed") {
+            if (!opts.force) {
+              return emitBlocked(`a hook changed ${latest.abs}, which has no saved copy from before; it will not be removed`);
+            }
           } else {
             return emitBlocked(`mutated path ${latest.abs} lacks checkpoint entry and pre-write backupBlobRef`);
           }
