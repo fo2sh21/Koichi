@@ -4,6 +4,7 @@ import { concurrencyOf, type Reversibility } from "../../tools/contracts.ts";
 import { getTool } from "../../tools/registry.ts";
 import type { ModelToolProposal } from "../nodes.ts";
 import { checkProposal, type BatchPlanEntry } from "./batch-plan.ts";
+import { isToolGuarded } from "./hook-guard.ts";
 import { rcRegistry, type RunContext } from "./run-context.ts";
 
 export interface PrefetchedRun {
@@ -36,6 +37,7 @@ export function startGroupPrefetch(
   for (const i of indices) {
     const prop = proposals[i];
     if (!prop || typeof prop.tool !== "string" || typeof prop.args !== "object" || prop.args === null) continue;
+    if (isToolGuarded(rc, prop.tool)) continue;
     const frozenArgs = deepFreeze(structuredClone(prop.args));
     const verdict = checkProposal(rc, prop.tool, frozenArgs, nodeReversibility);
     if (verdict.verdict !== "allow") continue;

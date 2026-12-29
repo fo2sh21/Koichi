@@ -17,6 +17,18 @@ export interface EngineHooks {
   readonly trustedFolder: boolean;
 }
 
+export function isToolGuarded(rc: RunContext, toolName: string): boolean {
+  const hooks = rc.opts.hooks;
+  if (!hooks) return false;
+  try {
+    return hooks.set.look("bodyguard", { tool: toolName }).some(
+      (use) => use.state === "approved" || use.state === "changed",
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function modelGuardRefusalMessage(verdict: Extract<GuardVerdict, { allow: false }>): string {
   if (verdict.kind === "refused") {
     if (verdict.reason.length > 0) {
