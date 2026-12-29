@@ -1,22 +1,31 @@
+import type { StoredOAuthTokens } from "@modelcontextprotocol/client";
 import { registerLoadedSecret, scrubSecretValuesOnlyWithFlag } from "../../core/scrub.ts";
 
 export const MAX_LOGIN_URL_BYTES = 8 * 1024;
+export const MIN_LOGIN_VALUE_LENGTH = 16;
 const MAX_ERROR_CHARS = 240;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const UNUSABLE_VALUE_MESSAGE = "the login server sent an unusable token";
 
 export function isLoopbackHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
-export function assertSafeLoginUrl(raw: string | URL, what: string): URL {
+export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopback = true): URL {
   let url: URL;
   try {
     url = raw instanceof URL ? new URL(raw.href) : new URL(raw);
   } catch {
     throw new Error(`${what} is not a valid address`);
   }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHostname(url.hostname))) {
-    throw new Error(`${what} must use https, or http on a local loopback address`);
+  const loopback = isLoopbackHostname(url.hostname);
+  if (!allowLoopback && loopback) {
+    throw new Error(`${what} cannot point to this computer`);
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && allowLoopback && loopback)) {
+    throw new Error(
+      allowLoopback ? `${what} must use https, or http on a local loopback address` : `${what} must use https`,
+    );
   }
   if (url.username || url.password) {
     throw new Error(`${what} must not contain a user name or password`);
@@ -45,6 +54,18 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   return parsed;
 }
 
+export function assertUsableLoginValues(tokens: StoredOAuthTokens): void {
+  if (typeof tokens.access_token !== "string" || tokens.access_token.length < MIN_LOGIN_VALUE_LENGTH) {
+    throw new Error(UNUSABLE_VALUE_MESSAGE);
+  }
+  if (
+    tokens.refresh_token !== undefined &&
+    (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length < MIN_LOGIN_VALUE_LENGTH)
+  ) {
+    throw new Error(UNUSABLE_VALUE_MESSAGE);
+  }
+}
+
 export function registerSecretFields(value: unknown): void {
   if (typeof value === "string") {
     registerLoadedSecret(value);
@@ -52,7 +73,15 @@ export function registerSecretFields(value: unknown): void {
   }
   if (!value || typeof value !== "object") return;
   const obj = value as Record<string, unknown>;
-  for (const key of ["access_token", "refresh_token", "id_token", "client_secret", "client_id", "code", "code_verifier"]) {
+  for (const key of [
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "client_secret",
+    "code",
+    "code_verifier",
+    "state",
+  ]) {
     const field = obj[key];
     if (typeof field === "string" && field.length > 0) registerLoadedSecret(field);
   }
