@@ -79,7 +79,7 @@ export function mcpEntryMasker(
     } catch {}
     if (filled !== undefined) {
       add(filled);
-      for (const part of headerSecretParts(filled)) add(part);
+      for (const part of headerSecretParts(filled, name)) add(part);
     }
   }
   if (entry.item.run.type === "http") addUrlSecretValues(entry.item.run.url, add);

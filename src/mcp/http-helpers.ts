@@ -91,7 +91,7 @@ export function buildHeaders(
     headers[name] = value;
     registerLoadedSecret(value);
     if (value.length >= 4) secretValues.push(value);
-    for (const part of headerSecretParts(value)) {
+    for (const part of headerSecretParts(value, name)) {
       registerLoadedSecret(part);
       if (part.length >= 4) secretValues.push(part);
     }

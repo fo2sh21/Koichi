@@ -141,6 +141,42 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     expect(mask("Basic and Token words stay")).toBe("Basic and Token words stay");
   });
 
+  test("masks Basic missing halves, Cookie and name=value header values without masking ordinary headers", () => {
+    const userSecret = ["Rt2", "MaskUser", "1234"].join("");
+    const passSecret = ["Rt2", "MaskPass", "5678"].join("");
+    const cookieSecret = ["Rt2", "MaskCookie", "9012"].join("");
+    const eqSecret = ["Rt2", "MaskEq", "3456"].join("");
+    const emptyUser = Buffer.from(`:${userSecret}`, "utf8").toString("base64");
+    const emptyPass = Buffer.from(`${passSecret}:`, "utf8").toString("base64");
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        {
+          url: "https://api.example.test/mcp",
+          headers: {
+            Authorization: `Basic ${emptyUser}`,
+            "Proxy-Authorization": `Basic ${emptyPass}`,
+            Cookie: `session=${cookieSecret}; theme=dark`,
+            "X-Auth": `token=${eqSecret}`,
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "max-age=31536000, no-cache",
+            Prefer: "respond-async, wait=100",
+          },
+        },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    const source = `seen ${userSecret} and ${passSecret} and ${cookieSecret} and ${eqSecret} here`;
+    const masked = mask(source);
+    for (const value of [userSecret, passSecret, cookieSecret, eqSecret]) expect(masked).not.toContain(value);
+    expect(masked).toContain("[REDACTED:VALUE]");
+    for (const text of ["application/json", "charset=utf-8", "max-age=31536000", "no-cache", "respond-async", "wait=100", "text/html"]) {
+      expect(mask(text)).toBe(text);
+    }
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {

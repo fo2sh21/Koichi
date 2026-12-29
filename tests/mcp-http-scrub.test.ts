@@ -113,6 +113,43 @@ describe("scrubber values from headers and addresses", () => {
     expect(scrubStringWithFlag("plain abc1234 text").out).toBe("plain abc1234 text");
   });
 
+  test("teaches Basic missing halves, Cookie and name=value header values but not ordinary headers", () => {
+    const emptyUserSecret = ["Rt2", "BasicEmptyUser", "99"].join("");
+    const emptyPassSecret = ["Rt2", "BasicEmptyPass", "88"].join("");
+    const cookieSecret = ["Rt2", "CookieValue", "7766"].join("");
+    const eqSecret = ["Rt2", "EqValue", "6655"].join("");
+    const basicEmptyUser = Buffer.from(`:${emptyUserSecret}`, "utf8").toString("base64");
+    const basicEmptyPass = Buffer.from(`${emptyPassSecret}:`, "utf8").toString("base64");
+    const entry = parseServer({
+      url: "https://example.test/mcp",
+      headers: {
+        Authorization: `Basic ${basicEmptyUser}`,
+        "Proxy-Authorization": `Basic ${basicEmptyPass}`,
+        Cookie: `session=${cookieSecret}; theme=dark`,
+        "X-Auth": `token=${eqSecret}`,
+        Accept: "text/html;q=0.9, application/json",
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "max-age=31536000, no-cache",
+        Prefer: "respond-async, wait=100",
+      },
+    });
+    registerMcpEntrySecrets(entry, {});
+    for (const secret of [emptyUserSecret, emptyPassSecret, cookieSecret, eqSecret]) {
+      expect(hidden(`text ${secret} text`, secret)).toBe(true);
+    }
+    const built = buildHeaders(entry.item, {});
+    for (const part of [emptyUserSecret, emptyPassSecret, cookieSecret, eqSecret]) {
+      expect(built.secretValues).toContain(part);
+    }
+    const ordinary = "application/json charset=utf-8 max-age=31536000 no-cache respond-async wait=100 text/html q=0.9";
+    expect(scrubStringWithFlag(ordinary).out).toBe(ordinary);
+    expect(built.secretValues).not.toContain("application/json");
+    expect(built.secretValues).not.toContain("charset=utf-8");
+    expect(built.secretValues).not.toContain("max-age=31536000");
+    expect(built.secretValues).not.toContain("respond-async");
+    expect(built.secretValues).not.toContain("wait=100");
+  });
+
   test("user servers always qualify; project and local ones only once approved", () => {
     for (const layer of ["user", "project", "local"] as const) {
       const marker = ["ScrubRule", layer, "number", "918273"].join("-");

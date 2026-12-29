@@ -348,9 +348,9 @@ export function registerMcpConfigSecrets(
   }
 }
 
-function registerHeaderValue(filled: string): void {
+function registerHeaderValue(filled: string, name: string): void {
   registerLoadedSecret(filled);
-  for (const part of headerSecretParts(filled)) registerLoadedSecret(part);
+  for (const part of headerSecretParts(filled, name)) registerLoadedSecret(part);
 }
 
 function registerUrlQueryValues(url: string): void {
@@ -372,6 +372,6 @@ export function registerMcpEntrySecrets(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   for (const raw of Object.values(entry.item.env)) registerTemplate(raw, source, registerLoadedSecret);
-  for (const raw of Object.values(entry.item.headers)) registerTemplate(raw, source, registerHeaderValue);
+  for (const [name, raw] of Object.entries(entry.item.headers)) registerTemplate(raw, source, (filled) => registerHeaderValue(filled, name));
   if (entry.item.run.type === "http") registerUrlQueryValues(entry.item.run.url);
 }
