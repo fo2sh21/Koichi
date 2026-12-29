@@ -1,7 +1,5 @@
-import { sanitizeText, isStrippedFormatCodePoint } from "../core/text-sanitize.ts";
-import { scrubStringWithFlag } from "../core/scrub.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
-import { cleanReason } from "./output.ts";
+import { cleanHookText, cleanReason } from "./output.ts";
 import type { HookSet, HookUse } from "./set.ts";
 import type { NotifyMoment } from "./types.ts";
 
@@ -25,19 +23,7 @@ type ApprovedNotify = Extract<HookUse, { state: "approved" }>;
 
 function scrubTitle(text: unknown): string {
   const raw = typeof text === "string" ? text : String(text ?? "");
-  const scrubbed = scrubStringWithFlag(raw).out;
-  const sanitized = sanitizeText(scrubbed);
-  let out = "";
-  for (const ch of sanitized) {
-    const cp = ch.codePointAt(0)!;
-    if (isStrippedFormatCodePoint(cp)) continue;
-    if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
-      out += " ";
-      continue;
-    }
-    out += ch;
-  }
-  const flat = out.replace(/\s+/g, " ").trim();
+  const flat = cleanHookText(raw);
   if (flat.length <= NOTIFY_TITLE_MAX_CHARS) return flat;
   let cut = flat.slice(0, NOTIFY_TITLE_MAX_CHARS);
   const last = cut.charCodeAt(cut.length - 1);

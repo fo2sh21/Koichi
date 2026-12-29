@@ -146,6 +146,23 @@ describe("sendNotify", () => {
     expect(existsSync(notNew)).toBe(false);
   });
 
+  test("hides a known key split by zero-width characters in the title", async () => {
+    const ws = workspace();
+    const fakeKey = ["pL", "6kJ3hG9fD2", "sA4w"].join("");
+    registerLoadedSecret(fakeKey);
+    const got = join(ws.root, "title.json");
+    const script = scriptFile(ws, "a.js", WRITE_INPUT.replace("BODY", `fs.writeFileSync(${JSON.stringify(got)}, text);`));
+    writeUser(ws, { a: entry(script) });
+    approve(ws, "a");
+    const split = `${fakeKey.slice(0, 5)}\u200b${fakeKey.slice(5)}`;
+    await sendNotify(open(ws), ws.launcher, event(ws, { title: `done ${split} now` }));
+    const parsed = JSON.parse(readFileSync(got, "utf8")) as { title: string };
+    expect(parsed.title).not.toContain(fakeKey);
+    expect(parsed.title).not.toContain(fakeKey.slice(0, 5));
+    expect(parsed.title).not.toContain("\u200b");
+    expect(parsed.title).toContain("[REDACTED:VALUE]");
+  });
+
   test("changed notify hooks are not run", async () => {
     const ws = workspace();
     const started = join(ws.root, "started");

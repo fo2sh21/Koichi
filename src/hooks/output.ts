@@ -91,10 +91,14 @@ function stripHidden(text: string): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
+export function cleanHookText(text: string): string {
+  const flat = stripHidden(text);
+  return scrubStringWithFlag(flat).out;
+}
+
 export function cleanReason(text: string): string {
-  const scrubbed = scrubStringWithFlag(String(text)).out;
-  const flat = stripHidden(scrubbed);
-  const escaped = escapeUntrustedMarkers(flat).replace(/<(\/?\s*(?:untrusted-[\w-]+|hook)\b)/gi, "&lt;$1");
+  const scrubbed = cleanHookText(String(text));
+  const escaped = escapeUntrustedMarkers(scrubbed).replace(/<(\/?\s*(?:untrusted-[\w-]+|hook)\b)/gi, "&lt;$1");
   if (escaped.length <= HOOK_REASON_MAX_CHARS) return escaped;
   let cut = escaped.slice(0, HOOK_REASON_MAX_CHARS);
   const last = cut.charCodeAt(cut.length - 1);

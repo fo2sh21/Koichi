@@ -117,6 +117,17 @@ describe("cleanReason", () => {
     expect(cleaned).toContain("&lt;/untrusted-guide>");
   });
 
+  test("hides a known key even when split by zero-width characters", () => {
+    const fakeKey = ["zx", "V7bN2mK9qR", "4tLp"].join("");
+    registerLoadedSecret(fakeKey);
+    const split = `${fakeKey.slice(0, 6)}\u200b${fakeKey.slice(6)}`;
+    const cleaned = cleanReason(`error ${split} end`);
+    expect(cleaned).not.toContain(fakeKey);
+    expect(cleaned).not.toContain(fakeKey.slice(0, 6));
+    expect(cleaned).not.toContain("\u200b");
+    expect(cleaned).toContain("[REDACTED:VALUE]");
+  });
+
   test("keeps ordinary text and caps the cleaned reason at 500 characters", () => {
     expect(cleanReason("the path is outside the project")).toBe("the path is outside the project");
     const long = cleanReason("a".repeat(900));
