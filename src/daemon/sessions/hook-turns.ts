@@ -7,10 +7,10 @@ import { sendNotify, type NotifyEvent } from "../../hooks/notify.ts";
 import { HOOK_MAX_TIMEOUT_MS, type NotifyMoment } from "../../hooks/types.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import { warnUnapprovedHooks } from "../../runtime/hooks-home.ts";
-import { rootRealOf } from "../../tools/paths.ts";
+import { norm, rootRealOf } from "../../tools/paths.ts";
 import { askTitle } from "../ask-title.ts";
 import { toolTitle } from "../project-items.ts";
-import type { PendingAsk, SessionRecord } from "./store.ts";
+import type { PendingAsk, SessionRecord, SessionStore } from "./store.ts";
 import { readProposalArgs, sessionRegistry, type SessionDeps } from "./turns.ts";
 
 interface SettlingJanitor {
@@ -156,6 +156,15 @@ export function notifyTurnDone(
 
 export function hasActiveSettleJanitor(session: SessionRecord): boolean {
   return sessionStates.get(session)?.settling !== null && sessionStates.get(session)?.settling !== undefined;
+}
+
+export async function waitProjectSettleJanitors(sessions: SessionStore, projectRoot: string): Promise<void> {
+  const root = norm(projectRoot);
+  for (const live of sessions.liveSessions()) {
+    if (hasActiveSettleJanitor(live) && norm(live.projectRoot) === root) {
+      await waitSessionSettling(live);
+    }
+  }
 }
 
 export async function waitSessionSettling(session: SessionRecord, timeoutMs?: number): Promise<void> {

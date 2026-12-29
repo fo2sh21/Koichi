@@ -6,7 +6,7 @@ import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
-import { hasActiveSettleJanitor, stopSessionHookWork, waitSessionNotifies, waitSessionSettling } from "./sessions/hook-turns.ts";
+import { hasActiveSettleJanitor, stopSessionHookWork, waitProjectSettleJanitors, waitSessionNotifies, waitSessionSettling } from "./sessions/hook-turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { listHeld, respondHeld } from "./sessions/held.ts";
 import type { HeldRespondParams } from "../protocol/held.ts";
@@ -136,14 +136,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         });
       }
       if (method === "files.write") {
-        const p = params as { projectRoot?: string };
-        if (typeof p.projectRoot === "string") {
-          for (const live of opts.sessions.liveSessions()) {
-            if (hasActiveSettleJanitor(live) && live.projectRoot === p.projectRoot) {
-              await waitSessionSettling(live);
-            }
-          }
-        }
+        const p = params as { sessionId?: string; projectRoot?: string };
+        const projectRoot =
+          (typeof p.sessionId === "string" ? opts.sessions.get(p.sessionId)?.projectRoot : undefined) ??
+          (typeof p.projectRoot === "string" ? p.projectRoot : undefined);
+        if (projectRoot !== undefined) await waitProjectSettleJanitors(opts.sessions, projectRoot);
         return handleFilesWrite(params, ctx, deps, opts);
       }
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);

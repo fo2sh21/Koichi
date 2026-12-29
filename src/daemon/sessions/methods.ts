@@ -285,8 +285,6 @@ export async function handleSessionMethod(
       keepExternal?: boolean;
     };
     if (p.force === true) requireApproveScope(ctx);
-    const existing = deps.sessions.get(p.sessionId);
-    if (existing && hasActiveSettleJanitor(existing)) await waitSessionSettling(existing);
     const report: RewindReport = {};
     await runRewind(deps, p.sessionId, p.checkpointId, {
       ...(p.force !== undefined ? { force: p.force } : {}),
