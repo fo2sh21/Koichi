@@ -22,6 +22,7 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const MAX_HEADER_BYTES = 64 * 1024;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const retryableConnectErrors = new WeakSet<Error>();
 
 function notSent<T extends Error>(err: T): T & { notSent: true } {
   return Object.defineProperty(err, "notSent", {
@@ -211,185 +212,210 @@ export function createCheckedFetch(opts: CheckedFetchOptions): CheckedFetch {
       }
     }
 
-    const chosen = entries[0]!;
-    const family: 4 | 6 = isIP(chosen.address) === 6 ? 6 : 4;
+    const first = entries[0]!;
+    const firstFamily: 4 | 6 = isIP(first.address) === 6 ? 6 : 4;
+    const other = entries.find((entry) => (isIP(entry.address) === 6 ? 6 : 4) !== firstFamily);
+    const candidates: readonly LookupEntry[] = other ? [first, other] : [first];
     const isHttps = url.protocol === "https:";
     const port = url.port ? Number(url.port) : isHttps ? 443 : 80;
     const path = `${url.pathname}${url.search}` || "/";
-    const remainingMs = Math.max(0, connectMs - (Date.now() - startedAt));
 
-    if (signal?.aborted) throw notSent(makeAbortError());
+    const runAttempt = (chosen: LookupEntry, timeLimitMs: number): Promise<Response> =>
+      new Promise<Response>((resolve, reject) => {
+        const family: 4 | 6 = isIP(chosen.address) === 6 ? 6 : 4;
+        let settled = false;
+        let socketReady = false;
+        let tcpConnected = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let req: http.ClientRequest | undefined;
+        let watchedSocket: Socket | undefined;
 
-    return new Promise<Response>((resolve, reject) => {
-      let settled = false;
-      let socketReady = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let req: http.ClientRequest | undefined;
-      let watchedSocket: Socket | undefined;
-      const readyEvent = isHttps ? "secureConnect" : "connect";
+        const clearConnectTimer = () => {
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+          watchedSocket?.removeListener("connect", onTcpConnected);
+          watchedSocket?.removeListener("secureConnect", onSocketReady);
+        };
 
-      const clearConnectTimer = () => {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-          timer = undefined;
-        }
-        watchedSocket?.removeListener(readyEvent, onSocketReady);
-      };
+        const clearConnectWait = () => {
+          clearConnectTimer();
+          signal?.removeEventListener("abort", onAbort);
+        };
 
-      const clearConnectWait = () => {
-        clearConnectTimer();
-        signal?.removeEventListener("abort", onAbort);
-      };
+        const onSocketReady = () => {
+          if (settled || socketReady) return;
+          socketReady = true;
+          // Stop the connect deadline once TCP (and TLS for https) is up; slow responses wait on init.signal only.
+          clearConnectTimer();
+        };
 
-      const onSocketReady = () => {
-        if (settled || socketReady) return;
-        socketReady = true;
-        // Stop the connect deadline once TCP (and TLS for https) is up; slow responses wait on init.signal only.
-        clearConnectTimer();
-      };
+        const onTcpConnected = () => {
+          if (settled) return;
+          tcpConnected = true;
+          if (!isHttps) onSocketReady();
+        };
 
-      const failConnect = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        clearConnectWait();
-        if (req) {
-          if (req.socket && !req.socket.destroyed) req.socket.destroy();
-          if (!req.destroyed) req.destroy();
-        }
-        reject(socketReady ? err : notSent(err));
-      };
+        const failConnect = (err: Error, retryable = true) => {
+          if (settled) return;
+          settled = true;
+          clearConnectWait();
+          if (req) {
+            if (req.socket && !req.socket.destroyed) req.socket.destroy();
+            if (!req.destroyed) req.destroy();
+          }
+          const finalErr = socketReady ? err : notSent(err);
+          if (retryable && !tcpConnected) retryableConnectErrors.add(finalErr);
+          reject(finalErr);
+        };
 
-      const onAbort = () => failConnect(makeAbortError());
-
-      if (signal?.aborted) {
-        onAbort();
-        return;
-      }
-
-      signal?.addEventListener("abort", onAbort, { once: true });
-      timer = setTimeout(() => {
-        failConnect(new Error(`Connection to ${host} timed out.`));
-      }, remainingMs);
-
-      const pinnedLookup: https.RequestOptions["lookup"] = (_hostname, lookupOpts, cb) => {
-        // Node and Bun may request all addresses; always return the single checked address.
-        if (typeof lookupOpts === "object" && lookupOpts !== null && lookupOpts.all) {
-          cb(null, [{ address: chosen.address, family }]);
-        } else {
-          cb(null, chosen.address, family);
-        }
-      };
-
-      const reqOptions: https.RequestOptions = {
-        host: chosen.address,
-        family,
-        port,
-        method,
-        path,
-        headers,
-        agent: false,
-        maxHeaderSize: MAX_HEADER_BYTES,
-        lookup: pinnedLookup,
-        ...(isHttps
-          ? {
-              rejectUnauthorized: true,
-              ...(isIP(rawHost) === 0 ? { servername: rawHost } : {}),
-              ...(caOption !== undefined ? { ca: caOption } : {}),
-            }
-          : {}),
-      };
-
-      const transport = isHttps ? https : http;
-      req = transport.request(reqOptions, (res) => {
-        if (settled) {
-          res.destroy();
-          req?.destroy();
-          return;
-        }
-        onSocketReady();
-        settled = true;
-        clearConnectWait();
+        const onAbort = () => failConnect(makeAbortError(), false);
 
         if (signal?.aborted) {
-          res.destroy();
-          req?.destroy();
-          reject(makeAbortError());
+          onAbort();
           return;
         }
 
-        if (measureRawHeaders(res.rawHeaders) > MAX_HEADER_BYTES) {
-          res.destroy();
-          req?.destroy();
-          reject(new Error(`Response headers from ${host} exceeded 64 KB.`));
-          return;
-        }
+        signal?.addEventListener("abort", onAbort, { once: true });
+        timer = setTimeout(() => {
+          failConnect(new Error(`Connection to ${host} timed out.`));
+        }, Math.max(0, timeLimitMs));
 
-        const status = res.statusCode ?? 0;
-        if (status < 200 || status > 599) {
-          res.destroy();
-          req?.destroy();
-          reject(new Error(`Invalid response status from ${host}.`));
-          return;
-        }
+        const pinnedLookup: https.RequestOptions["lookup"] = (_hostname, lookupOpts, cb) => {
+          // Node and Bun may request all addresses; always return the single checked address.
+          if (typeof lookupOpts === "object" && lookupOpts !== null && lookupOpts.all) {
+            cb(null, [{ address: chosen.address, family }]);
+          } else {
+            cb(null, chosen.address, family);
+          }
+        };
 
-        if (init?.redirect === "error" && REDIRECT_STATUSES.has(status)) {
-          res.destroy();
-          req?.destroy();
-          reject(new Error(`Redirect refused for ${host}.`));
-          return;
-        }
+        const reqOptions: https.RequestOptions = {
+          host: chosen.address,
+          family,
+          port,
+          method,
+          path,
+          headers,
+          agent: false,
+          maxHeaderSize: MAX_HEADER_BYTES,
+          lookup: pinnedLookup,
+          ...(isHttps
+            ? {
+                rejectUnauthorized: true,
+                ...(isIP(rawHost) === 0 ? { servername: rawHost } : {}),
+                ...(caOption !== undefined ? { ca: caOption } : {}),
+              }
+            : {}),
+        };
 
-        const respHeaders = buildResponseHeaders(res.rawHeaders);
-        const statusText = res.statusMessage ?? "";
-
-        if (NULL_BODY_STATUSES.has(status) || method === "HEAD") {
-          res.on("error", () => {});
-          res.destroy();
-          req?.destroy();
-          resolve(new Response(null, { status, statusText, headers: respHeaders }));
-          return;
-        }
-
-        let decoders: ReturnType<typeof createDecoders>;
-        try {
-          decoders = createDecoders(respHeaders.get("content-encoding"));
-        } catch (err) {
-          res.destroy();
-          req?.destroy();
-          reject(err instanceof Error ? err : new Error(String(err)));
-          return;
-        }
-        if (decoders) {
-          respHeaders.delete("content-encoding");
-          respHeaders.delete("content-length");
-        }
-
-        const bodyStream = buildBodyStream(req!, res, decoders ?? [], host, signal);
-        resolve(new Response(bodyStream, { status, statusText, headers: respHeaders }));
-      });
-
-      req.on("socket", (socket) => {
-        watchedSocket = socket;
-        if (!isHttps && !socket.connecting) {
+        const transport = isHttps ? https : http;
+        req = transport.request(reqOptions, (res) => {
+          if (settled) {
+            res.destroy();
+            req?.destroy();
+            return;
+          }
           onSocketReady();
-          return;
-        }
-        socket.once(readyEvent, onSocketReady);
+          settled = true;
+          clearConnectWait();
+
+          if (signal?.aborted) {
+            res.destroy();
+            req?.destroy();
+            reject(makeAbortError());
+            return;
+          }
+
+          if (measureRawHeaders(res.rawHeaders) > MAX_HEADER_BYTES) {
+            res.destroy();
+            req?.destroy();
+            reject(new Error(`Response headers from ${host} exceeded 64 KB.`));
+            return;
+          }
+
+          const status = res.statusCode ?? 0;
+          if (status < 200 || status > 599) {
+            res.destroy();
+            req?.destroy();
+            reject(new Error(`Invalid response status from ${host}.`));
+            return;
+          }
+
+          if (init?.redirect === "error" && REDIRECT_STATUSES.has(status)) {
+            res.destroy();
+            req?.destroy();
+            reject(new Error(`Redirect refused for ${host}.`));
+            return;
+          }
+
+          const respHeaders = buildResponseHeaders(res.rawHeaders);
+          const statusText = res.statusMessage ?? "";
+
+          if (NULL_BODY_STATUSES.has(status) || method === "HEAD") {
+            res.on("error", () => {});
+            res.destroy();
+            req?.destroy();
+            resolve(new Response(null, { status, statusText, headers: respHeaders }));
+            return;
+          }
+
+          let decoders: ReturnType<typeof createDecoders>;
+          try {
+            decoders = createDecoders(respHeaders.get("content-encoding"));
+          } catch (err) {
+            res.destroy();
+            req?.destroy();
+            reject(err instanceof Error ? err : new Error(String(err)));
+            return;
+          }
+          if (decoders) {
+            respHeaders.delete("content-encoding");
+            respHeaders.delete("content-length");
+          }
+
+          const bodyStream = buildBodyStream(req!, res, decoders ?? [], host, signal);
+          resolve(new Response(bodyStream, { status, statusText, headers: respHeaders }));
+        });
+
+        req.on("socket", (socket) => {
+          watchedSocket = socket;
+          if (socket.connecting) {
+            socket.once("connect", onTcpConnected);
+          } else {
+            tcpConnected = true;
+            if (!isHttps) onSocketReady();
+          }
+          if (isHttps) socket.once("secureConnect", onSocketReady);
+        });
+
+        req.on("error", (err) => {
+          if (settled) return;
+          if (isHeaderOverflowError(err)) {
+            failConnect(new Error(`Response headers from ${host} exceeded 64 KB.`));
+          } else if (isHttps) {
+            failConnect(new Error(`Secure connection to ${host} failed.`));
+          } else {
+            failConnect(new Error(`Connection to ${host} failed.`));
+          }
+        });
+
+        if (payload !== undefined) req.write(payload);
+        req.end();
       });
 
-      req.on("error", (err) => {
-        if (settled) return;
-        if (isHeaderOverflowError(err)) {
-          failConnect(new Error(`Response headers from ${host} exceeded 64 KB.`));
-        } else if (isHttps) {
-          failConnect(new Error(`Secure connection to ${host} failed.`));
-        } else {
-          failConnect(new Error(`Connection to ${host} failed.`));
-        }
-      });
-
-      if (payload !== undefined) req.write(payload);
-      req.end();
-    });
+    for (let index = 0; index < candidates.length; index++) {
+      if (signal?.aborted) throw notSent(makeAbortError());
+      const remainingMs = Math.max(0, connectMs - (Date.now() - startedAt));
+      const timeLimitMs = candidates.length === 2 && index === 0 ? Math.floor(remainingMs / 2) : remainingMs;
+      try {
+        return await runAttempt(candidates[index]!, timeLimitMs);
+      } catch (err) {
+        const canRetry = index + 1 < candidates.length && err instanceof Error && retryableConnectErrors.has(err);
+        if (!canRetry) throw err;
+      }
+    }
+    throw notSent(new Error(`Could not resolve ${host}.`));
   };
 }
