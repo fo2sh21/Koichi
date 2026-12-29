@@ -6,6 +6,7 @@ export const MAX_LOGIN_URL_BYTES = 8 * 1024;
 export const MIN_LOGIN_VALUE_LENGTH = 16;
 const MAX_ERROR_CHARS = 240;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const UNUSABLE_VALUE_CHARS = /[\s\u0000-\u001f\u007f-\u009f]/;
 const UNUSABLE_VALUE_MESSAGE = "the login server sent an unusable token";
 
 export function isLoopbackHostname(hostname: string): boolean {
@@ -66,14 +67,15 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   return parsed;
 }
 
+function isUsableLoginValue(value: unknown): value is string {
+  return typeof value === "string" && value.length >= MIN_LOGIN_VALUE_LENGTH && !UNUSABLE_VALUE_CHARS.test(value);
+}
+
 export function assertUsableLoginValues(tokens: StoredOAuthTokens): void {
-  if (typeof tokens.access_token !== "string" || tokens.access_token.length < MIN_LOGIN_VALUE_LENGTH) {
+  if (!isUsableLoginValue(tokens.access_token)) {
     throw new Error(UNUSABLE_VALUE_MESSAGE);
   }
-  if (
-    tokens.refresh_token !== undefined &&
-    (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length < MIN_LOGIN_VALUE_LENGTH)
-  ) {
+  if (tokens.refresh_token !== undefined && !isUsableLoginValue(tokens.refresh_token)) {
     throw new Error(UNUSABLE_VALUE_MESSAGE);
   }
 }
