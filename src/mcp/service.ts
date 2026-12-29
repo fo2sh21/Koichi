@@ -2,6 +2,7 @@ import { registerMcpConfigSecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
 import { BYTES_PER_TOKEN, estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
+import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
 import type { ToolDef } from "../tools/contracts.ts";
@@ -12,6 +13,8 @@ import { prepareArguments } from "./arguments.ts";
 import type { OpenMcpClientLimits } from "./client.ts";
 import { acceptMcpToolByPerson } from "./definitions.ts";
 import { createMcpConnections } from "./connections.ts";
+import type { CheckedFetch, McpLogin } from "./link.ts";
+import { createMcpWiring } from "./wiring.ts";
 import {
   buildResourceTool,
   buildServerTool,
@@ -60,6 +63,9 @@ export interface CreateMcpSetOptions {
   now?: () => Date;
   clientLimits?: OpenMcpClientLimits;
   builtinNames?: Iterable<string>;
+  fetchFor?: (item: OutsideItem) => CheckedFetch;
+  loginFor?: (entry: McpServerEntry) => McpLogin | undefined;
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface ShownInFullTool {
@@ -183,11 +189,26 @@ export function limitPromptServers(visible: readonly { name: string; purpose?: s
 }
 
 export function createMcpSet(opts: CreateMcpSetOptions): McpService {
-  const { config, projectRoot, approvals, launcher, store, allowed, clientLimits } = opts;
+  const { config, stateDir, projectRoot, approvals, launcher, store, allowed, clientLimits } = opts;
   const entries = new Map<string, McpServerEntry>();
   for (const entry of config.servers) entries.set(entry.item.name, entry);
 
-  const conn = createMcpConnections({ projectRoot, approvals, launcher, store, ...(clientLimits ? { clientLimits } : {}) });
+  const wiring = createMcpWiring({
+    stateDir,
+    ...(opts.fetchFor ? { fetchFor: opts.fetchFor } : {}),
+    ...(opts.loginFor ? { loginFor: opts.loginFor } : {}),
+    ...(opts.env ? { env: opts.env } : {}),
+  });
+  const conn = createMcpConnections({
+    projectRoot,
+    approvals,
+    launcher,
+    store,
+    fetchFor: wiring.fetchFor,
+    loginFor: wiring.loginFor,
+    env: wiring.env,
+    ...(clientLimits ? { clientLimits } : {}),
+  });
   registerMcpConfigSecrets(config, process.env, (entry) => conn.refreshApproval(entry) !== null);
   const toolDefCache = new Map<string, ToolDef>();
   const resourceDefCache = new Map<string, ToolDef>();

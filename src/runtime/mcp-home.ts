@@ -3,6 +3,7 @@ import { openAllowedTools, type AllowedTools } from "../mcp/allowed.ts";
 import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
 import { cleanMcpToolName, isPlainObject, runWithLimit, shortMcpError, splitMcpToolName } from "../mcp/server-tool.ts";
+import { mcpWiringOverrides, type McpWiringOverrides } from "../mcp/wiring.ts";
 import {
   automaticShownInFullTools,
   createMcpSet,
@@ -27,7 +28,7 @@ import { defaultCatalog } from "../tools/catalog.ts";
 import { TOOLSETS } from "../tools/toolsets.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
-export interface OpenMcpSetOptions {
+export interface OpenMcpSetOptions extends McpWiringOverrides {
   stateDir: string;
   projectRoot: string;
   userPath?: string;
@@ -122,6 +123,7 @@ export function openMcpSetForProject(opts: OpenMcpSetOptions): McpService | unde
     launcher,
     store,
     allowed,
+    ...mcpWiringOverrides({ ...opts, stateDir: opts.stateDir }),
     ...(opts.clientLimits ? { clientLimits: opts.clientLimits } : {}),
   });
 }
@@ -152,7 +154,7 @@ interface ServerSlot {
   service: McpService;
 }
 
-export function createSessionMcp(opts: {
+export function createSessionMcp(opts: McpWiringOverrides & {
   stateDir: string;
   projectRoot: string;
   config: McpConfig;
@@ -164,6 +166,7 @@ export function createSessionMcp(opts: {
   const approvals = opts.approvals ?? new OutsideApprovals(opts.stateDir);
   const store = opts.store ?? openDefinitionStore(opts.stateDir);
   const allowed = opts.allowed ?? openAllowedTools(opts.stateDir);
+  const wiring = mcpWiringOverrides({ ...opts, stateDir: opts.stateDir });
   const slots = new Map<string, ServerSlot>();
   const pendingCloses = new Set<Promise<void>>();
   let order: string[] = [];
@@ -191,6 +194,7 @@ export function createSessionMcp(opts: {
       launcher,
       store,
       allowed,
+      ...wiring,
       ...(opts.clientLimits ? { clientLimits: opts.clientLimits } : {}),
     });
     return {
