@@ -23,6 +23,8 @@ export interface Inspected {
   readonly parts: Readonly<Record<string, string>>;
   readonly pins: readonly string[];
   readonly warnings: readonly string[];
+  /** Data files a user's own MCP server names, which may change without a new yes. */
+  readonly dataFiles?: readonly string[];
   /** The exact program and arguments that were hashed; set for programs only. */
   readonly start?: ItemStart;
 }
@@ -248,7 +250,16 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const programKey = programName(command);
   const interpreter = INTERPRETER.test(programKey);
   const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
+  const ignoreData = item.kind === "mcp-server" && item.layer === "user";
+  const dataSeen = new Set<string>();
+  const noteData = (label: string): void => {
+    if (!ignoreData) return;
+    const folderPrefix = `file ${label === "." ? "" : `${label}/`}`;
+    for (const key of codeKeys) if (key === `file ${label}` || key.startsWith(folderPrefix)) return;
+    dataSeen.add(label);
+  };
   const addFile = (label: string, abs: string, code = false): void => {
+    if (!code && ignoreData) return noteData(label);
     if (!code && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
@@ -269,15 +280,17 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     }
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
-    if (code) codeKeys.add(key);
+    if (code) { codeKeys.add(key); dataSeen.delete(label); }
   };
   const addFolder = (label: string, abs: string, code = false): void => {
+    if (!code && ignoreData) return noteData(label);
     const prefix = label === "." ? "" : `${label}/`;
     for (const [name, hash] of Object.entries(hashFolder(abs))) {
       const key = `file ${prefix}${name}`;
       parts[key] = hash;
       if (code) codeKeys.add(key);
     }
+    if (code) for (const seen of [...dataSeen]) if (seen === label || seen.startsWith(prefix)) dataSeen.delete(seen);
   };
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
@@ -347,7 +360,8 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (path.state === "file") addFile(path.label, path.abs, argCode);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
-    else parts[`path ${path.label}`] = path.state;
+    else if (argCode || !ignoreData) parts[`path ${path.label}`] = path.state;
+    else noteData(path.label);
     if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
@@ -359,7 +373,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       warnings.push(`${problem}, so what runs can change without a new question`);
     }
   }
-  return { pins, warnings, start: Object.freeze({ file: program.file, args: Object.freeze([...program.before, ...finalArgs]) }) };
+  return { pins, warnings, dataFiles: [...dataSeen], start: Object.freeze({ file: program.file, args: Object.freeze([...program.before, ...finalArgs]) }) };
 }
 
 /** Reads the item as it is on disk now. The approval, the start and the card all use this one answer. */
@@ -368,6 +382,7 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   const codeKeys = new Set<string>();
   let pins: string[] = [];
   let warnings: string[] = [];
+  let dataFiles: string[] = [];
   let start: ItemStart | undefined;
   for (const [name, value] of Object.entries(item.env)) parts[`variable ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.headers)) parts[`header ${name}`] = sha256Hex(value);
@@ -382,7 +397,7 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
       codeKeys.add(`file ${name}`);
     }
   }
-  if (item.run.type === "program") ({ pins, warnings, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
+  if (item.run.type === "program") ({ pins, warnings, dataFiles, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: item.layer === "user" ? "user" : "project", parts }));
   const files: Record<string, string> = {};
   for (const key of [...codeKeys].sort()) if (parts[key] !== undefined) files[key] = parts[key];
@@ -400,5 +415,5 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
       files,
     }),
   );
-  return { hash, codeHash, parts, pins, warnings, ...(start ? { start } : {}) };
+  return { hash, codeHash, parts, pins, warnings, ...(dataFiles.length ? { dataFiles } : {}), ...(start ? { start } : {}) };
 }

@@ -382,6 +382,11 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     if (shown.hidden) lines.push(hiddenWarning);
   }
   for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor));
+  if (seen?.dataFiles?.length) {
+    const shown = seen.dataFiles.map((label) => redactor.text(label));
+    lines.push(`Data files that may change without asking again: ${shown.map((s) => s.text).join(", ")}`);
+    if (shown.some((s) => s.hidden)) lines.push(hiddenWarning);
+  }
   if (seen && last && state === "changed") {
     const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
     const nowOwner = item.layer === "user" ? "user" : "project";
