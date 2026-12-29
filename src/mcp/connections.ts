@@ -2,7 +2,10 @@ import type { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { openMcpClient, terminateMcpClient, type OpenMcpClientLimits } from "./client.ts";
+import type { CheckedFetch, McpLogin } from "./link.ts";
 import type { McpCallContext, McpClient, McpDefinitionStore, McpRemembered, McpServerEntry } from "./types.ts";
+
+const HTTP_RECHECK_MS = 2_000;
 
 export interface McpConnectionsOptions {
   projectRoot: string;
@@ -10,6 +13,10 @@ export interface McpConnectionsOptions {
   launcher: OutsideLauncher;
   store: McpDefinitionStore;
   clientLimits?: OpenMcpClientLimits;
+  fetchFor?: (item: OutsideItem) => CheckedFetch;
+  loginFor?: (entry: McpServerEntry) => McpLogin | undefined;
+  env?: Readonly<Record<string, string | undefined>>;
+  recheckMs?: number;
 }
 
 export interface McpConnections {
@@ -41,10 +48,11 @@ interface PendingStart {
 }
 
 export function createMcpConnections(opts: McpConnectionsOptions): McpConnections {
-  const { projectRoot, approvals, launcher, store, clientLimits } = opts;
+  const { projectRoot, approvals, launcher, store, clientLimits, fetchFor, loginFor, env, recheckMs } = opts;
   const approvalCache = new Map<string, ApprovalState>();
   const clients = new Map<string, LiveClient>();
   const starting = new Map<string, PendingStart>();
+  let httpRecheck: ReturnType<typeof setInterval> | null = null;
   let serviceClosed = false;
 
   const clientKey = (sessionId: string, server: string): string => `${sessionId}\0${server}`;
@@ -73,9 +81,40 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     }
   };
 
+  const stopHttpRecheck = (): void => {
+    if (httpRecheck) clearInterval(httpRecheck);
+    httpRecheck = null;
+  };
+
+  const hasLiveHttp = (): boolean => {
+    for (const rec of clients.values()) {
+      if (rec.item.run.type === "http") return true;
+    }
+    return false;
+  };
+
+  const startHttpRecheck = (): void => {
+    if (httpRecheck) return;
+    httpRecheck = setInterval(() => {
+      for (const [key, rec] of [...clients]) {
+        if (rec.item.run.type !== "http") continue;
+        if (rec.client.closed) {
+          clients.delete(key);
+          approvalCache.delete(rec.item.name);
+        } else if (!recordHealthy(rec)) {
+          stopRecord(key, rec);
+          approvalCache.delete(rec.item.name);
+        }
+      }
+      if (!hasLiveHttp()) stopHttpRecheck();
+    }, recheckMs ?? HTTP_RECHECK_MS);
+    httpRecheck.unref?.();
+  };
+
   const stopRecord = (key: string, rec: LiveClient): void => {
     clients.delete(key);
     void terminateMcpClient(rec.client).catch(() => {});
+    if (!hasLiveHttp()) stopHttpRecheck();
   };
 
   const pruneLive = (server: string, currentItem?: OutsideItem, root?: string): LiveClient[] => {
@@ -98,6 +137,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
       toClose.push(rec.client);
     }
     await Promise.allSettled(toClose.map((c) => terminateMcpClient(c)));
+    if (!hasLiveHttp()) stopHttpRecheck();
   };
 
   const stopListening = approvals.onRemoved((kind, name) => {
@@ -164,6 +204,12 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     if (rec.client.closed) {
       clients.delete(key);
       approvalCache.delete(server);
+      if (!hasLiveHttp()) stopHttpRecheck();
+      return null;
+    }
+    if (rec.item.run.type === "http" && !recordHealthy(rec)) {
+      stopRecord(key, rec);
+      approvalCache.delete(server);
       return null;
     }
     return { client: rec.client, itemHash: rec.itemHash };
@@ -173,6 +219,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
     const key = clientKey(sessionId, server);
     const rec = clients.get(key);
     clients.delete(key);
+    if (!hasLiveHttp()) stopHttpRecheck();
     if (rec) await terminateMcpClient(rec.client).catch(() => {});
   };
 
@@ -204,14 +251,20 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         if (!checked) throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
         const approved = checked.hash;
         const prior = loadRemembered(server, approved);
+        const isHttp = entry.item.run.type === "http";
         const client = await openMcpClient({
           launcher,
           item: entry.item,
+          entry,
           sessionId: callCtx.sessionId,
           projectRoot: callCtx.projectRoot,
           ...(prior?.protocol === "legacy" ? { protocolHint: "legacy" as const } : {}),
           signal: controller.signal,
           ...(clientLimits ? { limits: clientLimits } : {}),
+          ...(fetchFor ? { fetchFor } : {}),
+          ...(loginFor ? { loginFor } : {}),
+          ...(env ? { env } : {}),
+          ...(isHttp ? { checkBeforeCall: () => launcher.stillApproved(entry.item, callCtx.projectRoot, approved, checked.codeHash) } : {}),
         });
         if (serviceClosed || controller.signal.aborted) {
           await terminateMcpClient(client).catch(() => {});
@@ -228,6 +281,7 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
           throw new Error(serviceClosed ? "Koichi is shutting down." : "starting the server was cancelled");
         }
         clients.set(key, { client, item: entry.item, itemHash: approved, codeHash: checked.codeHash, root: callCtx.projectRoot });
+        if (isHttp) startHttpRecheck();
         return { client, itemHash: approved };
       } finally {
         callerSignal?.removeEventListener("abort", onCallerAbort);
@@ -265,12 +319,14 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         toClose.push(rec.client);
       }
       await Promise.allSettled(toClose.map((c) => c.close()));
+      if (!hasLiveHttp()) stopHttpRecheck();
       await launcher.stopSession(sessionId);
     },
 
     async close() {
       serviceClosed = true;
       stopListening();
+      stopHttpRecheck();
       const pending = [...starting.values()];
       for (const s of pending) s.controller.abort();
       await Promise.allSettled(pending.map((s) => s.promise));
