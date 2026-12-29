@@ -127,6 +127,9 @@ export async function runEditJanitors(
     return null;
   }
 
+  const files = editedFilesFrom(opts.projectRoot, input.toolName, input.verdictAbs, input.output);
+  if (files.length === 0) return null;
+
   let beforeSnap: SnapshotResult;
   let preEventId: number;
   try {
@@ -152,7 +155,6 @@ export async function runEditJanitors(
     return null;
   }
 
-  const files = editedFilesFrom(opts.projectRoot, input.toolName, input.verdictAbs, input.output);
   let results: JanitorResult[] = [];
   let interrupted = false;
   try {
@@ -223,6 +225,7 @@ export async function runEditJanitors(
 
   const hookName = results.length === 1 ? results[0]!.name : (results.map((r) => r.name).join(", ") || "janitor");
   const hookHash = results.length > 0 ? results[results.length - 1]!.hash : "0".repeat(64);
+  const runners = results.length > 0 ? results.map((r) => ({ hook: r.name, hash: r.hash })) : undefined;
 
   if (postFailed) {
     clearReadSet(rc.readSet);
@@ -230,6 +233,7 @@ export async function runEditJanitors(
       appendHookChanged(rc.db, rc.runId, {
         hook: hookName,
         hash: hookHash,
+        ...(runners ? { hooks: runners } : {}),
         when: "edit",
         files: [],
         incomplete: true,
@@ -284,6 +288,7 @@ export async function runEditJanitors(
         appendHookChanged(rc.db, rc.runId, {
           hook: hookName,
           hash: hookHash,
+          ...(runners ? { hooks: runners } : {}),
           when: "edit",
           files: recordFiles,
           ...(incomplete ? { incomplete: true as const, incompleteReason: "unstored_file" } : {}),

@@ -28,9 +28,15 @@ export interface HookChangedFile {
   readonly unknown?: true;
 }
 
+export interface HookChangedRunner {
+  readonly hook: string;
+  readonly hash: string;
+}
+
 export interface HookChangedPayload {
   readonly hook: string;
   readonly hash: string;
+  readonly hooks?: readonly HookChangedRunner[];
   readonly when: HookChangedWhen;
   readonly files: readonly HookChangedFile[];
   readonly checkpointEventId?: number;
@@ -44,6 +50,7 @@ export interface HookChangedPayload {
 export interface AppendHookChangedInput {
   readonly hook: string;
   readonly hash: string;
+  readonly hooks?: readonly HookChangedRunner[];
   readonly when: HookChangedWhen;
   readonly files: readonly HookChangedFileInput[];
   readonly projectRoot: string;
@@ -58,6 +65,7 @@ export interface ParsedHookChanged {
   readonly seq: number;
   readonly hook: string;
   readonly hash: string;
+  readonly hooks?: readonly HookChangedRunner[];
   readonly when: HookChangedWhen;
   readonly files: readonly HookChangedFile[];
   readonly truncated: boolean;
@@ -90,6 +98,7 @@ export function appendHookChanged(db: Database, runId: string, input: AppendHook
   const payload: HookChangedPayload = {
     hook: input.hook,
     hash: input.hash,
+    ...(input.hooks && input.hooks.length > 0 ? { hooks: input.hooks.map((r) => ({ hook: r.hook, hash: r.hash })) } : {}),
     when: input.when,
     files: inlineFits || !filesManifestRef ? storedFiles : [],
     ...(input.checkpointEventId !== undefined ? { checkpointEventId: input.checkpointEventId } : {}),
@@ -114,6 +123,19 @@ function parseFileEntry(raw: unknown): HookChangedFile | null {
     ...(rec.created === true ? { created: true as const } : {}),
     ...(rec.unknown === true ? { unknown: true as const } : {}),
   };
+}
+
+function parseRunnerList(raw: unknown): HookChangedRunner[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: HookChangedRunner[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const rec = item as Record<string, unknown>;
+    if (typeof rec.hook === "string" && typeof rec.hash === "string") {
+      out.push({ hook: rec.hook, hash: rec.hash });
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 function parseFileList(raw: unknown): HookChangedFile[] | null {
@@ -173,11 +195,13 @@ export function parseHookChangedEvent(
     truncated = true;
   }
 
+  const runners = parseRunnerList(parsed.hooks);
   return {
     eventId: event.id ?? -1,
     seq: event.seq,
     hook: parsed.hook,
     hash: parsed.hash,
+    ...(runners ? { hooks: runners } : {}),
     when: parsed.when,
     files,
     truncated,

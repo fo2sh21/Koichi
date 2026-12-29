@@ -231,4 +231,86 @@ describe("engine edit janitor hooks", () => {
     expect(noteText).toContain("and 2 more.");
     expect(noteText).not.toContain("f8.txt");
   });
+
+  test("does not start edit janitor when the edit touched no file inside the project", async () => {
+    const { h, db, registry } = createHarness();
+    const marker = join(h.base, "outside-ran");
+    const outsideDir = join(h.base, "outside");
+    require("node:fs").mkdirSync(outsideDir, { recursive: true });
+    const script = h.writeScript("m.js", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "1");`);
+    h.writeConfig({ fmt: { job: "janitor", command: nodeCmd, args: [script], on: ["edit"] } });
+    h.approveAll();
+    const hooks = h.openHooks(true);
+    const outFile = join(outsideDir, "note.txt");
+
+    const provider = scripted([
+      { proposals: [{ tool: "write_file", args: { path: outFile, content: "ext\n" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const out = await runGraph(db, "r-ext", buildReActGraph({ id: "t", tier: "direct", prompt: "go", verify: { verifierKind: "effects_hash" } }), {
+      mode: "build",
+      alwaysAllow: true,
+      outsideRootPolicy: { allowedRoots: [outsideDir] },
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider,
+      model: "stub",
+      hooks,
+    });
+    expect(out.status).toBe("succeeded");
+    expect(require("node:fs").existsSync(marker)).toBe(false);
+    expect(out.events.filter((e) => e.kind === "checkpoint.created" && JSON.parse(e.payload).label === "PRE_EXEC")).toHaveLength(0);
+  });
+
+  test("records every janitor hook and its own hash when several run for one edit", async () => {
+    const { h, db, registry } = createHarness();
+    const s1 = h.writeScript(
+      "j1.js",
+      `const fs = require("node:fs"); const path = require("node:path");
+       let s = ""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => {
+         const ev = JSON.parse(s);
+         fs.writeFileSync(path.join(ev.project, "one.txt"), "1");
+       });`,
+    );
+    const s2 = h.writeScript(
+      "j2.js",
+      `const fs = require("node:fs"); const path = require("node:path");
+       let s = ""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => {
+         const ev = JSON.parse(s);
+         fs.writeFileSync(path.join(ev.project, "two.txt"), "2");
+       });`,
+    );
+    h.writeConfig({
+      j1: { job: "janitor", command: nodeCmd, args: [s1], on: ["edit"] },
+      j2: { job: "janitor", command: nodeCmd, args: [s2], on: ["edit"] },
+    });
+    h.approveAll();
+    const hooks = h.openHooks(true);
+    const provider = scripted([
+      { proposals: [{ tool: "write_file", args: { path: "a.txt", content: "hi\n" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const out = await runGraph(db, "r-multi", buildReActGraph({ id: "t", tier: "direct", prompt: "go", verify: { verifierKind: "effects_hash" } }), {
+      mode: "build",
+      alwaysAllow: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider,
+      model: "stub",
+      hooks,
+    });
+    expect(out.status).toBe("succeeded");
+    const hcEv = out.events.find((e) => e.kind === "hook.changed")!;
+    const parsed = parseHookChangedEvent(hcEv, { stateDir: h.stateDir })!;
+    expect(typeof parsed.hook).toBe("string");
+    expect(typeof parsed.hash).toBe("string");
+    expect(parsed.hooks).toHaveLength(2);
+    expect(parsed.hooks!.map((r) => r.hook)).toEqual(["j1", "j2"]);
+    expect(parsed.hooks![0]!.hash).not.toBe(parsed.hooks![1]!.hash);
+    const approved = h.approvals.list();
+    expect(parsed.hooks![0]!.hash).toBe(approved.find((a) => a.name === "j1")!.hash);
+    expect(parsed.hooks![1]!.hash).toBe(approved.find((a) => a.name === "j2")!.hash);
+  });
 });
