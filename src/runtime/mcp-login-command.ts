@@ -1,5 +1,5 @@
 import { isMcpEntryApproved } from "../config/mcp.ts";
-import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
+import { scrubStringWithFlag } from "../core/scrub.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
 import { hasAuthorizationHeader } from "../mcp/http-helpers.ts";
 import type { CheckedFetch, KeychainStore } from "../mcp/link.ts";
@@ -54,7 +54,7 @@ export function mcpServerTarget(
 }
 
 export function cleanMcpLine(text: string): string {
-  const scrubbed = scrubSecretValuesOnlyWithFlag(text).out;
+  const scrubbed = scrubStringWithFlag(text).out;
   return plainLine(sanitizeText(scrubbed).replace(/\s+/g, " ").trim());
 }
 

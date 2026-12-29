@@ -1,5 +1,6 @@
 import type { StoredOAuthTokens } from "@modelcontextprotocol/client";
-import { registerLoadedSecret, scrubSecretValuesOnlyWithFlag } from "../../core/scrub.ts";
+import { registerLoadedSecret, scrubStringWithFlag } from "../../core/scrub.ts";
+import { sanitizeText } from "../../core/text-sanitize.ts";
 
 export const MAX_LOGIN_URL_BYTES = 8 * 1024;
 export const MIN_LOGIN_VALUE_LENGTH = 16;
@@ -119,8 +120,8 @@ export function registerSecretFieldsFromText(text: string): void {
 }
 
 export function cleanMessageText(raw: string, maxChars = MAX_ERROR_CHARS): string {
-  const scrubbed = scrubSecretValuesOnlyWithFlag(raw).out;
-  const flat = scrubbed.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
+  const scrubbed = scrubStringWithFlag(raw).out;
+  const flat = sanitizeText(scrubbed).replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
   return flat.length > maxChars ? `${flat.slice(0, maxChars - 1)}…` : flat;
 }
 
