@@ -208,7 +208,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     ...wiring,
     ...(clientLimits ? { clientLimits } : {}),
   });
-  registerMcpConfigSecrets(config, process.env, (entry) => conn.refreshApproval(entry) !== null);
+  registerMcpConfigSecrets(config, opts.env ?? process.env, (entry) => conn.refreshApproval(entry) !== null);
   const toolDefCache = new Map<string, ToolDef>();
   const resourceDefCache = new Map<string, ToolDef>();
   const shownGuides = new Map<string, Set<string>>();
