@@ -289,22 +289,6 @@ export function wrapSseResponse(
   const reader = response.body!.getReader();
   const doneFetch = hooks.trackReader(reader);
   const framer = new SseEventFramer();
-  const outQueue: Uint8Array[] = [];
-  let outHead = 0;
-  let queuedBytes = 0;
-
-  const dequeue = (): Uint8Array | undefined => {
-    if (outHead >= outQueue.length) return undefined;
-    const next = outQueue[outHead]!;
-    outQueue[outHead] = EMPTY_BYTES;
-    outHead++;
-    queuedBytes -= next.byteLength;
-    if (outHead === outQueue.length) {
-      outQueue.length = 0;
-      outHead = 0;
-    }
-    return next;
-  };
 
   const fail = async (controller: ReadableStreamDefaultController<Uint8Array>, msg: string) => {
     doneFetch();
@@ -315,11 +299,6 @@ export function wrapSseResponse(
 
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const queued = dequeue();
-      if (queued !== undefined) {
-        controller.enqueue(queued);
-        return;
-      }
       while (!hooks.isClosed()) {
         let readRes: Awaited<ReturnType<typeof reader.read>>;
         try {
@@ -347,6 +326,8 @@ export function wrapSseResponse(
           await fail(controller, res.reason);
           return;
         }
+        let frames: Uint8Array[] | null = null;
+        let frameBytes = 0;
         for (const ev of res.events) {
           const data = extractSseData(ev.raw);
           if (data !== null) {
@@ -368,16 +349,25 @@ export function wrapSseResponse(
               }
             }
           }
-          if (queuedBytes + ev.framed.byteLength > hooks.maxQueuedBytes) {
+          if (frameBytes + ev.framed.byteLength > hooks.maxQueuedBytes) {
             await fail(controller, `the server sent too much output at once (more than ${hooks.maxQueuedBytes} bytes)`);
             return;
           }
-          outQueue.push(ev.framed);
-          queuedBytes += ev.framed.byteLength;
+          (frames ??= []).push(ev.framed);
+          frameBytes += ev.framed.byteLength;
         }
-        const next = dequeue();
-        if (next !== undefined) {
-          controller.enqueue(next);
+        if (frames !== null) {
+          if (frames.length === 1) {
+            controller.enqueue(frames[0]!);
+          } else {
+            const batch = new Uint8Array(frameBytes);
+            let at = 0;
+            for (const frame of frames) {
+              batch.set(frame, at);
+              at += frame.byteLength;
+            }
+            controller.enqueue(batch);
+          }
           return;
         }
       }

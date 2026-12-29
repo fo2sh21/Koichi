@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMcpClient, terminateMcpClient } from "../src/mcp/client.ts";
 import { HttpLink, McpNotSentError } from "../src/mcp/http-link.ts";
-import { MAX_NOTIFICATIONS_PER_CALL, NotificationLimiter, SseEventFramer } from "../src/mcp/http-streams.ts";
+import { MAX_NOTIFICATIONS_PER_CALL, NotificationLimiter, SseEventFramer, wrapSseResponse } from "../src/mcp/http-streams.ts";
 import { McpNeedsLogin, type CheckedFetch, type McpLogin } from "../src/mcp/link.ts";
 import { McpConnectionLost, McpServerError, type McpProtocol } from "../src/mcp/types.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
@@ -867,6 +867,44 @@ describe("review regressions", () => {
     expect(internals.buf.byteLength).toBeLessThanOrEqual(256);
     const tail = framer.flush();
     expect(tail?.byteLength).toBe(8);
+  });
+
+  test("wrapSseResponse batches many small events from one chunk", async () => {
+    const one = ": x\n\n";
+    const count = 100_000;
+    const raw = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(one.repeat(count)));
+          controller.close();
+        },
+      }),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const wrapped = wrapSseResponse(
+      raw,
+      {
+        maxMessageBytes: 10 * 1024 * 1024,
+        maxQueuedBytes: 32 * 1024 * 1024,
+        isClosed: () => false,
+        onBytes: () => {},
+        onFatal: () => {},
+        cleanError: (err) => (err instanceof Error ? err : new Error(String(err))),
+        trackReader: () => () => {},
+      },
+      new NotificationLimiter(),
+      () => false,
+    );
+    const reader = wrapped.body!.getReader();
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      chunks.push(next.value);
+    }
+    const total = chunks.reduce((sum, c) => sum + c.byteLength, 0);
+    expect(total).toBe(one.length * count);
+    expect(chunks.length).toBeLessThanOrEqual(2);
   });
 
   test("skips 25 empty SSE data events in a row without failing", async () => {
