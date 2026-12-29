@@ -27,6 +27,7 @@ import { buildVerifierRecord, type VerifierInput } from "./verifier-record/recor
 import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
+import { parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
 import { sessionTurnRuns } from "./session-projections.ts";
 import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
@@ -683,6 +684,39 @@ export async function rollbackToCheckpoint(
   const compensableEvents: CompensableEvent[] = [];
 
   for (const e of postEvents) {
+    if (e.kind === "hook.changed") {
+      if (e.actor !== "kernel") continue;
+      const parsed = parseHookChangedEvent(e, { stateDir: opts.stateDir });
+      if (!parsed) continue;
+      if (parsed.truncated && !opts.force) {
+        return emitBlocked(`hook.changed (event ${parsed.eventId}) exceeded 2000 files, so drift cannot be checked`);
+      }
+      for (const file of parsed.files) {
+        const abs = resolveHookChangedAbs(manifest.projectRootReal, file);
+        if (!abs) {
+          if (!opts.force) {
+            return emitBlocked(`hook.changed (event ${parsed.eventId}) contained unsafe path ${file.path}`);
+          }
+          continue;
+        }
+        postWrites.push({
+          eventId: parsed.eventId,
+          seq: parsed.seq,
+          tool: "hook.changed",
+          reversibility: "reversible",
+          abs,
+          absHash: file.absHash,
+          existedBefore: false,
+          preSha256: null,
+          postSha256: file.postSha256 ?? "",
+          backupBlobRef: null,
+          expectAbsent: file.postSha256 === null,
+          createdDirs: [],
+          rawOutput: null,
+        });
+      }
+      continue;
+    }
     if (e.kind === "tool.result") {
       try {
         const p = JSON.parse(e.payload) as {
@@ -1144,7 +1178,7 @@ export async function rollbackToCheckpoint(
     try {
       withEventTransaction(db, () => {
         const row = db
-          .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect') ORDER BY seq ASC LIMIT 1")
+          .query("SELECT seq, kind FROM events WHERE run_id = ? AND seq > ? AND kind IN ('tool.result', 'unconfirmed_effect', 'hook.changed') ORDER BY seq ASC LIMIT 1")
           .get(runId, plannedThroughSeq) as { seq: number; kind: string } | null;
         if (row) {
           late.seq = row.seq;
@@ -1184,7 +1218,12 @@ export async function rollbackToCheckpoint(
       throw e;
     }
     if (late.seq !== null) {
-      const what = late.kind === "unconfirmed_effect" ? "an unconfirmed_effect" : "a tool result";
+      const what =
+        late.kind === "unconfirmed_effect"
+          ? "an unconfirmed_effect"
+          : late.kind === "hook.changed"
+            ? "a hook.changed event"
+            : "a tool result";
       journalRun?.drop();
       return emitBlocked(`${what} (seq=${late.seq}) was logged while rollback ran; re-run rollback`);
     }
