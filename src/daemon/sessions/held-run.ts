@@ -6,7 +6,7 @@ import { runGraph } from "../../graph/executor.ts";
 import type { GraphExecutorOptions } from "../../graph/engine/types.ts";
 import { buildDirectGraph } from "../../graph/nodes.ts";
 import { hashFileSync } from "../../tools/read-set.ts";
-import { readHeld, wireHeldId, type HeldCall } from "./held-log.ts";
+import { isHeldHookQuestion, readHeld, wireHeldId, type HeldCall } from "./held-log.ts";
 import type { ActiveTurn, SessionRecord } from "./store.ts";
 import { logTurnEnded, readProposalArgs, settleTurn, turnExecBase, type SessionDeps } from "./turns.ts";
 
@@ -36,7 +36,7 @@ function stateUnchanged(call: HeldCall, args: unknown, base: GraphExecutorOption
 /** Carries out the oldest approved call when the session is idle. True when a run was started; its end starts the next. */
 function runNextHeld(deps: SessionDeps, session: SessionRecord): boolean {
   while (!session.turn && !session.busy) {
-    const call = readHeld(deps.db, session.sessionId).find((c) => c.answer?.decision === "yes" && c.startedIn === undefined);
+    const call = readHeld(deps.db, session.sessionId).find((c) => c.answer?.decision === "yes" && c.startedIn === undefined && !isHeldHookQuestion(c));
     if (!call) return false;
     const args = exactArgs(deps, call);
     if (args === null) {

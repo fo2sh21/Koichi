@@ -1,5 +1,5 @@
 import { appendEvent } from "../../core/event-log.ts";
-import { approveOutsideItemFromClient, canApproveOutsideItem, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
+import { approveOutsideItemFromClient, canApproveOutsideItem, hookOutsideItemsForProject, type OutsideApproverLike } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
@@ -254,6 +254,7 @@ export async function respondApproval(
           ...skillOutsideItemsForProject(deps.stateDir, session.projectRoot),
           ...guideOutsideItemsForState(deps.stateDir),
           ...mcpOutsideItemsForState(deps.stateDir, session.projectRoot),
+          ...hookOutsideItemsForProject(deps.stateDir, session.projectRoot),
         ];
     const approved = approveOutsideItemFromClient({
       stateDir: deps.stateDir,

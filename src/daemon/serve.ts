@@ -10,6 +10,7 @@ import { cleanupOldScratchDirs } from "./sessions/scratch.ts";
 import { skillOutsideItemsForProject } from "../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../runtime/mcp-home.ts";
+import { hookOutsideItemsForProject } from "../graph/engine/outside-open-ask.ts";
 
 export interface ServeOptions {
   catalog: ToolCatalog;
@@ -40,6 +41,7 @@ export async function runServeCommand(opts: ServeOptions): Promise<{ exitCode: n
         ...skillOutsideItemsForProject(stateDir, projectRoot),
         ...guideOutsideItemsForState(stateDir),
         ...mcpOutsideItemsForState(stateDir, projectRoot),
+        ...hookOutsideItemsForProject(stateDir, projectRoot),
       ],
     });
   } catch (e) {

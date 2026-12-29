@@ -1,4 +1,5 @@
 import type { SqlDb as Database } from "../../core/sqlite.ts";
+import { parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { isEffectClass, isHumanOnlyAsk, reachesOutsideRoot } from "./provenance.ts";
 
 export interface HeldCall {
@@ -123,7 +124,13 @@ export function readHeld(db: Database, sessionId: string): HeldCall[] {
   return [...calls.values()];
 }
 
+export function isHeldHookQuestion(call: HeldCall): boolean {
+  const raw = call.payload["outsideItem"];
+  if (typeof raw === "object" && raw !== null && (raw as { kind?: unknown }).kind === "hook") return true;
+  return parseOutsideItemRef(raw)?.kind === "hook";
+}
+
 export function stillOpen(call: HeldCall): boolean {
-  if (call.answer) return call.answer.decision === "yes" && call.startedIn === undefined;
+  if (call.answer) return !isHeldHookQuestion(call) && call.answer.decision === "yes" && call.startedIn === undefined;
   return !call.superseded;
 }

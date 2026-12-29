@@ -5,6 +5,7 @@ import { OutsideApprovals, type Approver } from "../../outside/approvals.ts";
 import { itemCard } from "../../outside/card.ts";
 import { inspectItem } from "../../outside/inspect.ts";
 import { OUTSIDE_KINDS, type OutsideItem, type OutsideKind } from "../../outside/item.ts";
+import { readHookConfig } from "../../config/hooks.ts";
 import { readSkillFresh } from "../../skills/find.ts";
 import { skillOutsideItem } from "../../skills/skill-approval.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
@@ -153,6 +154,11 @@ export function approveOutsideItemFromClient(opts: {
     return { ok: false, code: "needs_human", reason: err instanceof Error ? err.message : String(err) };
   }
   return { ok: true };
+}
+
+/** Returns hook outside-items from user, local, and project configs for outside-item approval handlers. */
+export function hookOutsideItemsForProject(stateDir: string, projectRoot: string): OutsideItem[] {
+  return readHookConfig({ projectRoot, stateDir })?.hooks.map((h) => h.item) ?? [];
 }
 
 /** Builds an OutsideOpenRequest only for a project skill with scripts in `needs-approval` with a saved `clean` check. */
