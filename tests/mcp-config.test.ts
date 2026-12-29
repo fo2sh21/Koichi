@@ -106,7 +106,7 @@ describe("parseMcpConfig servers", () => {
     }
   });
 
-  test("servers with url or headers are skipped and the others still load", () => {
+  test("a server with headers but no url is refused and the others still load", () => {
     const parsed = parseMcpConfig(
       "c.json",
       {
@@ -119,9 +119,9 @@ describe("parseMcpConfig servers", () => {
       [],
       "user",
     );
-    expect(parsed.servers.map((s) => s.item.name)).toEqual(["local"]);
-    expect(parsed.errors).toHaveLength(2);
-    for (const error of parsed.errors) expect(error).toContain("servers reached over the internet are not supported yet");
+    expect(parsed.servers.map((s) => s.item.name)).toEqual(["remote", "local"]);
+    expect(parsed.errors).toHaveLength(1);
+    for (const error of parsed.errors) expect(error).toContain("headers can only be used with a url");
   });
 
   test("unknown keys warn by name and are left out; disabled true omits the server", () => {

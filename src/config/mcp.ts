@@ -87,7 +87,13 @@ function itemSource(path: string, layer: OutsideLayer): { layer: OutsideLayer; d
   return { layer, definedIn: path, projectRoot: dirname(dirname(resolve(path))) };
 }
 
-export function parseMcpConfig(path: string, raw: unknown, warnings: string[], layer: OutsideLayer): McpConfig {
+export function parseMcpConfig(
+  path: string,
+  raw: unknown,
+  warnings: string[],
+  layer: OutsideLayer,
+  onDisabled?: (entry: McpServerEntry) => void,
+): McpConfig {
   if (!isPlainObject(raw)) throw new Error(`operator config ${path}: mcp must be an object`);
   const rawServers = raw["servers"];
   if (rawServers !== undefined && !isPlainObject(rawServers)) {
@@ -111,7 +117,8 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
       errors.push(`${where}: must be an object`);
       continue;
     }
-    if (rawEntry["disabled"] === true) continue;
+    const disabled = rawEntry["disabled"] === true;
+    if (disabled && !onDisabled) continue;
     const entry: Record<string, unknown> = {};
     let purpose: string | undefined;
     let typeGiven = false;
@@ -132,6 +139,7 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
         continue;
       }
       if (field === "disabled" && value === false) continue;
+      if (field === "disabled" && value === true && disabled) continue;
       warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.${field}" ignored`);
     }
     const hasCommand = rawEntry["command"] !== undefined;
@@ -179,9 +187,11 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
     }
     try {
       const item: OutsideItem = outsideItem("mcp-server", name, entry, source);
-      servers.push(purpose === undefined ? { item } : { item, purpose });
+      const parsedEntry: McpServerEntry = purpose === undefined ? { item } : { item, purpose };
+      if (disabled) onDisabled!(parsedEntry);
+      else servers.push(parsedEntry);
     } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
+      if (!disabled) errors.push(e instanceof Error ? e.message : String(e));
     }
   }
   let showInFull: string[] = [];
@@ -192,7 +202,13 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
   return { servers, showInFull, errors };
 }
 
-function layerConfig(path: string, text: string, layer: OutsideLayer, warnings: string[]): McpConfig | null {
+function layerConfig(
+  path: string,
+  text: string,
+  layer: OutsideLayer,
+  warnings: string[],
+  onDisabled?: (entry: McpServerEntry) => void,
+): McpConfig | null {
   let value: unknown;
   try {
     value = parseJsonc(text);
@@ -207,7 +223,7 @@ function layerConfig(path: string, text: string, layer: OutsideLayer, warnings: 
   if (!Object.hasOwn(value, "mcp")) return null;
   const local: string[] = [];
   try {
-    const parsed = parseMcpConfig(path, value["mcp"], local, layer);
+    const parsed = parseMcpConfig(path, value["mcp"], local, layer, onDisabled);
     warnings.push(...local);
     return parsed;
   } catch (e) {
@@ -216,7 +232,7 @@ function layerConfig(path: string, text: string, layer: OutsideLayer, warnings: 
   }
 }
 
-function readUserFile(path: string, warnings: string[]): McpConfig | null {
+function readUserFile(path: string, warnings: string[], onDisabled?: (entry: McpServerEntry) => void): McpConfig | null {
   if (!existsSync(path)) return null;
   let text: string;
   try {
@@ -225,7 +241,7 @@ function readUserFile(path: string, warnings: string[]): McpConfig | null {
     warnings.push(`operator config ${path}: could not be read, ignored`);
     return null;
   }
-  return layerConfig(path, text, "user", warnings);
+  return layerConfig(path, text, "user", warnings, onDisabled);
 }
 
 function readProjectFile(
@@ -234,6 +250,7 @@ function readProjectFile(
   displayPath: string,
   layer: "local" | "project",
   warnings: string[],
+  onDisabled?: (entry: McpServerEntry) => void,
 ): McpConfig | null {
   const found = resolveProjectConfig(projectRoot, relPath, displayPath);
   if (found.status === "missing") return null;
@@ -248,7 +265,7 @@ function readProjectFile(
     warnings.push(`operator config ${displayPath}: could not be read, ignored`);
     return null;
   }
-  return layerConfig(displayPath, text, layer, warnings);
+  return layerConfig(displayPath, text, layer, warnings, onDisabled);
 }
 
 export interface LoadMcpServersOptions {
@@ -257,12 +274,14 @@ export interface LoadMcpServersOptions {
   warnings: string[];
   stateDir?: string;
   env?: NodeJS.ProcessEnv;
+  disabledOut?: McpServerEntry[];
 }
 
 export function loadMcpServers(o: LoadMcpServersOptions): McpConfig {
-  const user = readUserFile(o.userPath, o.warnings);
-  const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings);
-  const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings);
+  const onDisabled = o.disabledOut ? (entry: McpServerEntry) => o.disabledOut!.push(entry) : undefined;
+  const user = readUserFile(o.userPath, o.warnings, onDisabled);
+  const local = readProjectFile(o.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(o.projectRoot), "local", o.warnings, onDisabled);
+  const project = readProjectFile(o.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(o.projectRoot), "project", o.warnings, onDisabled);
   const layers: readonly (readonly [OutsideLayer, McpConfig | null])[] = [
     ["user", user],
     ["local", local],

@@ -5,6 +5,9 @@ import { sanitizeText } from "../core/text-sanitize.ts";
 import { openAllowedTools, type AllowedBy, type AllowedTool } from "../mcp/allowed.ts";
 import { acceptMcpToolByPerson, openDefinitionStore } from "../mcp/definitions.ts";
 import { mcpEntryMasker } from "../mcp/entry-text.ts";
+import { hasAuthorizationHeader } from "../mcp/http-helpers.ts";
+import type { CheckedFetch, KeychainStore } from "../mcp/link.ts";
+import { loginState, systemKeychain } from "../mcp/login/index.ts";
 import {
   MCP_NAME_SEPARATOR,
   type McpConfig,
@@ -12,10 +15,13 @@ import {
   type McpServerEntry,
   type McpToolState,
 } from "../mcp/types.ts";
+import { mcpAddressHost, mcpLoginIdentity } from "../mcp/wiring.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, plainLine, type ItemCard } from "../outside/card.ts";
+import type { OutsideItem } from "../outside/item.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
+import { mcpLoginCommand, mcpLogoutCommand } from "./mcp-login-command.ts";
 import { openMcpSetForProject } from "./mcp-home.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
@@ -28,7 +34,18 @@ export interface McpCommandIO {
 }
 
 const USAGE =
-  "usage: koichi mcp <list | allow <server__tool> | accept <server__tool> | forget <server__tool>> [--project-root dir] [--state-dir dir]";
+  "usage: koichi mcp <list | login <server> | logout <server> | allow <server__tool> | accept <server__tool> | forget <server__tool>> [--project-root dir] [--state-dir dir]";
+
+export interface McpCommandOptions {
+  stateDir: string;
+  projectRoot: string;
+  io?: McpCommandIO;
+  keychain?: KeychainStore | null;
+  fetchFor?: (item: OutsideItem) => CheckedFetch;
+  openBrowser?: (url: URL) => Promise<void>;
+  signal?: AbortSignal;
+  now?: () => number;
+}
 
 const PROCESS_IO: McpCommandIO = {
   stdout: (s) => process.stdout.write(s),
@@ -98,10 +115,28 @@ function fullToolName(server: string, tool: string): string {
   return `${server}${MCP_NAME_SEPARATOR}${tool}`;
 }
 
+async function loginStatusLabel(
+  entry: McpServerEntry,
+  opts: McpCommandOptions,
+): Promise<string> {
+  const keychain = opts.keychain === undefined ? systemKeychain() : opts.keychain;
+  if (!keychain) return "needs login";
+  try {
+    const state = await loginState({
+      identity: mcpLoginIdentity(entry),
+      keychain,
+      ...(opts.now ? { now: opts.now } : {}),
+    });
+    return state === "in" ? "logged in" : state === "expired" ? "login expired" : "needs login";
+  } catch {
+    return "needs login";
+  }
+}
+
 async function listServers(
   config: McpConfig,
   warnings: readonly string[],
-  opts: { stateDir: string; projectRoot: string },
+  opts: McpCommandOptions,
   io: McpCommandIO,
 ): Promise<number> {
   for (const warning of warnings) io.stderr(`warning: ${oneLine(warning)}\n`);
@@ -110,20 +145,20 @@ async function listServers(
     io.stdout("no MCP servers are set up here\n");
     return EXIT_CODES.SUCCESS;
   }
-  if (config.showInFull.length > 0) {
-    const service = openMcpSetForProject({
-      stateDir: opts.stateDir,
-      projectRoot: opts.projectRoot,
-      userPath: cliUserConfigPath(opts.stateDir),
-      warnings: [],
-    });
-    if (service) {
-      try {
-        service.shownInFull();
-        for (const warning of service.warnings()) io.stderr(`warning: ${oneLine(warning)}\n`);
-      } finally {
-        await service.close();
-      }
+  const service = openMcpSetForProject({
+    stateDir: opts.stateDir,
+    projectRoot: opts.projectRoot,
+    userPath: cliUserConfigPath(opts.stateDir),
+    warnings: [],
+    ...(opts.keychain !== undefined ? { keychain: opts.keychain } : {}),
+    ...(opts.fetchFor !== undefined ? { fetchFor: opts.fetchFor } : {}),
+  });
+  if (service) {
+    try {
+      service.shownInFull();
+      for (const warning of service.warnings()) io.stderr(`warning: ${oneLine(warning)}\n`);
+    } finally {
+      await service.close();
     }
   }
   const approvals = new OutsideApprovals(opts.stateDir);
@@ -142,6 +177,11 @@ async function listServers(
       `  defined in: ${machineText(item.definedIn)} (${item.layer === "user" ? "your own settings" : "this project"})`,
       `  ${cardStatus(card)}`,
     ];
+    const host = mcpAddressHost(item);
+    if (host !== undefined) {
+      lines.push(`  host: ${machineText(host)}`);
+      if (!hasAuthorizationHeader(item)) lines.push(`  login: ${await loginStatusLabel(entry, opts)}`);
+    }
     const remembered: McpRemembered | undefined = card.hash !== undefined ? store.get(item.name, card.hash) : undefined;
     if (remembered) {
       lines.push("  tools (tool names and reasons are text from the MCP server):");
@@ -326,7 +366,7 @@ function forgetTool(stateDir: string, full: string, io: McpCommandIO): number {
 
 export async function runMcpCommand(
   argv: string[],
-  opts: { stateDir: string; projectRoot: string; io?: McpCommandIO },
+  opts: McpCommandOptions,
 ): Promise<{ exitCode: number; output: unknown }> {
   const io = opts.io ?? PROCESS_IO;
   const failed = { exitCode: FAILED, output: undefined };
@@ -348,18 +388,42 @@ export async function runMcpCommand(
   }
   const words = restArgs.filter((arg) => !arg.startsWith("--"));
   const [sub, ...rest] = words;
-  const known = sub === "list" || sub === "allow" || sub === "accept" || sub === "forget";
+  const known = sub === "list" || sub === "login" || sub === "logout" || sub === "allow" || sub === "accept" || sub === "forget";
   if (!known || rest.length !== (sub === "list" ? 0 : 1)) {
     io.stderr(`error: ${USAGE}\n`);
     return failed;
   }
   try {
     const warnings: string[] = [];
-    const config = loadMcpServers({ userPath: cliUserConfigPath(opts.stateDir), projectRoot: opts.projectRoot, stateDir: opts.stateDir, warnings });
+    const disabled: McpServerEntry[] = [];
+    const config = loadMcpServers({
+      userPath: cliUserConfigPath(opts.stateDir),
+      projectRoot: opts.projectRoot,
+      stateDir: opts.stateDir,
+      warnings,
+      disabledOut: disabled,
+    });
     if (sub === "list") {
       return { exitCode: await listServers(config, warnings, opts, io), output: undefined };
     }
     const word = rest[0]!;
+    if (sub === "login" || sub === "logout") {
+      const loginOpts = {
+        stateDir: opts.stateDir,
+        projectRoot: opts.projectRoot,
+        io,
+        disabled,
+        ...(opts.keychain !== undefined ? { keychain: opts.keychain } : {}),
+        ...(opts.fetchFor !== undefined ? { fetchFor: opts.fetchFor } : {}),
+        ...(opts.openBrowser !== undefined ? { open: opts.openBrowser } : {}),
+        ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+        ...(opts.now !== undefined ? { now: opts.now } : {}),
+      };
+      const exitCode = sub === "login"
+        ? await mcpLoginCommand(word, config, loginOpts)
+        : await mcpLogoutCommand(word, config, loginOpts);
+      return { exitCode, output: undefined };
+    }
     if (sub === "allow") return { exitCode: await allowTool(config, opts, word, io), output: undefined };
     if (sub === "accept") return { exitCode: await acceptTool(config, opts, word, io), output: undefined };
     return { exitCode: forgetTool(opts.stateDir, word, io), output: undefined };

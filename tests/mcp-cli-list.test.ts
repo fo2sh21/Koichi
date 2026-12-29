@@ -245,11 +245,11 @@ describe("koichi mcp list", () => {
       },
     });
     const cap = io();
-    const res = await runMcpCommand(["list"], { stateDir: scratch.stateDir, projectRoot: scratch.projectRoot, io: cap.it });
+    const res = await runMcpCommand(["list"], { stateDir: scratch.stateDir, projectRoot: scratch.projectRoot, io: cap.it, keychain: null });
     expect(res.exitCode).toBe(0);
-    expect(cap.err()).toContain("servers reached over the internet are not supported yet");
+    expect(cap.err()).not.toContain("not supported yet");
     expect(cap.err()).toContain('unknown key "mcp.servers.local.unknownSetting" ignored');
     expect(cap.out()).toContain("mcp server local");
-    expect(cap.out()).not.toContain("mcp server remote");
+    expect(cap.out()).toContain("mcp server remote");
   });
 });
