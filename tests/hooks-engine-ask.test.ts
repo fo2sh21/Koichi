@@ -371,4 +371,30 @@ describe("asking about new or changed hooks", () => {
     });
     expect(afterGrant.events.filter((e) => e.kind === "grant.recorded")).toHaveLength(0);
   });
+
+  test("auto tier with attended true holds new hook question without pausing instead of warning", async () => {
+    const { h, db, registry } = createHarness();
+    writeFileSync(join(h.projectRoot, "a.txt"), "hello\n");
+    const script = h.writeScript("n.js", `process.exit(0);`);
+    h.writeConfig({ note: { job: "notify", command: nodeCmd, args: [script] } });
+    const hooks = h.openHooks();
+    const provider = scripted([
+      { proposals: [{ tool: "read_file", args: { path: "a.txt" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const out = await runGraph(db, "r-auto-att", buildReActGraph({ id: "t", tier: "auto", prompt: "go" }), {
+      mode: "build",
+      attended: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider,
+      model: "stub",
+      hooks,
+    });
+    expect(out.status).toBe("succeeded");
+    expect(out.events.filter((e) => e.kind === "action.held" && JSON.parse(e.payload).outsideItem?.kind === "hook")).toHaveLength(1);
+    expect(out.events.filter((e) => e.kind === "loop.warn" && JSON.parse(e.payload).outsideItem?.kind === "hook")).toHaveLength(0);
+    expect(out.events.filter((e) => e.kind === "tool.result")).toHaveLength(1);
+  });
 });

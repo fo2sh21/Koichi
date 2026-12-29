@@ -152,8 +152,9 @@ export function resolveHookAsk(
   const items = candidateHookItems(rc);
   if (items.length === 0) return null;
 
-  const unattended = opts.attended !== true || rc.desugared.tier === "auto";
-  const nonBlockingAsk = opts.smart === true || opts.holdAsks !== undefined || opts.alwaysAllow === true;
+  const unattended = opts.attended !== true;
+  const nonBlockingAsk =
+    opts.smart === true || opts.holdAsks !== undefined || opts.alwaysAllow === true || rc.desugared.tier === "auto";
 
   for (const item of items) {
     let card;
