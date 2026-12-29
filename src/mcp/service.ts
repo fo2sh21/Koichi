@@ -205,9 +205,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     approvals,
     launcher,
     store,
-    fetchFor: wiring.fetchFor,
-    loginFor: wiring.loginFor,
-    env: wiring.env,
+    ...wiring,
     ...(clientLimits ? { clientLimits } : {}),
   });
   registerMcpConfigSecrets(config, process.env, (entry) => conn.refreshApproval(entry) !== null);
