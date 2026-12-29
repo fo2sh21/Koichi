@@ -4,7 +4,7 @@ import { APP_DIR } from "../core/app-name.ts";
 import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
-import { urlSecretValues } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
 import { envWithoutRoots, inspectItem } from "../outside/inspect.ts";
 import {
   OUTSIDE_ITEM_NAME,
@@ -347,11 +347,9 @@ export function registerMcpConfigSecrets(
   }
 }
 
-function registerHeaderValue(name: string, filled: string): void {
+function registerHeaderValue(filled: string): void {
   registerLoadedSecret(filled);
-  if (name.toLowerCase() !== "authorization") return;
-  const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
-  if (match) registerLoadedSecret(match[1]!.trim());
+  for (const part of headerSecretParts(filled)) registerLoadedSecret(part);
 }
 
 function registerUrlQueryValues(url: string): void {
@@ -373,8 +371,6 @@ export function registerMcpEntrySecrets(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   for (const raw of Object.values(entry.item.env)) registerTemplate(raw, source, registerLoadedSecret);
-  for (const [name, raw] of Object.entries(entry.item.headers)) {
-    registerTemplate(raw, source, (filled) => registerHeaderValue(name, filled));
-  }
+  for (const raw of Object.values(entry.item.headers)) registerTemplate(raw, source, registerHeaderValue);
   if (entry.item.run.type === "http") registerUrlQueryValues(entry.item.run.url);
 }

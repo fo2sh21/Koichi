@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseMcpConfig, registerMcpConfigSecrets, registerMcpEntrySecrets } from "../src/config/mcp.ts";
 import { scrubStringWithFlag } from "../src/core/scrub.ts";
+import { buildHeaders } from "../src/mcp/http-helpers.ts";
 
 function parseServer(raw: Record<string, unknown>, layer: "user" | "project" | "local" = "user") {
   const parsed = parseMcpConfig("config.json", { servers: { remote: raw } }, [], layer);
@@ -63,6 +64,34 @@ describe("scrubber values from headers and addresses", () => {
     expect(hidden(`text ${twice} text`, twice)).toBe(true);
     expect(hidden(`text ${malformed} text`, malformed)).toBe(true);
     expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
+  });
+
+  test("teaches scheme parts for any header, Basic user and password, but never the scheme word", () => {
+    const user = "rtuser";
+    const password = "rtpass987654";
+    const basicPayload = Buffer.from(`${user}:${password}`, "utf8").toString("base64");
+    const tokenPart = ["ProxyTok", "5566778899"].join("-");
+    const entry = parseServer({
+      url: "https://example.test/mcp",
+      headers: {
+        "Proxy-Authorization": `Basic ${basicPayload}`,
+        "X-Auth": `Token ${tokenPart}`,
+        "X-Plain": "singlewordsecret99",
+        "User-Agent": "Mozilla Firefox",
+      },
+    });
+    registerMcpEntrySecrets(entry, {});
+    for (const value of [basicPayload, `${user}:${password}`, password, tokenPart, "singlewordsecret99"]) {
+      expect(hidden(`text ${value} text`, value)).toBe(true);
+    }
+    expect(scrubStringWithFlag("Basic Token Firefox Mozilla stay").out).toBe("Basic Token Firefox Mozilla stay");
+    const built = buildHeaders(entry.item, {});
+    for (const value of [basicPayload, `${user}:${password}`, password, tokenPart]) {
+      expect(built.secretValues).toContain(value);
+    }
+    expect(built.secretValues).not.toContain("Basic");
+    expect(built.secretValues).not.toContain("Token");
+    expect(built.secretValues).not.toContain("Mozilla");
   });
 
   test("a short header value is left alone, matching the env rule", () => {

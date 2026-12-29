@@ -62,3 +62,26 @@ export function urlFragmentSecretValues(url: string): string[] {
 export function urlSecretValues(url: string): string[] {
   return [...new Set([...urlQuerySecretValues(url), ...urlFragmentSecretValues(url)])];
 }
+
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+function basicSecretParts(rest: string): string[] {
+  if (!BASE64.test(rest) || rest.length % 4 === 1) return [];
+  const decoded = Buffer.from(rest, "base64").toString("utf8");
+  if (!decoded || CONTROL_CHARS.test(decoded)) return [];
+  const colon = decoded.indexOf(":");
+  if (colon <= 0) return [];
+  const password = decoded.slice(colon + 1);
+  return password.length > 0 ? [decoded, password] : [decoded];
+}
+
+export function headerSecretParts(value: string): string[] {
+  const match = /^(\S+)\s+(\S.*)$/.exec(value.trim());
+  if (!match) return [];
+  const rest = match[2]!.trim();
+  if (!rest) return [];
+  const parts = [rest];
+  if (match[1]!.toLowerCase() === "basic") parts.push(...basicSecretParts(rest));
+  return [...new Set(parts)];
+}

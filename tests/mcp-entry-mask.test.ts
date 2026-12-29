@@ -114,6 +114,33 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
   });
 
+  test("masks scheme parts and Basic credentials for any header without masking the scheme word", () => {
+    const password = "MaskPass987654";
+    const basicPayload = Buffer.from(`maskuser:${password}`, "utf8").toString("base64");
+    const tokenPart = "MaskToken-5566778899";
+    const templatePart = "TemplateToken-1122334455";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        {
+          url: "https://api.example.test/mcp",
+          headers: {
+            "Proxy-Authorization": `Basic ${basicPayload}`,
+            "X-Auth": `Token ${tokenPart}`,
+            "X-Template": "Token ${MASK_TEMPLATE_VAR}",
+          },
+        },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, { MASK_TEMPLATE_VAR: templatePart });
+    for (const value of [basicPayload, `maskuser:${password}`, password, tokenPart, templatePart]) {
+      expect(mask(`seen ${value} here`)).not.toContain(value);
+    }
+    expect(mask("Basic and Token words stay")).toBe("Basic and Token words stay");
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {

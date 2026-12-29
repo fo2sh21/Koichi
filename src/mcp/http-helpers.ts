@@ -7,6 +7,7 @@ import {
   type JSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { registerLoadedSecret } from "../core/scrub.ts";
+import { headerSecretParts } from "../outside/config-secrets.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "../outside/item.ts";
 import type { CallLimits } from "../outside/process.ts";
 import { McpNeedsLogin, type McpLogin } from "./link.ts";
@@ -90,8 +91,10 @@ export function buildHeaders(
     headers[name] = value;
     registerLoadedSecret(value);
     if (value.length >= 4) secretValues.push(value);
-    const bearer = /^Bearer\s+(.+)$/i.exec(value);
-    if (bearer && bearer[1]!.length >= 4) secretValues.push(bearer[1]!);
+    for (const part of headerSecretParts(value)) {
+      registerLoadedSecret(part);
+      if (part.length >= 4) secretValues.push(part);
+    }
     for (const ref of referencedVariables(template)) {
       const refVal = Object.hasOwn(env, ref) ? env[ref] : undefined;
       if (refVal) {

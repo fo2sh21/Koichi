@@ -1,4 +1,4 @@
-import { urlSecretValues } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
 import { fillReferences, referencedVariables } from "../outside/item.ts";
 import type { McpRemembered, McpResourceInfo, McpServerEntry, McpToolDefinition, McpToolHints } from "./types.ts";
 
@@ -42,6 +42,16 @@ function addUrlSecretValues(url: string, add: (value: string | undefined) => voi
   for (const value of urlSecretValues(url)) add(value);
 }
 
+function addHeaderTemplate(raw: string, source: Readonly<Record<string, string | undefined>>, add: (value: string | undefined) => void): void {
+  const scheme = /^(\S+)\s/.exec(raw)?.[1];
+  for (const part of raw.split(REFERENCE_PART)) {
+    if (part.length > 0 && !REFERENCE_ONLY.test(part) && part.trim() !== scheme) add(part);
+  }
+  for (const name of referencedVariables(raw)) {
+    add(Object.hasOwn(source, name) ? source[name] : undefined);
+  }
+}
+
 /** Masks this server's own configured env, header and url query values (literal, referenced and composed). */
 export function mcpEntryMasker(
   entry: McpServerEntry,
@@ -60,17 +70,16 @@ export function mcpEntryMasker(
       for (const variable of referencedVariables(raw)) {
         add(Object.hasOwn(source, variable) ? source[variable] : undefined);
       }
-      let filled: string | undefined;
-      try {
-        filled = fillReferences(raw, source);
-      } catch {}
-      if (filled !== undefined) {
-        add(filled);
-        const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
-        if (match) add(match[1]!.trim());
-      }
     } else {
-      addTemplateValues(raw, source, add);
+      addHeaderTemplate(raw, source, add);
+    }
+    let filled: string | undefined;
+    try {
+      filled = fillReferences(raw, source);
+    } catch {}
+    if (filled !== undefined) {
+      add(filled);
+      for (const part of headerSecretParts(filled)) add(part);
     }
   }
   if (entry.item.run.type === "http") addUrlSecretValues(entry.item.run.url, add);
