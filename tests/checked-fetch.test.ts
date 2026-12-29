@@ -34,6 +34,35 @@ async function listen(server: http.Server | https.Server | net.Server): Promise<
   return (server.address() as AddressInfo).port;
 }
 
+async function listenOn(host: string, server: http.Server | https.Server | net.Server, port = 0): Promise<number> {
+  servers.push(server);
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => reject(err);
+    server.once("error", onError);
+    server.listen(port, host, () => {
+      server.removeListener("error", onError);
+      resolve();
+    });
+  });
+  return (server.address() as AddressInfo).port;
+}
+
+async function hasIpv6Loopback(): Promise<boolean> {
+  const probe = net.createServer();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      probe.once("error", reject);
+      probe.listen(0, "::1", () => resolve());
+    });
+  } catch {
+    return false;
+  }
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return true;
+}
+
+const ipv6Loopback = await hasIpv6Loopback();
+
 async function startServer(handler: http.RequestListener): Promise<{ server: http.Server; port: number; url: string }> {
   const server = http.createServer(handler);
   const port = await listen(server);
@@ -670,5 +699,245 @@ describe("createCheckedFetch HTTP behavior", () => {
     const err = await catchError(res.text());
     expect(err.message).toMatch(/127\.0\.0\.1/);
     expectMayHaveSent(err);
+  });
+});
+
+describe("createCheckedFetch address family fallback", () => {
+  test("falls back to IPv4 when the first IPv6 address refuses and delivers the POST once", async () => {
+    let hits = 0;
+    let lookupCalls = 0;
+    const bodies: string[] = [];
+    const { port } = await startServer((req, res) => {
+      hits += 1;
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        bodies.push(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("fallback-ok");
+      });
+    });
+    const lookup = async (): Promise<readonly LookupEntry[]> => {
+      lookupCalls += 1;
+      return [
+        { address: "::1", family: 6 },
+        { address: "127.0.0.1", family: 4 },
+      ];
+    };
+    const fn = createCheckedFetch({ allowLoopback: true, lookup });
+    const res = await fn(`http://localhost:${port}/submit`, { method: "POST", body: "body-once" });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("fallback-ok");
+    expect(lookupCalls).toBe(1);
+    expect(hits).toBe(1);
+    expect(bodies).toEqual(["body-once"]);
+  });
+
+  test.if(ipv6Loopback)("falls back to IPv6 when the IPv4 address refuses", async () => {
+    let hits = 0;
+    const server = http.createServer((_req, res) => {
+      hits += 1;
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("v6-ok");
+    });
+    const port = await listenOn("::1", server);
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::1", family: 6 },
+      ],
+    });
+    const res = await fn(`http://localhost:${port}/v6`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("v6-ok");
+    expect(hits).toBe(1);
+  });
+
+  test("falls back to IPv4 over https when the first address refuses", async () => {
+    let hits = 0;
+    const { port } = await startHttpsServer(tlsBundle.localhostCert, tlsBundle.localhostPriv, (_req, res) => {
+      hits += 1;
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("tls-fallback");
+    });
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      ca: tlsBundle.caCert,
+      lookup: async () => [
+        { address: "::1", family: 6 },
+        { address: "127.0.0.1", family: 4 },
+      ],
+    });
+    const res = await fn(`https://localhost:${port}/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("tls-fallback");
+    expect(hits).toBe(1);
+  });
+
+  test.if(ipv6Loopback)("does not try the other family after TCP connects but TLS fails", async () => {
+    let secondConnections = 0;
+    let secondRequests = 0;
+    const wrong = https.createServer({ cert: tlsBundle.otherNameCert, key: tlsBundle.otherNamePriv }, (_req, res) => {
+      res.end("should not");
+    });
+    const port = await listenOn("127.0.0.1", wrong);
+    const good = https.createServer({ cert: tlsBundle.localhostCert, key: tlsBundle.localhostPriv }, (_req, res) => {
+      secondRequests += 1;
+      res.end("good");
+    });
+    good.on("connection", () => {
+      secondConnections += 1;
+    });
+    await listenOn("::1", good, port);
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      ca: tlsBundle.caCert,
+      lookup: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::1", family: 6 },
+      ],
+    });
+    const err = await catchError(fn(`https://localhost:${port}/`));
+    expect(err.message).toBe("Secure connection to localhost failed.");
+    expectNotSent(err);
+    expect(secondConnections).toBe(0);
+    expect(secondRequests).toBe(0);
+  });
+
+  test.if(ipv6Loopback)("does not try the other family when the first accepts TCP and closes without answering", async () => {
+    let firstConnections = 0;
+    let secondConnections = 0;
+    const first = net.createServer((socket) => {
+      firstConnections += 1;
+      socket.once("data", () => socket.destroy());
+    });
+    const port = await listenOn("127.0.0.1", first);
+    const second = http.createServer((_req, res) => {
+      res.writeHead(200);
+      res.end("should not");
+    });
+    second.on("connection", () => {
+      secondConnections += 1;
+    });
+    await listenOn("::1", second, port);
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::1", family: 6 },
+      ],
+    });
+    const err = await catchError(fn(`http://localhost:${port}/`));
+    expect(err.message).toBe("Connection to localhost failed.");
+    expect(firstConnections).toBe(1);
+    expect(secondConnections).toBe(0);
+  });
+
+  test("does not connect to either family when already aborted", async () => {
+    let connections = 0;
+    let lookupCalls = 0;
+    const server = http.createServer((_req, res) => {
+      res.end("should not");
+    });
+    server.on("connection", () => {
+      connections += 1;
+    });
+    const port = await listenOn("127.0.0.1", server);
+    const controller = new AbortController();
+    controller.abort();
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => {
+        lookupCalls += 1;
+        return [
+          { address: "127.0.0.1", family: 4 },
+          { address: "::1", family: 6 },
+        ];
+      },
+    });
+    const err = await catchError(fn(`http://localhost:${port}/`, { signal: controller.signal }));
+    expect(err.name).toBe("AbortError");
+    expectNotSent(err);
+    expect(lookupCalls).toBe(0);
+    expect(connections).toBe(0);
+  });
+
+  test.if(ipv6Loopback)("aborting during the first attempt does not connect to the second family", async () => {
+    let firstHit!: () => void;
+    const hit = new Promise<void>((resolve) => {
+      firstHit = resolve;
+    });
+    const held: http.ServerResponse[] = [];
+    const first = http.createServer((_req, res) => {
+      held.push(res);
+      firstHit();
+    });
+    const port = await listenOn("127.0.0.1", first);
+    let secondConnections = 0;
+    const second = http.createServer((_req, res) => {
+      res.end("should not");
+    });
+    second.on("connection", () => {
+      secondConnections += 1;
+    });
+    await listenOn("::1", second, port);
+    const controller = new AbortController();
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [
+        { address: "127.0.0.1", family: 4 },
+        { address: "::1", family: 6 },
+      ],
+    });
+    const pending = fn(`http://localhost:${port}/`, { signal: controller.signal });
+    await Promise.race([
+      hit,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("first attempt did not reach the server")), 2_000)),
+    ]);
+    controller.abort();
+    const err = await catchError(pending);
+    for (const res of held) res.destroy();
+    expect(err.name).toBe("AbortError");
+    expectMayHaveSent(err);
+    expect(secondConnections).toBe(0);
+  });
+
+  test("reports a not-sent error when both families refuse", async () => {
+    const temp = http.createServer();
+    const deadPort = await listenOn("127.0.0.1", temp);
+    await new Promise<void>((resolve) => temp.close(() => resolve()));
+    servers.pop();
+    const fn = createCheckedFetch({
+      allowLoopback: true,
+      lookup: async () => [
+        { address: "::1", family: 6 },
+        { address: "127.0.0.1", family: 4 },
+      ],
+    });
+    const err = await catchError(fn(`http://localhost:${deadPort}/`));
+    expect(err.message).toBe("Connection to localhost failed.");
+    expectNotSent(err);
+  });
+
+  test("refuses before any connection when a later address is blocked", async () => {
+    let hits = 0;
+    const { port } = await startServer((_req, res) => {
+      hits += 1;
+      res.end("should not");
+    });
+    for (const blocked of [
+      { address: "fc00::1", family: 6 as const },
+      { address: "93.184.216.34", family: 4 as const },
+    ]) {
+      const fn = createCheckedFetch({
+        allowLoopback: true,
+        lookup: async () => [{ address: "127.0.0.1", family: 4 }, blocked],
+      });
+      const err = await catchError(fn(`http://localhost:${port}/`));
+      expect(err.message).toBe("Blocked address for localhost.");
+      expectNotSent(err);
+      expect(hits).toBe(0);
+    }
   });
 });
