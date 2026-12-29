@@ -139,7 +139,7 @@ describe("login resource validation", () => {
 });
 
 describe("login endpoint hosts", () => {
-  test("shows another endpoint host before asking and sends nothing to it when the person says no", async () => {
+  test("shows another endpoint host before asking and sends it at most a registration when the person says no", async () => {
     const stateDir = makeStateDir();
     const evilHits: string[] = [];
     const evil = await listenLocal(async (req, res) => {
