@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { isBlockedIp, isLoopbackIp, safeFetch, validateFetchUrl, type FetchTarget, type LookupEntry, type RawFetchResponse } from "../src/net/ssrf.ts";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { defaultRequest, isBlockedIp, isLoopbackIp, safeFetch, validateFetchUrl, type FetchTarget, type LookupEntry, type RawFetchResponse } from "../src/net/ssrf.ts";
 
 describe("isBlockedIp", () => {
   test("blocks private, loopback, link-local, CGNAT, zero, multicast, and reserved IPv4 addresses", () => {
@@ -344,5 +346,65 @@ describe("safeFetch", () => {
         }),
       }),
     ).rejects.toThrow(/too many redirects/i);
+  });
+
+  test("defaultRequest coalesces many tiny chunks without large heap growth and still truncates at maxBytes", async () => {
+    const total = 80_000;
+    let phase = 0;
+    let baseline = 0;
+    let retainedDelta = 0;
+    const server = http.createServer((_req, res) => {
+      if (phase === 1) {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.end("y".repeat(500));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/plain", "transfer-encoding": "chunked" });
+      let sent = 0;
+      const push = () => {
+        for (let i = 0; i < 2_000 && sent < total - 1; i++, sent++) res.write("a");
+        if (sent < total - 1) {
+          setImmediate(push);
+          return;
+        }
+        setTimeout(() => {
+          Bun.gc(true);
+          retainedDelta = process.memoryUsage().heapUsed - baseline;
+          res.write("a");
+          res.end();
+        }, 100);
+      };
+      push();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const target = (maxBytes: number): FetchTarget => ({
+        url: new URL(`http://127.0.0.1:${port}/`),
+        ip: "127.0.0.1",
+        family: 4,
+        hostHeader: `127.0.0.1:${port}`,
+        servername: "127.0.0.1",
+        timeoutMs: 5_000,
+        maxBytes,
+      });
+      Bun.gc(true);
+      baseline = process.memoryUsage().heapUsed;
+      const res = await defaultRequest(target(1024 * 1024));
+      expect(res.status).toBe(200);
+      expect(res.truncated).toBe(false);
+      expect(res.body.byteLength).toBe(total);
+      expect(retainedDelta).toBeLessThan(4 * 1024 * 1024);
+
+      phase = 1;
+      const cut = await defaultRequest(target(200));
+      expect(cut.truncated).toBe(true);
+      expect(cut.body.toString("utf8")).toBe("y".repeat(200));
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      });
+    }
   });
 });

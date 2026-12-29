@@ -2,6 +2,45 @@ import type http from "node:http";
 import type { Readable, Transform } from "node:stream";
 import zlib from "node:zlib";
 
+const EMPTY_BYTES = new Uint8Array(0);
+
+export class GrowingBytes {
+  private buf: Uint8Array<ArrayBuffer> = EMPTY_BYTES;
+  private len = 0;
+
+  get length(): number {
+    return this.len;
+  }
+
+  get capacity(): number {
+    return this.buf.byteLength;
+  }
+
+  append(chunk: Uint8Array, limit: number): boolean {
+    const needed = this.len + chunk.byteLength;
+    if (needed > limit) return false;
+    if (needed > this.buf.byteLength) {
+      let next = this.buf.byteLength === 0 ? 256 : this.buf.byteLength * 2;
+      if (next > limit) next = limit;
+      if (next < needed) next = needed;
+      const grown = new Uint8Array(next);
+      if (this.len > 0) grown.set(this.buf.subarray(0, this.len), 0);
+      this.buf = grown;
+    }
+    if (chunk.byteLength > 0) this.buf.set(chunk, this.len);
+    this.len = needed;
+    return true;
+  }
+
+  bytes(): Uint8Array<ArrayBuffer> {
+    return this.buf.subarray(0, this.len);
+  }
+
+  toBuffer(): Buffer {
+    return Buffer.from(this.buf.buffer, 0, this.len);
+  }
+}
+
 export function makeAbortError(): DOMException {
   return new DOMException("Request aborted.", "AbortError");
 }

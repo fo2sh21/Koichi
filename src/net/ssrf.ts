@@ -2,6 +2,7 @@ import dns from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
+import { GrowingBytes } from "./response-body.ts";
 
 export interface LookupEntry {
   address: string;
@@ -246,7 +247,7 @@ function normalizeHeaders(raw: http.IncomingHttpHeaders): Record<string, string>
   return out;
 }
 
-function defaultRequest(target: FetchTarget): Promise<RawFetchResponse> {
+export function defaultRequest(target: FetchTarget): Promise<RawFetchResponse> {
   return new Promise((resolve, reject) => {
     const isHttps = target.url.protocol === "https:";
     const defaultPort = isHttps ? 443 : 80;
@@ -282,35 +283,32 @@ function defaultRequest(target: FetchTarget): Promise<RawFetchResponse> {
 
     const transport = isHttps ? https : http;
     const req = transport.request(reqOptions, (res) => {
-      const chunks: Buffer[] = [];
-      let total = 0;
+      const body = new GrowingBytes();
       let truncated = false;
       const status = res.statusCode ?? 0;
       const respHeaders = normalizeHeaders(res.headers);
 
       res.on("data", (chunk: Buffer) => {
         if (settled) return;
-        const remaining = target.maxBytes - total;
+        const remaining = target.maxBytes - body.length;
         if (remaining <= 0) {
           truncated = true;
           res.destroy();
-          finish(null, { status, headers: respHeaders, body: Buffer.concat(chunks), truncated: true });
+          finish(null, { status, headers: respHeaders, body: body.toBuffer(), truncated: true });
           return;
         }
         if (chunk.length > remaining) {
-          chunks.push(chunk.subarray(0, remaining));
-          total += remaining;
+          body.append(chunk.subarray(0, remaining), target.maxBytes);
           truncated = true;
           res.destroy();
-          finish(null, { status, headers: respHeaders, body: Buffer.concat(chunks), truncated: true });
+          finish(null, { status, headers: respHeaders, body: body.toBuffer(), truncated: true });
           return;
         }
-        chunks.push(chunk);
-        total += chunk.length;
+        body.append(chunk, target.maxBytes);
       });
 
       res.on("end", () => {
-        finish(null, { status, headers: respHeaders, body: Buffer.concat(chunks), truncated });
+        finish(null, { status, headers: respHeaders, body: body.toBuffer(), truncated });
       });
 
       res.on("error", (err) => {

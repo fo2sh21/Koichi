@@ -8,6 +8,7 @@ import {
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import type { CheckedFetch, KeychainStore } from "../link.ts";
+import { GrowingBytes } from "../../net/response-body.ts";
 import { deleteEntry, readEntry, writeEntry } from "./entries.ts";
 import {
   issuerEntryName,
@@ -92,32 +93,27 @@ export function withLoginLock<T>(stateDir: string, keyHash: string, fn: () => Pr
 }
 
 async function readBoundedBody(response: Response, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
-  if (!response.body) return new Uint8Array(0);
+  const bytes = new GrowingBytes();
+  if (!response.body) return bytes.bytes();
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+  let finished = false;
   try {
     for (;;) {
       if (signal.aborted) throw signal.reason ?? new Error("the login request timed out");
       const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_LOGIN_RESPONSE_BYTES) {
-        await reader.cancel().catch(() => {});
+      if (done) {
+        finished = true;
+        break;
+      }
+      if (!bytes.append(value, MAX_LOGIN_RESPONSE_BYTES)) {
         throw new Error("the login server sent too much data");
       }
-      chunks.push(value);
     }
   } finally {
+    if (!finished) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  return bytes.bytes();
 }
 
 function isNullBodyStatus(status: number): boolean {

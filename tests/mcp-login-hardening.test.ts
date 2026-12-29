@@ -933,3 +933,65 @@ describe("early renewal lead time", () => {
     expect(refreshes).toBe(3);
   });
 });
+
+describe("bounded login response bodies", () => {
+  test("wrapSecretFetch keeps many tiny chunks in one buffer and returns their exact bytes", async () => {
+    const total = 80_000;
+    let sent = 0;
+    let baseline = 0;
+    let retainedDelta = 0;
+    const baseFetch: CheckedFetch = async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent >= total) {
+              controller.close();
+              return;
+            }
+            if (sent === total - 1) {
+              Bun.gc(true);
+              retainedDelta = process.memoryUsage().heapUsed - baseline;
+            }
+            sent += 1;
+            controller.enqueue(new Uint8Array([0x61]));
+          },
+        }),
+        { status: 200, headers: { "content-type": "text/plain" } },
+      );
+    Bun.gc(true);
+    baseline = process.memoryUsage().heapUsed;
+    const wrapped = wrapSecretFetch(baseFetch, { allowLoopback: true });
+    const response = await wrapped("https://auth.example/data");
+    const text = await response.text();
+    expect(text.length).toBe(total);
+    expect(retainedDelta).toBeLessThan(4 * 1024 * 1024);
+  });
+
+  test("wrapSecretFetch accepts a body at the 1 MB limit and refuses one byte more", async () => {
+    const limit = 1024 * 1024;
+    const makeBase = (size: number): CheckedFetch => async () => {
+      let left = size;
+      const chunk = new Uint8Array(64 * 1024).fill(0x61);
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (left <= 0) {
+              controller.close();
+              return;
+            }
+            const n = Math.min(left, chunk.byteLength);
+            left -= n;
+            controller.enqueue(chunk.subarray(0, n));
+          },
+        }),
+        { status: 200 },
+      );
+    };
+    const ok = await wrapSecretFetch(makeBase(limit), { allowLoopback: true })("https://auth.example/ok");
+    expect((await ok.arrayBuffer()).byteLength).toBe(limit);
+    const tooBig = await catchError(
+      wrapSecretFetch(makeBase(limit + 1), { allowLoopback: true })("https://auth.example/big"),
+    );
+    expect(tooBig?.message).toContain("too much data");
+  });
+});
