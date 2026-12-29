@@ -1,5 +1,6 @@
 import { relative, resolve } from "node:path";
 import { sha256Hex } from "../../core/state-dir.ts";
+import { parseHookChangedEvent } from "../../core/store/hook-changes.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
 
 export interface FileEventBase {
@@ -82,6 +83,7 @@ export function fileFromEvents(
   rel: string,
   at: number,
   base?: FileEventBase,
+  opts?: { stateDir?: string },
 ): FileFromEvents {
   const baseSeq = base?.seq ?? 0;
   const proposals = new Map<number, { tool: string; args: Record<string, unknown> }>();
@@ -99,6 +101,29 @@ export function fileFromEvents(
     if (e.seq <= baseSeq || e.seq > at) continue;
     if (e.kind === "rollback.completed") {
       pairs.push({ seq: e.seq, tool: "rollback.completed", args: {}, result: {} });
+      continue;
+    }
+    if (e.kind === "hook.changed") {
+      const actor = (e as { actor?: string }).actor;
+      if (actor !== undefined && actor !== "kernel") continue;
+      const parsed = parseHookChangedEvent(
+        { id: e.id, seq: e.seq, actor, kind: e.kind, payload: e.payload },
+        opts,
+      );
+      const raw = parse(e.payload);
+      const rawFiles = raw["files"];
+      const declared = raw["fileCount"];
+      const emptyOk =
+        Array.isArray(rawFiles) &&
+        rawFiles.length === 0 &&
+        (declared === undefined || declared === 0);
+      const truncated = !parsed || parsed.truncated || (parsed.files.length === 0 && !emptyOk);
+      pairs.push({
+        seq: e.seq,
+        tool: "hook.changed",
+        args: {},
+        result: { files: parsed?.files ?? [], truncated },
+      });
       continue;
     }
     if (e.kind !== "tool.result") continue;
@@ -138,6 +163,19 @@ export function fileFromEvents(
     if (tool === "rollback.completed") {
       problems.push({ seq, why: `rollback at #${seq} is not replayed` });
       known = null;
+      continue;
+    }
+    if (tool === "hook.changed") {
+      if (result["truncated"] === true) {
+        problems.push({ seq, why: `hook.changed at #${seq} had an incomplete file list` });
+        known = null;
+        continue;
+      }
+      const files = Array.isArray(result["files"]) ? (result["files"] as Array<{ path?: unknown }>) : [];
+      if (matchOf(files.map((f) => f.path)) !== null) {
+        problems.push({ seq, why: `hook.changed at #${seq} modified this file` });
+        known = null;
+      }
       continue;
     }
     if (NO_FILE_EFFECT.has(tool)) continue;

@@ -124,7 +124,10 @@ export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefi
   const missing = o.stateDir === undefined ? "checkpoint store is not available in this run" : `no checkpoint at or before #${o.at}`;
   const ck = o.stateDir === undefined ? undefined : checkpoints(h).filter((c) => c.seq <= o.at).pop();
   if (ck === undefined) {
-    return answerFromEvents(fileFromEvents(h.events, rootReal, rel, o.at), { rel, now: currentHash(abs), ck: undefined, base: undefined, missing, at: o.at });
+    return answerFromEvents(
+      fileFromEvents(h.events, rootReal, rel, o.at, undefined, { stateDir: o.stateDir }),
+      { rel, now: currentHash(abs), ck: undefined, base: undefined, missing, at: o.at },
+    );
   }
   const base = { checkpoint: { seq: ck.seq, label: ck.label }, path: rel };
   let entry: { kind: string; hash: string | null } | null;
@@ -137,7 +140,7 @@ export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefi
   }
   const now = currentHash(abs);
   if (entry === null) {
-    const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: null });
+    const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: null }, { stateDir: o.stateDir });
     if (ev.exact && ev.from === ck.seq) {
       return { ok: true, ...base, existed: false, content: "", changedSince: now === null ? "absent" : "created", source: "checkpoint", exact: true };
     }
@@ -147,7 +150,7 @@ export function fileAtCheckpoint(h: ChainHistory, o: { stateDir: string | undefi
   const data = readObject(o.stateDir as string, entry.hash).data;
   if (data.includes(0)) return { ok: false, error: `${rel} is binary` };
   const text = data.toString("utf8");
-  const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: text });
+  const ev = fileFromEvents(h.events, rootReal, rel, o.at, { seq: ck.seq, content: text }, { stateDir: o.stateDir });
   if (ev.exact && ev.from === ck.seq) {
     return {
       ok: true,
