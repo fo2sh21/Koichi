@@ -37,6 +37,17 @@ export const OUTSIDE_NAME_MAX: Readonly<Record<OutsideKind, number>> = { "mcp-se
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const REFERENCE = /\$\{([^}]*)\}/g;
+const MAX_HEADERS = 50;
+const HEADER_VALUE_MAX_BYTES = 8 * 1024;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const RESERVED_HEADERS = new Set([
+  "host",
+  "content-length",
+  "connection",
+  "transfer-encoding",
+  "mcp-session-id",
+  "mcp-protocol-version",
+]);
 
 function plainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -76,14 +87,23 @@ export function fillReferences(value: string, source: Readonly<Record<string, st
 function stringMap(raw: unknown, what: string, nameRule: RegExp, fail: (why: string) => never): Record<string, string> {
   if (raw === undefined) return {};
   if (!plainObject(raw)) return fail(`${what} must be an object of names and text values`);
+  const entries = Object.entries(raw);
+  if (what === "header" && entries.length > MAX_HEADERS) fail(`headers may hold at most ${MAX_HEADERS} entries`);
   const seen = new Set<string>();
-  for (const [name, value] of Object.entries(raw)) {
+  for (const [name, value] of entries) {
     if (!nameRule.test(name)) fail(`${what} has a bad name ${JSON.stringify(name)}`);
+    if (what === "header" && RESERVED_HEADERS.has(name.toLowerCase())) fail(`${what} ${name} is set by Koichi and cannot be set here`);
     if (what === "env" && /^koichi_/i.test(name)) fail(`${what} ${name} may not use Koichi's own variable ${name}`);
     if (seen.has(name.toLowerCase())) fail(`${what} names ${name} twice`);
     seen.add(name.toLowerCase());
-    if (typeof value !== "string" || /[\0\r\n]/.test(value)) fail(`${what} ${name} must be one line of text`);
-    for (const variable of referencedVariables(value as string)) {
+    if (typeof value !== "string") fail(`${what} ${name} must be one line of text`);
+    if (what === "header") {
+      if (CONTROL_CHARS.test(value)) fail(`${what} ${name} must be one line of text without control characters`);
+      if (Buffer.byteLength(value, "utf8") > HEADER_VALUE_MAX_BYTES) fail(`${what} ${name} is longer than 8 KB`);
+    } else if (/[\0\r\n]/.test(value)) {
+      fail(`${what} ${name} must be one line of text`);
+    }
+    for (const variable of referencedVariables(value)) {
       if (!ENV_NAME.test(variable)) fail(`${what} ${name} refers to a bad variable name`);
       if (/^koichi_/i.test(variable)) fail(`${what} ${name} may not use Koichi's own variable ${variable}`);
     }
@@ -92,6 +112,8 @@ function stringMap(raw: unknown, what: string, nameRule: RegExp, fail: (why: str
 }
 
 function checkedUrl(raw: string, fail: (why: string) => never): string {
+  if (raw.includes("${")) return fail("url must be written out in full, without ${...} placeholders");
+  if (CONTROL_CHARS.test(raw)) return fail("url must be one line of text without control characters");
   let url: URL;
   try {
     url = new URL(raw);
