@@ -396,6 +396,34 @@ describe("askGuards", () => {
     }
   });
 
+  test("a throwing set.look refuses as broken unless aborted", async () => {
+    const ws = workspace();
+    const throwingSet = {
+      look() {
+        throw new Error("config read failed");
+      },
+    } as unknown as HookSet;
+    const verdict = await askGuards(throwingSet, ws.launcher, call(), { stateDir: ws.stateDir });
+    expect(verdict.allow).toBe(false);
+    if (!verdict.allow) {
+      expect(verdict.kind).toBe("broken");
+      expect(verdict.hook).toBe("bodyguard hooks");
+      expect(verdict.hash).toBeNull();
+      expect(verdict.detail).toContain("could not be checked");
+      expect(verdict.detail).toContain("config read failed");
+    }
+
+    const controller = new AbortController();
+    const abortingSet = {
+      look() {
+        controller.abort();
+        throw new Error("stopped");
+      },
+    } as unknown as HookSet;
+    const err = await caught(askGuards(abortingSet, ws.launcher, call(), { stateDir: ws.stateDir, signal: controller.signal }));
+    expect((err as { name?: string }).name).toBe("AbortError");
+  });
+
   test("no approved matching guard allows without running anything", async () => {
     const ws = workspace();
     const started = join(ws.root, "started");

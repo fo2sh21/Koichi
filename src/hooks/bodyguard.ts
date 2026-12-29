@@ -270,7 +270,19 @@ export async function askGuards(
   opts: GuardOptions,
 ): Promise<GuardVerdict> {
   throwIfAborted(opts.signal);
-  const uses = set.look("bodyguard", { tool: call.tool });
+  let uses: readonly HookUse[];
+  try {
+    uses = set.look("bodyguard", { tool: call.tool });
+  } catch (e) {
+    if (opts.signal?.aborted) throw abortError(opts.signal);
+    const message = e instanceof Error ? e.message : String(e);
+    return refusal(
+      "bodyguard hooks",
+      null,
+      "broken",
+      `The bodyguard hooks could not be checked (${cleanReason(message)}), so this tool call was refused.`,
+    );
+  }
   const changed = pickFirstChanged(uses);
   if (changed) {
     return refusal(
