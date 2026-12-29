@@ -12,6 +12,7 @@ import { resolveCliLiveOptions } from "../../runtime/cli-live.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
 import { createSessionMcp, loadMcpConfigForProject, reportMcpWarnings } from "../../runtime/mcp-home.ts";
+import { openEngineHooksForProject } from "../../runtime/hooks-home.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
 import type { OutsideApprovals } from "../../outside/approvals.ts";
@@ -158,6 +159,28 @@ function ensureSessionMcp(
   return { mcp: session.mcp, registry };
 }
 
+const sessionHookWarnings = new WeakMap<SessionRecord, Set<string>>();
+
+export function hookWarningSetFor(session: SessionRecord): Set<string> {
+  let seen = sessionHookWarnings.get(session);
+  if (!seen) {
+    seen = new Set<string>();
+    sessionHookWarnings.set(session, seen);
+  }
+  return seen;
+}
+
+function sessionHooks(deps: SessionDeps, session: SessionRecord) {
+  return openEngineHooksForProject({
+    stateDir: deps.stateDir,
+    projectRoot: session.projectRoot,
+    ...(deps.outsideApprovals ? { approvals: deps.outsideApprovals } : {}),
+    ...(deps.outsideLauncher ? { launcher: deps.outsideLauncher } : {}),
+    seenWarnings: hookWarningSetFor(session),
+    onWarning: (w) => console.error(sanitizeCliText(w)),
+  });
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
@@ -166,6 +189,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     const { skills, registry: skillReg } = ensureSessionSkills(deps, session, deps.catalog.base, attended, refreshOpts);
     const { guides, registry: guideReg } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
     const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+    const hooks = sessionHooks(deps, session);
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
     return {
       mode: execMode(session),
@@ -179,6 +203,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
       skills,
       ...(guides ? { guides } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(hooks ? { hooks } : {}),
       attended,
       outsideRootPolicy,
       scratchDir,
@@ -195,6 +220,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     live.op.guides ? { guides: live.op.guides, definedIn: live.op.userConfigPath ?? "" } : null,
   );
   const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
+  const hooks = sessionHooks(deps, session);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
@@ -210,6 +236,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     skills,
     ...(guides ? { guides } : {}),
     ...(mcp ? { mcp } : {}),
+    ...(hooks ? { hooks } : {}),
     attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),

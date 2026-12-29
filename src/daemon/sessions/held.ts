@@ -1,9 +1,10 @@
 import { appendEvent } from "../../core/event-log.ts";
 import type { HoldAsk } from "../../graph/engine/dispatch-hold.ts";
-import { approveOutsideItemFromClient, canApproveOutsideItem, hookOutsideItemsForProject, parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
+import { approveOutsideItemFromClient, canApproveOutsideItem, parseOutsideItemRef } from "../../graph/engine/outside-open-ask.ts";
 import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
+import { hookOutsideItemsForProject } from "../../runtime/hooks-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { formatApprovalCard, cleanCardLine } from "../card-title.ts";

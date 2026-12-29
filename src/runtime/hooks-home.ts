@@ -1,0 +1,120 @@
+import { readHookConfig } from "../config/hooks.ts";
+import { isFolderTrusted } from "../config/folder-trust.ts";
+import type { EngineHooks } from "../graph/engine/hook-guard.ts";
+import { HookSet } from "../hooks/set.ts";
+import type { HookJob } from "../hooks/types.ts";
+import { OutsideApprovals } from "../outside/approvals.ts";
+import type { OutsideItem } from "../outside/item.ts";
+import { OutsideLauncher } from "../outside/launch.ts";
+
+export interface OpenEngineHooksOptions {
+  stateDir: string;
+  projectRoot: string;
+  approvals?: OutsideApprovals;
+  launcher?: OutsideLauncher;
+  seenWarnings?: Set<string>;
+  onWarning?: (message: string) => void;
+}
+
+const ownedLaunchers = new WeakSet<OutsideLauncher>();
+const reportedWarnings = new WeakMap<HookSet, Set<string>>();
+
+export function hookOutsideItemsForProject(stateDir: string, projectRoot: string): OutsideItem[] {
+  return readHookConfig({ projectRoot, stateDir })?.hooks.map((h) => h.item) ?? [];
+}
+
+export function reportHookWarnings(
+  hooks: EngineHooks | undefined,
+  onWarning?: (message: string) => void,
+  seen?: Set<string>,
+): void {
+  if (!hooks || !onWarning) return;
+  let target = seen;
+  if (!target) {
+    target = reportedWarnings.get(hooks.set);
+    if (!target) {
+      target = new Set<string>();
+      reportedWarnings.set(hooks.set, target);
+    }
+  }
+  for (const warning of hooks.set.warnings) {
+    if (target.has(warning)) continue;
+    target.add(warning);
+    try {
+      onWarning(warning);
+    } catch {}
+  }
+}
+
+export function warnUnapprovedHooks(
+  hooks: EngineHooks | undefined,
+  job: HookJob,
+  opts: {
+    moment?: string;
+    seen?: Set<string>;
+    onWarning?: (message: string) => void;
+  },
+): void {
+  if (!hooks || !opts.onWarning) return;
+  let uses;
+  try {
+    uses = hooks.set.look(job, opts.moment ? { moment: opts.moment } : undefined);
+  } catch {
+    return;
+  }
+  for (const use of uses) {
+    if (use.state === "approved") continue;
+    const name = use.state === "new" ? use.hook.item.name : use.name;
+    const key = use.state === "new" ? `off:${job}:new:${name}` : `off:${job}:changed:${name}:${use.why}`;
+    if (opts.seen?.has(key)) continue;
+    opts.seen?.add(key);
+    const message =
+      use.state === "new"
+        ? `The ${job} hook ${name} is off because it has not been approved; run "koichi outside approve hook ${name}" to turn it on.`
+        : use.hook === null
+          ? `The ${job} hook ${name} is off (${use.why}).`
+          : `The ${job} hook ${name} is off (${use.why}); run "koichi outside approve hook ${name}" to turn it on.`;
+    try {
+      opts.onWarning(message);
+    } catch {}
+  }
+}
+
+export function openEngineHooksForProject(opts: OpenEngineHooksOptions): EngineHooks | undefined {
+  const approvals = opts.approvals ?? new OutsideApprovals(opts.stateDir);
+  const ownsLauncher = opts.launcher === undefined;
+  const launcher = opts.launcher ?? new OutsideLauncher({ stateDir: opts.stateDir, approvals });
+  const trustedFolder = isFolderTrusted(opts.stateDir, opts.projectRoot);
+  const set = HookSet.open({
+    projectRoot: opts.projectRoot,
+    stateDir: opts.stateDir,
+    launcher,
+    approvals,
+    trustedFolder,
+  });
+  if (!set) {
+    if (ownsLauncher) void launcher.close().catch(() => undefined);
+    return undefined;
+  }
+  if (ownsLauncher) ownedLaunchers.add(launcher);
+  const hooks: EngineHooks = { set, launcher, trustedFolder };
+  reportHookWarnings(hooks, opts.onWarning, opts.seenWarnings);
+  return hooks;
+}
+
+export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> {
+  if (!hooks || !ownedLaunchers.has(hooks.launcher)) return;
+  ownedLaunchers.delete(hooks.launcher);
+  await hooks.launcher.close().catch(() => undefined);
+}
+
+export async function runWithHooksCleanup<T>(
+  hooks: EngineHooks | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } finally {
+    await closeHooks(hooks);
+  }
+}

@@ -54,6 +54,7 @@ import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
+import { closeHooks, openEngineHooksForProject, reportHookWarnings } from "./hooks-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -622,7 +623,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         );
       } finally {
         reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
+        reportHookWarnings(setup.execOpts.hooks, (w) => console.error(sanitizeCliText(w)));
         await setup.execOpts.guides?.close();
+        await closeHooks(setup.execOpts.hooks);
       }
       return { exitCode: out.status === "failed" || out.maintenanceReadOnly ? 1 : 0, output: out };
     }
@@ -671,6 +674,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       const resumeReg = catalog.withMcp(resumeGuideReg, resumeMcp);
       const warnResumeMcp = (w: string): void => console.error(sanitizeCliText(w));
       reportMcpWarnings(resumeMcp, warnResumeMcp);
+      const resumeHooks = openEngineHooksForProject({
+        stateDir,
+        projectRoot,
+        onWarning: warnResumeMcp,
+      });
       const policy = loadProjectPolicy(stateDir, projectRoot, resumeGuideReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
@@ -686,6 +694,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             skills: resumeSkills,
             ...(resumeGuides ? { guides: resumeGuides } : {}),
             ...(resumeMcp ? { mcp: resumeMcp } : {}),
+            ...(resumeHooks ? { hooks: resumeHooks } : {}),
             ...(signal ? { signal } : {}),
             attended: false,
             approvePlan,
@@ -718,7 +727,9 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         );
       } finally {
         reportMcpWarnings(resumeMcp, warnResumeMcp);
+        reportHookWarnings(resumeHooks, warnResumeMcp);
         await resumeGuides?.close();
+        await closeHooks(resumeHooks);
       }
       return { exitCode: res.status === "failed" || res.maintenanceReadOnly ? 1 : 0, output: res };
     }
