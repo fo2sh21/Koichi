@@ -9,6 +9,8 @@ import {
   createQuietLogin,
   loginIdentityKey,
   loginToServer,
+  logoutOfServer,
+  readCurrentLogin,
   type LoginIdentity,
 } from "../src/mcp/login/index.ts";
 import { saveIssuerRecord } from "../src/mcp/login/provider-shared.ts";
@@ -256,5 +258,98 @@ describe("login renewal addresses", () => {
     await q1.renew();
     expect(refreshes).toBe(2);
     expect(await q1.access()).toBe(val("acc", 3));
+  });
+
+  test("fresh renewal metadata replaces or clears the saved revocation address", async () => {
+    const stateDir = makeStateDir();
+    const revokeHits: string[] = [];
+    let phase = 1;
+    let renewRevoke: string | null = null;
+    let authUrl = "";
+    let rounds = 0;
+    const auth = await listen(async (req, res) => {
+      const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      const body = await readBody(req);
+      if (path === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: authUrl,
+          authorization_endpoint: `${authUrl}/authorize`,
+          token_endpoint: `${authUrl}/token`,
+          ...(phase === 1 ? { registration_endpoint: `${authUrl}/register` } : {}),
+          ...(phase === 1 ? { revocation_endpoint: `${authUrl}/old-revoke` } : {}),
+          ...(phase !== 1 && renewRevoke ? { revocation_endpoint: `${authUrl}/${renewRevoke}` } : {}),
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+        return;
+      }
+      if (path === "/register") {
+        const parsed = JSON.parse(body) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "client-revoke-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (path === "/token") {
+        rounds += 1;
+        sendJson(res, 200, {
+          access_token: val("acc", `r${rounds}`),
+          refresh_token: val("ref", `r${rounds}`),
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+        return;
+      }
+      if (path === "/old-revoke" || path === "/new-revoke" || path === "/revoke") {
+        revokeHits.push(path);
+        res.writeHead(200);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    authUrl = auth.url;
+    const mcp = await listen(await protectedResourceHandler(() => authUrl));
+
+    const id: LoginIdentity = { server: "api", address: `${mcp.url}/mcp`, layer: "user" };
+    const keyHash = loginIdentityKey(id);
+    const keychain = new MemoryKeychain();
+    const login = () =>
+      loginToServer({
+        identity: id,
+        fetch: localFetch,
+        keychain,
+        stateDir,
+        confirm: async () => true,
+        open: (url) => driveCallback(url, val("code", 1)),
+      });
+
+    await login();
+    phase = 2;
+    renewRevoke = "new-revoke";
+    const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+    await quiet.renew();
+    expect((await readCurrentLogin(keychain, keyHash))?.issuerRecord.revocationEndpoint).toBe(`${authUrl}/new-revoke`);
+    await logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+    expect(revokeHits.length).toBeGreaterThan(0);
+    expect(revokeHits.every((path) => path === "/new-revoke")).toBe(true);
+
+    revokeHits.length = 0;
+    phase = 1;
+    await login();
+    phase = 2;
+    renewRevoke = null;
+    const quietAgain = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+    await quietAgain.renew();
+    expect((await readCurrentLogin(keychain, keyHash))?.issuerRecord.revocationEndpoint).toBeUndefined();
+    await logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+    expect(revokeHits).toEqual([]);
   });
 });
