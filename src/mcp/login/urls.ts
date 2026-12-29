@@ -43,6 +43,9 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   } catch {
     throw new Error("The server's login details name an invalid server address.");
   }
+  if (parsed.username || parsed.password || parsed.hash || resource.includes("#")) {
+    throw new Error("The server's login details contain an unsupported server address.");
+  }
   if (parsed.origin !== serverUrl.origin) {
     throw new Error("The server's login details do not match this server's address.");
   }
