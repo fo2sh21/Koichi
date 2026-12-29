@@ -2,8 +2,10 @@ import {
   AuthorizationServerMismatchError,
   InsecureTokenEndpointError,
   IssuerMismatchError,
+  RegistrationRejectedError,
   auth,
   validateAuthorizationResponseIssuer,
+  type OAuthDiscoveryState,
 } from "@modelcontextprotocol/client";
 import type { CheckedFetch, KeychainStore } from "../link.ts";
 import { openInBrowser } from "./browser.ts";
@@ -29,6 +31,7 @@ import {
 import {
   assertLoginOriginAllowed,
   assertSafeLoginUrl,
+  cleanMessageText,
   hostsFromOrigins,
   isLoopbackHostname,
   registerSecretFields,
@@ -67,7 +70,28 @@ export interface LoginStateOptions {
   now?: () => number;
 }
 
-function toPlainLoginError(err: unknown, server: string): Error {
+function registrationDeniedMessage(
+  err: unknown,
+  discovery: OAuthDiscoveryState | undefined,
+  server: string,
+): string | undefined {
+  if (!(err instanceof RegistrationRejectedError) || (err.status !== 401 && err.status !== 403)) return undefined;
+  const meta = discovery?.authorizationServerMetadata;
+  const raw = meta?.registration_endpoint ?? meta?.issuer ?? discovery?.authorizationServerUrl;
+  if (typeof raw !== "string") return undefined;
+  let host: string;
+  try {
+    host = cleanMessageText(new URL(raw).host);
+  } catch {
+    return undefined;
+  }
+  if (host.length === 0) return undefined;
+  return `The login service ${host} does not let new apps sign in, so Koichi cannot log in to "${server}".`;
+}
+
+function toPlainLoginError(err: unknown, server: string, discovery?: OAuthDiscoveryState): Error {
+  const registrationMessage = registrationDeniedMessage(err, discovery, server);
+  if (registrationMessage) return new Error(registrationMessage);
   if (err instanceof IssuerMismatchError) {
     return new Error(`Server "${server}" did not confirm its login issuer.`);
   }
@@ -114,7 +138,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
       fetchFn: secretFetch,
       forceReauthorization: true,
     }).catch((err) => {
-      throw toPlainLoginError(err, identity.server);
+      throw toPlainLoginError(err, identity.server, provider.savedDiscoveryState);
     });
 
     if (first === "AUTHORIZED") return;
