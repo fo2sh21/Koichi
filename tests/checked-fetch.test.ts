@@ -1,27 +1,49 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import https from "node:https";
+import net, { type AddressInfo } from "node:net";
 import zlib from "node:zlib";
 import { createCheckedFetch } from "../src/net/checked-fetch.ts";
 import type { LookupEntry } from "../src/net/ssrf.ts";
+import { createTestTlsBundle } from "./tls-fixture.ts";
 
-async function catchError(promise: Promise<unknown>): Promise<Error> {
+async function catchError(promise: Promise<unknown>): Promise<Error & { notSent?: boolean }> {
   try {
     await promise;
   } catch (err) {
-    return err as Error;
+    return err as Error & { notSent?: boolean };
   }
   throw new Error("Expected promise to reject");
 }
 
-const servers: http.Server[] = [];
+function expectNotSent(err: Error & { notSent?: boolean }) {
+  expect(Object.hasOwn(err, "notSent")).toBe(true);
+  expect(err.notSent).toBe(true);
+}
+
+function expectMayHaveSent(err: Error & { notSent?: boolean }) {
+  expect(Object.hasOwn(err, "notSent")).toBe(false);
+}
+
+const servers: Array<http.Server | https.Server | net.Server> = [];
+const tlsBundle = createTestTlsBundle();
+
+async function listen(server: http.Server | https.Server | net.Server): Promise<number> {
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return (server.address() as AddressInfo).port;
+}
 
 async function startServer(handler: http.RequestListener): Promise<{ server: http.Server; port: number; url: string }> {
   const server = http.createServer(handler);
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  const port = await listen(server);
   return { server, port, url: `http://127.0.0.1:${port}` };
+}
+
+async function startHttpsServer(cert: string, priv: string, handler: http.RequestListener): Promise<{ server: https.Server; port: number }> {
+  const server = https.createServer({ cert, key: priv }, handler);
+  const port = await listen(server);
+  return { server, port };
 }
 
 afterEach(async () => {
@@ -38,25 +60,33 @@ describe("createCheckedFetch URL and SSRF checks", () => {
     expect(e1.message).toContain("localhost");
     expect(e1.message).not.toContain("/secret");
     expect(e1.message).not.toContain("k=1");
+    expectNotSent(e1);
 
     const e2 = await catchError(noLoop("http://127.0.0.1:8080/"));
     expect(e2.message).toContain("127.0.0.1");
+    expectNotSent(e2);
 
     const e3 = await catchError(noLoop("http://[::1]:8080/"));
     expect(e3.message).toContain("[::1]");
+    expectNotSent(e3);
 
     const withLoop = createCheckedFetch({ allowLoopback: true });
     const e4 = await catchError(withLoop("http://example.com/path?q=2"));
     expect(e4.message).toContain("example.com");
     expect(e4.message).not.toContain("path");
     expect(e4.message).not.toContain("q=2");
+    expectNotSent(e4);
 
     const e5 = await catchError(withLoop("http://127.0.0.2/"));
     expect(e5.message).toContain("127.0.0.2");
+    expectNotSent(e5);
   });
 
   test("refuses non-http(s) schemes and URL credentials without leaking them", async () => {
     const fn = createCheckedFetch({ allowLoopback: true });
+    const eBad = await catchError(fn("not a url"));
+    expect(eBad.message).toBe("Invalid URL.");
+    expectNotSent(eBad);
     expect((await catchError(fn("file:///etc/passwd"))).message).toMatch(/HTTPS/i);
     expect((await catchError(fn("ftp://files.example/a"))).message).toContain("files.example");
 
@@ -67,6 +97,7 @@ describe("createCheckedFetch URL and SSRF checks", () => {
     expect(credErr.message).not.toContain(fakeUser);
     expect(credErr.message).not.toContain(fakePass);
     expect(credErr.message).not.toContain("/v1");
+    expectNotSent(credErr);
   });
 
   test("refuses private, mixed public/private, and empty DNS answers", async () => {
@@ -74,13 +105,17 @@ describe("createCheckedFetch URL and SSRF checks", () => {
       allowLoopback: false,
       lookup: async () => [{ address: "10.0.0.5", family: 4 }],
     });
-    expect((await catchError(fnPrivate("https://priv.example/a?b=c"))).message).toBe("Blocked address for priv.example.");
+    const privErr = await catchError(fnPrivate("https://priv.example/a?b=c"));
+    expect(privErr.message).toBe("Blocked address for priv.example.");
+    expectNotSent(privErr);
 
     const fnLoop = createCheckedFetch({
       allowLoopback: false,
       lookup: async () => [{ address: "127.0.0.1", family: 4 }],
     });
-    expect((await catchError(fnLoop("https://loop.example/"))).message).toBe("Blocked address for loop.example.");
+    const loopErr = await catchError(fnLoop("https://loop.example/"));
+    expect(loopErr.message).toBe("Blocked address for loop.example.");
+    expectNotSent(loopErr);
 
     const fnMixed = createCheckedFetch({
       allowLoopback: false,
@@ -89,13 +124,17 @@ describe("createCheckedFetch URL and SSRF checks", () => {
         { address: "169.254.169.254", family: 4 },
       ],
     });
-    expect((await catchError(fnMixed("https://mixed.example/"))).message).toBe("Blocked address for mixed.example.");
+    const mixErr = await catchError(fnMixed("https://mixed.example/"));
+    expect(mixErr.message).toBe("Blocked address for mixed.example.");
+    expectNotSent(mixErr);
 
     const fnEmpty = createCheckedFetch({
       allowLoopback: false,
       lookup: async () => [],
     });
-    expect((await catchError(fnEmpty("https://empty.example/"))).message).toBe("Could not resolve empty.example.");
+    const emptyErr = await catchError(fnEmpty("https://empty.example/"));
+    expect(emptyErr.message).toBe("Could not resolve empty.example.");
+    expectNotSent(emptyErr);
   });
 
   test("with allowLoopback, localhost only allows loopback and other hosts stay public-only", async () => {
@@ -206,6 +245,7 @@ describe("createCheckedFetch HTTP behavior", () => {
 
     const err = await catchError(fn(`${url}/start`, { redirect: "error" }));
     expect(err.message).toBe("Redirect refused for 127.0.0.1.");
+    expectMayHaveSent(err);
     expect(targetHits).toBe(0);
   });
 
@@ -254,11 +294,26 @@ describe("createCheckedFetch HTTP behavior", () => {
     expect(received[3]).toEqual({ method: "DELETE", body: "", contentType: "", acceptEncoding: "identity" });
   });
 
-  test("returns null body for 204, 205, and 304", async () => {
+  test("returns null body and destroys the socket for 204, 205, 304, and HEAD", async () => {
+    let closedCount = 0;
+    const expectedSockets: Array<Promise<void>> = [];
     const { url } = await startServer((req, res) => {
+      expectedSockets.push(
+        new Promise<void>((resolve) => {
+          req.socket.on("close", () => {
+            closedCount += 1;
+            resolve();
+          });
+        }),
+      );
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "content-length": "999999" });
+        res.flushHeaders();
+        return;
+      }
       const code = Number(req.url?.slice(1));
       res.writeHead(code);
-      res.end();
+      res.flushHeaders();
     });
 
     const fn = createCheckedFetch({ allowLoopback: true });
@@ -267,6 +322,15 @@ describe("createCheckedFetch HTTP behavior", () => {
       expect(res.status).toBe(status);
       expect(res.body).toBeNull();
     }
+    const headRes = await fn(`${url}/head`, { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    expect(headRes.body).toBeNull();
+
+    await Promise.race([
+      Promise.all(expectedSockets),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("null-body socket did not close")), 2_000)),
+    ]);
+    expect(closedCount).toBe(4);
   });
 
   test("decodes gzip, deflate, and br responses", async () => {
@@ -348,6 +412,7 @@ describe("createCheckedFetch HTTP behavior", () => {
     controller.abort();
     const err = await catchError(nextPromise);
     expect(err.name).toBe("AbortError");
+    expectMayHaveSent(err);
 
     await Promise.race([
       closedPromise,
@@ -388,29 +453,73 @@ describe("createCheckedFetch HTTP behavior", () => {
     const fn = createCheckedFetch({ allowLoopback: true });
     const err = await catchError(fn(`${url}/big-headers`));
     expect(err.message).toBe("Response headers from 127.0.0.1 exceeded 64 KB.");
+    expectMayHaveSent(err);
   });
 
-  test("enforces connect timeout on DNS lookup and server response", async () => {
+  test("connect timeout stops DNS and TLS handshake with notSent, but allows slow responses after connect", async () => {
     const fnSlowDns = createCheckedFetch({
       allowLoopback: false,
-      timeouts: { connectMs: 50 },
+      timeouts: { connectMs: 60 },
       lookup: async () => new Promise(() => {}),
     });
     const dnsErr = await catchError(fnSlowDns("https://slow.example/a?b=c"));
     expect(dnsErr.message).toBe("Connection to slow.example timed out.");
+    expectNotSent(dnsErr);
 
-    const { url } = await startServer(() => {
-      // Intentionally never respond.
+    const stalledSockets: net.Socket[] = [];
+    const stalledTls = net.createServer((socket) => {
+      stalledSockets.push(socket);
     });
-    const fnSlowServer = createCheckedFetch({
+    const stalledPort = await listen(stalledTls);
+    const fnStalledTls = createCheckedFetch({
       allowLoopback: true,
-      timeouts: { connectMs: 50 },
+      timeouts: { connectMs: 80 },
+      ca: tlsBundle.caCert,
+      lookup: async () => [{ address: "127.0.0.1", family: 4 }],
     });
-    const srvErr = await catchError(fnSlowServer(`${url}/hang`));
-    expect(srvErr.message).toBe("Connection to 127.0.0.1 timed out.");
+    const tlsErr = await catchError(fnStalledTls(`https://localhost:${stalledPort}/hang`));
+    for (const s of stalledSockets) s.destroy();
+    expect(tlsErr.message).toBe("Connection to localhost timed out.");
+    expectNotSent(tlsErr);
+
+    const { url } = await startServer((_req, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      }, 180);
+    });
+    const fnSlowAnswer = createCheckedFetch({
+      allowLoopback: true,
+      timeouts: { connectMs: 60 },
+    });
+    const res = await fnSlowAnswer(`${url}/slow-tool`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
   });
 
-  test("aborting during DNS lookup or while waiting for headers rejects with AbortError", async () => {
+  test("marks connect refused as notSent and slow-header abort as possibly sent", async () => {
+    const temp = http.createServer();
+    const deadPort = await listen(temp);
+    await new Promise<void>((resolve) => temp.close(() => resolve()));
+    servers.pop();
+
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const refusedErr = await catchError(fn(`http://127.0.0.1:${deadPort}/`));
+    expect(refusedErr.message).toBe("Connection to 127.0.0.1 failed.");
+    expectNotSent(refusedErr);
+
+    const { url } = await startServer(() => {
+      // Hold connection open after TCP connect without answering.
+    });
+    const ac = new AbortController();
+    const hangPromise = fn(`${url}/hang`, { signal: ac.signal });
+    setTimeout(() => ac.abort(), 50);
+    const abortErr = await catchError(hangPromise);
+    expect(abortErr.name).toBe("AbortError");
+    expectMayHaveSent(abortErr);
+  });
+
+  test("aborting during DNS lookup rejects with AbortError and notSent", async () => {
     const dnsAbort = new AbortController();
     const fnSlowDns = createCheckedFetch({
       allowLoopback: false,
@@ -418,16 +527,46 @@ describe("createCheckedFetch HTTP behavior", () => {
     });
     const dnsPromise = fnSlowDns("https://slow-dns.example/", { signal: dnsAbort.signal });
     setTimeout(() => dnsAbort.abort(), 20);
-    expect((await catchError(dnsPromise)).name).toBe("AbortError");
+    const err = await catchError(dnsPromise);
+    expect(err.name).toBe("AbortError");
+    expectNotSent(err);
+  });
 
-    const { url } = await startServer(() => {
-      // Intentionally never respond.
+  test("verifies TLS certificates against the original hostname, not the resolved IP", async () => {
+    const lookup = async (): Promise<readonly LookupEntry[]> => [{ address: "127.0.0.1", family: 4 }];
+    const fn = createCheckedFetch({ allowLoopback: true, lookup, ca: tlsBundle.caCert });
+
+    const good = await startHttpsServer(tlsBundle.localhostCert, tlsBundle.localhostPriv, (req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end(req.headers.host ?? "");
     });
-    const hdrAbort = new AbortController();
-    const fnHang = createCheckedFetch({ allowLoopback: true });
-    const hdrPromise = fnHang(`${url}/hang`, { signal: hdrAbort.signal });
-    setTimeout(() => hdrAbort.abort(), 20);
-    expect((await catchError(hdrPromise)).name).toBe("AbortError");
+    const okRes = await fn(`https://localhost:${good.port}/ok`);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.text()).toBe(`localhost:${good.port}`);
+
+    const wrongName = await startHttpsServer(tlsBundle.otherNameCert, tlsBundle.otherNamePriv, (_req, res) => {
+      res.writeHead(200);
+      res.end("nope");
+    });
+    const wrongErr = await catchError(fn(`https://localhost:${wrongName.port}/`));
+    expect(wrongErr.message).toBe("Secure connection to localhost failed.");
+    expectNotSent(wrongErr);
+
+    const ipOnly = await startHttpsServer(tlsBundle.ipOnlyCert, tlsBundle.ipOnlyPriv, (_req, res) => {
+      res.writeHead(200);
+      res.end("nope");
+    });
+    const ipErr = await catchError(fn(`https://localhost:${ipOnly.port}/`));
+    expect(ipErr.message).toBe("Secure connection to localhost failed.");
+    expectNotSent(ipErr);
+
+    const selfSigned = await startHttpsServer(tlsBundle.selfSignedCert, tlsBundle.selfSignedPriv, (_req, res) => {
+      res.writeHead(200);
+      res.end("nope");
+    });
+    const selfErr = await catchError(fn(`https://localhost:${selfSigned.port}/`));
+    expect(selfErr.message).toBe("Secure connection to localhost failed.");
+    expectNotSent(selfErr);
   });
 
   test("applies backpressure until consumer reads the stream", async () => {
@@ -480,5 +619,6 @@ describe("createCheckedFetch HTTP behavior", () => {
     const res = await fn(`${url}/trunc-gz`);
     const err = await catchError(res.text());
     expect(err.message).toMatch(/127\.0\.0\.1/);
+    expectMayHaveSent(err);
   });
 });

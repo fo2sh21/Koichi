@@ -1,0 +1,159 @@
+import type http from "node:http";
+import type { Readable, Transform } from "node:stream";
+import zlib from "node:zlib";
+
+export function makeAbortError(): DOMException {
+  return new DOMException("Request aborted.", "AbortError");
+}
+
+export function createDecoders(encodingHeader: string | null): Transform[] | null {
+  if (!encodingHeader) return null;
+  const encodings = encodingHeader
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter((part) => part.length > 0 && part !== "identity");
+  if (encodings.length === 0) return null;
+
+  const decoders: Transform[] = [];
+  for (let i = encodings.length - 1; i >= 0; i--) {
+    const enc = encodings[i]!;
+    if (enc === "gzip" || enc === "x-gzip") {
+      decoders.push(zlib.createGunzip({ flush: zlib.constants.Z_SYNC_FLUSH }));
+    } else if (enc === "deflate") {
+      decoders.push(zlib.createInflate({ flush: zlib.constants.Z_SYNC_FLUSH }));
+    } else if (enc === "br") {
+      decoders.push(zlib.createBrotliDecompress({ flush: zlib.constants.BROTLI_OPERATION_FLUSH }));
+    } else {
+      return null;
+    }
+  }
+  return decoders;
+}
+
+export function buildBodyStream(
+  req: http.ClientRequest,
+  res: http.IncomingMessage,
+  decoders: Transform[],
+  host: string,
+  signal: AbortSignal | undefined,
+): ReadableStream<Uint8Array> {
+  const pipeline: Readable[] = [res, ...decoders];
+  for (let i = 0; i < decoders.length; i++) {
+    pipeline[i]!.pipe(decoders[i]!);
+  }
+  const source: Readable = decoders.length > 0 ? decoders[decoders.length - 1]! : res;
+
+  let finished = false;
+  let reading = false;
+  let onData: ((chunk: Buffer) => void) | undefined;
+  let onEnd: (() => void) | undefined;
+  let onClose: (() => void) | undefined;
+  let onResClose: (() => void) | undefined;
+  let onAborted: (() => void) | undefined;
+  let onAbort: (() => void) | undefined;
+  const errorHandlers: Array<{ stream: Readable; fn: () => void }> = [];
+
+  const detach = () => {
+    signal?.removeEventListener("abort", onAbort!);
+    if (onData) source.removeListener("data", onData);
+    if (onEnd) source.removeListener("end", onEnd);
+    if (onClose) source.removeListener("close", onClose);
+    if (onResClose) res.removeListener("close", onResClose);
+    if (onAborted) res.removeListener("aborted", onAborted);
+    for (const { stream, fn } of errorHandlers) {
+      stream.removeListener("error", fn);
+      // Keep a no-op error listener after detach so destroying the stream cannot raise an uncaught error.
+      stream.on("error", () => {});
+    }
+  };
+
+  const destroyAll = () => {
+    for (let i = pipeline.length - 1; i >= 0; i--) {
+      const s = pipeline[i]!;
+      if (!s.destroyed) s.destroy();
+    }
+    if (req.socket && !req.socket.destroyed) req.socket.destroy();
+    if (!req.destroyed) req.destroy();
+  };
+
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        const fail = (err: Error) => {
+          if (finished) return;
+          finished = true;
+          detach();
+          destroyAll();
+          try {
+            controller.error(err);
+          } catch {}
+        };
+
+        const close = () => {
+          if (finished) return;
+          finished = true;
+          detach();
+          try {
+            controller.close();
+          } catch {}
+        };
+
+        onData = (chunk: Buffer) => {
+          if (finished) return;
+          // Copy out of Node's pooled Buffer slab so callers never share or retain it.
+          const copy = new Uint8Array(chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength));
+          controller.enqueue(copy);
+          if ((controller.desiredSize ?? 0) <= 0) {
+            reading = false;
+            source.pause();
+          }
+        };
+
+        onEnd = close;
+        onAborted = () => fail(new Error(`Connection to ${host} closed unexpectedly.`));
+        onClose = () => {
+          if (finished) return;
+          const cleanEnd = source === res ? res.complete : source.readableEnded;
+          if (cleanEnd) close();
+          else fail(new Error(`Connection to ${host} closed unexpectedly.`));
+        };
+        onResClose = () => {
+          if (finished || source === res || res.complete) return;
+          fail(new Error(`Connection to ${host} closed unexpectedly.`));
+        };
+        onAbort = () => fail(makeAbortError());
+
+        for (const stream of pipeline) {
+          const fn = () => fail(new Error(`Reading response from ${host} failed.`));
+          errorHandlers.push({ stream, fn });
+          stream.on("error", fn);
+        }
+
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+
+        signal?.addEventListener("abort", onAbort, { once: true });
+        res.on("aborted", onAborted);
+        if (source !== res) res.on("close", onResClose);
+        source.on("data", onData);
+        source.pause();
+        source.on("end", onEnd);
+        source.on("close", onClose);
+      },
+      pull() {
+        if (finished || reading) return;
+        reading = true;
+        source.resume();
+      },
+      cancel() {
+        if (finished) return;
+        finished = true;
+        detach();
+        destroyAll();
+      },
+    },
+    { highWaterMark: 1 },
+  );
+}
