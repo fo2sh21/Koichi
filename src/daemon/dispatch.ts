@@ -6,7 +6,7 @@ import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
-import { hasActiveSettleJanitor, waitSessionNotifies, waitSessionSettling } from "./sessions/hook-turns.ts";
+import { hasActiveSettleJanitor, stopSessionHookWork, waitSessionNotifies, waitSessionSettling } from "./sessions/hook-turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { listHeld, respondHeld } from "./sessions/held.ts";
 import type { HeldRespondParams } from "../protocol/held.ts";
@@ -278,6 +278,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     async close(): Promise<void> {
       const closing: Promise<void>[] = [outsideLauncher.close(), closeAllRunMcpSets(opts.db)];
       for (const session of opts.sessions.liveSessions()) {
+        closing.push(stopSessionHookWork(session));
         const mcp = session.mcp;
         if (!mcp) continue;
         session.mcp = undefined;

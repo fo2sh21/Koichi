@@ -54,7 +54,7 @@ import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
-import { closeHooks, openEngineHooksForProject, reportHookWarnings, sendCliOutcomeNotify } from "./hooks-home.ts";
+import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify } from "./hooks-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -618,8 +618,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (setup.policyIgnored) console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`));
       let out;
       try {
-        out = await runWithMcpCleanup(setup.execOpts.mcp, (signal) =>
-          runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts),
+        out = await runWithHooksCleanup(setup.execOpts.hooks, (hookSignal) =>
+          runWithMcpCleanup(setup.execOpts.mcp, (mcpSignal) => {
+            const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
+            return runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts);
+          }),
         );
         await sendCliOutcomeNotify(setup.execOpts.hooks, {
           runId,
@@ -690,19 +693,21 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
       try {
-        res = await runWithMcpCleanup(resumeMcp, (signal) =>
-          resumeGraph(db, runId, {
-            mode: (getFlag("--mode") as "plan" | "build") ?? "build",
-            projectRoot,
-            outsideRootPolicy,
-            alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
-            stateDir,
-            harnessRoot,
-            skills: resumeSkills,
-            ...(resumeGuides ? { guides: resumeGuides } : {}),
-            ...(resumeMcp ? { mcp: resumeMcp } : {}),
-            ...(resumeHooks ? { hooks: resumeHooks } : {}),
-            ...(signal ? { signal } : {}),
+        res = await runWithHooksCleanup(resumeHooks, (hookSignal) =>
+          runWithMcpCleanup(resumeMcp, (mcpSignal) => {
+            const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
+            return resumeGraph(db, runId, {
+              mode: (getFlag("--mode") as "plan" | "build") ?? "build",
+              projectRoot,
+              outsideRootPolicy,
+              alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+              stateDir,
+              harnessRoot,
+              skills: resumeSkills,
+              ...(resumeGuides ? { guides: resumeGuides } : {}),
+              ...(resumeMcp ? { mcp: resumeMcp } : {}),
+              ...(resumeHooks ? { hooks: resumeHooks } : {}),
+              ...(signal ? { signal } : {}),
             attended: false,
             approvePlan,
             approveAmendment,
@@ -724,12 +729,13 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             ...resumeTools,
             registry: resumeReg,
             permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
-            budgetGrant: {
-              ...(grantSteps !== undefined ? { grantSteps } : {}),
-              ...(grantTokens !== undefined ? { grantTokens } : {}),
-              ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
-              ...(notifyOnly ? { notifyOnly: true } : {}),
-            },
+              budgetGrant: {
+                ...(grantSteps !== undefined ? { grantSteps } : {}),
+                ...(grantTokens !== undefined ? { grantTokens } : {}),
+                ...(grantCostUsd !== undefined ? { grantCostUsd } : {}),
+                ...(notifyOnly ? { notifyOnly: true } : {}),
+              },
+            });
           }),
         );
         await sendCliOutcomeNotify(resumeHooks, {

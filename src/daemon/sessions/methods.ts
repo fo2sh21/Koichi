@@ -8,7 +8,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
-import { hasActiveSettleJanitor, stopSessionSettleJanitor, waitSessionSettling } from "./hook-turns.ts";
+import { hasActiveSettleJanitor, stopSessionHookWork, stopSessionSettleJanitor, waitSessionSettling } from "./hook-turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
 import { skillSlashCommands, type SkillSlashCommand } from "./skill-command.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
@@ -162,11 +162,11 @@ export async function handleSessionMethod(
   if (method === "sessions.archive") {
     const p = params as { sessionId: string };
     const existing = deps.sessions.get(p.sessionId);
-    if (existing) await stopSessionSettleJanitor(existing);
     const session = opts.sessions.archive(p.sessionId);
     const mcp = session.mcp;
     session.mcp = undefined;
     await Promise.allSettled([
+      existing ? stopSessionHookWork(existing) : Promise.resolve(),
       deps.outsideLauncher?.stopSession(p.sessionId) ?? Promise.resolve(),
       mcp?.close() ?? Promise.resolve(),
     ]);
@@ -179,7 +179,7 @@ export async function handleSessionMethod(
   if (method === "sessions.delete") {
     const p = params as { sessionId: string };
     const existing = deps.sessions.get(p.sessionId);
-    if (existing) await stopSessionSettleJanitor(existing);
+    if (existing) await stopSessionHookWork(existing);
     const mcp = existing?.mcp;
     const sessionId = opts.sessions.delete(p.sessionId);
     if (existing) existing.mcp = undefined;

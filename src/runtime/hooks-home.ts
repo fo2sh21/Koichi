@@ -175,11 +175,21 @@ export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> 
 
 export async function runWithHooksCleanup<T>(
   hooks: EngineHooks | undefined,
-  fn: () => Promise<T>,
+  fn: (signal?: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  if (!hooks) return fn(undefined);
+  const controller = new AbortController();
+  const stop = (): void => {
+    controller.abort();
+    void closeHooks(hooks);
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   try {
-    return await fn();
+    return await fn(controller.signal);
   } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
     await closeHooks(hooks);
   }
 }
