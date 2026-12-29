@@ -311,6 +311,14 @@ export async function askGuards(
         input,
       });
       if (opts.signal?.aborted) throw abortError(opts.signal);
+      if (result.hash !== use.hash) {
+        return refusal(
+          name,
+          null,
+          "changed",
+          `The guard ${name} changed while it was being started, so this tool call was refused.`,
+        );
+      }
       const answer = parseAnswer(result.stdout);
       if (answer === null) {
         const outputFile = saveOutput(ctx, name, result.stdout);

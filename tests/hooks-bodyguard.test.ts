@@ -375,6 +375,27 @@ describe("askGuards", () => {
     expect(await gone(Number(readFileSync(pidFile, "utf8")))).toBe(true);
   });
 
+  test("a guard that ran with a different hash refuses as changed", async () => {
+    const ws = workspace();
+    const script = scriptFile(ws, "guard.js", answering(`process.stdout.write('{"decision":"allow"}');`));
+    writeUser(ws, { guard: guardEntry(ws, script) });
+    approve(ws, "guard");
+    const otherHash = "f".repeat(64);
+    const fakeLauncher = {
+      async run() {
+        return { stdout: '{"decision":"allow"}', hash: otherHash };
+      },
+    } as unknown as OutsideLauncher;
+    const verdict = await askGuards(open(ws), fakeLauncher, call(), { stateDir: ws.stateDir });
+    expect(verdict.allow).toBe(false);
+    if (!verdict.allow) {
+      expect(verdict.kind).toBe("changed");
+      expect(verdict.hook).toBe("guard");
+      expect(verdict.hash).toBeNull();
+      expect(verdict.detail).toContain("changed");
+    }
+  });
+
   test("no approved matching guard allows without running anything", async () => {
     const ws = workspace();
     const started = join(ws.root, "started");

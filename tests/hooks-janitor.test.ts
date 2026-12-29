@@ -272,6 +272,24 @@ describe("runJanitors", () => {
     expect(await gone(pids.child)).toBe(true);
   });
 
+  test("a janitor that ran with a different hash reports failure with the hash that ran", async () => {
+    const ws = workspace();
+    const script = scriptFile(ws, "tidy.js", READ_STDIN.replace("BODY", ""));
+    writeUser(ws, { tidy: entry(script) });
+    approve(ws, "tidy");
+    const otherHash = "e".repeat(64);
+    const fakeLauncher = {
+      async run() {
+        return { stdout: "", hash: otherHash };
+      },
+    } as unknown as OutsideLauncher;
+    const results = await runJanitors(open(ws), fakeLauncher, event(ws), { stateDir: ws.stateDir });
+    expect(results).toHaveLength(1);
+    expect(results[0]!.ok).toBe(false);
+    expect(results[0]!.hash).toBe(otherHash);
+    expect(results[0]!.detail).toContain("changed");
+  });
+
   test("abort throws instead of returning a result, leaving no process", async () => {
     const ws = workspace();
     const pidFile = join(ws.root, "pid");

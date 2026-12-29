@@ -106,7 +106,7 @@ export async function runJanitors(
     throwIfAborted(opts.signal);
     const name = use.hook.item.name;
     try {
-      await launcher.run(use.hook.item, {
+      const result = await launcher.run(use.hook.item, {
         sessionId: event.session,
         projectRoot: event.project,
         limitMs: use.hook.timeoutMs,
@@ -114,6 +114,15 @@ export async function runJanitors(
         input: payload,
       });
       if (opts.signal?.aborted) throw abortError(opts.signal);
+      if (result.hash !== use.hash) {
+        results.push({
+          name,
+          hash: result.hash,
+          ok: false,
+          detail: `The janitor hook ${name} changed while it was being started.`,
+        });
+        continue;
+      }
       results.push({ name, hash: use.hash, ok: true });
     } catch (e) {
       if (opts.signal?.aborted) throw abortError(opts.signal);
