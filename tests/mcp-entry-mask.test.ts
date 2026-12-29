@@ -1,0 +1,80 @@
+import { describe, expect, test } from "bun:test";
+import { mcpEntryMasker } from "../src/mcp/entry-text.ts";
+import { outsideItem } from "../src/outside/item.ts";
+
+describe("mcpEntryMasker hides configured values in display text", () => {
+  test("masks env, header, Authorization scheme payload and url query values", () => {
+    const authValue = "AuthValue-55667788";
+    const headerLiteral = "HeaderLiteral-99001122";
+    const queryRaw = "QueryValue+WithSpace-3344";
+    const queryPercent = "PercentValue%2FMore-5566";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        {
+          url: `https://api.example.test/mcp?key=${queryRaw}&label=${queryPercent}&empty=`,
+          headers: {
+            Authorization: "Bearer ${API_KEY}",
+            "X-Literal": headerLiteral,
+          },
+        },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, { API_KEY: authValue });
+    const source = [
+      `auth ${authValue}`,
+      `literal header ${headerLiteral}`,
+      `raw query ${queryRaw}`,
+      `decoded query ${decodeURIComponent(queryRaw.replace(/\+/g, " "))}`,
+      `percent query ${decodeURIComponent(queryPercent)}`,
+    ].join(" ");
+    const masked = mask(source);
+    expect(masked).toContain("[REDACTED:VALUE]");
+    for (const value of [
+      authValue,
+      headerLiteral,
+      queryRaw,
+      "QueryValue WithSpace-3344",
+      "PercentValue/More-5566",
+    ]) {
+      expect(masked).not.toContain(value);
+    }
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+  });
+
+  test("referenced and composed header values are masked without hiding unrelated text", () => {
+    const supplied = "Supplied-77889900";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: "https://api.example.test/mcp?mode=full", headers: { "X-Note": "prefix-${NOTE}-suffix" } },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, { NOTE: supplied });
+    const masked = mask(`prefix-${supplied}-suffix and mode=full`);
+    expect(masked).not.toContain(supplied);
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+    expect(mask("nothing hidden here")).toBe("nothing hidden here");
+  });
+
+  test("env values of a command server stay masked", () => {
+    const supplied = "Supplied-Env-77889900";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "local",
+        { command: process.execPath, env: { PLAIN: "PlainValue-123456", NOTE: "${NOTE}", BOTH: "pre-${NOTE}-post" } },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, { NOTE: supplied });
+    const masked = mask(`PlainValue-123456 and ${supplied} and pre-${supplied}-post`);
+    expect(masked).not.toContain("PlainValue-123456");
+    expect(masked).not.toContain(supplied);
+    expect(mask("nothing hidden here")).toBe("nothing hidden here");
+  });
+});

@@ -21,7 +21,49 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Masks only this server's own configured env values (literal, referenced and composed) in its displayed text. */
+function addTemplateValues(raw: string, source: Readonly<Record<string, string | undefined>>, add: (value: string | undefined) => void): string | undefined {
+  for (const part of raw.split(REFERENCE_PART)) {
+    if (part.length > 0 && !REFERENCE_ONLY.test(part)) add(part);
+  }
+  for (const name of referencedVariables(raw)) {
+    add(Object.hasOwn(source, name) ? source[name] : undefined);
+  }
+  try {
+    const filled = fillReferences(raw, source);
+    add(filled);
+    return filled;
+  } catch {
+    return undefined;
+  }
+}
+
+function addUrlQueryValues(url: string, add: (value: string | undefined) => void): void {
+  let search: string;
+  try {
+    search = new URL(url).search;
+  } catch {
+    return;
+  }
+  if (search.length <= 1) return;
+  for (const part of search.slice(1).split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const raw = eq < 0 ? part : part.slice(eq + 1);
+    if (!raw) continue;
+    add(raw);
+    const decoded = (value: string): string | undefined => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return undefined;
+      }
+    };
+    add(decoded(raw.replace(/\+/g, " ")));
+    if (raw.includes("+")) add(decoded(raw));
+  }
+}
+
+/** Masks this server's own configured env, header and url query values (literal, referenced and composed). */
 export function mcpEntryMasker(
   entry: McpServerEntry,
   source: Readonly<Record<string, string | undefined>> = process.env,
@@ -32,16 +74,16 @@ export function mcpEntryMasker(
     if (typeof value === "string" && [...value].length >= minChars) values.add(value);
   };
   for (const raw of Object.values(entry.item.env)) {
-    for (const part of raw.split(REFERENCE_PART)) {
-      if (part.length > 0 && !REFERENCE_ONLY.test(part)) add(part);
-    }
-    for (const name of referencedVariables(raw)) {
-      add(Object.hasOwn(source, name) ? source[name] : undefined);
-    }
-    try {
-      add(fillReferences(raw, source));
-    } catch {}
+    addTemplateValues(raw, source, add);
   }
+  for (const [name, raw] of Object.entries(entry.item.headers)) {
+    const filled = addTemplateValues(raw, source, add);
+    if (filled !== undefined && name.toLowerCase() === "authorization") {
+      const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
+      if (match) add(match[1]!.trim());
+    }
+  }
+  if (entry.item.run.type === "http") addUrlQueryValues(entry.item.run.url, add);
   const forms = new Set<string>();
   for (const value of values) for (const form of encodeForms(value, minChars)) forms.add(form);
   if (forms.size === 0) return (text) => text;
