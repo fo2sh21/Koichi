@@ -135,8 +135,22 @@ function isBlockedIpv6Groups(g: Uint16Array): boolean {
   if ((g[0]! & 0xff00) === 0xff00) return true;
   if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true;
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    const v4 = (((g[6]! << 16) | g[7]!) >>> 0);
+    return isBlockedIpv4Num(v4);
+  }
   if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
     const v4 = (((g[6]! << 16) | g[7]!) >>> 0);
+    return isBlockedIpv4Num(v4);
+  }
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+    const v4 = (((g[6]! << 16) | g[7]!) >>> 0);
+    return isBlockedIpv4Num(v4);
+  }
+  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true;
+  if (g[0] === 0x2001 && g[1] === 0x0000) return true;
+  if (g[0] === 0x2002) {
+    const v4 = (((g[1]! << 16) | g[2]!) >>> 0);
     return isBlockedIpv4Num(v4);
   }
   return false;
@@ -149,6 +163,21 @@ export function isBlockedIp(ip: string): boolean {
   const v6 = parseIpv6(ip);
   if (v6 !== null) return isBlockedIpv6Groups(v6);
   return true;
+}
+
+export function isLoopbackIp(ip: string): boolean {
+  if (typeof ip !== "string" || ip.length === 0) return false;
+  const v4 = parseIpv4(ip);
+  if (v4 !== null) return (v4 >>> 24) === 127;
+  const v6 = parseIpv6(ip);
+  if (v6 === null) return false;
+  if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0 && v6[6] === 0 && v6[7] === 1) {
+    return true;
+  }
+  if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0xffff) {
+    return (v6[6]! >>> 8) === 127;
+  }
+  return false;
 }
 
 function unbracketIpv6(hostname: string): string {

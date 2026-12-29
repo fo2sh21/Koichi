@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isBlockedIp, safeFetch, validateFetchUrl, type FetchTarget, type LookupEntry, type RawFetchResponse } from "../src/net/ssrf.ts";
+import { isBlockedIp, isLoopbackIp, safeFetch, validateFetchUrl, type FetchTarget, type LookupEntry, type RawFetchResponse } from "../src/net/ssrf.ts";
 
 describe("isBlockedIp", () => {
   test("blocks private, loopback, link-local, CGNAT, zero, multicast, and reserved IPv4 addresses", () => {
@@ -53,6 +53,51 @@ describe("isBlockedIp", () => {
     ];
     for (const ip of blocked) {
       expect(isBlockedIp(ip)).toBe(true);
+    }
+  });
+
+  test("blocks NAT64, 6to4, IPv4-compatible, NAT64 local-use, and Teredo IPv6 forms", () => {
+    const blocked = [
+      "::127.0.0.1",
+      "::10.0.0.1",
+      "::169.254.169.254",
+      "::7f00:1",
+      "64:ff9b::127.0.0.1",
+      "64:ff9b::169.254.169.254",
+      "64:ff9b::192.168.1.1",
+      "64:ff9b::7f00:1",
+      "64:ff9b:1::1",
+      "64:ff9b:1::93.184.216.34",
+      "64:ff9b:1:abcd::1",
+      "2002:7f00:0001::1",
+      "2002:0a00:0001::1",
+      "2002:a9fe:a9fe::",
+      "2002:c0a8:0101::1",
+      "2001::1",
+      "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip)).toBe(true);
+    }
+
+    const allowed = [
+      "::93.184.216.34",
+      "64:ff9b::93.184.216.34",
+      "64:ff9b::5db8:d822",
+      "2002:5db8:d822::1",
+      "2001:4860:4860::8888",
+    ];
+    for (const ip of allowed) {
+      expect(isBlockedIp(ip)).toBe(false);
+    }
+  });
+
+  test("identifies loopback IPv4, IPv6, and IPv4-mapped loopback addresses", () => {
+    for (const ip of ["127.0.0.1", "127.0.0.2", "127.255.255.254", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "::ffff:7f00:1"]) {
+      expect(isLoopbackIp(ip)).toBe(true);
+    }
+    for (const ip of ["0.0.0.0", "::", "10.0.0.1", "169.254.169.254", "93.184.216.34", "::ffff:93.184.216.34", "::127.0.0.1", "not-an-ip", ""]) {
+      expect(isLoopbackIp(ip)).toBe(false);
     }
   });
 
