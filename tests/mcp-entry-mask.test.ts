@@ -78,6 +78,25 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     expect(mask("nothing hidden here")).toBe("nothing hidden here");
   });
 
+  test("masks bare query parts and fragments, raw and decoded", () => {
+    const bare = ["BarePart", "Mask", "1234"].join("-");
+    const fragPlain = "Frag Mask Value";
+    const fragEncoded = encodeURIComponent(fragPlain);
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: `https://api.example.test/mcp?${bare}#${fragEncoded}` },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    for (const value of [bare, fragEncoded, fragPlain]) {
+      expect(mask(`seen ${value} here`)).not.toContain(value);
+    }
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {

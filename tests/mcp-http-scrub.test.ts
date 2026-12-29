@@ -39,6 +39,18 @@ describe("scrubber values from headers and addresses", () => {
     expect(hidden(`text BareQuery${"78123456"} text`, `BareQuery${"78123456"}`)).toBe(true);
   });
 
+  test("teaches bare query parts and fragments, raw and decoded", () => {
+    const bare = ["BareQuery", "Secret", "12345678"].join("");
+    const fragPlain = ["Frag", "Secret", "87654321"].join(" ");
+    const fragEncoded = encodeURIComponent(fragPlain);
+    const entry = parseServer({ url: `https://example.test/mcp?${bare}&x=1#${fragEncoded}` });
+    registerMcpEntrySecrets(entry, {});
+    expect(hidden(`text ${bare} text`, bare)).toBe(true);
+    expect(hidden(`text ${fragEncoded} text`, fragEncoded)).toBe(true);
+    expect(hidden(`text ${fragPlain} text`, fragPlain)).toBe(true);
+    expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
+  });
+
   test("a short header value is left alone, matching the env rule", () => {
     const entry = parseServer({ url: "https://example.test/mcp", headers: { "X-Short": "abc1234" } });
     registerMcpEntrySecrets(entry, {});

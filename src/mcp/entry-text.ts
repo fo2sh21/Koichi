@@ -1,3 +1,4 @@
+import { urlSecretValues } from "../outside/config-secrets.ts";
 import { fillReferences, referencedVariables } from "../outside/item.ts";
 import type { McpRemembered, McpResourceInfo, McpServerEntry, McpToolDefinition, McpToolHints } from "./types.ts";
 
@@ -37,30 +38,8 @@ function addTemplateValues(raw: string, source: Readonly<Record<string, string |
   }
 }
 
-function addUrlQueryValues(url: string, add: (value: string | undefined) => void): void {
-  let search: string;
-  try {
-    search = new URL(url).search;
-  } catch {
-    return;
-  }
-  if (search.length <= 1) return;
-  for (const part of search.slice(1).split("&")) {
-    if (!part) continue;
-    const eq = part.indexOf("=");
-    const raw = eq < 0 ? part : part.slice(eq + 1);
-    if (!raw) continue;
-    add(raw);
-    const decoded = (value: string): string | undefined => {
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return undefined;
-      }
-    };
-    add(decoded(raw.replace(/\+/g, " ")));
-    if (raw.includes("+")) add(decoded(raw));
-  }
+function addUrlSecretValues(url: string, add: (value: string | undefined) => void): void {
+  for (const value of urlSecretValues(url)) add(value);
 }
 
 /** Masks this server's own configured env, header and url query values (literal, referenced and composed). */
@@ -94,7 +73,7 @@ export function mcpEntryMasker(
       addTemplateValues(raw, source, add);
     }
   }
-  if (entry.item.run.type === "http") addUrlQueryValues(entry.item.run.url, add);
+  if (entry.item.run.type === "http") addUrlSecretValues(entry.item.run.url, add);
   const forms = new Set<string>();
   for (const value of values) for (const form of encodeForms(value, minChars)) forms.add(form);
   if (forms.size === 0) return (text) => text;
