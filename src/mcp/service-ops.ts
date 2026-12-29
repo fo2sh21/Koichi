@@ -2,6 +2,7 @@ import { TOO_LARGE_CHECK_REASON } from "./check.ts";
 import { mcpCallMayAsk } from "./call-context.ts";
 import type { McpConnections } from "./connections.ts";
 import { isAcceptedByPerson } from "./definitions.ts";
+import { findNeedsLogin } from "./http-helpers.ts";
 import { searchTools } from "./search.ts";
 import {
   checkResourceUri,
@@ -26,9 +27,31 @@ export const MAX_UNANSWERED_CHECK_ATTEMPTS = 3;
 
 const checkAttempts = new WeakMap<object, Map<string, number>>();
 const checkWarnings = new WeakMap<object, Set<string>>();
+const loginWarnings = new WeakMap<object, Map<string, string>>();
 
 export function mcpCheckWarnings(conn: object): string[] {
   return [...(checkWarnings.get(conn) ?? [])];
+}
+
+export function mcpLoginWarnings(conn: object): string[] {
+  return [...(loginWarnings.get(conn)?.values() ?? [])];
+}
+
+function needsLoginText(server: string, callCtx: McpCallContext): string {
+  return mcpCallMayAsk(callCtx)
+    ? `Server "${server}" needs you to log in: run "koichi mcp login ${server}".`
+    : `Server "${server}" was skipped because it needs a login; run "koichi mcp login ${server}".`;
+}
+
+function noteNeedsLogin(conn: McpConnections, server: string, callCtx: McpCallContext): string {
+  const text = needsLoginText(server, callCtx);
+  let map = loginWarnings.get(conn);
+  if (!map) {
+    map = new Map();
+    loginWarnings.set(conn, map);
+  }
+  if (!map.has(server)) map.set(server, text);
+  return text;
 }
 
 function attemptsFor(conn: object): Map<string, number> {
@@ -169,36 +192,43 @@ export async function runMcpCall(
   exec: McpToolExecution,
   callCtx: McpCallContext,
 ): Promise<McpCallResult> {
-  const entry = entries.get(exec.server);
-  if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
-  let live = conn.liveClientFor(callCtx.sessionId, exec.server);
-  if (live) {
-    const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
-    if (currentHash === null || currentHash !== live.itemHash) {
-      await conn.dropClient(callCtx.sessionId, exec.server);
-      if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
-      live = null;
+  try {
+    const entry = entries.get(exec.server);
+    if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
+    let live = conn.liveClientFor(callCtx.sessionId, exec.server);
+    if (live) {
+      const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
+      if (currentHash === null || currentHash !== live.itemHash) {
+        await conn.dropClient(callCtx.sessionId, exec.server);
+        if (currentHash === null) throw new Error(needsApprovalMessage(exec.server, callCtx));
+        live = null;
+      }
     }
+    if (!live) {
+      if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
+      live = await conn.ensureClient(entry, callCtx);
+    }
+    const listing = await live.client.list(callCtx.signal);
+    let remembered = conn.setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
+    remembered = await applyMcpCheck(store, conn, exec.server, live.itemHash, remembered, callCtx);
+    if (exec.isResource) {
+      assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
+      return await live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
+    }
+    const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
+    if (!liveTool || liveTool.defHash !== exec.defHash) {
+      throw new Error("this tool changed since it was looked up; search for it again");
+    }
+    if (liveTool.status === "off") {
+      throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
+    }
+    return await live.client.call(exec.tool, exec.args, callCtx.signal);
+  } catch (err) {
+    if (findNeedsLogin(err)) {
+      return { text: noteNeedsLogin(conn, exec.server, callCtx), isError: false };
+    }
+    throw err;
   }
-  if (!live) {
-    if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
-    live = await conn.ensureClient(entry, callCtx);
-  }
-  const listing = await live.client.list(callCtx.signal);
-  let remembered = conn.setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
-  remembered = await applyMcpCheck(store, conn, exec.server, live.itemHash, remembered, callCtx);
-  if (exec.isResource) {
-    assertResourceAllowed(exec.server, remembered, String(exec.args["uri"] ?? ""));
-    return live.client.readResource(String(exec.args["uri"] ?? ""), callCtx.signal);
-  }
-  const liveTool = remembered.tools.find((t) => t.definition.name === exec.tool);
-  if (!liveTool || liveTool.defHash !== exec.defHash) {
-    throw new Error("this tool changed since it was looked up; search for it again");
-  }
-  if (liveTool.status === "off") {
-    throw new Error(`This tool is turned off: ${liveTool.reason ?? "turned off"}`);
-  }
-  return live.client.call(exec.tool, exec.args, callCtx.signal);
 }
 
 export async function searchMcpServers(input: {
@@ -231,6 +261,7 @@ export async function searchMcpServers(input: {
       try {
         remembered = await listAndRememberMcp(store, conn, entry, callCtx);
       } catch (err) {
+        if (findNeedsLogin(err)) return noteNeedsLogin(conn, entry.item.name, callCtx);
         return `Could not list server "${entry.item.name}": ${shortMcpError(err)}`;
       }
     } else {
@@ -254,6 +285,11 @@ export async function searchMcpServers(input: {
       try {
         rememberedList.push(await listAndRememberMcp(store, conn, entry, callCtx));
       } catch (err) {
+        if (findNeedsLogin(err)) {
+          notes.push(`- ${needsLoginText(entry.item.name, callCtx)}`);
+          noteNeedsLogin(conn, entry.item.name, callCtx);
+          return;
+        }
         notes.push(`- ${entry.item.name}: could not be listed (${shortMcpError(err)})`);
       }
     });
