@@ -7,7 +7,6 @@ import { acceptMcpToolByPerson, openDefinitionStore } from "../mcp/definitions.t
 import { mcpEntryMasker } from "../mcp/entry-text.ts";
 import { hasAuthorizationHeader } from "../mcp/http-helpers.ts";
 import type { CheckedFetch, KeychainStore } from "../mcp/link.ts";
-import { loginState, systemKeychain } from "../mcp/login/index.ts";
 import {
   MCP_NAME_SEPARATOR,
   type McpConfig,
@@ -15,13 +14,13 @@ import {
   type McpServerEntry,
   type McpToolState,
 } from "../mcp/types.ts";
-import { mcpAddressHost, mcpLoginIdentity } from "../mcp/wiring.ts";
+import { mcpAddressHost } from "../mcp/wiring.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, plainLine, type ItemCard } from "../outside/card.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import { EXIT_CODES } from "./exec/exec.ts";
 import { ttyConfirm } from "./land.ts";
-import { mcpLoginCommand, mcpLogoutCommand } from "./mcp-login-command.ts";
+import { mcpLoginCommand, mcpLoginStatusLabel, mcpLogoutCommand } from "./mcp-login-command.ts";
 import { openMcpSetForProject } from "./mcp-home.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
@@ -115,24 +114,6 @@ function fullToolName(server: string, tool: string): string {
   return `${server}${MCP_NAME_SEPARATOR}${tool}`;
 }
 
-async function loginStatusLabel(
-  entry: McpServerEntry,
-  opts: McpCommandOptions,
-): Promise<string> {
-  const keychain = opts.keychain === undefined ? systemKeychain() : opts.keychain;
-  if (!keychain) return "needs login";
-  try {
-    const state = await loginState({
-      identity: mcpLoginIdentity(entry),
-      keychain,
-      ...(opts.now ? { now: opts.now } : {}),
-    });
-    return state === "in" ? "logged in" : state === "expired" ? "login expired" : "needs login";
-  } catch {
-    return "needs login";
-  }
-}
-
 async function listServers(
   config: McpConfig,
   warnings: readonly string[],
@@ -180,7 +161,7 @@ async function listServers(
     const host = mcpAddressHost(item);
     if (host !== undefined) {
       lines.push(`  host: ${machineText(host)}`);
-      if (!hasAuthorizationHeader(item)) lines.push(`  login: ${await loginStatusLabel(entry, opts)}`);
+      if (!hasAuthorizationHeader(item)) lines.push(`  login: ${await mcpLoginStatusLabel(entry, opts)}`);
     }
     const remembered: McpRemembered | undefined = card.hash !== undefined ? store.get(item.name, card.hash) : undefined;
     if (remembered) {
