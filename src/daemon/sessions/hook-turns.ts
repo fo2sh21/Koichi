@@ -17,7 +17,6 @@ interface SettlingJanitor {
   readonly runId: string;
   readonly controller: AbortController;
   readonly promise: Promise<void>;
-  readonly maxTimeoutMs: number;
 }
 
 interface SessionHookState {
@@ -163,17 +162,20 @@ export async function waitSessionSettling(session: SessionRecord, timeoutMs?: nu
   const state = sessionStates.get(session);
   while (state?.settling) {
     const active = state.settling;
-    const cap = Math.min(timeoutMs ?? active.maxTimeoutMs + 1_500, HOOK_MAX_TIMEOUT_MS + 1_500);
+    if (timeoutMs === undefined) {
+      await active.promise;
+      continue;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, cap);
+      timer = setTimeout(resolve, timeoutMs);
     });
     try {
       await Promise.race([active.promise, deadline]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
-    if (timeoutMs !== undefined || state.settling === active) return;
+    return;
   }
 }
 
@@ -238,7 +240,6 @@ export function settleAndNotifyTurnDone(
     return;
   }
   const controller = new AbortController();
-  const maxTimeoutMs = Math.min(approvedTimeoutMs, HOOK_MAX_TIMEOUT_MS);
   const runSettle = async (): Promise<void> => {
     const onWarn = (msg: string, extra?: Record<string, unknown>) => warnSessionJanitor(deps, session, msg, extra, onWarning);
     try {
@@ -320,7 +321,7 @@ export function settleAndNotifyTurnDone(
     }
   };
   const promise = Promise.resolve().then(runSettle).catch(() => undefined);
-  state.settling = { runId, controller, promise, maxTimeoutMs };
+  state.settling = { runId, controller, promise };
 }
 
 export async function waitSessionNotifies(
