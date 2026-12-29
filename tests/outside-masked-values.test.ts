@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { headerSecretParts } from "../src/outside/config-secrets.ts";
+import { headerSecretParts } from "../src/outside/masked-values.ts";
 
 describe("headerSecretParts", () => {
   test("returns what follows a login scheme word", () => {

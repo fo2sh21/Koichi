@@ -4,7 +4,7 @@ import { APP_DIR } from "../core/app-name.ts";
 import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
-import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/masked-values.ts";
 import { envWithoutRoots, inspectItem } from "../outside/inspect.ts";
 import {
   OUTSIDE_ITEM_NAME,

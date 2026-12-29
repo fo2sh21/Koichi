@@ -7,7 +7,7 @@ import {
   type JSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { registerLoadedSecret } from "../core/scrub.ts";
-import { headerSecretParts, urlQuerySecretValues } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlQuerySecretValues } from "../outside/masked-values.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "../outside/item.ts";
 import type { CallLimits } from "../outside/process.ts";
 import { McpNeedsLogin, type McpLogin } from "./link.ts";

@@ -1,4 +1,4 @@
-import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/masked-values.ts";
 import { fillReferences, referencedVariables } from "../outside/item.ts";
 import type { McpRemembered, McpResourceInfo, McpServerEntry, McpToolDefinition, McpToolHints } from "./types.ts";
 
