@@ -135,6 +135,42 @@ describe("isBlockedIp", () => {
     }
   });
 
+  test("blocks special-purpose ranges for 6to4 relay, documentation, benchmarking, and ORCHID", () => {
+    const blocked = [
+      "192.88.99.0",
+      "192.88.99.1",
+      "192.88.99.254",
+      "3fff::1",
+      "3fff:0fff:ffff:ffff:ffff:ffff:ffff:ffff",
+      "2001:2::1",
+      "2001:2:0:ffff:ffff:ffff:ffff:ffff",
+      "2001:10::1",
+      "2001:1f:ffff:ffff:ffff:ffff:ffff:ffff",
+      "2001:20::1",
+      "2001:2f:ffff:ffff:ffff:ffff:ffff:ffff",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip)).toBe(true);
+    }
+    const allowed = [
+      "192.88.98.1",
+      "192.88.100.1",
+      "3fff:1000::1",
+      "2001:2:1::1",
+      "2001:30::1",
+      "2001:4860:4860::8888",
+      "2606:4700:4700::1111",
+    ];
+    for (const ip of allowed) {
+      expect(isBlockedIp(ip)).toBe(false);
+    }
+    expect(validateFetchUrl("https://[3fff::1]/").ok).toBe(false);
+    expect(validateFetchUrl("https://[2001:2::1]/").ok).toBe(false);
+    expect(validateFetchUrl("https://[2001:10::1]/").ok).toBe(false);
+    expect(validateFetchUrl("https://[2001:20::1]/").ok).toBe(false);
+    expect(validateFetchUrl("https://[2606:4700::1111]/").ok).toBe(true);
+  });
+
   test("fails closed on invalid or unparseable IP strings", () => {
     for (const bad of ["", "not-an-ip", "999.0.0.1", "127.0.1", "fe80::1%eth0", "1::2::3", "::ffff:999.1.1.1"]) {
       expect(isBlockedIp(bad)).toBe(true);

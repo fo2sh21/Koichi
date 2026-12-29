@@ -75,6 +75,7 @@ function isBlockedIpv4Num(n: number): boolean {
   if ((n & 0xfffe0000) >>> 0 === 0xc6120000) return true;
   if ((n & 0xffffff00) >>> 0 === 0xc6336400) return true;
   if ((n & 0xffffff00) >>> 0 === 0xcb007100) return true;
+  if ((n & 0xffffff00) >>> 0 === 0xc0586300) return true;
   if ((n & 0xf0000000) >>> 0 === 0xe0000000) return true;
   if ((n & 0xf0000000) >>> 0 === 0xf0000000) return true;
   return false;
@@ -157,6 +158,10 @@ function isBlockedIpv6Groups(g: Uint16Array): boolean {
   }
   if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true;
   if (g[0] === 0x2001 && g[1] === 0x0000) return true;
+  if (g[0] === 0x2001 && g[1] === 0x0002 && g[2] === 0) return true;
+  if (g[0] === 0x2001 && (g[1]! & 0xfff0) === 0x0010) return true;
+  if (g[0] === 0x2001 && (g[1]! & 0xfff0) === 0x0020) return true;
+  if (g[0] === 0x3fff && (g[1]! & 0xf000) === 0) return true;
   if (g[0] === 0x2002) {
     const v4 = (((g[1]! << 16) | g[2]!) >>> 0);
     return isBlockedIpv4Num(v4);
