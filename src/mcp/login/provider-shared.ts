@@ -205,7 +205,7 @@ export function getRevocationEndpoint(metadata: AuthorizationServerMetadata | un
 export function assertMetadataEndpoints(
   metadata: AuthorizationServerMetadata | undefined,
   allowLoopback: boolean,
-  requireAuth = false,
+  needsLoginPage = false,
   authorizationServerUrl?: string | URL,
 ): void {
   if (!metadata) return;
@@ -229,7 +229,7 @@ export function assertMetadataEndpoints(
     const revUrl = assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
     if (issuerUrl) assertSameOriginEndpoint(issuerUrl, revUrl);
   }
-  if (requireAuth || metadata.authorization_endpoint) {
+  if (needsLoginPage || metadata.authorization_endpoint) {
     const authUrl = assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
     if (issuerUrl) assertSameOriginEndpoint(issuerUrl, authUrl);
   }
