@@ -146,15 +146,17 @@ export function automaticShownInFullTools(
   builtins: ReadonlySet<string>,
   warnings: string[],
 ): ToolDef[] | undefined {
-  if (!shownInFullArrayFits(candidates.map((c) => c.def))) return undefined;
   const kept: ShownInFullTool[] = [];
+  const clashWarnings: string[] = [];
   for (const candidate of candidates) {
     if (builtins.has(candidate.name.toLowerCase())) {
-      warnings.push(`${candidate.name}: clashes with a built-in tool, left out`);
+      clashWarnings.push(`${candidate.name}: clashes with a built-in tool, left out`);
       continue;
     }
     kept.push(candidate);
   }
+  if (!shownInFullArrayFits(kept.map((c) => c.def))) return undefined;
+  warnings.push(...clashWarnings);
   return finishShownInFullTools(kept, warnings);
 }
 
