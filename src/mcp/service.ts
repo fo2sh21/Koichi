@@ -221,23 +221,8 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       if (warn) schemaWarnings.add(`${mcpToolFinalName(server, state.definition.name)}: ${built.reason}`);
       return undefined;
     }
-    const wrapped: ToolDef = {
-      ...built.def,
-      run: (args, ctx) => {
-        const entry = entries.get(server);
-        const hash = entry ? conn.cachedApproval(entry) : null;
-        const remembered = hash ? conn.loadRemembered(server, hash) : undefined;
-        const current = remembered?.tools.find((t) => t.definition.name === state.definition.name);
-        if (current && current.status === "on" && current.defHash !== state.defHash) {
-          const fresh = buildTool(server, current, true);
-          if (fresh) return fresh.run(args, ctx);
-        }
-        return built.def.run(args, ctx);
-      },
-    };
-    const stored = Object.freeze(wrapped);
-    toolDefCache.set(cacheKey, stored);
-    return stored;
+    toolDefCache.set(cacheKey, built.def);
+    return built.def;
   };
 
   const buildCachedTool = (server: string, state: McpToolState): ToolDef | undefined => buildTool(server, state, true);

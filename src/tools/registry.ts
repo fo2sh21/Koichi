@@ -142,7 +142,10 @@ export function defaultRegistry(): ToolRegistry {
 }
 
 export function getTool(registry: ToolRegistry, name: string): ToolDef | undefined {
-  return registry.tools.get(name) ?? registry.hidden?.(name);
+  const def = registry.tools.get(name);
+  // A server tool shown in full can change mid-session; permissions must be judged on the definition that will run.
+  if (def?.mcp) return registry.hidden?.(name) ?? def;
+  return def ?? registry.hidden?.(name);
 }
 
 // Test-only; kernel code takes a registry through options.

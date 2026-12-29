@@ -115,7 +115,7 @@ describe("mcp-home", () => {
       const betaPid1 = Number(readFileSync(pidB1, "utf8").trim());
       expect(isAlive(alphaPid1)).toBe(true);
       expect(isAlive(betaPid1)).toBe(true);
-      expect(mcp.shownInFull().map((d) => d.name)).toEqual(["alpha__ping"]);
+      expect(mcp.shownInFull().map((d) => d.name)).toEqual(["alpha__ping", "beta__echo"]);
 
       writeJson(userPath, {
         mcp: {

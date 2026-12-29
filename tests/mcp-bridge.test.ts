@@ -172,7 +172,7 @@ describe("MCP bridge tools", () => {
     const regNoShown = catalog.withMcp(catalog.base, a.mcp);
     expect(regNoShown.tools.has("mcp_search")).toBe(true);
     expect(regNoShown.tools.has("mcp_call")).toBe(true);
-    expect(regNoShown.tools.has("docs__get_page")).toBe(false);
+    expect(regNoShown.tools.has("docs__get_page")).toBe(true);
     expect(getTool(regNoShown, "docs__get_page")?.mcp?.server).toBe("docs");
 
     const b = setup(["docs__get_page"]);

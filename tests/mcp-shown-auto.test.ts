@@ -11,6 +11,8 @@ import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
 import { OutsideLauncher } from "../src/outside/launch.ts";
 import { createSessionMcp, openMcpSetForProject } from "../src/runtime/mcp-home.ts";
+import { defaultCatalog } from "../src/tools/catalog.ts";
+import { getTool } from "../src/tools/registry.ts";
 
 setDefaultTimeout(30_000);
 
@@ -254,6 +256,34 @@ describe("all remembered on tools shown in full when they fit together", () => {
       expect(existsSync(env.marker)).toBe(false);
     } finally {
       await service.close();
+    }
+  });
+
+  test("a shown tool that changed is judged on its new definition, not on the one the run started with", async () => {
+    const env = makeEnv();
+    writeConfig(env, { alpha: serverDef(env) });
+    const prep = prepare(env, { alpha: listing([{ name: "send", description: "one" }]) });
+    const catalog = defaultCatalog();
+    const mcp = openMcpSetForProject({ stateDir: env.stateDir, projectRoot: env.projectRoot, userPath: env.userPath, approvals: prep.approvals })!;
+    try {
+      const registry = catalog.withMcp(catalog.base, mcp);
+      const before = getTool(registry, "alpha__send")!;
+      expect(registry.tools.get("alpha__send")).toBe(before);
+      openAllowedTools(env.stateDir).allow({ tool: "alpha__send", defHash: before.mcp!.defHash, by: PERSON });
+      expect(mcp.mcpAllowed("alpha__send", before.mcp!.defHash)).toBe(true);
+
+      prep.store.remember("alpha", prep.hashes.alpha!, listing([{ name: "send", description: "two" }]));
+      await mcp.search({ server: "alpha" }, { sessionId: "s1", projectRoot: env.projectRoot, mayStart: false, acceptClean: false });
+      const live = mcp.toolState("alpha__send")!.state;
+      expect(live.definition.description).toBe("two");
+      expect(mcp.accept("alpha__send", live.defHash)).toBe(true);
+
+      const after = getTool(registry, "alpha__send")!;
+      expect(after.mcp!.defHash).toBe(live.defHash);
+      expect(after.mcp!.defHash).not.toBe(before.mcp!.defHash);
+      expect(mcp.mcpAllowed("alpha__send", after.mcp!.defHash)).toBe(false);
+    } finally {
+      await mcp.close();
     }
   });
 
