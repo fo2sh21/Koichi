@@ -241,6 +241,41 @@ describe("HttpLink basics: JSON, SSE, legacy, templates, and fetchFor guard", ()
     await c2.close();
   });
 
+  test("releases the body of a 202 notification response and completes the handshake", async () => {
+    let notifications = 0;
+    let bodyBytesSent = 0;
+    const srv = await startServer((req, res) => {
+      if (req.method === "GET") {
+        res.writeHead(405);
+        res.end();
+        return;
+      }
+      if (req.rpc?.["method"] === "notifications/initialized") {
+        notifications += 1;
+        res.writeHead(202, { "content-type": "text/plain", "transfer-encoding": "chunked" });
+        res.flushHeaders();
+        const timer = setInterval(() => {
+          if (res.destroyed) return;
+          const chunk = "x".repeat(64 * 1024);
+          bodyBytesSent += chunk.length;
+          res.write(chunk);
+        }, 20);
+        res.on("close", () => clearInterval(timer));
+        return;
+      }
+      standardReply(req, res, { era: "legacy" });
+    });
+    const start = Date.now();
+    const c = await openHttp(srv.url, { limits: { handshakeTimeoutMs: 1_500, probeTimeoutMs: 1_000 } });
+    const elapsed = Date.now() - start;
+    expect(notifications).toBe(1);
+    expect(elapsed).toBeLessThan(1_000);
+    expect(bodyBytesSent).toBeLessThan(512 * 1024);
+    const out = await c.call("ping", { msg: "after-202" });
+    expect(out.text).toBe("pong:after-202");
+    await c.close();
+  });
+
   test("refuses http item when fetchFor is missing", async () => {
     const srv = await startServer((req, res) => {
       standardReply(req, res);

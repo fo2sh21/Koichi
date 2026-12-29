@@ -428,13 +428,13 @@ export class HttpLink implements McpLink {
 
     if (response.status === 202) {
       this.activeFetches.delete(ac);
+      await response.body?.cancel().catch(() => {});
       if (sendState) {
-        await response.body?.cancel().catch(() => {});
         const msg = "the server accepted the request without answering (HTTP 202)";
         void this.terminate(msg);
         throw new Error(msg);
       }
-      return response;
+      return new Response(null, { status: 202, statusText: response.statusText, headers: response.headers });
     }
     if (!response.body) {
       this.activeFetches.delete(ac);
