@@ -13,8 +13,8 @@ import {
 } from "./contracts.ts";
 import { childEnv } from "./run_cmd/env.ts";
 import { collectGhFileOperands, ghOutsideWrite, isGhSelfConfigWriteTarget, screenGhOperands } from "./gh-files.ts";
-import { foldCommandOutput, RAW_OUTPUT_CAP, renderCapturedBounded } from "./run_cmd/exec.ts";
-import { secretBoundaryLookahead } from "../core/scrub.ts";
+import { foldCommandOutput } from "./run_cmd/exec.ts";
+import { OutputCapture } from "./run_cmd/output-capture.ts";
 import { extractNonFlags, isGhRead } from "./gh-read.ts";
 import { killProcessTree } from "./run_cmd/kill.ts";
 import { resolveExecutable } from "./run_cmd/resolve-exe.ts";
@@ -155,17 +155,7 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
 
   const timeoutMs = (parsed.timeoutSeconds ?? 60) * 1000;
   const env = { ...childEnv(ctx.projectRoot), GH_PROMPT_DISABLED: "1" };
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  let keptBytes = 0;
-  const append = (chunk: Buffer) => {
-    totalBytes += chunk.length;
-    const limit = RAW_OUTPUT_CAP + secretBoundaryLookahead();
-    if (keptBytes >= limit) return;
-    const room = limit - keptBytes;
-    chunks.push(room >= chunk.length ? chunk : chunk.subarray(0, room));
-    keptBytes += Math.min(room, chunk.length);
-  };
+  const capture = new OutputCapture();
 
   let timedOut = false;
   const child = spawn(binRes.file, [...binRes.prefixArgs, ...parsed.args], {
@@ -198,8 +188,8 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
     child.once("close", (code) => resolveDone(code));
   });
 
-  child.stdout?.on("data", append);
-  child.stderr?.on("data", append);
+  capture.attach(child.stdout);
+  capture.attach(child.stderr);
   child.stdout?.on("error", () => undefined);
   child.stderr?.on("error", () => undefined);
 
@@ -221,8 +211,7 @@ async function runGh(args: unknown, ctx: ToolContext): Promise<GhResult> {
     throw spawnError instanceof Error ? spawnError : new Error(String(spawnError));
   }
 
-  const output = renderCapturedBounded(Buffer.concat(chunks));
-  const truncated = totalBytes > RAW_OUTPUT_CAP;
+  const { output, truncated } = capture.finish();
   if (timedOut) {
     return { exitCode: null, output, truncated, timedOut: true };
   }
