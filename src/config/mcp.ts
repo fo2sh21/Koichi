@@ -112,14 +112,12 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
       continue;
     }
     if (rawEntry["disabled"] === true) continue;
-    if (rawEntry["url"] !== undefined || rawEntry["headers"] !== undefined) {
-      errors.push(`${where}: servers reached over the internet are not supported yet`);
-      continue;
-    }
     const entry: Record<string, unknown> = {};
     let purpose: string | undefined;
+    let typeGiven = false;
+    let typeValue: unknown;
     for (const [field, value] of Object.entries(rawEntry)) {
-      if (field === "command" || field === "args" || field === "env") {
+      if (field === "command" || field === "args" || field === "env" || field === "url" || field === "headers") {
         entry[field] = value;
         continue;
       }
@@ -128,9 +126,56 @@ export function parseMcpConfig(path: string, raw: unknown, warnings: string[], l
         else warnings.push(`operator config ${path}: mcp.servers.${name}.purpose is only read from the user file, ignored`);
         continue;
       }
-      if (field === "type" && value === "stdio") continue;
+      if (field === "type") {
+        typeGiven = true;
+        typeValue = value;
+        continue;
+      }
       if (field === "disabled" && value === false) continue;
       warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.${field}" ignored`);
+    }
+    const hasCommand = rawEntry["command"] !== undefined;
+    const hasUrl = rawEntry["url"] !== undefined;
+    if (hasCommand && hasUrl) {
+      errors.push(`${where}: choose either command or url, not both`);
+      continue;
+    }
+    if (rawEntry["headers"] !== undefined && !hasUrl) {
+      errors.push(`${where}: headers can only be used with a url`);
+      continue;
+    }
+    if (rawEntry["args"] !== undefined && !hasCommand) {
+      errors.push(`${where}: args can only be used with a command`);
+      continue;
+    }
+    if (rawEntry["env"] !== undefined && !hasCommand) {
+      errors.push(`${where}: env can only be used with a command`);
+      continue;
+    }
+    if (typeGiven) {
+      if (typeValue === "stdio") {
+        if (!hasCommand) {
+          errors.push(`${where}: type "stdio" needs a command`);
+          continue;
+        }
+      } else if (typeValue === "http" || typeValue === "streamable-http") {
+        if (!hasUrl) {
+          errors.push(`${where}: type "http" needs a url`);
+          continue;
+        }
+      } else if (typeValue === "sse") {
+        if (hasCommand) {
+          warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
+        } else {
+          errors.push(`${where}: the old SSE connection is not supported; use the server's newer address`);
+          continue;
+        }
+      } else if (hasUrl) {
+        errors.push(`${where}: type must be "http" or left out`);
+        continue;
+      } else {
+        warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
+      }
     }
     try {
       const item: OutsideItem = outsideItem("mcp-server", name, entry, source);
@@ -244,6 +289,10 @@ export function loadMcpServers(o: LoadMcpServersOptions): McpConfig {
     o.stateDir !== undefined && isMcpEntryApproved(entry, o.stateDir, o.projectRoot, source),
   );
   return config;
+}
+
+export function mcpServerAddress(entry: McpServerEntry): string | undefined {
+  return entry.item.run.type === "http" ? entry.item.run.url : undefined;
 }
 
 /** True only when a person approved this exact definition as it is on disk now. */
