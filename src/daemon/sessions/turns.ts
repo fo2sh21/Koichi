@@ -445,6 +445,8 @@ async function runTurn(
       }
       restoreUnsent(deps, session, turn);
     }
+  } finally {
+    reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
   }
 }
 
