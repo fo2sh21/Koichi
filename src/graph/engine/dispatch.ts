@@ -40,6 +40,7 @@ import {
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
 import { resolveHookAsk } from "./hook-ask.ts";
+import { runAutoApprove } from "./hook-answer.ts";
 import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
@@ -267,6 +268,16 @@ export async function dispatchSingleTool(
   }
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
+  if (opts.hooks && !verdict.outsideItem && verdict.verdict === "ask") {
+    verdict = await runAutoApprove(rc, verdict, {
+      nodeId,
+      toolName,
+      args: frozenArgs,
+      isMcp: calledDef?.mcp !== undefined,
+      proposalEventId,
+      isVerification: rc.desugared.nodes.get(nodeId)?.kind === "verify",
+    });
+  }
   if (!verdict.outsideItem) {
     verdict = await reviewCall(rc, verdict, {
       nodeId, tool: toolName, args: frozenArgs, toolCallId, proposalEventId, unattended: desugared.tier === "auto",
