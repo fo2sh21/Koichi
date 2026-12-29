@@ -1,4 +1,6 @@
 import {
+  OAuthError,
+  RegistrationRejectedError,
   discoverOAuthServerInfo,
   type AuthorizationServerMetadata,
   type OAuthServerInfo,
@@ -20,7 +22,46 @@ import {
   assertSafeLoginUrl,
   assertSameOriginEndpoint,
   registerSecretFields,
+  registerSecretFieldsFromText,
 } from "./urls.ts";
+
+const OAUTH_ERROR_CODE_PATTERN = /^[a-z_]{1,40}$/;
+
+export function formatSdkLoginError(err: unknown): string | undefined {
+  if (err instanceof RegistrationRejectedError) {
+    const status = Number.isInteger(err.status) && err.status >= 100 && err.status <= 599 ? err.status : undefined;
+    let code: string | undefined;
+    try {
+      const parsed: unknown = JSON.parse(err.body);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const rawCode = (parsed as Record<string, unknown>)["error"];
+        if (typeof rawCode === "string" && OAUTH_ERROR_CODE_PATTERN.test(rawCode)) code = rawCode;
+      }
+    } catch {}
+    if (status !== undefined && code) return `The login server rejected app registration (HTTP ${status}, ${code}).`;
+    if (status !== undefined) return `The login server rejected app registration (HTTP ${status}).`;
+    if (code) return `The login server rejected app registration (${code}).`;
+    return "The login server rejected app registration.";
+  }
+  if (err instanceof OAuthError) {
+    const status = /^HTTP (\d{3}):/.exec(err.message)?.[1];
+    const code = typeof err.code === "string" && OAUTH_ERROR_CODE_PATTERN.test(err.code) ? err.code : undefined;
+    if (status && code) return `The login server rejected the request (HTTP ${status}, ${code}).`;
+    if (status) return `The login server rejected the request (HTTP ${status}).`;
+    if (code) return `The login server rejected the request (${code}).`;
+    return "The login server rejected the request.";
+  }
+  if (
+    err instanceof SyntaxError ||
+    (err instanceof Error && (err.name === "ZodError" || err.message.includes("Raw body:")))
+  ) {
+    const status = err instanceof Error ? /^HTTP (\d{3}):/.exec(err.message)?.[1] : undefined;
+    return status
+      ? `The login server sent an unexpected answer (HTTP ${status}).`
+      : "The login server sent an unexpected answer.";
+  }
+  return undefined;
+}
 
 export const SILENT_LOGGER: SdkLogger = {};
 export const LOGIN_FETCH_TIMEOUT_MS = 30_000;
@@ -101,12 +142,8 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
       const body = isNullBodyStatus(response.status)
         ? null
         : await readBoundedBody(response, controller.signal);
-      const contentType = response.headers.get("content-type") ?? "";
-      if (body && body.byteLength > 0 && contentType.toLowerCase().includes("json")) {
-        try {
-          const parsed: unknown = JSON.parse(Buffer.from(body).toString("utf8"));
-          registerSecretFields(parsed);
-        } catch {}
+      if (body && body.byteLength > 0) {
+        registerSecretFieldsFromText(Buffer.from(body).toString("utf8"));
       }
       const headers = new Headers(response.headers);
       if (headers.has("content-encoding")) {

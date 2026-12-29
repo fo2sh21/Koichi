@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scrubSecretValuesOnlyWithFlag } from "../src/core/scrub.ts";
 import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
 import {
   assertResourceMatchesServer,
@@ -16,6 +17,7 @@ import {
   loginToServer,
   logoutOfServer,
   readEntry,
+  wrapSecretFetch,
   writeEntry,
   type LoginIdentity,
   type LoginIssuerRecord,
@@ -280,5 +282,191 @@ describe("same-origin login endpoints", () => {
     expect(keychain.data.size).toBe(0);
     expect(await loginState({ identity: id, keychain })).toBe("none");
     expect(await readEntry(keychain, keyEntryName(keyHash))).toBeUndefined();
+  });
+});
+
+describe("login error body redaction", () => {
+  test("never leaks raw HTTP 4xx bodies from token or registration responses and registers non-JSON secrets", async () => {
+    const stateDir = makeStateDir();
+    const leakedAccess = fakeVal("acc_nonjson", "1");
+    const leakedRefresh = fakeVal("ref_nonjson", "1");
+    const leakedClient = fakeVal("cs_nonjson", "1");
+    const leakedReg = fakeVal("cs_reg", "2");
+    const leakedForm = fakeVal("acc_form", "3");
+
+    const wrapped = wrapSecretFetch(
+      async () =>
+        new Response(`access_token=${leakedForm}&other=ok`, {
+          status: 400,
+          headers: { "content-type": "text/plain" },
+        }),
+      { allowLoopback: true },
+    );
+    await wrapped("http://127.0.0.1:9/token");
+    expect(scrubSecretValuesOnlyWithFlag(`saw ${leakedForm}`).out).not.toContain(leakedForm);
+
+    const tokenAuth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: tokenAuth.url,
+          authorization_endpoint: `${tokenAuth.url}/authorize`,
+          token_endpoint: `${tokenAuth.url}/token`,
+          registration_endpoint: `${tokenAuth.url}/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-redact-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (req.url === "/token") {
+        await readBody(req);
+        const body = JSON.stringify({
+          access_token: leakedAccess,
+          refresh_token: leakedRefresh,
+          client_secret: leakedClient,
+          error_description: "should-never-appear",
+        });
+        res.writeHead(400, { "Content-Type": "text/plain", "Content-Length": String(Buffer.byteLength(body)) });
+        res.end(body);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const tokenMcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: tokenMcp.url, authorization_servers: [tokenAuth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const tokenErr = await catchError(
+      loginToServer({
+        identity: { server: "api", address: tokenMcp.url, layer: "user" },
+        fetch: localFetch,
+        keychain: new MemoryKeychain(),
+        stateDir,
+        confirm: async () => true,
+        open: (url) => driveCallback(url, fakeVal("code", "err1"), tokenAuth.url),
+      }),
+    );
+    expect(tokenErr?.message).toBe("The login server rejected the request (HTTP 400, server_error).");
+    expect(tokenErr?.message).not.toContain(leakedAccess);
+    expect(tokenErr?.message).not.toContain(leakedRefresh);
+    expect(tokenErr?.message).not.toContain(leakedClient);
+    expect(tokenErr?.message).not.toContain("should-never-appear");
+    expect(scrubSecretValuesOnlyWithFlag(`saw ${leakedAccess}`).out).not.toContain(leakedAccess);
+
+    const regAuth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: regAuth.url,
+          authorization_endpoint: `${regAuth.url}/authorize`,
+          token_endpoint: `${regAuth.url}/token`,
+          registration_endpoint: `${regAuth.url}/register`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        await readBody(req);
+        const body = JSON.stringify({
+          error: "invalid_client_metadata",
+          client_secret: leakedReg,
+          error_description: "hidden-reg-desc",
+        });
+        res.writeHead(400, { "Content-Type": "text/plain", "Content-Length": String(Buffer.byteLength(body)) });
+        res.end(body);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const regMcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: regMcp.url, authorization_servers: [regAuth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const regErr = await catchError(
+      loginToServer({
+        identity: { server: "api", address: regMcp.url, layer: "user" },
+        fetch: localFetch,
+        keychain: new MemoryKeychain(),
+        stateDir,
+        confirm: async () => true,
+        open: async () => {},
+      }),
+    );
+    expect(regErr?.message).toBe(
+      "The login server rejected app registration (HTTP 400, invalid_client_metadata).",
+    );
+    expect(regErr?.message).not.toContain(leakedReg);
+    expect(regErr?.message).not.toContain("hidden-reg-desc");
+    expect(scrubSecretValuesOnlyWithFlag(`saw ${leakedReg}`).out).not.toContain(leakedReg);
+  });
+
+  test("drops non-standard OAuth error codes and descriptions from error messages", async () => {
+    const stateDir = makeStateDir();
+    const auth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: auth.url,
+          authorization_endpoint: `${auth.url}/authorize`,
+          token_endpoint: `${auth.url}/token`,
+          registration_endpoint: `${auth.url}/register`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        await readBody(req);
+        sendJson(res, 400, { error: "BAD-CODE-WITH-CAPS!", error_description: "secret desc" });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const mcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: mcp.url, authorization_servers: [auth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const err = await catchError(
+      loginToServer({
+        identity: { server: "api", address: mcp.url, layer: "user" },
+        fetch: localFetch,
+        keychain: new MemoryKeychain(),
+        stateDir,
+        confirm: async () => true,
+        open: async () => {},
+      }),
+    );
+    expect(err?.message).toBe("The login server rejected app registration (HTTP 400).");
+    expect(err?.message).not.toContain("BAD-CODE");
+    expect(err?.message).not.toContain("secret desc");
   });
 });

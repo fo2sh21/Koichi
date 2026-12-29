@@ -77,6 +77,18 @@ export function assertUsableLoginValues(tokens: StoredOAuthTokens): void {
   }
 }
 
+const SECRET_FIELD_NAMES = [
+  "access_token",
+  "refresh_token",
+  "id_token",
+  "client_secret",
+  "code",
+  "code_verifier",
+  "state",
+] as const;
+
+const SECRET_FIELD_SET = new Set<string>(SECRET_FIELD_NAMES);
+
 export function registerSecretFields(value: unknown): void {
   if (typeof value === "string") {
     registerLoadedSecret(value);
@@ -84,17 +96,25 @@ export function registerSecretFields(value: unknown): void {
   }
   if (!value || typeof value !== "object") return;
   const obj = value as Record<string, unknown>;
-  for (const key of [
-    "access_token",
-    "refresh_token",
-    "id_token",
-    "client_secret",
-    "code",
-    "code_verifier",
-    "state",
-  ]) {
+  for (const key of SECRET_FIELD_NAMES) {
     const field = obj[key];
     if (typeof field === "string" && field.length > 0) registerLoadedSecret(field);
+  }
+}
+
+export function registerSecretFieldsFromText(text: string): void {
+  if (text.length === 0) return;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    registerSecretFields(parsed);
+  } catch {}
+  if (text.includes("=")) {
+    try {
+      const params = new URLSearchParams(text);
+      for (const [key, value] of params.entries()) {
+        if (SECRET_FIELD_SET.has(key) && value.length > 0) registerLoadedSecret(value);
+      }
+    } catch {}
   }
 }
 

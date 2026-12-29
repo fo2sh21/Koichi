@@ -19,6 +19,7 @@ import {
   type LoginKeyRecord,
 } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
+import { formatSdkLoginError } from "./provider-shared.ts";
 import {
   createInteractiveProvider,
   readCurrentLogin,
@@ -74,6 +75,8 @@ function toPlainLoginError(err: unknown, server: string): Error {
   if (err instanceof InsecureTokenEndpointError) {
     return new Error(`The login server for "${server}" does not use HTTPS.`);
   }
+  const sdkMessage = formatSdkLoginError(err);
+  if (sdkMessage) return new Error(sdkMessage);
   return new Error(scrubErrorMessage(err, `Could not log in to "${server}".`));
 }
 

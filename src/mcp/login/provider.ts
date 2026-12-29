@@ -14,6 +14,7 @@ import {
   clearCurrentIssuer,
   discoverCheckedServerInfo,
   expiresAtFromTokens,
+  formatSdkLoginError,
   getRevocationEndpoint,
   readCurrentLogin,
   saveIssuerRecord,
@@ -119,6 +120,8 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       if (err instanceof InsecureTokenEndpointError) {
         throw new Error(`The login server for "${opts.identity.server}" does not use HTTPS.`);
       }
+      const sdkMessage = formatSdkLoginError(err);
+      if (sdkMessage) throw new Error(sdkMessage);
       throw new Error(scrubErrorMessage(err, `Could not reach the login server for "${opts.identity.server}".`));
     }
 
@@ -167,6 +170,8 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       if (err instanceof InsecureTokenEndpointError) {
         throw new Error(`The login server for "${opts.identity.server}" does not use HTTPS.`);
       }
+      const sdkMessage = formatSdkLoginError(err);
+      if (sdkMessage) throw new Error(sdkMessage);
       throw new Error(scrubErrorMessage(err, `Could not renew login for "${opts.identity.server}".`));
     }
 
