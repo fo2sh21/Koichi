@@ -67,7 +67,7 @@ function isCodeFile(abs: string): boolean {
 }
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
-const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
+const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--with-requirements|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
 const TS_NODE_VALUE_FLAGS = new Set(["--project", "-P", "--compiler-options", "-O", "--ignore"]);
 
 function isInlineFlag(program: string, arg: string): boolean {
@@ -75,6 +75,19 @@ function isInlineFlag(program: string, arg: string): boolean {
   if (/^(?:pythonw?[\d.]*t?|py)$/.test(program)) return arg === "-c" || arg === "-m";
   if (program === "ruby" || program === "perl") return arg === "-e" || arg === "-E";
   return program === "php" && arg === "-r";
+}
+
+function uvScriptArg(args: readonly string[]): string | undefined {
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--") return args[i + 1];
+    if (arg.startsWith("-") && arg.length > 1) {
+      if (!arg.includes("=") && VALUE_FLAG.test(arg) && !/^-[A-Za-z].+/.test(arg)) i++;
+      continue;
+    }
+    return arg;
+  }
+  return undefined;
 }
 const PACKAGE_SCHEME = /^(?:npm|jsr|github|gitlab|bitbucket|git\+|https?|workspace|catalog|patch|portal|link):/i;
 const LOADER_ENV_NAMES = new Set([
@@ -391,8 +404,9 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
-  if (programName(command) === "uv" && args[0] === "run" && args[1]) {
-    const script = namedPath(args[1], item.projectRoot);
+  const uvScript = programName(command) === "uv" && args[0] === "run" ? uvScriptArg(args) : undefined;
+  if (uvScript) {
+    const script = namedPath(uvScript, item.projectRoot);
     if (script?.state === "file" && hasUvScriptDependencies(script.abs)) {
       const problem = `${script.label} lists packages in its # /// script header that cannot be checked`;
       if (item.layer !== "user") throw new OutsideItemError(`${problem}; a project item must name one`);
