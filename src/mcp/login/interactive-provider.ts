@@ -8,26 +8,27 @@ import {
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import type { KeychainStore } from "../link.ts";
-import { readEntry } from "./entries.ts";
-import {
-  issuerEntryName,
-  issuerKeyHash,
-  loginIdentityKey,
-  type LoginIdentity,
-  type LoginIssuerRecord,
-} from "./identity.ts";
+import { loginIdentityKey, type LoginIdentity, type LoginIssuerRecord } from "./identity.ts";
 import {
   SILENT_LOGGER,
   assertMetadataEndpoints,
   expiresAtFromTokens,
   getRevocationEndpoint,
   saveIssuerRecord,
+  withLoginLock,
 } from "./provider-shared.ts";
-import { assertResourceMatchesServer, assertSafeLoginUrl, registerSecretFields } from "./urls.ts";
+import {
+  assertResourceMatchesServer,
+  assertSafeLoginUrl,
+  assertUsableLoginValues,
+  isLoopbackHostname,
+  registerSecretFields,
+} from "./urls.ts";
 
 export interface InteractiveProviderOptions {
   identity: LoginIdentity;
   keychain: KeychainStore;
+  stateDir: string;
   redirectUrl: string;
   state: string;
   now?: () => number;
@@ -40,6 +41,8 @@ export interface InteractiveLoginProvider extends OAuthClientProvider {
 }
 
 export function createInteractiveProvider(opts: InteractiveProviderOptions): InteractiveLoginProvider {
+  const serverUrl = assertSafeLoginUrl(opts.identity.address, "The server address", true);
+  const allowLoopback = isLoopbackHostname(serverUrl.hostname);
   const keyHash = loginIdentityKey(opts.identity);
   const now = opts.now ?? Date.now;
   let verifier: string | undefined;
@@ -76,46 +79,29 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       registerSecretFields(opts.state);
       return opts.state;
     },
-    async clientInformation(ctx?: OAuthClientInformationContext) {
-      if (ctx) {
-        const mem = clientsByIssuer.get(ctx.issuer);
-        if (mem) return mem;
-        const stored = await readEntry<LoginIssuerRecord>(
-          opts.keychain,
-          issuerEntryName(keyHash, issuerKeyHash(ctx.issuer)),
-        );
-        if (stored?.v === 1 && stored.issuer === ctx.issuer && stored.client) {
-          registerSecretFields(stored.client);
-          return stored.client;
-        }
-      }
-      return undefined;
+    // Always register a fresh client for this login's redirect port and path.
+    clientInformation(ctx?: OAuthClientInformationContext) {
+      if (!ctx) return undefined;
+      return clientsByIssuer.get(ctx.issuer);
     },
     saveClientInformation(info: StoredOAuthClientInformation, ctx?: OAuthClientInformationContext) {
       registerSecretFields(info);
       const issuer = ctx?.issuer ?? info.issuer;
       if (issuer) clientsByIssuer.set(issuer, { ...info, issuer });
     },
-    async tokens(ctx?: OAuthClientInformationContext) {
-      if (!ctx) return undefined;
-      const stored = await readEntry<LoginIssuerRecord>(
-        opts.keychain,
-        issuerEntryName(keyHash, issuerKeyHash(ctx.issuer)),
-      );
-      if (stored?.v === 1 && stored.issuer === ctx.issuer && stored.tokens) {
-        registerSecretFields(stored.tokens);
-        return stored.tokens;
-      }
+    tokens() {
       return undefined;
     },
     async saveTokens(tokens: StoredOAuthTokens, ctx?: OAuthClientInformationContext) {
       registerSecretFields(tokens);
+      assertUsableLoginValues(tokens);
       const issuer =
         ctx?.issuer ??
         tokens.issuer ??
         discovery?.authorizationServerMetadata?.issuer ??
         discovery?.authorizationServerUrl;
       if (!issuer) throw new Error("The login server did not confirm its identity.");
+      assertSafeLoginUrl(issuer, "The login server address", allowLoopback);
       const expectedIssuer = discovery?.authorizationServerMetadata?.issuer ?? discovery?.authorizationServerUrl;
       if (expectedIssuer && issuer !== expectedIssuer) {
         throw new AuthorizationServerMismatchError(expectedIssuer, issuer);
@@ -139,10 +125,10 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
           ? { authorizationResponseIssParameterSupported: meta.authorization_response_iss_parameter_supported }
           : {}),
       };
-      await saveIssuerRecord(opts.keychain, keyHash, record);
+      await withLoginLock(opts.stateDir, keyHash, () => saveIssuerRecord(opts.keychain, keyHash, record));
     },
     redirectToAuthorization(authorizationUrl: URL) {
-      const safe = assertSafeLoginUrl(authorizationUrl, "The login page address");
+      const safe = assertSafeLoginUrl(authorizationUrl, "The login page address", allowLoopback);
       if (safe.searchParams.get("code_challenge_method") !== "S256" || !safe.searchParams.get("code_challenge")) {
         throw new Error("The login server did not enable PKCE S256.");
       }
@@ -163,8 +149,8 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
       return resourceUrl;
     },
     saveDiscoveryState(state: OAuthDiscoveryState) {
-      assertSafeLoginUrl(state.authorizationServerUrl, "The login server address");
-      assertMetadataEndpoints(state.authorizationServerMetadata, true);
+      assertSafeLoginUrl(state.authorizationServerUrl, "The login server address", allowLoopback);
+      assertMetadataEndpoints(state.authorizationServerMetadata, allowLoopback, true);
       discovery = state;
     },
     discoveryState() {

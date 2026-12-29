@@ -14,23 +14,108 @@ import {
   type LoginIssuerRecord,
   type LoginKeyRecord,
 } from "./identity.ts";
+import { withAsyncStateLock } from "./lock.ts";
 import { assertResourceMatchesServer, assertSafeLoginUrl, registerSecretFields } from "./urls.ts";
 
 export const SILENT_LOGGER: SdkLogger = {};
+export const LOGIN_FETCH_TIMEOUT_MS = 30_000;
+const MAX_LOGIN_RESPONSE_BYTES = 1024 * 1024;
 const MAX_ISSUERS_TRACKED = 16;
 
-export function wrapSecretFetch(baseFetch: CheckedFetch): CheckedFetch {
-  return async (url, init) => {
-    const safeUrl = assertSafeLoginUrl(url, "The login request address");
-    const response = await baseFetch(safeUrl, init);
-    const contentType = response.headers.get("content-type") ?? "";
-    if (contentType.toLowerCase().includes("json")) {
-      try {
-        const cloned = await response.clone().json();
-        registerSecretFields(cloned);
-      } catch {}
+export interface SecretFetchOptions {
+  allowLoopback?: boolean;
+  timeoutMs?: number;
+}
+
+export function withLoginLock<T>(stateDir: string, keyHash: string, fn: () => Promise<T>): Promise<T> {
+  return withAsyncStateLock(
+    stateDir,
+    `mcp-login-${keyHash.slice(0, 16)}.lock`,
+    "another Koichi process is updating this login; try again in a moment",
+    fn,
+  );
+}
+
+async function readBoundedBody(response: Response, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      if (signal.aborted) throw signal.reason ?? new Error("the login request timed out");
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_LOGIN_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error("the login server sent too much data");
+      }
+      chunks.push(value);
     }
-    return response;
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function isNullBodyStatus(status: number): boolean {
+  return status === 101 || status === 204 || status === 205 || status === 304;
+}
+
+export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOptions = {}): CheckedFetch {
+  const allowLoopback = opts.allowLoopback ?? true;
+  const timeoutMs = opts.timeoutMs ?? LOGIN_FETCH_TIMEOUT_MS;
+  return async (url, init) => {
+    const safeUrl = assertSafeLoginUrl(url, "The login request address", allowLoopback);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error("the login server did not answer in time"));
+    }, timeoutMs);
+    timer.unref?.();
+    const callerSignal = init?.signal ?? undefined;
+    const onCallerAbort = () => {
+      controller.abort(callerSignal?.reason ?? new Error("login request was cancelled"));
+    };
+    if (callerSignal?.aborted) {
+      clearTimeout(timer);
+      onCallerAbort();
+      throw controller.signal.reason;
+    }
+    callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
+    try {
+      const response = await baseFetch(safeUrl, { ...init, signal: controller.signal });
+      const body = isNullBodyStatus(response.status)
+        ? null
+        : await readBoundedBody(response, controller.signal);
+      const contentType = response.headers.get("content-type") ?? "";
+      if (body && body.byteLength > 0 && contentType.toLowerCase().includes("json")) {
+        try {
+          const parsed: unknown = JSON.parse(Buffer.from(body).toString("utf8"));
+          registerSecretFields(parsed);
+        } catch {}
+      }
+      const headers = new Headers(response.headers);
+      if (headers.has("content-encoding")) {
+        headers.delete("content-encoding");
+        headers.delete("content-length");
+      }
+      return new Response(body, { status: response.status, statusText: response.statusText, headers });
+    } catch (err) {
+      if (timedOut) throw new Error("the login server did not answer in time");
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    }
   };
 }
 
@@ -51,33 +136,38 @@ export function getRevocationEndpoint(metadata: AuthorizationServerMetadata | un
   return typeof metadata.revocation_endpoint === "string" ? metadata.revocation_endpoint : undefined;
 }
 
-export function assertMetadataEndpoints(metadata: AuthorizationServerMetadata | undefined, requireAuth = false): void {
+export function assertMetadataEndpoints(
+  metadata: AuthorizationServerMetadata | undefined,
+  allowLoopback: boolean,
+  requireAuth = false,
+): void {
   if (!metadata) return;
   if (metadata.token_endpoint) {
-    assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint");
+    assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint", allowLoopback);
   }
   if (metadata.registration_endpoint) {
-    assertSafeLoginUrl(metadata.registration_endpoint, "The login server's registration endpoint");
+    assertSafeLoginUrl(metadata.registration_endpoint, "The login server's registration endpoint", allowLoopback);
   }
   const revocationEndpoint = getRevocationEndpoint(metadata);
   if (revocationEndpoint) {
-    assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint");
+    assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
   }
   if (requireAuth || metadata.authorization_endpoint) {
-    assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address");
+    assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
   }
 }
 
 export async function discoverCheckedServerInfo(
   serverUrl: URL,
   fetchFn: CheckedFetch,
+  allowLoopback: boolean,
 ): Promise<OAuthServerInfo> {
   const info = await discoverOAuthServerInfo(serverUrl, { fetchFn });
   if (info.resourceMetadata?.resource !== undefined) {
     assertResourceMatchesServer(serverUrl, info.resourceMetadata.resource);
   }
-  assertSafeLoginUrl(info.authorizationServerUrl, "The login server address");
-  assertMetadataEndpoints(info.authorizationServerMetadata);
+  assertSafeLoginUrl(info.authorizationServerUrl, "The login server address", allowLoopback);
+  assertMetadataEndpoints(info.authorizationServerMetadata, allowLoopback);
   return info;
 }
 

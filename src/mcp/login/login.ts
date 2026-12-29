@@ -22,9 +22,15 @@ import { requireKeychain } from "./keychain.ts";
 import {
   createInteractiveProvider,
   readCurrentLogin,
+  withLoginLock,
   wrapSecretFetch,
 } from "./provider.ts";
-import { assertSafeLoginUrl, registerSecretFields, scrubErrorMessage } from "./urls.ts";
+import {
+  assertSafeLoginUrl,
+  isLoopbackHostname,
+  registerSecretFields,
+  scrubErrorMessage,
+} from "./urls.ts";
 
 const REVOKE_TIMEOUT_MS = 5_000;
 
@@ -35,11 +41,11 @@ export interface LoginToServerOptions {
   address?: string;
   fetch: CheckedFetch;
   keychain: KeychainStore | null;
+  stateDir: string;
   confirm: (host: string, address: string) => Promise<boolean>;
   open?: (url: URL) => Promise<void>;
   say?: (message: string) => void;
   signal?: AbortSignal;
-  stateDir?: string;
   now?: () => number;
   callbackTimeoutMs?: number;
 }
@@ -48,6 +54,7 @@ export interface LogoutOfServerOptions {
   identity: LoginIdentity;
   fetch: CheckedFetch;
   keychain: KeychainStore | null;
+  stateDir: string;
 }
 
 export interface LoginStateOptions {
@@ -74,8 +81,9 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
   if (opts.signal?.aborted) throw new Error("Login was cancelled.");
   const address = opts.address ?? opts.identity.address;
   const identity: LoginIdentity = { ...opts.identity, address };
-  const serverUrl = assertSafeLoginUrl(address, "The server address");
-  const secretFetch = wrapSecretFetch(opts.fetch);
+  const serverUrl = assertSafeLoginUrl(address, "The server address", true);
+  const allowLoopback = isLoopbackHostname(serverUrl.hostname);
+  const secretFetch = wrapSecretFetch(opts.fetch, { allowLoopback });
   const openFn = opts.open ?? ((url: URL) => openInBrowser(url, { projectRoot: opts.identity.projectRoot }));
 
   const state = generateLoginState();
@@ -89,6 +97,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     const provider = createInteractiveProvider({
       identity,
       keychain,
+      stateDir: opts.stateDir,
       redirectUrl: callback.redirectUrl,
       state,
       ...(opts.now ? { now: opts.now } : {}),
@@ -108,10 +117,26 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
       throw new Error(`Server "${identity.server}" did not provide a login page address.`);
     }
 
-    const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address");
+    const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address", allowLoopback);
     // URL.hostname already produces punycode (xn--) ASCII form.
     const host = safeAuthUrl.hostname;
-    const approved = await opts.confirm(host, safeAuthUrl.href);
+    const confirmPromise = Promise.resolve().then(() => opts.confirm(host, safeAuthUrl.href));
+    confirmPromise.catch(() => {});
+    let confirmFinished = false;
+    const earlyFailure = callback.wait().then(
+      (res) => {
+        if (confirmFinished) return false;
+        throw new Error(
+          res.error ? formatCallbackError(res.error, res.errorDescription) : "Login listener closed before confirmation.",
+        );
+      },
+      (err) => {
+        if (confirmFinished) return false;
+        throw err;
+      },
+    );
+    const approved = await Promise.race([confirmPromise, earlyFailure]);
+    confirmFinished = true;
     if (!approved) throw new Error("Login was cancelled.");
     if (opts.signal?.aborted) throw new Error("Login was cancelled.");
 
@@ -156,11 +181,15 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
   }
 }
 
-async function revokeBestEffort(fetchFn: CheckedFetch, record: LoginIssuerRecord): Promise<void> {
+async function revokeBestEffort(
+  fetchFn: CheckedFetch,
+  record: LoginIssuerRecord,
+  allowLoopback: boolean,
+): Promise<void> {
   if (!record.revocationEndpoint) return;
   let endpoint: URL;
   try {
-    endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint");
+    endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint", allowLoopback);
   } catch {
     return;
   }
@@ -192,25 +221,37 @@ async function revokeBestEffort(fetchFn: CheckedFetch, record: LoginIssuerRecord
 export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<void> {
   const keychain = requireKeychain(opts.keychain);
   const keyHash = loginIdentityKey(opts.identity);
-  const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-  const issuerHashes = new Set<string>();
-  if (keyRecord?.v === 1) {
-    for (const hash of keyRecord.issuers) {
-      if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+  const allowLoopback = (() => {
+    try {
+      return isLoopbackHostname(new URL(opts.identity.address).hostname);
+    } catch {
+      return false;
     }
-    if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
+  })();
+
+  const snapshot = await readCurrentLogin(keychain, keyHash);
+  if (snapshot) {
+    await revokeBestEffort(opts.fetch, snapshot.issuerRecord, allowLoopback);
   }
 
-  const current = await readCurrentLogin(keychain, keyHash);
-  if (current) {
-    issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
-    await revokeBestEffort(opts.fetch, current.issuerRecord);
-  }
+  await withLoginLock(opts.stateDir, keyHash, async () => {
+    const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
+    const issuerHashes = new Set<string>();
+    if (keyRecord?.v === 1) {
+      for (const hash of keyRecord.issuers) {
+        if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+      }
+      if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
+    }
+    if (snapshot) issuerHashes.add(issuerKeyHash(snapshot.issuerRecord.issuer));
+    const current = await readCurrentLogin(keychain, keyHash);
+    if (current) issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
 
-  for (const hash of issuerHashes) {
-    await deleteEntry(keychain, issuerEntryName(keyHash, hash));
-  }
-  await deleteEntry(keychain, keyEntryName(keyHash));
+    for (const hash of issuerHashes) {
+      await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+    }
+    await deleteEntry(keychain, keyEntryName(keyHash));
+  });
 }
 
 export async function loginState(opts: LoginStateOptions): Promise<LoginState> {

@@ -4,13 +4,18 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { scrubSecretValuesOnlyWithFlag } from "../src/core/scrub.ts";
 import { McpNeedsLogin, type CheckedFetch, type KeychainStore } from "../src/mcp/link.ts";
 import {
   NO_KEYCHAIN_MESSAGE,
+  assertSafeLoginUrl,
   createQuietLogin,
+  loginIdentityKey,
   loginState,
   loginToServer,
   logoutOfServer,
+  withLoginLock,
+  wrapSecretFetch,
   type LoginIdentity,
 } from "../src/mcp/login/index.ts";
 
@@ -42,6 +47,11 @@ async function catchError(promise: Promise<unknown>): Promise<Error | undefined>
   }
 }
 
+function withStateDir<T>(fn: (stateDir: string) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), "koichi-login-state-"));
+  return fn(dir).finally(() => rmSync(dir, { recursive: true, force: true }));
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const text = JSON.stringify(body);
   res.writeHead(status, { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)) });
@@ -63,6 +73,9 @@ interface FakeAuthOpts {
   refreshDelayMs?: number;
   failRefreshWith?: "invalid_grant" | "network";
   secondIssuerUrl?: string;
+  clientIdOverride?: string;
+  accessValueOverride?: string;
+  refreshValueOverride?: string;
 }
 
 interface FakeEnv {
@@ -80,13 +93,23 @@ interface FakeEnv {
   revokedValues: string[];
   issuedAccess: string[];
   issuedRefresh: string[];
+  registeredRedirects: Map<string, string[]>;
   close(): Promise<void>;
+  driveBrowser(url: URL, overrideState?: string): Promise<void>;
 }
 
 const openServers: Server[] = [];
 
 afterAll(async () => {
-  await Promise.all(openServers.map((s) => new Promise<void>((r) => s.close(() => r()))));
+  await Promise.all(
+    openServers.map(
+      (s) =>
+        new Promise<void>((r) => {
+          s.closeAllConnections?.();
+          s.close(() => r());
+        }),
+    ),
+  );
 });
 
 async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
@@ -95,7 +118,8 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
   const revokedValues: string[] = [];
   const issuedAccess: string[] = [];
   const issuedRefresh: string[] = [];
-  const codes = new Map<string, { redirectUri: string }>();
+  const registeredRedirects = new Map<string, string[]>();
+  const codes = new Map<string, { redirectUri: string; clientId: string }>();
   let authUrl = "";
   let secondAuthUrl = "";
   let mcpUrl = "";
@@ -120,10 +144,12 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
     if (u.pathname === "/register" && req.method === "POST") {
       counts.register += 1;
       const body = JSON.parse(await readBody(req)) as Record<string, unknown>;
-      const clientId = makeVal("client", String(counts.register));
+      const clientId = opts.clientIdOverride ?? makeVal("client", String(counts.register));
+      const uris = Array.isArray(body["redirect_uris"]) ? (body["redirect_uris"] as string[]) : [];
+      registeredRedirects.set(clientId, uris);
       sendJson(res, 201, {
         client_id: clientId,
-        redirect_uris: body["redirect_uris"],
+        redirect_uris: uris,
         grant_types: body["grant_types"],
         response_types: body["response_types"],
         token_endpoint_auth_method: "none",
@@ -137,13 +163,17 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
       const grant = params.get("grant_type");
       if (grant === "authorization_code") {
         const code = params.get("code") ?? "";
-        if (!codes.has(code)) {
-          sendJson(res, 400, { error: "invalid_grant", error_description: `bad code ${code}` });
+        const redirectUri = params.get("redirect_uri") ?? "";
+        const clientId = params.get("client_id") ?? "";
+        const stored = codes.get(code);
+        const allowed = registeredRedirects.get(clientId) ?? [];
+        if (!stored || !allowed.includes(redirectUri) || stored.redirectUri !== redirectUri) {
+          sendJson(res, 400, { error: "invalid_grant", error_description: "redirect mismatch" });
           return;
         }
         codes.delete(code);
-        const accessVal = makeVal("acc", String(counts.token));
-        const refreshVal = makeVal("ref", String(counts.token));
+        const accessVal = opts.accessValueOverride ?? makeVal("acc", String(counts.token));
+        const refreshVal = opts.refreshValueOverride ?? makeVal("ref", String(counts.token));
         issuedAccess.push(accessVal);
         issuedRefresh.push(refreshVal);
         sendJson(res, 200, {
@@ -166,8 +196,8 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
           sendJson(res, 503, { error: "server_error", error_description: "temporarily down" });
           return;
         }
-        const accessVal = makeVal("acc-r", String(counts.refresh));
-        const refreshVal = makeVal("ref-r", String(counts.refresh));
+        const accessVal = opts.accessValueOverride ?? makeVal("acc-r", String(counts.refresh));
+        const refreshVal = opts.refreshValueOverride ?? makeVal("ref-r", String(counts.refresh));
         issuedAccess.push(accessVal);
         issuedRefresh.push(refreshVal);
         sendJson(res, 200, {
@@ -240,9 +270,14 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
 
   const driveBrowser = async (url: URL, overrideState?: string) => {
     const redirectUri = url.searchParams.get("redirect_uri")!;
+    const clientId = url.searchParams.get("client_id")!;
+    const allowed = registeredRedirects.get(clientId) ?? [];
+    if (!allowed.includes(redirectUri)) {
+      throw new Error(`redirect_uri mismatch for client ${clientId}`);
+    }
     const state = overrideState ?? url.searchParams.get("state")!;
     const code = makeVal("code", String(Date.now()));
-    codes.set(code, { redirectUri });
+    codes.set(code, { redirectUri, clientId });
     const back = new URL(redirectUri);
     back.searchParams.set("code", code);
     back.searchParams.set("state", state);
@@ -260,6 +295,7 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
     revokedValues,
     issuedAccess,
     issuedRefresh,
+    registeredRedirects,
     close: async () => {
       await Promise.all(
         [authServer, secondAuthServer, mcpServer].map(
@@ -272,10 +308,8 @@ async function startFakeEnv(initialOpts: FakeAuthOpts = {}): Promise<FakeEnv> {
       );
     },
     driveBrowser,
-  } as FakeEnv & { driveBrowser: typeof driveBrowser };
+  };
 }
-
-type FakeEnvWithBrowser = FakeEnv & { driveBrowser(url: URL, overrideState?: string): Promise<void> };
 
 const localFetch: CheckedFetch = (url, init) => {
   const headers = new Headers(init?.headers);
@@ -289,341 +323,584 @@ function userId(address: string, server = "demo"): LoginIdentity {
 
 describe("OAuth login flow", () => {
   test("completes login, confirms login host, checks state, renews on expiry, and logs out with revoke", async () => {
-    const env = (await startFakeEnv({ expiresIn: 3600 })) as FakeEnvWithBrowser;
+    const env = await startFakeEnv({ expiresIn: 3600 });
     const keychain = new MemoryKeychain();
-    const stateDir = mkdtempSync(join(tmpdir(), "koichi-login-flow-"));
-    let clock = 1_000_000;
-    const confirmed: Array<{ host: string; address: string }> = [];
+    await withStateDir(async (stateDir) => {
+      let clock = 1_000_000;
+      const confirmed: Array<{ host: string; address: string }> = [];
+      try {
+        const id = userId(env.mcpUrl);
+        expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("none");
 
-    try {
-      const id = userId(env.mcpUrl);
-      expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("none");
-
-      await loginToServer({
-        identity: id,
-        fetch: localFetch,
-        keychain,
-        stateDir,
-        now: () => clock,
-        confirm: async (host, address) => {
-          confirmed.push({ host, address });
-          return true;
-        },
-        open: async (url) => {
-          expect(confirmed).toHaveLength(1);
-          expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-          await env.driveBrowser(url);
-        },
-      });
-
-      expect(confirmed[0]!.host).toBe("127.0.0.1");
-      expect(env.counts.register).toBe(1);
-      expect(env.counts.token).toBe(1);
-      expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("in");
-
-      const quiet = createQuietLogin({
-        identity: id,
-        fetch: localFetch,
-        keychain,
-        stateDir,
-        now: () => clock,
-      });
-      expect(await quiet.access()).toBe(env.issuedAccess[0]);
-
-      // Advance clock so value expires within 60s -> automatic renewal.
-      clock += 3_550 * 1000;
-      const renewed = await quiet.access();
-      expect(renewed).toBe(env.issuedAccess[1]);
-      expect(env.counts.refresh).toBe(1);
-
-      // Advance past expiry and check loginState -> "expired".
-      clock += 4_000 * 1000;
-      expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("expired");
-
-      // Logout revokes and deletes all entries.
-      await logoutOfServer({ identity: id, fetch: localFetch, keychain });
-      expect(env.counts.revoke).toBeGreaterThanOrEqual(1);
-      expect(keychain.data.size).toBe(0);
-      expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("none");
-
-      // Within 5s re-check window cache holds; after 5s logout elsewhere takes effect.
-      clock += 6_000;
-      expect(await quiet.access()).toBeUndefined();
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true });
-      await env.close();
-    }
-  });
-
-  test("falls back to say when browser cannot open", async () => {
-    const env = (await startFakeEnv()) as FakeEnvWithBrowser;
-    const keychain = new MemoryKeychain();
-    const messages: string[] = [];
-    try {
-      await loginToServer({
-        identity: userId(env.mcpUrl),
-        fetch: localFetch,
-        keychain,
-        confirm: async () => true,
-        open: async (url) => {
-          void env.driveBrowser(url);
-          throw new Error("no browser");
-        },
-        say: (msg) => messages.push(msg),
-      });
-      expect(messages).toHaveLength(1);
-      expect(messages[0]).toContain("Open this address in your browser");
-    } finally {
-      await env.close();
-    }
-  });
-
-  test("refuses second issuer after login without sending old values", async () => {
-    const env = (await startFakeEnv()) as FakeEnvWithBrowser;
-    const keychain = new MemoryKeychain();
-    try {
-      const id = userId(env.mcpUrl);
-      await loginToServer({
-        identity: id,
-        fetch: localFetch,
-        keychain,
-        confirm: async () => true,
-        open: (url) => env.driveBrowser(url),
-      });
-
-      env.opts.secondIssuerUrl = env.secondAuthUrl;
-      const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain });
-      const err = await catchError(quiet.renew());
-      expect(err).toBeInstanceOf(McpNeedsLogin);
-      expect(env.counts.refresh).toBe(0);
-      // Old login was NOT sent to the second issuer's token endpoint.
-      expect(env.counts.secondIssuerHits).toBe(1);
-    } finally {
-      await env.close();
-    }
-  });
-
-  test("refuses wrong iss from callback before exchanging code", async () => {
-    const env = (await startFakeEnv({ issResponseOverride: "https://attacker.example" })) as FakeEnvWithBrowser;
-    const keychain = new MemoryKeychain();
-    try {
-      const err = await catchError(
-        loginToServer({
-          identity: userId(env.mcpUrl),
+        await loginToServer({
+          identity: id,
           fetch: localFetch,
           keychain,
+          stateDir,
+          now: () => clock,
+          confirm: async (host, address) => {
+            confirmed.push({ host, address });
+            return true;
+          },
+          open: async (url) => {
+            expect(confirmed).toHaveLength(1);
+            expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+            await env.driveBrowser(url);
+          },
+        });
+
+        expect(confirmed[0]!.host).toBe("127.0.0.1");
+        expect(env.counts.register).toBe(1);
+        expect(env.counts.token).toBe(1);
+        expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("in");
+
+        const quiet = createQuietLogin({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          now: () => clock,
+        });
+        expect("provider" in quiet).toBe(false);
+        expect(await quiet.access()).toBe(env.issuedAccess[0]);
+
+        clock += 3_550 * 1000;
+        expect(await quiet.access()).toBe(env.issuedAccess[1]);
+        expect(env.counts.refresh).toBe(1);
+
+        clock += 4_000 * 1000;
+        expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("expired");
+
+        await logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+        expect(env.counts.revoke).toBeGreaterThanOrEqual(1);
+        expect(keychain.data.size).toBe(0);
+        expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("none");
+
+        clock += 6_000;
+        expect(await quiet.access()).toBeUndefined();
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("second login registers a fresh client with its own redirect_uri and can still renew", async () => {
+    const env = await startFakeEnv();
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        const id = userId(env.mcpUrl);
+        for (let i = 0; i < 2; i++) {
+          await loginToServer({
+            identity: id,
+            fetch: localFetch,
+            keychain,
+            stateDir,
+            confirm: async () => true,
+            open: (url) => env.driveBrowser(url),
+          });
+        }
+        expect(env.counts.register).toBe(2);
+        const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+        await quiet.renew();
+        expect(env.counts.refresh).toBe(1);
+        expect(await quiet.access()).toBe(env.issuedAccess[2]);
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("two concurrent renewals send one request and both instances see the new value immediately", async () => {
+    const env = await startFakeEnv({ refreshDelayMs: 60 });
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      let clock = 1_000_000;
+      try {
+        const id = userId(env.mcpUrl);
+        await loginToServer({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          now: () => clock,
           confirm: async () => true,
           open: (url) => env.driveBrowser(url),
-        }),
-      );
-      expect(err?.message).toContain("did not confirm its login issuer");
-      expect(env.counts.token).toBe(0);
-      expect(keychain.data.size).toBe(0);
-    } finally {
-      await env.close();
-    }
+        });
+        const q1 = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir, now: () => clock });
+        const q2 = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir, now: () => clock });
+        // Prime both caches with the old value before renewing.
+        expect(await q1.access()).toBe(env.issuedAccess[0]);
+        expect(await q2.access()).toBe(env.issuedAccess[0]);
+
+        await Promise.all([q1.renew(), q2.renew()]);
+        expect(env.counts.refresh).toBe(1);
+        // With the clock frozen inside the 5s re-check window, q2 must already see the new value.
+        expect(await q1.access()).toBe(env.issuedAccess[1]);
+        expect(await q2.access()).toBe(env.issuedAccess[1]);
+      } finally {
+        await env.close();
+      }
+    });
   });
 
-  test("ignores wrong state and completes only on right state", async () => {
-    const env = (await startFakeEnv()) as FakeEnvWithBrowser;
+  test("renewal stops without writing back if logout happened while waiting for the lock", async () => {
+    const env = await startFakeEnv();
     const keychain = new MemoryKeychain();
-    try {
-      await loginToServer({
-        identity: userId(env.mcpUrl),
-        fetch: localFetch,
-        keychain,
-        confirm: async () => true,
-        open: async (url) => {
-          await env.driveBrowser(url, "wrong-state-attempt");
-          await env.driveBrowser(url);
-        },
-      });
-      expect(env.counts.token).toBe(1);
-    } finally {
-      await env.close();
-    }
+    await withStateDir(async (stateDir) => {
+      try {
+        const id = userId(env.mcpUrl);
+        await loginToServer({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+        expect(await quiet.access()).toBe(env.issuedAccess[0]);
+
+        let releaseLock!: () => void;
+        let lockHeld!: () => void;
+        const heldReady = new Promise<void>((r) => {
+          lockHeld = r;
+        });
+        const lockGate = new Promise<void>((r) => {
+          releaseLock = r;
+        });
+
+        const keyHash = loginIdentityKey(id);
+        const holder = withLoginLock(stateDir, keyHash, async () => {
+          lockHeld();
+          await lockGate;
+          keychain.data.clear();
+        });
+        await heldReady;
+
+        const renewErrPromise = catchError(quiet.renew());
+        releaseLock();
+        await holder;
+
+        const renewErr = await renewErrPromise;
+        expect(renewErr).toBeInstanceOf(McpNeedsLogin);
+        expect(env.counts.refresh).toBe(0);
+        expect(keychain.data.size).toBe(0);
+      } finally {
+        await env.close();
+      }
+    });
   });
 
-  test("refuses unsafe login page addresses (javascript, file, public http)", async () => {
-    for (const badEndpoint of [
-      "javascript:alert(1)",
-      "file:///etc/passwd",
-      "http://public.example.com/authorize",
-    ]) {
-      const env = (await startFakeEnv({ authEndpointOverride: badEndpoint })) as FakeEnvWithBrowser;
-      const keychain = new MemoryKeychain();
-      let opened = false;
+  test("ends login immediately if callback listener times out during confirm", async () => {
+    const env = await startFakeEnv();
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
       try {
         const err = await catchError(
           loginToServer({
             identity: userId(env.mcpUrl),
             fetch: localFetch,
             keychain,
-            confirm: async () => true,
-            open: async () => {
-              opened = true;
-            },
+            stateDir,
+            callbackTimeoutMs: 40,
+            confirm: () => new Promise<boolean>(() => {}),
+            open: async () => {},
           }),
         );
-        expect(err).toBeDefined();
-        expect(opened).toBe(false);
+        expect(err?.message).toContain("timed out");
       } finally {
         await env.close();
       }
-    }
+    });
+  });
+
+  test("falls back to say when browser cannot open", async () => {
+    const env = await startFakeEnv();
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      const messages: string[] = [];
+      try {
+        await loginToServer({
+          identity: userId(env.mcpUrl),
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: async (url) => {
+            void env.driveBrowser(url);
+            throw new Error("no browser");
+          },
+          say: (msg) => messages.push(msg),
+        });
+        expect(messages).toHaveLength(1);
+        expect(messages[0]).toContain("Open this address in your browser");
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("refuses second issuer after login without sending old values", async () => {
+    const env = await startFakeEnv();
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        const id = userId(env.mcpUrl);
+        await loginToServer({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        env.opts.secondIssuerUrl = env.secondAuthUrl;
+        const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+        const err = await catchError(quiet.renew());
+        expect(err).toBeInstanceOf(McpNeedsLogin);
+        expect(env.counts.refresh).toBe(0);
+        expect(env.counts.secondIssuerHits).toBe(1);
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("refuses wrong iss from callback before exchanging code", async () => {
+    const env = await startFakeEnv({ issResponseOverride: "https://attacker.example" });
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        const err = await catchError(
+          loginToServer({
+            identity: userId(env.mcpUrl),
+            fetch: localFetch,
+            keychain,
+            stateDir,
+            confirm: async () => true,
+            open: (url) => env.driveBrowser(url),
+          }),
+        );
+        expect(err?.message).toContain("did not confirm its login issuer");
+        expect(env.counts.token).toBe(0);
+        expect(keychain.data.size).toBe(0);
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("ignores wrong state and completes only on right state", async () => {
+    const env = await startFakeEnv();
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        await loginToServer({
+          identity: userId(env.mcpUrl),
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: async (url) => {
+            await env.driveBrowser(url, "wrong-state-attempt");
+            await env.driveBrowser(url);
+          },
+        });
+        expect(env.counts.token).toBe(1);
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
+  test("refuses unsafe login page addresses (javascript, file, public http)", async () => {
+    await withStateDir(async (stateDir) => {
+      for (const badEndpoint of [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "http://public.example.com/authorize",
+      ]) {
+        const env = await startFakeEnv({ authEndpointOverride: badEndpoint });
+        const keychain = new MemoryKeychain();
+        let opened = false;
+        try {
+          const err = await catchError(
+            loginToServer({
+              identity: userId(env.mcpUrl),
+              fetch: localFetch,
+              keychain,
+              stateDir,
+              confirm: async () => true,
+              open: async () => {
+                opened = true;
+              },
+            }),
+          );
+          expect(err).toBeDefined();
+          expect(opened).toBe(false);
+        } finally {
+          await env.close();
+        }
+      }
+    });
+  });
+
+  test("remote server cannot point login page or token endpoint to loopback", async () => {
+    expect(() => assertSafeLoginUrl("http://127.0.0.1/token", "token endpoint", false)).toThrow();
+    expect(() => assertSafeLoginUrl("https://127.0.0.1/token", "token endpoint", false)).toThrow();
+    expect(assertSafeLoginUrl("http://127.0.0.1/token", "token endpoint", true).hostname).toBe("127.0.0.1");
+
+    await withStateDir(async (stateDir) => {
+      for (const bad of [
+        { authorization_endpoint: "http://127.0.0.1:9999/auth", token_endpoint: "https://auth.example.com/token" },
+        { authorization_endpoint: "https://auth.example.com/auth", token_endpoint: "http://127.0.0.1:9999/token" },
+      ]) {
+        const fakeRemoteFetch: CheckedFetch = async (url) => {
+          const u = new URL(String(url));
+          if (u.pathname === "/.well-known/oauth-protected-resource") {
+            return new Response(
+              JSON.stringify({ resource: "https://remote.example.com/mcp", authorization_servers: ["https://auth.example.com"] }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          if (u.pathname === "/.well-known/oauth-authorization-server") {
+            return new Response(
+              JSON.stringify({
+                issuer: "https://auth.example.com",
+                authorization_endpoint: bad.authorization_endpoint,
+                token_endpoint: bad.token_endpoint,
+                registration_endpoint: "https://auth.example.com/register",
+                response_types_supported: ["code"],
+                code_challenge_methods_supported: ["S256"],
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response("not found", { status: 404 });
+        };
+        const keychain = new MemoryKeychain();
+        const err = await catchError(
+          loginToServer({
+            identity: userId("https://remote.example.com/mcp"),
+            fetch: fakeRemoteFetch,
+            keychain,
+            stateDir,
+            confirm: async () => true,
+            open: async () => {},
+          }),
+        );
+        expect(err?.message).toContain("this computer");
+      }
+    });
+  });
+
+  test("does not register client_id with scrubber and refuses short tokens", async () => {
+    const env = await startFakeEnv({ clientIdOverride: "function" });
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        await loginToServer({
+          identity: userId(env.mcpUrl),
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        expect(scrubSecretValuesOnlyWithFlag("function example() {}").out).toBe("function example() {}");
+      } finally {
+        await env.close();
+      }
+    });
+
+    const shortEnv = await startFakeEnv({ accessValueOverride: "short-val" });
+    const shortKeychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        const err = await catchError(
+          loginToServer({
+            identity: userId(shortEnv.mcpUrl),
+            fetch: localFetch,
+            keychain: shortKeychain,
+            stateDir,
+            confirm: async () => true,
+            open: (url) => shortEnv.driveBrowser(url),
+          }),
+        );
+        expect(err?.message).toBe("the login server sent an unusable token");
+        expect(shortKeychain.data.size).toBe(0);
+      } finally {
+        await shortEnv.close();
+      }
+    });
+
+    const shortRefreshEnv = await startFakeEnv({ refreshValueOverride: "short-ref" });
+    const shortRefreshKeychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      try {
+        const err = await catchError(
+          loginToServer({
+            identity: userId(shortRefreshEnv.mcpUrl),
+            fetch: localFetch,
+            keychain: shortRefreshKeychain,
+            stateDir,
+            confirm: async () => true,
+            open: (url) => shortRefreshEnv.driveBrowser(url),
+          }),
+        );
+        expect(err?.message).toBe("the login server sent an unusable token");
+        expect(shortRefreshKeychain.data.size).toBe(0);
+      } finally {
+        await shortRefreshEnv.close();
+      }
+    });
+  });
+
+  test("wrapSecretFetch times out stalled response bodies and honors caller abort", async () => {
+    const slowBodyFetch: CheckedFetch = async (_url, init) => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"partial":'));
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal!.reason));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const wrapped = wrapSecretFetch(slowBodyFetch, { allowLoopback: true, timeoutMs: 50 });
+    const err = await catchError(wrapped("http://127.0.0.1:9/token"));
+    expect(err?.message).toContain("did not answer in time");
+
+    const controller = new AbortController();
+    const wrappedAbort = wrapSecretFetch(slowBodyFetch, { allowLoopback: true, timeoutMs: 5_000 });
+    const abortPromise = catchError(wrappedAbort("http://127.0.0.1:9/token", { signal: controller.signal }));
+    controller.abort(new Error("caller stopped"));
+    const abortErr = await abortPromise;
+    expect(abortErr).toBeDefined();
   });
 
   test("refuses protected-resource metadata naming another server", async () => {
-    const env = (await startFakeEnv({ resourceOverride: "https://other.example.com/mcp" })) as FakeEnvWithBrowser;
+    const env = await startFakeEnv({ resourceOverride: "https://other.example.com/mcp" });
     const keychain = new MemoryKeychain();
-    try {
-      const err = await catchError(
-        loginToServer({
-          identity: userId(env.mcpUrl),
-          fetch: localFetch,
-          keychain,
-          confirm: async () => true,
-          open: async () => {},
-        }),
-      );
-      expect(err?.message).toContain("do not match");
-      expect(env.counts.register).toBe(0);
-    } finally {
-      await env.close();
-    }
+    await withStateDir(async (stateDir) => {
+      try {
+        const err = await catchError(
+          loginToServer({
+            identity: userId(env.mcpUrl),
+            fetch: localFetch,
+            keychain,
+            stateDir,
+            confirm: async () => true,
+            open: async () => {},
+          }),
+        );
+        expect(err?.message).toContain("do not match");
+        expect(env.counts.register).toBe(0);
+      } finally {
+        await env.close();
+      }
+    });
   });
 
   test("refuses issuer metadata with token endpoint on plain public http", async () => {
-    const env = (await startFakeEnv({ tokenEndpointOverride: "http://public.example.com/token" })) as FakeEnvWithBrowser;
+    const env = await startFakeEnv({ tokenEndpointOverride: "http://public.example.com/token" });
     const keychain = new MemoryKeychain();
-    try {
-      const err = await catchError(
-        loginToServer({
-          identity: userId(env.mcpUrl),
-          fetch: localFetch,
-          keychain,
-          confirm: async () => true,
-          open: async () => {},
-        }),
-      );
-      expect(err?.message).toContain("https");
-      expect(env.counts.register).toBe(0);
-    } finally {
-      await env.close();
-    }
-  });
-
-  test("two concurrent renewals send exactly one refresh request", async () => {
-    const env = (await startFakeEnv({ refreshDelayMs: 60 })) as FakeEnvWithBrowser;
-    const keychain = new MemoryKeychain();
-    const stateDir = mkdtempSync(join(tmpdir(), "koichi-login-flight-"));
-    try {
-      const id = userId(env.mcpUrl);
-      await loginToServer({
-        identity: id,
-        fetch: localFetch,
-        keychain,
-        stateDir,
-        confirm: async () => true,
-        open: (url) => env.driveBrowser(url),
-      });
-      const q1 = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
-      const q2 = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
-      await Promise.all([q1.renew(), q2.renew()]);
-      expect(env.counts.refresh).toBe(1);
-      expect(await q1.access()).toBe(env.issuedAccess[1]);
-      expect(await q2.access()).toBe(env.issuedAccess[1]);
-    } finally {
-      rmSync(stateDir, { recursive: true, force: true });
-      await env.close();
-    }
+    await withStateDir(async (stateDir) => {
+      try {
+        const err = await catchError(
+          loginToServer({
+            identity: userId(env.mcpUrl),
+            fetch: localFetch,
+            keychain,
+            stateDir,
+            confirm: async () => true,
+            open: async () => {},
+          }),
+        );
+        expect(err?.message).toContain("https");
+        expect(env.counts.register).toBe(0);
+      } finally {
+        await env.close();
+      }
+    });
   });
 
   test("invalid_grant clears login without leaking value; network error keeps login", async () => {
-    const env = (await startFakeEnv()) as FakeEnvWithBrowser;
+    const env = await startFakeEnv();
     const keychain = new MemoryKeychain();
-    try {
-      const id = userId(env.mcpUrl);
-      await loginToServer({
-        identity: id,
-        fetch: localFetch,
-        keychain,
-        confirm: async () => true,
-        open: (url) => env.driveBrowser(url),
-      });
-      const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain });
+    await withStateDir(async (stateDir) => {
+      try {
+        const id = userId(env.mcpUrl);
+        await loginToServer({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
 
-      // Transient network / 503 failure keeps the stored login.
-      env.opts.failRefreshWith = "network";
-      const netErr = await catchError(quiet.renew());
-      expect(netErr).toBeDefined();
-      expect(netErr!.message).not.toContain(env.issuedRefresh[0]!);
-      expect(await loginState({ identity: id, keychain })).toBe("in");
+        env.opts.failRefreshWith = "network";
+        const netErr = await catchError(quiet.renew());
+        expect(netErr).toBeDefined();
+        expect(netErr!.message).not.toContain(env.issuedRefresh[0]!);
+        expect(await loginState({ identity: id, keychain })).toBe("in");
 
-      // invalid_grant clears the login and scrubs any echoed value from thrown message.
-      env.opts.failRefreshWith = "invalid_grant";
-      const grantErr = await catchError(quiet.renew());
-      expect(grantErr).toBeInstanceOf(McpNeedsLogin);
-      expect(grantErr!.message).not.toContain(env.issuedRefresh[0]!);
-      expect(grantErr!.message).not.toContain(env.issuedAccess[0]!);
-      expect(await loginState({ identity: id, keychain })).toBe("none");
-      expect(keychain.data.size).toBe(0);
-    } finally {
-      await env.close();
-    }
+        env.opts.failRefreshWith = "invalid_grant";
+        const grantErr = await catchError(quiet.renew());
+        expect(grantErr).toBeInstanceOf(McpNeedsLogin);
+        expect(grantErr!.message).not.toContain(env.issuedRefresh[0]!);
+        expect(grantErr!.message).not.toContain(env.issuedAccess[0]!);
+        expect(await loginState({ identity: id, keychain })).toBe("none");
+        expect(keychain.data.size).toBe(0);
+      } finally {
+        await env.close();
+      }
+    });
   });
 
   test("refuses cleanly when keychain is absent", async () => {
-    const id = userId("https://mcp.example.com/api");
-    const e1 = await catchError(loginState({ identity: id, keychain: null }));
-    const e2 = await catchError(logoutOfServer({ identity: id, fetch: localFetch, keychain: null }));
-    const e3 = await catchError(
-      loginToServer({ identity: id, fetch: localFetch, keychain: null, confirm: async () => true }),
-    );
-    expect(e1?.message).toBe(NO_KEYCHAIN_MESSAGE);
-    expect(e2?.message).toBe(NO_KEYCHAIN_MESSAGE);
-    expect(e3?.message).toBe(NO_KEYCHAIN_MESSAGE);
+    await withStateDir(async (stateDir) => {
+      const id = userId("https://mcp.example.com/api");
+      const e1 = await catchError(loginState({ identity: id, keychain: null }));
+      const e2 = await catchError(logoutOfServer({ identity: id, fetch: localFetch, keychain: null, stateDir }));
+      const e3 = await catchError(
+        loginToServer({ identity: id, fetch: localFetch, keychain: null, stateDir, confirm: async () => true }),
+      );
+      expect(e1?.message).toBe(NO_KEYCHAIN_MESSAGE);
+      expect(e2?.message).toBe(NO_KEYCHAIN_MESSAGE);
+      expect(e3?.message).toBe(NO_KEYCHAIN_MESSAGE);
+    });
   });
 
   test("same-named project server never gets the user server login", async () => {
-    const env = (await startFakeEnv()) as FakeEnvWithBrowser;
+    const env = await startFakeEnv();
     const keychain = new MemoryKeychain();
     const projectDir = mkdtempSync(join(tmpdir(), "koichi-login-proj-"));
-    try {
-      await loginToServer({
-        identity: userId(env.mcpUrl, "docs"),
-        fetch: localFetch,
-        keychain,
-        confirm: async () => true,
-        open: (url) => env.driveBrowser(url),
-      });
-      const projLogin = createQuietLogin({
-        identity: { server: "docs", address: env.mcpUrl, layer: "project", projectRoot: projectDir },
-        fetch: localFetch,
-        keychain,
-      });
-      expect(await projLogin.access()).toBeUndefined();
-      const err = await catchError(projLogin.renew());
-      expect(err).toBeInstanceOf(McpNeedsLogin);
-    } finally {
-      rmSync(projectDir, { recursive: true, force: true });
-      await env.close();
-    }
-  });
-
-  test("quiet provider refuses interactive methods", async () => {
-    const keychain = new MemoryKeychain();
-    const quiet = createQuietLogin({
-      identity: userId("https://mcp.example.com/api", "demo"),
-      fetch: localFetch,
-      keychain,
+    await withStateDir(async (stateDir) => {
+      try {
+        await loginToServer({
+          identity: userId(env.mcpUrl, "docs"),
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        const projLogin = createQuietLogin({
+          identity: { server: "docs", address: env.mcpUrl, layer: "project", projectRoot: projectDir },
+          fetch: localFetch,
+          keychain,
+          stateDir,
+        });
+        expect(await projLogin.access()).toBeUndefined();
+        const err = await catchError(projLogin.renew());
+        expect(err).toBeInstanceOf(McpNeedsLogin);
+      } finally {
+        rmSync(projectDir, { recursive: true, force: true });
+        await env.close();
+      }
     });
-    expect(quiet.provider.redirectUrl).toBeUndefined();
-    expect(() => quiet.provider.redirectToAuthorization(new URL("https://auth.example.com"))).toThrow(McpNeedsLogin);
-    expect(() => quiet.provider.saveCodeVerifier("verifier-value-12345")).toThrow(McpNeedsLogin);
-    expect(() => quiet.provider.codeVerifier()).toThrow(McpNeedsLogin);
-    expect(() =>
-      quiet.provider.saveClientInformation!({ client_id: "c-12345678" }),
-    ).toThrow(McpNeedsLogin);
   });
 });

@@ -4,36 +4,40 @@ import {
   OAuthError,
   OAuthErrorCode,
   refreshAuthorization,
-  type OAuthClientInformationContext,
-  type OAuthClientMetadata,
-  type OAuthClientProvider,
   type OAuthServerInfo,
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { McpNeedsLogin, type CheckedFetch, type KeychainStore, type McpLogin } from "../link.ts";
 import { loginIdentityKey, type LoginIdentity, type LoginIssuerRecord } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
-import { withAsyncStateLock } from "./lock.ts";
 import {
-  SILENT_LOGGER,
   clearCurrentIssuer,
   discoverCheckedServerInfo,
   expiresAtFromTokens,
   getRevocationEndpoint,
   readCurrentLogin,
   saveIssuerRecord,
+  withLoginLock,
   wrapSecretFetch,
 } from "./provider-shared.ts";
 import {
   assertResourceMatchesServer,
   assertSafeLoginUrl,
+  assertUsableLoginValues,
+  isLoopbackHostname,
   registerSecretFields,
   scrubErrorMessage,
 } from "./urls.ts";
 
 export { createInteractiveProvider } from "./interactive-provider.ts";
 export type { InteractiveLoginProvider, InteractiveProviderOptions } from "./interactive-provider.ts";
-export { discoverCheckedServerInfo, readCurrentLogin, wrapSecretFetch } from "./provider-shared.ts";
+export {
+  LOGIN_FETCH_TIMEOUT_MS,
+  discoverCheckedServerInfo,
+  readCurrentLogin,
+  withLoginLock,
+  wrapSecretFetch,
+} from "./provider-shared.ts";
 
 export const KEYCHAIN_RECHECK_MS = 5_000;
 export const RENEW_BEFORE_MS = 60_000;
@@ -53,18 +57,15 @@ export interface QuietLoginOptions {
   identity: LoginIdentity;
   fetch: CheckedFetch;
   keychain: KeychainStore | null;
-  stateDir?: string;
+  stateDir: string;
   now?: () => number;
 }
 
-export interface QuietLogin extends McpLogin {
-  readonly provider: OAuthClientProvider;
-}
-
-export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
-  const serverUrl = assertSafeLoginUrl(opts.identity.address, "The server address");
+export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
+  const serverUrl = assertSafeLoginUrl(opts.identity.address, "The server address", true);
+  const allowLoopback = isLoopbackHostname(serverUrl.hostname);
   const keyHash = loginIdentityKey(opts.identity);
-  const secretFetch = wrapSecretFetch(opts.fetch);
+  const secretFetch = wrapSecretFetch(opts.fetch, { allowLoopback });
   const now = opts.now ?? Date.now;
 
   let lastReadAt = -Infinity;
@@ -86,6 +87,7 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
     const current = await readCurrentLogin(store, keyHash);
     if (!current) {
       cached = undefined;
+      lastReturnedAccess = undefined;
       lastReadAt = now();
       throw new McpNeedsLogin(opts.identity.server);
     }
@@ -105,7 +107,7 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
 
     let info: OAuthServerInfo;
     try {
-      info = await discoverCheckedServerInfo(serverUrl, secretFetch);
+      info = await discoverCheckedServerInfo(serverUrl, secretFetch, allowLoopback);
     } catch (err) {
       if (err instanceof IssuerMismatchError) {
         throw new McpNeedsLogin(
@@ -131,7 +133,7 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
       info.authorizationServerMetadata?.token_endpoint ??
       issuerRecord.tokenEndpoint ??
       new URL("/token", info.authorizationServerUrl).href;
-    assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint");
+    assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
 
     const metadata = info.authorizationServerMetadata;
     const resource = info.resourceMetadata?.resource ?? issuerRecord.resource;
@@ -166,6 +168,7 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
     }
 
     registerSecretFields(renewed);
+    assertUsableLoginValues(renewed);
     const stamped: StoredOAuthTokens = {
       ...renewed,
       refresh_token: renewed.refresh_token ?? issuerRecord.tokens.refresh_token,
@@ -197,20 +200,13 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
     const store = requireKeychain(opts.keychain);
     const flights = getFlightMap(store);
     const existing = flights.get(keyHash);
-    if (existing) return existing;
+    if (existing) {
+      await existing;
+      await loadCache(true);
+      return;
+    }
     const beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
-    const task = (async () => {
-      if (opts.stateDir) {
-        await withAsyncStateLock(
-          opts.stateDir,
-          `mcp-login-${keyHash.slice(0, 16)}.lock`,
-          "another Koichi process is renewing this login; try again in a moment",
-          () => runRenew(beforeAccess),
-        );
-      } else {
-        await runRenew(beforeAccess);
-      }
-    })();
+    const task = withLoginLock(opts.stateDir, keyHash, () => runRenew(beforeAccess));
     flights.set(keyHash, task);
     try {
       await task;
@@ -232,67 +228,5 @@ export function createQuietLogin(opts: QuietLoginOptions): QuietLogin {
     return record.tokens.access_token;
   };
 
-  const clientMetadata: OAuthClientMetadata = {
-    client_name: "Koichi",
-    redirect_uris: [],
-    grant_types: ["refresh_token"],
-    token_endpoint_auth_method: "none",
-    application_type: "native",
-  };
-
-  const provider: OAuthClientProvider = {
-    sdkLogger: SILENT_LOGGER,
-    get redirectUrl() {
-      return undefined;
-    },
-    get clientMetadata() {
-      return clientMetadata;
-    },
-    async clientInformation(ctx?: OAuthClientInformationContext) {
-      const record = await loadCache();
-      if (!record?.client) return undefined;
-      if (ctx && ctx.issuer !== record.issuer) return undefined;
-      return record.client;
-    },
-    saveClientInformation() {
-      throw new McpNeedsLogin(opts.identity.server);
-    },
-    async tokens(ctx?: OAuthClientInformationContext) {
-      const record = await loadCache();
-      if (!record?.tokens) return undefined;
-      if (ctx && ctx.issuer !== record.issuer) return undefined;
-      return record.tokens;
-    },
-    async saveTokens(tokens: StoredOAuthTokens, ctx?: OAuthClientInformationContext) {
-      registerSecretFields(tokens);
-      const store = requireKeychain(opts.keychain);
-      const record = await loadCache(true);
-      if (!record || (ctx && ctx.issuer !== record.issuer)) {
-        throw new McpNeedsLogin(opts.identity.server);
-      }
-      const next: LoginIssuerRecord = {
-        ...record,
-        tokens: { ...tokens, issuer: record.issuer },
-        expiresAt: expiresAtFromTokens(tokens, now()),
-      };
-      await saveIssuerRecord(store, keyHash, next);
-      cached = next;
-      lastReadAt = now();
-    },
-    redirectToAuthorization() {
-      throw new McpNeedsLogin(opts.identity.server);
-    },
-    saveCodeVerifier() {
-      throw new McpNeedsLogin(opts.identity.server);
-    },
-    codeVerifier() {
-      throw new McpNeedsLogin(opts.identity.server);
-    },
-    async validateResourceURL(url, resource) {
-      if (resource === undefined) return undefined;
-      return assertResourceMatchesServer(new URL(String(url)), resource);
-    },
-  };
-
-  return { access, renew, provider };
+  return { access, renew };
 }

@@ -23,12 +23,21 @@ export { loginState, loginToServer, logoutOfServer } from "./login.ts";
 export type { LoginState, LoginStateOptions, LoginToServerOptions, LogoutOfServerOptions } from "./login.ts";
 export {
   KEYCHAIN_RECHECK_MS,
+  LOGIN_FETCH_TIMEOUT_MS,
   RENEW_BEFORE_MS,
   createInteractiveProvider,
   createQuietLogin,
   discoverCheckedServerInfo,
   readCurrentLogin,
+  withLoginLock,
   wrapSecretFetch,
 } from "./provider.ts";
-export type { InteractiveLoginProvider, InteractiveProviderOptions, QuietLogin, QuietLoginOptions } from "./provider.ts";
-export { MAX_LOGIN_URL_BYTES, assertResourceMatchesServer, assertSafeLoginUrl, isLoopbackHostname } from "./urls.ts";
+export type { InteractiveLoginProvider, InteractiveProviderOptions, QuietLoginOptions } from "./provider.ts";
+export {
+  MAX_LOGIN_URL_BYTES,
+  MIN_LOGIN_VALUE_LENGTH,
+  assertResourceMatchesServer,
+  assertSafeLoginUrl,
+  assertUsableLoginValues,
+  isLoopbackHostname,
+} from "./urls.ts";
