@@ -15,7 +15,9 @@ import {
   discoverCheckedServerInfo,
   expiresAtFromTokens,
   formatSdkLoginError,
+  getLogoutEpoch,
   getRevocationEndpoint,
+  markLoggedOut,
   readCurrentLogin,
   saveIssuerRecord,
   withLoginLock,
@@ -73,14 +75,23 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
   let lastReadAt = -Infinity;
   let cached: LoginIssuerRecord | undefined;
   let lastReturnedAccess: string | undefined;
+  let seenLogoutEpoch = getLogoutEpoch(keyHash);
 
   const loadCache = async (force = false): Promise<LoginIssuerRecord | undefined> => {
+    const epoch = getLogoutEpoch(keyHash);
+    if (epoch !== seenLogoutEpoch) {
+      cached = undefined;
+      lastReturnedAccess = undefined;
+      lastReadAt = -Infinity;
+      seenLogoutEpoch = epoch;
+    }
     const t = now();
     if (!force && t - lastReadAt < KEYCHAIN_RECHECK_MS) return cached;
     const store = requireKeychain(opts.keychain);
     const current = await readCurrentLogin(store, keyHash);
     cached = current?.issuerRecord;
     lastReadAt = now();
+    seenLogoutEpoch = getLogoutEpoch(keyHash);
     return cached;
   };
 
@@ -91,6 +102,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       cached = undefined;
       lastReturnedAccess = undefined;
       lastReadAt = now();
+      seenLogoutEpoch = getLogoutEpoch(keyHash);
       throw new McpNeedsLogin(opts.identity.server);
     }
     const { issuerRecord } = current;
@@ -162,9 +174,11 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
           err.code === OAuthErrorCode.UnauthorizedClient)
       ) {
         await clearCurrentIssuer(store, keyHash, issuerRecord.issuer);
+        markLoggedOut(keyHash);
         cached = undefined;
         lastReturnedAccess = undefined;
         lastReadAt = now();
+        seenLogoutEpoch = getLogoutEpoch(keyHash);
         throw new McpNeedsLogin(opts.identity.server);
       }
       if (err instanceof InsecureTokenEndpointError) {
@@ -212,6 +226,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
     await saveIssuerRecord(store, keyHash, nextRecord);
     cached = nextRecord;
     lastReadAt = now();
+    seenLogoutEpoch = getLogoutEpoch(keyHash);
   };
 
   const renew = async (): Promise<void> => {

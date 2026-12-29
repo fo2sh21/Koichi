@@ -555,3 +555,112 @@ describe("frozen discovery metadata", () => {
     expect(await loginState({ identity: { server: "api", address: mcp.url, layer: "user" }, keychain })).toBe("in");
   });
 });
+
+describe("logout during renewal", () => {
+  test("revokes rotated generation and clears same-process memory cache immediately", async () => {
+    const stateDir = makeStateDir();
+    let clock = 1_000_000;
+    let refreshStarted!: () => void;
+    const refreshStartedPromise = new Promise<void>((r) => {
+      refreshStarted = r;
+    });
+    let releaseRefresh!: () => void;
+    const releaseRefreshPromise = new Promise<void>((r) => {
+      releaseRefresh = r;
+    });
+    const revoked: string[] = [];
+    let tokCount = 0;
+
+    const auth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: auth.url,
+          authorization_endpoint: `${auth.url}/authorize`,
+          token_endpoint: `${auth.url}/token`,
+          registration_endpoint: `${auth.url}/register`,
+          revocation_endpoint: `${auth.url}/revoke`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-logout-race-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (req.url === "/token") {
+        const params = new URLSearchParams(await readBody(req));
+        tokCount += 1;
+        if (params.get("grant_type") === "refresh_token") {
+          refreshStarted();
+          await releaseRefreshPromise;
+        }
+        sendJson(res, 200, {
+          access_token: fakeVal("acc", `gen${tokCount}`),
+          refresh_token: fakeVal("ref", `gen${tokCount}`),
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+        return;
+      }
+      if (req.url === "/revoke") {
+        const params = new URLSearchParams(await readBody(req));
+        revoked.push(params.get("token") ?? "");
+        res.writeHead(200);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const mcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: mcp.url, authorization_servers: [auth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const keychain = new MemoryKeychain();
+    const id: LoginIdentity = { server: "api", address: mcp.url, layer: "user" };
+    await loginToServer({
+      identity: id,
+      fetch: localFetch,
+      keychain,
+      stateDir,
+      now: () => clock,
+      confirm: async () => true,
+      open: (url) => driveCallback(url, fakeVal("code", "race"), auth.url),
+    });
+
+    const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir, now: () => clock });
+    expect(await quiet.access()).toBe(fakeVal("acc", "gen1"));
+
+    const renewP = quiet.renew();
+    await refreshStartedPromise;
+
+    const logoutP = logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+    await new Promise((r) => setTimeout(r, 30));
+
+    releaseRefresh();
+    await Promise.all([renewP, logoutP]);
+
+    expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("none");
+    expect(keychain.data.size).toBe(0);
+    expect(revoked).toContain(fakeVal("ref", "gen1"));
+    expect(revoked).toContain(fakeVal("acc", "gen1"));
+    expect(revoked).toContain(fakeVal("ref", "gen2"));
+    expect(revoked).toContain(fakeVal("acc", "gen2"));
+    expect(await quiet.access()).toBeUndefined();
+  });
+});

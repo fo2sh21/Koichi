@@ -19,7 +19,7 @@ import {
   type LoginKeyRecord,
 } from "./identity.ts";
 import { requireKeychain } from "./keychain.ts";
-import { formatSdkLoginError } from "./provider-shared.ts";
+import { formatSdkLoginError, markLoggedOut } from "./provider-shared.ts";
 import {
   createInteractiveProvider,
   readCurrentLogin,
@@ -215,6 +215,7 @@ async function revokeBestEffort(
   fetchFn: CheckedFetch,
   record: LoginIssuerRecord,
   allowLoopback: boolean,
+  attempted: Set<string>,
 ): Promise<void> {
   if (!record.revocationEndpoint) return;
   let endpoint: URL;
@@ -227,8 +228,12 @@ async function revokeBestEffort(
   }
   const clientId = record.client?.client_id;
   const targets: Array<{ token: string; hint: string }> = [];
-  if (record.tokens?.refresh_token) targets.push({ token: record.tokens.refresh_token, hint: "refresh_token" });
-  if (record.tokens?.access_token) targets.push({ token: record.tokens.access_token, hint: "access_token" });
+  if (record.tokens?.refresh_token && !attempted.has(record.tokens.refresh_token)) {
+    targets.push({ token: record.tokens.refresh_token, hint: "refresh_token" });
+  }
+  if (record.tokens?.access_token && !attempted.has(record.tokens.access_token)) {
+    targets.push({ token: record.tokens.access_token, hint: "access_token" });
+  }
   if (targets.length === 0) return;
 
   const controller = new AbortController();
@@ -236,6 +241,7 @@ async function revokeBestEffort(
   timer.unref?.();
   try {
     for (const target of targets) {
+      attempted.add(target.token);
       const body = new URLSearchParams({ token: target.token, token_type_hint: target.hint });
       if (clientId) body.set("client_id", clientId);
       await fetchFn(endpoint, {
@@ -261,28 +267,36 @@ export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<void>
     }
   })();
 
+  const revokedTokens = new Set<string>();
   const snapshot = await readCurrentLogin(keychain, keyHash);
   if (snapshot) {
-    await revokeBestEffort(opts.fetch, snapshot.issuerRecord, allowLoopback);
+    await revokeBestEffort(opts.fetch, snapshot.issuerRecord, allowLoopback, revokedTokens);
   }
 
   await withLoginLock(opts.stateDir, keyHash, async () => {
-    const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-    const issuerHashes = new Set<string>();
-    if (keyRecord?.v === 1) {
-      for (const hash of keyRecord.issuers) {
-        if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+    try {
+      const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
+      const issuerHashes = new Set<string>();
+      if (keyRecord?.v === 1) {
+        for (const hash of keyRecord.issuers) {
+          if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+        }
+        if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
       }
-      if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
-    }
-    if (snapshot) issuerHashes.add(issuerKeyHash(snapshot.issuerRecord.issuer));
-    const current = await readCurrentLogin(keychain, keyHash);
-    if (current) issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
+      if (snapshot) issuerHashes.add(issuerKeyHash(snapshot.issuerRecord.issuer));
+      const current = await readCurrentLogin(keychain, keyHash);
+      if (current) {
+        issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
+        await revokeBestEffort(opts.fetch, current.issuerRecord, allowLoopback, revokedTokens);
+      }
 
-    for (const hash of issuerHashes) {
-      await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+      for (const hash of issuerHashes) {
+        await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+      }
+      await deleteEntry(keychain, keyEntryName(keyHash));
+    } finally {
+      markLoggedOut(keyHash);
     }
-    await deleteEntry(keychain, keyEntryName(keyHash));
   });
 }
 

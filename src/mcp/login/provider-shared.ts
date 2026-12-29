@@ -67,6 +67,15 @@ export const SILENT_LOGGER: SdkLogger = {};
 export const LOGIN_FETCH_TIMEOUT_MS = 30_000;
 const MAX_LOGIN_RESPONSE_BYTES = 1024 * 1024;
 const MAX_ISSUERS_TRACKED = 16;
+const logoutEpochByKey = new Map<string, number>();
+
+export function getLogoutEpoch(keyHash: string): number {
+  return logoutEpochByKey.get(keyHash) ?? 0;
+}
+
+export function markLoggedOut(keyHash: string): void {
+  logoutEpochByKey.set(keyHash, getLogoutEpoch(keyHash) + 1);
+}
 
 export interface SecretFetchOptions {
   allowLoopback?: boolean;
