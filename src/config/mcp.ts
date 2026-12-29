@@ -313,7 +313,7 @@ export function isMcpEntryApproved(
 }
 
 /**
- * Teaches the scrubber the env values a server would receive.
+ * Teaches the scrubber the env, header and query values a server would receive.
  * User-layer servers always qualify; project and local ones only when `approved` says their exact definition is approved.
  */
 export function registerMcpConfigSecrets(
@@ -327,17 +327,60 @@ export function registerMcpConfigSecrets(
   }
 }
 
-function registerMcpEntrySecrets(
-  entry: McpServerEntry,
-  source: Readonly<Record<string, string | undefined>>,
-): void {
-  for (const raw of Object.values(entry.item.env)) {
-    for (const name of referencedVariables(raw)) {
-      const value = Object.hasOwn(source, name) ? source[name] : undefined;
-      if (value !== undefined) registerLoadedSecret(value);
-    }
-    try {
-      registerLoadedSecret(fillReferences(raw, source));
-    } catch {}
+function registerHeaderValue(name: string, filled: string): void {
+  registerLoadedSecret(filled);
+  if (name.toLowerCase() !== "authorization") return;
+  const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
+  if (match) registerLoadedSecret(match[1]!.trim());
+}
+
+function registerUrlQueryValues(url: string): void {
+  let search: string;
+  try {
+    search = new URL(url).search;
+  } catch {
+    return;
   }
+  if (search.length <= 1) return;
+  for (const part of search.slice(1).split("&")) {
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    const raw = eq < 0 ? part : part.slice(eq + 1);
+    if (!raw) continue;
+    registerLoadedSecret(raw);
+    const decoded = (value: string): string | undefined => {
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return undefined;
+      }
+    };
+    const plain = decoded(raw.replace(/\+/g, " "));
+    if (plain !== undefined) registerLoadedSecret(plain);
+    if (raw.includes("+")) {
+      const plusKept = decoded(raw);
+      if (plusKept !== undefined) registerLoadedSecret(plusKept);
+    }
+  }
+}
+
+function registerTemplate(raw: string, source: Readonly<Record<string, string | undefined>>, onFilled: (value: string) => void): void {
+  for (const name of referencedVariables(raw)) {
+    const value = Object.hasOwn(source, name) ? source[name] : undefined;
+    if (value !== undefined) registerLoadedSecret(value);
+  }
+  try {
+    onFilled(fillReferences(raw, source));
+  } catch {}
+}
+
+export function registerMcpEntrySecrets(
+  entry: McpServerEntry,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  for (const raw of Object.values(entry.item.env)) registerTemplate(raw, source, registerLoadedSecret);
+  for (const [name, raw] of Object.entries(entry.item.headers)) {
+    registerTemplate(raw, source, (filled) => registerHeaderValue(name, filled));
+  }
+  if (entry.item.run.type === "http") registerUrlQueryValues(entry.item.run.url);
 }

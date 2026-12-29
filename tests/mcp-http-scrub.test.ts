@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test";
+import { parseMcpConfig, registerMcpConfigSecrets, registerMcpEntrySecrets } from "../src/config/mcp.ts";
+import { scrubStringWithFlag } from "../src/core/scrub.ts";
+
+function parseServer(raw: Record<string, unknown>, layer: "user" | "project" | "local" = "user") {
+  const parsed = parseMcpConfig("config.json", { servers: { remote: raw } }, [], layer);
+  expect(parsed.errors).toEqual([]);
+  return parsed.servers[0]!;
+}
+
+function hidden(text: string, value: string): boolean {
+  const out = scrubStringWithFlag(text).out;
+  return !out.includes(value) && out.includes("[REDACTED:VALUE]");
+}
+
+describe("scrubber values from headers and addresses", () => {
+  test("teaches literal and filled header values and query values", () => {
+    const literal = ["HeaderLiteral", "Value", "918273645"].join("-");
+    const filledVar = ["TemplateSource", "Value", "827364551"].join("-");
+    const authPart = ["BearerPart", "Value", "736455182"].join("-");
+    const queryPlain = ["QueryPlain", "Value", "645182736"].join("-");
+    const queryEncoded = ["Query Encoded", "Value", "55182736"].join("-");
+    const entry = parseServer({
+      url: `https://example.test/mcp?key=${queryPlain}&q=${encodeURIComponent(queryEncoded)}&flag=BareQuery${"78123456"}`,
+      headers: {
+        "X-Literal": literal,
+        "X-Template": `pre-${"${MY_HEADER_VAR}"}-post`,
+        authorization: `Bearer ${authPart}`,
+      },
+    });
+    registerMcpEntrySecrets(entry, { MY_HEADER_VAR: filledVar });
+    expect(hidden(`text ${literal} text`, literal)).toBe(true);
+    expect(hidden(`text pre-${filledVar}-post text`, `pre-${filledVar}-post`)).toBe(true);
+    expect(hidden(`text ${filledVar} text`, filledVar)).toBe(true);
+    expect(hidden(`text Bearer ${authPart} text`, `Bearer ${authPart}`)).toBe(true);
+    expect(hidden(`text ${authPart} text`, authPart)).toBe(true);
+    expect(hidden(`text ${queryPlain} text`, queryPlain)).toBe(true);
+    expect(hidden(`text ${queryEncoded} text`, queryEncoded)).toBe(true);
+    expect(hidden(`text BareQuery${"78123456"} text`, `BareQuery${"78123456"}`)).toBe(true);
+  });
+
+  test("a short header value is left alone, matching the env rule", () => {
+    const entry = parseServer({ url: "https://example.test/mcp", headers: { "X-Short": "abc1234" } });
+    registerMcpEntrySecrets(entry, {});
+    expect(scrubStringWithFlag("plain abc1234 text").out).toBe("plain abc1234 text");
+  });
+
+  test("user servers always qualify; project and local ones only once approved", () => {
+    for (const layer of ["user", "project", "local"] as const) {
+      const marker = ["ScrubRule", layer, "number", "918273"].join("-");
+      const entry = parseServer({ url: "https://example.test/mcp", headers: { "X-Rule": marker } }, layer);
+      const unapproved = parseMcpConfig("config.json", { servers: { remote: { url: "https://example.test/mcp", headers: { "X-Rule": marker } } } }, [], layer);
+      if (layer === "user") {
+        registerMcpConfigSecrets(unapproved, {});
+        expect(hidden(`text ${marker} text`, marker)).toBe(true);
+        continue;
+      }
+      registerMcpConfigSecrets(unapproved, {}, () => false);
+      expect(scrubStringWithFlag(`plain ${marker} text`).out).toBe(`plain ${marker} text`);
+      registerMcpConfigSecrets({ ...unapproved, servers: [entry] }, {}, () => true);
+      expect(hidden(`text ${marker} text`, marker)).toBe(true);
+    }
+  });
+
+  test("query values of an unapproved project server are not taught either", () => {
+    const marker = ["ProjectQuery", "Value", "849201"].join("-");
+    const parsed = parseMcpConfig(
+      "config.json",
+      { servers: { remote: { url: `https://example.test/mcp?key=${marker}` } } },
+      [],
+      "project",
+    );
+    expect(parsed.errors).toEqual([]);
+    registerMcpConfigSecrets(parsed, {}, () => false);
+    expect(scrubStringWithFlag(`plain ${marker} text`).out).toBe(`plain ${marker} text`);
+  });
+});
