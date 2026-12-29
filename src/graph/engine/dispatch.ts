@@ -43,6 +43,7 @@ import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
 import { McpConnectionLost } from "../../mcp/types.ts";
 import { ensureWorkspaceLease, mustTakeLease } from "./dispatch-lease.ts";
+import { warnBeforeFailureStop } from "./failure-warning.ts";
 import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
@@ -676,6 +677,7 @@ export async function dispatchSingleTool(
         earlyReturn: directFail,
       };
     }
+    if (!byScript) warnBeforeFailureStop(rc);
     if (!byScript && rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} failed calls in a row`)) {
       const retryCursor = retryCursorNodeId !== undefined ? retryCursorNodeId : nextNodeAfterPending;
       const early = handleBreakerTrigger(

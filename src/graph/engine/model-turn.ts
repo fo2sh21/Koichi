@@ -19,6 +19,7 @@ import { maybeSwapToolsets } from "./toolset-swap.ts";
 import { canonicalJson, InterruptedError, WatchdogTimeoutError, withLogWriteRetry } from "./log-retry.ts";
 import { failRunWithReason, finishInterrupted, saveCursorAndPause } from "./outcomes.ts";
 import { cloneFramesList, markInnermostLoopCompleted, rcRegistry, type RunContext } from "./run-context.ts";
+import { warnBeforeFailureStop } from "./failure-warning.ts";
 import { secondChance } from "./second-chance.ts";
 import { pushObservation } from "./observations.ts";
 import type { CursorFrame, GraphRunOutcome, SubgraphStackFrame } from "./types.ts";
@@ -405,6 +406,7 @@ export async function executeModelTurn(
     for (const b of turnResp.brokenCalls) {
       rc.consecutiveFailures++;
       pushObservation(observations, { kind: "malformed_tool_args", tool: b.name ?? "unknown", error: b.error });
+      warnBeforeFailureStop(rc);
       if (rc.consecutiveFailures >= maxFailuresCap && !secondChance(rc, "repeated_failures", `${rc.consecutiveFailures} malformed tool calls in a row`)) {
         return {
           ok: false,
