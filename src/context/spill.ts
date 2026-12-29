@@ -28,6 +28,7 @@ export interface SpillOptions {
   blobReadable?: boolean;
   /** What context_expand takes to show the whole output. */
   handle?: string;
+  partial?: boolean;
   /** Limits get tighter until this accepts the text; the tightest text is returned if none does. Lists of records are not tightened. */
   fits?: (text: string) => boolean;
 }
@@ -45,7 +46,7 @@ function elideTo(text: string, limits: Limits, blobRef?: string, opts?: SpillOpt
   const diagnostic = pickDiagnostics(middle, limits.diagnostic);
   const omitted = middle.length - diagnostic.length;
   const stored = opts?.blobReadable && blobRef ? `full text in blob ${blobRef}` : "output was truncated";
-  const recall = opts?.handle ? `; context_expand("${opts.handle}") shows it all` : "";
+  const recall = opts?.handle ? `; context_expand("${opts.handle}") shows ${opts.partial ? "all that was kept" : "it all"}` : "";
   const banner = `${SPILL_BANNER_PREFIX}${text.length} chars, ${lines.length} lines; ${stored}${recall}; showing the first ${head.length} lines, ${diagnostic.length} diagnostic lines from the ${middle.length} in between, and the last ${tail.length} lines]`;
   const show = (l: string): string => clip(l, limits.line);
   return [
@@ -109,8 +110,9 @@ export function spill(text: string, blobRef?: string, opts?: SpillOptions): stri
   if (Array.isArray(parsed)) return elide(formatJsonLines(parsed), blobRef, { ...opts, fits: undefined });
   const entries = Object.entries(parsed);
   if (!entries.some(([, v]) => isLong(v))) return elide(formatJsonLines(parsed), blobRef, { ...opts, fits: undefined });
+  const partial = "truncated" in parsed && parsed.truncated === true;
   return firstFitting(
-    (limits) => JSON.stringify(Object.fromEntries(entries.map(([k, v]) => [k, isLong(v) ? elideTo(v, limits, blobRef, opts) : v]))),
+    (limits) => JSON.stringify(Object.fromEntries(entries.map(([k, v]) => [k, isLong(v) ? elideTo(v, limits, blobRef, { ...opts, partial }) : v]))),
     opts?.fits,
   );
 }

@@ -233,7 +233,8 @@ describe("run_cmd execution", () => {
     const r = await run(`node ${join(bin, "big.mjs")}`);
     expect(r.exitCode).toBe(0);
     expect(r.truncated).toBe(true);
-    expect(r.output.length).toBe(1 << 20);
+    expect(r.output.length).toBeLessThan(1 << 20);
+    expect(r.output).toContain("chars not kept");
   });
 
   test("fold keeps head and tail with a dropped-chars marker", () => {

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readRun } from "../src/core/event-log.ts";
+import { contextExpandTool } from "../src/tools/context.ts";
 import { reviewerRun } from "./reviewer-run-fixture.ts";
 
 let f: ReturnType<typeof reviewerRun>;
@@ -35,4 +37,20 @@ test("the stop note survives when the output is over the blob limit", async () =
   expect(result).toMatchObject({ timedOut: true, truncated: true });
   expect(result.output).toContain("[stopped: still running after 3s.");
   expect(f.agentBodies.at(-1)).toContain("[stopped: still running after 3s.");
+});
+
+test("output just under the limit is stored whole, with its stop note", async () => {
+  const result = await runScript("full", 'process.stdout.write("a\\n".repeat(333200)); setInterval(() => {}, 1000);\n', 3);
+  expect(result).toMatchObject({ timedOut: true, truncated: false });
+  expect(result.output).toContain("[stopped: still running after 3s.");
+});
+
+test("context_expand finds an error kept from the middle", async () => {
+  await runScript("middle", 'for (let i = 0; i < 30000; i++) console.log(i === 15000 ? "error: zq7wombat broke\\n    at step (a.ts:4:2)" : "plain words ".repeat(8));\n');
+  const { seq } = readRun(f.db, "middle").find((e) => e.kind === "tool.result")!;
+  const ctx = { projectRoot: f.root, runId: "middle", log: f.db };
+  const found = contextExpandTool.run({ handle: `o${seq}`, grep: "zq7wombat" }, ctx) as { content: string };
+  expect(found.content).toContain("error: zq7wombat broke");
+  const { content } = contextExpandTool.run({ handle: `o${seq}`, grep: "a.ts:4:2" }, ctx) as { content: string };
+  expect(content).toContain("at step (a.ts:4:2)");
 });

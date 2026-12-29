@@ -12,3 +12,10 @@ test("a real error among many warnings survives the shortened view", () => {
   const lines = Array.from({ length: 5000 }, (_, i) => (i === 4000 ? "error: REAL" : `warning: unused ${i}`));
   expect(spill(lines.join("\n"))).toContain("error: REAL");
 });
+
+test("the banner does not promise the whole output when parts were already left out", () => {
+  const output = "line of text\n".repeat(5000);
+  const view = (truncated: boolean) => spill(JSON.stringify({ output, truncated }), undefined, { handle: "o1" });
+  expect(view(true)).toContain("shows all that was kept");
+  expect(view(false)).toContain("shows it all");
+});
