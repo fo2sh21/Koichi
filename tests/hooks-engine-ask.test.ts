@@ -239,9 +239,9 @@ describe("asking about new or changed hooks", () => {
     });
     expect(afterNo.status).toBe("succeeded");
     expect(h.approvals.list()).toHaveLength(0);
-    // In resume.ts (not owned by lane 5), denyAsk records grant.denied on the paused tool call.
-    // On a subsequent tool call in the same run/session, resolveHookAsk sees the refusal,
-    // does not ask again, and lets the call proceed with the new hook still off.
+    expect(afterNo.events.filter((e) => e.kind === "grant.denied")).toHaveLength(0);
+    expect(afterNo.events.filter((e) => e.kind === "tool.denied")).toHaveLength(0);
+    expect(afterNo.events.filter((e) => e.kind === "tool.result")).toHaveLength(2);
     const refDenied = JSON.parse(
       paused.events.findLast((e) => e.kind === "run.paused")!.payload,
     ).outsideItem;
@@ -299,27 +299,76 @@ describe("asking about new or changed hooks", () => {
       denyAsk: true,
       hooks: gHooks,
     });
-    expect(afterGuardNo.events.filter((e) => e.kind === "tool.approved")).toHaveLength(0);
-    const p4 = scripted([
-      { proposals: [{ tool: "read_file", args: { path: "a.txt" } }] },
-      { finalAnswer: "done", stopReason: "completed" },
-    ]);
-    const guardAgain = await runGraph(db, "r-g-2", buildReActGraph({ id: "t", tier: "direct", prompt: "go" }), {
-      mode: "build",
-      attended: true,
-      sessionId: "r-g",
-      projectRoot: h.projectRoot,
-      stateDir: h.stateDir,
-      registry,
-      provider: p4,
-      model: "stub",
-      hooks: gHooks,
-    });
-    expect(guardAgain.events.filter((e) => e.kind === "run.paused")).toHaveLength(0);
-    const guardDenied = guardAgain.events.filter(
+    expect(afterGuardNo.events.filter((e) => e.kind === "grant.denied")).toHaveLength(0);
+    const guardDenied = afterGuardNo.events.filter(
       (e) => e.kind === "tool.denied" && JSON.parse(e.payload).refusedBy === "hook",
     );
     expect(guardDenied).toHaveLength(1);
-    expect(guardAgain.events.filter((e) => e.kind === "tool.approved")).toHaveLength(0);
+    expect(afterGuardNo.events.filter((e) => e.kind === "tool.approved")).toHaveLength(0);
+  });
+
+  test("saying no to a hook card still asks the tool call's own question if it needs one, and run grant never grants tool", async () => {
+    const { h, db, registry } = createHarness();
+    const nScript = h.writeScript("n.js", `process.exit(0);`);
+    h.writeConfig({ note: { job: "notify", command: nodeCmd, args: [nScript] } });
+    const hooks = h.openHooks();
+    const p1 = scripted([
+      { proposals: [{ tool: "write_file", args: { path: "x.txt", content: "hi" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const pausedHook = await runGraph(db, "r-own", buildReActGraph({ id: "t", tier: "direct", prompt: "go" }), {
+      mode: "build",
+      attended: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider: p1,
+      model: "stub",
+      hooks,
+    });
+    expect(JSON.parse(pausedHook.events.findLast((e) => e.kind === "run.paused")!.payload).outsideItem?.kind).toBe("hook");
+    const pausedTool = await resumeGraph(db, "r-own", {
+      mode: "build",
+      attended: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider: p1,
+      model: "stub",
+      denyAsk: true,
+      hooks,
+    });
+    expect(pausedTool.status).toBe("paused");
+    expect(JSON.parse(pausedTool.events.findLast((e) => e.kind === "run.paused")!.payload).outsideItem).toBeUndefined();
+
+    const p2 = scripted([
+      { proposals: [{ tool: "write_file", args: { path: "y.txt", content: "hi" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const pausedGrant = await runGraph(db, "r-grant", buildReActGraph({ id: "t", tier: "direct", prompt: "go" }), {
+      mode: "build",
+      attended: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider: p2,
+      model: "stub",
+      hooks,
+    });
+    expect(pausedGrant.status).toBe("paused");
+    const afterGrant = await resumeGraph(db, "r-grant", {
+      mode: "build",
+      attended: true,
+      projectRoot: h.projectRoot,
+      stateDir: h.stateDir,
+      registry,
+      provider: p2,
+      model: "stub",
+      humanApprovalId: "a-grant",
+      grantScope: "run",
+      outsideApprover: humanAdmin,
+      hooks,
+    });
+    expect(afterGrant.events.filter((e) => e.kind === "grant.recorded")).toHaveLength(0);
   });
 });

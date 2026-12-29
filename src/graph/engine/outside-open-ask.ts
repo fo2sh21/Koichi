@@ -87,6 +87,20 @@ export function wasOutsideItemRefused(
     }
   } catch {}
   try {
+    const resolvedRows = db
+      .query(
+        `SELECT payload FROM events
+         WHERE kind = 'ask.resolved'
+           AND json_extract(payload, '$.denied') = 1
+           AND json_extract(payload, '$.refusedBy') = 'person'
+           AND (run_id = ?1 OR run_id = ?2 OR run_id IN (SELECT turn_run_id FROM proj_session_runs WHERE run_id = ?1))`,
+      )
+      .all(sessionId, runId) as { payload: string }[];
+    for (const row of resolvedRows) {
+      if (sameRef(parseOutsideItemRef(parseJson(row.payload)["outsideItem"]), kind, name, hash)) return true;
+    }
+  } catch {}
+  try {
     const heldRows = db
       .query(
         `SELECT e.id, e.payload FROM events e

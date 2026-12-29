@@ -215,4 +215,57 @@ describe("daemon held hook questions and outsideItems", () => {
     expect(res.accepted).toBe(true);
     expect(new OutsideApprovals(s.stateDir).list().some((a) => a.kind === "hook" && a.name === "pnote")).toBe(true);
   });
+
+  test("approvals.ts refuses session and session_grant on a hook card and never stores sessionAllows", async () => {
+    const s = await session([[]]);
+    writeHookFiles(s.stateDir, s.root);
+    const rec = s.daemon.sessions.get(s.sessionId)!;
+    const cfg = readHookConfig({ projectRoot: s.root, stateDir: s.stateDir })!;
+    const projHook = cfg.hooks.find((h) => h.item.name === "pnote")!;
+    const projCard = itemCard(projHook.item, new OutsideApprovals(s.stateDir), { projectRoot: s.root });
+    const runId = s.daemon.sessions.beginTurn(s.sessionId).runId;
+    startRun(s.db, runId);
+    rec.turn = {
+      runId,
+      controller: new AbortController(),
+      phase: "waiting",
+      pendingAsk: {
+        askId: "ask-hook-s",
+        kind: "tool",
+        tool: "read_file",
+        argHash: argHash("hook", { name: "pnote", hash: projCard.hash }),
+        proposalEventId: 1,
+        askScope: "always_ask_class",
+        outsideItem: { kind: "hook", name: "pnote", hash: projCard.hash! },
+      },
+      execBase: { mode: "build", projectRoot: s.root, stateDir: s.stateDir },
+      settled: Promise.resolve(),
+    };
+    const deps = {
+      db: s.db,
+      stateDir: s.stateDir,
+      catalog: defaultCatalog(),
+      sessions: s.daemon.sessions,
+    } as unknown as Parameters<typeof respondApproval>[0];
+    const ctx = {
+      connectionId: "c1",
+      channel: "pipe",
+      client: { clientId: "h1", name: "owner", kind: "human", scopes: ["admin"], projects: [] },
+    } as unknown as Parameters<typeof respondApproval>[2];
+    for (const decision of ["session", "session_grant"] as const) {
+      let err: unknown;
+      try {
+        await respondApproval(
+          deps,
+          { sessionId: s.sessionId, askId: "ask-hook-s", argHash: rec.turn.pendingAsk!.argHash, decision },
+          ctx,
+        );
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(Error);
+    }
+    expect(rec.sessionAllows.size).toBe(0);
+    expect(rec.sessionGrants).toHaveLength(0);
+  });
 });

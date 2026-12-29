@@ -558,32 +558,50 @@ export async function resumeGraph(
           askAnswer = opts.answer;
         } else {
           const pending = persisted.cursor.pendingProposal;
+          const isHookCard = pending.outsideItem?.kind === "hook";
           if (opts.denyAsk) {
-            withLogWriteRetry("grant.denied", () =>
-              denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
-            );
-            if (pending.outsideItem) {
-              withLogWriteRetry("tool.denied.outside_item", () =>
+            if (isHookCard) {
+              withLogWriteRetry("ask.resolved.hook_refused", () =>
                 appendEvent(
                   db,
                   runId,
-                  "tool.denied",
+                  "ask.resolved",
                   {
-                    nodeId: pending.nodeId,
-                    tool: pending.tool,
-                    reason: opts.denyReason ?? "refused by person",
+                    denied: true,
                     refusedBy: "person",
                     outsideItem: pending.outsideItem,
+                    ...(opts.denyReason ? { reason: opts.denyReason } : {}),
                   },
-                  { parentId: pending.proposalEventId, actor: "kernel" },
+                  { actor: "user" },
                 ),
               );
+            } else {
+              withLogWriteRetry("grant.denied", () =>
+                denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
+              );
+              if (pending.outsideItem) {
+                withLogWriteRetry("tool.denied.outside_item", () =>
+                  appendEvent(
+                    db,
+                    runId,
+                    "tool.denied",
+                    {
+                      nodeId: pending.nodeId,
+                      tool: pending.tool,
+                      reason: opts.denyReason ?? "refused by person",
+                      refusedBy: "person",
+                      outsideItem: pending.outsideItem,
+                    },
+                    { parentId: pending.proposalEventId, actor: "kernel" },
+                  ),
+                );
+              }
             }
           } else {
             if (!opts.humanApprovalId) {
               throw new Error(`run ${runId} is paused on tool approval ask: pass humanApprovalId to resume`);
             }
-            if (opts.grantScope === "run" && !isStaleMcpGrant(db, runId, pending, opts, activeToolsets)) {
+            if (opts.grantScope === "run" && !isHookCard && !isStaleMcpGrant(db, runId, pending, opts, activeToolsets)) {
               grantForResume(db, runId, pending, opts, persisted.planEnvelope, persisted.activeToolsets);
             }
             withLogWriteRetry("ask.resolved.tool", () =>
