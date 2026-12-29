@@ -137,6 +137,36 @@ export async function sendCliNotify(
   }
 }
 
+export async function sendCliOutcomeNotify(
+  hooks: EngineHooks | undefined,
+  opts: {
+    runId: string;
+    projectRoot: string;
+    status: string;
+    pauseReason?: string;
+    onWarning?: (message: string) => void;
+    signal?: AbortSignal;
+  },
+): Promise<void> {
+  if (!hooks || opts.status === "interrupted") return;
+  const isQuestion = opts.status === "paused" && (opts.pauseReason === "awaiting-ask" || opts.pauseReason === "awaiting-amendment");
+  const event = isQuestion ? "question" : opts.status === "failed" || opts.status === "timed_out" || opts.status === "paused" ? "failed" : "settled";
+  await sendCliNotify(
+    hooks,
+    {
+      event,
+      session: opts.runId,
+      project: opts.projectRoot,
+      status: opts.status,
+      title: event === "question" ? opts.pauseReason ?? "question" : opts.status,
+    },
+    {
+      ...(opts.onWarning ? { onWarning: opts.onWarning } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    },
+  );
+}
+
 export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> {
   if (!hooks || !ownedLaunchers.has(hooks.launcher)) return;
   ownedLaunchers.delete(hooks.launcher);
