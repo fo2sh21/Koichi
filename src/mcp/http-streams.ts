@@ -3,9 +3,9 @@ import { isPlainObject } from "./listing.ts";
 export const DEFAULT_MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
 export const DEFAULT_MAX_QUEUED_BYTES = 32 * 1024 * 1024;
 export const MAX_ERROR_BODY_BYTES = 64 * 1024;
+export const MAX_NOTIFICATIONS_PER_CALL = 100_000;
 const NOTIFICATIONS_PASSED_PER_SECOND = 200;
 const MAX_NOTIFICATIONS_PER_SECOND = 10_000;
-const MAX_NOTIFICATIONS_PER_CALL = 100_000;
 const MAX_CONSECUTIVE_BAD_EVENTS = 20;
 
 export interface StreamHooks {
@@ -23,16 +23,16 @@ export class NotificationLimiter {
   private inWindow = 0;
   private progressPassed = false;
   private inCall = 0;
-  private trackingCall = false;
+  private activeCalls = 0;
 
   beginCall(): void {
-    this.trackingCall = true;
-    this.inCall = 0;
+    if (this.activeCalls === 0) this.inCall = 0;
+    this.activeCalls++;
   }
 
   endCall(): void {
-    this.trackingCall = false;
-    this.inCall = 0;
+    if (this.activeCalls > 0) this.activeCalls--;
+    if (this.activeCalls === 0) this.inCall = 0;
   }
 
   check(method: string): "pass" | "drop" | string {
@@ -46,7 +46,7 @@ export class NotificationLimiter {
     if (this.inWindow > MAX_NOTIFICATIONS_PER_SECOND) {
       return `the server sent more than ${MAX_NOTIFICATIONS_PER_SECOND} notifications in one second`;
     }
-    if (this.trackingCall) {
+    if (this.activeCalls > 0) {
       this.inCall++;
       if (this.inCall > MAX_NOTIFICATIONS_PER_CALL) {
         return `the server sent more than ${MAX_NOTIFICATIONS_PER_CALL} notifications for one call`;
@@ -64,8 +64,8 @@ export class NotificationLimiter {
   }
 }
 
-function findEventBoundary(buf: Uint8Array): { end: number; skip: number } | null {
-  for (let i = 0; i < buf.length; i++) {
+function findBoundaryIn(buf: Uint8Array, start: number): { end: number; skip: number } | null {
+  for (let i = start; i < buf.length; i++) {
     const ch = buf[i];
     if (ch === 0x0a) {
       if (i + 1 < buf.length && buf[i + 1] === 0x0a) return { end: i, skip: 2 };
@@ -80,6 +80,113 @@ function findEventBoundary(buf: Uint8Array): { end: number; skip: number } | nul
   return null;
 }
 
+function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
+  if (parts.length === 1) return parts[0]!;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+/** Incrementally splits SSE chunks on \n\n, \r\n\r\n, \r\r or \n\r\n in O(N) time. */
+export class SseEventFramer {
+  private parts: Uint8Array[] = [];
+  private partsBytes = 0;
+  private carry = new Uint8Array(0);
+
+  get pendingBytes(): number {
+    return this.partsBytes;
+  }
+
+  push(
+    chunk: Uint8Array,
+    maxMessageBytes: number,
+  ): { ok: true; events: Array<{ raw: Uint8Array; framed: Uint8Array }> } | { ok: false; reason: string } {
+    const events: Array<{ raw: Uint8Array; framed: Uint8Array }> = [];
+    let offset = 0;
+
+    if (this.carry.byteLength > 0) {
+      const headLen = Math.min(chunk.byteLength, 3);
+      const bridge = new Uint8Array(this.carry.byteLength + headLen);
+      bridge.set(this.carry, 0);
+      bridge.set(chunk.subarray(0, headLen), this.carry.byteLength);
+      const cross = findBoundaryIn(bridge, 0);
+      if (cross && cross.end < this.carry.byteLength) {
+        const consumedFromChunk = Math.max(0, cross.end + cross.skip - this.carry.byteLength);
+        const dropFromParts = this.carry.byteLength - cross.end;
+        if (consumedFromChunk > 0) {
+          this.parts.push(chunk.subarray(0, consumedFromChunk));
+          this.partsBytes += consumedFromChunk;
+        }
+        if (this.partsBytes > maxMessageBytes) {
+          return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
+        }
+        const framed = concatBytes(this.parts, this.partsBytes);
+        const rawEnd = Math.max(0, framed.byteLength - (dropFromParts + consumedFromChunk));
+        events.push({ raw: framed.subarray(0, rawEnd), framed });
+        this.parts = [];
+        this.partsBytes = 0;
+        this.carry = new Uint8Array(0);
+        offset = consumedFromChunk;
+      }
+    }
+
+    while (offset < chunk.byteLength) {
+      const bound = findBoundaryIn(chunk, offset);
+      if (!bound) {
+        const rest = chunk.subarray(offset);
+        if (this.partsBytes + rest.byteLength > maxMessageBytes) {
+          return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
+        }
+        this.parts.push(rest);
+        this.partsBytes += rest.byteLength;
+        const tailLen = Math.min(3, this.carry.byteLength + rest.byteLength);
+        const nextCarry = new Uint8Array(tailLen);
+        const keepOld = Math.max(0, tailLen - rest.byteLength);
+        if (keepOld > 0) nextCarry.set(this.carry.subarray(this.carry.byteLength - keepOld), 0);
+        nextCarry.set(rest.subarray(Math.max(0, rest.byteLength - (tailLen - keepOld))), keepOld);
+        this.carry = nextCarry;
+        break;
+      }
+      const rawEnd = bound.end;
+      const frameEnd = bound.end + bound.skip;
+      const slice = chunk.subarray(offset, frameEnd);
+      if (this.partsBytes === 0) {
+        if (slice.byteLength > maxMessageBytes) {
+          return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
+        }
+        const copy = Uint8Array.from(slice);
+        events.push({ raw: copy.subarray(0, rawEnd - offset), framed: copy });
+      } else {
+        if (this.partsBytes + slice.byteLength > maxMessageBytes) {
+          return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
+        }
+        this.parts.push(slice);
+        const framed = concatBytes(this.parts, this.partsBytes + slice.byteLength);
+        events.push({ raw: framed.subarray(0, framed.byteLength - bound.skip), framed });
+        this.parts = [];
+        this.partsBytes = 0;
+        this.carry = new Uint8Array(0);
+      }
+      offset = frameEnd;
+    }
+
+    return { ok: true, events };
+  }
+
+  flush(): Uint8Array | null {
+    if (this.partsBytes === 0) return null;
+    const tail = concatBytes(this.parts, this.partsBytes);
+    this.parts = [];
+    this.partsBytes = 0;
+    this.carry = new Uint8Array(0);
+    return tail;
+  }
+}
+
 function extractSseData(eventBytes: Uint8Array): string | null {
   const text = Buffer.from(eventBytes.buffer, eventBytes.byteOffset, eventBytes.byteLength).toString("utf8");
   const dataLines: string[] = [];
@@ -91,7 +198,9 @@ function extractSseData(eventBytes: Uint8Array): string | null {
       dataLines.push("");
     }
   }
-  return dataLines.length > 0 ? dataLines.join("\n") : null;
+  if (dataLines.length === 0) return null;
+  const joined = dataLines.join("\n");
+  return joined.length > 0 ? joined : null;
 }
 
 function parseJsonRpcKind(data: string): { kind: "notification"; method: string } | { kind: "other" } | { kind: "bad" } {
@@ -106,17 +215,6 @@ function parseJsonRpcKind(data: string): { kind: "notification"; method: string 
     return { kind: "notification", method: parsed["method"] };
   }
   return { kind: "other" };
-}
-
-function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
-  if (parts.length === 1) return parts[0]!;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
 }
 
 export function cappedErrorResponse(response: Response, maxBytes = MAX_ERROR_BODY_BYTES): Response {
@@ -197,8 +295,7 @@ export function wrapSseResponse(
 ): Response {
   const reader = response.body!.getReader();
   const doneFetch = hooks.trackReader(reader);
-  let pending: Uint8Array[] = [];
-  let pendingBytes = 0;
+  const framer = new SseEventFramer();
   const outQueue: Uint8Array[] = [];
   let queuedBytes = 0;
 
@@ -228,43 +325,24 @@ export function wrapSseResponse(
         }
         if (readRes.done) {
           doneFetch();
-          if (pendingBytes > 0) controller.enqueue(concatBytes(pending, pendingBytes));
-          pending = [];
-          pendingBytes = 0;
+          const tail = framer.flush();
+          if (tail) controller.enqueue(tail);
           controller.close();
           return;
         }
         const chunk = readRes.value;
         hooks.onBytes(chunk.byteLength);
-        if (pendingBytes + chunk.byteLength > hooks.maxQueuedBytes) {
+        if (framer.pendingBytes + chunk.byteLength > hooks.maxQueuedBytes) {
           await fail(controller, `the server sent too much output at once (more than ${hooks.maxQueuedBytes} bytes)`);
           return;
         }
-        pending.push(chunk);
-        pendingBytes += chunk.byteLength;
-        let combined = concatBytes(pending, pendingBytes);
-        pending = [];
-        pendingBytes = 0;
-
-        while (combined.byteLength > 0) {
-          const bound = findEventBoundary(combined);
-          if (!bound) {
-            if (combined.byteLength > hooks.maxMessageBytes) {
-              await fail(controller, `the server sent a message larger than ${hooks.maxMessageBytes} bytes`);
-              return;
-            }
-            pending.push(combined);
-            pendingBytes = combined.byteLength;
-            break;
-          }
-          const rawEvent = combined.subarray(0, bound.end);
-          const framed = combined.subarray(0, bound.end + bound.skip);
-          combined = combined.subarray(bound.end + bound.skip);
-          if (framed.byteLength > hooks.maxMessageBytes) {
-            await fail(controller, `the server sent a message larger than ${hooks.maxMessageBytes} bytes`);
-            return;
-          }
-          const data = extractSseData(rawEvent);
+        const res = framer.push(chunk, hooks.maxMessageBytes);
+        if (!res.ok) {
+          await fail(controller, res.reason);
+          return;
+        }
+        for (const ev of res.events) {
+          const data = extractSseData(ev.raw);
           if (data !== null) {
             const kind = parseJsonRpcKind(data);
             if (kind.kind === "bad") {
@@ -284,14 +362,13 @@ export function wrapSseResponse(
               }
             }
           }
-          if (queuedBytes + framed.byteLength > hooks.maxQueuedBytes) {
+          if (queuedBytes + ev.framed.byteLength > hooks.maxQueuedBytes) {
             await fail(controller, `the server sent too much output at once (more than ${hooks.maxQueuedBytes} bytes)`);
             return;
           }
-          outQueue.push(Uint8Array.from(framed));
-          queuedBytes += framed.byteLength;
+          outQueue.push(ev.framed);
+          queuedBytes += ev.framed.byteLength;
         }
-
         if (outQueue.length > 0) {
           const next = outQueue.shift()!;
           queuedBytes -= next.byteLength;
