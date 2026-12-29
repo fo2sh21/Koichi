@@ -69,6 +69,7 @@ import { applyToolsetResult, toolsetRequestError } from "./dispatch-toolset.ts";
 import { planApprovedByHuman } from "../../gateway/plan-approval.ts";
 import { makeScriptCaller, type ScriptCaller } from "../../codemode/caller.ts";
 import { applyLedgerRules } from "./ledger-gate.ts";
+import { hadLeaseWaitSince, lastEventSeq, runBodyguards } from "./hook-guard.ts";
 
 function isRunCmdBackgroundEvent(output: unknown): output is {
   handle: string;
@@ -336,6 +337,20 @@ export async function dispatchSingleTool(
       : nodeReversibility === "compensable"
         ? "compensable"
         : (verdict.reversibility ?? def.reversibility ?? "reversible");
+  if (opts.hooks) {
+    const guardBlocked = await runBodyguards(rc, {
+      nodeId,
+      toolName,
+      args: frozenArgs,
+      path: verdict.abs ?? null,
+      proposalEventId: ensureProposal(),
+      toolCallId,
+      isDeferred,
+      deferredProposalId,
+    });
+    if (guardBlocked) return guardBlocked;
+  }
+  const preLeaseSeq = opts.hooks && mustTakeLease(rc, def, verdict) ? lastEventSeq(rc) : -1;
   const leased = await ensureWorkspaceLease({
     rc,
     def,
@@ -363,6 +378,19 @@ export async function dispatchSingleTool(
     deferredProposalId,
     deferredResumeMeta,
   });
+  if (opts.hooks && (effectiveArgs !== frozenArgs || (preLeaseSeq >= 0 && hadLeaseWaitSince(rc, preLeaseSeq)))) {
+    const rechecked = await runBodyguards(rc, {
+      nodeId,
+      toolName,
+      args: effectiveArgs,
+      path: verdict.abs ?? null,
+      proposalEventId: ensureProposal(),
+      toolCallId,
+      isDeferred,
+      deferredProposalId,
+    });
+    if (rechecked) return rechecked;
+  }
 
   const appendApproval = (proposalId: number): LogEvent =>
     appendEvent(
