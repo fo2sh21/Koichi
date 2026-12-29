@@ -111,12 +111,14 @@ function walkSecretFields(node: unknown, depth: number, budget: { left: number }
     }
     return;
   }
-  for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+  const fields = node as Record<string, unknown>;
+  for (const name of SECRET_FIELD_NAMES) {
+    const own = Object.hasOwn(fields, name) ? fields[name] : undefined;
+    if (typeof own === "string" && own.length > 0) registerLoadedSecret(own);
+  }
+  for (const child of Object.values(fields)) {
     if (budget.left <= 0) return;
     budget.left -= 1;
-    if (SECRET_FIELD_SET.has(key) && typeof child === "string" && child.length > 0) {
-      registerLoadedSecret(child);
-    }
     walkSecretFields(child, depth + 1, budget);
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { formatCallbackError } from "../src/mcp/login/callback.ts";
-import { cleanMessageText } from "../src/mcp/login/urls.ts";
+import { registerLoadedSecret, scrubStringWithFlag } from "../src/core/scrub.ts";
+import { cleanMessageText, registerSecretFields } from "../src/mcp/login/urls.ts";
 import { cleanMcpLine } from "../src/runtime/mcp-login-command.ts";
 
 const FORMAT_CHARS = /[\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\ufeff]/;
@@ -23,6 +24,22 @@ describe("login error text", () => {
     const nested = cleanMessageText(JSON.stringify({ error: "bad", detail: { client_secret: fake } }));
     expect(nested).not.toContain(fake);
     expect(nested).toContain("bad");
+  });
+
+  test("an invisible character inside a learned value does not hide it from the scrubber", () => {
+    const fake = ["zwsp", "split", "5566778899"].join("");
+    registerLoadedSecret(fake);
+    const split = `failed for ${fake.slice(0, 7)}\u200b${fake.slice(7)} today`;
+    for (const shown of [cleanMessageText(split), cleanMcpLine(split)]) {
+      expect(shown).not.toContain(fake);
+      expect(shown).toContain("today");
+    }
+  });
+
+  test("a top-level login value is learned even after a large nested part", () => {
+    const fake = ["late", "field", "1122334455"].join("");
+    registerSecretFields({ junk: Array.from({ length: 2000 }, (_, i) => ({ i })), access_token: fake });
+    expect(scrubStringWithFlag(`got ${fake}`).out).not.toContain(fake);
   });
 
   test("keeps ordinary messages readable", () => {
