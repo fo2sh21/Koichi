@@ -2,7 +2,8 @@ import { readHookConfig } from "../config/hooks.ts";
 import { isFolderTrusted } from "../config/folder-trust.ts";
 import type { EngineHooks } from "../graph/engine/hook-guard.ts";
 import { HookSet } from "../hooks/set.ts";
-import type { HookJob } from "../hooks/types.ts";
+import { sendNotify, type NotifyEvent } from "../hooks/notify.ts";
+import { HOOK_MAX_TIMEOUT_MS, type HookJob } from "../hooks/types.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
@@ -100,6 +101,40 @@ export function openEngineHooksForProject(opts: OpenEngineHooksOptions): EngineH
   const hooks: EngineHooks = { set, launcher, trustedFolder };
   reportHookWarnings(hooks, opts.onWarning, opts.seenWarnings);
   return hooks;
+}
+
+export async function sendCliNotify(
+  hooks: EngineHooks | undefined,
+  event: NotifyEvent,
+  opts?: { onWarning?: (message: string) => void; signal?: AbortSignal },
+): Promise<void> {
+  if (!hooks || opts?.signal?.aborted) return;
+  warnUnapprovedHooks(hooks, "notify", { moment: event.event, onWarning: opts?.onWarning });
+  let maxMs = 0;
+  try {
+    for (const use of hooks.set.look("notify", { moment: event.event })) {
+      if (use.state === "approved" && use.hook.timeoutMs > maxMs) maxMs = use.hook.timeoutMs;
+    }
+  } catch {
+    return;
+  }
+  if (maxMs <= 0) return;
+  const cap = Math.min(maxMs + 500, HOOK_MAX_TIMEOUT_MS + 500);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, cap);
+  });
+  try {
+    await Promise.race([
+      sendNotify(hooks.set, hooks.launcher, event, {
+        ...(opts?.onWarning ? { warn: opts.onWarning } : {}),
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+      }).catch(() => undefined),
+      deadline,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> {

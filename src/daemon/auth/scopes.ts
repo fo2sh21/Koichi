@@ -15,6 +15,7 @@ export const METHOD_SCOPES: Record<string, Scope | null> = {
   "sessions.export": "read",
   "sessions.subscribe": "read",
   "sessions.unsubscribe": "read",
+  "hooks.waitNotify": "read",
   "sessions.setMode": "operate",
   "sessions.setModel": "operate",
   "sessions.fork": "operate",

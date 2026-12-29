@@ -54,7 +54,7 @@ import { resumeSkillRegistry } from "./resume-skills.ts";
 import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
-import { closeHooks, openEngineHooksForProject, reportHookWarnings } from "./hooks-home.ts";
+import { closeHooks, openEngineHooksForProject, reportHookWarnings, sendCliNotify } from "./hooks-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
@@ -621,6 +621,15 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         out = await runWithMcpCleanup(setup.execOpts.mcp, (signal) =>
           runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts),
         );
+        if (setup.execOpts.hooks && out.status !== "interrupted") {
+          const isQuestion = out.status === "paused" && (out.pauseReason === "awaiting-ask" || out.pauseReason === "awaiting-amendment");
+          const event = isQuestion ? "question" : out.status === "failed" || out.status === "timed_out" || out.status === "paused" ? "failed" : "settled";
+          await sendCliNotify(
+            setup.execOpts.hooks,
+            { event, session: runId, project: projectRoot, status: out.status, title: event === "question" ? out.pauseReason ?? "question" : out.status },
+            { onWarning: (w) => console.error(sanitizeCliText(w)) },
+          );
+        }
       } finally {
         reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
         reportHookWarnings(setup.execOpts.hooks, (w) => console.error(sanitizeCliText(w)));
@@ -725,6 +734,15 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             },
           }),
         );
+        if (resumeHooks && res.status !== "interrupted") {
+          const isQuestion = res.status === "paused" && (res.pauseReason === "awaiting-ask" || res.pauseReason === "awaiting-amendment");
+          const event = isQuestion ? "question" : res.status === "failed" || res.status === "timed_out" || res.status === "paused" ? "failed" : "settled";
+          await sendCliNotify(
+            resumeHooks,
+            { event, session: runId, project: projectRoot, status: res.status, title: event === "question" ? res.pauseReason ?? "question" : res.status },
+            { onWarning: warnResumeMcp },
+          );
+        }
       } finally {
         reportMcpWarnings(resumeMcp, warnResumeMcp);
         reportHookWarnings(resumeHooks, warnResumeMcp);

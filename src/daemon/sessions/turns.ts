@@ -13,6 +13,7 @@ import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
 import { createSessionMcp, loadMcpConfigForProject, reportMcpWarnings } from "../../runtime/mcp-home.ts";
 import { openEngineHooksForProject } from "../../runtime/hooks-home.ts";
+import { hookWarningSetFor, notifyQuestion, notifyTurnDone } from "./hook-turns.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
 import type { OutsideApprovals } from "../../outside/approvals.ts";
@@ -157,17 +158,6 @@ function ensureSessionMcp(
   const registry = deps.catalog.withMcp(guideReg, session.mcp);
   reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
   return { mcp: session.mcp, registry };
-}
-
-const sessionHookWarnings = new WeakMap<SessionRecord, Set<string>>();
-
-export function hookWarningSetFor(session: SessionRecord): Set<string> {
-  let seen = sessionHookWarnings.get(session);
-  if (!seen) {
-    seen = new Set<string>();
-    sessionHookWarnings.set(session, seen);
-  }
-  return seen;
 }
 
 function sessionHooks(deps: SessionDeps, session: SessionRecord) {
@@ -388,7 +378,13 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
       session.turn = null;
       // Queued messages wait for the next one: starting them here could spend past a stop or hit the same busy project.
       restoreUnsent(deps, session, turn);
+      if (!turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+        notifyTurnDone(session, turn.execBase.hooks, "failed");
+      }
       return;
+    }
+    if (!turn.stopping && !turn.controller.signal.aborted && turn.pendingAsk) {
+      notifyQuestion(deps, session, turn.execBase.hooks, runId, turn.pendingAsk);
     }
     applySessionAllow(deps, session);
     return;
@@ -410,6 +406,9 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     } catch (e) {
       console.error(`follow-up turn failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+  if (!restored && outcome.status !== "interrupted" && !turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+    notifyTurnDone(session, turn.execBase.hooks, outcome.status);
   }
   if (failed) throw failure;
 }
@@ -471,6 +470,9 @@ async function runTurn(
         session.turn = null;
       }
       restoreUnsent(deps, session, turn);
+      if (!turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
+        notifyTurnDone(session, turn.execBase.hooks, "error");
+      }
     }
   } finally {
     reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));

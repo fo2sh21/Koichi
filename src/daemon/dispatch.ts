@@ -6,6 +6,7 @@ import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
+import { waitSessionNotifies } from "./sessions/hook-turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { listHeld, respondHeld } from "./sessions/held.ts";
 import type { HeldRespondParams } from "../protocol/held.ts";
@@ -222,6 +223,12 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           } catch {}
         }, 0);
         return { cursor: sub.cursor };
+      }
+      if (method === "hooks.waitNotify") {
+        const p = params as { sessionId: string; timeoutMs?: number };
+        const rec = requireSession(deps, p.sessionId);
+        const timeoutMs = typeof p.timeoutMs === "number" && Number.isFinite(p.timeoutMs) && p.timeoutMs > 0 ? p.timeoutMs : undefined;
+        return await waitSessionNotifies(rec, timeoutMs);
       }
       if (method === "sessions.unsubscribe") {
         const rec = params as { sessionId: string };

@@ -35,6 +35,8 @@ import {
   ClientsRevokeResult,
 } from "./clients.ts";
 import {
+  HooksWaitNotifyParams,
+  HooksWaitNotifyResult,
   OutsideApproveParams,
   OutsideApproveResult,
   OutsideListParams,
@@ -197,6 +199,7 @@ export const REGISTRY: Record<string, MethodEntry> = {
   "outside.list": { params: OutsideListParams, result: OutsideListResult, direction: "request" },
   "outside.approve": { params: OutsideApproveParams, result: OutsideApproveResult, direction: "request" },
   "outside.remove": { params: OutsideRemoveParams, result: OutsideRemoveResult, direction: "request" },
+  "hooks.waitNotify": { params: HooksWaitNotifyParams, result: HooksWaitNotifyResult, direction: "request" },
   "skills.list": { params: SkillsListParams, result: SkillsListResult, direction: "request" },
   "skills.set": { params: SkillsSetParams, result: SkillsSetResult, direction: "request" },
   "skills.accept": { params: SkillsAcceptParams, result: SkillsAcceptResult, direction: "request" },
