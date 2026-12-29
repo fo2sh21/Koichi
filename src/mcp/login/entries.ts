@@ -120,6 +120,22 @@ async function deleteGeneration(store: KeychainStore, base: string, ref: Generat
   return ok;
 }
 
+async function deleteGenerationChecked(
+  store: KeychainStore,
+  base: string,
+  ref: GenerationRef,
+): Promise<Error | undefined> {
+  let firstErr: Error | undefined;
+  for (let i = 0; i < ref.n; i++) {
+    try {
+      await store.delete(pieceKey(base, ref.g, i));
+    } catch (err) {
+      if (!firstErr) firstErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  return firstErr;
+}
+
 function dedupeRefs(refs: readonly GenerationRef[]): GenerationRef[] {
   const seen = new Map<string, number>();
   for (const ref of refs) {
@@ -141,13 +157,25 @@ export async function writeEntry(store: KeychainStore, base: string, value: unkn
 
   const prevIndex = parseIndex(await store.get(base));
   const prevNext = parseGenRef(await store.get(nextKey(base)));
+  if (prevNext && prevNext.g !== prevIndex?.g) {
+    if (!(await deleteGeneration(store, base, prevNext))) {
+      throw new Error("login data could not be cleaned up");
+    }
+  }
   const stale: GenerationRef[] = [];
   if (prevIndex) {
-    stale.push({ g: prevIndex.g, n: prevIndex.n });
     if (prevIndex.old) stale.push(...prevIndex.old);
+    stale.push({ g: prevIndex.g, n: prevIndex.n });
   }
-  if (prevNext) stale.push(prevNext);
-  const oldRefs = dedupeRefs(stale).slice(-MAX_TRACKED_OLD);
+  const dedupedStale = dedupeRefs(stale);
+  const keepCount = Math.min(dedupedStale.length, MAX_TRACKED_OLD);
+  const excessStale = dedupedStale.slice(0, dedupedStale.length - keepCount);
+  const oldRefs = dedupedStale.slice(dedupedStale.length - keepCount);
+  for (const excess of excessStale) {
+    if (excess.g !== prevIndex?.g && !(await deleteGeneration(store, base, excess))) {
+      throw new Error("login data could not be cleaned up");
+    }
+  }
 
   const gen = randomBytes(8).toString("hex");
   await store.set(nextKey(base), JSON.stringify({ g: gen, n: pieces.length }));
@@ -172,10 +200,15 @@ export async function writeEntry(store: KeychainStore, base: string, value: unkn
     }
     await store.set(base, indexJson);
   } catch (err) {
-    await deleteGeneration(store, base, { g: gen, n: written });
-    try {
-      await store.delete(nextKey(base));
-    } catch {}
+    const nowIndex = parseIndex(await store.get(base).catch(() => null));
+    if (nowIndex?.g !== gen) {
+      const cleanupCount = Math.min(pieces.length, written + 1);
+      if (await deleteGeneration(store, base, { g: gen, n: cleanupCount })) {
+        try {
+          await store.delete(nextKey(base));
+        } catch {}
+      }
+    }
     throw err;
   }
 
@@ -233,15 +266,48 @@ export async function readEntry<T>(store: KeychainStore, base: string): Promise<
 export async function deleteEntry(store: KeychainStore, base: string): Promise<void> {
   const index = parseIndex(await store.get(base));
   const pending = parseGenRef(await store.get(nextKey(base)));
-  const refs: GenerationRef[] = [];
+  const indexRefs: GenerationRef[] = [];
   if (index) {
-    refs.push({ g: index.g, n: index.n });
-    if (index.old) refs.push(...index.old);
+    indexRefs.push({ g: index.g, n: index.n });
+    if (index.old) indexRefs.push(...index.old);
   }
-  if (pending) refs.push(pending);
-  await store.delete(base);
-  await store.delete(nextKey(base));
-  for (const ref of dedupeRefs(refs)) {
-    await deleteGeneration(store, base, ref);
+  const indexRefSet = dedupeRefs(indexRefs);
+  const indexGenSet = new Set(indexRefSet.map((r) => r.g));
+
+  let firstErr: Error | undefined;
+  let indexFailed = false;
+  for (const ref of indexRefSet) {
+    const err = await deleteGenerationChecked(store, base, ref);
+    if (err) {
+      indexFailed = true;
+      if (!firstErr) firstErr = err;
+    }
   }
+
+  let pendingFailed = false;
+  if (pending && !indexGenSet.has(pending.g)) {
+    const err = await deleteGenerationChecked(store, base, pending);
+    if (err) {
+      pendingFailed = true;
+      if (!firstErr) firstErr = err;
+    }
+  } else if (pending && indexFailed) {
+    pendingFailed = true;
+  }
+
+  if (!pendingFailed) {
+    try {
+      await store.delete(nextKey(base));
+    } catch (err) {
+      if (!firstErr) firstErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  if (!indexFailed) {
+    try {
+      await store.delete(base);
+    } catch (err) {
+      if (!firstErr) firstErr = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+  if (firstErr) throw firstErr;
 }

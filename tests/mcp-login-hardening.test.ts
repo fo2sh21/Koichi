@@ -9,6 +9,7 @@ import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
 import {
   assertResourceMatchesServer,
   createQuietLogin,
+  deleteEntry,
   issuerEntryName,
   issuerKeyHash,
   keyEntryName,
@@ -16,12 +17,14 @@ import {
   loginState,
   loginToServer,
   logoutOfServer,
+  readCurrentLogin,
   readEntry,
   wrapSecretFetch,
   writeEntry,
   type LoginIdentity,
   type LoginIssuerRecord,
 } from "../src/mcp/login/index.ts";
+import { saveIssuerRecord } from "../src/mcp/login/provider-shared.ts";
 
 setDefaultTimeout(20_000);
 
@@ -662,5 +665,155 @@ describe("logout during renewal", () => {
     expect(revoked).toContain(fakeVal("ref", "gen2"));
     expect(revoked).toContain(fakeVal("acc", "gen2"));
     expect(await quiet.access()).toBeUndefined();
+  });
+});
+
+describe("keychain crash safety", () => {
+  class FaultStore implements KeychainStore {
+    readonly data = new Map<string, string>();
+    ops = 0;
+    failAt: number | null = null;
+    persistBeforeThrow = false;
+    constructor(seed?: Iterable<[string, string]>) {
+      if (seed) for (const [k, v] of seed) this.data.set(k, v);
+    }
+    async get(name: string): Promise<string | null> {
+      return this.data.get(name) ?? null;
+    }
+    async set(name: string, value: string): Promise<void> {
+      if (Buffer.byteLength(value, "utf8") > 2_560) throw new Error("entry exceeds Windows limit");
+      this.ops += 1;
+      if (this.failAt === this.ops) {
+        if (this.persistBeforeThrow) this.data.set(name, value);
+        throw new Error(`crash at set ${this.ops}`);
+      }
+      this.data.set(name, value);
+    }
+    async delete(name: string): Promise<boolean> {
+      this.ops += 1;
+      if (this.failAt === this.ops) throw new Error(`crash at delete ${this.ops}`);
+      return this.data.delete(name);
+    }
+  }
+
+  function makeRecord(issuer: string, tag: string, pad = false): LoginIssuerRecord {
+    return {
+      v: 1,
+      issuer,
+      tokens: {
+        access_token: fakeVal("acc", tag) + (pad ? "x".repeat(4_500) : ""),
+        refresh_token: fakeVal("ref", tag),
+        token_type: "Bearer",
+      },
+    };
+  }
+
+  test("crash at every write and delete step still leaves an empty store after logout and preserves valid login on renewal", async () => {
+    const stateDir = makeStateDir();
+    const id: LoginIdentity = { server: "api", address: "https://mcp.example.com/api", layer: "user" };
+    const keyHash = loginIdentityKey(id);
+
+    const probeFirst = new FaultStore();
+    await saveIssuerRecord(probeFirst, keyHash, makeRecord("https://issuer-a.example", "first", true));
+    const firstSteps = probeFirst.ops;
+
+    for (const persistBeforeThrow of [false, true]) {
+      for (let step = 1; step <= firstSteps; step++) {
+        const store = new FaultStore();
+        store.failAt = step;
+        store.persistBeforeThrow = persistBeforeThrow;
+        await catchError(saveIssuerRecord(store, keyHash, makeRecord("https://issuer-a.example", "first", true)));
+        store.failAt = null;
+        await logoutOfServer({ identity: id, fetch: localFetch, keychain: store, stateDir });
+        expect(store.data.size).toBe(0);
+      }
+    }
+
+    const baseStore = new FaultStore();
+    const oldRec = makeRecord("https://issuer-a.example", "old", true);
+    await saveIssuerRecord(baseStore, keyHash, oldRec);
+    const seed = [...baseStore.data.entries()];
+
+    const probeRenew = new FaultStore(seed);
+    await saveIssuerRecord(probeRenew, keyHash, makeRecord("https://issuer-a.example", "new", true));
+    const renewSteps = probeRenew.ops;
+
+    for (let step = 1; step <= renewSteps; step++) {
+      const store = new FaultStore(seed);
+      store.failAt = step;
+      await catchError(saveIssuerRecord(store, keyHash, makeRecord("https://issuer-a.example", "new", true)));
+      store.failAt = null;
+      const current = await readCurrentLogin(store, keyHash);
+      expect(current).toBeDefined();
+      expect([oldRec.tokens!.access_token, makeRecord("https://issuer-a.example", "new", true).tokens!.access_token]).toContain(
+        current!.issuerRecord.tokens!.access_token,
+      );
+      await logoutOfServer({ identity: id, fetch: localFetch, keychain: store, stateDir });
+      expect(store.data.size).toBe(0);
+    }
+
+    const probeSwitch = new FaultStore(seed);
+    await saveIssuerRecord(probeSwitch, keyHash, makeRecord("https://issuer-b.example", "switch", true));
+    const switchSteps = probeSwitch.ops;
+
+    for (const persistBeforeThrow of [false, true]) {
+      for (let step = 1; step <= switchSteps; step++) {
+        const store = new FaultStore(seed);
+        store.failAt = step;
+        store.persistBeforeThrow = persistBeforeThrow;
+        await catchError(saveIssuerRecord(store, keyHash, makeRecord("https://issuer-b.example", "switch", true)));
+        store.failAt = null;
+        await logoutOfServer({ identity: id, fetch: localFetch, keychain: store, stateDir });
+        expect(store.data.size).toBe(0);
+      }
+    }
+
+    const probeLogout = new FaultStore(seed);
+    await logoutOfServer({ identity: id, fetch: localFetch, keychain: probeLogout, stateDir });
+    const logoutSteps = probeLogout.ops;
+    for (let step = 1; step <= logoutSteps; step++) {
+      const store = new FaultStore(seed);
+      store.failAt = step;
+      await catchError(logoutOfServer({ identity: id, fetch: localFetch, keychain: store, stateDir }));
+      store.failAt = null;
+      await logoutOfServer({ identity: id, fetch: localFetch, keychain: store, stateDir });
+      expect(store.data.size).toBe(0);
+    }
+  });
+
+  test("evicting past 16 issuers deletes the dropped entry so logout empties the store", async () => {
+    const stateDir = makeStateDir();
+    const id: LoginIdentity = { server: "api", address: "https://mcp.example.com/api", layer: "user" };
+    const keyHash = loginIdentityKey(id);
+    const keychain = new MemoryKeychain();
+
+    for (let i = 0; i < 17; i++) {
+      await saveIssuerRecord(keychain, keyHash, makeRecord(`https://issuer-${i}.example`, `i${i}`));
+    }
+    expect(await readEntry(keychain, issuerEntryName(keyHash, issuerKeyHash("https://issuer-0.example")))).toBeUndefined();
+
+    await logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+    expect(keychain.data.size).toBe(0);
+  });
+
+  test("overwriting a stale pending generation cleans its pieces first so deleteEntry empties the store", async () => {
+    const store = new FaultStore();
+    const g1 = "1111111111111111";
+    store.data.set("mcp:x:next", JSON.stringify({ g: g1, n: 2 }));
+    store.data.set(`mcp:x:p:${g1}:0`, '{"part":0}');
+    store.data.set(`mcp:x:p:${g1}:1`, '{"part":1}');
+
+    const origSet = store.set.bind(store);
+    let sets = 0;
+    store.set = async (name, value) => {
+      sets += 1;
+      await origSet(name, value);
+      if (sets === 2) throw new Error("mid-write crash");
+    };
+    expect(await catchError(writeEntry(store, "mcp:x", { secret: "new-value-1234567890" }))).toBeDefined();
+    store.set = origSet;
+
+    await deleteEntry(store, "mcp:x");
+    expect(store.data.size).toBe(0);
   });
 });

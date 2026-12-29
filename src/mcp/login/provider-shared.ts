@@ -259,12 +259,67 @@ export async function saveIssuerRecord(
 ): Promise<void> {
   registerRecordSecrets(record);
   const hash = issuerKeyHash(record.issuer);
-  await writeEntry(keychain, issuerEntryName(keyHash, hash), record);
   const prev = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
-  const existing = prev?.v === 1 && Array.isArray(prev.issuers) ? prev.issuers.filter((x) => typeof x === "string") : [];
-  const issuers = existing.includes(hash) ? existing : [...existing, hash].slice(-MAX_ISSUERS_TRACKED);
-  const nextKey: LoginKeyRecord = { v: 1, lastIssuer: record.issuer, issuers };
-  await writeEntry(keychain, keyEntryName(keyHash), nextKey);
+  const existing =
+    prev?.v === 1 && Array.isArray(prev.issuers)
+      ? prev.issuers.filter((x) => typeof x === "string" && x.length > 0)
+      : [];
+  const isNewIssuer = !existing.includes(hash);
+  const prevLastHash =
+    typeof prev?.lastIssuer === "string" && prev.lastIssuer.length > 0 ? issuerKeyHash(prev.lastIssuer) : undefined;
+  const ordered = isNewIssuer
+    ? [
+        ...existing.filter((x) => x !== prevLastHash),
+        ...(prevLastHash && existing.includes(prevLastHash) ? [prevLastHash] : []),
+        hash,
+      ]
+    : existing;
+  const evicted = ordered.length > MAX_ISSUERS_TRACKED ? ordered.slice(0, ordered.length - MAX_ISSUERS_TRACKED) : [];
+  const kept = ordered.slice(-MAX_ISSUERS_TRACKED);
+
+  for (const oldHash of evicted) {
+    if (oldHash !== hash && oldHash !== prevLastHash) {
+      await deleteEntry(keychain, issuerEntryName(keyHash, oldHash));
+    }
+  }
+
+  let wrotePending = false;
+  if (isNewIssuer || evicted.length > 0) {
+    const pendingKey: LoginKeyRecord = {
+      v: 1,
+      ...(prev?.lastIssuer !== undefined ? { lastIssuer: prev.lastIssuer } : {}),
+      issuers: kept,
+    };
+    await writeEntry(keychain, keyEntryName(keyHash), pendingKey);
+    wrotePending = true;
+  }
+
+  try {
+    await writeEntry(keychain, issuerEntryName(keyHash, hash), record);
+  } catch (err) {
+    if (wrotePending && isNewIssuer) {
+      try {
+        await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+        const restoreIssuers = existing.filter((x) => x !== hash && !evicted.includes(x));
+        if (restoreIssuers.length === 0 && prev?.lastIssuer === undefined) {
+          await deleteEntry(keychain, keyEntryName(keyHash));
+        } else {
+          const restoreKey: LoginKeyRecord = {
+            v: 1,
+            ...(prev?.lastIssuer !== undefined ? { lastIssuer: prev.lastIssuer } : {}),
+            issuers: restoreIssuers,
+          };
+          await writeEntry(keychain, keyEntryName(keyHash), restoreKey);
+        }
+      } catch {}
+    }
+    throw err;
+  }
+
+  if (prev?.lastIssuer !== record.issuer) {
+    const nextKey: LoginKeyRecord = { v: 1, lastIssuer: record.issuer, issuers: kept };
+    await writeEntry(keychain, keyEntryName(keyHash), nextKey);
+  }
 }
 
 export async function clearCurrentIssuer(keychain: KeychainStore, keyHash: string, issuer: string): Promise<void> {
