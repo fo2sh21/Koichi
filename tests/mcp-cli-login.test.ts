@@ -98,8 +98,8 @@ describe("koichi mcp login and logout", () => {
     });
     expect(res.exitCode).toBe(0);
     const lines = cap.out().trimEnd().split("\n");
-    expect(lines).toContain("Server host: 127.0.0.1");
-    expect(lines).toContain("Login page host: 127.0.0.1");
+    expect(lines).toContain(`Server host: ${new URL(env.mcpUrl).host}`);
+    expect(lines).toContain(`Login page host: ${new URL(env.authUrl).host}`);
     expect(order).toEqual(["confirm", "open"]);
     expect(cap.asked).toHaveLength(1);
     expect(cap.asked[0]).toContain("browser");

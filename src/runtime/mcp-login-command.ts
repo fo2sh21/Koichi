@@ -130,7 +130,7 @@ export async function mcpLoginCommand(
   if (!keychain) return fail(io, NO_KEYCHAIN_MESSAGE);
 
   const serverUrl = new URL(item.run.url);
-  const serverHost = cleanMcpLine(serverUrl.hostname);
+  const serverHost = cleanMcpLine(serverUrl.host);
   const controller = new AbortController();
   const abort = (): void => controller.abort(new Error("Login was cancelled."));
   const onAbort = (): void => abort();

@@ -123,8 +123,8 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     }
 
     const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address", allowLoopback);
-    // URL.hostname already produces punycode (xn--) ASCII form.
-    const host = safeAuthUrl.hostname;
+    // URL.host produces punycode (xn--) ASCII form and includes non-default ports.
+    const host = safeAuthUrl.host;
     const confirmPromise = Promise.resolve().then(() => opts.confirm(host, safeAuthUrl.href));
     confirmPromise.catch(() => {});
     let confirmFinished = false;

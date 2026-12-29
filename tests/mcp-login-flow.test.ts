@@ -349,7 +349,7 @@ describe("OAuth login flow", () => {
           },
         });
 
-        expect(confirmed[0]!.host).toBe("127.0.0.1");
+        expect(confirmed[0]!.host).toBe(new URL(env.authUrl).host);
         expect(env.counts.register).toBe(1);
         expect(env.counts.token).toBe(1);
         expect(await loginState({ identity: id, keychain, now: () => clock })).toBe("in");
