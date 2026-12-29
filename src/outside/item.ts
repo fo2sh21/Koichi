@@ -91,6 +91,7 @@ function stringMap(raw: unknown, what: string, nameRule: RegExp, fail: (why: str
   if (what === "header" && entries.length > MAX_HEADERS) fail(`headers may hold at most ${MAX_HEADERS} entries`);
   const seen = new Set<string>();
   for (const [name, value] of entries) {
+    if (what === "header" && Buffer.byteLength(name, "utf8") > HEADER_VALUE_MAX_BYTES) fail("header name is longer than 8 KB");
     if (!nameRule.test(name)) fail(`${what} has a bad name ${JSON.stringify(name)}`);
     if (what === "header" && RESERVED_HEADERS.has(name.toLowerCase())) fail(`${what} ${name} is set by Koichi and cannot be set here`);
     if (what === "env" && /^koichi_/i.test(name)) fail(`${what} ${name} may not use Koichi's own variable ${name}`);

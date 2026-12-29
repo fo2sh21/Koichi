@@ -76,6 +76,7 @@ describe("outside items with an address", () => {
     expect(message).not.toContain(max);
     const multibyte = "é".repeat(4097);
     expect(refusal({ url: "https://example.test/mcp", headers: { "X-Big": multibyte } })).toContain("8 KB");
+    expect(refusal({ url: "https://example.test/mcp", headers: { [`X-${"a".repeat(8 * 1024)}`]: "v" } })).toContain("8 KB");
   });
 
   test("refuses reserved header names in any case and duplicate names that differ only in case", () => {
