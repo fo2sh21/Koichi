@@ -9,6 +9,8 @@ import {
 import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { OutsideProcessError } from "../outside/process.ts";
+import { findNeedsLogin, hasAuthorizationHeader, HttpLink, McpNotSentError } from "./http-link.ts";
+import { type CheckedFetch, type McpLink, type McpLogin } from "./link.ts";
 import {
   cleanErrorText,
   isPlainObject,
@@ -26,6 +28,7 @@ import {
   type McpCallResult,
   type McpClient,
   type McpProtocol,
+  type McpServerEntry,
 } from "./types.ts";
 
 export {
@@ -69,6 +72,11 @@ export interface OpenMcpClientOptions {
   protocolHint?: McpProtocol;
   signal?: AbortSignal;
   limits?: OpenMcpClientLimits;
+  fetchFor?: (item: OutsideItem) => CheckedFetch;
+  loginFor?: (entry: McpServerEntry) => McpLogin | undefined;
+  entry?: McpServerEntry;
+  env?: Readonly<Record<string, string | undefined>>;
+  checkBeforeCall?: () => boolean;
 }
 
 interface ActiveCall {
@@ -93,14 +101,45 @@ function isInboundRequest(message: JSONRPCMessage): message is JSONRPCMessage & 
   return (typeof id === "string" || typeof id === "number") && typeof rec["method"] === "string";
 }
 
+function createLink(opts: OpenMcpClientOptions, limits: ResolvedLimits): McpLink {
+  if (opts.item.run.type === "http") {
+    if (!opts.fetchFor) {
+      throw new McpServerError(`Server "${opts.item.name}" cannot connect over HTTPS because no safe fetcher is configured.`);
+    }
+    const fetch = opts.fetchFor(opts.item);
+    const login = hasAuthorizationHeader(opts.item) ? undefined : opts.loginFor?.(opts.entry ?? { item: opts.item });
+    return new HttpLink({
+      item: opts.item,
+      fetch,
+      ...(login ? { login } : {}),
+      ...(opts.env ? { env: opts.env } : {}),
+      ...(opts.limits?.maxLineBytes !== undefined ? { maxMessageBytes: opts.limits.maxLineBytes } : {}),
+      maxErrorChars: limits.maxErrorChars,
+    });
+  }
+  if (opts.item.run.type === "program") {
+    return new LauncherTransport({
+      launcher: opts.launcher,
+      item: opts.item,
+      sessionId: opts.sessionId,
+      projectRoot: opts.projectRoot,
+      startLimitMs: limits.handshakeTimeoutMs,
+      maxLineBytes: opts.limits?.maxLineBytes,
+      maxConsecutiveNonJson: opts.limits?.maxConsecutiveNonJson,
+    });
+  }
+  throw new McpServerError(`Server "${opts.item.name}" cannot be started as an MCP server.`);
+}
+
 class McpClientImpl implements McpClient {
   readonly protocol: McpProtocol;
   private readonly serverName: string;
   private readonly client: Client;
-  private readonly transport: LauncherTransport;
+  private readonly transport: McpLink;
   private readonly limits: ResolvedLimits;
   private readonly writeQueue: WriteState[];
   private readonly activeCalls: Set<ActiveCall>;
+  private readonly checkBeforeCall?: () => boolean;
   private isClosed = false;
   private closePromise: Promise<void> | null = null;
 
@@ -108,10 +147,11 @@ class McpClientImpl implements McpClient {
     serverName: string,
     protocol: McpProtocol,
     client: Client,
-    transport: LauncherTransport,
+    transport: McpLink,
     limits: ResolvedLimits,
     writeQueue: WriteState[],
     activeCalls: Set<ActiveCall>,
+    checkBeforeCall?: () => boolean,
   ) {
     this.serverName = serverName;
     this.protocol = protocol;
@@ -120,6 +160,7 @@ class McpClientImpl implements McpClient {
     this.limits = limits;
     this.writeQueue = writeQueue;
     this.activeCalls = activeCalls;
+    this.checkBeforeCall = checkBeforeCall;
     client.onclose = () => {
       this.isClosed = true;
     };
@@ -135,12 +176,14 @@ class McpClientImpl implements McpClient {
         this.serverName,
         this.protocol,
         this.client,
-        this.transport,
+        this.transport as unknown as LauncherTransport,
         this.limits,
         () => this.closed,
         signal,
       );
     } catch (err) {
+      const needsLogin = findNeedsLogin(err);
+      if (needsLogin) throw needsLogin;
       if (err instanceof McpConnectionLost) await this.terminate();
       throw err;
     }
@@ -186,6 +229,10 @@ class McpClientImpl implements McpClient {
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (this.closed) throw new McpServerError("the server connection is closed");
+    if (this.checkBeforeCall && !this.checkBeforeCall()) {
+      await this.terminate();
+      throw new McpServerError(`Server "${this.serverName}" needs approval: search with server set to its name.`);
+    }
     if (signal?.aborted) throw new McpServerError("the call was cancelled before it was sent");
 
     const writeState: WriteState = { written: false };
@@ -229,6 +276,11 @@ class McpClientImpl implements McpClient {
       }
       return res;
     } catch (err) {
+      const needsLogin = findNeedsLogin(err);
+      if (needsLogin) throw needsLogin;
+      if (err instanceof McpNotSentError) {
+        throw new McpServerError(cleanErrorText(err.message, this.limits.maxErrorChars));
+      }
       if (inputRequested) {
         if (writeState.written) throw new McpConnectionLost(INPUT_REQUEST_LOST_MSG);
         throw new McpServerError(INPUT_REQUEST_ERROR_MSG);
@@ -270,15 +322,7 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
     throw new McpServerError("starting the server was cancelled");
   }
   const limits = resolveLimits(opts.limits);
-  const transport = new LauncherTransport({
-    launcher: opts.launcher,
-    item: opts.item,
-    sessionId: opts.sessionId,
-    projectRoot: opts.projectRoot,
-    startLimitMs: limits.handshakeTimeoutMs,
-    maxLineBytes: opts.limits?.maxLineBytes,
-    maxConsecutiveNonJson: opts.limits?.maxConsecutiveNonJson,
-  });
+  const transport = createLink(opts, limits);
 
   const activeCalls = new Set<ActiveCall>();
   const writeQueue: WriteState[] = [];
@@ -371,6 +415,8 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
   } catch (err) {
     await transport.terminate().catch(() => {});
     await client.close().catch(() => {});
+    const needsLogin = findNeedsLogin(err);
+    if (needsLogin) throw needsLogin;
     if (err instanceof McpServerError) throw err;
     if (timedOut) {
       throw new McpServerError(`the server did not finish starting within ${limits.handshakeTimeoutMs} ms`);
@@ -386,7 +432,7 @@ export async function openMcpClient(opts: OpenMcpClientOptions): Promise<McpClie
   }
 
   const protocol: McpProtocol = client.getProtocolEra() === "modern" ? "2026-07-28" : "legacy";
-  return new McpClientImpl(opts.item.name, protocol, client, transport, limits, writeQueue, activeCalls);
+  return new McpClientImpl(opts.item.name, protocol, client, transport, limits, writeQueue, activeCalls, opts.checkBeforeCall);
 }
 
 /** Stops a client's server at once, without the normal shutdown wait. */
