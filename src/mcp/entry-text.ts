@@ -77,10 +77,21 @@ export function mcpEntryMasker(
     addTemplateValues(raw, source, add);
   }
   for (const [name, raw] of Object.entries(entry.item.headers)) {
-    const filled = addTemplateValues(raw, source, add);
-    if (filled !== undefined && name.toLowerCase() === "authorization") {
-      const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
-      if (match) add(match[1]!.trim());
+    if (name.toLowerCase() === "authorization") {
+      for (const variable of referencedVariables(raw)) {
+        add(Object.hasOwn(source, variable) ? source[variable] : undefined);
+      }
+      let filled: string | undefined;
+      try {
+        filled = fillReferences(raw, source);
+      } catch {}
+      if (filled !== undefined) {
+        add(filled);
+        const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
+        if (match) add(match[1]!.trim());
+      }
+    } else {
+      addTemplateValues(raw, source, add);
     }
   }
   if (entry.item.run.type === "http") addUrlQueryValues(entry.item.run.url, add);

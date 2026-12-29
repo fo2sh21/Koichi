@@ -42,6 +42,23 @@ describe("mcpEntryMasker hides configured values in display text", () => {
       expect(masked).not.toContain(value);
     }
     expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+    expect(mask("a Bearer word stays readable")).toBe("a Bearer word stays readable");
+  });
+
+  test("a literal Authorization header masks the part after the scheme too", () => {
+    const literal = "LiteralAuth-33445566";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: "https://api.example.test/mcp", headers: { Authorization: `Bearer ${literal}` } },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    expect(mask(`sent ${literal} now`)).not.toContain(literal);
+    expect(mask(`sent Bearer ${literal} now`)).not.toContain(literal);
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
   });
 
   test("referenced and composed header values are masked without hiding unrelated text", () => {
