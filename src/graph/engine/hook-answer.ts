@@ -53,6 +53,7 @@ export interface AutoApproveCheckInput {
   readonly args: unknown;
   readonly mode: Mode;
   readonly attended: boolean;
+  readonly autoTier?: boolean;
   readonly isMcp: boolean;
   readonly projectRoot: string;
   readonly stateDir?: string;
@@ -66,7 +67,7 @@ export interface AutoApproveCheckInput {
  * Anything missing, unfamiliar, or sensitive returns false so a person or reviewer is asked.
  */
 export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
-  if (!input.attended || input.mode === "plan") return false;
+  if (!input.attended || input.autoTier === true || input.mode === "plan") return false;
   const { verdict } = input;
   if (verdict.verdict !== "ask") return false;
   if (input.isMcp || input.toolName === MCP_SEARCH_TOOL || input.toolName === MCP_CALL_TOOL) return false;
@@ -131,7 +132,7 @@ export async function runAutoApprove(
   },
 ): Promise<Verdict> {
   const hooks = rc.opts.hooks;
-  if (!hooks || verdict.verdict !== "ask") return verdict;
+  if (!hooks || verdict.verdict !== "ask" || rc.opts.attended !== true || rc.desugared.tier === "auto") return verdict;
   const tainted = (() => {
     try {
       return argsRepeatResults(rc.db, rc.runId, input.args);
@@ -145,6 +146,7 @@ export async function runAutoApprove(
     args: input.args,
     mode: rc.opts.mode,
     attended: rc.opts.attended === true,
+    autoTier: false,
     isMcp: input.isMcp,
     projectRoot: rc.opts.projectRoot,
     stateDir: rc.opts.stateDir,

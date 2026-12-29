@@ -169,6 +169,7 @@ describe("autoApproveMayAnswer allow-list", () => {
     const inp = baseInput();
     expect(autoApproveMayAnswer({ ...inp, mode: "plan" })).toBe(false);
     expect(autoApproveMayAnswer({ ...inp, attended: false })).toBe(false);
+    expect(autoApproveMayAnswer({ ...inp, autoTier: true })).toBe(false);
     expect(autoApproveMayAnswer({ ...inp, isMcp: true })).toBe(false);
     expect(autoApproveMayAnswer({ ...inp, isVerification: true })).toBe(false);
     expect(autoApproveMayAnswer({ ...inp, tainted: true })).toBe(false);
