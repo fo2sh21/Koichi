@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scrubSecretValuesOnlyWithFlag } from "../src/core/scrub.ts";
 import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
+import { createCheckedFetch } from "../src/net/checked-fetch.ts";
 import {
   assertResourceMatchesServer,
   createQuietLogin,
@@ -290,6 +291,47 @@ describe("same-origin login endpoints", () => {
     expect(keychain.data.size).toBe(0);
     expect(await loginState({ identity: id, keychain })).toBe("none");
     expect(await readEntry(keychain, keyEntryName(keyHash))).toBeUndefined();
+  });
+});
+
+describe("logout response bodies", () => {
+  test("logout cancels a revocation response whose body stays open so no socket leaks", async () => {
+    const stateDir = makeStateDir();
+    const sockets = new Set<Socket>();
+    let revocations = 0;
+    const server = createServer(async (req, res) => {
+      await readBody(req);
+      revocations += 1;
+      res.writeHead(200, { "Content-Type": "text/plain", "Transfer-Encoding": "chunked" });
+      res.flushHeaders();
+      res.write("ok");
+    });
+    server.on("connection", (socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const keychain = new MemoryKeychain();
+    const identity: LoginIdentity = { server: "revoke-hang", address: `${url}/mcp`, layer: "user" };
+    const keyHash = loginIdentityKey(identity);
+    const issHash = issuerKeyHash(url);
+    await writeEntry(keychain, issuerEntryName(keyHash, issHash), {
+      v: 1,
+      issuer: url,
+      revocationEndpoint: `${url}/revoke`,
+      client: { client_id: "cli-revoke-hang" },
+      tokens: { access_token: fakeVal("acc", "rev"), refresh_token: fakeVal("ref", "rev"), token_type: "Bearer" },
+    });
+    await writeEntry(keychain, keyEntryName(keyHash), { v: 1, lastIssuer: url, issuers: [issHash] });
+    const started = Date.now();
+    await logoutOfServer({ identity, fetch: createCheckedFetch({ allowLoopback: true }), keychain, stateDir });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(revocations).toBe(2);
+    expect(await readEntry(keychain, keyEntryName(keyHash))).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sockets.size).toBe(0);
   });
 });
 

@@ -244,12 +244,13 @@ async function revokeBestEffort(
       attempted.add(target.token);
       const body = new URLSearchParams({ token: target.token, token_type_hint: target.hint });
       if (clientId) body.set("client_id", clientId);
-      await fetchFn(endpoint, {
+      const response = await fetchFn(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body,
         signal: controller.signal,
-      }).catch(() => {});
+      }).catch(() => undefined);
+      if (response?.body) await response.body.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
