@@ -105,6 +105,8 @@ export async function startCallbackServer(opts: CallbackServerOptions): Promise<
     resolveWait = resolve;
     rejectWait = reject;
   });
+  // Guard against unhandled rejection if the listener fails before wait() is awaited.
+  waitPromise.catch(() => {});
 
   const server = createServer();
 

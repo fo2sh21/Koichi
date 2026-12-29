@@ -180,6 +180,14 @@ describe("callback server", () => {
     expect(err?.message).toContain("cancelled");
   });
 
+  test("does not emit unhandled rejection if listener fails before wait() is called", async () => {
+    const cb = await startCallbackServer({ expectedState: generateLoginState(), timeoutMs: 25 });
+    await new Promise((r) => setTimeout(r, 60));
+    const err = await catchError(cb.wait());
+    expect(err?.message).toContain("timed out");
+    await cb.close().catch(() => {});
+  });
+
   test("cleans callback error text into short plain English", () => {
     expect(formatCallbackError("access_denied")).toBe("Login was denied or cancelled.");
     const cleaned = formatCallbackError("invalid_request", "<script>alert(1)</script>\n\rbad\ttext");
