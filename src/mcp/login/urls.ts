@@ -91,29 +91,48 @@ const SECRET_FIELD_NAMES = [
 ] as const;
 
 const SECRET_FIELD_SET = new Set<string>(SECRET_FIELD_NAMES);
+const MAX_SECRET_FIELD_DEPTH = 8;
+const MAX_SECRET_FIELD_ENTRIES = 500;
+
+function walkSecretFields(node: unknown, depth: number, budget: { left: number }): void {
+  if (budget.left <= 0 || depth > MAX_SECRET_FIELD_DEPTH || !node || typeof node !== "object") return;
+  budget.left -= 1;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (budget.left <= 0) return;
+      budget.left -= 1;
+      walkSecretFields(item, depth + 1, budget);
+    }
+    return;
+  }
+  for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+    if (budget.left <= 0) return;
+    budget.left -= 1;
+    if (SECRET_FIELD_SET.has(key) && typeof child === "string" && child.length > 0) {
+      registerLoadedSecret(child);
+    }
+    walkSecretFields(child, depth + 1, budget);
+  }
+}
 
 export function registerSecretFields(value: unknown): void {
   if (typeof value === "string") {
     registerLoadedSecret(value);
     return;
   }
-  if (!value || typeof value !== "object") return;
-  const obj = value as Record<string, unknown>;
-  for (const key of SECRET_FIELD_NAMES) {
-    const field = obj[key];
-    if (typeof field === "string" && field.length > 0) registerLoadedSecret(field);
-  }
+  walkSecretFields(value, 0, { left: MAX_SECRET_FIELD_ENTRIES });
 }
 
 export function registerSecretFieldsFromText(text: string): void {
-  if (text.length === 0) return;
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (trimmed.length === 0) return;
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = JSON.parse(trimmed);
     registerSecretFields(parsed);
   } catch {}
-  if (text.includes("=")) {
+  if (trimmed.includes("=")) {
     try {
-      const params = new URLSearchParams(text);
+      const params = new URLSearchParams(trimmed);
       for (const [key, value] of params.entries()) {
         if (SECRET_FIELD_SET.has(key) && value.length > 0) registerLoadedSecret(value);
       }

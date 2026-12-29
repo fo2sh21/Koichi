@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hasSecretValue } from "../src/core/scrub.ts";
 import type { CheckedFetch } from "../src/mcp/link.ts";
 import {
   assertUsableLoginValues,
@@ -11,6 +12,7 @@ import {
   loginToServer,
   type LoginIdentity,
 } from "../src/mcp/login/index.ts";
+import { registerSecretFieldsFromText } from "../src/mcp/login/urls.ts";
 import { MemoryKeychain } from "./mcp-http-fixture.ts";
 
 setDefaultTimeout(20_000);
@@ -216,5 +218,38 @@ describe("login values", () => {
     await quiet.renew();
     expect(await quiet.access()).toBe(renewedAccess.at(-1)!);
     expect(renewedAccess).toHaveLength(1);
+  });
+
+  test("learns secret fields from BOM-prefixed, nested, array, and whitespace-prefixed bodies", () => {
+    const bom = ["acc", "BOM", "998877665544"].join("_");
+    registerSecretFieldsFromText(`\uFEFF${JSON.stringify({ access_token: bom })}`);
+    expect(hasSecretValue(bom)).toBe(true);
+
+    const nestedSecret = ["cs", "NESTED", "998877665544"].join("_");
+    registerSecretFieldsFromText(JSON.stringify({ error: "bad", detail: { client_secret: nestedSecret } }));
+    expect(hasSecretValue(nestedSecret)).toBe(true);
+
+    const arraySecret = ["rt", "ARRAY", "998877665544"].join("_");
+    registerSecretFieldsFromText(JSON.stringify({ items: [{ info: { refresh_token: arraySecret } }] }));
+    expect(hasSecretValue(arraySecret)).toBe(true);
+
+    const formSecret = ["acc", "FORM", "998877665544"].join("_");
+    registerSecretFieldsFromText(`\n  \uFEFFaccess_token=${formSecret}&token_type=bearer`);
+    expect(hasSecretValue(formSecret)).toBe(true);
+  });
+
+  test("stops walking secret fields at the depth and count limits", () => {
+    const deepSecret = ["acc", "DEEP", "998877665544"].join("_");
+    let deepNode: unknown = { access_token: deepSecret };
+    for (let i = 0; i < 20; i++) deepNode = { wrap: deepNode };
+    registerSecretFieldsFromText(JSON.stringify(deepNode));
+    expect(hasSecretValue(deepSecret)).toBe(false);
+
+    const lateSecret = ["acc", "LATE", "998877665544"].join("_");
+    const wide: Record<string, unknown> = {};
+    for (let i = 0; i < 600; i++) wide[`k${i}`] = i;
+    wide["access_token"] = lateSecret;
+    registerSecretFieldsFromText(JSON.stringify(wide));
+    expect(hasSecretValue(lateSecret)).toBe(false);
   });
 });
