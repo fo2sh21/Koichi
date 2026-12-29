@@ -148,7 +148,7 @@ export async function sendCliOutcomeNotify(
     signal?: AbortSignal;
   },
 ): Promise<void> {
-  if (!hooks || opts.status === "interrupted") return;
+  if (!hooks || opts.status === "interrupted" || opts.signal?.aborted) return;
   const isQuestion = opts.status === "paused" && (opts.pauseReason === "awaiting-ask" || opts.pauseReason === "awaiting-amendment");
   const event = isQuestion ? "question" : opts.status === "failed" || opts.status === "timed_out" || opts.status === "paused" ? "failed" : "settled";
   await sendCliNotify(

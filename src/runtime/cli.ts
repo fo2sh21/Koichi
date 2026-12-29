@@ -618,18 +618,22 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (setup.policyIgnored) console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${setup.policyIgnored}; run 'policy approve' to use it`));
       let out;
       try {
-        out = await runWithHooksCleanup(setup.execOpts.hooks, (hookSignal) =>
-          runWithMcpCleanup(setup.execOpts.mcp, (mcpSignal) => {
+        out = await runWithHooksCleanup(setup.execOpts.hooks, async (hookSignal) => {
+          const outcome = await runWithMcpCleanup(setup.execOpts.mcp, (mcpSignal) => {
             const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
             return runGraph(db, runId, manifest, signal ? { ...setup.execOpts, signal } : setup.execOpts);
-          }),
-        );
-        await sendCliOutcomeNotify(setup.execOpts.hooks, {
-          runId,
-          projectRoot,
-          status: out.status,
-          pauseReason: out.pauseReason,
-          onWarning: (w) => console.error(sanitizeCliText(w)),
+          });
+          if (!hookSignal?.aborted) {
+            await sendCliOutcomeNotify(setup.execOpts.hooks, {
+              runId,
+              projectRoot,
+              status: outcome.status,
+              pauseReason: outcome.pauseReason,
+              onWarning: (w) => console.error(sanitizeCliText(w)),
+              ...(hookSignal ? { signal: hookSignal } : {}),
+            });
+          }
+          return outcome;
         });
       } finally {
         reportMcpWarnings(setup.execOpts.mcp, (w) => console.error(sanitizeCliText(w)));
@@ -693,8 +697,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
       try {
-        res = await runWithHooksCleanup(resumeHooks, (hookSignal) =>
-          runWithMcpCleanup(resumeMcp, (mcpSignal) => {
+        res = await runWithHooksCleanup(resumeHooks, async (hookSignal) => {
+          const outcome = await runWithMcpCleanup(resumeMcp, (mcpSignal) => {
             const signal = hookSignal && mcpSignal ? AbortSignal.any([hookSignal, mcpSignal]) : (hookSignal ?? mcpSignal);
             return resumeGraph(db, runId, {
               mode: (getFlag("--mode") as "plan" | "build") ?? "build",
@@ -708,27 +712,27 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
               ...(resumeMcp ? { mcp: resumeMcp } : {}),
               ...(resumeHooks ? { hooks: resumeHooks } : {}),
               ...(signal ? { signal } : {}),
-            attended: false,
-            approvePlan,
-            approveAmendment,
-            ackDrift,
-            ackRegistryChange,
-            rejectUnverified,
-            ...(notifyOnly ? { notifyOnly: true } : {}),
-            answer,
-            humanApprovalId,
-            denyAsk: hasFlag("--deny-ask"),
-            ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
-            ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
-            ...modelOpts,
-            ...(quota ? { quota } : {}),
-            ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
-            ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
-            ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
-            ...(op.skills ? { skillChecks: op.skills } : {}),
-            ...resumeTools,
-            registry: resumeReg,
-            permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
+              attended: false,
+              approvePlan,
+              approveAmendment,
+              ackDrift,
+              ackRegistryChange,
+              rejectUnverified,
+              ...(notifyOnly ? { notifyOnly: true } : {}),
+              answer,
+              humanApprovalId,
+              denyAsk: hasFlag("--deny-ask"),
+              ...(policy.status === "approved" ? { projectGrants: { sha256: policy.sha256, grants: policy.grants } } : {}),
+              ...(grantScopeRaw === "run" ? { grantScope: "run" as const } : {}),
+              ...modelOpts,
+              ...(quota ? { quota } : {}),
+              ...(op.operatorInstructions ? { operatorInstructions: op.operatorInstructions } : {}),
+              ...(op.toolsOutputBudget !== undefined ? { toolsOutputBudget: op.toolsOutputBudget } : {}),
+              ...(op.approvalsAllow ? { approvalsAllow: op.approvalsAllow } : {}),
+              ...(op.skills ? { skillChecks: op.skills } : {}),
+              ...resumeTools,
+              registry: resumeReg,
+              permissions: effectivePermissions(op, policy.status === "approved" ? policy.permissions : undefined),
               budgetGrant: {
                 ...(grantSteps !== undefined ? { grantSteps } : {}),
                 ...(grantTokens !== undefined ? { grantTokens } : {}),
@@ -736,14 +740,18 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
                 ...(notifyOnly ? { notifyOnly: true } : {}),
               },
             });
-          }),
-        );
-        await sendCliOutcomeNotify(resumeHooks, {
-          runId,
-          projectRoot,
-          status: res.status,
-          pauseReason: res.pauseReason,
-          onWarning: warnResumeMcp,
+          });
+          if (!hookSignal?.aborted) {
+            await sendCliOutcomeNotify(resumeHooks, {
+              runId,
+              projectRoot,
+              status: outcome.status,
+              pauseReason: outcome.pauseReason,
+              onWarning: warnResumeMcp,
+              ...(hookSignal ? { signal: hookSignal } : {}),
+            });
+          }
+          return outcome;
         });
       } finally {
         reportMcpWarnings(resumeMcp, warnResumeMcp);
