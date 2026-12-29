@@ -13,7 +13,6 @@ export { stripTerminalEscapes };
 
 const MAX_JSON_SCRUB_BYTES = 1_048_576;
 const MIN_LOADED_SECRET_LENGTH = 8;
-const ENCODED_VARIANT_MIN_LENGTH = 12;
 
 const JSON_SECRET_KEY_SUFFIXES = [
   "password",
@@ -44,10 +43,8 @@ export function registerLoadedSecret(value: string): void {
   for (const variant of base64Variants(value)) {
     addLoadedSecret(variant);
   }
-  if (value.length >= ENCODED_VARIANT_MIN_LENGTH) {
-    for (const variant of hexVariants(value)) {
-      addLoadedSecret(variant);
-    }
+  for (const variant of hexVariants(value)) {
+    addLoadedSecret(variant);
   }
 }
 
