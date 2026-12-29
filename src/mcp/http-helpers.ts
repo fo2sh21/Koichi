@@ -7,7 +7,7 @@ import {
   type JSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { registerLoadedSecret } from "../core/scrub.ts";
-import { headerSecretParts } from "../outside/config-secrets.ts";
+import { headerSecretParts, urlQuerySecretValues } from "../outside/config-secrets.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "../outside/item.ts";
 import type { CallLimits } from "../outside/process.ts";
 import { McpNeedsLogin, type McpLogin } from "./link.ts";
@@ -114,7 +114,8 @@ export function cleanHttpText(raw: string, url: URL, secrets: ReadonlySet<string
     const noQ = url.search.slice(1);
     if (noQ.length >= 4) out = out.split(noQ).join("");
   }
-  for (const secret of secrets) {
+  const fromUrl = new Set([...secrets, ...urlQuerySecretValues(url.href)]);
+  for (const secret of [...fromUrl].sort((a, b) => b.length - a.length)) {
     if (secret.length >= 4) out = out.split(secret).join("[REDACTED]");
   }
   return cleanErrorText(out, maxChars);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseMcpConfig, registerMcpConfigSecrets, registerMcpEntrySecrets } from "../src/config/mcp.ts";
 import { scrubStringWithFlag } from "../src/core/scrub.ts";
-import { buildHeaders } from "../src/mcp/http-helpers.ts";
+import { buildHeaders, cleanHttpText } from "../src/mcp/http-helpers.ts";
 
 function parseServer(raw: Record<string, unknown>, layer: "user" | "project" | "local" = "user") {
   const parsed = parseMcpConfig("config.json", { servers: { remote: raw } }, [], layer);
@@ -92,6 +92,19 @@ describe("scrubber values from headers and addresses", () => {
     expect(built.secretValues).not.toContain("Basic");
     expect(built.secretValues).not.toContain("Token");
     expect(built.secretValues).not.toContain("Mozilla");
+  });
+
+  test("cleanHttpText strips query values of four or more characters, also decoded", () => {
+    const short = "s3cr7";
+    const deep = "deep value 4455";
+    const url = new URL(`https://example.test/mcp?key=${short}&q=${encodeURIComponent(encodeURIComponent(deep))}`);
+    const out = cleanHttpText(`bad ${short} and ${deep} rejected`, url, new Set(), 500);
+    expect(out).not.toContain(short);
+    expect(out).not.toContain(deep);
+    expect(out).toContain("bad");
+    expect(out).toContain("rejected");
+    const legit = cleanHttpText("ordinary message ok", new URL("https://example.test/mcp?x=1"), new Set(), 500);
+    expect(legit).toBe("ordinary message ok");
   });
 
   test("a short header value is left alone, matching the env rule", () => {
