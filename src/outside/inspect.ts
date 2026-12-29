@@ -77,12 +77,15 @@ function isInlineFlag(program: string, arg: string): boolean {
   return program === "php" && arg === "-r";
 }
 
+const UV_VALUE_FLAG = /^(?:-[piPfCw]|--(?:python|python-platform|index|default-index|index-url|extra-index-url|find-links|index-strategy|keyring-provider|extra|no-extra|group|no-group|only-group|package|project|with-editable|refresh-package|reinstall-package|upgrade-package|no-build-package|no-binary-package|no-build-isolation-package|resolution|prerelease|fork-strategy|exclude-newer|link-mode|cache-dir|config-file|config-setting|color|allow-insecure-host))$/;
+
 function uvScriptArg(args: readonly string[]): string | undefined {
   for (let i = 1; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") return args[i + 1];
+    if (arg === "-m" || arg === "--module") return undefined;
     if (arg.startsWith("-") && arg.length > 1) {
-      if (!arg.includes("=") && VALUE_FLAG.test(arg) && !/^-[A-Za-z].+/.test(arg)) i++;
+      if (UV_VALUE_FLAG.test(arg) || VALUE_FLAG.test(arg)) i++;
       continue;
     }
     return arg;

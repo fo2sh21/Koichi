@@ -38,6 +38,8 @@ describe("uv run script argument inspection", () => {
       ["run", "--with-requirements", reqs, script],
       ["run", `--with-requirements=${reqs}`, script],
       ["run", "--with", "some-package==1.0.0", script],
+      ["run", "--python", "3.12", script],
+      ["run", "-p", "3.12", "--extra", "dev", "--quiet", script],
     ]) {
       const seen = inspectArgs(args);
       expect(seen.warnings.some((w) => w.includes("# /// script"))).toBe(true);
