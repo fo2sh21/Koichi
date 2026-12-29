@@ -162,17 +162,18 @@ export function parseMcpConfig(
       continue;
     }
     if (typeGiven) {
-      if (typeValue === "stdio") {
+      const type = typeof typeValue === "string" ? typeValue.trim().toLowerCase() : undefined;
+      if (type === "stdio") {
         if (!hasCommand) {
           errors.push(`${where}: type "stdio" needs a command`);
           continue;
         }
-      } else if (typeValue === "http" || typeValue === "streamable-http") {
+      } else if (type === "http" || type === "streamable-http") {
         if (!hasUrl) {
           errors.push(`${where}: type "http" needs a url`);
           continue;
         }
-      } else if (typeof typeValue === "string" && typeValue.toLowerCase() === "sse") {
+      } else if (type === "sse") {
         if (hasCommand) {
           warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
         } else {
