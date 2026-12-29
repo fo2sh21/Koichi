@@ -29,7 +29,7 @@ Nested `AGENTS.md` files (with `CLAUDE.md` as a per-folder fallback) are covered
 
 ## MCP servers
 
-MCP servers are programs on this computer that offer tools to Koichi. Set them up in the `mcp` block of your user config file, or of a project config file. See [MCP servers](mcp.md) for setup, the commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet.
+MCP servers are programs on this computer or HTTPS servers that offer tools to Koichi. Set them up in the `mcp` block of your user config file, or of a project config file. See [MCP servers](mcp.md) for setup, login, the commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet.
 
 ```json
 {
@@ -45,15 +45,18 @@ MCP servers are programs on this computer that offer tools to Koichi. Set them u
 | key | read from | effect |
 |---|---|---|
 | `mcp.servers.<name>.command` | user, project, local | Program to start. Names use lowercase letters, digits and single hyphens, up to 32 characters. |
-| `mcp.servers.<name>.args` | user, project, local | List of text arguments. |
-| `mcp.servers.<name>.env` | user, project, local | Variables for the program. `${NAME}` is filled in at start from your own environment. Names starting with `KOICHI_` are refused. |
-| `mcp.servers.<name>.type` | user, project, local | Only `"stdio"` is accepted; other values give a warning and are ignored. |
+| `mcp.servers.<name>.args` | user, project, local | List of text arguments for a program server. |
+| `mcp.servers.<name>.env` | user, project, local | Variables for a program server. `${NAME}` is filled in at start from your own environment. Names starting with `KOICHI_` are refused. |
+| `mcp.servers.<name>.url` | user, project, local | Address of an HTTPS MCP server. `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name, password or `${...}` placeholder in the address is refused. |
+| `mcp.servers.<name>.headers` | user, project, local | Optional header lines for a `url` server, up to 50 entries of at most 8 KB each. `${NAME}` is filled from your environment when Koichi connects. Headers Koichi sets itself are refused. An `Authorization` header means Koichi does not use its own login for that server. |
+| `mcp.servers.<name>.type` | user, project, local | `"stdio"` with a command, or `"http"` / `"streamable-http"` with a url; optional. The old `"sse"` type is refused. Other values give a warning and are ignored. |
 | `mcp.servers.<name>.disabled` | user, project, local | `true` leaves this server out. |
 | `mcp.servers.<name>.purpose` | user only | One line (at most 200 characters) shown to the model with the server name. Ignored in project files; not part of the approved hash. |
-| `mcp.servers.<name>.url`, `mcp.servers.<name>.headers` | refused | Refused for now: servers reached over the internet are not supported yet. |
 | `mcp.showInFull` | user only | Real tool names `<server>__<tool>` offered to the model directly, up to 10,000 tokens. When all usable remembered tools of all approved servers fit together in 10,000 tokens, all are shown without being listed. Ignored in project files. |
 
 A project file never replaces a user server with the same name. Project servers in an untrusted folder are still read, but as unapproved servers: nothing starts until you approve them. Unknown keys give a warning and are ignored.
+
+For a `url` server, sign in with `koichi mcp login <server>` after approval and remove the stored login with `koichi mcp logout <server>`. The login is kept in the system keychain; other programs running as the same user can read it. A server on a private network address does not work yet. Servers reached over HTTPS refuse private network addresses, plain HTTP outside loopback, and redirects to another host.
 
 ## Limits of the command checks
 

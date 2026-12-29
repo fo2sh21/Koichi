@@ -30,7 +30,7 @@ Seven milestones are built, and the last digit counts them. The bigger half of t
 | Context engineering for long runs | Working |
 | Smart mode, where a second model reviews risky calls | Working, being extended |
 | Skills and guides | Working |
-| MCP servers that run on this computer | Working |
+| MCP servers on this computer and over HTTPS | Working |
 | Hooks and language servers | Next, not built yet |
 | Teams of agents, custom workflows, many devices | Planned, not built yet |
 
@@ -229,7 +229,7 @@ You describe the work and set the limits. A team of agents then does it across y
 
 None of that is built yet. The rough order:
 
-1. Hooks, MCP and language servers.
+1. Hooks and language servers.
 2. Teams of agents that split work, run in parallel and check each other.
 3. An operating-system sandbox around commands.
 4. A research worker, and picking the right model for each job.
@@ -301,9 +301,9 @@ Where skills come from, the limits, what the safety check does and does not prom
 
 ## MCP servers
 
-Koichi can use tools from MCP servers that run on this computer. Servers are listed in your config and approved once like other outside programs. Everything a server sends is treated as data. Each call asks unless you allow that tool for the session or for good, and a changed tool asks again. `koichi mcp list`, `allow`, `accept` and `forget` show and manage them, and none of those commands starts a server.
+Koichi can use tools from MCP servers that run on this computer or over HTTPS. Servers are listed in your config and approved once like other outside programs; an HTTPS server can sign in with `koichi mcp login <server>` and sign out with `koichi mcp logout <server>`. Everything a server sends is treated as data. Each call asks unless you allow that tool for the session or for good, and a changed tool asks again. `koichi mcp list`, `login`, `logout`, `allow`, `accept` and `forget` show and manage them, and none of those commands starts a server.
 
-Setup, commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet are in [docs/mcp.md](docs/mcp.md).
+Setup, login, commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet are in [docs/mcp.md](docs/mcp.md).
 
 ## Known limits
 
