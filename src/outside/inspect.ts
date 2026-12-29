@@ -40,7 +40,7 @@ export interface InspectOptions {
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py|bash|sh|zsh|pwsh|powershell|tsx|ts-node)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
 // A program can load a script, library or settings file named anywhere in its arguments, so these never count as data.
-const CODE_FILE = /\.(?:[cm]?[jt]sx?|py[wzco]?|rb|pl|pm|php|lua|sh|bash|zsh|fish|ps[md]?1|bat|cmd|com|exe|dll|so|dylib|node|wasm|jar|war|class|whl|ya?ml|toml|ini|conf|cfg|env|vbs|vbe|wsf|wsh|hta|scr|awk|tcl|reg|npmrc|pypirc|gitconfig)$|\.so\.[\d.]+$|(?:^|[\\/])\.env[^\\/]*$/i;
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py[wzco]?|rb|pl|pm|php|lua|sh|bash|zsh|fish|ps[md]?1|bat|cmd|com|exe|dll|so|dylib|node|wasm|jar|war|class|whl|ya?ml|toml|ini|conf|cfg|env|vbs|vbe|wsf|wsh|hta|scr|awk|tcl|reg|npmrc|pypirc|gitconfig|pyd|pth|jse|sct|wsc|cpl|pif|msi|msc|rbw|cgi)$|\.so\.[\d.]+$|(?:^|[\\/])\.env[^\\/]*$/i;
 
 function startsWithShebang(abs: string): boolean {
   let fd: number | undefined;
