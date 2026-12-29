@@ -97,6 +97,23 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
   });
 
+  test("masks every decoded form of a multi-encoded query value", () => {
+    const inner = "double mask value";
+    const once = encodeURIComponent(inner);
+    const twice = encodeURIComponent(once);
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: `https://api.example.test/mcp?k=${twice}` },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    for (const value of [inner, once, twice]) expect(mask(`seen ${value} here`)).not.toContain(value);
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {

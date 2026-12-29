@@ -1,9 +1,23 @@
+const MAX_DECODE_PASSES = 3;
+
 function decoded(value: string): string | undefined {
   try {
     return decodeURIComponent(value);
   } catch {
     return undefined;
   }
+}
+
+function decodedForms(value: string): string[] {
+  const out: string[] = [];
+  let current = value;
+  for (let i = 0; i < MAX_DECODE_PASSES; i++) {
+    const next = decoded(current);
+    if (next === undefined || next === current) break;
+    out.push(next);
+    current = next;
+  }
+  return out;
 }
 
 export function urlQuerySecretValues(url: string): string[] {
@@ -21,11 +35,11 @@ export function urlQuerySecretValues(url: string): string[] {
     const raw = eq < 0 ? part : part.slice(eq + 1);
     if (!raw) continue;
     out.add(raw);
-    const plain = decoded(raw.replace(/\+/g, " "));
-    if (plain !== undefined) out.add(plain);
+    const spaced = raw.replace(/\+/g, " ");
+    if (spaced !== raw) out.add(spaced);
+    for (const form of decodedForms(spaced)) out.add(form);
     if (raw.includes("+")) {
-      const plusKept = decoded(raw);
-      if (plusKept !== undefined) out.add(plusKept);
+      for (const form of decodedForms(raw)) out.add(form);
     }
   }
   return [...out];
@@ -41,8 +55,7 @@ export function urlFragmentSecretValues(url: string): string[] {
   const raw = parsed.hash.startsWith("#") ? parsed.hash.slice(1) : parsed.hash;
   if (!raw) return [];
   const out = new Set<string>([raw]);
-  const plain = decoded(raw);
-  if (plain !== undefined) out.add(plain);
+  for (const form of decodedForms(raw)) out.add(form);
   return [...out];
 }
 

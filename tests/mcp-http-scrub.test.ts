@@ -51,6 +51,20 @@ describe("scrubber values from headers and addresses", () => {
     expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
   });
 
+  test("teaches every decoded form of a multi-encoded query value and stops at malformed input", () => {
+    const inner = "rt double value 4455";
+    const once = encodeURIComponent(inner);
+    const twice = encodeURIComponent(once);
+    const malformed = "%E0%A4%A";
+    const entry = parseServer({ url: `https://example.test/mcp?k=${twice}&bad=${malformed}` });
+    registerMcpEntrySecrets(entry, {});
+    expect(hidden(`text ${inner} text`, inner)).toBe(true);
+    expect(hidden(`text ${once} text`, once)).toBe(true);
+    expect(hidden(`text ${twice} text`, twice)).toBe(true);
+    expect(hidden(`text ${malformed} text`, malformed)).toBe(true);
+    expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
+  });
+
   test("a short header value is left alone, matching the env rule", () => {
     const entry = parseServer({ url: "https://example.test/mcp", headers: { "X-Short": "abc1234" } });
     registerMcpEntrySecrets(entry, {});
