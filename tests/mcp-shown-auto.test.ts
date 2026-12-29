@@ -210,6 +210,30 @@ describe("all remembered on tools shown in full when they fit together", () => {
     }
   });
 
+  test("a tool dropped for a bad definition gives one warning across repeated calls", async () => {
+    const env = makeEnv();
+    writeConfig(env, { srv: serverDef(env) });
+    const tools: ToolSpec[] = [
+      { name: "good", description: "Good tool.", inputSchema: { type: "object", properties: {} } },
+      { name: "bad_schema", description: "Broken.", inputSchema: { type: "not-a-valid-json-schema-type" } },
+    ];
+    const prep = prepare(env, { srv: listing(tools) });
+    const services = openBoth(env, prep);
+    try {
+      for (const service of [services.single, services.session]) {
+        expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__good"]);
+        const first = service.warnings();
+        expect(first).toHaveLength(1);
+        expect(first[0]).toContain("srv__bad_schema");
+        expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__good"]);
+        expect(service.warnings()).toEqual(first);
+      }
+      expect(existsSync(env.marker)).toBe(false);
+    } finally {
+      await closeBoth(services);
+    }
+  });
+
   test("case-clashing tools are left out with a warning and do not block the others", async () => {
     const env = makeEnv();
     writeConfig(env, { srv: serverDef(env) });

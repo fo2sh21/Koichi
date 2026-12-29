@@ -282,7 +282,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     for (const { server, remembered } of known) {
       for (const state of remembered.tools) {
         if (state.status !== "on") continue;
-        const def = buildTool(server, state, false);
+        const def = buildTool(server, state, true);
         if (def) out.push({ name: mcpToolFinalName(server, state.definition.name), def });
       }
     }
