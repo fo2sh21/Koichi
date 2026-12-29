@@ -1,3 +1,5 @@
+import { pickDiagnostics } from "./diagnostic-lines.ts";
+
 export const SPILL_THRESHOLD = 8000;
 export const SPILL_BANNER_PREFIX = "[output spilled: ";
 const MAX_LINE = 500;
@@ -30,8 +32,6 @@ export interface SpillOptions {
   fits?: (text: string) => boolean;
 }
 
-const DIAGNOSTIC = /error|warn|fail|exception|panic|traceback|assert|denied|not found|fatal/i;
-
 function clip(line: string, max: number): string {
   return line.length > max ? `${line.slice(0, max)} …[+${line.length - max} chars]` : line;
 }
@@ -42,7 +42,7 @@ function elideTo(text: string, limits: Limits, blobRef?: string, opts?: SpillOpt
   const tailStart = Math.max(limits.head, lines.length - limits.tail);
   const tail = lines.slice(tailStart);
   const middle = lines.slice(limits.head, tailStart);
-  const diagnostic = middle.filter((l) => DIAGNOSTIC.test(l)).slice(0, limits.diagnostic);
+  const diagnostic = pickDiagnostics(middle, limits.diagnostic);
   const omitted = middle.length - diagnostic.length;
   const stored = opts?.blobReadable && blobRef ? `full text in blob ${blobRef}` : "output was truncated";
   const recall = opts?.handle ? `; context_expand("${opts.handle}") shows it all` : "";
