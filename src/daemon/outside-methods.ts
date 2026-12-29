@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { readHookConfig } from "../config/hooks.ts";
 import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { NotAPersonError, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, listTooLongCard, plainLine } from "../outside/card.ts";
@@ -16,6 +17,7 @@ export type OutsideItemSource = (projectRoot: string) => readonly OutsideItem[];
 export interface OutsideMethodsOptions {
   approvals: OutsideApprovals;
   outsideItems?: OutsideItemSource;
+  stateDir?: string;
 }
 
 /** Fixed ceiling for one whole outside.list answer, well under the protocol line limit. */
@@ -120,10 +122,37 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const projectRoot = projectDir(parsed(OutsideListParams, params, method).projectRoot);
     const { items, errors } = itemsFor(projectRoot);
     const approvalsWire = visibleApprovals(approvals, items, limited, projectRoot);
-    const errorWires = errors.map(shownText);
+    const hookCfg = opts.stateDir ? readHookConfig({ stateDir: opts.stateDir, projectRoot }) : null;
+    const errorWires = [...errors, ...(hookCfg?.warnings ?? [])].map(shownText);
     const baseBytes = jsonBytes({ items: [], approvals: approvalsWire, errors: errorWires });
+    const entries = listEntries(items, approvals, projectRoot, baseBytes);
+    const existingHooks = new Set(entries.filter((e) => e.wire.kind === "hook").map((e) => e.rawName));
+    let used = baseBytes + entries.reduce((sum, e, idx) => sum + jsonBytes(e.wire) + (idx > 0 ? 1 : 0), 0);
+    for (const broken of hookCfg?.broken ?? []) {
+      if (existingHooks.has(broken.name)) continue;
+      existingHooks.add(broken.name);
+      const shownName = shownText(broken.name).slice(0, 64) || "invalid-hook";
+      const owner = broken.layer === "user" ? "your own settings" : "this project";
+      const wireItem: OutsideItemWire = {
+        kind: "hook",
+        name: shownName,
+        state: "broken",
+        card: [
+          `hook ${shownName}`,
+          `Defined in: ${shownText(broken.definedIn)} (${owner})`,
+          `Cannot start: ${shownText(broken.error)}`,
+        ],
+      };
+      const added = jsonBytes(wireItem) + (entries.length > 0 ? 1 : 0);
+      if (used + added > MAX_LIST_BYTES) {
+        errorWires.push(shownText(`hook ${shownName}: too many items to list in full`));
+        continue;
+      }
+      entries.push({ wire: wireItem, rawName: broken.name });
+      used += added;
+    }
     return {
-      items: listEntries(items, approvals, projectRoot, baseBytes).map((entry) => entry.wire),
+      items: entries.map((entry) => entry.wire),
       approvals: approvalsWire,
       errors: errorWires,
     };

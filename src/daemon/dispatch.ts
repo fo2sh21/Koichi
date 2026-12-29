@@ -128,7 +128,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleSkillsMethod(method, params, ctx, { stateDir: opts.stateDir, catalog: opts.catalog, db: opts.db, sessions: opts.sessions });
       }
       if (method.startsWith("outside.")) {
-        return handleOutsideMethod(method, params, ctx, { approvals: outsideApprovals, ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}) });
+        return handleOutsideMethod(method, params, ctx, {
+          approvals: outsideApprovals,
+          stateDir: opts.stateDir,
+          ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
+        });
       }
       if (method === "files.write") return handleFilesWrite(params, ctx, deps, opts);
       if (method.startsWith("files.")) return handleFilesRead(method, params, ctx, deps, opts);
