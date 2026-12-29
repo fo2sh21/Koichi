@@ -817,3 +817,114 @@ describe("keychain crash safety", () => {
     expect(store.data.size).toBe(0);
   });
 });
+
+describe("early renewal lead time", () => {
+  test("scales lead time to 20% for short-lived tokens, deduplicates concurrent renewals, and reads old records", async () => {
+    const stateDir = makeStateDir();
+    let clock = 1_000_000;
+    let refreshes = 0;
+
+    const auth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: auth.url,
+          authorization_endpoint: `${auth.url}/authorize`,
+          token_endpoint: `${auth.url}/token`,
+          registration_endpoint: `${auth.url}/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-short-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (req.url === "/token") {
+        const params = new URLSearchParams(await readBody(req));
+        if (params.get("grant_type") === "refresh_token") {
+          refreshes += 1;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        sendJson(res, 200, {
+          access_token: fakeVal("acc", `s${refreshes}`),
+          refresh_token: fakeVal("ref", `s${refreshes}`),
+          token_type: "Bearer",
+          expires_in: 30,
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const mcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: mcp.url, authorization_servers: [auth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const keychain = new MemoryKeychain();
+    const id: LoginIdentity = { server: "api", address: mcp.url, layer: "user" };
+    await loginToServer({
+      identity: id,
+      fetch: localFetch,
+      keychain,
+      stateDir,
+      now: () => clock,
+      confirm: async () => true,
+      open: (url) => driveCallback(url, fakeVal("code", "short"), auth.url),
+    });
+
+    const wrap = (): KeychainStore => ({
+      get: (n) => keychain.get(n),
+      set: (n, v) => keychain.set(n, v),
+      delete: (n) => keychain.delete(n),
+    });
+    const q1 = createQuietLogin({ identity: id, fetch: localFetch, keychain: wrap(), stateDir, now: () => clock });
+    const q2 = createQuietLogin({ identity: id, fetch: localFetch, keychain: wrap(), stateDir, now: () => clock });
+
+    expect(await q1.access()).toBe(fakeVal("acc", "s0"));
+    expect(await q2.access()).toBe(fakeVal("acc", "s0"));
+    expect(refreshes).toBe(0);
+
+    await Promise.all([q1.renew(), q2.renew()]);
+    expect(refreshes).toBe(1);
+    expect(await q1.access()).toBe(fakeVal("acc", "s1"));
+    expect(await q2.access()).toBe(fakeVal("acc", "s1"));
+
+    clock += 24_000;
+    expect(await q1.access()).toBe(fakeVal("acc", "s2"));
+    expect(refreshes).toBe(2);
+
+    const keyHash = loginIdentityKey(id);
+    const entryName = issuerEntryName(keyHash, issuerKeyHash(auth.url));
+    const stored = await readEntry<LoginIssuerRecord>(keychain, entryName);
+    const legacy: LoginIssuerRecord = {
+      v: 1,
+      issuer: stored!.issuer,
+      client: stored!.client,
+      tokens: {
+        access_token: fakeVal("acc", "legacy"),
+        refresh_token: fakeVal("ref", "legacy"),
+        token_type: "Bearer",
+      },
+      expiresAt: clock + 50_000,
+    };
+    await writeEntry(keychain, entryName, legacy);
+    const qLegacy = createQuietLogin({ identity: id, fetch: localFetch, keychain: wrap(), stateDir, now: () => clock });
+    expect(await qLegacy.access()).toBe(fakeVal("acc", "s3"));
+    expect(refreshes).toBe(3);
+  });
+});

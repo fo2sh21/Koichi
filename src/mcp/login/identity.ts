@@ -23,6 +23,7 @@ export interface LoginIssuerRecord {
   readonly client?: StoredOAuthClientInformation;
   readonly tokens?: StoredOAuthTokens;
   readonly expiresAt?: number;
+  readonly expiresInMs?: number;
   readonly resource?: string;
   readonly tokenEndpoint?: string;
   readonly revocationEndpoint?: string;

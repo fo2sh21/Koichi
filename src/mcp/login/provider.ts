@@ -14,11 +14,13 @@ import {
   clearCurrentIssuer,
   discoverCheckedServerInfo,
   expiresAtFromTokens,
+  expiresInMsFromTokens,
   formatSdkLoginError,
   getLogoutEpoch,
   getRevocationEndpoint,
   markLoggedOut,
   readCurrentLogin,
+  renewBeforeMs,
   saveIssuerRecord,
   withLoginLock,
   wrapSecretFetch,
@@ -112,10 +114,11 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
     if (
       beforeAccess !== undefined &&
       issuerRecord.tokens.access_token !== beforeAccess &&
-      (issuerRecord.expiresAt === undefined || issuerRecord.expiresAt - now() > RENEW_BEFORE_MS)
+      (issuerRecord.expiresAt === undefined || issuerRecord.expiresAt > now())
     ) {
       cached = issuerRecord;
       lastReadAt = now();
+      seenLogoutEpoch = getLogoutEpoch(keyHash);
       return;
     }
 
@@ -211,6 +214,7 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       ...issuerRecord,
       tokens: stamped,
       expiresAt: expiresAtFromTokens(stamped, now()),
+      expiresInMs: expiresInMsFromTokens(stamped),
       ...(metadata?.token_endpoint ? { tokenEndpoint: metadata.token_endpoint } : {}),
       ...(revocationEndpoint ? { revocationEndpoint } : {}),
       ...(metadata?.token_endpoint_auth_methods_supported
@@ -251,7 +255,10 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
   const access = async (): Promise<string | undefined> => {
     const record = await loadCache();
     if (!record?.tokens?.access_token) return undefined;
-    if (record.expiresAt !== undefined && record.expiresAt - now() <= RENEW_BEFORE_MS) {
+    if (
+      record.expiresAt !== undefined &&
+      record.expiresAt - now() <= renewBeforeMs(record, RENEW_BEFORE_MS)
+    ) {
       try {
         await renew();
       } catch (err) {

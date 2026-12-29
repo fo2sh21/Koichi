@@ -170,10 +170,25 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
   };
 }
 
-export function expiresAtFromTokens(tokens: StoredOAuthTokens, nowMs: number): number | undefined {
+export function expiresInMsFromTokens(tokens: StoredOAuthTokens): number | undefined {
   const ttl = tokens.expires_in;
   if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl <= 0) return undefined;
-  return nowMs + ttl * 1000;
+  return ttl * 1000;
+}
+
+export function expiresAtFromTokens(tokens: StoredOAuthTokens, nowMs: number): number | undefined {
+  const ttlMs = expiresInMsFromTokens(tokens);
+  if (ttlMs === undefined) return undefined;
+  return nowMs + ttlMs;
+}
+
+export function renewBeforeMs(
+  record: Pick<LoginIssuerRecord, "expiresInMs" | "tokens">,
+  maxLeadMs: number,
+): number {
+  const ttlMs = record.expiresInMs ?? (record.tokens ? expiresInMsFromTokens(record.tokens) : undefined);
+  if (ttlMs === undefined) return maxLeadMs;
+  return Math.min(maxLeadMs, ttlMs * 0.2);
 }
 
 export function registerRecordSecrets(record: LoginIssuerRecord | undefined): void {
