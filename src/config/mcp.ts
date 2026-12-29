@@ -172,7 +172,7 @@ export function parseMcpConfig(
           errors.push(`${where}: type "http" needs a url`);
           continue;
         }
-      } else if (typeValue === "sse") {
+      } else if (typeof typeValue === "string" && typeValue.toLowerCase() === "sse") {
         if (hasCommand) {
           warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
         } else {
