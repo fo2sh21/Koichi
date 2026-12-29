@@ -197,7 +197,11 @@ describe("sendNotify", () => {
     const done = join(ws.root, "done");
     const crash = scriptFile(ws, "crash.js", WRITE_INPUT.replace("BODY", `process.exit(2);`));
     const hang = scriptFile(ws, "hang.js", WRITE_INPUT.replace("BODY", `setInterval(() => {}, 1000);`));
-    const good = scriptFile(ws, "good.js", WRITE_INPUT.replace("BODY", `fs.writeFileSync(${JSON.stringify(done)}, "1");`));
+    const good = scriptFile(
+      ws,
+      "good.js",
+      WRITE_INPUT.replace("BODY", `process.stdout.write("nonsense { not json"); fs.writeFileSync(${JSON.stringify(done)}, "1");`),
+    );
     writeUser(ws, { crash: entry(crash), hang: entry(hang, { timeoutSeconds: 1 }), good: entry(good) });
     for (const name of ["crash", "hang", "good"]) approve(ws, name);
     const warnings: string[] = [];
