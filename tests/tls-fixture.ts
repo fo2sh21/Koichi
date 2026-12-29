@@ -71,7 +71,7 @@ function issueCert(opts: {
   ipAddresses?: string[];
 }): string {
   const serial = crypto.randomBytes(8);
-  serial[0] = serial[0]! & 0x7f;
+  serial[0] = (serial[0]! & 0x7f) | 0x40;
   const now = new Date(Date.now() - 60_000);
   const later = new Date(Date.now() + 24 * 60 * 60_000);
   const algId = seq(oid("2a8648ce3d040302"));
