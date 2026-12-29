@@ -1,3 +1,4 @@
+import type { DaemonLogView } from "../../../daemon/daemon-log.ts";
 import type { WindowView } from "./windows.ts";
 
 export type EnvLevel = "ok" | "warn" | "error";
@@ -92,6 +93,7 @@ export interface EnvContext {
   contextWindow?: (providerName: string) => WindowView | null;
   lock: DaemonLockState;
   ping: DaemonPing;
+  daemonLog: DaemonLogView;
   clients: ClientConsistency;
   openTui: OpenTuiProbe | null;
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => SpawnResult;
