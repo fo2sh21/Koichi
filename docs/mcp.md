@@ -68,7 +68,7 @@ koichi mcp login docs
 
 Login refuses a server that is not in your config, is disabled, is a program server, is not approved yet (it says how to approve it), already has an `Authorization` header in its config, or when there is no system keychain on this computer. Nothing is sent to the server before approval.
 
-Before anything is opened, `koichi mcp login` shows the server's host and the login page's host, one per line, in ASCII `xn--` form, cleaned of control characters. It then asks before opening your browser. Pressing Ctrl+C ends it cleanly. No login value is ever printed. If the browser cannot be opened, it says so and does not print the login address.
+Before anything is opened, `koichi mcp login` shows the server's host and the login page's host, one per line, in ASCII `xn--` form, cleaned of control characters. It then asks before opening your browser. Pressing Ctrl+C ends it cleanly. No access or refresh token is ever printed. If the browser cannot be opened, it says so and prints the login address, which works once, for you to open in a browser on this computer.
 
 The login is kept in this computer's system keychain under Koichi's MCP service, split into entries so it fits Windows limits. It is tied to the server's address, its name, and where it is defined: a project server never gets the login of a user server with the same name. A partial or unreadable set of entries counts as not logged in. Other programs running as the same user can read the keychain, so this protects against other users, not against another program you run.
 

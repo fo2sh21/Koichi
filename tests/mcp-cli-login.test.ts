@@ -260,6 +260,34 @@ describe("koichi mcp login and logout", () => {
     expect(noLogin.out()).toContain("had no login");
   });
 
+  test("a browser that cannot open gives the person the full login address", async () => {
+    const env = await fakeEnv();
+    const s = setup({ api: { url: env.mcpUrl } });
+    approve(s.stateDir, s.projectRoot, s.userConfig);
+    const cap = makeIO();
+    let driven: Promise<unknown> | undefined;
+    const stdout = cap.io.stdout;
+    cap.io.stdout = (data) => {
+      stdout(data);
+      const address = /^(http\S+)$/m.exec(data)?.[1];
+      if (address) driven = env.driveBrowser(new URL(address));
+    };
+    const res = await runMcpCommand(["login", "api"], {
+      stateDir: s.stateDir,
+      projectRoot: s.projectRoot,
+      io: cap.io,
+      keychain: new MemoryKeychain(),
+      openBrowser: async () => {
+        throw new Error("no browser here");
+      },
+    });
+    await driven;
+    expect(res.exitCode).toBe(0);
+    expect(cap.err()).toContain("could not open a web browser");
+    const printed = `${cap.out()}\n${cap.err()}`;
+    for (const value of [env.issuedAccess[0]!, env.issuedRefresh[0]!]) expect(printed).not.toContain(value);
+  });
+
   test("declining the prompt opens no browser and Ctrl+C ends login cleanly", async () => {
     const env = await fakeEnv();
     const s = setup({ api: { url: env.mcpUrl } });

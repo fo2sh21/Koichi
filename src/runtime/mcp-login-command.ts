@@ -157,8 +157,9 @@ export async function mcpLoginCommand(
         return io.confirm("Open the login page in your browser?");
       },
       open,
-      say: () => {
-        io.stderr("warning: could not open a web browser; open the login page in your browser on this computer\n");
+      say: (message) => {
+        io.stderr("warning: could not open a web browser\n");
+        io.stdout(`${message}\n`);
       },
     });
     io.stdout(`Logged in to MCP server "${cleanName}"\n`);
