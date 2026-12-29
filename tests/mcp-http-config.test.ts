@@ -97,6 +97,19 @@ describe("MCP config servers with an address", () => {
     expect(good.servers.map((s) => s.item.name)).toEqual(["http", "stdio"]);
   });
 
+  test("type is trimmed and compared without letter case", () => {
+    const parsed = parse({
+      padded: { url: "https://example.test/mcp", type: " sse " },
+      upper: { url: "https://example.test/mcp", type: " SSE\t" },
+      mixed: { url: "https://example.test/mcp", type: "HTTP" },
+      spaced: { url: "https://example.test/mcp", type: " Streamable-HTTP " },
+      paddedstdio: { command: "node", type: " STDIO " },
+    });
+    expect(parsed.servers.map((s) => s.item.name)).toEqual(["mixed", "spaced", "paddedstdio"]);
+    expect(parsed.errors).toHaveLength(2);
+    for (const error of parsed.errors) expect(error).toContain("old SSE connection is not supported");
+  });
+
   test("url refusals name the server and never echo the query string", () => {
     const marker = ["query", "private", "77665544"].join("-");
     const parsed = parse({

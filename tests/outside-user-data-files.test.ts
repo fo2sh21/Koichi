@@ -243,6 +243,21 @@ describe("a user's own MCP server ignores data files named in its arguments", ()
     }
   });
 
+  test("other executable and script extensions count as code", () => {
+    const dir = make(join(base, "more-code"), { "main.mjs": "console.log('main');\n" });
+    const script = join(dir, "main.mjs");
+    for (const ext of ["pyd", "pth", "jse", "sct", "wsc", "cpl", "pif", "msi", "msc", "rbw", "cgi"]) {
+      const file = join(dir, `payload.${ext}`);
+      writeFileSync(file, "one\n");
+      const item = userServer("more-code", [script, file]);
+      const before = inspectItem(item, { projectRoot: project, env: env() });
+      writeFileSync(file, "two\n");
+      const after = inspectItem(item, { projectRoot: project, env: env() });
+      expect(after.hash).not.toBe(before.hash);
+      expect(before.dataFiles).toBeUndefined();
+    }
+  });
+
   test("project, local, hook, skill and guide items keep hashing their data files", () => {
     const dir = make(join(base, "others"), { "main.mjs": "console.log('main');\n", "data.db": "one\n" });
     const script = join(dir, "main.mjs");

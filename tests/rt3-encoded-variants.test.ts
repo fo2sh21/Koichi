@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { registerLoadedSecret } from "../src/core/scrub.ts";
+import { registerLoadedSecret, scrubStringWithFlag } from "../src/core/scrub.ts";
 import { scrubSecrets } from "../src/core/event-log.ts";
 
 // Rule: loaded-secret redaction is exact-match plus a small variant list
@@ -29,6 +29,21 @@ describe("sc-3: trivially transformed secrets bypass the scrubber", () => {
     const b64 = Buffer.from(secret, "utf8").toString("base64");
     const out = scrubSecrets(`blob: ${b64}`) as string;
     expect(out).not.toContain(b64);
+  });
+});
+
+describe("short loaded secrets have hex variants", () => {
+  test("hex forms of 8 to 11 character loaded secrets are redacted", () => {
+    for (const secret of [["rt2", "Hex", "82"].join(""), ["rt2", "Hex", "9182"].join("")]) {
+      registerLoadedSecret(secret);
+      for (const hex of [Buffer.from(secret, "utf8").toString("hex"), Buffer.from(secret, "utf8").toString("hex").toUpperCase()]) {
+        const { out, matchedSecretValue } = scrubStringWithFlag(`leaked ${hex} here`);
+        expect(matchedSecretValue).toBe(true);
+        expect(out).not.toContain(hex);
+        expect(out).toContain("leaked [REDACTED:VALUE] here");
+      }
+    }
+    expect(scrubStringWithFlag("ordinary hex-looking words stay readable").out).toBe("ordinary hex-looking words stay readable");
   });
 });
 

@@ -152,6 +152,79 @@ describe("a run that meets a server needing login", () => {
     }
   });
 
+  test("the newest login wording replaces the older one and clears after the server answers", async () => {
+    let open = false;
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        if (!open) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "unauthorized" }));
+          return;
+        }
+        let rpc: Record<string, unknown> | undefined;
+        try {
+          rpc = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        } catch {}
+        const method = rpc?.["method"];
+        const send = (result: unknown) => {
+          res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "s1" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc?.["id"], result }));
+        };
+        if (method === "server/discover") {
+          send({
+            _meta: { "io.modelcontextprotocol/serverInfo": { name: "toggle", version: "1.0" } },
+            resultType: "complete",
+            supportedVersions: ["2026-07-28"],
+            capabilities: { tools: {} },
+          });
+        } else if (method === "tools/list") {
+          send({
+            _meta: {},
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            tools: [{ name: "hello", description: "Say hello.", inputSchema: { type: "object", properties: {} } }],
+          });
+        } else if (method === "resources/list") {
+          send({ _meta: {}, resultType: "complete", ttlMs: 0, cacheScope: "private", resources: [] });
+        } else if (method === "resources/templates/list") {
+          send({ _meta: {}, resultType: "complete", ttlMs: 0, cacheScope: "private", resourceTemplates: [] });
+        } else {
+          res.writeHead(404);
+          res.end();
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    closers.push(() => new Promise<void>((resolve) => {
+      server.closeAllConnections?.();
+      server.close(() => resolve());
+    }));
+    const env = setup({ needs: { url: `http://127.0.0.1:${port}/mcp` } }, emptyKeychain());
+    const mcp = openMcpSetForProject({
+      stateDir: env.stateDir,
+      projectRoot: env.projectRoot,
+      userPath: env.userConfig,
+      keychain: emptyKeychain(),
+    })!;
+    closers.push(() => mcp.close());
+    const unattended = markMcpCallCannotAsk({ sessionId: "s1", projectRoot: env.projectRoot, mayStart: true, acceptClean: false });
+    const attended = { sessionId: "s2", projectRoot: env.projectRoot, mayStart: true, acceptClean: false };
+    const skipped = await mcp.search({ server: "needs" }, unattended);
+    expect(skipped).toContain("was skipped because it needs a login");
+    expect(mcp.warnings()).toContain('Server "needs" was skipped because it needs a login; run "koichi mcp login needs".');
+    const newer = await mcp.search({ server: "needs" }, attended);
+    expect(newer).toBe('Server "needs" needs you to log in: run "koichi mcp login needs".');
+    expect(mcp.warnings()).toEqual(['Server "needs" needs you to log in: run "koichi mcp login needs".']);
+    open = true;
+    const listed = await mcp.search({ server: "needs" }, attended);
+    expect(listed).toContain("needs__hello");
+    expect(mcp.warnings()).toEqual([]);
+  });
+
   test("unattended search skips the server with a warning once per run and the run still succeeds", async () => {
     const needs = await startServer(true);
     const good = await startServer(false);

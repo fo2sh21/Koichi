@@ -1,4 +1,4 @@
-import { registerMcpConfigSecrets } from "../config/mcp.ts";
+import { registerMcpConfigSecrets, registerMcpEntrySecrets } from "../config/mcp.ts";
 import { escapeMarkers } from "../context/markers.ts";
 import { BYTES_PER_TOKEN, estimateTokens } from "../context/measure.ts";
 import type { OutsideApprovals } from "../outside/approvals.ts";
@@ -12,7 +12,7 @@ import type { AllowedTools } from "./allowed.ts";
 import { prepareArguments } from "./arguments.ts";
 import type { OpenMcpClientLimits } from "./client.ts";
 import { acceptMcpToolByPerson } from "./definitions.ts";
-import { createMcpConnections } from "./connections.ts";
+import { createMcpConnections, type McpConnections } from "./connections.ts";
 import type { CheckedFetch, McpLogin } from "./link.ts";
 import { createMcpWiring } from "./wiring.ts";
 import {
@@ -155,9 +155,24 @@ export function automaticShownInFullTools(
     }
     kept.push(candidate);
   }
-  if (!shownInFullArrayFits(kept.map((c) => c.def))) return undefined;
+  const seenLower = new Map<string, string[]>();
+  for (const { name } of kept) {
+    const lower = name.toLowerCase();
+    let group = seenLower.get(lower);
+    if (!group) seenLower.set(lower, (group = []));
+    group.push(name);
+  }
+  const clashed = new Set<string>();
+  for (const [lower, names] of seenLower) {
+    if (names.length > 1) {
+      clashed.add(lower);
+      clashWarnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
+    }
+  }
+  const usable = kept.filter((c) => !clashed.has(c.name.toLowerCase()));
+  if (!shownInFullArrayFits(usable.map((c) => c.def))) return undefined;
   warnings.push(...clashWarnings);
-  return finishShownInFullTools(kept, warnings);
+  return finishShownInFullTools(usable, warnings);
 }
 
 const SERVER_SECTION_HEADER = [
@@ -202,7 +217,8 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     ...(opts.loginFor ? { loginFor: opts.loginFor } : {}),
     ...(opts.env ? { env: opts.env } : {}),
   });
-  const conn = createMcpConnections({
+  const source = opts.env ?? process.env;
+  const baseConn = createMcpConnections({
     projectRoot,
     approvals,
     launcher,
@@ -210,7 +226,24 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     ...wiring,
     ...(clientLimits ? { clientLimits } : {}),
   });
-  registerMcpConfigSecrets(config, opts.env ?? process.env, (entry) => conn.refreshApproval(entry) !== null);
+  const registered = new WeakSet<McpServerEntry>();
+  const teach = (entry: McpServerEntry, hash: string | null): string | null => {
+    if (hash !== null && !registered.has(entry)) {
+      registered.add(entry);
+      registerMcpEntrySecrets(entry, source);
+    }
+    return hash;
+  };
+  const conn: McpConnections = {
+    ...baseConn,
+    refreshApproval: (entry, root, sessionId) => teach(entry, baseConn.refreshApproval(entry, root, sessionId)),
+    cachedApproval: (entry) => teach(entry, baseConn.cachedApproval(entry)),
+    ensureClient(entry, callCtx) {
+      teach(entry, baseConn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId));
+      return baseConn.ensureClient(entry, callCtx);
+    },
+  };
+  registerMcpConfigSecrets(config, source, (entry) => conn.refreshApproval(entry) !== null);
   const toolDefCache = new Map<string, ToolDef>();
   const resourceDefCache = new Map<string, ToolDef>();
   const shownGuides = new Map<string, Set<string>>();

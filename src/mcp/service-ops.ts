@@ -50,8 +50,12 @@ function noteNeedsLogin(conn: McpConnections, server: string, callCtx: McpCallCo
     map = new Map();
     loginWarnings.set(conn, map);
   }
-  if (!map.has(server)) map.set(server, text);
+  map.set(server, text);
   return text;
+}
+
+function clearNeedsLogin(conn: McpConnections, server: string): void {
+  loginWarnings.get(conn)?.delete(server);
 }
 
 function attemptsFor(conn: object): Map<string, number> {
@@ -181,6 +185,7 @@ export async function listAndRememberMcp(
 ): Promise<McpRemembered> {
   const { client, itemHash } = await conn.ensureClient(entry, callCtx);
   const listing = await client.list(callCtx.signal);
+  clearNeedsLogin(conn, entry.item.name);
   const remembered = conn.setRemembered(entry.item.name, itemHash, store.remember(entry.item.name, itemHash, listing));
   return applyMcpCheck(store, conn, entry.item.name, itemHash, remembered, callCtx);
 }
@@ -209,6 +214,7 @@ export async function runMcpCall(
       live = await conn.ensureClient(entry, callCtx);
     }
     const listing = await live.client.list(callCtx.signal);
+    clearNeedsLogin(conn, exec.server);
     let remembered = conn.setRemembered(exec.server, live.itemHash, store.remember(exec.server, live.itemHash, listing));
     remembered = await applyMcpCheck(store, conn, exec.server, live.itemHash, remembered, callCtx);
     if (exec.isResource) {

@@ -66,22 +66,62 @@ export function urlSecretValues(url: string): string[] {
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
+const NON_SECRET_HEADER = /^(?:accept.*|content-type|content-language|cache-control|user-agent|prefer|mcp-.*)$/i;
+
 function basicSecretParts(rest: string): string[] {
   if (!BASE64.test(rest) || rest.length % 4 === 1) return [];
   const decoded = Buffer.from(rest, "base64").toString("utf8");
   if (!decoded || CONTROL_CHARS.test(decoded)) return [];
   const colon = decoded.indexOf(":");
-  if (colon <= 0) return [];
+  if (colon < 0) return [];
+  const user = decoded.slice(0, colon);
   const password = decoded.slice(colon + 1);
-  return password.length > 0 ? [decoded, password] : [decoded];
+  const parts = [decoded];
+  if (password.length > 0) parts.push(password);
+  else if (user.length > 0) parts.push(user);
+  return parts;
 }
 
-export function headerSecretParts(value: string): string[] {
-  const match = /^([A-Za-z][\w-]*)\s+(\S.*)$/.exec(value.trim());
-  if (!match) return [];
-  const rest = match[2]!.trim();
-  if (!rest) return [];
-  const parts = [rest];
-  if (match[1]!.toLowerCase() === "basic") parts.push(...basicSecretParts(rest));
+function pairValues(value: string, isCookie: boolean): string[] | null {
+  const segments = value
+    .split(/[;,]/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  if (segments.length === 0) return null;
+  const out: string[] = [];
+  for (const segment of segments) {
+    const eq = segment.indexOf("=");
+    if (eq <= 0) {
+      if (isCookie) continue;
+      return null;
+    }
+    const name = segment.slice(0, eq).trim();
+    if (!name || /\s/.test(name)) {
+      if (isCookie) continue;
+      return null;
+    }
+    const rawValue = segment.slice(eq + 1).trim();
+    const valuePart = /^"(.*)"$/.exec(rawValue)?.[1] ?? rawValue;
+    if (valuePart.length > 0) out.push(valuePart);
+  }
+  return out.length > 0 ? out : null;
+}
+
+export function headerSecretParts(value: string, headerName = ""): string[] {
+  const lowerName = headerName.trim().toLowerCase();
+  if (lowerName && NON_SECRET_HEADER.test(lowerName)) return [];
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  const parts: string[] = [];
+  const match = /^([A-Za-z][\w-]*)\s+(\S.*)$/.exec(trimmed);
+  if (match) {
+    const rest = match[2]!.trim();
+    if (rest) {
+      parts.push(rest);
+      if (match[1]!.toLowerCase() === "basic") parts.push(...basicSecretParts(rest));
+    }
+  }
+  const pairs = pairValues(trimmed, lowerName === "cookie");
+  if (pairs) parts.push(...pairs);
   return [...new Set(parts)];
 }

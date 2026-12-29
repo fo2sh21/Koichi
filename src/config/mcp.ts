@@ -162,17 +162,18 @@ export function parseMcpConfig(
       continue;
     }
     if (typeGiven) {
-      if (typeValue === "stdio") {
+      const type = typeof typeValue === "string" ? typeValue.trim().toLowerCase() : undefined;
+      if (type === "stdio") {
         if (!hasCommand) {
           errors.push(`${where}: type "stdio" needs a command`);
           continue;
         }
-      } else if (typeValue === "http" || typeValue === "streamable-http") {
+      } else if (type === "http" || type === "streamable-http") {
         if (!hasUrl) {
           errors.push(`${where}: type "http" needs a url`);
           continue;
         }
-      } else if (typeof typeValue === "string" && typeValue.toLowerCase() === "sse") {
+      } else if (type === "sse") {
         if (hasCommand) {
           warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
         } else {
@@ -347,9 +348,9 @@ export function registerMcpConfigSecrets(
   }
 }
 
-function registerHeaderValue(filled: string): void {
+function registerHeaderValue(filled: string, name: string): void {
   registerLoadedSecret(filled);
-  for (const part of headerSecretParts(filled)) registerLoadedSecret(part);
+  for (const part of headerSecretParts(filled, name)) registerLoadedSecret(part);
 }
 
 function registerUrlQueryValues(url: string): void {
@@ -371,6 +372,6 @@ export function registerMcpEntrySecrets(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   for (const raw of Object.values(entry.item.env)) registerTemplate(raw, source, registerLoadedSecret);
-  for (const raw of Object.values(entry.item.headers)) registerTemplate(raw, source, registerHeaderValue);
+  for (const [name, raw] of Object.entries(entry.item.headers)) registerTemplate(raw, source, (filled) => registerHeaderValue(filled, name));
   if (entry.item.run.type === "http") registerUrlQueryValues(entry.item.run.url);
 }

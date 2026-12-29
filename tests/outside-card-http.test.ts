@@ -84,6 +84,31 @@ describe("the card of a server with an address shows its host first", () => {
     expect(card.hash).toBe(inspectItem(item, { projectRoot: base }).hash);
   });
 
+  test("hides address query and fragment values wherever they appear on the card", () => {
+    const queryPlain = ["Rt2", "CardProjQ", "11223344"].join(" ");
+    const queryEncoded = encodeURIComponent(queryPlain);
+    const fragment = ["Rt2", "CardProjF", "55667788"].join("");
+    const item = outsideItem(
+      "mcp-server",
+      "cardproj",
+      {
+        url: `https://example.test/mcp?k=${queryEncoded}#${fragment}`,
+        note: `mirror ${queryPlain} and ${queryEncoded} and ${fragment}`,
+      },
+      { layer: "project", definedIn: ".koichi/config.json", projectRoot: base },
+    );
+    const card = itemCard(item, approvals, { projectRoot: base });
+    const text = card.lines.join("\n");
+    expect(text).not.toContain(queryPlain);
+    expect(text).not.toContain(queryEncoded);
+    expect(text).not.toContain(fragment);
+    expect(text).toContain("Host: example.test");
+    expect(card.lines.find((line) => line.startsWith("Address:"))).toBe("Address: https://example.test/mcp?k=value hidden#value hidden");
+    const setting = card.lines.find((line) => line.startsWith("Setting:"))!;
+    expect(setting).toContain("mirror");
+    expect(setting).toContain("value hidden");
+  });
+
   test("a crafted item with an unparsable address still shows its address and last line", () => {
     const good = remote("https://example.com/mcp");
     const broken: OutsideItem = { ...good, run: { type: "http", url: "not a url" } };

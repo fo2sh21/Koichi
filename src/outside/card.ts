@@ -3,6 +3,7 @@ import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { changedParts, type OutsideApprovals } from "./approvals.ts";
 import { inspectItem, type Inspected } from "./inspect.ts";
 import { referencedVariables, type OutsideItem } from "./item.ts";
+import { urlSecretValues } from "./masked-values.ts";
 
 export type ItemState = "new" | "changed" | "approved" | "broken";
 
@@ -149,6 +150,9 @@ function secretLiterals(item: OutsideItem): Set<string> {
   };
   for (const value of Object.values(item.env)) add(value);
   for (const value of Object.values(item.headers)) add(value);
+  if (item.run.type === "http") {
+    for (const value of urlSecretValues(item.run.url)) literals.add(value);
+  }
   walk(item.settings, false);
   return literals;
 }

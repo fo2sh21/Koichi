@@ -42,13 +42,25 @@ function addUrlSecretValues(url: string, add: (value: string | undefined) => voi
   for (const value of urlSecretValues(url)) add(value);
 }
 
-function addHeaderTemplate(raw: string, source: Readonly<Record<string, string | undefined>>, add: (value: string | undefined) => void): void {
-  const scheme = /^(\S+)\s/.exec(raw)?.[1];
+function addHeaderTemplate(
+  raw: string,
+  source: Readonly<Record<string, string | undefined>>,
+  add: (value: string | undefined) => void,
+  headerName: string,
+): void {
+  const scheme = /^([A-Za-z][\w-]*)\s/.exec(raw)?.[1];
   for (const part of raw.split(REFERENCE_PART)) {
-    if (part.length > 0 && !REFERENCE_ONLY.test(part) && part.trim() !== scheme) add(part);
+    if (part.length === 0 || REFERENCE_ONLY.test(part)) continue;
+    const trimmed = part.trim();
+    if (trimmed.length === 0 || trimmed === scheme) continue;
+    add(part);
+    for (const piece of headerSecretParts(trimmed, headerName)) {
+      add(piece);
+      add(piece.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
+    }
   }
-  for (const name of referencedVariables(raw)) {
-    add(Object.hasOwn(source, name) ? source[name] : undefined);
+  for (const variable of referencedVariables(raw)) {
+    add(Object.hasOwn(source, variable) ? source[variable] : undefined);
   }
 }
 
@@ -66,20 +78,14 @@ export function mcpEntryMasker(
     addTemplateValues(raw, source, add);
   }
   for (const [name, raw] of Object.entries(entry.item.headers)) {
-    if (name.toLowerCase() === "authorization") {
-      for (const variable of referencedVariables(raw)) {
-        add(Object.hasOwn(source, variable) ? source[variable] : undefined);
-      }
-    } else {
-      addHeaderTemplate(raw, source, add);
-    }
+    addHeaderTemplate(raw, source, add, name);
     let filled: string | undefined;
     try {
       filled = fillReferences(raw, source);
     } catch {}
     if (filled !== undefined) {
       add(filled);
-      for (const part of headerSecretParts(filled)) add(part);
+      for (const part of headerSecretParts(filled, name)) add(part);
     }
   }
   if (entry.item.run.type === "http") addUrlSecretValues(entry.item.run.url, add);
