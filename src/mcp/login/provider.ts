@@ -4,6 +4,7 @@ import {
   OAuthError,
   OAuthErrorCode,
   refreshAuthorization,
+  type AuthorizationServerMetadata,
   type OAuthServerInfo,
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
@@ -162,8 +163,10 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
 
     let renewed: Awaited<ReturnType<typeof refreshAuthorization>>;
     try {
+      const refreshMetadata =
+        metadata ?? ({ issuer: issuerRecord.issuer, token_endpoint: tokenEndpointUrl.href } as AuthorizationServerMetadata);
       renewed = await refreshAuthorization(info.authorizationServerUrl, {
-        ...(metadata ? { metadata } : {}),
+        metadata: refreshMetadata,
         clientInformation: issuerRecord.client,
         refreshToken: issuerRecord.tokens.refresh_token,
         ...(resource ? { resource } : {}),
