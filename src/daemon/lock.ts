@@ -19,6 +19,8 @@ export interface DaemonLock {
   release(): void;
 }
 
+export class DaemonAlreadyRunningError extends Error {}
+
 export function readDaemonLockRecord(
   stateDirInput: string | undefined,
 ): { lockPath: string; record: DaemonLockRecord } | null {
@@ -85,7 +87,9 @@ export function acquireDaemonLock(stateDirInput: string | undefined, endpoint: s
     }
     const found = readDaemonLockRecord(stateDirInput);
     if (found && isLockProcessRecordAlive(found.record)) {
-      throw new Error(`daemon already running (pid ${found.record.pid}, endpoint ${found.record.endpoint})`);
+      throw new DaemonAlreadyRunningError(
+        `daemon already running (pid ${found.record.pid}, endpoint ${found.record.endpoint})`,
+      );
     }
     try {
       unlinkSync(lockPath);
