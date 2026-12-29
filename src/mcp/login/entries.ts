@@ -7,6 +7,7 @@ export const PIECE_MAX_BYTES = 2_000;
 export const MAX_ENTRY_BYTES = 64 * 1024;
 const MAX_PIECES = 64;
 const MAX_TRACKED_OLD = 4;
+const MAX_READ_ATTEMPTS = 3;
 const GEN_PATTERN = /^[0-9a-f]{16}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -187,27 +188,46 @@ export async function writeEntry(store: KeychainStore, base: string, value: unkn
 }
 
 export async function readEntry<T>(store: KeychainStore, base: string): Promise<T | undefined> {
-  const index = parseIndex(await store.get(base));
-  if (!index) return undefined;
-  const parts: string[] = [];
-  let byteSum = 0;
-  for (let i = 0; i < index.n; i++) {
-    const piece = await store.get(pieceKey(base, index.g, i));
-    if (typeof piece !== "string") return undefined;
-    const size = Buffer.byteLength(piece, "utf8");
-    if (size > PIECE_MAX_BYTES) return undefined;
-    byteSum += size;
-    if (byteSum > MAX_ENTRY_BYTES) return undefined;
-    parts.push(piece);
+  let rawIndex = await store.get(base);
+  for (let attempt = 0; attempt < MAX_READ_ATTEMPTS; attempt++) {
+    const index = parseIndex(rawIndex);
+    if (!index) return undefined;
+    const parts: string[] = [];
+    let byteSum = 0;
+    let failed = false;
+    for (let i = 0; i < index.n; i++) {
+      const piece = await store.get(pieceKey(base, index.g, i));
+      if (typeof piece !== "string") {
+        failed = true;
+        break;
+      }
+      const size = Buffer.byteLength(piece, "utf8");
+      if (size > PIECE_MAX_BYTES) {
+        failed = true;
+        break;
+      }
+      byteSum += size;
+      if (byteSum > MAX_ENTRY_BYTES) {
+        failed = true;
+        break;
+      }
+      parts.push(piece);
+    }
+    if (!failed && byteSum === index.l) {
+      const joined = parts.join("");
+      if (sha256Hex(joined) === index.h) {
+        try {
+          return JSON.parse(joined) as T;
+        } catch {
+          failed = true;
+        }
+      }
+    }
+    const nextRawIndex = await store.get(base);
+    if (nextRawIndex === rawIndex) return undefined;
+    rawIndex = nextRawIndex;
   }
-  if (byteSum !== index.l) return undefined;
-  const joined = parts.join("");
-  if (sha256Hex(joined) !== index.h) return undefined;
-  try {
-    return JSON.parse(joined) as T;
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }
 
 export async function deleteEntry(store: KeychainStore, base: string): Promise<void> {

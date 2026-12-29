@@ -187,6 +187,33 @@ describe("chunked keychain entries", () => {
     const oldKeys = [...store.data.keys()].filter((k) => k.includes(`:p:${oldIndex.g}:`));
     expect(oldKeys).toEqual([]);
   });
+
+  test("readEntry retries when another writer replaces the entry mid-read", async () => {
+    const store = new MemoryKeychain();
+    const first = { step: 1, blob: "1".repeat(5_000) };
+    const second = { step: 2, blob: "2".repeat(5_000) };
+    await writeEntry(store, "mcp:race", first);
+    const oldIndex = JSON.parse(store.data.get("mcp:race")!) as { g: string };
+    const oldPiece1 = `mcp:race:p:${oldIndex.g}:1`;
+
+    let swapped = false;
+    const racingStore: KeychainStore = {
+      async get(name: string) {
+        if (!swapped && name === oldPiece1) {
+          swapped = true;
+          // Another process finishes replacing the entry and deletes the old piece.
+          await writeEntry(store, "mcp:race", second);
+          return null;
+        }
+        return store.get(name);
+      },
+      set: (name, value) => store.set(name, value),
+      delete: (name) => store.delete(name),
+    };
+
+    expect(await readEntry<typeof second>(racingStore, "mcp:race")).toEqual(second);
+    expect(swapped).toBe(true);
+  });
 });
 
 describe("loginIdentityKey", () => {
