@@ -298,12 +298,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     dataSeen.add(label);
   };
   const addFile = (label: string, abs: string, code = false): void => {
-    if (!code && ignoreData && !isCodeFile(abs)) return noteData(label);
-    if (!code && opts.codeFileCache) return;
+    const codeFile = code || isCodeFile(abs);
+    if (!codeFile && ignoreData) return noteData(label);
+    if (!codeFile && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
     let digest: string | undefined;
-    const cache = code ? opts.codeFileCache : undefined;
+    const cache = codeFile ? opts.codeFileCache : undefined;
     if (cache) {
       const st = statSync(abs, { bigint: true });
       const signature = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
@@ -319,7 +320,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     }
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
-    if (code) { codeKeys.add(key); dataSeen.delete(label); }
+    if (codeFile) { codeKeys.add(key); dataSeen.delete(label); }
   };
   const addFolder = (label: string, abs: string, code = false): void => {
     if (!code && ignoreData) return noteData(label);
