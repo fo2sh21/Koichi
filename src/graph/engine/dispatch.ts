@@ -34,10 +34,12 @@ import { reviewCall } from "./dispatch-review.ts";
 import {
   guideOutsideOpenRequest,
   isResumingMcpServerCard,
+  isResumingOutsideCard,
   mcpOutsideOpenRequest,
   resolveOutsideOpenAsk,
   skillOutsideOpenRequest,
 } from "./outside-open-ask.ts";
+import { resolveHookAsk } from "./hook-ask.ts";
 import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
@@ -164,7 +166,8 @@ export async function dispatchSingleTool(
   rc.singleUseOutsideHash = undefined;
   // R2: an answer to an MCP server card never answers the call itself; skills and guides behave as before.
   const isMcpServerResume = isResumingMcpServerCard(db, runId, outsideShownHashToUse, approvalToUse);
-  const callApprovalId = isMcpServerResume ? undefined : approvalToUse;
+  const isHookCardResume = opts.hooks !== undefined && isResumingOutsideCard(db, runId, "hook", outsideShownHashToUse, approvalToUse);
+  const callApprovalId = isMcpServerResume || isHookCardResume ? undefined : approvalToUse;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
   const gateCheck = (): Verdict => toolsetError !== null
@@ -250,6 +253,17 @@ export async function dispatchSingleTool(
         mcpDefHash = stale.mcpDefHash;
       }
     }
+  }
+  if (opts.hooks && !verdict.outsideItem && verdict.verdict !== "deny") {
+    const hookAskVerdict = resolveHookAsk(rc, {
+      nodeId,
+      toolName,
+      ensureProposal,
+      ...(approvalToUse !== undefined ? { approvalId: approvalToUse } : {}),
+      ...(outsideShownHashToUse !== undefined ? { shownHash: outsideShownHashToUse } : {}),
+      ...(outsideApproverToUse !== undefined ? { approver: outsideApproverToUse } : {}),
+    });
+    if (hookAskVerdict) verdict = hookAskVerdict;
   }
   if (verdict.verdict !== "allow" || isDeferred || !calledDef || mustTakeLease(rc, calledDef, verdict)) ensureProposal();
 
