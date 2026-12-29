@@ -345,9 +345,48 @@ describe("koichi mcp login and logout", () => {
   });
 
   test("login page host is shown in xn-- form and cleaned", async () => {
-    const env = await fakeEnv({ authEndpointOverride: "https://bücher.example/authorize" });
-    const s = setup({ api: { url: env.mcpUrl } });
+    const mcpUrl = "https://mcp.example.com/mcp";
+    const idnIssuer = "https://bücher.example";
+    const idnHost = new URL(idnIssuer).host;
+    const s = setup({ api: { url: mcpUrl } });
     approve(s.stateDir, s.projectRoot, s.userConfig);
+    const fakeFetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
+      const u = new URL(String(input));
+      if (u.origin === "https://mcp.example.com" && u.pathname === "/.well-known/oauth-protected-resource") {
+        return new Response(
+          JSON.stringify({ resource: mcpUrl, authorization_servers: [idnIssuer] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.host === idnHost && u.pathname === "/.well-known/oauth-authorization-server") {
+        return new Response(
+          JSON.stringify({
+            issuer: idnIssuer,
+            authorization_endpoint: `${idnIssuer}/authorize`,
+            token_endpoint: `${idnIssuer}/token`,
+            registration_endpoint: `${idnIssuer}/register`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (u.host === idnHost && u.pathname === "/register") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            client_id: "cli-idn-123456",
+            redirect_uris: parsed["redirect_uris"],
+            grant_types: parsed["grant_types"],
+            response_types: parsed["response_types"],
+            token_endpoint_auth_method: "none",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
     const keychain = new MemoryKeychain();
     const cap = makeIO({ answer: false });
     let opened = 0;
@@ -356,13 +395,14 @@ describe("koichi mcp login and logout", () => {
       projectRoot: s.projectRoot,
       io: cap.io,
       keychain,
+      fetchFor: () => fakeFetch,
       openBrowser: async () => {
         opened++;
       },
     });
     expect(res.exitCode).toBe(1);
     expect(opened).toBe(0);
-    expect(cap.out()).toContain("Server host: 127.0.0.1");
+    expect(cap.out()).toContain("Server host: mcp.example.com");
     expect(cap.out()).toContain("Login page host: xn--bcher-kva.example");
   });
 });

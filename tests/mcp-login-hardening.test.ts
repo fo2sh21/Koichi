@@ -138,7 +138,7 @@ describe("login resource validation", () => {
 });
 
 describe("same-origin login endpoints", () => {
-  test("refuses cross-origin token, registration, and revocation endpoints before sending anything", async () => {
+  test("refuses cross-origin authorization, token, registration, and revocation endpoints before sending anything", async () => {
     const stateDir = makeStateDir();
     const evilHits: string[] = [];
     const evil = await listenLocal((req, res) => {
@@ -147,7 +147,12 @@ describe("same-origin login endpoints", () => {
       res.end();
     });
 
-    for (const field of ["token_endpoint", "registration_endpoint", "revocation_endpoint"] as const) {
+    for (const field of [
+      "authorization_endpoint",
+      "token_endpoint",
+      "registration_endpoint",
+      "revocation_endpoint",
+    ] as const) {
       const auth = await listenLocal((req, res) => {
         if (req.url === "/.well-known/oauth-authorization-server") {
           sendJson(res, 200, {

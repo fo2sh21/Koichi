@@ -230,7 +230,8 @@ export function assertMetadataEndpoints(
     if (issuerUrl) assertSameOriginEndpoint(issuerUrl, revUrl);
   }
   if (requireAuth || metadata.authorization_endpoint) {
-    assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
+    const authUrl = assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
+    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, authUrl);
   }
 }
 
