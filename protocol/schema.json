@@ -2500,6 +2500,39 @@
         "type": "object"
       }
     },
+    "hooks.waitNotify": {
+      "direction": "request",
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "timeoutMs": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "waited": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "waited"
+        ],
+        "type": "object"
+      }
+    },
     "initialize": {
       "direction": "request",
       "params": {

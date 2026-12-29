@@ -68,6 +68,7 @@ const PARAM_SAMPLES: Record<string, unknown> = {
   "outside.list": { projectRoot: "/work/proj" },
   "outside.approve": { projectRoot: "/work/proj", kind: "mcp-server", name: "docs", hash: "a".repeat(64) },
   "outside.remove": { kind: "mcp-server", name: "docs" },
+  "hooks.waitNotify": { sessionId: "s-1" },
   "skills.list": { projectRoot: "/work/proj" },
   "skills.set": { projectRoot: "/work/proj", name: "docs", layer: "project", use: "manual" },
   "skills.accept": { projectRoot: "/work/proj", name: "docs", hash: "a".repeat(64) },
@@ -180,6 +181,7 @@ const RESULT_SAMPLES: Record<string, unknown> = {
   "outside.list": { items: [{ kind: "mcp-server", name: "docs", state: "new", hash: "a".repeat(64), card: ["mcp-server docs"] }], approvals: [], errors: [] },
   "outside.approve": { approval: { kind: "mcp-server", name: "docs", hash: "a".repeat(64), by: "local", at: "2026-01-01T00:00:00.000Z" } },
   "outside.remove": { removed: 1 },
+  "hooks.waitNotify": { waited: true },
   "skills.list": {
     skills: [
       {
