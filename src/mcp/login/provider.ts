@@ -4,6 +4,7 @@ import {
   OAuthError,
   OAuthErrorCode,
   refreshAuthorization,
+  type AuthorizationServerMetadata,
   type OAuthServerInfo,
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
@@ -162,8 +163,10 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
 
     let renewed: Awaited<ReturnType<typeof refreshAuthorization>>;
     try {
+      const refreshMetadata =
+        metadata ?? ({ issuer: issuerRecord.issuer, token_endpoint: tokenEndpointUrl.href } as AuthorizationServerMetadata);
       renewed = await refreshAuthorization(info.authorizationServerUrl, {
-        ...(metadata ? { metadata } : {}),
+        metadata: refreshMetadata,
         clientInformation: issuerRecord.client,
         refreshToken: issuerRecord.tokens.refresh_token,
         ...(resource ? { resource } : {}),
@@ -210,8 +213,9 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
         return undefined;
       }
     })();
+    const { revocationEndpoint: _savedRevocationEndpoint, ...recordWithoutRevocation } = issuerRecord;
     const nextRecord: LoginIssuerRecord = {
-      ...issuerRecord,
+      ...(metadata ? recordWithoutRevocation : issuerRecord),
       tokens: stamped,
       expiresAt: expiresAtFromTokens(stamped, now()),
       expiresInMs: expiresInMsFromTokens(stamped),
@@ -242,7 +246,13 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       await loadCache(true);
       return;
     }
-    const beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
+    let beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
+    if (beforeAccess === undefined) {
+      try {
+        const snapshot = await readCurrentLogin(store, keyHash);
+        beforeAccess = snapshot?.issuerRecord.tokens?.access_token;
+      } catch {}
+    }
     const task = withLoginLock(opts.stateDir, keyHash, () => runRenew(beforeAccess));
     flights.set(keyHash, task);
     try {

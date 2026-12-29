@@ -1,14 +1,22 @@
 import type { StoredOAuthTokens } from "@modelcontextprotocol/client";
-import { registerLoadedSecret, scrubSecretValuesOnlyWithFlag } from "../../core/scrub.ts";
+import { registerLoadedSecret, scrubStringWithFlag } from "../../core/scrub.ts";
+import { sanitizeText } from "../../core/text-sanitize.ts";
 
 export const MAX_LOGIN_URL_BYTES = 8 * 1024;
 export const MIN_LOGIN_VALUE_LENGTH = 16;
 const MAX_ERROR_CHARS = 240;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const UNUSABLE_VALUE_CHARS = /[\s\u0000-\u001f\u007f-\u009f]/;
 const UNUSABLE_VALUE_MESSAGE = "the login server sent an unusable token";
 
 export function isLoopbackHostname(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+}
+
+function hasAtInAuthority(raw: string): boolean {
+  const trimmed = raw.replace(/^[\u0000-\u0020]+/, "");
+  const match = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]*)/.exec(trimmed);
+  return match !== null && match[1]!.includes("@");
 }
 
 export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopback = true): URL {
@@ -27,7 +35,7 @@ export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopbac
       allowLoopback ? `${what} must use https, or http on a local loopback address` : `${what} must use https`,
     );
   }
-  if (url.username || url.password) {
+  if (url.username || url.password || hasAtInAuthority(raw instanceof URL ? raw.href : raw)) {
     throw new Error(`${what} must not contain a user name or password`);
   }
   if (Buffer.byteLength(url.href, "utf8") > MAX_LOGIN_URL_BYTES) {
@@ -51,7 +59,7 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   } catch {
     throw new Error("The server's login details name an invalid server address.");
   }
-  if (parsed.username || parsed.password || parsed.hash || resource.includes("#")) {
+  if (hasAtInAuthority(resource) || parsed.username || parsed.password || parsed.hash || resource.includes("#")) {
     throw new Error("The server's login details contain an unsupported server address.");
   }
   if (parsed.origin !== serverUrl.origin) {
@@ -65,14 +73,15 @@ export function assertResourceMatchesServer(serverUrl: URL, resource: string): U
   return parsed;
 }
 
+function isUsableLoginValue(value: unknown): value is string {
+  return typeof value === "string" && value.length >= MIN_LOGIN_VALUE_LENGTH && !UNUSABLE_VALUE_CHARS.test(value);
+}
+
 export function assertUsableLoginValues(tokens: StoredOAuthTokens): void {
-  if (typeof tokens.access_token !== "string" || tokens.access_token.length < MIN_LOGIN_VALUE_LENGTH) {
+  if (!isUsableLoginValue(tokens.access_token)) {
     throw new Error(UNUSABLE_VALUE_MESSAGE);
   }
-  if (
-    tokens.refresh_token !== undefined &&
-    (typeof tokens.refresh_token !== "string" || tokens.refresh_token.length < MIN_LOGIN_VALUE_LENGTH)
-  ) {
+  if (tokens.refresh_token !== undefined && !isUsableLoginValue(tokens.refresh_token)) {
     throw new Error(UNUSABLE_VALUE_MESSAGE);
   }
 }
@@ -88,29 +97,48 @@ const SECRET_FIELD_NAMES = [
 ] as const;
 
 const SECRET_FIELD_SET = new Set<string>(SECRET_FIELD_NAMES);
+const MAX_SECRET_FIELD_DEPTH = 8;
+const MAX_SECRET_FIELD_ENTRIES = 500;
+
+function walkSecretFields(node: unknown, depth: number, budget: { left: number }): void {
+  if (budget.left <= 0 || depth > MAX_SECRET_FIELD_DEPTH || !node || typeof node !== "object") return;
+  budget.left -= 1;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (budget.left <= 0) return;
+      budget.left -= 1;
+      walkSecretFields(item, depth + 1, budget);
+    }
+    return;
+  }
+  for (const [key, child] of Object.entries(node as Record<string, unknown>)) {
+    if (budget.left <= 0) return;
+    budget.left -= 1;
+    if (SECRET_FIELD_SET.has(key) && typeof child === "string" && child.length > 0) {
+      registerLoadedSecret(child);
+    }
+    walkSecretFields(child, depth + 1, budget);
+  }
+}
 
 export function registerSecretFields(value: unknown): void {
   if (typeof value === "string") {
     registerLoadedSecret(value);
     return;
   }
-  if (!value || typeof value !== "object") return;
-  const obj = value as Record<string, unknown>;
-  for (const key of SECRET_FIELD_NAMES) {
-    const field = obj[key];
-    if (typeof field === "string" && field.length > 0) registerLoadedSecret(field);
-  }
+  walkSecretFields(value, 0, { left: MAX_SECRET_FIELD_ENTRIES });
 }
 
 export function registerSecretFieldsFromText(text: string): void {
-  if (text.length === 0) return;
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (trimmed.length === 0) return;
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed: unknown = JSON.parse(trimmed);
     registerSecretFields(parsed);
   } catch {}
-  if (text.includes("=")) {
+  if (trimmed.includes("=")) {
     try {
-      const params = new URLSearchParams(text);
+      const params = new URLSearchParams(trimmed);
       for (const [key, value] of params.entries()) {
         if (SECRET_FIELD_SET.has(key) && value.length > 0) registerLoadedSecret(value);
       }
@@ -119,8 +147,8 @@ export function registerSecretFieldsFromText(text: string): void {
 }
 
 export function cleanMessageText(raw: string, maxChars = MAX_ERROR_CHARS): string {
-  const scrubbed = scrubSecretValuesOnlyWithFlag(raw).out;
-  const flat = scrubbed.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
+  const scrubbed = scrubStringWithFlag(raw).out;
+  const flat = sanitizeText(scrubbed).replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim();
   return flat.length > maxChars ? `${flat.slice(0, maxChars - 1)}…` : flat;
 }
 
