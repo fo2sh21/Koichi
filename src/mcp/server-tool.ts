@@ -241,11 +241,13 @@ function makeMcpToolDef(input: {
   inputSchema: JsonSchemaInput;
   isResource: boolean;
   runCall: McpRunCall;
+  http?: boolean;
 }): ToolDef {
   const finalName = mcpToolFinalName(input.server, input.tool);
   const { server, tool, defHash, isResource, runCall } = input;
   const mark = Object.freeze({ server, tool, defHash });
   const grantKey = `${finalName}#${defHash}`;
+  const effectClass = input.http === true ? "external_service" : "opaque";
   return defineTool({
     name: finalName,
     mcp: mark,
@@ -253,13 +255,13 @@ function makeMcpToolDef(input: {
     inputSchema: input.inputSchema,
     schemaVersion: 1,
     tier: "opaque",
-    effectClass: "opaque",
+    effectClass,
     reversibility: "irreversible",
     concurrency: "serial",
     taintsOutput: true,
-    classifyRange: ["opaque"],
+    classifyRange: [effectClass],
     classify: () => ({
-      effectClass: "opaque",
+      effectClass,
       readOnly: false,
       grantKey,
       outsideWrite: false,
@@ -287,6 +289,7 @@ export function buildServerTool(input: {
   server: string;
   state: McpToolState;
   runCall: McpRunCall;
+  http?: boolean;
 }): { ok: true; def: ToolDef } | { ok: false; reason: string } {
   const tool = input.state.definition.name;
   let schema: JsonSchemaInput;
@@ -307,6 +310,7 @@ export function buildServerTool(input: {
       inputSchema: schema,
       isResource: false,
       runCall: input.runCall,
+      ...(input.http === true ? { http: true } : {}),
     });
     return { ok: true, def };
   } catch (err) {
@@ -318,6 +322,7 @@ export function buildServerTool(input: {
 export function buildResourceTool(input: {
   server: string;
   runCall: McpRunCall;
+  http?: boolean;
 }): ToolDef {
   const schema = jsonSchemaInput(RESOURCE_TOOL_SCHEMA);
   return makeMcpToolDef({
@@ -328,6 +333,7 @@ export function buildResourceTool(input: {
     inputSchema: schema,
     isResource: true,
     runCall: input.runCall,
+    ...(input.http === true ? { http: true } : {}),
   });
 }
 

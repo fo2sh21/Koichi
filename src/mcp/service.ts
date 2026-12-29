@@ -216,7 +216,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     const cacheKey = `${server}\0${state.definition.name}\0${state.defHash}`;
     const cached = toolDefCache.get(cacheKey);
     if (cached) return cached;
-    const built = buildServerTool({ server, state, runCall });
+    const built = buildServerTool({ server, state, runCall, ...(entries.get(server)?.item.run.type === "http" ? { http: true } : {}) });
     if (!built.ok) {
       if (warn) schemaWarnings.add(`${mcpToolFinalName(server, state.definition.name)}: ${built.reason}`);
       return undefined;
@@ -230,7 +230,7 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
   const buildCachedResourceTool = (server: string): ToolDef => {
     const cached = resourceDefCache.get(server);
     if (cached) return cached;
-    const def = buildResourceTool({ server, runCall });
+    const def = buildResourceTool({ server, runCall, ...(entries.get(server)?.item.run.type === "http" ? { http: true } : {}) });
     resourceDefCache.set(server, def);
     return def;
   };
