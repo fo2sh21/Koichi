@@ -4,10 +4,10 @@ import type { Mode, Verdict } from "../../gateway/chain-types.ts";
 import { commandTextNamesPolicy } from "../../gateway/permissions/policy-text.ts";
 import { argsRepeatResults } from "../../gateway/review/untrusted-args.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
-import { exeBaseOf } from "../../tools/run_cmd/table.ts";
 import { askAutoApprove } from "../../hooks/auto-approve.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
 import { isPolicyWritePath, isSecretPath, isSelfConfigPath, type EffectClass } from "../../tools/contracts.ts";
+import { stageIsDisallowed } from "./hook-answer-command.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -36,47 +36,6 @@ const PACKAGE_SETTINGS_BASENAMES: ReadonlySet<string> = new Set([
   ".gitignore",
   ".gitmodules",
 ]);
-const PACKAGE_INSTALL_SUBCOMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
-  npm: new Set(["install", "i", "add", "ci", "uninstall", "update", "up", "publish"]),
-  pnpm: new Set(["install", "i", "add", "ci", "remove", "update", "up", "publish"]),
-  yarn: new Set(["install", "add", "remove", "upgrade", "publish"]),
-  bun: new Set(["install", "i", "add", "remove", "update", "publish"]),
-  pip: new Set(["install", "uninstall"]),
-  pip3: new Set(["install", "uninstall"]),
-  cargo: new Set(["install", "add", "publish"]),
-  go: new Set(["get", "install"]),
-};
-
-function stageIsDisallowed(argv: readonly string[]): boolean {
-  if (argv.length === 0) return false;
-  const exe = exeBaseOf(argv[0]!);
-  const rest = argv.slice(1);
-  if (exe === "git") {
-    for (let i = 0; i < rest.length; i++) {
-      const tok = rest[i]!;
-      if (tok === "-C" || tok === "-c" || tok === "--git-dir" || tok === "--work-tree") {
-        i++;
-        continue;
-      }
-      if (tok.startsWith("-")) continue;
-      return tok.toLowerCase() === "push";
-    }
-    return false;
-  }
-  const pkgSubs = PACKAGE_INSTALL_SUBCOMMANDS[exe];
-  if (pkgSubs) {
-    const first = rest.find((t) => !t.startsWith("-"))?.toLowerCase();
-    if (first && pkgSubs.has(first)) return true;
-    if (exe === "yarn" && rest.length === 0) return true;
-    if ((exe === "npm" || exe === "pnpm" || exe === "bun") && rest.length === 0) return true;
-  }
-  if (exe === "uv") {
-    const sub = rest.find((t) => !t.startsWith("-"))?.toLowerCase();
-    if (sub === "add" || sub === "sync") return true;
-    if (sub === "pip" && rest.some((t) => t.toLowerCase() === "install")) return true;
-  }
-  return false;
-}
 
 const PACKAGE_SETTINGS_TEXT_RE =
   /(^|[\s"'/\\=:])(package\.json|package-lock\.json|bun\.lockb?|bunfig\.toml|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|cargo\.toml|go\.mod|\.npmrc|\.yarnrc(\.yml)?|\.git(attributes|ignore|modules))([\s"'/\\]|$)/i;
