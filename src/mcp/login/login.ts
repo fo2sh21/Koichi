@@ -1,0 +1,224 @@
+import {
+  AuthorizationServerMismatchError,
+  InsecureTokenEndpointError,
+  IssuerMismatchError,
+  auth,
+  validateAuthorizationResponseIssuer,
+} from "@modelcontextprotocol/client";
+import type { CheckedFetch, KeychainStore } from "../link.ts";
+import { openInBrowser } from "./browser.ts";
+import { formatCallbackError, generateLoginState, startCallbackServer } from "./callback.ts";
+import { deleteEntry, readEntry } from "./entries.ts";
+import {
+  issuerEntryName,
+  issuerKeyHash,
+  keyEntryName,
+  loginIdentityKey,
+  type LoginIdentity,
+  type LoginIssuerRecord,
+  type LoginKeyRecord,
+} from "./identity.ts";
+import { requireKeychain } from "./keychain.ts";
+import {
+  createInteractiveProvider,
+  readCurrentLogin,
+  wrapSecretFetch,
+} from "./provider.ts";
+import { assertSafeLoginUrl, registerSecretFields, scrubErrorMessage } from "./urls.ts";
+
+const REVOKE_TIMEOUT_MS = 5_000;
+
+export type LoginState = "none" | "in" | "expired";
+
+export interface LoginToServerOptions {
+  identity: LoginIdentity;
+  address?: string;
+  fetch: CheckedFetch;
+  keychain: KeychainStore | null;
+  confirm: (host: string, address: string) => Promise<boolean>;
+  open?: (url: URL) => Promise<void>;
+  say?: (message: string) => void;
+  signal?: AbortSignal;
+  stateDir?: string;
+  now?: () => number;
+  callbackTimeoutMs?: number;
+}
+
+export interface LogoutOfServerOptions {
+  identity: LoginIdentity;
+  fetch: CheckedFetch;
+  keychain: KeychainStore | null;
+}
+
+export interface LoginStateOptions {
+  identity: LoginIdentity;
+  keychain: KeychainStore | null;
+  now?: () => number;
+}
+
+function toPlainLoginError(err: unknown, server: string): Error {
+  if (err instanceof IssuerMismatchError) {
+    return new Error(`Server "${server}" did not confirm its login issuer.`);
+  }
+  if (err instanceof AuthorizationServerMismatchError) {
+    return new Error(`Server "${server}" changed its login issuer during login.`);
+  }
+  if (err instanceof InsecureTokenEndpointError) {
+    return new Error(`The login server for "${server}" does not use HTTPS.`);
+  }
+  return new Error(scrubErrorMessage(err, `Could not log in to "${server}".`));
+}
+
+export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
+  const keychain = requireKeychain(opts.keychain);
+  if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+  const address = opts.address ?? opts.identity.address;
+  const identity: LoginIdentity = { ...opts.identity, address };
+  const serverUrl = assertSafeLoginUrl(address, "The server address");
+  const secretFetch = wrapSecretFetch(opts.fetch);
+  const openFn = opts.open ?? ((url: URL) => openInBrowser(url, { projectRoot: opts.identity.projectRoot }));
+
+  const state = generateLoginState();
+  const callback = await startCallbackServer({
+    expectedState: state,
+    signal: opts.signal,
+    ...(opts.callbackTimeoutMs !== undefined ? { timeoutMs: opts.callbackTimeoutMs } : {}),
+  });
+
+  try {
+    const provider = createInteractiveProvider({
+      identity,
+      keychain,
+      redirectUrl: callback.redirectUrl,
+      state,
+      ...(opts.now ? { now: opts.now } : {}),
+    });
+
+    const first = await auth(provider, {
+      serverUrl,
+      fetchFn: secretFetch,
+      forceReauthorization: true,
+    }).catch((err) => {
+      throw toPlainLoginError(err, identity.server);
+    });
+
+    if (first === "AUTHORIZED") return;
+    const authUrl = provider.capturedAuthorizationUrl;
+    if (!authUrl) {
+      throw new Error(`Server "${identity.server}" did not provide a login page address.`);
+    }
+
+    const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address");
+    // URL.hostname already produces punycode (xn--) ASCII form.
+    const host = safeAuthUrl.hostname;
+    const approved = await opts.confirm(host, safeAuthUrl.href);
+    if (!approved) throw new Error("Login was cancelled.");
+    if (opts.signal?.aborted) throw new Error("Login was cancelled.");
+
+    try {
+      await openFn(safeAuthUrl);
+    } catch {
+      opts.say?.(`Open this address in your browser to log in:\n${safeAuthUrl.href}`);
+    }
+
+    const result = await callback.wait();
+
+    const meta = provider.savedDiscoveryState?.authorizationServerMetadata;
+    const expectedIssuer = meta?.issuer ?? provider.savedDiscoveryState?.authorizationServerUrl;
+    try {
+      validateAuthorizationResponseIssuer({
+        iss: result.iss,
+        expectedIssuer,
+        issParameterSupported: meta?.authorization_response_iss_parameter_supported === true,
+      });
+    } catch (err) {
+      throw toPlainLoginError(err, identity.server);
+    }
+
+    if (result.error) {
+      throw new Error(formatCallbackError(result.error, result.errorDescription));
+    }
+    if (!result.code) {
+      throw new Error("The login page did not send back a login code.");
+    }
+    registerSecretFields(result.code);
+
+    await auth(provider, {
+      serverUrl,
+      authorizationCode: result.code,
+      ...(result.iss !== undefined ? { iss: result.iss } : {}),
+      fetchFn: secretFetch,
+    }).catch((err) => {
+      throw toPlainLoginError(err, identity.server);
+    });
+  } finally {
+    await callback.close().catch(() => {});
+  }
+}
+
+async function revokeBestEffort(fetchFn: CheckedFetch, record: LoginIssuerRecord): Promise<void> {
+  if (!record.revocationEndpoint) return;
+  let endpoint: URL;
+  try {
+    endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint");
+  } catch {
+    return;
+  }
+  const clientId = record.client?.client_id;
+  const targets: Array<{ token: string; hint: string }> = [];
+  if (record.tokens?.refresh_token) targets.push({ token: record.tokens.refresh_token, hint: "refresh_token" });
+  if (record.tokens?.access_token) targets.push({ token: record.tokens.access_token, hint: "access_token" });
+  if (targets.length === 0) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REVOKE_TIMEOUT_MS);
+  timer.unref?.();
+  try {
+    for (const target of targets) {
+      const body = new URLSearchParams({ token: target.token, token_type_hint: target.hint });
+      if (clientId) body.set("client_id", clientId);
+      await fetchFn(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+        signal: controller.signal,
+      }).catch(() => {});
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function logoutOfServer(opts: LogoutOfServerOptions): Promise<void> {
+  const keychain = requireKeychain(opts.keychain);
+  const keyHash = loginIdentityKey(opts.identity);
+  const keyRecord = await readEntry<LoginKeyRecord>(keychain, keyEntryName(keyHash));
+  const issuerHashes = new Set<string>();
+  if (keyRecord?.v === 1) {
+    for (const hash of keyRecord.issuers) {
+      if (typeof hash === "string" && hash.length > 0) issuerHashes.add(hash);
+    }
+    if (keyRecord.lastIssuer) issuerHashes.add(issuerKeyHash(keyRecord.lastIssuer));
+  }
+
+  const current = await readCurrentLogin(keychain, keyHash);
+  if (current) {
+    issuerHashes.add(issuerKeyHash(current.issuerRecord.issuer));
+    await revokeBestEffort(opts.fetch, current.issuerRecord);
+  }
+
+  for (const hash of issuerHashes) {
+    await deleteEntry(keychain, issuerEntryName(keyHash, hash));
+  }
+  await deleteEntry(keychain, keyEntryName(keyHash));
+}
+
+export async function loginState(opts: LoginStateOptions): Promise<LoginState> {
+  const keychain = requireKeychain(opts.keychain);
+  const keyHash = loginIdentityKey(opts.identity);
+  const current = await readCurrentLogin(keychain, keyHash);
+  if (!current?.issuerRecord.tokens?.access_token) return "none";
+  const expiresAt = current.issuerRecord.expiresAt;
+  if (expiresAt !== undefined && expiresAt <= (opts.now ?? Date.now)()) return "expired";
+  return "in";
+}
