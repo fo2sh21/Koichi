@@ -4,6 +4,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMcpClient, terminateMcpClient } from "../src/mcp/client.ts";
+import { HttpLink, McpNotSentError } from "../src/mcp/http-link.ts";
+import { MAX_NOTIFICATIONS_PER_CALL, NotificationLimiter, SseEventFramer } from "../src/mcp/http-streams.ts";
 import { McpNeedsLogin, type CheckedFetch, type McpLogin } from "../src/mcp/link.ts";
 import { McpConnectionLost, McpServerError, type McpProtocol } from "../src/mcp/types.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
@@ -342,6 +344,7 @@ describe("single-send guarantees, cut streams, 500, and 404 session expiry", () 
 
   test("pre-connect fetch refusal and 403 stay ordinary McpServerError", async () => {
     let refuseNext = false;
+    let refuseMode: "marked" | "unmarked" = "marked";
     const srv = await startServer((req, res) => {
       if (req.rpc?.["method"] === "tools/call") {
         res.writeHead(403, { "content-type": "text/plain" });
@@ -353,8 +356,10 @@ describe("single-send guarantees, cut streams, 500, and 404 session expiry", () 
     const c = await openHttp(srv.url, {
       fetchFor: () =>
         fakeCheckedFetch(() => {
-          if (refuseNext) return Promise.reject(new Error("SSRF blocked: private address"));
-          return undefined;
+          if (!refuseNext) return undefined;
+          const err = new Error("SSRF blocked: private address");
+          if (refuseMode === "marked") Object.assign(err, { notSent: true });
+          return Promise.reject(err);
         }),
     });
     const err403 = await failure(c.call("ping", { msg: "403" }));
@@ -362,9 +367,14 @@ describe("single-send guarantees, cut streams, 500, and 404 session expiry", () 
     expect(err403).not.toBeInstanceOf(McpConnectionLost);
 
     refuseNext = true;
+    refuseMode = "marked";
     const errBlocked = await failure(c.call("ping", { msg: "blocked" }));
     expect(errBlocked).toBeInstanceOf(McpServerError);
     expect(errBlocked).not.toBeInstanceOf(McpConnectionLost);
+
+    refuseMode = "unmarked";
+    const errUnmarked = await failure(c.call("ping", { msg: "unmarked" }));
+    expect(errUnmarked).toBeInstanceOf(McpConnectionLost);
     await c.close();
   });
 });
@@ -693,5 +703,196 @@ describe("redirects, limits, error scrubbing, probe refusals, and DELETE on clos
     const t0 = Date.now();
     await terminateMcpClient(c2);
     expect(Date.now() - t0).toBeLessThan(1_000);
+  });
+});
+
+describe("review regressions", () => {
+  test("notification POST failure does not corrupt a concurrent call's send state", async () => {
+    const writtenIds: Array<unknown> = [];
+    let releaseCall!: () => void;
+    const callGate = new Promise<void>((resolve) => {
+      releaseCall = resolve;
+    });
+    const item = httpItem("http://127.0.0.1:9999/mcp");
+    const fetchFn: CheckedFetch = async (_url, init) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      if (parsed["id"] === undefined) {
+        const err = new Error("blocked notification");
+        Object.assign(err, { notSent: true });
+        throw err;
+      }
+      await callGate;
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: parsed["id"], result: { content: [] } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const link = new HttpLink({ item, fetch: fetchFn });
+    link.onMessageWritten = (msg) => {
+      writtenIds.push((msg as Record<string, unknown>)["id"]);
+    };
+    await link.start();
+    const callPromise = link.send({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "x", arguments: {} } });
+    const notifErr = await failure(link.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 99 } }));
+    expect(notifErr).toBeInstanceOf(McpNotSentError);
+    releaseCall();
+    await callPromise;
+    expect(writtenIds).toEqual([7]);
+    await link.close();
+  });
+
+  test("non-McpNeedsLogin errors from login.access and login.renew stay McpServerError", async () => {
+    const secretVal = fakeKey("loginsec");
+    const srv = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call") {
+        res.writeHead(401);
+        res.end("expired");
+        return;
+      }
+      standardReply(req, res);
+    });
+    const badAccess: McpLogin = {
+      access: async () => {
+        throw new Error(`keychain failed ${secretVal}`);
+      },
+      renew: async () => {},
+    };
+    const accessErr = await failure(openHttp(srv.url, { login: badAccess }));
+    expect(accessErr).toBeInstanceOf(McpServerError);
+    expect(accessErr).not.toBeInstanceOf(McpConnectionLost);
+    expect(accessErr?.message).toContain("keychain failed");
+
+    const badRenew: McpLogin = {
+      access: async () => secretVal,
+      renew: async () => {
+        throw new Error(`login server down ${secretVal}`);
+      },
+    };
+    const c = await openHttp(srv.url, { login: badRenew });
+    const renewErr = await failure(c.call("ping", { msg: "renew-fail" }));
+    expect(renewErr).toBeInstanceOf(McpServerError);
+    expect(renewErr).not.toBeInstanceOf(McpConnectionLost);
+    expect(renewErr?.message).not.toContain(secretVal);
+    expect(srv.requests.filter((r) => r.rpc?.["method"] === "tools/call").length).toBe(1);
+    await c.close();
+  });
+
+  test("SseEventFramer handles 8 MB event in 1 KB chunks linearly and every delimiter split", () => {
+    const framer = new SseEventFramer();
+    const payload = `data: {"jsonrpc":"2.0","id":1,"result":{"text":"${"a".repeat(8 * 1024 * 1024)}"}}\n\n`;
+    const bytes = new TextEncoder().encode(payload);
+    const start = Date.now();
+    const found: number[] = [];
+    for (let i = 0; i < bytes.byteLength; i += 1024) {
+      const res = framer.push(bytes.subarray(i, Math.min(bytes.byteLength, i + 1024)), 10 * 1024 * 1024);
+      expect(res.ok).toBe(true);
+      if (res.ok) for (const ev of res.events) found.push(ev.raw.byteLength);
+    }
+    expect(Date.now() - start).toBeLessThan(3_000);
+    expect(found.length).toBe(1);
+    expect(found[0]).toBe(bytes.byteLength - 2);
+
+    for (const delim of ["\n\n", "\r\n\r\n", "\r\r"]) {
+      const full = new TextEncoder().encode(`data: first${delim}data: second${delim}`);
+      for (let split = 1; split < full.byteLength; split++) {
+        const f = new SseEventFramer();
+        const r1 = f.push(full.subarray(0, split), 1024);
+        const r2 = f.push(full.subarray(split), 1024);
+        expect(r1.ok && r2.ok).toBe(true);
+        const all = [...(r1.ok ? r1.events : []), ...(r2.ok ? r2.events : [])];
+        expect(all.map((e) => new TextDecoder().decode(e.raw))).toEqual(["data: first", "data: second"]);
+      }
+      const fByte = new SseEventFramer();
+      const got: string[] = [];
+      for (let i = 0; i < full.byteLength; i++) {
+        const r = fByte.push(full.subarray(i, i + 1), 1024);
+        expect(r.ok).toBe(true);
+        if (r.ok) for (const e of r.events) got.push(new TextDecoder().decode(e.raw));
+      }
+      expect(got).toEqual(["data: first", "data: second"]);
+    }
+  });
+
+  test("skips 25 empty SSE data events in a row without failing", async () => {
+    const srv = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call") {
+        const empties = Array.from({ length: 25 }, (_, i) => `id: e${i}\ndata:\n\n`);
+        const reply = `data: ${JSON.stringify({ jsonrpc: "2.0", id: req.rpc["id"], result: { _meta: {}, resultType: "complete", content: [{ type: "text", text: "after-empties" }] } })}\n\n`;
+        sendSse(res, [...empties, reply]);
+        return;
+      }
+      standardReply(req, res);
+    });
+    const c = await openHttp(srv.url);
+    const out = await c.call("ping", { msg: "ok" });
+    expect(out.text).toBe("after-empties");
+    await c.close();
+  });
+
+  test("request answered with 202 or mismatched JSON id fails at once as McpConnectionLost", async () => {
+    const s202 = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call") {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      standardReply(req, res);
+    });
+    const c1 = await openHttp(s202.url, { limits: { noNewsTimeoutMs: 10_000, callTimeoutMs: 10_000 } });
+    const t0 = Date.now();
+    const e1 = await failure(c1.call("ping", { msg: "202" }));
+    expect(e1).toBeInstanceOf(McpConnectionLost);
+    expect(Date.now() - t0).toBeLessThan(2_000);
+    expect(s202.requests.filter((r) => r.rpc?.["method"] === "tools/call").length).toBe(1);
+    await c1.close();
+
+    const sWrong = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call") {
+        sendJson(res, 999999, { _meta: {}, resultType: "complete", content: [{ type: "text", text: "wrong" }] });
+        return;
+      }
+      standardReply(req, res);
+    });
+    const c2 = await openHttp(sWrong.url, { limits: { noNewsTimeoutMs: 10_000, callTimeoutMs: 10_000 } });
+    const t1 = Date.now();
+    const e2 = await failure(c2.call("ping", { msg: "wrong" }));
+    expect(e2).toBeInstanceOf(McpConnectionLost);
+    expect(Date.now() - t1).toBeLessThan(2_000);
+    expect(sWrong.requests.filter((r) => r.rpc?.["method"] === "tools/call").length).toBe(1);
+    await c2.close();
+  });
+
+  test("NotificationLimiter tracks overlapping calls with a counter", () => {
+    const origNow = Date.now;
+    let fakeNow = 1_000;
+    Date.now = () => fakeNow;
+    const lim = new NotificationLimiter();
+    try {
+      lim.beginCall();
+      for (let i = 0; i < 60_000; i++) {
+        if (i % 5_000 === 0) fakeNow += 1_001;
+        expect(lim.check("notifications/custom")).toBe("pass");
+      }
+      lim.beginCall();
+      for (let i = 0; i < 20_000; i++) {
+        if (i % 5_000 === 0) fakeNow += 1_001;
+        expect(lim.check("notifications/custom")).toBe("pass");
+      }
+      lim.endCall();
+      let verdict = "pass";
+      for (let i = 0; i < 25_000; i++) {
+        if (i % 5_000 === 0) fakeNow += 1_001;
+        verdict = lim.check("notifications/custom");
+        if (verdict !== "pass") break;
+      }
+      expect(verdict).toContain(String(MAX_NOTIFICATIONS_PER_CALL));
+      lim.endCall();
+      fakeNow += 1_001;
+      lim.beginCall();
+      expect(lim.check("notifications/custom")).toBe("pass");
+      lim.endCall();
+    } finally {
+      Date.now = origNow;
+    }
   });
 });
