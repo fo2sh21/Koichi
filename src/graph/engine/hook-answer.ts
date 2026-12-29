@@ -112,7 +112,7 @@ export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
     if (GIT_PUSH_RE.test(cmd)) return false;
     const parsed = parseCommand(cmd);
     if (!parsed.ok) return false;
-    if (parsed.chain.stages.some((st) => stageIsDisallowed(st.argv))) return false;
+    if (parsed.chain.stages.some((st) => stageIsDisallowed(st.argv, input.projectRoot))) return false;
     if (commandTextNamesPolicy(cmd, parsed.chain)) return false;
     if (SKILL_FOLDER_RE.test(cmd)) return false;
     if (PACKAGE_SETTINGS_TEXT_RE.test(cmd)) return false;
