@@ -1,0 +1,178 @@
+import { isAbsolute, join, relative, resolve } from "node:path";
+import type { SqlDb as Database } from "../sqlite.ts";
+import { appendEvent, type LogEvent } from "../event-log.ts";
+import { readManifest, writeManifest } from "../state-dir.ts";
+import { containedIn, hashCanonicalPath, rootRealOf } from "../../tools/contracts.ts";
+import { unscrubHomeDir } from "../checkpoint-multipath.ts";
+
+export const HOOK_CHANGED_EVENT = "hook.changed";
+export const HOOK_CHANGED_MAX_FILES = 2000;
+const INLINE_FILES_MAX_BYTES = 180_000;
+
+export type HookChangedWhen = "edit" | "settled";
+
+export interface HookChangedFileInput {
+  readonly path: string;
+  readonly absHash?: string;
+  readonly postSha256: string | null;
+}
+
+export interface HookChangedFile {
+  readonly path: string;
+  readonly absHash: string;
+  readonly postSha256: string | null;
+}
+
+export interface HookChangedPayload {
+  readonly hook: string;
+  readonly hash: string;
+  readonly when: HookChangedWhen;
+  readonly files: readonly HookChangedFile[];
+  readonly checkpointEventId?: number;
+  readonly truncated?: true;
+  readonly fileCount?: number;
+  readonly filesManifestRef?: string;
+}
+
+export interface AppendHookChangedInput {
+  readonly hook: string;
+  readonly hash: string;
+  readonly when: HookChangedWhen;
+  readonly files: readonly HookChangedFileInput[];
+  readonly projectRoot: string;
+  readonly stateDir?: string;
+  readonly checkpointEventId?: number;
+}
+
+export interface ParsedHookChanged {
+  readonly eventId: number;
+  readonly seq: number;
+  readonly hook: string;
+  readonly hash: string;
+  readonly when: HookChangedWhen;
+  readonly files: readonly HookChangedFile[];
+  readonly truncated: boolean;
+  readonly fileCount: number;
+  readonly checkpointEventId?: number;
+}
+
+function normalizeEntry(rootReal: string, entry: HookChangedFileInput): HookChangedFile {
+  const abs = isAbsolute(entry.path) ? resolve(entry.path) : resolve(rootReal, entry.path);
+  const rel = relative(rootReal, abs).replaceAll("\\", "/");
+  return {
+    path: rel,
+    absHash: entry.absHash ?? hashCanonicalPath(abs),
+    postSha256: entry.postSha256,
+  };
+}
+
+export function appendHookChanged(db: Database, runId: string, input: AppendHookChangedInput): LogEvent {
+  const rootReal = rootRealOf(input.projectRoot) ?? resolve(input.projectRoot);
+  const total = input.files.length;
+  const truncated = total > HOOK_CHANGED_MAX_FILES;
+  const storedFiles = input.files.slice(0, HOOK_CHANGED_MAX_FILES).map((entry) => normalizeEntry(rootReal, entry));
+  const filesManifestRef =
+    input.stateDir && storedFiles.length > 0 ? writeManifest(input.stateDir, { files: storedFiles }) : undefined;
+  const inlineFits = Buffer.byteLength(JSON.stringify(storedFiles), "utf8") <= INLINE_FILES_MAX_BYTES;
+  const payload: HookChangedPayload = {
+    hook: input.hook,
+    hash: input.hash,
+    when: input.when,
+    files: inlineFits || !filesManifestRef ? storedFiles : [],
+    ...(input.checkpointEventId !== undefined ? { checkpointEventId: input.checkpointEventId } : {}),
+    ...(truncated ? { truncated: true as const } : {}),
+    ...(truncated || !inlineFits ? { fileCount: total } : {}),
+    ...(filesManifestRef ? { filesManifestRef } : {}),
+  };
+  return appendEvent(db, runId, HOOK_CHANGED_EVENT, payload, { actor: "kernel" });
+}
+
+function parseFileEntry(raw: unknown): HookChangedFile | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.path !== "string" || typeof rec.absHash !== "string") return null;
+  if (rec.postSha256 !== null && typeof rec.postSha256 !== "string") return null;
+  return {
+    path: rec.path,
+    absHash: rec.absHash,
+    postSha256: rec.postSha256,
+  };
+}
+
+function parseFileList(raw: unknown): HookChangedFile[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: HookChangedFile[] = [];
+  for (const item of raw) {
+    const parsed = parseFileEntry(item);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
+export function parseHookChangedEvent(
+  event: { id?: number; seq: number; actor?: string; kind?: string; payload: string },
+  opts?: { stateDir?: string },
+): ParsedHookChanged | null {
+  if (event.kind !== undefined && event.kind !== HOOK_CHANGED_EVENT) return null;
+  if (event.actor !== undefined && event.actor !== "kernel") return null;
+  let parsed: Record<string, unknown>;
+  try {
+    const raw: unknown = JSON.parse(event.payload);
+    if (typeof raw !== "object" || raw === null) return null;
+    parsed = raw as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (typeof parsed.hook !== "string" || typeof parsed.hash !== "string") return null;
+  if (parsed.when !== "edit" && parsed.when !== "settled") return null;
+
+  let truncated = parsed.truncated === true;
+  const declaredCount = typeof parsed.fileCount === "number" && Number.isInteger(parsed.fileCount) ? parsed.fileCount : null;
+  let files: HookChangedFile[] | null = null;
+  let loadedFromManifest = false;
+
+  if (opts?.stateDir && typeof parsed.filesManifestRef === "string") {
+    try {
+      const manifest = readManifest<{ files?: unknown }>(opts.stateDir, parsed.filesManifestRef);
+      const fromManifest = parseFileList(manifest?.files);
+      if (fromManifest !== null) {
+        files = fromManifest;
+        loadedFromManifest = true;
+      }
+    } catch {}
+  }
+
+  if (files === null) {
+    files = parseFileList(parsed.files) ?? [];
+    if (typeof parsed.filesManifestRef === "string" && !loadedFromManifest && files.length === 0 && (declaredCount === null || declaredCount > 0)) {
+      truncated = true;
+    }
+  }
+
+  if (declaredCount !== null && declaredCount > HOOK_CHANGED_MAX_FILES) truncated = true;
+  if (files.length > HOOK_CHANGED_MAX_FILES) {
+    files = files.slice(0, HOOK_CHANGED_MAX_FILES);
+    truncated = true;
+  }
+
+  return {
+    eventId: event.id ?? -1,
+    seq: event.seq,
+    hook: parsed.hook,
+    hash: parsed.hash,
+    when: parsed.when,
+    files,
+    truncated,
+    fileCount: declaredCount ?? files.length,
+    ...(typeof parsed.checkpointEventId === "number" ? { checkpointEventId: parsed.checkpointEventId } : {}),
+  };
+}
+
+export function resolveHookChangedAbs(rootReal: string, file: HookChangedFile): string | null {
+  const raw = unscrubHomeDir(file.path);
+  if (raw.length === 0 || isAbsolute(raw)) return null;
+  const parts = raw.split(/[/\\]+/).filter((part) => part.length > 0);
+  if (parts.length === 0 || parts.some((part) => part === "." || part === "..")) return null;
+  const candidate = resolve(join(rootReal, ...parts));
+  return containedIn(rootReal, candidate) ? candidate : null;
+}
