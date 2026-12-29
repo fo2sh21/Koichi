@@ -65,11 +65,12 @@ function writeConfig(env: ReturnType<typeof tempEnv>, mcp: Record<string, unknow
 
 function captureErrors(): { lines: string[]; restore: () => void } {
   const lines: string[] = [];
-  const orig = console.error;
-  console.error = (...args: unknown[]) => {
+  const { error, warn } = console;
+  const capture = (...args: unknown[]): void => {
     lines.push(args.map((a) => String(a)).join(" "));
   };
-  return { lines, restore: () => (console.error = orig) };
+  Object.assign(console, { error: capture, warn: capture });
+  return { lines, restore: () => void Object.assign(console, { error, warn }) };
 }
 
 function wireTokens(defs: Array<{ name: string; description: string; inputSchema: { rawJsonSchema?: Record<string, unknown> } }>): number {

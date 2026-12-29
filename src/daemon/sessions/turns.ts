@@ -137,7 +137,7 @@ function ensureSessionMcp(
 ) {
   const warnings: string[] = [];
   const config = loadMcpConfigForProject(deps.stateDir, session.projectRoot, { warnings });
-  for (const w of warnings) console.error(sanitizeCliText(w));
+  for (const w of warnings) console.warn(sanitizeCliText(w));
   for (const err of config.errors) console.error(sanitizeCliText(err));
   if (config.servers.length === 0) {
     session.mcp?.sync(config);
@@ -154,7 +154,7 @@ function ensureSessionMcp(
     session.mcp.sync(config);
   }
   const registry = deps.catalog.withMcp(guideReg, session.mcp);
-  reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
+  reportMcpWarnings(session.mcp, (w) => console.warn(sanitizeCliText(w)));
   return { mcp: session.mcp, registry };
 }
 
@@ -446,7 +446,7 @@ async function runTurn(
       restoreUnsent(deps, session, turn);
     }
   } finally {
-    reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
+    reportMcpWarnings(session.mcp, (w) => console.warn(sanitizeCliText(w)));
   }
 }
 
