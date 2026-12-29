@@ -7,7 +7,8 @@ export type OutsideLayer = "user" | "project" | "local";
 export type OutsideRun =
   | { readonly type: "program"; readonly command: string; readonly args: readonly string[] }
   | { readonly type: "http"; readonly url: string }
-  | { readonly type: "folder"; readonly path: string };
+  | { readonly type: "folder"; readonly path: string }
+  | { readonly type: "script"; readonly path: string };
 
 export interface OutsideItem {
   readonly kind: OutsideKind;
@@ -141,26 +142,36 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
       fail("a project cannot set up an auto-approve hook");
     }
   }
-  const { command, args, url, folder, env, headers, ...settings } = raw;
-  if ([command, url, folder].filter((v) => v !== undefined).length !== 1) fail("needs exactly one of command, url or folder");
-  if ((kind === "skill") !== (folder !== undefined)) fail("only a skill, and every skill, is a folder");
-  if (url !== undefined && kind !== "mcp-server") fail("only an MCP server can have a url");
-  if (args !== undefined && command === undefined) fail("args needs a command");
-  if (env !== undefined && command === undefined) fail("env needs a command");
-  if (headers !== undefined && url === undefined) fail("headers needs a url");
-
+  const { command, args, url, folder, env, headers, script, ...settings } = raw;
   const text = (value: unknown, what: string): string => {
     if (typeof value !== "string" || value.trim().length === 0 || value.includes("\0")) return fail(`${what} must be text`);
     return value;
   };
   let run: OutsideRun;
-  if (command !== undefined) {
-    if (args !== undefined && (!Array.isArray(args) || args.some((a) => typeof a !== "string" || a.includes("\0")))) fail("args must be a list of texts");
-    run = { type: "program", command: text(command, "command"), args: Object.freeze([...((args as string[] | undefined) ?? [])]) };
-  } else if (url !== undefined) {
-    run = { type: "http", url: checkedUrl(text(url, "url"), fail) };
+  if (script !== undefined) {
+    if (kind !== "hook") fail("only a hook can have a script");
+    if (source.layer !== "user") fail("only your own hook can have a script");
+    if (raw["job"] !== "auto-approve") fail("a script hook must have the job auto-approve");
+    const also = ([["command", command], ["args", args], ["env", env], ["url", url], ["folder", folder], ["headers", headers]] as const)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key);
+    if (also.length > 0) fail(`a script hook uses script alone, not ${also.join(", ")}`);
+    run = { type: "script", path: text(script, "script") };
   } else {
-    run = { type: "folder", path: text(folder, "folder") };
+    if ([command, url, folder].filter((v) => v !== undefined).length !== 1) fail("needs exactly one of command, url or folder");
+    if ((kind === "skill") !== (folder !== undefined)) fail("only a skill, and every skill, is a folder");
+    if (url !== undefined && kind !== "mcp-server") fail("only an MCP server can have a url");
+    if (args !== undefined && command === undefined) fail("args needs a command");
+    if (env !== undefined && command === undefined) fail("env needs a command");
+    if (headers !== undefined && url === undefined) fail("headers needs a url");
+    if (command !== undefined) {
+      if (args !== undefined && (!Array.isArray(args) || args.some((a) => typeof a !== "string" || a.includes("\0")))) fail("args must be a list of texts");
+      run = { type: "program", command: text(command, "command"), args: Object.freeze([...((args as string[] | undefined) ?? [])]) };
+    } else if (url !== undefined) {
+      run = { type: "http", url: checkedUrl(text(url, "url"), fail) };
+    } else {
+      run = { type: "folder", path: text(folder, "folder") };
+    }
   }
   return Object.freeze({
     kind,

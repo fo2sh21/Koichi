@@ -39,6 +39,9 @@ const PROBLEM_TAILS = [
   " has no exact version",
 ];
 const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path "];
+const HOOK_SUMMARY_KEYS = new Set(["job", "on", "tools", "timeoutSeconds"]);
+const HOOK_DEFAULT_SECONDS: Readonly<Record<string, number>> = { notify: 10, bodyguard: 10, janitor: 30 };
+const SCRIPT_PREVIEW_LINES = 3;
 
 /** Outside text stays on its own line, and a hidden character is shown and never dropped: what is read is what runs. */
 export function plainLine(text: string): string {
@@ -302,7 +305,59 @@ function addressLine(raw: string, redactor: Redactor): Shown {
   return { text: `${protocol}//${credentials}${host}${pathname}${shownQuery}${shownHash}`, hidden };
 }
 
+function hookLines(item: OutsideItem, redactor: Redactor): CardLine[] {
+  if (item.kind !== "hook") return [];
+  const settings = item.settings;
+  const lines: CardLine[] = [];
+  const rawJob = settings["job"];
+  const job = typeof rawJob === "string" ? rawJob : undefined;
+  if (rawJob !== undefined) {
+    const shown = job !== undefined ? redactor.text(job) : redactor.text(settingJSON(rawJob, false, redactor));
+    lines.push({ text: `Job: ${shown.text}`, hidden: shown.hidden });
+  }
+  const rawOn = settings["on"];
+  const on = Array.isArray(rawOn) ? rawOn.filter((entry): entry is string => typeof entry === "string") : null;
+  let when: string | undefined;
+  if (job === "notify") when = (on && on.length > 0 ? on : ["settled", "failed", "question"]).join(", ");
+  else if (job === "janitor") when = (on && on.length > 0 ? on : ["edit"]).join(", ");
+  else if (job === "bodyguard") when = "before a tool call";
+  else if (job === "auto-approve") when = "before Koichi asks you about a tool call";
+  if (when !== undefined) {
+    const shown = redactor.text(when);
+    lines.push({ text: `When it runs: ${shown.text}`, hidden: shown.hidden });
+  }
+  if (job === "bodyguard" || job === "auto-approve") {
+    const rawTools = settings["tools"];
+    let tools = "every tool";
+    if (Array.isArray(rawTools)) tools = rawTools.length > 0 ? rawTools.map((entry) => (typeof entry === "string" ? entry : settingJSON(entry, false, redactor))).join(", ") : "no tools";
+    else if (rawTools !== undefined) tools = settingJSON(rawTools, false, redactor);
+    const shown = redactor.text(tools);
+    lines.push({ text: `Tools: ${shown.text}`, hidden: shown.hidden });
+  } else if (job === "notify" || job === "janitor") {
+    lines.push({ text: "Tools: none", hidden: false });
+  }
+  if (job === "auto-approve") {
+    lines.push({ text: "Time limit: the sandbox's own limit", hidden: false });
+  } else if (job === "notify" || job === "bodyguard" || job === "janitor") {
+    const rawTimeout = settings["timeoutSeconds"];
+    const seconds = typeof rawTimeout === "number" && Number.isFinite(rawTimeout) ? rawTimeout : HOOK_DEFAULT_SECONDS[job]!;
+    lines.push({ text: `Time limit: ${seconds} ${seconds === 1 ? "second" : "seconds"}`, hidden: false });
+  }
+  return lines;
+}
+
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
+  if (item.run.type === "script") {
+    const path = redactor.text(item.run.path);
+    const lines: CardLine[] = [{ text: `Script: ${path.text}`, hidden: path.hidden }];
+    if (seen?.scriptText) {
+      for (const [index, line] of seen.scriptText.split(/\r\n|\n|\r/).slice(0, SCRIPT_PREVIEW_LINES).entries()) {
+        const shown = redactor.text(line);
+        lines.push({ text: `Script line ${index + 1}: ${shown.text}`, hidden: shown.hidden });
+      }
+    }
+    return lines;
+  }
   if (item.run.type === "http") {
     const lines: CardLine[] = [];
     try {
@@ -385,14 +440,16 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   const hiddenWarning = plainLine(
     `Warning: part of this is hidden because it repeats a value from the item's variables, headers or settings; read it in ${definedIn} before you say yes`,
   );
-  const settings = Object.entries(item.settings).map(([name, value]) => {
-    return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
-  });
+  const settings = Object.entries(item.settings)
+    .filter(([name]) => !(item.kind === "hook" && HOOK_SUMMARY_KEYS.has(name)))
+    .map(([name, value]) => {
+      return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
+    });
   const lines = [
     `${item.kind} ${redactor.text(item.name).text}`,
     `Defined in: ${definedIn} (${item.layer === "user" ? "your own settings" : "this project"})`,
   ];
-  for (const line of whatRuns(item, seen, redactor)) {
+  for (const line of [...hookLines(item, redactor), ...whatRuns(item, seen, redactor)]) {
     lines.push(line.text);
     if (line.hidden) lines.push(hiddenWarning);
   }

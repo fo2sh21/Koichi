@@ -1,5 +1,6 @@
-import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
+import { TextDecoder } from "node:util";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
@@ -27,6 +28,8 @@ export interface Inspected {
   readonly dataFiles?: readonly string[];
   /** The exact program and arguments that were hashed; set for programs only. */
   readonly start?: ItemStart;
+  /** The exact text hashed for a script item, read once. */
+  readonly scriptText?: string;
 }
 
 export interface InspectOptions {
@@ -420,6 +423,52 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   return { pins, warnings, dataFiles: [...dataSeen], start: Object.freeze({ file: program.file, args: Object.freeze([...program.before, ...finalArgs]) }) };
 }
 
+const MAX_SCRIPT_BYTES = 64 * 1024;
+
+function readScriptFile(rawPath: string, item: OutsideItem): { text: string; digest: string } {
+  const named = namedPath(rawPath, item.projectRoot);
+  if (!named || named.state === "missing") throw new OutsideItemError(`the script ${rawPath} was not found`);
+  if (named.state !== "file") throw new OutsideItemError(`the script ${rawPath} is not a regular file`);
+  let listed;
+  try {
+    listed = lstatSync(named.abs);
+  } catch {
+    throw new OutsideItemError(`the script ${rawPath} was not found`);
+  }
+  if (listed.isSymbolicLink()) throw new OutsideItemError(`the script ${rawPath} is a link; name the file itself`);
+  if (!listed.isFile()) throw new OutsideItemError(`the script ${rawPath} is not a regular file`);
+  let fd: number;
+  try {
+    fd = openSync(named.abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ELOOP") throw new OutsideItemError(`the script ${rawPath} is a link; name the file itself`);
+    throw new OutsideItemError(`the script ${rawPath} could not be read`);
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new OutsideItemError(`the script ${rawPath} is not a regular file`);
+    if (stat.size > MAX_SCRIPT_BYTES) throw new OutsideItemError(`the script ${rawPath} is larger than 64 KB`);
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunk = Buffer.allocUnsafe(8192);
+    for (let n = readSync(fd, chunk, 0, chunk.length, null); n > 0; n = readSync(fd, chunk, 0, chunk.length, null)) {
+      total += n;
+      if (total > MAX_SCRIPT_BYTES) throw new OutsideItemError(`the script ${rawPath} is larger than 64 KB`);
+      chunks.push(Buffer.from(chunk.subarray(0, n)));
+    }
+    const bytes = Buffer.concat(chunks);
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      throw new OutsideItemError(`the script ${rawPath} is not valid UTF-8`);
+    }
+    return { text, digest: sha256Hex(bytes) };
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Reads the item as it is on disk now. The approval, the start and the card all use this one answer. */
 export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected {
   const parts: Record<string, string> = {};
@@ -428,6 +477,7 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   let warnings: string[] = [];
   let dataFiles: string[] = [];
   let start: ItemStart | undefined;
+  let scriptText: string | undefined;
   for (const [name, value] of Object.entries(item.env)) parts[`variable ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.headers)) parts[`header ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.settings)) parts[`setting ${name}`] = sha256Hex(canonical(value));
@@ -442,6 +492,13 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
     }
   }
   if (item.run.type === "program") ({ pins, warnings, dataFiles, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
+  if (item.run.type === "script") {
+    const script = readScriptFile(item.run.path, item);
+    parts["script"] = script.digest;
+    pins.push(`script ${script.digest.slice(0, 12)}`);
+    codeKeys.add("script");
+    scriptText = script.text;
+  }
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: item.layer === "user" ? "user" : "project", parts }));
   const files: Record<string, string> = {};
   for (const key of [...codeKeys].sort()) if (parts[key] !== undefined) files[key] = parts[key];
@@ -459,5 +516,14 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
       files,
     }),
   );
-  return { hash, codeHash, parts, pins, warnings, ...(dataFiles.length ? { dataFiles } : {}), ...(start ? { start } : {}) };
+  return {
+    hash,
+    codeHash,
+    parts,
+    pins,
+    warnings,
+    ...(dataFiles.length ? { dataFiles } : {}),
+    ...(start ? { start } : {}),
+    ...(scriptText !== undefined ? { scriptText } : {}),
+  };
 }
