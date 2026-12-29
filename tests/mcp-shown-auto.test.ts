@@ -255,6 +255,27 @@ describe("all remembered on tools shown in full when they fit together", () => {
     }
   });
 
+  test("large case-clashing tools are not counted against the token limit", async () => {
+    const env = makeEnv();
+    writeConfig(env, { srv: serverDef(env) });
+    const tools: ToolSpec[] = [
+      { name: "clash", description: "x".repeat(22_000) },
+      { name: "CLASH", description: "x".repeat(22_000) },
+      { name: "ok", description: "Small." },
+    ];
+    const prep = prepare(env, { srv: listing(tools) });
+    const services = openBoth(env, prep);
+    try {
+      for (const service of [services.single, services.session]) {
+        expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__ok"]);
+        expect(service.warnings()).toEqual(["srv__clash, srv__CLASH: tool names clash, neither shown in full"]);
+      }
+      expect(existsSync(env.marker)).toBe(false);
+    } finally {
+      await closeBoth(services);
+    }
+  });
+
   test("a large built-in name clash is not counted against the token limit", async () => {
     const env = makeEnv();
     writeConfig(env, { srv: serverDef(env) });

@@ -155,9 +155,24 @@ export function automaticShownInFullTools(
     }
     kept.push(candidate);
   }
-  if (!shownInFullArrayFits(kept.map((c) => c.def))) return undefined;
+  const seenLower = new Map<string, string[]>();
+  for (const { name } of kept) {
+    const lower = name.toLowerCase();
+    let group = seenLower.get(lower);
+    if (!group) seenLower.set(lower, (group = []));
+    group.push(name);
+  }
+  const clashed = new Set<string>();
+  for (const [lower, names] of seenLower) {
+    if (names.length > 1) {
+      clashed.add(lower);
+      clashWarnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
+    }
+  }
+  const usable = kept.filter((c) => !clashed.has(c.name.toLowerCase()));
+  if (!shownInFullArrayFits(usable.map((c) => c.def))) return undefined;
   warnings.push(...clashWarnings);
-  return finishShownInFullTools(kept, warnings);
+  return finishShownInFullTools(usable, warnings);
 }
 
 const SERVER_SECTION_HEADER = [
