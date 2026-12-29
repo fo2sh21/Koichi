@@ -51,7 +51,7 @@ MCP servers are programs on this computer that offer tools to Koichi. Set them u
 | `mcp.servers.<name>.disabled` | user, project, local | `true` leaves this server out. |
 | `mcp.servers.<name>.purpose` | user only | One line (at most 200 characters) shown to the model with the server name. Ignored in project files; not part of the approved hash. |
 | `mcp.servers.<name>.url`, `mcp.servers.<name>.headers` | refused | Refused for now: servers reached over the internet are not supported yet. |
-| `mcp.showInFull` | user only | Real tool names `<server>__<tool>` offered to the model directly, up to 10,000 tokens. Ignored in project files. |
+| `mcp.showInFull` | user only | Real tool names `<server>__<tool>` offered to the model directly, up to 10,000 tokens. When all usable remembered tools of all approved servers fit together in 10,000 tokens, all are shown without being listed. Ignored in project files. |
 
 A project file never replaces a user server with the same name. Project servers in an untrusted folder are still read, but as unapproved servers: nothing starts until you approve them. Unknown keys give a warning and are ignored.
 

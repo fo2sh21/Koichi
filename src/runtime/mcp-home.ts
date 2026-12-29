@@ -4,12 +4,13 @@ import type { OpenMcpClientLimits } from "../mcp/client.ts";
 import { openDefinitionStore } from "../mcp/definitions.ts";
 import { cleanMcpToolName, isPlainObject, runWithLimit, shortMcpError, splitMcpToolName } from "../mcp/server-tool.ts";
 import {
+  automaticShownInFullTools,
   createMcpSet,
+  finishShownInFullTools,
   limitPromptServers,
-  limitShownInFullTools,
   MAX_CONCURRENT_STARTS,
-  MAX_SHOWN_IN_FULL_TOKENS,
   type McpService,
+  type ShownInFullTool,
 } from "../mcp/service.ts";
 import {
   MCP_CALL_TOOL,
@@ -23,7 +24,6 @@ import { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
 import { defaultCatalog } from "../tools/catalog.ts";
-import type { ToolDef } from "../tools/contracts.ts";
 import { TOOLSETS } from "../tools/toolsets.ts";
 import { cliUserConfigPath } from "./operator-setup.ts";
 
@@ -247,6 +247,16 @@ export function createSessionMcp(opts: {
     }
   };
 
+  const collectAutoCandidates = (): ShownInFullTool[] | undefined => {
+    const out: ShownInFullTool[] = [];
+    for (const slot of orderedSlots()) {
+      const tools = slot.service.rememberedOnToolsForFullDisplay();
+      if (tools === undefined) return undefined;
+      out.push(...tools);
+    }
+    return out;
+  };
+
   return {
     get serverCount() {
       return slots.size;
@@ -275,11 +285,21 @@ export function createSessionMcp(opts: {
       return slotForTool(finalName)?.service.lookup(finalName);
     },
 
+    rememberedOnToolsForFullDisplay: collectAutoCandidates,
+
     shownInFull() {
       const builtins = getBuiltins();
+      const autoCandidates = collectAutoCandidates();
+      if (autoCandidates !== undefined) {
+        const autoWarnings: string[] = [];
+        const auto = automaticShownInFullTools(autoCandidates, builtins, autoWarnings);
+        if (auto) {
+          mergedWarnings = autoWarnings;
+          return auto;
+        }
+      }
       const warnings: string[] = [];
-      const seenLower = new Map<string, string[]>();
-      const candidates: Array<{ name: string; def: ToolDef }> = [];
+      const candidates: ShownInFullTool[] = [];
       for (const name of showInFull) {
         const slot = slotForTool(name);
         if (!slot) continue;
@@ -292,19 +312,9 @@ export function createSessionMcp(opts: {
         }
         const def = slot.service.lookup(name);
         if (!def) continue;
-        let group = seenLower.get(lower);
-        if (!group) seenLower.set(lower, (group = []));
-        group.push(name);
         candidates.push({ name, def });
       }
-      const clashed = new Set<string>();
-      for (const [lower, names] of seenLower) {
-        if (names.length > 1) {
-          clashed.add(lower);
-          warnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
-        }
-      }
-      const out = limitShownInFullTools(candidates, (name) => clashed.has(name.toLowerCase()), warnings);
+      const out = finishShownInFullTools(candidates, warnings);
       mergedWarnings = warnings;
       return out;
     },

@@ -38,6 +38,7 @@ import {
   type McpCallContext,
   type McpConfig,
   type McpDefinitionStore,
+  type McpRemembered,
   type McpRewrite,
   type McpServerEntry,
   type McpSet,
@@ -61,11 +62,17 @@ export interface CreateMcpSetOptions {
   builtinNames?: Iterable<string>;
 }
 
+export interface ShownInFullTool {
+  name: string;
+  def: ToolDef;
+}
+
 export interface McpService extends McpSet {
   resetShownGuides(sessionId: string): void;
   mcpAllowed(tool: string, defHash: string): boolean;
   warnings(): string[];
   rereadApproval(): void;
+  rememberedOnToolsForFullDisplay(): ShownInFullTool[] | undefined;
 }
 
 function toolWireJson(def: ToolDef): string {
@@ -98,6 +105,50 @@ export function limitShownInFullTools(
     out.push(def);
   }
   return out;
+}
+
+function shownInFullArrayFits(defs: readonly ToolDef[]): boolean {
+  let bytes = 2;
+  for (let i = 0; i < defs.length; i++) {
+    bytes += (i > 0 ? 1 : 0) + Buffer.byteLength(toolWireJson(defs[i]!), "utf8");
+  }
+  return Math.ceil(bytes / BYTES_PER_TOKEN) <= MAX_SHOWN_IN_FULL_TOKENS;
+}
+
+export function finishShownInFullTools(candidates: readonly ShownInFullTool[], warnings: string[]): ToolDef[] {
+  const seenLower = new Map<string, string[]>();
+  for (const { name } of candidates) {
+    const lower = name.toLowerCase();
+    let group = seenLower.get(lower);
+    if (!group) seenLower.set(lower, (group = []));
+    group.push(name);
+  }
+  const clashed = new Set<string>();
+  for (const [lower, names] of seenLower) {
+    if (names.length > 1) {
+      clashed.add(lower);
+      warnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
+    }
+  }
+  return limitShownInFullTools(candidates, (name) => clashed.has(name.toLowerCase()), warnings);
+}
+
+/** All candidates together when they fit the limit, otherwise undefined so only the listed names show. */
+export function automaticShownInFullTools(
+  candidates: readonly ShownInFullTool[],
+  builtins: ReadonlySet<string>,
+  warnings: string[],
+): ToolDef[] | undefined {
+  if (!shownInFullArrayFits(candidates.map((c) => c.def))) return undefined;
+  const kept: ShownInFullTool[] = [];
+  for (const candidate of candidates) {
+    if (builtins.has(candidate.name.toLowerCase())) {
+      warnings.push(`${candidate.name}: clashes with a built-in tool, left out`);
+      continue;
+    }
+    kept.push(candidate);
+  }
+  return finishShownInFullTools(kept, warnings);
 }
 
 const SERVER_SECTION_HEADER = [
@@ -161,18 +212,35 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
   const runCall = (_mcp: McpSet, exec: McpToolExecution, callCtx: McpCallContext) =>
     runMcpCall(entries, store, conn, exec, callCtx);
 
-  const buildCachedTool = (server: string, state: McpToolState): ToolDef | undefined => {
+  const buildTool = (server: string, state: McpToolState, warn: boolean): ToolDef | undefined => {
     const cacheKey = `${server}\0${state.definition.name}\0${state.defHash}`;
     const cached = toolDefCache.get(cacheKey);
     if (cached) return cached;
     const built = buildServerTool({ server, state, runCall });
     if (!built.ok) {
-      schemaWarnings.add(`${mcpToolFinalName(server, state.definition.name)}: ${built.reason}`);
+      if (warn) schemaWarnings.add(`${mcpToolFinalName(server, state.definition.name)}: ${built.reason}`);
       return undefined;
     }
-    toolDefCache.set(cacheKey, built.def);
-    return built.def;
+    const wrapped: ToolDef = {
+      ...built.def,
+      run: (args, ctx) => {
+        const entry = entries.get(server);
+        const hash = entry ? conn.cachedApproval(entry) : null;
+        const remembered = hash ? conn.loadRemembered(server, hash) : undefined;
+        const current = remembered?.tools.find((t) => t.definition.name === state.definition.name);
+        if (current && current.status === "on" && current.defHash !== state.defHash) {
+          const fresh = buildTool(server, current, true);
+          if (fresh) return fresh.run(args, ctx);
+        }
+        return built.def.run(args, ctx);
+      },
+    };
+    const stored = Object.freeze(wrapped);
+    toolDefCache.set(cacheKey, stored);
+    return stored;
   };
+
+  const buildCachedTool = (server: string, state: McpToolState): ToolDef | undefined => buildTool(server, state, true);
 
   const buildCachedResourceTool = (server: string): ToolDef => {
     const cached = resourceDefCache.get(server);
@@ -196,6 +264,26 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
     return names;
   };
 
+  const rememberedOnToolsForFullDisplay = (): ShownInFullTool[] | undefined => {
+    const known: Array<{ server: string; remembered: McpRemembered }> = [];
+    for (const entry of config.servers) {
+      const hash = conn.cachedApproval(entry);
+      if (!hash) continue;
+      const remembered = conn.loadRemembered(entry.item.name, hash);
+      if (!remembered) return undefined;
+      known.push({ server: entry.item.name, remembered });
+    }
+    const out: ShownInFullTool[] = [];
+    for (const { server, remembered } of known) {
+      for (const state of remembered.tools) {
+        if (state.status !== "on") continue;
+        const def = buildTool(server, state, false);
+        if (def) out.push({ name: mcpToolFinalName(server, state.definition.name), def });
+      }
+    }
+    return out;
+  };
+
   return {
     promptServers() {
       const visible = config.servers
@@ -216,11 +304,21 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
       return undefined;
     },
 
+    rememberedOnToolsForFullDisplay,
+
     shownInFull() {
       const builtins = getBuiltins();
+      const autoCandidates = rememberedOnToolsForFullDisplay();
+      if (autoCandidates) {
+        const autoWarnings: string[] = [];
+        const auto = automaticShownInFullTools(autoCandidates, builtins, autoWarnings);
+        if (auto) {
+          shownWarnings = autoWarnings;
+          return auto;
+        }
+      }
       const warnings: string[] = [];
-      const seenLower = new Map<string, string[]>();
-      const valid: Array<{ name: string; def: ToolDef }> = [];
+      const valid: ShownInFullTool[] = [];
       for (const name of config.showInFull) {
         const split = splitMcpToolName(name);
         const entry = split ? entries.get(split.server) : undefined;
@@ -235,19 +333,9 @@ export function createMcpSet(opts: CreateMcpSetOptions): McpService {
         }
         const def = buildCachedTool(split.server, state);
         if (!def) continue;
-        let group = seenLower.get(lower);
-        if (!group) seenLower.set(lower, (group = []));
-        group.push(name);
         valid.push({ name, def });
       }
-      const clashed = new Set<string>();
-      for (const [lower, names] of seenLower) {
-        if (names.length > 1) {
-          clashed.add(lower);
-          warnings.push(`${names.join(", ")}: tool names clash, neither shown in full`);
-        }
-      }
-      const out = limitShownInFullTools(valid, (name) => clashed.has(name.toLowerCase()), warnings);
+      const out = finishShownInFullTools(valid, warnings);
       shownWarnings = warnings;
       return out;
     },
