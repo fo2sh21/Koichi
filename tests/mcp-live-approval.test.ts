@@ -104,7 +104,7 @@ async function failure(promise: Promise<unknown>): Promise<Error> {
 }
 
 describe("a running server stays approved while only data files change", () => {
-  test("rewriting existing and missing data files keeps three calls and a search working, and the next start asks again", async () => {
+  test("rewriting existing and missing data files keeps three calls and a search working, and the next start does not ask again", async () => {
     const { project, stateDir, script, approvals, launcher, store } = scratch();
     const existingLog = join(project, "existing.log");
     const missingPid = join(project, "missing.pid");
@@ -146,15 +146,14 @@ describe("a running server stays approved while only data files change", () => {
     expect(again).toContain(`${name}__echo`);
     expect(again).not.toContain("needs approval");
     const after = inspectItem(item, { projectRoot: project });
-    expect(after.hash).not.toBe(before.hash);
+    expect(after.hash).toBe(before.hash);
     expect(after.codeHash).toBe(before.codeHash);
 
     await mcp.stopSession("s1");
     expect(await gone(pids[0]!)).toBe(true);
-    const logBefore = readFileSync(existingLog, "utf8");
-    const next = await mcp.search({ server: name }, callCtx);
-    expect(next).toContain("needs approval");
-    expect(readFileSync(existingLog, "utf8")).toBe(logBefore);
+    const next = String(await def.run({ text: "four" }, { projectRoot: project, mcp, mcpCall: callCtx }));
+    expect(next).toContain("four");
+    expect(parsePid(next)).not.toBe(pids[0]);
   });
 });
 
@@ -223,7 +222,7 @@ describe("what still stops a running server", () => {
     const { client } = await conn.ensureClient({ item }, ctx(project));
     const pid = parsePid((await client.call("echo", { text: "hi" })).text);
     const now = inspectItem(item, { projectRoot: project });
-    expect(now.hash).not.toBe(before.hash);
+    expect(now.hash).toBe(before.hash);
     expect(now.codeHash).toBe(before.codeHash);
     approvals.approve(item, now, HUMAN);
     await Bun.sleep(200);

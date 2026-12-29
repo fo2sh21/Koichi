@@ -151,6 +151,27 @@ describe("a user's own MCP server ignores data files named in its arguments", ()
     expect(pkgAfter.codeHash).not.toBe(pkgBefore.codeHash);
   });
 
+  test("scripts, libraries and settings files named after the main script still ask again", () => {
+    const dir = make(join(base, "plugins"), {
+      "main.mjs": "1;\n",
+      "plugin.js": "one\n",
+      "tools.py": "one\n",
+      "servers.yaml": "one\n",
+      "helper": "#!/bin/sh\n",
+    });
+    for (const name of ["plugin.js", "tools.py", "servers.yaml", "helper"]) {
+      const item = userServer("plugged", [join(dir, "main.mjs"), "--load", join(dir, name)]);
+      const before = inspectItem(item, { projectRoot: project, env: env() });
+      expect(before.dataFiles).toBeUndefined();
+      writeFileSync(join(dir, name), "#!/bin/sh\ntwo\n");
+      expect(inspectItem(item, { projectRoot: project, env: env() }).hash).not.toBe(before.hash);
+    }
+    const missing = userServer("plugged", [join(dir, "main.mjs"), "--load", join(dir, "later.js")]);
+    const before = inspectItem(missing, { projectRoot: project, env: env() });
+    writeFileSync(join(dir, "later.js"), "1;\n");
+    expect(inspectItem(missing, { projectRoot: project, env: env() }).hash).not.toBe(before.hash);
+  });
+
   test("a file that is both code and data counts as code and is not listed as changing freely", () => {
     const dir = make(join(base, "both"), { "main.mjs": "console.log('one');\n" });
     const script = join(dir, "main.mjs");

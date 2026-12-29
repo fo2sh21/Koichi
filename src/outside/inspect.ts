@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
@@ -39,6 +39,21 @@ export interface InspectOptions {
 
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py|bash|sh|zsh|pwsh|powershell|tsx|ts-node)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
+// A program can load a script, library or settings file named anywhere in its arguments, so these never count as data.
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py[wzco]?|rb|pl|pm|php|lua|sh|bash|zsh|fish|ps[md]?1|bat|cmd|com|exe|dll|so|dylib|node|wasm|jar|war|class|whl|ya?ml|toml|ini|conf|cfg|env)$|\.so\.[\d.]+$|(?:^|[\\/])\.env[^\\/]*$/i;
+
+function startsWithShebang(abs: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(abs, "r");
+    const head = Buffer.alloc(2);
+    return readSync(fd, head, 0, 2, 0) === 2 && head.toString("latin1") === "#!";
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
 const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
@@ -259,7 +274,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     dataSeen.add(label);
   };
   const addFile = (label: string, abs: string, code = false): void => {
-    if (!code && ignoreData) return noteData(label);
+    if (!code && ignoreData && !CODE_FILE.test(abs) && !startsWithShebang(abs)) return noteData(label);
     if (!code && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
@@ -360,7 +375,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (path.state === "file") addFile(path.label, path.abs, argCode);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
-    else if (argCode || !ignoreData) parts[`path ${path.label}`] = path.state;
+    else if (argCode || !ignoreData || CODE_FILE.test(path.abs)) parts[`path ${path.label}`] = path.state;
     else noteData(path.label);
     if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
