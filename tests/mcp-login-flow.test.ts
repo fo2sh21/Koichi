@@ -860,6 +860,36 @@ describe("OAuth login flow", () => {
     });
   });
 
+  test("a failed early renewal keeps the still valid login, but a cleared login is not used again", async () => {
+    const env = await startFakeEnv({ expiresIn: 3600 });
+    const keychain = new MemoryKeychain();
+    await withStateDir(async (stateDir) => {
+      let clock = 1_000_000;
+      const now = () => clock;
+      try {
+        const id = userId(env.mcpUrl);
+        await loginToServer({
+          identity: id,
+          fetch: localFetch,
+          keychain,
+          stateDir,
+          now,
+          confirm: async () => true,
+          open: (url) => env.driveBrowser(url),
+        });
+        const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir, now });
+        env.opts.failRefreshWith = "network";
+        clock += 3_550 * 1000;
+        expect(await quiet.access()).toBe(env.issuedAccess[0]);
+        env.opts.failRefreshWith = "invalid_grant";
+        expect(await catchError(quiet.access())).toBeInstanceOf(McpNeedsLogin);
+        expect(await loginState({ identity: id, keychain, now })).toBe("none");
+      } finally {
+        await env.close();
+      }
+    });
+  });
+
   test("refuses cleanly when keychain is absent", async () => {
     await withStateDir(async (stateDir) => {
       const id = userId("https://mcp.example.com/api");

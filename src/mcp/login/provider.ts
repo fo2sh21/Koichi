@@ -219,7 +219,13 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
     const record = await loadCache();
     if (!record?.tokens?.access_token) return undefined;
     if (record.expiresAt !== undefined && record.expiresAt - now() <= RENEW_BEFORE_MS) {
-      await renew();
+      try {
+        await renew();
+      } catch (err) {
+        if (err instanceof McpNeedsLogin || record.expiresAt <= now()) throw err;
+        lastReturnedAccess = record.tokens.access_token;
+        return lastReturnedAccess;
+      }
       const updated = cached?.tokens?.access_token;
       if (updated) lastReturnedAccess = updated;
       return updated;
