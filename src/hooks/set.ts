@@ -234,6 +234,14 @@ export class HookSet {
     }
 
     if (job === "bodyguard") {
+      if (damaged) {
+        for (const [key, broken] of brokenByKey) {
+          if (has("bodyguard", key)) continue;
+          const initial = this.initial.get(key);
+          if (initial !== undefined && initial.job !== null) continue;
+          add("bodyguard", key, { state: "changed", name: broken.name, hook: null, why: DAMAGED_WHY });
+        }
+      }
       for (const [key, info] of valid) {
         if (info.hook.job === "bodyguard") continue;
         if (!wasApprovedBodyguard(records, info.owner, info.hook.item.name)) continue;

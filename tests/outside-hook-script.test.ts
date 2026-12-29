@@ -166,13 +166,12 @@ describe("the approval card for hooks", () => {
       expect.arrayContaining([
         "Job: notify",
         "When it runs: settled, failed, question",
-        "Tools: none",
         "Time limit: 10 seconds",
       ]),
     );
     const janitor = outsideItem("hook", "tidy", { job: "janitor", command: "node", on: ["settled"] }, { layer: "user", definedIn: "user-config.json" });
     expect(card(janitor)).toEqual(
-      expect.arrayContaining(["Job: janitor", "When it runs: settled", "Tools: none", "Time limit: 30 seconds"]),
+      expect.arrayContaining(["Job: janitor", "When it runs: settled", "Time limit: 30 seconds"]),
     );
     const guard = outsideItem("hook", "every", { job: "bodyguard", command: "node" }, { layer: "user", definedIn: "user-config.json" });
     expect(card(guard)).toEqual(expect.arrayContaining(["Tools: every tool", "Time limit: 10 seconds"]));

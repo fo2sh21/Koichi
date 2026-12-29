@@ -333,8 +333,6 @@ function hookLines(item: OutsideItem, redactor: Redactor): CardLine[] {
     else if (rawTools !== undefined) tools = settingJSON(rawTools, false, redactor);
     const shown = redactor.text(tools);
     lines.push({ text: `Tools: ${shown.text}`, hidden: shown.hidden });
-  } else if (job === "notify" || job === "janitor") {
-    lines.push({ text: "Tools: none", hidden: false });
   }
   if (job === "auto-approve") {
     lines.push({ text: "Time limit: the sandbox's own limit", hidden: false });
