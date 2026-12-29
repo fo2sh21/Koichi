@@ -80,56 +80,63 @@ function findBoundaryIn(buf: Uint8Array, start: number): { end: number; skip: nu
   return null;
 }
 
-function concatBytes(parts: Uint8Array[], total: number): Uint8Array {
-  if (parts.length === 1) return parts[0]!;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.byteLength;
-  }
-  return out;
-}
+const EMPTY_BYTES = new Uint8Array(0);
+const NO_EVENTS: Array<{ raw: Uint8Array; framed: Uint8Array }> = [];
 
 /** Incrementally splits SSE chunks on \n\n, \r\n\r\n, \r\r or \n\r\n in O(N) time. */
 export class SseEventFramer {
-  private parts: Uint8Array[] = [];
-  private partsBytes = 0;
-  private carry = new Uint8Array(0);
+  private buf = EMPTY_BYTES;
+  private len = 0;
 
   get pendingBytes(): number {
-    return this.partsBytes;
+    return this.len;
+  }
+
+  private append(data: Uint8Array, maxMessageBytes: number): void {
+    const needed = this.len + data.byteLength;
+    if (needed > this.buf.byteLength) {
+      let next = this.buf.byteLength === 0 ? 256 : this.buf.byteLength * 2;
+      if (next > maxMessageBytes) next = maxMessageBytes;
+      if (next < needed) next = needed;
+      const grown = new Uint8Array(next);
+      if (this.len > 0) grown.set(this.buf.subarray(0, this.len), 0);
+      this.buf = grown;
+    }
+    this.buf.set(data, this.len);
+    this.len = needed;
+  }
+
+  private take(): Uint8Array {
+    const out = this.len === this.buf.byteLength ? this.buf : this.buf.slice(0, this.len);
+    this.buf = EMPTY_BYTES;
+    this.len = 0;
+    return out;
   }
 
   push(
     chunk: Uint8Array,
     maxMessageBytes: number,
   ): { ok: true; events: Array<{ raw: Uint8Array; framed: Uint8Array }> } | { ok: false; reason: string } {
-    const events: Array<{ raw: Uint8Array; framed: Uint8Array }> = [];
+    let events: Array<{ raw: Uint8Array; framed: Uint8Array }> | null = null;
     let offset = 0;
 
-    if (this.carry.byteLength > 0) {
+    if (this.len > 0 && chunk.byteLength > 0 && (chunk[0] === 0x0a || chunk[0] === 0x0d)) {
+      const carryLen = Math.min(3, this.len);
       const headLen = Math.min(chunk.byteLength, 3);
-      const bridge = new Uint8Array(this.carry.byteLength + headLen);
-      bridge.set(this.carry, 0);
-      bridge.set(chunk.subarray(0, headLen), this.carry.byteLength);
+      const bridge = new Uint8Array(carryLen + headLen);
+      bridge.set(this.buf.subarray(this.len - carryLen, this.len), 0);
+      bridge.set(chunk.subarray(0, headLen), carryLen);
       const cross = findBoundaryIn(bridge, 0);
-      if (cross && cross.end < this.carry.byteLength) {
-        const consumedFromChunk = Math.max(0, cross.end + cross.skip - this.carry.byteLength);
-        const dropFromParts = this.carry.byteLength - cross.end;
-        if (consumedFromChunk > 0) {
-          this.parts.push(chunk.subarray(0, consumedFromChunk));
-          this.partsBytes += consumedFromChunk;
-        }
-        if (this.partsBytes > maxMessageBytes) {
+      if (cross && cross.end < carryLen) {
+        const consumedFromChunk = Math.max(0, cross.end + cross.skip - carryLen);
+        const dropFromParts = carryLen - cross.end;
+        if (this.len + consumedFromChunk > maxMessageBytes) {
           return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
         }
-        const framed = concatBytes(this.parts, this.partsBytes);
+        if (consumedFromChunk > 0) this.append(chunk.subarray(0, consumedFromChunk), maxMessageBytes);
+        const framed = this.take();
         const rawEnd = Math.max(0, framed.byteLength - (dropFromParts + consumedFromChunk));
-        events.push({ raw: framed.subarray(0, rawEnd), framed });
-        this.parts = [];
-        this.partsBytes = 0;
-        this.carry = new Uint8Array(0);
+        (events ??= []).push({ raw: framed.subarray(0, rawEnd), framed });
         offset = consumedFromChunk;
       }
     }
@@ -137,53 +144,39 @@ export class SseEventFramer {
     while (offset < chunk.byteLength) {
       const bound = findBoundaryIn(chunk, offset);
       if (!bound) {
-        const rest = chunk.subarray(offset);
-        if (this.partsBytes + rest.byteLength > maxMessageBytes) {
+        const rest = offset === 0 ? chunk : chunk.subarray(offset);
+        if (this.len + rest.byteLength > maxMessageBytes) {
           return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
         }
-        this.parts.push(rest);
-        this.partsBytes += rest.byteLength;
-        const tailLen = Math.min(3, this.carry.byteLength + rest.byteLength);
-        const nextCarry = new Uint8Array(tailLen);
-        const keepOld = Math.max(0, tailLen - rest.byteLength);
-        if (keepOld > 0) nextCarry.set(this.carry.subarray(this.carry.byteLength - keepOld), 0);
-        nextCarry.set(rest.subarray(Math.max(0, rest.byteLength - (tailLen - keepOld))), keepOld);
-        this.carry = nextCarry;
+        this.append(rest, maxMessageBytes);
         break;
       }
       const rawEnd = bound.end;
       const frameEnd = bound.end + bound.skip;
       const slice = chunk.subarray(offset, frameEnd);
-      if (this.partsBytes === 0) {
+      if (this.len === 0) {
         if (slice.byteLength > maxMessageBytes) {
           return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
         }
         const copy = Uint8Array.from(slice);
-        events.push({ raw: copy.subarray(0, rawEnd - offset), framed: copy });
+        (events ??= []).push({ raw: copy.subarray(0, rawEnd - offset), framed: copy });
       } else {
-        if (this.partsBytes + slice.byteLength > maxMessageBytes) {
+        if (this.len + slice.byteLength > maxMessageBytes) {
           return { ok: false, reason: `the server sent a message larger than ${maxMessageBytes} bytes` };
         }
-        this.parts.push(slice);
-        const framed = concatBytes(this.parts, this.partsBytes + slice.byteLength);
-        events.push({ raw: framed.subarray(0, framed.byteLength - bound.skip), framed });
-        this.parts = [];
-        this.partsBytes = 0;
-        this.carry = new Uint8Array(0);
+        this.append(slice, maxMessageBytes);
+        const framed = this.take();
+        (events ??= []).push({ raw: framed.subarray(0, framed.byteLength - bound.skip), framed });
       }
       offset = frameEnd;
     }
 
-    return { ok: true, events };
+    return { ok: true, events: events ?? NO_EVENTS };
   }
 
   flush(): Uint8Array | null {
-    if (this.partsBytes === 0) return null;
-    const tail = concatBytes(this.parts, this.partsBytes);
-    this.parts = [];
-    this.partsBytes = 0;
-    this.carry = new Uint8Array(0);
-    return tail;
+    if (this.len === 0) return null;
+    return this.take();
   }
 }
 
@@ -297,7 +290,21 @@ export function wrapSseResponse(
   const doneFetch = hooks.trackReader(reader);
   const framer = new SseEventFramer();
   const outQueue: Uint8Array[] = [];
+  let outHead = 0;
   let queuedBytes = 0;
+
+  const dequeue = (): Uint8Array | undefined => {
+    if (outHead >= outQueue.length) return undefined;
+    const next = outQueue[outHead]!;
+    outQueue[outHead] = EMPTY_BYTES;
+    outHead++;
+    queuedBytes -= next.byteLength;
+    if (outHead === outQueue.length) {
+      outQueue.length = 0;
+      outHead = 0;
+    }
+    return next;
+  };
 
   const fail = async (controller: ReadableStreamDefaultController<Uint8Array>, msg: string) => {
     doneFetch();
@@ -308,10 +315,9 @@ export function wrapSseResponse(
 
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (outQueue.length > 0) {
-        const next = outQueue.shift()!;
-        queuedBytes -= next.byteLength;
-        controller.enqueue(next);
+      const queued = dequeue();
+      if (queued !== undefined) {
+        controller.enqueue(queued);
         return;
       }
       while (!hooks.isClosed()) {
@@ -369,9 +375,8 @@ export function wrapSseResponse(
           outQueue.push(ev.framed);
           queuedBytes += ev.framed.byteLength;
         }
-        if (outQueue.length > 0) {
-          const next = outQueue.shift()!;
-          queuedBytes -= next.byteLength;
+        const next = dequeue();
+        if (next !== undefined) {
           controller.enqueue(next);
           return;
         }
