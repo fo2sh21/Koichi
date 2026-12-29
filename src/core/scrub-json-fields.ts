@@ -93,7 +93,8 @@ export function scanJsonSecretFieldValues(
     if (keyRes === null) break;
     let j = skipWs(text, keyRes.end);
     if (j >= n || text.charCodeAt(j) !== 58) {
-      i = quote + 1;
+      // Not keyRes.end: after a stray quote, this closing quote can be the one that opens a key.
+      i = keyRes.end - 1;
       continue;
     }
     if (!isSecretKey(keyRes.unescaped) || (inProse && isCodeLabel(text, quote, keyRes.end, skipWs(text, j + 1)))) {
