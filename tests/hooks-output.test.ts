@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { registerLoadedSecret } from "../src/core/scrub.ts";
-import { cleanReason, HOOK_OUTPUT_MAX_BYTES, saveHookOutput } from "../src/hooks/output.ts";
+import { cleanReason, HOOK_OUTPUT_MAX_BYTES, HOOK_OUTPUT_MAX_FILES, saveHookOutput } from "../src/hooks/output.ts";
 
 let base: string;
 beforeAll(() => {
@@ -54,6 +54,43 @@ describe("saveHookOutput", () => {
     expect(saved.byteLength).toBeLessThanOrEqual(HOOK_OUTPUT_MAX_BYTES);
     expect(saved.byteLength % 2).toBe(0);
     expect(saved.toString("utf8")).not.toContain("\ufffd");
+  });
+
+  test("keeps only the newest 200 hook output files and leaves unrelated files alone", () => {
+    const dir = stateDir();
+    const outDir = join(dir, "hook-output");
+    mkdirSync(outDir, { recursive: true });
+    const unrelated = join(outDir, "keep-me.txt");
+    writeFileSync(unrelated, "user file");
+    const nonMatchingLog = join(outDir, "notes.log");
+    writeFileSync(nonMatchingLog, "other log");
+
+    const baseTime = 1_700_000_000_000;
+    const oldNames: string[] = [];
+    for (let i = 0; i < HOOK_OUTPUT_MAX_FILES + 4; i++) {
+      const stamp = baseTime + i;
+      const name = `janitor-tidy-${stamp}-${i.toString(16).padStart(12, "0")}.log`;
+      const full = join(outDir, name);
+      writeFileSync(full, `line ${i}`);
+      const t = new Date(stamp);
+      utimesSync(full, t, t);
+      oldNames.push(name);
+    }
+
+    const newest = saveHookOutput(dir, "janitor", "tidy", "latest");
+    expect(newest).not.toBeNull();
+    const remaining = readdirSync(outDir).sort();
+    expect(remaining).toContain("keep-me.txt");
+    expect(remaining).toContain("notes.log");
+    expect(remaining).toContain(basename(newest!));
+    const hookFiles = remaining.filter((name) => name.startsWith("janitor-tidy-"));
+    expect(hookFiles).toHaveLength(HOOK_OUTPUT_MAX_FILES);
+    for (const removed of oldNames.slice(0, 5)) {
+      expect(hookFiles).not.toContain(removed);
+    }
+    for (const kept of oldNames.slice(5)) {
+      expect(hookFiles).toContain(kept);
+    }
   });
 
   test("returns null instead of throwing when the state folder cannot be used", () => {

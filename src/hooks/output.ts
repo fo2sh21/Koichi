@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubStringLarge, scrubStringWithFlag } from "../core/scrub.ts";
@@ -7,9 +7,11 @@ import { ensureStateSubdir } from "../core/state-dir.ts";
 import { isStrippedFormatCodePoint, sanitizeText } from "../core/text-sanitize.ts";
 
 export const HOOK_OUTPUT_MAX_BYTES = 1024 * 1024;
+export const HOOK_OUTPUT_MAX_FILES = 200;
 export const HOOK_REASON_MAX_CHARS = 500;
 
 const OUTPUT_DIR = "hook-output";
+const HOOK_OUTPUT_FILE_RE = /^[a-zA-Z0-9-]+-[a-zA-Z0-9-]+-(\d+)-[0-9a-f]{12}\.log$/;
 
 function safePart(value: string): string {
   return value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 40) || "hook";
@@ -35,10 +37,43 @@ export function saveHookOutput(stateDir: string, job: string, name: string, outp
     const target = join(dir, file);
     const clean = truncateUtf8(scrubStringLarge(output), HOOK_OUTPUT_MAX_BYTES);
     writeFileSync(target, clean, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    pruneHookOutputs(dir, file);
     return target;
   } catch {
     return null;
   }
+}
+
+function pruneHookOutputs(dir: string, keepFile: string): void {
+  try {
+    const entries: { name: string; mtimeMs: number; stamp: number }[] = [];
+    for (const name of readdirSync(dir)) {
+      const m = HOOK_OUTPUT_FILE_RE.exec(name);
+      if (!m) continue;
+      let mtimeMs = 0;
+      try {
+        const st = lstatSync(join(dir, name));
+        if (!st.isFile() || st.isSymbolicLink()) continue;
+        mtimeMs = st.mtimeMs;
+      } catch {
+        continue;
+      }
+      entries.push({ name, mtimeMs, stamp: Number(m[1]) });
+    }
+    if (entries.length <= HOOK_OUTPUT_MAX_FILES) return;
+    entries.sort((a, b) => {
+      if (a.name === keepFile) return -1;
+      if (b.name === keepFile) return 1;
+      if (b.mtimeMs !== a.mtimeMs) return b.mtimeMs - a.mtimeMs;
+      if (b.stamp !== a.stamp) return b.stamp - a.stamp;
+      return b.name.localeCompare(a.name);
+    });
+    for (const entry of entries.slice(HOOK_OUTPUT_MAX_FILES)) {
+      try {
+        unlinkSync(join(dir, entry.name));
+      } catch {}
+    }
+  } catch {}
 }
 
 function stripHidden(text: string): string {
