@@ -27,11 +27,13 @@ import {
   wrapSecretFetch,
 } from "./provider.ts";
 import {
+  assertLoginOriginAllowed,
   assertSafeLoginUrl,
-  assertSameOriginEndpoint,
+  hostsFromOrigins,
   isLoopbackHostname,
   registerSecretFields,
   scrubErrorMessage,
+  storedLoginOrigins,
 } from "./urls.ts";
 
 const REVOKE_TIMEOUT_MS = 5_000;
@@ -44,7 +46,7 @@ export interface LoginToServerOptions {
   fetch: CheckedFetch;
   keychain: KeychainStore | null;
   stateDir: string;
-  confirm: (host: string, address: string) => Promise<boolean>;
+  confirm: (host: string, address: string, hosts: readonly string[]) => Promise<boolean>;
   open?: (url: URL) => Promise<void>;
   say?: (message: string) => void;
   signal?: AbortSignal;
@@ -125,7 +127,10 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     const safeAuthUrl = assertSafeLoginUrl(authUrl, "The login page address", allowLoopback);
     // URL.host produces punycode (xn--) ASCII form and includes non-default ports.
     const host = safeAuthUrl.host;
-    const confirmPromise = Promise.resolve().then(() => opts.confirm(host, safeAuthUrl.href));
+    const origins = provider.loginOrigins;
+    const allowedOrigins = new Set(origins);
+    const hosts = hostsFromOrigins(origins);
+    const confirmPromise = Promise.resolve().then(() => opts.confirm(host, safeAuthUrl.href, hosts));
     confirmPromise.catch(() => {});
     let confirmFinished = false;
     const earlyFailure = callback.wait().then(
@@ -175,25 +180,28 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
 
     const savedDiscovery = provider.savedDiscoveryState;
     if (savedDiscovery) {
-      const issuerUrl = assertSafeLoginUrl(expectedIssuer ?? savedDiscovery.authorizationServerUrl, "The login server address", allowLoopback);
+      assertSafeLoginUrl(expectedIssuer ?? savedDiscovery.authorizationServerUrl, "The login server address", allowLoopback);
       const tokenEndpoint = meta?.token_endpoint ?? new URL("/token", savedDiscovery.authorizationServerUrl).href;
       const tokenEndpointUrl = assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
-      assertSameOriginEndpoint(issuerUrl, tokenEndpointUrl);
+      assertLoginOriginAllowed(tokenEndpointUrl, allowedOrigins);
     }
 
     const noRediscoveryFetch: CheckedFetch = async (url, init) => {
+      let parsed: URL | undefined;
+      try {
+        parsed = new URL(String(url));
+      } catch {}
+      if (parsed) assertLoginOriginAllowed(parsed, allowedOrigins);
       const method = (init?.method ?? "GET").toUpperCase();
-      if (method === "GET") {
-        try {
-          const path = new URL(String(url)).pathname;
-          if (
-            path.includes("/.well-known/oauth-authorization-server") ||
-            path.includes("/.well-known/openid-configuration") ||
-            path.includes("/.well-known/oauth-protected-resource")
-          ) {
-            return new Response(null, { status: 404 });
-          }
-        } catch {}
+      if (parsed && method === "GET") {
+        const path = parsed.pathname;
+        if (
+          path.includes("/.well-known/oauth-authorization-server") ||
+          path.includes("/.well-known/openid-configuration") ||
+          path.includes("/.well-known/oauth-protected-resource")
+        ) {
+          return new Response(null, { status: 404 });
+        }
       }
       return secretFetch(url, init);
     };
@@ -220,12 +228,12 @@ async function revokeBestEffort(
   if (!record.revocationEndpoint) return;
   let endpoint: URL;
   try {
-    const issuerUrl = assertSafeLoginUrl(record.issuer, "The login server address", allowLoopback);
+    assertSafeLoginUrl(record.issuer, "The login server address", allowLoopback);
     endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint", allowLoopback);
-    assertSameOriginEndpoint(issuerUrl, endpoint);
   } catch {
     return;
   }
+  if (!storedLoginOrigins(record.issuer, record.origins).has(endpoint.origin)) return;
   const clientId = record.client?.client_id;
   const targets: Array<{ token: string; hint: string }> = [];
   if (record.tokens?.refresh_token && !attempted.has(record.tokens.refresh_token)) {

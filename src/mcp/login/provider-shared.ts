@@ -21,7 +21,6 @@ import { withAsyncStateLock } from "./lock.ts";
 import {
   assertResourceMatchesServer,
   assertSafeLoginUrl,
-  assertSameOriginEndpoint,
   registerSecretFields,
   registerSecretFieldsFromText,
 } from "./urls.ts";
@@ -209,28 +208,19 @@ export function assertMetadataEndpoints(
 ): void {
   if (!metadata) return;
   const issuerRef = metadata.issuer ?? authorizationServerUrl;
-  const issuerUrl =
-    issuerRef !== undefined ? assertSafeLoginUrl(issuerRef, "The login server address", allowLoopback) : undefined;
+  if (issuerRef !== undefined) assertSafeLoginUrl(issuerRef, "The login server address", allowLoopback);
   if (metadata.token_endpoint) {
-    const tokenUrl = assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint", allowLoopback);
-    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, tokenUrl);
+    assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint", allowLoopback);
   }
   if (metadata.registration_endpoint) {
-    const regUrl = assertSafeLoginUrl(
-      metadata.registration_endpoint,
-      "The login server's registration endpoint",
-      allowLoopback,
-    );
-    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, regUrl);
+    assertSafeLoginUrl(metadata.registration_endpoint, "The login server's registration endpoint", allowLoopback);
   }
   const revocationEndpoint = getRevocationEndpoint(metadata);
   if (revocationEndpoint) {
-    const revUrl = assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
-    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, revUrl);
+    assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
   }
   if (needsLoginPage || metadata.authorization_endpoint) {
-    const authUrl = assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
-    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, authUrl);
+    assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
   }
 }
 

@@ -27,6 +27,7 @@ export interface LoginIssuerRecord {
   readonly resource?: string;
   readonly tokenEndpoint?: string;
   readonly revocationEndpoint?: string;
+  readonly origins?: readonly string[];
   readonly tokenEndpointAuthMethodsSupported?: readonly string[];
   readonly authorizationResponseIssParameterSupported?: boolean;
 }

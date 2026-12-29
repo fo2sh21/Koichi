@@ -23,6 +23,7 @@ import {
   assertSafeLoginUrl,
   assertUsableLoginValues,
   isLoopbackHostname,
+  originOfLoginUrl,
   registerSecretFields,
 } from "./urls.ts";
 
@@ -38,6 +39,7 @@ export interface InteractiveProviderOptions {
 export interface InteractiveLoginProvider extends OAuthClientProvider {
   readonly capturedAuthorizationUrl: URL | undefined;
   readonly savedDiscoveryState: OAuthDiscoveryState | undefined;
+  readonly loginOrigins: readonly string[];
   readonly keyHash: string;
   freezeDiscovery(): void;
 }
@@ -50,9 +52,17 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
   let verifier: string | undefined;
   let discovery: OAuthDiscoveryState | undefined;
   let discoveryFrozen = false;
+  let originsFrozen = false;
+  const loginOrigins: string[] = [];
   let resourceUrl: string | undefined;
   let capturedAuthUrl: URL | undefined;
   const clientsByIssuer = new Map<string, StoredOAuthClientInformation>();
+
+  const addOrigin = (value: string | URL | undefined): void => {
+    if (originsFrozen || value === undefined) return;
+    const origin = originOfLoginUrl(value);
+    if (origin && !loginOrigins.includes(origin)) loginOrigins.push(origin);
+  };
 
   const clientMetadata: OAuthClientMetadata = {
     client_name: "Koichi",
@@ -68,12 +78,16 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
     keyHash,
     freezeDiscovery() {
       discoveryFrozen = true;
+      originsFrozen = true;
     },
     get capturedAuthorizationUrl() {
       return capturedAuthUrl;
     },
     get savedDiscoveryState() {
       return discovery;
+    },
+    get loginOrigins() {
+      return [...loginOrigins];
     },
     get redirectUrl() {
       return opts.redirectUrl;
@@ -123,6 +137,7 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
         expiresAt: expiresAtFromTokens(tokens, now()),
         expiresInMs: expiresInMsFromTokens(tokens),
         ...(resourceUrl ? { resource: resourceUrl } : {}),
+        origins: [...loginOrigins],
         ...(meta?.token_endpoint ? { tokenEndpoint: meta.token_endpoint } : {}),
         ...(revocationEndpoint ? { revocationEndpoint } : {}),
         ...(meta?.token_endpoint_auth_methods_supported
@@ -140,6 +155,7 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
         throw new Error("The login server did not enable PKCE S256.");
       }
       capturedAuthUrl = safe;
+      addOrigin(safe);
     },
     saveCodeVerifier(codeVerifier: string) {
       registerSecretFields(codeVerifier);
@@ -165,6 +181,12 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
         throw new AuthorizationServerMismatchError(expected, actual);
       }
       discovery = state;
+      const meta = state.authorizationServerMetadata;
+      addOrigin(meta?.issuer ?? state.authorizationServerUrl);
+      addOrigin(meta?.token_endpoint ?? new URL("/token", state.authorizationServerUrl).href);
+      addOrigin(meta?.registration_endpoint);
+      addOrigin(meta?.authorization_endpoint);
+      addOrigin(getRevocationEndpoint(meta));
     },
     discoveryState() {
       return discovery;
