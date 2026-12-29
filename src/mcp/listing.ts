@@ -9,7 +9,7 @@ import {
 import { escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubStringWithFlag } from "../core/scrub.ts";
 import { sanitizeText } from "../core/text-sanitize.ts";
-import type { LauncherTransport } from "./transport.ts";
+import type { McpLink } from "./link.ts";
 import {
   MCP_NAME_SEPARATOR,
   McpConnectionLost,
@@ -224,7 +224,7 @@ function normalizeTools(
 
 async function paginate(
   client: Client,
-  transport: LauncherTransport,
+  transport: Pick<McpLink, "watchCall">,
   limits: ResolvedLimits,
   method: "tools/list" | "resources/list" | "resources/templates/list",
   field: "tools" | "resources" | "resourceTemplates",
@@ -291,7 +291,7 @@ export async function listMcpServer(
   serverName: string,
   protocol: McpProtocol,
   client: Client,
-  transport: LauncherTransport,
+  transport: Pick<McpLink, "watchCall">,
   limits: ResolvedLimits,
   isClosed: () => boolean,
   signal?: AbortSignal,

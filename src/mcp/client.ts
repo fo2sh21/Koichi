@@ -9,7 +9,7 @@ import {
 import type { OutsideItem } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { OutsideProcessError } from "../outside/process.ts";
-import { findNeedsLogin, hasAuthorizationHeader, HttpLink, McpNotSentError } from "./http-link.ts";
+import { createHttpLink, findNeedsLogin, McpNotSentError } from "./http-link.ts";
 import { type CheckedFetch, type McpLink, type McpLogin } from "./link.ts";
 import {
   cleanErrorText,
@@ -32,24 +32,12 @@ import {
 } from "./types.ts";
 
 export {
-  DEFAULT_CALL_TIMEOUT_MS,
-  DEFAULT_HANDSHAKE_TIMEOUT_MS,
-  DEFAULT_LIST_TIMEOUT_MS,
-  DEFAULT_MAX_DESCRIPTION_CHARS,
-  DEFAULT_MAX_ERROR_CHARS,
-  DEFAULT_MAX_GUIDE_CHARS,
-  DEFAULT_MAX_PAGES,
-  DEFAULT_MAX_RESOURCES,
-  DEFAULT_MAX_SCHEMA_BYTES,
-  DEFAULT_MAX_TOOLS,
-  DEFAULT_NO_NEWS_TIMEOUT_MS,
-  DEFAULT_PROBE_TIMEOUT_MS,
-  MAX_MIME_TYPE_CHARS,
-  MAX_RESOURCE_NAME_CHARS,
-  MAX_RESOURCE_URI_CHARS,
-  type McpFullListing,
-  type McpSkippedTool,
-  type OpenMcpClientLimits,
+  DEFAULT_CALL_TIMEOUT_MS, DEFAULT_HANDSHAKE_TIMEOUT_MS, DEFAULT_LIST_TIMEOUT_MS,
+  DEFAULT_MAX_DESCRIPTION_CHARS, DEFAULT_MAX_ERROR_CHARS, DEFAULT_MAX_GUIDE_CHARS,
+  DEFAULT_MAX_PAGES, DEFAULT_MAX_RESOURCES, DEFAULT_MAX_SCHEMA_BYTES,
+  DEFAULT_MAX_TOOLS, DEFAULT_NO_NEWS_TIMEOUT_MS, DEFAULT_PROBE_TIMEOUT_MS,
+  MAX_MIME_TYPE_CHARS, MAX_RESOURCE_NAME_CHARS, MAX_RESOURCE_URI_CHARS,
+  type McpFullListing, type McpSkippedTool, type OpenMcpClientLimits,
 } from "./listing.ts";
 
 const CLIENT_NAME = "koichi";
@@ -103,17 +91,13 @@ function isInboundRequest(message: JSONRPCMessage): message is JSONRPCMessage & 
 
 function createLink(opts: OpenMcpClientOptions, limits: ResolvedLimits): McpLink {
   if (opts.item.run.type === "http") {
-    if (!opts.fetchFor) {
-      throw new McpServerError(`Server "${opts.item.name}" cannot connect over HTTPS because no safe fetcher is configured.`);
-    }
-    const fetch = opts.fetchFor(opts.item);
-    const login = hasAuthorizationHeader(opts.item) ? undefined : opts.loginFor?.(opts.entry ?? { item: opts.item });
-    return new HttpLink({
+    return createHttpLink({
       item: opts.item,
-      fetch,
-      ...(login ? { login } : {}),
-      ...(opts.env ? { env: opts.env } : {}),
-      ...(opts.limits?.maxLineBytes !== undefined ? { maxMessageBytes: opts.limits.maxLineBytes } : {}),
+      fetchFor: opts.fetchFor,
+      loginFor: opts.loginFor,
+      entry: opts.entry,
+      env: opts.env,
+      maxMessageBytes: opts.limits?.maxLineBytes,
       maxErrorChars: limits.maxErrorChars,
     });
   }
@@ -176,7 +160,7 @@ class McpClientImpl implements McpClient {
         this.serverName,
         this.protocol,
         this.client,
-        this.transport as unknown as LauncherTransport,
+        this.transport,
         this.limits,
         () => this.closed,
         signal,
