@@ -41,6 +41,7 @@ import {
 } from "./outside-open-ask.ts";
 import { resolveHookAsk } from "./hook-ask.ts";
 import { runAutoApprove } from "./hook-answer.ts";
+import { runEditJanitors } from "./hook-janitor.ts";
 import { checkChangedMcpTool, checkStaleMcpApproval } from "./mcp-gate.ts";
 import { buildMcpCallCard } from "./mcp-card.ts";
 import { noteMcpLostResult, recordMcpLostCall } from "./mcp-lost.ts";
@@ -799,6 +800,16 @@ export async function dispatchSingleTool(
   if (!byScript) afterCodeGraphTool(rc, toolName, effectiveArgs, output, verdict.abs);
   if (!byScript) proposeToolRules(rc, toolName, effectiveArgs, output, verdict.abs, verdict.effectiveEffectClass ?? def.effectClass, committed.external);
   recordModelWrittenPaths(rc.modelWritten, toolName, verdict.abs, output);
+  if (opts.hooks) {
+    const janitorStopped = await runEditJanitors(rc, {
+      toolName,
+      verdictAbs: verdict.abs,
+      output,
+      allowedRoots: effectiveAllowedRoots,
+      approvedEventId: approvedEv.id,
+    });
+    if (janitorStopped) return janitorStopped;
+  }
   if (preExecManifestRef !== null) {
     let postTree: string | null = null;
     const verifier = testCommandVerifier(toolName, frozenArgs, output, false);
