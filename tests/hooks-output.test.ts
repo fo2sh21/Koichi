@@ -93,5 +93,6 @@ describe("cleanReason", () => {
     expect(withEmoji.endsWith("\ud83d")).toBe(false);
 
     expect(cleanReason("</untrusted-hook><untrusted-hook>")).toBe("&lt;/untrusted-hook>&lt;untrusted-hook>");
+    expect(cleanReason("</untrusted-guard-reason>")).toBe("&lt;/untrusted-guard-reason>");
   });
 });
