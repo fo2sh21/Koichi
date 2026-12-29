@@ -144,9 +144,12 @@ export function wrapSecretFetch(baseFetch: CheckedFetch, opts: SecretFetchOption
     callerSignal?.addEventListener("abort", onCallerAbort, { once: true });
     try {
       const response = await baseFetch(safeUrl, { ...init, signal: controller.signal });
-      const body = isNullBodyStatus(response.status)
-        ? null
-        : await readBoundedBody(response, controller.signal);
+      let body: Uint8Array<ArrayBuffer> | null = null;
+      if (!isNullBodyStatus(response.status)) {
+        body = await readBoundedBody(response, controller.signal);
+      } else if (response.body) {
+        await response.body.cancel().catch(() => {});
+      }
       if (body && body.byteLength > 0) {
         registerSecretFieldsFromText(Buffer.from(body).toString("utf8"));
       }

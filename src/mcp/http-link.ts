@@ -36,6 +36,7 @@ import {
 } from "./http-streams.ts";
 import { type CheckedFetch, type McpLink, type McpLogin } from "./link.ts";
 import type { McpServerEntry } from "./types.ts";
+import { readResponseBytes } from "../net/response-body.ts";
 
 export {
   DEFAULT_MAX_MESSAGE_BYTES,
@@ -47,6 +48,7 @@ export {
 };
 
 const DELETE_TIMEOUT_MS = 2_000;
+const ERROR_BODY_TIMEOUT_MS = 250;
 
 function redirectHost(input: string | URL, response: Response, fallback: URL): string {
   const location = response.headers.get("location");
@@ -417,6 +419,12 @@ export class HttpLink implements McpLink {
     }
 
     if (!response.ok) {
+      if (response.status === 401) {
+        const bytes = await readResponseBytes(response, MAX_ERROR_BODY_BYTES, ERROR_BODY_TIMEOUT_MS);
+        ac.abort();
+        this.activeFetches.delete(ac);
+        return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers });
+      }
       this.activeFetches.delete(ac);
       if (sendState?.isProbe && TRANSIENT_PROBE_STATUSES.has(response.status)) {
         await response.body?.cancel().catch(() => {});

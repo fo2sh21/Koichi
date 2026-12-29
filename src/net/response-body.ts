@@ -45,6 +45,39 @@ export function makeAbortError(): DOMException {
   return new DOMException("Request aborted.", "AbortError");
 }
 
+export async function readResponseBytes(
+  response: Response,
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const bytes = new GrowingBytes();
+  const reader = response.body?.getReader();
+  if (!reader) return bytes.bytes();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    while (bytes.length < maxBytes) {
+      const result = await Promise.race([reader.read(), timeout]);
+      if (result === null || result.done) break;
+      const remaining = maxBytes - bytes.length;
+      const chunk = result.value.byteLength > remaining ? result.value.subarray(0, remaining) : result.value;
+      bytes.append(chunk, maxBytes);
+      if (chunk.byteLength < result.value.byteLength) break;
+    }
+  } catch {
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+    try {
+      reader.releaseLock();
+    } catch {}
+  }
+  return bytes.bytes();
+}
+
 export function createDecoders(encodingHeader: string | null): Transform[] | null {
   if (!encodingHeader) return null;
   const encodings = encodingHeader

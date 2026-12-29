@@ -547,6 +547,62 @@ describe("auth, 401 renew, McpNeedsLogin, and configured Authorization", () => {
     expect(loginCalled).toBe(false);
     await c.close();
   });
+
+  test("401 response with a hanging body releases its socket when renewal fails", async () => {
+    const srv = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call") {
+        res.writeHead(401, { "content-type": "text/plain", "transfer-encoding": "chunked" });
+        res.flushHeaders();
+        res.write("unauthorized");
+        return;
+      }
+      standardReply(req, res);
+    });
+    let failRenew = false;
+    const login: McpLogin = {
+      access: async () => fakeKey("stale"),
+      renew: async () => {
+        if (failRenew) throw new McpNeedsLogin("remote");
+      },
+    };
+    const c = await openHttp(srv.url, { login });
+    failRenew = true;
+    const err = await failure(c.call("ping", { msg: "hang-401" }));
+    expect(err).toBeInstanceOf(McpNeedsLogin);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(srv.openSockets()).toBe(0);
+    await c.close();
+  });
+
+  test("a hanging 401 body delays renewal only briefly and the retry still succeeds", async () => {
+    const oldVal = fakeKey("old401");
+    const newVal = fakeKey("new401");
+    let current = oldVal;
+    let renewedAt = 0;
+    const srv = await startServer((req, res) => {
+      if (req.rpc?.["method"] === "tools/call" && req.headers["authorization"] !== `Bearer ${newVal}`) {
+        res.writeHead(401, { "content-type": "text/plain", "transfer-encoding": "chunked" });
+        res.flushHeaders();
+        res.write("expired");
+        return;
+      }
+      standardReply(req, res);
+    });
+    const login: McpLogin = {
+      access: async () => current,
+      renew: async () => {
+        renewedAt = Date.now();
+        current = newVal;
+      },
+    };
+    const c = await openHttp(srv.url, { login });
+    const started = Date.now();
+    const out = await c.call("ping", { msg: "renewed" });
+    expect(out.text).toBe("pong:renewed");
+    expect(renewedAt - started).toBeLessThan(1_500);
+    expect(srv.requests.filter((r) => r.rpc?.["method"] === "tools/call")).toHaveLength(2);
+    await c.close();
+  });
 });
 
 describe("redirects, limits, error scrubbing, probe refusals, and DELETE on close", () => {
