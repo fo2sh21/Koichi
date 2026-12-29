@@ -17,6 +17,7 @@ export interface HookChangedFileInput {
   readonly absHash?: string;
   readonly postSha256: string | null;
   readonly created?: true;
+  readonly unknown?: true;
 }
 
 export interface HookChangedFile {
@@ -24,6 +25,7 @@ export interface HookChangedFile {
   readonly absHash: string;
   readonly postSha256: string | null;
   readonly created?: true;
+  readonly unknown?: true;
 }
 
 export interface HookChangedPayload {
@@ -33,6 +35,8 @@ export interface HookChangedPayload {
   readonly files: readonly HookChangedFile[];
   readonly checkpointEventId?: number;
   readonly truncated?: true;
+  readonly incomplete?: true;
+  readonly incompleteReason?: string;
   readonly fileCount?: number;
   readonly filesManifestRef?: string;
 }
@@ -45,6 +49,8 @@ export interface AppendHookChangedInput {
   readonly projectRoot: string;
   readonly stateDir?: string;
   readonly checkpointEventId?: number;
+  readonly incomplete?: true;
+  readonly incompleteReason?: string;
 }
 
 export interface ParsedHookChanged {
@@ -55,6 +61,8 @@ export interface ParsedHookChanged {
   readonly when: HookChangedWhen;
   readonly files: readonly HookChangedFile[];
   readonly truncated: boolean;
+  readonly incomplete?: true;
+  readonly incompleteReason?: string;
   readonly fileCount: number;
   readonly checkpointEventId?: number;
 }
@@ -67,6 +75,7 @@ function normalizeEntry(rootReal: string, entry: HookChangedFileInput): HookChan
     absHash: entry.absHash ?? hashCanonicalPath(abs),
     postSha256: entry.postSha256,
     ...(entry.created === true ? { created: true as const } : {}),
+    ...(entry.unknown === true ? { unknown: true as const } : {}),
   };
 }
 
@@ -85,6 +94,8 @@ export function appendHookChanged(db: Database, runId: string, input: AppendHook
     files: inlineFits || !filesManifestRef ? storedFiles : [],
     ...(input.checkpointEventId !== undefined ? { checkpointEventId: input.checkpointEventId } : {}),
     ...(truncated ? { truncated: true as const } : {}),
+    ...(input.incomplete === true ? { incomplete: true as const } : {}),
+    ...(input.incompleteReason !== undefined ? { incompleteReason: input.incompleteReason } : {}),
     ...(truncated || !inlineFits ? { fileCount: total } : {}),
     ...(filesManifestRef ? { filesManifestRef } : {}),
   };
@@ -101,6 +112,7 @@ function parseFileEntry(raw: unknown): HookChangedFile | null {
     absHash: rec.absHash,
     postSha256: rec.postSha256,
     ...(rec.created === true ? { created: true as const } : {}),
+    ...(rec.unknown === true ? { unknown: true as const } : {}),
   };
 }
 
@@ -131,7 +143,8 @@ export function parseHookChangedEvent(
   if (typeof parsed.hook !== "string" || typeof parsed.hash !== "string") return null;
   if (parsed.when !== "edit" && parsed.when !== "settled") return null;
 
-  let truncated = parsed.truncated === true;
+  const incomplete = parsed.incomplete === true;
+  let truncated = parsed.truncated === true || incomplete;
   const declaredCount = typeof parsed.fileCount === "number" && Number.isInteger(parsed.fileCount) ? parsed.fileCount : null;
   let files: HookChangedFile[] | null = null;
   let loadedFromManifest = false;
@@ -168,6 +181,8 @@ export function parseHookChangedEvent(
     when: parsed.when,
     files,
     truncated,
+    ...(incomplete ? { incomplete: true as const } : {}),
+    ...(typeof parsed.incompleteReason === "string" ? { incompleteReason: parsed.incompleteReason } : {}),
     fileCount: declaredCount ?? files.length,
     ...(typeof parsed.checkpointEventId === "number" ? { checkpointEventId: parsed.checkpointEventId } : {}),
   };

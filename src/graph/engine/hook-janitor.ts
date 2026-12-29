@@ -76,6 +76,15 @@ function dropFromReadSet(readSet: Record<string, string>, abs: string): void {
   }
 }
 
+function normRelKey(rel: string): string {
+  const slash = rel.replaceAll("\\", "/").replace(/^\/+/, "");
+  return process.platform === "win32" ? slash.toLowerCase() : slash;
+}
+
+function clearReadSet(readSet: Record<string, string>): void {
+  for (const key of Object.keys(readSet)) delete readSet[key];
+}
+
 function warnJanitor(rc: RunContext, message: string, extra: Record<string, unknown> = {}): void {
   try {
     withLogWriteRetry("loop.warn.hook_janitor", () =>
@@ -178,6 +187,10 @@ export async function runEditJanitors(
   }
 
   let changes: TreeChange[] = [];
+  let postFailed = false;
+  let postLargeSet = new Set<string>();
+  let postSecretSet = new Set<string>();
+  let postSkippedCapped = false;
   try {
     await settleWorkspace(opts.projectRoot, stateDir);
     const postCkpt = takePostExecCheckpoint({
@@ -190,23 +203,65 @@ export async function runEditJanitors(
       registry: rcRegistry(rc),
     });
     const postManifest = loadCheckpointManifest(stateDir, postCkpt.manifestRef);
+    if (postManifest.skipped) {
+      postLargeSet = new Set(postManifest.skipped.large.map(normRelKey));
+      postSecretSet = new Set(postManifest.skipped.secret.map(normRelKey));
+      postSkippedCapped =
+        postManifest.skipped.counts.large > postManifest.skipped.large.length ||
+        postManifest.skipped.counts.secret > postManifest.skipped.secret.length;
+    }
     if (isTreeManifest(postManifest)) {
       changes = diffTrees(stateDir, beforeSnap.treeRef, postManifest.treeRef);
+    } else {
+      postFailed = true;
     }
   } catch (e) {
+    postFailed = true;
     const detail = e instanceof Error ? e.message : String(e);
     warnJanitor(rc, `Edit hook changes could not be checked because the folder snapshot failed: ${detail}`);
   }
 
-  if (changes.length > 0) {
+  const hookName = results.length === 1 ? results[0]!.name : (results.map((r) => r.name).join(", ") || "janitor");
+  const hookHash = results.length > 0 ? results[results.length - 1]!.hash : "0".repeat(64);
+
+  if (postFailed) {
+    clearReadSet(rc.readSet);
+    withLogWriteRetry("hook.changed", () =>
+      appendHookChanged(rc.db, rc.runId, {
+        hook: hookName,
+        hash: hookHash,
+        when: "edit",
+        files: [],
+        incomplete: true,
+        incompleteReason: "post_snapshot_failed",
+        projectRoot: opts.projectRoot,
+        stateDir,
+        checkpointEventId: preEventId,
+      }),
+    );
+    rc.pendingNotes.push({
+      source: "harness",
+      item: { kind: "note", text: "An edit hook ran, but Koichi could not check what it changed. Read files again before editing." },
+    });
+  } else if (changes.length > 0 || postSkippedCapped) {
     const changedRels = changes.map((c) => c.rel);
     const recordFiles: HookChangedFileInput[] = [];
+    let incomplete = postSkippedCapped;
     for (const c of changes) {
       const abs = join(rootReal, ...c.rel.split("/"));
+      const key = normRelKey(c.rel);
       recordModelWrittenPaths(rc.modelWritten, "write_file", abs, {});
       dropFromReadSet(rc.readSet, abs);
-      if (c.after?.kind === "s") {
+      if (c.after?.kind === "s" || postSecretSet.has(key)) {
+        incomplete = true;
+        recordFiles.push({ path: c.rel, postSha256: null, unknown: true });
         warnJanitor(rc, `Edit hook changed ${c.rel}, which holds a secret value; its hash was not recorded.`);
+        continue;
+      }
+      if (c.after === null && postLargeSet.has(key)) {
+        incomplete = true;
+        recordFiles.push({ path: c.rel, postSha256: null, unknown: true });
+        warnJanitor(rc, `Edit hook changed ${c.rel}, which is too large to snapshot; its hash was not recorded.`);
         continue;
       }
       const postSha256 = c.after === null ? null : c.after.hash;
@@ -223,25 +278,27 @@ export async function runEditJanitors(
         ...(created ? { created: true as const } : {}),
       });
     }
-    const hookName = results.length === 1 ? results[0]!.name : (results.map((r) => r.name).join(", ") || "janitor");
-    const hookHash = results.length > 0 ? results[results.length - 1]!.hash : "0".repeat(64);
-    if (recordFiles.length > 0) {
+    if (postSkippedCapped) clearReadSet(rc.readSet);
+    if (recordFiles.length > 0 || incomplete) {
       withLogWriteRetry("hook.changed", () =>
         appendHookChanged(rc.db, rc.runId, {
           hook: hookName,
           hash: hookHash,
           when: "edit",
           files: recordFiles,
+          ...(incomplete ? { incomplete: true as const, incompleteReason: "unstored_file" } : {}),
           projectRoot: opts.projectRoot,
           stateDir,
           checkpointEventId: preEventId,
         }),
       );
     }
-    rc.pendingNotes.push({
-      source: "harness",
-      item: { kind: "note", text: formatJanitorNote(changedRels) },
-    });
+    if (changedRels.length > 0) {
+      rc.pendingNotes.push({
+        source: "harness",
+        item: { kind: "note", text: formatJanitorNote(changedRels) },
+      });
+    }
   }
 
   if (interrupted) {
