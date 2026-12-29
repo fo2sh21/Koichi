@@ -1,8 +1,11 @@
 import { storeDbBlob } from "../../core/db-blobs.ts";
 import { scrubSecrets } from "../../core/event-log.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
+import { MAX_BLOB_BYTES } from "../../core/state-dir.ts";
 
 export const EVENT_OUTPUT_CAP = 200_000;
+// Later scrubbing can lengthen the text a little, and a blob over the limit fails the whole run.
+const BLOB_FIT_BYTES = MAX_BLOB_BYTES - 16_384;
 
 function jsonText(value: unknown): string | null {
   try {
@@ -57,6 +60,32 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+function shrinkValue(value: unknown, ref: string | null, cap: number): unknown {
+  if (typeof value === "string") return shrinkString(value, ref, cap);
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = { ...value };
+    if (byteLength(out) <= cap) return out;
+    const fields = Object.entries(out)
+      .filter((e): e is [string, string] => typeof e[1] === "string")
+      .sort((a, b) => Buffer.byteLength(b[1], "utf8") - Buffer.byteLength(a[1], "utf8"));
+    for (const [key, s] of fields) {
+      const budget = cap - byteLength({ ...out, [key]: "" }) + 2;
+      out[key] = shrinkString(s, ref, budget);
+      if (byteLength(out) <= cap) return out;
+    }
+  }
+  return shrinkString(jsonText(value) ?? "null", ref, cap);
+}
+
+/** The result cut down to what one blob can hold, keeping its start and end. */
+export function fitOutputToBlob(value: unknown): unknown {
+  const text = jsonText(value);
+  if (text === null || Buffer.byteLength(text, "utf8") <= BLOB_FIT_BYTES) return value;
+  const scrubbed = scrubSecrets(value, new WeakSet<object>()) as unknown;
+  const marked = isPlainObject(scrubbed) && scrubbed.truncated === false ? { ...scrubbed, truncated: true } : scrubbed;
+  return shrinkValue(marked, null, BLOB_FIT_BYTES);
+}
+
 // The blob must be written in the same transaction as the event; callers invoke capEventOutput inside it.
 export function capEventOutput(db: SqlDb, value: unknown): unknown {
   const raw = value ?? null;
@@ -70,20 +99,7 @@ export function capEventOutput(db: SqlDb, value: unknown): unknown {
     } catch {
       ref = null;
     }
-    if (typeof scrubbed === "string") return shrinkString(scrubbed, ref, EVENT_OUTPUT_CAP);
-    if (isPlainObject(scrubbed)) {
-      const out: Record<string, unknown> = { ...scrubbed };
-      if (byteLength(out) <= EVENT_OUTPUT_CAP) return out;
-      const fields = Object.entries(out)
-        .filter((e): e is [string, string] => typeof e[1] === "string")
-        .sort((a, b) => Buffer.byteLength(b[1], "utf8") - Buffer.byteLength(a[1], "utf8"));
-      for (const [key, s] of fields) {
-        const budget = EVENT_OUTPUT_CAP - byteLength({ ...out, [key]: "" }) + 2;
-        out[key] = shrinkString(s, ref, budget);
-        if (byteLength(out) <= EVENT_OUTPUT_CAP) return out;
-      }
-    }
-    return shrinkString(jsonText(scrubbed) ?? text, ref, EVENT_OUTPUT_CAP);
+    return shrinkValue(scrubbed, ref, EVENT_OUTPUT_CAP);
   } catch {
     return "\n[… output dropped; full output not stored]\n";
   }

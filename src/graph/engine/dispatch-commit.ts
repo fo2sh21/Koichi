@@ -5,7 +5,7 @@ import { hashCanonicalPath, toolOutputSource, type Reversibility, type ToolDef }
 import { recalledTaint, type TaintLookup } from "../../context/recall/taint.ts";
 import type { Verdict } from "../../gateway/gateway.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
-import { capEventOutput } from "./event-output-cap.ts";
+import { capEventOutput, fitOutputToBlob } from "./event-output-cap.ts";
 import { safeReadRun, withLogWriteRetry } from "./log-retry.ts";
 import { releaseActiveLeaseSafe } from "./outcomes.ts";
 import type { TranscriptItem } from "../../core/transcript.ts";
@@ -28,7 +28,8 @@ export function commitToolResult(input: {
   toolCallId: string | undefined;
   taintLookup?: TaintLookup;
 }): { resEv: LogEvent; external: boolean } | { result: ToolDispatchResult; earlyReturn: GraphRunOutcome } {
-  const { rc, def, verdict, nodeId, toolName, args, output, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId, taintLookup } = input;
+  const { rc, def, verdict, nodeId, toolName, args, effectiveReversibility, approvalToUse, proposalEventId, approvedEv, toolCallId, taintLookup } = input;
+  const output = fitOutputToBlob(input.output);
   const src = toolOutputSource(def, args);
   const external = src === "external" || recalledTaint(rc.db, rc.runId, toolName, args, taintLookup) !== null;
   const { db, opts, runId, stateMap } = rc;
