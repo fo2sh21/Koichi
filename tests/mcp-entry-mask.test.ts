@@ -177,6 +177,25 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     }
   });
 
+  test("masks the literal part of an Authorization template when a referenced variable is unset", () => {
+    const literal = ["Rt2", "AuthLitSecret", "8844"].join("");
+    const unset = "RT2_UNSET_VAR_XYZ";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        {
+          url: "https://api.example.test/mcp",
+          headers: { Authorization: `Bearer ${literal}-\${${unset}}` },
+        },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, {});
+    expect(mask(`leaked ${literal} here`)).toBe("leaked [REDACTED:VALUE] here");
+    expect(mask("a Bearer word stays readable")).toBe("a Bearer word stays readable");
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {
