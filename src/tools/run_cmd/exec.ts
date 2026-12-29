@@ -13,6 +13,7 @@ import { parseCommand, type ChainOp } from "./parse.ts";
 import { resolveExecutable } from "./resolve-exe.ts";
 import { resolveNodeBin } from "./node-bin.ts";
 import { vercelEnv } from "./vercel.ts";
+import { DEFAULT_STALL_SECONDS, DEFAULT_TIMEOUT_SECONDS, stallNote, timeoutNote, withNote } from "./limits.ts";
 
 export interface RunCmdResult {
   exitCode: number | null;
@@ -248,17 +249,17 @@ export async function executeChain(specs: StageSpec[], ops: ChainOp[], opts: Cha
   const finished = finishOutput(sink);
   const durationMs = Math.round(performance.now() - startedAt);
   if (stalled) {
-    const stallSeconds = Math.round(opts.stallMs / 1000);
     return {
       exitCode: null,
-      output: `${finished.output}[no output for ${stallSeconds}s; stopped]`,
+      output: withNote(finished.output, stallNote(Math.round(opts.stallMs / 1000))),
       truncated: finished.truncated,
       stalled: true,
       durationMs,
     };
   }
   if (timedOut) {
-    return { exitCode: null, output: finished.output, truncated: finished.truncated, timedOut: true, durationMs };
+    const output = withNote(finished.output, timeoutNote(Math.round(opts.timeoutMs / 1000)));
+    return { exitCode: null, output, truncated: finished.truncated, timedOut: true, durationMs };
   }
   return { exitCode, output: finished.output, truncated: finished.truncated, durationMs };
 }
@@ -296,8 +297,8 @@ export async function runRunCmd(args: unknown, ctx: ToolContext): Promise<RunCmd
     if (r.status === "escape" || r.status === "unreadable") throw new Error(`cwd escapes allowed roots: ${cwdInput}`);
     cwd = r.status === "ok" ? r.abs : r.candidateAbs;
   }
-  const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : 600;
-  const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : 120;
+  const timeoutSeconds = typeof rec.timeoutSeconds === "number" ? rec.timeoutSeconds : DEFAULT_TIMEOUT_SECONDS;
+  const stallSeconds = typeof rec.stallSeconds === "number" ? rec.stallSeconds : DEFAULT_STALL_SECONDS;
   const rawArgv = parsed.chain.stages.map((stage) => stage.argv);
   const baseEnv = { ...childEnv(ctx.projectRoot), ...scratchChildEnv(ctx), ...vercelEnv(rawArgv, ctx) };
   const specs = await hardenGitStageSpecs(
