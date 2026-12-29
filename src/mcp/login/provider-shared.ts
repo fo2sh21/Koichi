@@ -15,7 +15,12 @@ import {
   type LoginKeyRecord,
 } from "./identity.ts";
 import { withAsyncStateLock } from "./lock.ts";
-import { assertResourceMatchesServer, assertSafeLoginUrl, registerSecretFields } from "./urls.ts";
+import {
+  assertResourceMatchesServer,
+  assertSafeLoginUrl,
+  assertSameOriginEndpoint,
+  registerSecretFields,
+} from "./urls.ts";
 
 export const SILENT_LOGGER: SdkLogger = {};
 export const LOGIN_FETCH_TIMEOUT_MS = 30_000;
@@ -140,17 +145,28 @@ export function assertMetadataEndpoints(
   metadata: AuthorizationServerMetadata | undefined,
   allowLoopback: boolean,
   requireAuth = false,
+  authorizationServerUrl?: string | URL,
 ): void {
   if (!metadata) return;
+  const issuerRef = metadata.issuer ?? authorizationServerUrl;
+  const issuerUrl =
+    issuerRef !== undefined ? assertSafeLoginUrl(issuerRef, "The login server address", allowLoopback) : undefined;
   if (metadata.token_endpoint) {
-    assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint", allowLoopback);
+    const tokenUrl = assertSafeLoginUrl(metadata.token_endpoint, "The login server's token endpoint", allowLoopback);
+    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, tokenUrl);
   }
   if (metadata.registration_endpoint) {
-    assertSafeLoginUrl(metadata.registration_endpoint, "The login server's registration endpoint", allowLoopback);
+    const regUrl = assertSafeLoginUrl(
+      metadata.registration_endpoint,
+      "The login server's registration endpoint",
+      allowLoopback,
+    );
+    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, regUrl);
   }
   const revocationEndpoint = getRevocationEndpoint(metadata);
   if (revocationEndpoint) {
-    assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
+    const revUrl = assertSafeLoginUrl(revocationEndpoint, "The login server's logout endpoint", allowLoopback);
+    if (issuerUrl) assertSameOriginEndpoint(issuerUrl, revUrl);
   }
   if (requireAuth || metadata.authorization_endpoint) {
     assertSafeLoginUrl(metadata.authorization_endpoint, "The login page address", allowLoopback);
@@ -167,7 +183,7 @@ export async function discoverCheckedServerInfo(
     assertResourceMatchesServer(serverUrl, info.resourceMetadata.resource);
   }
   assertSafeLoginUrl(info.authorizationServerUrl, "The login server address", allowLoopback);
-  assertMetadataEndpoints(info.authorizationServerMetadata, allowLoopback);
+  assertMetadataEndpoints(info.authorizationServerMetadata, allowLoopback, false, info.authorizationServerUrl);
   return info;
 }
 

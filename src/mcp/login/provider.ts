@@ -23,6 +23,7 @@ import {
 import {
   assertResourceMatchesServer,
   assertSafeLoginUrl,
+  assertSameOriginEndpoint,
   assertUsableLoginValues,
   isLoopbackHostname,
   registerSecretFields,
@@ -129,11 +130,13 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       );
     }
 
+    const issuerUrl = assertSafeLoginUrl(issuerRecord.issuer, "The login server address", allowLoopback);
     const tokenEndpoint =
       info.authorizationServerMetadata?.token_endpoint ??
       issuerRecord.tokenEndpoint ??
       new URL("/token", info.authorizationServerUrl).href;
-    assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
+    const tokenEndpointUrl = assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
+    assertSameOriginEndpoint(issuerUrl, tokenEndpointUrl);
 
     const metadata = info.authorizationServerMetadata;
     const resource = info.resourceMetadata?.resource ?? issuerRecord.resource;
@@ -174,7 +177,17 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       refresh_token: renewed.refresh_token ?? issuerRecord.tokens.refresh_token,
       issuer: issuerRecord.issuer,
     };
-    const revocationEndpoint = getRevocationEndpoint(metadata);
+    const rawRevocationEndpoint = getRevocationEndpoint(metadata);
+    const revocationEndpoint = (() => {
+      if (!rawRevocationEndpoint) return undefined;
+      try {
+        const revUrl = assertSafeLoginUrl(rawRevocationEndpoint, "The login server's logout endpoint", allowLoopback);
+        assertSameOriginEndpoint(issuerUrl, revUrl);
+        return revUrl.href;
+      } catch {
+        return undefined;
+      }
+    })();
     const nextRecord: LoginIssuerRecord = {
       ...issuerRecord,
       tokens: stamped,

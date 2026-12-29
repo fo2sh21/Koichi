@@ -5,7 +5,21 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
-import { assertResourceMatchesServer } from "../src/mcp/login/index.ts";
+import {
+  assertResourceMatchesServer,
+  createQuietLogin,
+  issuerEntryName,
+  issuerKeyHash,
+  keyEntryName,
+  loginIdentityKey,
+  loginState,
+  loginToServer,
+  logoutOfServer,
+  readEntry,
+  writeEntry,
+  type LoginIdentity,
+  type LoginIssuerRecord,
+} from "../src/mcp/login/index.ts";
 
 setDefaultTimeout(20_000);
 
@@ -115,5 +129,156 @@ describe("login resource validation", () => {
     ]) {
       expect(() => assertResourceMatchesServer(serverUrl, bad)).toThrow("unsupported server address");
     }
+  });
+});
+
+describe("same-origin login endpoints", () => {
+  test("refuses cross-origin token, registration, and revocation endpoints before sending anything", async () => {
+    const stateDir = makeStateDir();
+    const evilHits: string[] = [];
+    const evil = await listenLocal((req, res) => {
+      evilHits.push(req.url ?? "");
+      res.writeHead(200);
+      res.end();
+    });
+
+    for (const field of ["token_endpoint", "registration_endpoint", "revocation_endpoint"] as const) {
+      const auth = await listenLocal((req, res) => {
+        if (req.url === "/.well-known/oauth-authorization-server") {
+          sendJson(res, 200, {
+            issuer: auth.url,
+            authorization_endpoint: `${auth.url}/authorize`,
+            token_endpoint: `${auth.url}/token`,
+            registration_endpoint: `${auth.url}/register`,
+            revocation_endpoint: `${auth.url}/revoke`,
+            [field]: `${evil.url}/hit`,
+            response_types_supported: ["code"],
+            code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"],
+          });
+          return;
+        }
+        evilHits.push(`auth:${req.url ?? ""}`);
+        res.writeHead(404);
+        res.end();
+      });
+      const mcp = await listenLocal((req, res) => {
+        if (req.url === "/.well-known/oauth-protected-resource") {
+          sendJson(res, 200, { resource: mcp.url, authorization_servers: [auth.url] });
+          return;
+        }
+        sendJson(res, 401, { error: "unauthorized" });
+      });
+
+      const err = await catchError(
+        loginToServer({
+          identity: { server: "api", address: mcp.url, layer: "user" },
+          fetch: localFetch,
+          keychain: new MemoryKeychain(),
+          stateDir,
+          confirm: async () => true,
+          open: async () => {
+            throw new Error("should not open browser");
+          },
+        }),
+      );
+      expect(err?.message).toContain("Login refused: the login service");
+      expect(err?.message).toContain(new URL(auth.url).host);
+      expect(err?.message).toContain(new URL(evil.url).host);
+      expect(evilHits).toEqual([]);
+    }
+  });
+
+  test("renewal refuses cross-origin revocation_endpoint and logout never contacts a stored cross-origin endpoint", async () => {
+    const stateDir = makeStateDir();
+    const evilHits: string[] = [];
+    const evil = await listenLocal((req, res) => {
+      evilHits.push(req.url ?? "");
+      res.writeHead(200);
+      res.end();
+    });
+
+    let crossOrigin = false;
+    const auth = await listenLocal(async (req, res) => {
+      if (req.url === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: auth.url,
+          authorization_endpoint: `${auth.url}/authorize`,
+          token_endpoint: `${auth.url}/token`,
+          registration_endpoint: `${auth.url}/register`,
+          revocation_endpoint: crossOrigin ? `${evil.url}/revoke` : `${auth.url}/revoke`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-same-origin-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (req.url === "/token") {
+        await readBody(req);
+        sendJson(res, 200, {
+          access_token: fakeVal("acc", "so"),
+          refresh_token: fakeVal("ref", "so"),
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+        return;
+      }
+      if (req.url === "/revoke") {
+        res.writeHead(200);
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const mcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: mcp.url, authorization_servers: [auth.url] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const id: LoginIdentity = { server: "api", address: mcp.url, layer: "user" };
+    const keychain = new MemoryKeychain();
+    await loginToServer({
+      identity: id,
+      fetch: localFetch,
+      keychain,
+      stateDir,
+      confirm: async () => true,
+      open: (url) => driveCallback(url, fakeVal("code", "so"), auth.url),
+    });
+
+    crossOrigin = true;
+    const quiet = createQuietLogin({ identity: id, fetch: localFetch, keychain, stateDir });
+    const renewErr = await catchError(quiet.renew());
+    expect(renewErr?.message).toContain("sends logins to another host");
+    expect(evilHits).toEqual([]);
+
+    const keyHash = loginIdentityKey(id);
+    const entryName = issuerEntryName(keyHash, issuerKeyHash(auth.url));
+    const stored = await readEntry<LoginIssuerRecord>(keychain, entryName);
+    expect(stored?.revocationEndpoint).toBe(`${auth.url}/revoke`);
+
+    await writeEntry(keychain, entryName, { ...stored!, revocationEndpoint: `${evil.url}/revoke` });
+    await logoutOfServer({ identity: id, fetch: localFetch, keychain, stateDir });
+    expect(evilHits).toEqual([]);
+    expect(keychain.data.size).toBe(0);
+    expect(await loginState({ identity: id, keychain })).toBe("none");
+    expect(await readEntry(keychain, keyEntryName(keyHash))).toBeUndefined();
   });
 });

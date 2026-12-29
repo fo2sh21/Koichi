@@ -27,6 +27,7 @@ import {
 } from "./provider.ts";
 import {
   assertSafeLoginUrl,
+  assertSameOriginEndpoint,
   isLoopbackHostname,
   registerSecretFields,
   scrubErrorMessage,
@@ -189,7 +190,9 @@ async function revokeBestEffort(
   if (!record.revocationEndpoint) return;
   let endpoint: URL;
   try {
+    const issuerUrl = assertSafeLoginUrl(record.issuer, "The login server address", allowLoopback);
     endpoint = assertSafeLoginUrl(record.revocationEndpoint, "The logout endpoint", allowLoopback);
+    assertSameOriginEndpoint(issuerUrl, endpoint);
   } catch {
     return;
   }

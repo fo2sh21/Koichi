@@ -36,6 +36,14 @@ export function assertSafeLoginUrl(raw: string | URL, what: string, allowLoopbac
   return url;
 }
 
+export function assertSameOriginEndpoint(issuerUrl: URL, endpointUrl: URL): void {
+  if (endpointUrl.origin !== issuerUrl.origin) {
+    const issuerHost = cleanMessageText(issuerUrl.host);
+    const otherHost = cleanMessageText(endpointUrl.host);
+    throw new Error(`Login refused: the login service ${issuerHost} sends logins to another host (${otherHost}).`);
+  }
+}
+
 export function assertResourceMatchesServer(serverUrl: URL, resource: string): URL {
   let parsed: URL;
   try {

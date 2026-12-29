@@ -66,7 +66,7 @@ A server that uses OAuth-style login is signed in with a command that needs a pe
 koichi mcp login docs
 ```
 
-Login refuses a server that is not in your config, is disabled, is a program server, is not approved yet (it says how to approve it), already has an `Authorization` header in its config, or when there is no system keychain on this computer. Nothing is sent to the server before approval.
+Login refuses a server that is not in your config, is disabled, is a program server, is not approved yet (it says how to approve it), already has an `Authorization` header in its config, or when there is no system keychain on this computer. Its token, registration and logout endpoints must be on the same host and port as the login service. Nothing is sent to the server before approval.
 
 Before anything is opened, `koichi mcp login` shows the server's host and the login page's host, one per line, in ASCII `xn--` form, cleaned of control characters. It then asks before opening your browser. Pressing Ctrl+C ends it cleanly. No access or refresh token is ever printed. If the browser cannot be opened, it says so and prints the login address, which works once, for you to open in a browser on this computer.
 

@@ -150,7 +150,7 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
     },
     saveDiscoveryState(state: OAuthDiscoveryState) {
       assertSafeLoginUrl(state.authorizationServerUrl, "The login server address", allowLoopback);
-      assertMetadataEndpoints(state.authorizationServerMetadata, allowLoopback, true);
+      assertMetadataEndpoints(state.authorizationServerMetadata, allowLoopback, true, state.authorizationServerUrl);
       discovery = state;
     },
     discoveryState() {
