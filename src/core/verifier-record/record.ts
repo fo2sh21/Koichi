@@ -44,16 +44,24 @@ function previousCount(db: Database, runId: string, command: string | undefined)
   return undefined;
 }
 
-function touched(db: Database, runId: string, rootReal: string, registry: ToolRegistry, stateDir?: string): Set<string> {
+function touched(
+  db: Database,
+  runId: string,
+  rootReal: string,
+  registry: ToolRegistry,
+  stateDir?: string,
+): { paths: Set<string>; unknownAll: boolean } {
   const out = new Set<string>();
+  let unknownAll = false;
   try {
-    const { writes } = collectLoggedWrites(db, [runId], 0, { projectRoot: rootReal, stateDir, registry });
-    for (const w of writes.values()) {
+    const res = collectLoggedWrites(db, [runId], 0, { projectRoot: rootReal, stateDir, registry });
+    if (res.unknownAll) unknownAll = true;
+    for (const w of res.writes.values()) {
       const rel = relative(rootReal, w.abs);
       if (rel && !rel.startsWith("..")) out.add(rel.split(sep).join("/"));
     }
   } catch {}
-  return out;
+  return { paths: out, unknownAll };
 }
 
 export function buildVerifierRecord(
@@ -65,8 +73,12 @@ export function buildVerifierRecord(
   const now = testSuiteFingerprint(opts.stateDir, opts.treeRef, globs);
   const baseRef = baseTree(db, runId) ?? opts.treeRef;
   const base = baseRef === opts.treeRef ? now : testSuiteFingerprint(opts.stateDir, baseRef, globs);
+  const t = touched(db, runId, opts.rootReal, opts.registry, opts.stateDir);
+  const touchedPaths = t.unknownAll
+    ? new Set([...base.files.map((f) => f.path), ...now.files.map((f) => f.path), ...t.paths])
+    : t.paths;
   const cmp = compareTestSuites(opts.stateDir, base, now, {
-    touchedPaths: touched(db, runId, opts.rootReal, opts.registry, opts.stateDir),
+    touchedPaths,
     prevCount: previousCount(db, runId, opts.input.command),
     count: opts.input.counts?.total,
   });
