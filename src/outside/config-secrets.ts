@@ -77,7 +77,7 @@ function basicSecretParts(rest: string): string[] {
 }
 
 export function headerSecretParts(value: string): string[] {
-  const match = /^(\S+)\s+(\S.*)$/.exec(value.trim());
+  const match = /^([A-Za-z][\w-]*)\s+(\S.*)$/.exec(value.trim());
   if (!match) return [];
   const rest = match[2]!.trim();
   if (!rest) return [];
