@@ -40,7 +40,7 @@ export interface InspectOptions {
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py|bash|sh|zsh|pwsh|powershell|tsx|ts-node)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
 // A program can load a script, library or settings file named anywhere in its arguments, so these never count as data.
-const CODE_FILE = /\.(?:[cm]?[jt]sx?|py[wzco]?|rb|pl|pm|php|lua|sh|bash|zsh|fish|ps[md]?1|bat|cmd|com|exe|dll|so|dylib|node|wasm|jar|war|class|whl|ya?ml|toml|ini|conf|cfg|env)$|\.so\.[\d.]+$|(?:^|[\\/])\.env[^\\/]*$/i;
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py[wzco]?|rb|pl|pm|php|lua|sh|bash|zsh|fish|ps[md]?1|bat|cmd|com|exe|dll|so|dylib|node|wasm|jar|war|class|whl|ya?ml|toml|ini|conf|cfg|env|vbs|vbe|wsf|wsh|hta|scr|awk|tcl|reg|npmrc|pypirc|gitconfig)$|\.so\.[\d.]+$|(?:^|[\\/])\.env[^\\/]*$/i;
 
 function startsWithShebang(abs: string): boolean {
   let fd: number | undefined;
@@ -53,6 +53,17 @@ function startsWithShebang(abs: string): boolean {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+function isCodeFile(abs: string): boolean {
+  if (CODE_FILE.test(abs) || startsWithShebang(abs)) return true;
+  let real: string;
+  try {
+    real = realpathSync(abs);
+  } catch {
+    return false;
+  }
+  return real !== abs && (CODE_FILE.test(real) || startsWithShebang(real));
 }
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
@@ -274,7 +285,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     dataSeen.add(label);
   };
   const addFile = (label: string, abs: string, code = false): void => {
-    if (!code && ignoreData && !CODE_FILE.test(abs) && !startsWithShebang(abs)) return noteData(label);
+    if (!code && ignoreData && !isCodeFile(abs)) return noteData(label);
     if (!code && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;

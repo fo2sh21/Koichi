@@ -206,7 +206,7 @@ export function createSessionMcp(opts: McpWiringOverrides & {
 
   const sync = (config: McpConfig): boolean => {
     if (closed) return false;
-    const source = process.env;
+    const source = opts.env ?? process.env;
     registerMcpConfigSecrets(config, source, (entry) =>
       isMcpEntryApproved(entry, opts.stateDir, opts.projectRoot, source),
     );

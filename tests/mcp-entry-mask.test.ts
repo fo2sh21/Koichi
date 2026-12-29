@@ -78,6 +78,69 @@ describe("mcpEntryMasker hides configured values in display text", () => {
     expect(mask("nothing hidden here")).toBe("nothing hidden here");
   });
 
+  test("masks bare query parts and fragments, raw and decoded", () => {
+    const bare = ["BarePart", "Mask", "1234"].join("-");
+    const fragPlain = "Frag Mask Value";
+    const fragEncoded = encodeURIComponent(fragPlain);
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: `https://api.example.test/mcp?${bare}#${fragEncoded}` },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    for (const value of [bare, fragEncoded, fragPlain]) {
+      expect(mask(`seen ${value} here`)).not.toContain(value);
+    }
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+  });
+
+  test("masks every decoded form of a multi-encoded query value", () => {
+    const inner = "double mask value";
+    const once = encodeURIComponent(inner);
+    const twice = encodeURIComponent(once);
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        { url: `https://api.example.test/mcp?k=${twice}` },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry);
+    for (const value of [inner, once, twice]) expect(mask(`seen ${value} here`)).not.toContain(value);
+    expect(mask("ordinary words stay readable")).toBe("ordinary words stay readable");
+  });
+
+  test("masks scheme parts and Basic credentials for any header without masking the scheme word", () => {
+    const password = "MaskPass987654";
+    const basicPayload = Buffer.from(`maskuser:${password}`, "utf8").toString("base64");
+    const tokenPart = "MaskToken-5566778899";
+    const templatePart = "TemplateToken-1122334455";
+    const entry = {
+      item: outsideItem(
+        "mcp-server",
+        "api",
+        {
+          url: "https://api.example.test/mcp",
+          headers: {
+            "Proxy-Authorization": `Basic ${basicPayload}`,
+            "X-Auth": `Token ${tokenPart}`,
+            "X-Template": "Token ${MASK_TEMPLATE_VAR}",
+          },
+        },
+        { layer: "project", definedIn: ".koichi/config.json", projectRoot: "/tmp/project" },
+      ),
+    };
+    const mask = mcpEntryMasker(entry, { MASK_TEMPLATE_VAR: templatePart });
+    for (const value of [basicPayload, `maskuser:${password}`, password, tokenPart, templatePart]) {
+      expect(mask(`seen ${value} here`)).not.toContain(value);
+    }
+    expect(mask("Basic and Token words stay")).toBe("Basic and Token words stay");
+  });
+
   test("env values of a command server stay masked", () => {
     const supplied = "Supplied-Env-77889900";
     const entry = {

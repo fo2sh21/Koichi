@@ -79,6 +79,24 @@ describe("MCP config servers with an address", () => {
     expect(oldalone).toContain("old SSE connection is not supported");
   });
 
+  test("sse in any letter case gets the old-SSE refusal while normal types still load", () => {
+    for (const value of ["SSE", "Sse", "sSe"]) {
+      const parsed = parse({
+        old: { url: "https://example.test/mcp", type: value },
+        oldalone: { type: value },
+      });
+      expect(parsed.servers).toEqual([]);
+      expect(parsed.errors).toHaveLength(2);
+      for (const error of parsed.errors) expect(error).toContain("old SSE connection is not supported");
+    }
+    const good = parse({
+      http: { url: "https://example.test/mcp", type: "http" },
+      stdio: { command: "node", type: "stdio" },
+    });
+    expect(good.errors).toEqual([]);
+    expect(good.servers.map((s) => s.item.name)).toEqual(["http", "stdio"]);
+  });
+
   test("url refusals name the server and never echo the query string", () => {
     const marker = ["query", "private", "77665544"].join("-");
     const parsed = parse({

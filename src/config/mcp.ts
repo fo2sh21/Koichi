@@ -4,6 +4,7 @@ import { APP_DIR } from "../core/app-name.ts";
 import { MCP_NAME_SEPARATOR, type McpConfig, type McpServerEntry } from "../mcp/types.ts";
 import { registerLoadedSecret } from "../core/scrub.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
 import { envWithoutRoots, inspectItem } from "../outside/inspect.ts";
 import {
   OUTSIDE_ITEM_NAME,
@@ -171,7 +172,7 @@ export function parseMcpConfig(
           errors.push(`${where}: type "http" needs a url`);
           continue;
         }
-      } else if (typeValue === "sse") {
+      } else if (typeof typeValue === "string" && typeValue.toLowerCase() === "sse") {
         if (hasCommand) {
           warnings.push(`operator config ${path}: unknown key "mcp.servers.${name}.type" ignored`);
         } else {
@@ -346,41 +347,13 @@ export function registerMcpConfigSecrets(
   }
 }
 
-function registerHeaderValue(name: string, filled: string): void {
+function registerHeaderValue(filled: string): void {
   registerLoadedSecret(filled);
-  if (name.toLowerCase() !== "authorization") return;
-  const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
-  if (match) registerLoadedSecret(match[1]!.trim());
+  for (const part of headerSecretParts(filled)) registerLoadedSecret(part);
 }
 
 function registerUrlQueryValues(url: string): void {
-  let search: string;
-  try {
-    search = new URL(url).search;
-  } catch {
-    return;
-  }
-  if (search.length <= 1) return;
-  for (const part of search.slice(1).split("&")) {
-    if (!part) continue;
-    const eq = part.indexOf("=");
-    const raw = eq < 0 ? part : part.slice(eq + 1);
-    if (!raw) continue;
-    registerLoadedSecret(raw);
-    const decoded = (value: string): string | undefined => {
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return undefined;
-      }
-    };
-    const plain = decoded(raw.replace(/\+/g, " "));
-    if (plain !== undefined) registerLoadedSecret(plain);
-    if (raw.includes("+")) {
-      const plusKept = decoded(raw);
-      if (plusKept !== undefined) registerLoadedSecret(plusKept);
-    }
-  }
+  for (const value of urlSecretValues(url)) registerLoadedSecret(value);
 }
 
 function registerTemplate(raw: string, source: Readonly<Record<string, string | undefined>>, onFilled: (value: string) => void): void {
@@ -398,8 +371,6 @@ export function registerMcpEntrySecrets(
   source: Readonly<Record<string, string | undefined>> = process.env,
 ): void {
   for (const raw of Object.values(entry.item.env)) registerTemplate(raw, source, registerLoadedSecret);
-  for (const [name, raw] of Object.entries(entry.item.headers)) {
-    registerTemplate(raw, source, (filled) => registerHeaderValue(name, filled));
-  }
+  for (const raw of Object.values(entry.item.headers)) registerTemplate(raw, source, registerHeaderValue);
   if (entry.item.run.type === "http") registerUrlQueryValues(entry.item.run.url);
 }

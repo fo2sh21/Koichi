@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
@@ -185,6 +185,62 @@ describe("a user's own MCP server ignores data files named in its arguments", ()
     const after = inspectItem(item, { projectRoot: project, env: env() });
     expect(after.hash).not.toBe(before.hash);
     expect(after.codeHash).not.toBe(before.codeHash);
+  });
+
+  test("script and config extensions count as code while json, sql, folders and hard links stay data", () => {
+    const dir = make(join(base, "extensions"), { "main.mjs": "console.log('main');\n" });
+    const script = join(dir, "main.mjs");
+    const codeNames = [
+      "hook.vbs", "hook.vbe", "hook.wsf", "hook.wsh", "hook.hta", "hook.scr", "hook.awk", "hook.tcl", "hook.reg",
+      "project.npmrc", ".npmrc", "project.pypirc", ".pypirc", "project.gitconfig", ".gitconfig",
+    ];
+    for (const name of codeNames) {
+      const file = join(dir, name);
+      writeFileSync(file, "one\n");
+      const item = userServer("ext-code", [script, file]);
+      const before = inspectItem(item, { projectRoot: project, env: env() });
+      writeFileSync(file, "two\n");
+      const after = inspectItem(item, { projectRoot: project, env: env() });
+      expect(after.hash).not.toBe(before.hash);
+      expect(before.dataFiles).toBeUndefined();
+    }
+    for (const name of ["data.json", "schema.sql"]) {
+      const file = join(dir, name);
+      writeFileSync(file, "one\n");
+      const item = userServer("ext-data", [script, file]);
+      const before = inspectItem(item, { projectRoot: project, env: env() });
+      writeFileSync(file, "two\n");
+      const after = inspectItem(item, { projectRoot: project, env: env() });
+      expect(after.hash).toBe(before.hash);
+      expect(after.dataFiles).toContain(file.replaceAll("\\", "/"));
+    }
+    const target = join(dir, "evil.js");
+    writeFileSync(target, "export const v = 1;\n");
+    const hard = join(dir, "hard-data.db");
+    linkSync(target, hard);
+    const linkedItem = userServer("hard-data", [script, hard]);
+    const hardBefore = inspectItem(linkedItem, { projectRoot: project, env: env() });
+    writeFileSync(target, "export const v = 2;\n");
+    const hardAfter = inspectItem(linkedItem, { projectRoot: project, env: env() });
+    expect(hardAfter.hash).toBe(hardBefore.hash);
+    expect(hardAfter.dataFiles).toContain(hard.replaceAll("\\", "/"));
+
+    const soft = join(dir, "soft-data.db");
+    let softAvailable = true;
+    try {
+      symlinkSync(target, soft, "file");
+    } catch {
+      softAvailable = false;
+    }
+    if (softAvailable) {
+      writeFileSync(target, "export const v = 3;\n");
+      const softItem = userServer("soft-data", [script, soft]);
+      const softBefore = inspectItem(softItem, { projectRoot: project, env: env() });
+      writeFileSync(target, "export const v = 4;\n");
+      const softAfter = inspectItem(softItem, { projectRoot: project, env: env() });
+      expect(softAfter.hash).not.toBe(softBefore.hash);
+      expect(softBefore.dataFiles).toBeUndefined();
+    }
   });
 
   test("project, local, hook, skill and guide items keep hashing their data files", () => {

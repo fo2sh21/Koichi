@@ -164,6 +164,57 @@ describe("configured MCP env values are registered with the scrubber when the co
     expect(scrubStringWithFlag(`mentions ${value} here`).out).not.toContain(value);
   });
 
+  test("opts.env values are taught in createMcpSet and SessionMcp.sync", async () => {
+    const { stateDir, projectRoot, userConfig } = scratch("mcp-opts-env-");
+    const varName = "MCP_OPTS_ENV_TEST_VAR";
+    const saved = process.env[varName];
+    delete process.env[varName];
+    const tokA = ["OptsEnvHeader", "11223344"].join("-");
+    const tokB = ["SessionSyncHeader", "55667788"].join("-");
+    const configFor = (value: string) => {
+      writeFileSync(
+        userConfig,
+        JSON.stringify({ mcp: { servers: { remote: { url: "https://example.test/mcp", headers: { Authorization: `Bearer \${${varName}}` } } } } }),
+        "utf8",
+      );
+      return loadMcpConfigForProject(stateDir, projectRoot, { userPath: userConfig, warnings: [] });
+    };
+    try {
+      const approvals = new OutsideApprovals(stateDir);
+      const launcher = new OutsideLauncher({ stateDir, approvals });
+      const set = createMcpSet({
+        config: configFor(tokA),
+        stateDir,
+        projectRoot,
+        approvals,
+        launcher,
+        store: openDefinitionStore(stateDir),
+        allowed: openAllowedTools(stateDir),
+        env: { [varName]: tokA },
+      });
+      try {
+        expect(scrubStringWithFlag(`leak ${tokA} here`).out).not.toContain(tokA);
+      } finally {
+        await set.close();
+      }
+      const session = createSessionMcp({
+        stateDir,
+        projectRoot,
+        config: { servers: [], showInFull: [], errors: [] },
+        env: { [varName]: tokB },
+      });
+      try {
+        session.sync(configFor(tokB));
+        expect(scrubStringWithFlag(`leak ${tokB} here`).out).not.toContain(tokB);
+      } finally {
+        await session.close();
+      }
+    } finally {
+      if (saved === undefined) delete process.env[varName];
+      else process.env[varName] = saved;
+    }
+  });
+
   test("a short env value is left alone, matching the start-time rule", () => {
     const { base, projectRoot, userConfig } = scratch("mcp-env-short-");
     const short = "abc1234";

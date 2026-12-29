@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseMcpConfig, registerMcpConfigSecrets, registerMcpEntrySecrets } from "../src/config/mcp.ts";
 import { scrubStringWithFlag } from "../src/core/scrub.ts";
+import { buildHeaders, cleanHttpText } from "../src/mcp/http-helpers.ts";
 
 function parseServer(raw: Record<string, unknown>, layer: "user" | "project" | "local" = "user") {
   const parsed = parseMcpConfig("config.json", { servers: { remote: raw } }, [], layer);
@@ -37,6 +38,73 @@ describe("scrubber values from headers and addresses", () => {
     expect(hidden(`text ${queryPlain} text`, queryPlain)).toBe(true);
     expect(hidden(`text ${queryEncoded} text`, queryEncoded)).toBe(true);
     expect(hidden(`text BareQuery${"78123456"} text`, `BareQuery${"78123456"}`)).toBe(true);
+  });
+
+  test("teaches bare query parts and fragments, raw and decoded", () => {
+    const bare = ["BareQuery", "Secret", "12345678"].join("");
+    const fragPlain = ["Frag", "Secret", "87654321"].join(" ");
+    const fragEncoded = encodeURIComponent(fragPlain);
+    const entry = parseServer({ url: `https://example.test/mcp?${bare}&x=1#${fragEncoded}` });
+    registerMcpEntrySecrets(entry, {});
+    expect(hidden(`text ${bare} text`, bare)).toBe(true);
+    expect(hidden(`text ${fragEncoded} text`, fragEncoded)).toBe(true);
+    expect(hidden(`text ${fragPlain} text`, fragPlain)).toBe(true);
+    expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
+  });
+
+  test("teaches every decoded form of a multi-encoded query value and stops at malformed input", () => {
+    const inner = "rt double value 4455";
+    const once = encodeURIComponent(inner);
+    const twice = encodeURIComponent(once);
+    const malformed = "%E0%A4%A";
+    const entry = parseServer({ url: `https://example.test/mcp?k=${twice}&bad=${malformed}` });
+    registerMcpEntrySecrets(entry, {});
+    expect(hidden(`text ${inner} text`, inner)).toBe(true);
+    expect(hidden(`text ${once} text`, once)).toBe(true);
+    expect(hidden(`text ${twice} text`, twice)).toBe(true);
+    expect(hidden(`text ${malformed} text`, malformed)).toBe(true);
+    expect(scrubStringWithFlag("ordinary words stay readable").out).toBe("ordinary words stay readable");
+  });
+
+  test("teaches scheme parts for any header, Basic user and password, but never the scheme word", () => {
+    const user = "rtuser";
+    const password = "rtpass987654";
+    const basicPayload = Buffer.from(`${user}:${password}`, "utf8").toString("base64");
+    const tokenPart = ["ProxyTok", "5566778899"].join("-");
+    const entry = parseServer({
+      url: "https://example.test/mcp",
+      headers: {
+        "Proxy-Authorization": `Basic ${basicPayload}`,
+        "X-Auth": `Token ${tokenPart}`,
+        "X-Plain": "singlewordsecret99",
+        "User-Agent": "Mozilla Firefox",
+      },
+    });
+    registerMcpEntrySecrets(entry, {});
+    for (const value of [basicPayload, `${user}:${password}`, password, tokenPart, "singlewordsecret99"]) {
+      expect(hidden(`text ${value} text`, value)).toBe(true);
+    }
+    expect(scrubStringWithFlag("Basic Token Firefox Mozilla stay").out).toBe("Basic Token Firefox Mozilla stay");
+    const built = buildHeaders(entry.item, {});
+    for (const value of [basicPayload, `${user}:${password}`, password, tokenPart]) {
+      expect(built.secretValues).toContain(value);
+    }
+    expect(built.secretValues).not.toContain("Basic");
+    expect(built.secretValues).not.toContain("Token");
+    expect(built.secretValues).not.toContain("Mozilla");
+  });
+
+  test("cleanHttpText strips query values of four or more characters, also decoded", () => {
+    const short = "s3cr7";
+    const deep = "deep value 4455";
+    const url = new URL(`https://example.test/mcp?key=${short}&q=${encodeURIComponent(encodeURIComponent(deep))}`);
+    const out = cleanHttpText(`bad ${short} and ${deep} rejected`, url, new Set(), 500);
+    expect(out).not.toContain(short);
+    expect(out).not.toContain(deep);
+    expect(out).toContain("bad");
+    expect(out).toContain("rejected");
+    const legit = cleanHttpText("ordinary message ok", new URL("https://example.test/mcp?x=1"), new Set(), 500);
+    expect(legit).toBe("ordinary message ok");
   });
 
   test("a short header value is left alone, matching the env rule", () => {

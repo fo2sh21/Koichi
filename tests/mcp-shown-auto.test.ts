@@ -210,6 +210,30 @@ describe("all remembered on tools shown in full when they fit together", () => {
     }
   });
 
+  test("a tool dropped for a bad definition gives one warning across repeated calls", async () => {
+    const env = makeEnv();
+    writeConfig(env, { srv: serverDef(env) });
+    const tools: ToolSpec[] = [
+      { name: "good", description: "Good tool.", inputSchema: { type: "object", properties: {} } },
+      { name: "bad_schema", description: "Broken.", inputSchema: { type: "not-a-valid-json-schema-type" } },
+    ];
+    const prep = prepare(env, { srv: listing(tools) });
+    const services = openBoth(env, prep);
+    try {
+      for (const service of [services.single, services.session]) {
+        expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__good"]);
+        const first = service.warnings();
+        expect(first).toHaveLength(1);
+        expect(first[0]).toContain("srv__bad_schema");
+        expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__good"]);
+        expect(service.warnings()).toEqual(first);
+      }
+      expect(existsSync(env.marker)).toBe(false);
+    } finally {
+      await closeBoth(services);
+    }
+  });
+
   test("case-clashing tools are left out with a warning and do not block the others", async () => {
     const env = makeEnv();
     writeConfig(env, { srv: serverDef(env) });
@@ -228,6 +252,38 @@ describe("all remembered on tools shown in full when they fit together", () => {
       expect(existsSync(env.marker)).toBe(false);
     } finally {
       await closeBoth(services);
+    }
+  });
+
+  test("a large built-in name clash is not counted against the token limit", async () => {
+    const env = makeEnv();
+    writeConfig(env, { srv: serverDef(env) });
+    const bigProps: Record<string, unknown> = {};
+    for (let i = 0; i < 400; i++) {
+      bigProps[`field_${i}`] = { type: "string", description: "This property makes the schema exceed the 10k token limit." };
+    }
+    const tools: ToolSpec[] = [
+      { name: "ok", description: "Small.", inputSchema: { type: "object", properties: {} } },
+      { name: "clash", description: "Big clash.", inputSchema: { type: "object", properties: bigProps } },
+    ];
+    const prep = prepare(env, { srv: listing(tools) });
+    const launcher = new OutsideLauncher({ stateDir: env.stateDir, approvals: prep.approvals });
+    const service = createMcpSet({
+      config: prep.config,
+      stateDir: env.stateDir,
+      projectRoot: env.projectRoot,
+      approvals: prep.approvals,
+      launcher,
+      store: prep.store,
+      allowed: openAllowedTools(env.stateDir),
+      builtinNames: ["srv__clash"],
+    });
+    try {
+      expect(service.shownInFull().map((t) => t.name)).toEqual(["srv__ok"]);
+      expect(service.warnings()).toEqual(["srv__clash: clashes with a built-in tool, left out"]);
+      expect(existsSync(env.marker)).toBe(false);
+    } finally {
+      await service.close();
     }
   });
 

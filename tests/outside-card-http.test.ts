@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { itemCard } from "../src/outside/card.ts";
+import { inspectItem } from "../src/outside/inspect.ts";
 import { outsideItem, type OutsideItem } from "../src/outside/item.ts";
 
 const HTTP_LAST_LINE = "Koichi sends it what the model gives to its tools, and cannot check the code that runs there.";
@@ -67,6 +68,20 @@ describe("the card of a server with an address shows its host first", () => {
     expect(lines[hostAt]).toBe("Host: value hidden");
     expect(lines[hostAt + 1]).toStartWith("Warning: part of this is hidden");
     expect(lines.join("\n")).not.toContain(hiddenHost);
+  });
+
+  test("hides a bare query part and the fragment on the card without changing the hash", () => {
+    const bare = ["Bare", "Query", "88776655"].join("");
+    const fragment = ["Frag", "Part", "44332211"].join("");
+    const item = remote(`https://example.com/mcp?key=plainval&${bare}#${fragment}`);
+    const lines = itemCard(item, approvals, { projectRoot: base }).lines;
+    const address = lines.find((line) => line.startsWith("Address:"))!;
+    expect(address).toBe("Address: https://example.com/mcp?key=value hidden&value hidden#value hidden");
+    expect(address).not.toContain(bare);
+    expect(address).not.toContain(fragment);
+    expect(address).not.toContain("plainval");
+    const card = itemCard(item, approvals, { projectRoot: base });
+    expect(card.hash).toBe(inspectItem(item, { projectRoot: base }).hash);
   });
 
   test("a crafted item with an unparsable address still shows its address and last line", () => {

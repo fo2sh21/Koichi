@@ -100,4 +100,14 @@ describe("outside items with an address", () => {
       expect(refusal({ url: "https://example.test/mcp", headers: { [name]: marker } })).toContain("bad name");
     }
   });
+
+  test("a bad header name is not echoed in the refusal and a normal header still loads", () => {
+    const marker = ["pasted", "private", "77889900"].join("-");
+    for (const name of [`${marker} value`, `${marker}:name`, `${marker}\tvalue`]) {
+      const message = refusal({ url: "https://example.test/mcp", headers: { [name]: "x" } });
+      expect(message).toContain("header has a bad name");
+      expect(message).not.toContain(marker);
+    }
+    expect(item({ url: "https://example.test/mcp", headers: { "X-Good-Name": "allowed" } }).headers).toEqual({ "X-Good-Name": "allowed" });
+  });
 });

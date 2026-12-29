@@ -1,3 +1,4 @@
+import { headerSecretParts, urlSecretValues } from "../outside/config-secrets.ts";
 import { fillReferences, referencedVariables } from "../outside/item.ts";
 import type { McpRemembered, McpResourceInfo, McpServerEntry, McpToolDefinition, McpToolHints } from "./types.ts";
 
@@ -37,29 +38,17 @@ function addTemplateValues(raw: string, source: Readonly<Record<string, string |
   }
 }
 
-function addUrlQueryValues(url: string, add: (value: string | undefined) => void): void {
-  let search: string;
-  try {
-    search = new URL(url).search;
-  } catch {
-    return;
+function addUrlSecretValues(url: string, add: (value: string | undefined) => void): void {
+  for (const value of urlSecretValues(url)) add(value);
+}
+
+function addHeaderTemplate(raw: string, source: Readonly<Record<string, string | undefined>>, add: (value: string | undefined) => void): void {
+  const scheme = /^(\S+)\s/.exec(raw)?.[1];
+  for (const part of raw.split(REFERENCE_PART)) {
+    if (part.length > 0 && !REFERENCE_ONLY.test(part) && part.trim() !== scheme) add(part);
   }
-  if (search.length <= 1) return;
-  for (const part of search.slice(1).split("&")) {
-    if (!part) continue;
-    const eq = part.indexOf("=");
-    const raw = eq < 0 ? part : part.slice(eq + 1);
-    if (!raw) continue;
-    add(raw);
-    const decoded = (value: string): string | undefined => {
-      try {
-        return decodeURIComponent(value);
-      } catch {
-        return undefined;
-      }
-    };
-    add(decoded(raw.replace(/\+/g, " ")));
-    if (raw.includes("+")) add(decoded(raw));
+  for (const name of referencedVariables(raw)) {
+    add(Object.hasOwn(source, name) ? source[name] : undefined);
   }
 }
 
@@ -81,20 +70,19 @@ export function mcpEntryMasker(
       for (const variable of referencedVariables(raw)) {
         add(Object.hasOwn(source, variable) ? source[variable] : undefined);
       }
-      let filled: string | undefined;
-      try {
-        filled = fillReferences(raw, source);
-      } catch {}
-      if (filled !== undefined) {
-        add(filled);
-        const match = /^\S+\s+(\S.*)$/.exec(filled.trim());
-        if (match) add(match[1]!.trim());
-      }
     } else {
-      addTemplateValues(raw, source, add);
+      addHeaderTemplate(raw, source, add);
+    }
+    let filled: string | undefined;
+    try {
+      filled = fillReferences(raw, source);
+    } catch {}
+    if (filled !== undefined) {
+      add(filled);
+      for (const part of headerSecretParts(filled)) add(part);
     }
   }
-  if (entry.item.run.type === "http") addUrlQueryValues(entry.item.run.url, add);
+  if (entry.item.run.type === "http") addUrlSecretValues(entry.item.run.url, add);
   const forms = new Set<string>();
   for (const value of values) for (const form of encodeForms(value, minChars)) forms.add(form);
   if (forms.size === 0) return (text) => text;

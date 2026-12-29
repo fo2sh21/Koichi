@@ -276,16 +276,26 @@ function addressLine(raw: string, redactor: Redactor): Shown {
   const pathname = keep(url.pathname);
   const shownQuery = url.search.length > 1
     ? "?" + url.search.slice(1).split("&").map((part) => {
+        if (part.length === 0) return "";
         const eq = part.indexOf("=");
-        if (eq < 0) return keep(part);
+        if (eq < 0) {
+          const value = maskedQueryValue(part, redactor);
+          if (value.hidden) hidden = true;
+          return value.text;
+        }
         const key = keep(part.slice(0, eq));
         const value = maskedQueryValue(part.slice(eq + 1), redactor);
         if (value.hidden) hidden = true;
         return `${key}=${value.text}`;
       }).join("&")
     : "";
-  const hash = keep(url.hash);
-  return { text: `${protocol}//${credentials}${host}${pathname}${shownQuery}${hash}`, hidden };
+  let shownHash = "";
+  if (url.hash.length > 1) {
+    const value = maskedQueryValue(url.hash.slice(1), redactor);
+    if (value.hidden) hidden = true;
+    shownHash = `#${value.text}`;
+  }
+  return { text: `${protocol}//${credentials}${host}${pathname}${shownQuery}${shownHash}`, hidden };
 }
 
 function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor): CardLine[] {
