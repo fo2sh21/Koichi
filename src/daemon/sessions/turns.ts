@@ -13,7 +13,7 @@ import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
 import { createSessionMcp, loadMcpConfigForProject, reportMcpWarnings } from "../../runtime/mcp-home.ts";
 import { openEngineHooksForProject } from "../../runtime/hooks-home.ts";
-import { hookWarningSetFor, notifyQuestion, notifyTurnDone } from "./hook-turns.ts";
+import { abortSessionSettleJanitor, hookWarningSetFor, notifyQuestion, notifyTurnDone, settleAndNotifyTurnDone } from "./hook-turns.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
 import type { OutsideApprovals } from "../../outside/approvals.ts";
@@ -408,7 +408,13 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
     }
   }
   if (!restored && outcome.status !== "interrupted" && !turn.controller.signal.aborted && !turn.stopping && session.turn === null && session.steerQueue.length === 0) {
-    notifyTurnDone(session, turn.execBase.hooks, outcome.status);
+    const turnMode = turn.execBase.mode === "plan" ? "plan" : "build";
+    const nowMode = execMode(session);
+    settleAndNotifyTurnDone(deps, session, turn.execBase.hooks, runId, outcome.status, {
+      mode: turnMode === "plan" || nowMode === "plan" ? "plan" : "build",
+      allowedRoots: turn.execBase.outsideRootPolicy?.allowedRoots,
+      harnessRoot: turn.execBase.harnessRoot,
+    });
   }
   if (failed) throw failure;
 }
@@ -553,7 +559,10 @@ export async function stopAllTurns(sessions: SessionStore, timeoutMs: number): P
 export function interruptTurn(deps: SessionDeps, sessionId: string): void {
   const session = requireSession(deps, sessionId);
   const turn = session.turn;
-  if (!turn) throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
+  if (!turn) {
+    if (abortSessionSettleJanitor(session)) return;
+    throw jsonRpcError(ERROR_CODES.invalid_state, `no turn is running for session ${sessionId}`);
+  }
   turn.controller.abort();
   if (turn.phase === "waiting" && runStatus(deps.db, turn.runId) === "paused") {
     endPausedRun(deps, turn.runId, { reason: "interrupted" }, "user");

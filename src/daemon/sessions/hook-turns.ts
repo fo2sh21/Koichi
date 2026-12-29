@@ -1,12 +1,24 @@
+import { appendEvent } from "../../core/event-log.ts";
+import { acquireWorkspaceLease, releaseWorkspaceLease, WorkspaceLeaseConflictError } from "../../core/lease.ts";
 import type { EngineHooks } from "../../graph/engine/hook-guard.ts";
+import { recordJanitorChanges, takeJanitorPreSnapshot } from "../../graph/engine/hook-janitor-record.ts";
+import { runJanitors, type JanitorResult } from "../../hooks/janitor.ts";
 import { sendNotify, type NotifyEvent } from "../../hooks/notify.ts";
 import { HOOK_MAX_TIMEOUT_MS, type NotifyMoment } from "../../hooks/types.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import { warnUnapprovedHooks } from "../../runtime/hooks-home.ts";
+import { rootRealOf } from "../../tools/paths.ts";
 import { askTitle } from "../ask-title.ts";
 import { toolTitle } from "../project-items.ts";
 import type { PendingAsk, SessionRecord } from "./store.ts";
-import { readProposalArgs, type SessionDeps } from "./turns.ts";
+import { readProposalArgs, sessionRegistry, type SessionDeps } from "./turns.ts";
+
+interface SettlingJanitor {
+  readonly runId: string;
+  readonly controller: AbortController;
+  readonly promise: Promise<void>;
+  readonly maxTimeoutMs: number;
+}
 
 interface SessionHookState {
   readonly seenWarnings: Set<string>;
@@ -14,6 +26,7 @@ interface SessionHookState {
   readonly pendingNotifies: Set<Promise<void>>;
   readonly notifyControllers: Set<AbortController>;
   maxNotifyTimeoutMs: number;
+  settling: SettlingJanitor | null;
 }
 
 const sessionStates = new WeakMap<SessionRecord, SessionHookState>();
@@ -27,6 +40,7 @@ function stateFor(session: SessionRecord): SessionHookState {
       pendingNotifies: new Set<Promise<void>>(),
       notifyControllers: new Set<AbortController>(),
       maxNotifyTimeoutMs: 0,
+      settling: null,
     };
     sessionStates.set(session, state);
   }
@@ -141,12 +155,186 @@ export function notifyTurnDone(
   );
 }
 
+export function hasActiveSettleJanitor(session: SessionRecord): boolean {
+  return sessionStates.get(session)?.settling !== null && sessionStates.get(session)?.settling !== undefined;
+}
+
+export async function waitSessionSettling(session: SessionRecord, timeoutMs?: number): Promise<void> {
+  const state = sessionStates.get(session);
+  while (state?.settling) {
+    const active = state.settling;
+    const cap = Math.min(timeoutMs ?? active.maxTimeoutMs + 1_500, HOOK_MAX_TIMEOUT_MS + 1_500);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, cap);
+    });
+    try {
+      await Promise.race([active.promise, deadline]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    if (timeoutMs !== undefined || state.settling === active) return;
+  }
+}
+
+export async function stopSessionSettleJanitor(session: SessionRecord, timeoutMs = 2_000): Promise<void> {
+  const settling = sessionStates.get(session)?.settling;
+  if (!settling) return;
+  try {
+    settling.controller.abort();
+  } catch {}
+  await waitSessionSettling(session, timeoutMs);
+}
+
+export function abortSessionSettleJanitor(session: SessionRecord): boolean {
+  const settling = sessionStates.get(session)?.settling;
+  if (!settling) return false;
+  try {
+    settling.controller.abort();
+  } catch {}
+  return true;
+}
+
+function warnSessionJanitor(deps: SessionDeps, session: SessionRecord, message: string, extra: Record<string, unknown> = {}, onWarning: (message: string) => void = defaultWarn): void {
+  onWarning(message);
+  try {
+    appendEvent(deps.db, session.sessionId, "loop.warn", { kind: "hook_janitor", message, ...extra }, { actor: "kernel" });
+  } catch {}
+}
+
+export function settleAndNotifyTurnDone(
+  deps: SessionDeps,
+  session: SessionRecord,
+  hooks: EngineHooks | undefined,
+  runId: string,
+  status: string,
+  opts: {
+    mode: "plan" | "build";
+    allowedRoots?: readonly string[];
+    harnessRoot?: string;
+    onWarning?: (message: string) => void;
+  },
+): void {
+  if (!hooks) return;
+  const onWarning = opts.onWarning ?? defaultWarn;
+  const isFailed = status === "failed" || status === "timed_out" || status === "error";
+  if (isFailed || opts.mode === "plan" || !hooks.trustedFolder) {
+    notifyTurnDone(session, hooks, status, onWarning);
+    return;
+  }
+  const state = stateFor(session);
+  warnUnapprovedHooks(hooks, "janitor", { moment: "settled", seen: state.seenWarnings, onWarning });
+  let approvedTimeoutMs = 0;
+  try {
+    for (const use of hooks.set.look("janitor", { moment: "settled" })) {
+      if (use.state === "approved") approvedTimeoutMs += use.hook.timeoutMs;
+    }
+  } catch {
+    notifyTurnDone(session, hooks, status, onWarning);
+    return;
+  }
+  if (approvedTimeoutMs <= 0) {
+    notifyTurnDone(session, hooks, status, onWarning);
+    return;
+  }
+  const controller = new AbortController();
+  const maxTimeoutMs = Math.min(approvedTimeoutMs, HOOK_MAX_TIMEOUT_MS);
+  const runSettle = async (): Promise<void> => {
+    const onWarn = (msg: string, extra?: Record<string, unknown>) => warnSessionJanitor(deps, session, msg, extra, onWarning);
+    try {
+      const rootReal = rootRealOf(session.projectRoot);
+      if (!rootReal) {
+        onWarn("Settle hook did not run because the project folder could not be checked.");
+        return;
+      }
+      let lease;
+      try {
+        lease = acquireWorkspaceLease(deps.db, runId, [rootReal], { stateDir: deps.stateDir });
+      } catch (e) {
+        if (e instanceof WorkspaceLeaseConflictError) {
+          onWarn("Settle hook skipped because the folder is busy.");
+        } else {
+          onWarn(`Settle hook did not run: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        return;
+      }
+      try {
+        const pre = await takeJanitorPreSnapshot({
+          db: deps.db,
+          runId,
+          projectRoot: session.projectRoot,
+          rootReal,
+          stateDir: deps.stateDir,
+          harnessRoot: opts.harnessRoot,
+          registry: sessionRegistry(deps, session),
+          label: "Settle hook",
+          onWarn,
+        });
+        if (!pre) return;
+        let results: JanitorResult[] = [];
+        try {
+          results = await runJanitors(
+            hooks.set,
+            hooks.launcher,
+            { event: "settled", session: session.sessionId, project: session.projectRoot, files: [] },
+            { stateDir: deps.stateDir, signal: controller.signal },
+          );
+        } catch (e) {
+          if (!controller.signal.aborted) {
+            onWarn(`Settle hook failed unexpectedly: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+        for (const r of results) {
+          if (!r.ok) {
+            onWarn(r.detail ?? `The janitor hook ${r.name} failed.`, {
+              hook: r.name,
+              hash: r.hash,
+              ...(r.outputFile ? { outputFile: r.outputFile } : {}),
+            });
+          }
+        }
+        await recordJanitorChanges({
+          db: deps.db,
+          runId,
+          when: "settled",
+          label: "Settle hook",
+          projectRoot: session.projectRoot,
+          rootReal,
+          stateDir: deps.stateDir,
+          harnessRoot: opts.harnessRoot,
+          allowedRoots: opts.allowedRoots,
+          registry: sessionRegistry(deps, session),
+          beforeSnap: pre.beforeSnap,
+          preEventId: pre.preEventId,
+          results,
+          onWarn,
+        });
+      } finally {
+        releaseWorkspaceLease(deps.db, runId, lease);
+      }
+    } finally {
+      if (state.settling?.controller === controller) state.settling = null;
+      if (!controller.signal.aborted) {
+        notifyTurnDone(session, hooks, status, onWarning);
+      }
+    }
+  };
+  const promise = Promise.resolve().then(runSettle).catch(() => undefined);
+  state.settling = { runId, controller, promise, maxTimeoutMs };
+}
+
 export async function waitSessionNotifies(
   session: SessionRecord,
   timeoutMs?: number,
 ): Promise<{ waited: boolean }> {
   const state = sessionStates.get(session);
-  if (!state || state.pendingNotifies.size === 0) return { waited: false };
+  if (!state) return { waited: false };
+  let waited = false;
+  if (state.settling) {
+    waited = true;
+    await waitSessionSettling(session, timeoutMs);
+  }
+  if (state.pendingNotifies.size === 0) return { waited };
   const baseLimit = state.maxNotifyTimeoutMs > 0 ? state.maxNotifyTimeoutMs + 500 : HOOK_MAX_TIMEOUT_MS + 500;
   const cap = Math.min(timeoutMs ?? baseLimit, HOOK_MAX_TIMEOUT_MS + 500);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,6 +347,13 @@ export async function waitSessionNotifies(
     if (timer !== undefined) clearTimeout(timer);
   }
   return { waited: true };
+}
+
+export async function stopSessionHookWork(session: SessionRecord, timeoutMs = 2_000): Promise<void> {
+  await Promise.allSettled([
+    stopSessionSettleJanitor(session, timeoutMs),
+    stopSessionNotifies(session, timeoutMs),
+  ]);
 }
 
 export async function stopSessionNotifies(session: SessionRecord, timeoutMs = 2_000): Promise<void> {

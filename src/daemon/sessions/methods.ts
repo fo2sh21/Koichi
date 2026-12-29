@@ -8,6 +8,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
+import { hasActiveSettleJanitor, stopSessionSettleJanitor, waitSessionSettling } from "./hook-turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
 import { skillSlashCommands, type SkillSlashCommand } from "./skill-command.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
@@ -160,6 +161,8 @@ export async function handleSessionMethod(
   }
   if (method === "sessions.archive") {
     const p = params as { sessionId: string };
+    const existing = deps.sessions.get(p.sessionId);
+    if (existing) await stopSessionSettleJanitor(existing);
     const session = opts.sessions.archive(p.sessionId);
     const mcp = session.mcp;
     session.mcp = undefined;
@@ -176,6 +179,7 @@ export async function handleSessionMethod(
   if (method === "sessions.delete") {
     const p = params as { sessionId: string };
     const existing = deps.sessions.get(p.sessionId);
+    if (existing) await stopSessionSettleJanitor(existing);
     const mcp = existing?.mcp;
     const sessionId = opts.sessions.delete(p.sessionId);
     if (existing) existing.mcp = undefined;
@@ -281,6 +285,8 @@ export async function handleSessionMethod(
       keepExternal?: boolean;
     };
     if (p.force === true) requireApproveScope(ctx);
+    const existing = deps.sessions.get(p.sessionId);
+    if (existing && hasActiveSettleJanitor(existing)) await waitSessionSettling(existing);
     const report: RewindReport = {};
     await runRewind(deps, p.sessionId, p.checkpointId, {
       ...(p.force !== undefined ? { force: p.force } : {}),
@@ -298,12 +304,20 @@ export async function handleSessionMethod(
     };
   }
   if (method === "sessions.fork") {
+    const p = params as ForkParams;
+    const existing = deps.sessions.get(p.sessionId);
+    if (existing && hasActiveSettleJanitor(existing)) await waitSessionSettling(existing);
     const { forkSession } = await import("./fork.ts");
-    return forkSession(deps, ctx, params as ForkParams);
+    return forkSession(deps, ctx, p);
   }
   if (method === "sessions.setMode") {
     const p = params as { sessionId: string; mode: "plan" | "build" | "smart" | "auto" };
     if (p.mode === "auto") requireApproveScope(ctx);
+    const existing = deps.sessions.get(p.sessionId);
+    if (existing && hasActiveSettleJanitor(existing)) {
+      if (p.mode === "plan") await stopSessionSettleJanitor(existing);
+      else await waitSessionSettling(existing);
+    }
     const rec = opts.sessions.setMode(p.sessionId, p.mode);
     return { sessionId: rec.sessionId, mode: rec.mode };
   }
