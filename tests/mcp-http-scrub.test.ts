@@ -107,6 +107,15 @@ describe("scrubber values from headers and addresses", () => {
     expect(legit).toBe("ordinary message ok");
   });
 
+  test("cleanHttpText strips fragment secrets when the URL has no query string", () => {
+    const fragment = ["Rt2", "FragErr", "99887766"].join("");
+    const url = new URL(`https://example.test/mcp#${fragment}`);
+    const out = cleanHttpText(`bad url ${url.href} or ${fragment}`, url, new Set(), 500);
+    expect(out).not.toContain(fragment);
+    expect(out).toContain("https://example.test/mcp");
+    expect(out).toContain("bad");
+  });
+
   test("a short header value is left alone, matching the env rule", () => {
     const entry = parseServer({ url: "https://example.test/mcp", headers: { "X-Short": "abc1234" } });
     registerMcpEntrySecrets(entry, {});

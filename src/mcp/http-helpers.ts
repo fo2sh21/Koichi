@@ -7,7 +7,7 @@ import {
   type JSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { registerLoadedSecret } from "../core/scrub.ts";
-import { headerSecretParts, urlQuerySecretValues } from "../outside/masked-values.ts";
+import { headerSecretParts, urlSecretValues } from "../outside/masked-values.ts";
 import { fillReferences, OutsideItemError, referencedVariables, type OutsideItem } from "../outside/item.ts";
 import type { CallLimits } from "../outside/process.ts";
 import { McpNeedsLogin, type McpLogin } from "./link.ts";
@@ -109,12 +109,20 @@ export function buildHeaders(
 
 export function cleanHttpText(raw: string, url: URL, secrets: ReadonlySet<string>, maxChars: number): string {
   let out = raw;
-  if (url.search.length > 1) {
-    out = out.split(url.href).join(`${url.origin}${url.pathname}`).split(url.search).join("");
-    const noQ = url.search.slice(1);
-    if (noQ.length >= 4) out = out.split(noQ).join("");
+  if (url.search.length > 1 || url.hash.length > 1) {
+    out = out.split(url.href).join(`${url.origin}${url.pathname}`);
+    if (url.search.length > 1) {
+      out = out.split(url.search).join("");
+      const noQ = url.search.slice(1);
+      if (noQ.length >= 4) out = out.split(noQ).join("");
+    }
+    if (url.hash.length > 1) {
+      out = out.split(url.hash).join("");
+      const noH = url.hash.slice(1);
+      if (noH.length >= 4) out = out.split(noH).join("");
+    }
   }
-  const fromUrl = new Set([...secrets, ...urlQuerySecretValues(url.href)]);
+  const fromUrl = new Set([...secrets, ...urlSecretValues(url.href)]);
   for (const secret of [...fromUrl].sort((a, b) => b.length - a.length)) {
     if (secret.length >= 4) out = out.split(secret).join("[REDACTED]");
   }
