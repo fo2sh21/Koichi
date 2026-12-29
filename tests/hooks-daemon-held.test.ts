@@ -159,10 +159,13 @@ describe("daemon held hook questions and outsideItems", () => {
     insertHeldHook(s, "unote", lastTurn.runId);
 
     const list = await s.held();
-    expect(list).toHaveLength(2);
+    expect(list).toHaveLength(3);
     const normal = list.find((h) => h["tool"] === "run_cmd")!;
-    const hook = list.find((h) => h["tool"] === "hook")!;
-    expect(await s.answer(hook, "yes")).toBe("accepted");
+    const hooks = list.filter((h) => h["tool"] === "hook");
+    expect(hooks.map((h) => h["title"]).sort()).toEqual(["Hook pnote needs approval", "Hook unote needs approval"]);
+    for (const hook of hooks) {
+      expect(await s.answer(hook, "yes")).toBe("accepted");
+    }
     expect(s.events("held.started")).toHaveLength(0);
 
     expect(await s.answer(normal, "yes")).toBe("accepted");
