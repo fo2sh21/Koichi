@@ -13,9 +13,10 @@ import {
   type HookDefinition,
   type HookJob,
 } from "../hooks/types.ts";
-import { OUTSIDE_ITEM_NAME, OUTSIDE_NAME_MAX, outsideItem, withoutNameClashes, type OutsideItem, type OutsideLayer } from "../outside/item.ts";
+import { OUTSIDE_ITEM_NAME, OUTSIDE_NAME_MAX, outsideItem, type OutsideItem, type OutsideLayer } from "../outside/item.ts";
 import { parseJsonc } from "./jsonc.ts";
 import { localConfigPath, projectConfigPath } from "./operator.ts";
+import { UNSAFE_KEYS } from "./pricing-config.ts";
 import { resolveProjectConfig } from "./trust.ts";
 
 export interface ReadHookConfigOptions {
@@ -24,9 +25,14 @@ export interface ReadHookConfigOptions {
 }
 
 interface ParsedLayer {
+  readonly path: string;
   readonly hooks: HookDefinition[];
   readonly broken: BrokenHook[];
   readonly entries: number;
+}
+
+function unsafeName(name: string): boolean {
+  return UNSAFE_KEYS.has(name) || Object.hasOwn(Object.prototype, name);
 }
 
 const ALL_KEYS = new Set(["job", "command", "args", "env", "script", "on", "tools", "timeoutSeconds"]);
@@ -58,7 +64,7 @@ function parseHookEntry(
     broken.push({ name, layer, definedIn: path, error });
     return null;
   };
-  if (!OUTSIDE_ITEM_NAME.test(name) || name.length > OUTSIDE_NAME_MAX.hook) {
+  if (unsafeName(name) || !OUTSIDE_ITEM_NAME.test(name) || name.length > OUTSIDE_NAME_MAX.hook) {
     return reject(`${where}: the name may hold only lowercase letters, digits and single hyphens, at most ${OUTSIDE_NAME_MAX.hook}`);
   }
   if (!isPlainObject(rawEntry)) return reject(`${where}: must be an object`);
@@ -156,7 +162,7 @@ function parseLayer(path: string, text: string, layer: OutsideLayer, projectRoot
     const parsed = parseHookEntry(name, rawEntry, path, layer, projectRoot, broken);
     if (parsed) hooks.push(parsed);
   }
-  return { hooks, broken, entries };
+  return { path, hooks, broken, entries };
 }
 
 function readUserFile(path: string, warnings: string[]): ParsedLayer | null {
@@ -199,28 +205,38 @@ export function readHookConfig(opts: ReadHookConfigOptions): HookConfig | null {
   const user = readUserFile(userConfigPathForState(opts.stateDir), warnings);
   const project = readProjectFile(opts.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(opts.projectRoot), "project", warnings);
   const local = readProjectFile(opts.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(opts.projectRoot), "local", warnings);
-  const layers = [user, project, local];
+  const layers = [user, local, project];
   let entries = 0;
   const hooks: HookDefinition[] = [];
   const broken: BrokenHook[] = [];
+  const claimed = new Map<string, string>();
   for (const layer of layers) {
     if (!layer) continue;
     entries += layer.entries;
-    hooks.push(...layer.hooks);
-    broken.push(...layer.broken);
+    const names = new Set<string>();
+    for (const item of layer.broken) {
+      broken.push(item);
+      names.add(item.name);
+    }
+    for (const hook of layer.hooks) {
+      const first = claimed.get(hook.item.name);
+      if (first !== undefined) {
+        broken.push({
+          name: hook.item.name,
+          layer: hook.item.layer,
+          definedIn: hook.item.definedIn,
+          error: `${hook.item.kind} ${hook.item.name} in ${hook.item.definedIn} is off: ${first} already has one with that name`,
+        });
+      } else {
+        hooks.push(hook);
+      }
+      names.add(hook.item.name);
+    }
+    for (const name of names) if (!claimed.has(name)) claimed.set(name, layer.path);
   }
-  if (entries === 0) return null;
-  const clash = withoutNameClashes(hooks.map((hook) => hook.item));
-  const byItem = new Map(hooks.map((hook) => [hook.item, hook]));
-  const kept = new Set(clash.items);
-  for (const hook of hooks) {
-    if (kept.has(hook.item)) continue;
-    const marker = `${hook.item.kind} ${hook.item.name} in ${hook.item.definedIn} is off:`;
-    const error = clash.errors.find((entry) => entry.startsWith(marker)) ?? `${marker} the name is already used`;
-    broken.push({ name: hook.item.name, layer: hook.item.layer, definedIn: hook.item.definedIn, error });
-  }
+  if (entries === 0 && warnings.length === 0) return null;
   return {
-    hooks: clash.items.map((item) => byItem.get(item)!),
+    hooks,
     broken,
     warnings,
   };

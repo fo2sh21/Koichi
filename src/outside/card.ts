@@ -351,9 +351,15 @@ function whatRuns(item: OutsideItem, seen: Inspected | null, redactor: Redactor)
     const path = redactor.text(item.run.path);
     const lines: CardLine[] = [{ text: `Script: ${path.text}`, hidden: path.hidden }];
     if (seen?.scriptText) {
-      for (const [index, line] of seen.scriptText.split(/\r\n|\n|\r/).slice(0, SCRIPT_PREVIEW_LINES).entries()) {
+      const all = seen.scriptText.split(/\r\n|\n|\r/);
+      if (all.length > 1 && all[all.length - 1] === "") all.pop();
+      for (const [index, line] of all.slice(0, SCRIPT_PREVIEW_LINES).entries()) {
         const shown = redactor.text(line);
         lines.push({ text: `Script line ${index + 1}: ${shown.text}`, hidden: shown.hidden });
+      }
+      if (all.length > SCRIPT_PREVIEW_LINES) {
+        const more = redactor.text(`Script has ${all.length} lines; read it all in ${item.run.path}`);
+        lines.push({ text: more.text, hidden: more.hidden });
       }
     }
     return lines;
