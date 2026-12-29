@@ -4,12 +4,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CheckedFetch } from "../src/mcp/link.ts";
+import type { CheckedFetch, KeychainStore } from "../src/mcp/link.ts";
 import {
   createQuietLogin,
+  loginIdentityKey,
   loginToServer,
   type LoginIdentity,
 } from "../src/mcp/login/index.ts";
+import { saveIssuerRecord } from "../src/mcp/login/provider-shared.ts";
 import { MemoryKeychain } from "./mcp-http-fixture.ts";
 
 setDefaultTimeout(20_000);
@@ -172,5 +174,87 @@ describe("login renewal addresses", () => {
     await quiet.renew();
     expect(await quiet.access()).toBe(val("acc", 2));
     expect(hits).toEqual(["authorization_code:/custom/token", "refresh_token:/custom/token"]);
+  });
+
+  test("concurrent direct renewals spend the refresh value once and a forced renewal still renews", async () => {
+    const stateDir = makeStateDir();
+    let refreshes = 0;
+    let authUrl = "";
+    const auth = await listen(async (req, res) => {
+      const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      const body = await readBody(req);
+      if (path === "/.well-known/oauth-authorization-server") {
+        sendJson(res, 200, {
+          issuer: authUrl,
+          authorization_endpoint: `${authUrl}/authorize`,
+          token_endpoint: `${authUrl}/token`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+        });
+        return;
+      }
+      if (path === "/token") {
+        const params = new URLSearchParams(body);
+        const used = params.get("refresh_token");
+        const round = used === val("ref", 1) ? 2 : used === val("ref", 2) ? 3 : 0;
+        if (round === 0) {
+          sendJson(res, 400, { error: "invalid_grant" });
+          return;
+        }
+        refreshes += 1;
+        await new Promise((r) => setTimeout(r, 40));
+        sendJson(res, 200, {
+          access_token: val("acc", round),
+          refresh_token: val("ref", round),
+          token_type: "Bearer",
+          expires_in: 300,
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    authUrl = auth.url;
+    const mcp = await listen(await protectedResourceHandler(() => authUrl));
+
+    const id: LoginIdentity = { server: "api", address: `${mcp.url}/mcp`, layer: "user" };
+    const keyHash = loginIdentityKey(id);
+    const backing = new Map<string, string>();
+    const wrap = (): KeychainStore => ({
+      get: async (name) => backing.get(name) ?? null,
+      set: async (name, value) => {
+        backing.set(name, value);
+      },
+      delete: async (name) => backing.delete(name),
+    });
+    await saveIssuerRecord(wrap(), keyHash, {
+      v: 1,
+      issuer: authUrl,
+      client: { client_id: "client-renew-123456", issuer: authUrl },
+      tokens: {
+        access_token: val("acc", 1),
+        refresh_token: val("ref", 1),
+        token_type: "Bearer",
+        issuer: authUrl,
+        expires_in: 300,
+      },
+      expiresAt: Date.now() + 300_000,
+      expiresInMs: 300_000,
+      tokenEndpoint: `${authUrl}/token`,
+    });
+
+    const q1 = createQuietLogin({ identity: id, fetch: localFetch, keychain: wrap(), stateDir });
+    const q2 = createQuietLogin({ identity: id, fetch: localFetch, keychain: wrap(), stateDir });
+    await Promise.all([q1.renew(), q2.renew()]);
+    expect(refreshes).toBe(1);
+    expect(await q1.access()).toBe(val("acc", 2));
+    expect(await q2.access()).toBe(val("acc", 2));
+
+    await q2.renew();
+    expect(refreshes).toBe(2);
+    expect(await q2.access()).toBe(val("acc", 3));
+    await q1.renew();
+    expect(refreshes).toBe(2);
+    expect(await q1.access()).toBe(val("acc", 3));
   });
 });

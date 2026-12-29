@@ -245,7 +245,13 @@ export function createQuietLogin(opts: QuietLoginOptions): McpLogin {
       await loadCache(true);
       return;
     }
-    const beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
+    let beforeAccess = lastReturnedAccess ?? cached?.tokens?.access_token;
+    if (beforeAccess === undefined) {
+      try {
+        const snapshot = await readCurrentLogin(store, keyHash);
+        beforeAccess = snapshot?.issuerRecord.tokens?.access_token;
+      } catch {}
+    }
     const task = withLoginLock(opts.stateDir, keyHash, () => runRenew(beforeAccess));
     flights.set(keyHash, task);
     try {
