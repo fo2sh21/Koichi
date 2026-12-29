@@ -249,7 +249,7 @@ describe("login values", () => {
     expect(hasSecretValue(formSecret)).toBe(true);
   });
 
-  test("stops walking secret fields at the depth and count limits", () => {
+  test("stops walking nested secret fields at the depth and count limits", () => {
     const deepSecret = ["acc", "DEEP", "998877665544"].join("_");
     let deepNode: unknown = { access_token: deepSecret };
     for (let i = 0; i < 20; i++) deepNode = { wrap: deepNode };
@@ -259,7 +259,7 @@ describe("login values", () => {
     const lateSecret = ["acc", "LATE", "998877665544"].join("_");
     const wide: Record<string, unknown> = {};
     for (let i = 0; i < 600; i++) wide[`k${i}`] = i;
-    wide["access_token"] = lateSecret;
+    wide["nested"] = { access_token: lateSecret };
     registerSecretFieldsFromText(JSON.stringify(wide));
     expect(hasSecretValue(lateSecret)).toBe(false);
   });
