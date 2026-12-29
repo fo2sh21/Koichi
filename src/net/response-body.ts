@@ -13,6 +13,9 @@ export function createDecoders(encodingHeader: string | null): Transform[] | nul
     .map((part) => part.trim().toLowerCase())
     .filter((part) => part.length > 0 && part !== "identity");
   if (encodings.length === 0) return null;
+  if (encodings.length > 2) {
+    throw new Error("The response uses too many content encodings.");
+  }
 
   const decoders: Transform[] = [];
   for (let i = encodings.length - 1; i >= 0; i--) {

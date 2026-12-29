@@ -217,6 +217,18 @@ describe("createCheckedFetch URL and SSRF checks", () => {
       expect(err.message).toBe("Blocked address for v6.example.");
     }
   });
+
+  test("blocks IPv4-translated, site-local, and documentation answers before connecting", async () => {
+    for (const ip of ["::ffff:0:169.254.169.254", "fec0::1", "192.0.2.1", "198.51.100.1", "203.0.113.1"]) {
+      const fn = createCheckedFetch({
+        allowLoopback: false,
+        lookup: async () => [{ address: ip, family: ip.includes(":") ? 6 : 4 }],
+      });
+      const err = await catchError(fn("https://blocked.example/"));
+      expect(err.message).toBe("Blocked address for blocked.example.");
+      expectNotSent(err);
+    }
+  });
 });
 
 describe("createCheckedFetch HTTP behavior", () => {
@@ -353,6 +365,44 @@ describe("createCheckedFetch HTTP behavior", () => {
       expect(res.headers.get("content-encoding")).toBeNull();
       expect(await res.text()).toBe(text);
     }
+  });
+
+  test("refuses responses with more than two content encodings", async () => {
+    const text = "small-payload";
+    const payload = zlib.gzipSync(zlib.gzipSync(zlib.gzipSync(text)));
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, {
+        "content-encoding": "gzip, gzip, gzip",
+        "content-type": "text/plain",
+        "content-length": String(payload.byteLength),
+      });
+      res.end(payload);
+    });
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const started = Date.now();
+    const err = await catchError(fn(`${url}/triple`));
+    expect(err.message).toBe("The response uses too many content encodings.");
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  test("ignores identity and empty content-encoding entries and allows two real encodings", async () => {
+    const text = "two-layers-ok";
+    const nested = zlib.deflateSync(zlib.gzipSync(text));
+    const { url } = await startServer((req, res) => {
+      const mode = req.url?.slice(1);
+      if (mode === "two") {
+        res.writeHead(200, { "content-encoding": "identity, gzip, , identity, deflate", "content-type": "text/plain" });
+        res.end(nested);
+        return;
+      }
+      res.writeHead(200, { "content-encoding": "identity, identity, identity, , identity", "content-type": "text/plain" });
+      res.end(text);
+    });
+    const fn = createCheckedFetch({ allowLoopback: true });
+    const two = await fn(`${url}/two`);
+    expect(await two.text()).toBe(text);
+    const plain = await fn(`${url}/plain`);
+    expect(await plain.text()).toBe(text);
   });
 
   test("streams SSE chunks as they arrive before the response ends", async () => {

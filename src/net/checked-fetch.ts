@@ -350,7 +350,15 @@ export function createCheckedFetch(opts: CheckedFetchOptions): CheckedFetch {
           return;
         }
 
-        const decoders = createDecoders(respHeaders.get("content-encoding"));
+        let decoders: ReturnType<typeof createDecoders>;
+        try {
+          decoders = createDecoders(respHeaders.get("content-encoding"));
+        } catch (err) {
+          res.destroy();
+          req?.destroy();
+          reject(err instanceof Error ? err : new Error(String(err)));
+          return;
+        }
         if (decoders) {
           respHeaders.delete("content-encoding");
           respHeaders.delete("content-length");

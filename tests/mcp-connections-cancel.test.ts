@@ -241,4 +241,27 @@ describe("cancelling starts owned by a connection set", () => {
     const out = await started.client.call("echo", { text: "fine" });
     expect(out.text).toContain("fine");
   });
+
+  test("removing approval during a program start stops it at once and allows a later start", async () => {
+    const s = setup();
+    const pidFile = join(s.dir, "remove.pid");
+    const item = s.makeItem("removeprog", ["--pid-file", pidFile, "--discover-delay-ms", "2500"]);
+    const startErr = failure(s.conn.ensureClient({ item }, s.ctx("s1")));
+    const pid = await readPid(pidFile);
+    await Bun.sleep(50);
+    const t0 = Date.now();
+    s.approvals.remove("mcp-server", "removeprog");
+    const err = await startErr;
+    const elapsed = Date.now() - t0;
+    expect(err?.message).toBe('Server "removeprog" needs approval: search with server set to its name.');
+    expect(elapsed).toBeLessThan(1_200);
+    expect(await gone(pid, 3_000)).toBe(true);
+    expect(s.conn.liveClientFor("s1", "removeprog")).toBeNull();
+
+    s.approvals.approve(item, inspectItem(item, { projectRoot: s.project }), HUMAN);
+    const again = await s.conn.ensureClient({ item }, s.ctx("s1"));
+    expect(again.client.closed).toBe(false);
+    const out = await again.client.call("echo", { text: "back" });
+    expect(out.text).toContain("back");
+  });
 });

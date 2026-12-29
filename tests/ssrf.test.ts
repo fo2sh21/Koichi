@@ -107,6 +107,34 @@ describe("isBlockedIp", () => {
     expect(isBlockedIp("::ffff:5db8:d822")).toBe(false);
   });
 
+  test("blocks IPv4-translated, deprecated site-local, and documentation ranges", () => {
+    const blocked = [
+      "::ffff:0:169.254.169.254",
+      "::ffff:0:127.0.0.1",
+      "::ffff:0:10.0.0.1",
+      "::ffff:0:192.168.1.1",
+      "fec0::1",
+      "fec0:ffff::1",
+      "192.0.2.1",
+      "192.0.2.254",
+      "198.51.100.1",
+      "203.0.113.1",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip)).toBe(true);
+    }
+    const allowed = [
+      "::ffff:0:93.184.216.34",
+      "192.0.1.1",
+      "198.51.99.1",
+      "203.0.112.1",
+      "198.52.100.1",
+    ];
+    for (const ip of allowed) {
+      expect(isBlockedIp(ip)).toBe(false);
+    }
+  });
+
   test("fails closed on invalid or unparseable IP strings", () => {
     for (const bad of ["", "not-an-ip", "999.0.0.1", "127.0.1", "fe80::1%eth0", "1::2::3", "::ffff:999.1.1.1"]) {
       expect(isBlockedIp(bad)).toBe(true);
@@ -125,6 +153,19 @@ describe("validateFetchUrl", () => {
     expect(validateFetchUrl("http://[::1]/").ok).toBe(false);
     expect(validateFetchUrl("http://[::ffff:7f00:1]/").ok).toBe(false);
     expect(validateFetchUrl("not a url").ok).toBe(false);
+  });
+
+  test("rejects literal documentation, site-local, and IPv4-translated addresses", () => {
+    for (const url of [
+      "https://192.0.2.1/",
+      "https://198.51.100.7/",
+      "https://203.0.113.9/",
+      "https://[fec0::1]/",
+      "https://[::ffff:0:169.254.169.254]/",
+    ]) {
+      expect(validateFetchUrl(url).ok).toBe(false);
+    }
+    expect(validateFetchUrl("https://198.51.99.7/").ok).toBe(true);
   });
 
   test("accepts valid http and https URLs with public hosts or public literal IPs", () => {

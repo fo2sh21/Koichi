@@ -6,6 +6,7 @@ import type { CheckedFetch, McpLogin } from "./link.ts";
 import type { McpCallContext, McpClient, McpDefinitionStore, McpRemembered, McpServerEntry } from "./types.ts";
 
 const HTTP_RECHECK_MS = 2_000;
+const APPROVAL_REMOVED = Symbol("approval-removed");
 
 export interface McpConnectionsOptions {
   projectRoot: string;
@@ -130,6 +131,10 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
 
   const stopServerClients = async (server: string): Promise<void> => {
     const suffix = `\0${server}`;
+    for (const [key, pending] of [...starting]) {
+      if (!key.endsWith(suffix)) continue;
+      if (!pending.controller.signal.aborted) pending.controller.abort(APPROVAL_REMOVED);
+    }
     const toClose: McpClient[] = [];
     for (const [key, rec] of clients) {
       if (!key.endsWith(suffix)) continue;
@@ -283,6 +288,11 @@ export function createMcpConnections(opts: McpConnectionsOptions): McpConnection
         clients.set(key, { client, item: entry.item, itemHash: approved, codeHash: checked.codeHash, root: callCtx.projectRoot });
         if (isHttp) startHttpRecheck();
         return { client, itemHash: approved };
+      } catch (err) {
+        if (controller.signal.reason === APPROVAL_REMOVED) {
+          throw new Error(`Server "${server}" needs approval: search with server set to its name.`);
+        }
+        throw err;
       } finally {
         callerSignal?.removeEventListener("abort", onCallerAbort);
       }

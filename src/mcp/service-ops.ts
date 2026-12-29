@@ -195,6 +195,7 @@ export async function runMcpCall(
   try {
     const entry = entries.get(exec.server);
     if (!entry) throw new Error(`Server "${exec.server}" is not configured.`);
+    if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
     let live = conn.liveClientFor(callCtx.sessionId, exec.server);
     if (live) {
       const currentHash = conn.refreshApproval(entry, callCtx.projectRoot, callCtx.sessionId);
@@ -205,7 +206,6 @@ export async function runMcpCall(
       }
     }
     if (!live) {
-      if (!callCtx.mayStart) throw new Error("Starting MCP servers is not allowed in this mode.");
       live = await conn.ensureClient(entry, callCtx);
     }
     const listing = await live.client.list(callCtx.signal);

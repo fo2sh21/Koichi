@@ -70,8 +70,11 @@ function isBlockedIpv4Num(n: number): boolean {
   if (top16 === 0xa9fe) return true;
   if ((n & 0xfff00000) >>> 0 === 0xac100000) return true;
   if ((n >>> 8) === 0xc00000) return true;
+  if ((n & 0xffffff00) >>> 0 === 0xc0000200) return true;
   if (top16 === 0xc0a8) return true;
   if ((n & 0xfffe0000) >>> 0 === 0xc6120000) return true;
+  if ((n & 0xffffff00) >>> 0 === 0xc6336400) return true;
+  if ((n & 0xffffff00) >>> 0 === 0xcb007100) return true;
   if ((n & 0xf0000000) >>> 0 === 0xe0000000) return true;
   if ((n & 0xf0000000) >>> 0 === 0xf0000000) return true;
   return false;
@@ -132,6 +135,7 @@ function isBlockedIpv6Groups(g: Uint16Array): boolean {
   }
   if ((g[0]! & 0xfe00) === 0xfc00) return true;
   if ((g[0]! & 0xffc0) === 0xfe80) return true;
+  if ((g[0]! & 0xffc0) === 0xfec0) return true;
   if ((g[0]! & 0xff00) === 0xff00) return true;
   if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true;
@@ -140,6 +144,10 @@ function isBlockedIpv6Groups(g: Uint16Array): boolean {
     return isBlockedIpv4Num(v4);
   }
   if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) {
+    const v4 = (((g[6]! << 16) | g[7]!) >>> 0);
+    return isBlockedIpv4Num(v4);
+  }
+  if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0) {
     const v4 = (((g[6]! << 16) | g[7]!) >>> 0);
     return isBlockedIpv4Num(v4);
   }
