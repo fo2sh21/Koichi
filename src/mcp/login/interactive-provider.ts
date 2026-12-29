@@ -38,6 +38,7 @@ export interface InteractiveLoginProvider extends OAuthClientProvider {
   readonly capturedAuthorizationUrl: URL | undefined;
   readonly savedDiscoveryState: OAuthDiscoveryState | undefined;
   readonly keyHash: string;
+  freezeDiscovery(): void;
 }
 
 export function createInteractiveProvider(opts: InteractiveProviderOptions): InteractiveLoginProvider {
@@ -47,6 +48,7 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
   const now = opts.now ?? Date.now;
   let verifier: string | undefined;
   let discovery: OAuthDiscoveryState | undefined;
+  let discoveryFrozen = false;
   let resourceUrl: string | undefined;
   let capturedAuthUrl: URL | undefined;
   const clientsByIssuer = new Map<string, StoredOAuthClientInformation>();
@@ -63,6 +65,9 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
   return {
     sdkLogger: SILENT_LOGGER,
     keyHash,
+    freezeDiscovery() {
+      discoveryFrozen = true;
+    },
     get capturedAuthorizationUrl() {
       return capturedAuthUrl;
     },
@@ -151,6 +156,12 @@ export function createInteractiveProvider(opts: InteractiveProviderOptions): Int
     saveDiscoveryState(state: OAuthDiscoveryState) {
       assertSafeLoginUrl(state.authorizationServerUrl, "The login server address", allowLoopback);
       assertMetadataEndpoints(state.authorizationServerMetadata, allowLoopback, true, state.authorizationServerUrl);
+      if (discoveryFrozen || discovery !== undefined) {
+        const expected =
+          discovery?.authorizationServerMetadata?.issuer ?? discovery?.authorizationServerUrl ?? "unknown";
+        const actual = state.authorizationServerMetadata?.issuer ?? state.authorizationServerUrl;
+        throw new AuthorizationServerMismatchError(expected, actual);
+      }
       discovery = state;
     },
     discoveryState() {

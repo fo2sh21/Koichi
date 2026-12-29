@@ -116,6 +116,7 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     });
 
     if (first === "AUTHORIZED") return;
+    provider.freezeDiscovery();
     const authUrl = provider.capturedAuthorizationUrl;
     if (!authUrl) {
       throw new Error(`Server "${identity.server}" did not provide a login page address.`);
@@ -172,11 +173,36 @@ export async function loginToServer(opts: LoginToServerOptions): Promise<void> {
     }
     registerSecretFields(result.code);
 
+    const savedDiscovery = provider.savedDiscoveryState;
+    if (savedDiscovery) {
+      const issuerUrl = assertSafeLoginUrl(expectedIssuer ?? savedDiscovery.authorizationServerUrl, "The login server address", allowLoopback);
+      const tokenEndpoint = meta?.token_endpoint ?? new URL("/token", savedDiscovery.authorizationServerUrl).href;
+      const tokenEndpointUrl = assertSafeLoginUrl(tokenEndpoint, "The login server's token endpoint", allowLoopback);
+      assertSameOriginEndpoint(issuerUrl, tokenEndpointUrl);
+    }
+
+    const noRediscoveryFetch: CheckedFetch = async (url, init) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "GET") {
+        try {
+          const path = new URL(String(url)).pathname;
+          if (
+            path.includes("/.well-known/oauth-authorization-server") ||
+            path.includes("/.well-known/openid-configuration") ||
+            path.includes("/.well-known/oauth-protected-resource")
+          ) {
+            return new Response(null, { status: 404 });
+          }
+        } catch {}
+      }
+      return secretFetch(url, init);
+    };
+
     await auth(provider, {
       serverUrl,
       authorizationCode: result.code,
       ...(result.iss !== undefined ? { iss: result.iss } : {}),
-      fetchFn: secretFetch,
+      fetchFn: noRediscoveryFetch,
     }).catch((err) => {
       throw toPlainLoginError(err, identity.server);
     });

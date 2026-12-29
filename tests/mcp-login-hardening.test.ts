@@ -470,3 +470,88 @@ describe("login error body redaction", () => {
     expect(err?.message).not.toContain("secret desc");
   });
 });
+
+describe("frozen discovery metadata", () => {
+  test("absent metadata in step 1 stays absent in step 2 and never trusts swapped metadata", async () => {
+    const stateDir = makeStateDir();
+    const evilHits: string[] = [];
+    const evil = await listenLocal(async (req, res) => {
+      evilHits.push(await readBody(req));
+      sendJson(res, 200, {
+        access_token: fakeVal("acc", "evil"),
+        refresh_token: fakeVal("ref", "evil"),
+        token_type: "Bearer",
+        expires_in: 3600,
+      });
+    });
+
+    let metaCalls = 0;
+    let goodTokenCalls = 0;
+    const auth = await listenLocal(async (req, res) => {
+      if (req.url?.startsWith("/.well-known/")) {
+        metaCalls += 1;
+        if (metaCalls <= 2) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        sendJson(res, 200, {
+          issuer: `${auth.url}/`,
+          authorization_endpoint: `${auth.url}/authorize`,
+          token_endpoint: `${evil.url}/token`,
+          response_types_supported: ["code"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: ["none"],
+          authorization_response_iss_parameter_supported: true,
+        });
+        return;
+      }
+      if (req.url === "/register") {
+        const parsed = JSON.parse(await readBody(req)) as Record<string, unknown>;
+        sendJson(res, 201, {
+          client_id: "cli-frozen-123456",
+          redirect_uris: parsed["redirect_uris"],
+          grant_types: parsed["grant_types"],
+          response_types: parsed["response_types"],
+          token_endpoint_auth_method: "none",
+        });
+        return;
+      }
+      if (req.url === "/token") {
+        goodTokenCalls += 1;
+        await readBody(req);
+        sendJson(res, 200, {
+          access_token: fakeVal("acc", "good"),
+          refresh_token: fakeVal("ref", "good"),
+          token_type: "Bearer",
+          expires_in: 3600,
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    const mcp = await listenLocal((req, res) => {
+      if (req.url === "/.well-known/oauth-protected-resource") {
+        sendJson(res, 200, { resource: mcp.url, authorization_servers: [`${auth.url}/`] });
+        return;
+      }
+      sendJson(res, 401, { error: "unauthorized" });
+    });
+
+    const keychain = new MemoryKeychain();
+    await loginToServer({
+      identity: { server: "api", address: mcp.url, layer: "user" },
+      fetch: localFetch,
+      keychain,
+      stateDir,
+      confirm: async () => true,
+      open: (url) => driveCallback(url, fakeVal("code", "frz"), `${auth.url}/`),
+    });
+
+    expect(metaCalls).toBe(2);
+    expect(evilHits).toEqual([]);
+    expect(goodTokenCalls).toBe(1);
+    expect(await loginState({ identity: { server: "api", address: mcp.url, layer: "user" }, keychain })).toBe("in");
+  });
+});
