@@ -15,6 +15,7 @@ import {
   checkPython,
   hasUrl,
   isLocalScriptFile,
+  mayLeaveProject,
   PYTHON_EXE_RE,
 } from "./hook-answer-command-rules.ts";
 
@@ -34,8 +35,7 @@ function checkGit(rest: readonly string[]): boolean {
     if (tok === "--") break;
     if (tok.startsWith("--") && tok.length > 2) {
       const name = tok.slice(2).split("=")[0]!.toLowerCase();
-      if (forbiddenLongs.includes(name)) return true;
-      if (name.length >= 3 && forbiddenLongs.some((f) => f.startsWith(name))) return true;
+      if (forbiddenLongs.some((f) => f.startsWith(name))) return true;
       continue;
     }
     if (!tok.startsWith("-") || tok.length < 2) continue;
@@ -68,7 +68,7 @@ export function stageIsDisallowed(argv: readonly string[], projectRoot?: string)
   if (rawExe.includes("/") || rawExe.includes("\\")) return true;
   const exe = rawExe.toLowerCase().replace(EXE_SUFFIX_RE, "");
   const rest = argv.slice(1);
-  if (hasUrl(rest)) return true;
+  if (hasUrl(rest) || rest.some((a) => mayLeaveProject(a, projectRoot))) return true;
 
   if (exe === "git") return checkGit(rest);
   if (JS_PM_EXES.has(exe)) return checkJsPm(exe, rest, projectRoot);

@@ -164,6 +164,8 @@ const denied: string[][] = [
   ["python", "-m", "black", "--config", "x"],
   ["py", "-m", "ruff", "check", "-c", "x"],
   ["git", "grep", "--open-files-in-pag=calc"],
+  ["git", "grep", "--op=calc"],
+  ["git", "diff", "--ou=out.txt"],
   ["git", "grep", "-nOcalc"],
   ["git", "grep", "-nO", "calc"],
   ["git", "diff", "--out=calc"],
@@ -282,6 +284,19 @@ describe("auto-approve command allow-list blocks code-loading forms", () => {
     expect(stageIsDisallowed(["tsc", "-p", "../outside/tsconfig.json"], "/repo/project")).toBe(true);
     expect(stageIsDisallowed(["tsc", "-p", "tsconfig.json"], "/repo/project")).toBe(false);
     expect(stageIsDisallowed(["tsc", "-p", "/repo/project/tsconfig.json"], "/repo/project")).toBe(false);
+  });
+
+  test("refuses arguments that may leave the project and keeps ones that stay inside", () => {
+    const leaves = [
+      "sort -o ../x f", "sort -o../x f", "go build -o C:/other/a.exe", "go test -coverprofile ../x", "cargo build --target-dir ../o",
+      "pytest --junitxml=../x", "pytest --basetemp=/tmp/x", "pytest ..", "black ../other", "tsc --outDir ../o", "eslint -oC:/other/x src",
+      "cp a src/../../x", "cat ~/.ssh/id_rsa", "cat $HOME/x", "cat %USERPROFILE%/x", "mv a \\\\host\\share",
+    ];
+    for (const c of leaves) expect(stageIsDisallowed(c.split(" "), "C:/repo/project"), c).toBe(true);
+    const stays = ["go test ./...", "git diff main..topic", "git log main...topic", "rg -n foo$ src", "cat C:/repo/project/a.txt", "sort -o out.txt a.txt", "tsc --outDir=C:/repo/project/dist"];
+    if (process.platform === "win32") for (const c of stays) expect(stageIsDisallowed(c.split(" "), "C:/repo/project"), c).toBe(false);
+    expect(stageIsDisallowed(["cat", "/repo/project/a.txt"], "/repo/project")).toBe(false);
+    expect(stageIsDisallowed(["cat", "/repo/other/a.txt"], "/repo/project")).toBe(true);
   });
 
   for (const command of everyday) {

@@ -53,6 +53,17 @@ function isInsideProject(arg: string, projectRoot?: string): boolean {
   return norm !== ".." && !norm.startsWith("..");
 }
 
+const PARENT_SEGMENT_RE = /(?:^|[^.])\.\.[\\/]|(?:^|[\\/=:,])\.\.$/;
+const SHELL_VARIABLE_RE = /\$[A-Za-z_{(]|%\w+%/;
+const ABSOLUTE_VALUE_RE = /^(?:--?[\w-]+[=:]|-[A-Za-z])?((?:[A-Za-z]:|[\\/~]).*)$/;
+
+export function mayLeaveProject(arg: string, projectRoot?: string): boolean {
+  if (PARENT_SEGMENT_RE.test(arg) || SHELL_VARIABLE_RE.test(arg)) return true;
+  const value = ABSOLUTE_VALUE_RE.exec(arg)?.[1];
+  if (value === undefined) return false;
+  return value.startsWith("~") || !projectRoot || !isInsideProject(value, projectRoot);
+}
+
 function skipHarmless(rest: readonly string[], allowed: readonly string[]): number {
   let i = 0;
   while (i < rest.length && allowed.includes(rest[i]!)) i++;
