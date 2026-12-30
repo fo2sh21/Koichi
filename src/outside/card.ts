@@ -438,7 +438,8 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     problem = e instanceof Error ? e.message : String(e);
   }
   const redactor = makeRedactor(item);
-  const last = approvals.latest(item.kind, item.name);
+  const nowOwner = item.layer === "user" ? "user" : "project";
+  const last = approvals.latest(item.kind, item.name, item.kind === "hook" ? nowOwner : undefined);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
   const definedIn = shownDefinedIn(item.definedIn);
   const hiddenWarning = plainLine(
@@ -473,7 +474,6 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   }
   if (seen && last && state === "changed") {
     const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
-    const nowOwner = item.layer === "user" ? "user" : "project";
     if (last.owner && last.owner !== nowOwner) changed.push("who defines it");
     lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }

@@ -136,6 +136,8 @@ koichi outside approve hook NAME    # approve the exact current definition
 koichi outside remove hook NAME     # remove approval and stop a running hook at once
 ```
 
+`koichi outside remove` takes back every approval for that name, for both your own hook and a project hook.
+
 You can also approve from the card Koichi shows. The card shows the job, when it runs, tools, time limit, the command or script path and the first lines of a script, with secrets scrubbed and markers escaped.
 
 When Koichi needs a tool call and finds a hook that is not approved, or whose definition changed:

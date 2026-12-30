@@ -61,3 +61,22 @@ test("an approval file from before the owner field is still read", () => {
   const card = itemCard(one, approvals, { projectRoot: project });
   expect(card.state).toBe("approved");
 });
+
+test("an unapproved project hook that shares a name with an approved user hook shows as new", () => {
+  const dir = mkdtempSync(join(base, "hook-"));
+  const project = join(dir, "proj");
+  mkdirSync(project);
+  const script = join(project, "s.js");
+  writeFileSync(script, "1");
+  const approvals = new OutsideApprovals(join(dir, "state"));
+  const hook = (layer: "user" | "project", mode: string) =>
+    outsideItem("hook", "guard", { command: "node", args: [script], env: { MODE: mode }, job: "bodyguard" }, {
+      layer,
+      definedIn: "config.json",
+      projectRoot: project,
+    });
+  const mine = hook("user", "1");
+  approvals.approve(mine, inspectItem(mine, { projectRoot: project }), person);
+  expect(itemCard(hook("project", "2"), approvals, { projectRoot: project }).state).toBe("new");
+  expect(itemCard(hook("user", "2"), approvals, { projectRoot: project }).state).toBe("changed");
+});

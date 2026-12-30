@@ -64,8 +64,10 @@ export class OutsideApprovals {
   }
 
   /** The newest yes for this name, whatever content it was for. */
-  latest(kind: OutsideKind, name: string): OutsideApproval | null {
-    return this.list().filter((a) => a.kind === kind && a.name === name).at(-1) ?? null;
+  latest(kind: OutsideKind, name: string, owner?: "user" | "project"): OutsideApproval | null {
+    return this.list().filter((a) =>
+      a.kind === kind && a.name === name && (owner === undefined || a.owner === undefined || a.owner === owner)
+    ).at(-1) ?? null;
   }
 
   approve(item: OutsideItem, seen: Inspected, by: Approver): OutsideApproval {
