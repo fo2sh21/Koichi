@@ -67,7 +67,7 @@ The hook gets this on standard input:
 
 For `settled`, `files` is an empty list. There is no answer to print; exit code 0 means it worked. Anything it prints is ignored on success. On a failure or timeout Koichi shows a warning, saves the output in the state folder, and the turn carries on.
 
-An edit janitor costs two snapshots per edit: one before and one after. Koichi records every file the janitor changed as one `hook.changed` event, drops those files from what the model has read so the next edit asks for a read again, and tells the model to read them again. Those changes do not count as model edits and are not called your edits. Verification, rewind and rollback use the newer hashes, and rewind or rollback restores the files.
+An edit janitor costs two snapshots per edit: one before and one after. Koichi records every file the janitor changed as one `hook.changed` event, drops those files from what the model has read so the next edit asks for a read again, and tells the model to read them again. Those changes do not count as model edits and are not called your edits. Verification, rewind and rollback use the newer hashes, and rewind or rollback restores the files. A janitor's changes are found by comparing the folder before and after it runs, so an edit you save while a janitor is running counts as the janitor's change and a rewind undoes it.
 
 The next prompt, a rewind and a fork wait for a running clean-up (`settled`) janitor to finish. In a folder that is not trusted, no janitor runs, not a project's janitor and not your own, and Koichi does not ask about one. If the folder is busy, a clean-up janitor is skipped with a warning and the next prompt is not blocked.
 
@@ -155,7 +155,7 @@ A changed bodyguard blocks every tool call, including reads. This also holds whe
 - **Build**: approved notify, bodyguard, janitor and auto-approve hooks work. New or changed hooks ask as above.
 - **Smart**: approved hooks work as in build. Smart holds new or changed hook cards without pausing.
 - **Auto**: in the automatic tier, auto-approve hooks never answer; the automatic rules decide. Other approved hooks still work.
-- **Plan**: notify and bodyguard hooks run. No janitor runs. Auto-approve never answers. No new or changed hook asks.
+- **Plan**: notify and bodyguard hooks run. No janitor runs. Auto-approve never answers. No new or changed hook asks. Switching to plan mode during a running turn applies from the next turn for edit janitors.
 - **Unattended**: only already approved hooks run. New or changed hooks are off with a warning. Auto-approve never answers.
 - **Untrusted folder**: no janitor runs, neither a project's nor your own, and none is asked about. Bodyguard and notify hooks still work in the state folder; the project path is in the JSON. A project hook still needs your approval first.
 
