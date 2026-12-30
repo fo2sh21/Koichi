@@ -21,7 +21,7 @@ A notify hook runs when something happens. It is fire and forget: it cannot stop
 The hook gets this on standard input:
 
 ```json
-{"event":"settled","session":"s-1","project":"/home/you/work/app","status":"completed","title":"Fix the tests"}
+{"event":"settled","session":"s-1","project":"/path/to/app","status":"completed","title":"Fix the tests"}
 ```
 
 The title is cleaned of secrets, control characters and hidden characters, and cut at 200 characters. The hook's output is ignored. A nonzero exit or a timeout shows a warning and the turn carries on. Koichi runs at most four notify hooks at once. A command-line run waits for its notify hooks before exiting, within their time limit.
@@ -33,7 +33,7 @@ A bodyguard runs before a tool call, after the gateway, the ledger rules, the re
 The hook gets this on standard input:
 
 ```json
-{"event":"before-tool","session":"s-1","project":"/home/you/work/app","mode":"build","tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/home/you/work/app/notes/plan.md"}
+{"event":"before-tool","session":"s-1","project":"/path/to/app","mode":"build","tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/path/to/app/notes/plan.md"}
 ```
 
 It must answer on standard output with exactly one JSON object and exit with code 0:
@@ -62,14 +62,14 @@ A janitor changes files without being asked by the model. It has two moments:
 The hook gets this on standard input:
 
 ```json
-{"event":"edit","session":"s-1","project":"/home/you/work/app","files":["notes/todo.txt"]}
+{"event":"edit","session":"s-1","project":"/path/to/app","files":["notes/todo.txt"]}
 ```
 
 For `settled`, `files` is an empty list. There is no answer to print; exit code 0 means it worked. Anything it prints is ignored on success. On a failure or timeout Koichi shows a warning, saves the output in the state folder, and the turn carries on.
 
 An edit janitor costs two snapshots per edit: one before and one after. Koichi records every file the janitor changed as one `hook.changed` event, drops those files from what the model has read so the next edit asks for a read again, and tells the model to read them again. Those changes do not count as model edits and are not called your edits. Verification, rewind and rollback use the newer hashes, and rewind or rollback restores the files.
 
-The next prompt, a rewind and a fork wait for a running clean-up (`settled`) janitor to finish. In a folder that is not trusted, no janitor runs, not a project's janitor and not your own, and Koichi does not ask about one. If the folder is busy, a clean-up janitor is skipped with a warning and the next prompt is not blocked. That busy skip does not hold up your work.
+The next prompt, a rewind and a fork wait for a running clean-up (`settled`) janitor to finish. In a folder that is not trusted, no janitor runs, not a project's janitor and not your own, and Koichi does not ask about one. If the folder is busy, a clean-up janitor is skipped with a warning and the next prompt is not blocked.
 
 ### Auto-approve
 
@@ -80,10 +80,10 @@ The script defines `decide(event)` and returns `true` for yes. Any other value, 
 It gets this event object:
 
 ```json
-{"tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/home/you/work/app/notes/plan.md","mode":"build","project":"/home/you/work/app","session":"s-1","category":"writeProject","effectClass":"file_write"}
+{"tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/path/to/app/notes/plan.md","mode":"build","project":"/path/to/app","session":"s-1","category":"writeProject","effectClass":"file_write"}
 ```
 
-An auto-approve hook runs only for a question (`ask` verdict) in an attended session, not in plan mode, not in the automatic tier, and when the model was not fed untrusted repeated results. It runs before the AI reviewer, like your own rule. A yes is logged as `hook.answered`. A bodyguard still runs after a yes.
+An auto-approve hook runs only for a question (`ask` verdict) in an attended session, not in plan mode, not in the automatic tier, and only when the call does not copy text from a recent tool result that neither you nor the model wrote before. It runs before the AI reviewer, like your own rule. A yes is logged as `hook.answered`. A bodyguard still runs after a yes.
 
 A yes is given only for these cases:
 
@@ -95,7 +95,7 @@ A yes is given only for these cases:
   - Cargo `build`, `check`, `test`, `clippy`, `fmt`, `doc` and `bench`; Go `build`, `test`, `vet` and `fmt`; `dotnet build` and `dotnet test` with `--no-restore`.
   - Plain tools such as `tsc`, `eslint`, `prettier`, `biome`, `vitest`, `jest`, `mocha`, `pytest`, `ruff`, `black`, `mypy`, `gofmt`, `rustfmt`, `make`, `ls`, `cat`, `head`, `tail`, `wc`, `sort`, `uniq`, `grep`, `rg`, `echo`, `pwd`, `mkdir`, `touch`, `cp` and `mv`.
 
-Everything else goes to the normal approval, and a hook never sees it. This includes MCP calls, network calls, outside writes, policy files, skills, package settings, verification, plan mode, unattended runs, automatic tier, tainted arguments and background commands. Any argument that may point outside the project is refused: `../`, other absolute paths, `~`, shell variables such as `$HOME` or `%USERPROFILE%`, and URLs. Wrappers, leading variable assignments, path executables, package installs, `git push` and `git commit` are refused too. `tools` limits which tools the script is asked about.
+Everything else goes to the normal approval, and a hook never sees it. This includes MCP calls, network calls, outside writes, policy files, skills, package settings, verification, plan mode, unattended runs, the automatic tier, arguments copied from a tool result and background commands. Any argument that may point outside the project is refused: `../`, other absolute paths, `~`, shell variables such as `$HOME` or `%USERPROFILE%`, and URLs. Wrappers, leading variable assignments, path executables, package installs, `git push` and `git commit` are refused too. `tools` limits which tools the script is asked about.
 
 ## Config keys
 
@@ -104,7 +104,7 @@ Hooks go in the `hooks` object of your user config (`~/.koichi/config.json`, or 
 ```json
 {
   "hooks": {
-    "turn-done": { "job": "notify", "command": "node", "args": ["/home/you/.koichi/hooks/turn-done.js"], "on": ["settled", "failed"] }
+    "turn-done": { "job": "notify", "command": "node", "args": ["/path/to/hooks/turn-done.js"], "on": ["settled", "failed"] }
   }
 }
 ```
@@ -173,7 +173,7 @@ A changed bodyguard blocks every tool call, including reads. This also holds whe
 
 ## Examples
 
-Every example below is run by a test. Put each file in a real folder on your computer and use its full path in the config. The examples use `/home/you/.koichi/hooks` only as a sample path.
+Every example below is run by a test. Put each file in a real folder on your computer and use its full path in the config. The examples use `/path/to/hooks` only as a sample path.
 
 ### Notify
 
@@ -196,7 +196,7 @@ process.stdin.on("end", () => {
     "turn-done": {
       "job": "notify",
       "command": "node",
-      "args": ["/home/you/.koichi/hooks/turn-done.js"],
+      "args": ["/path/to/hooks/turn-done.js"],
       "on": ["settled", "failed"]
     }
   }
@@ -206,7 +206,7 @@ process.stdin.on("end", () => {
 This hook gets:
 
 ```json
-{"event":"settled","session":"s-1","project":"/home/you/work/app","status":"completed","title":"Fix the tests"}
+{"event":"settled","session":"s-1","project":"/path/to/app","status":"completed","title":"Fix the tests"}
 ```
 
 ### Bodyguard
@@ -234,7 +234,7 @@ process.stdin.on("end", () => {
     "no-secret-writes": {
       "job": "bodyguard",
       "command": "node",
-      "args": ["/home/you/.koichi/hooks/no-secret-writes.js"],
+      "args": ["/path/to/hooks/no-secret-writes.js"],
       "tools": ["write_file"]
     }
   }
@@ -244,7 +244,7 @@ process.stdin.on("end", () => {
 This hook gets:
 
 ```json
-{"event":"before-tool","session":"s-1","project":"/home/you/work/app","mode":"build","tool":"write_file","args":{"path":"notes/secret-plan.txt","content":"hello"},"path":"/home/you/work/app/notes/secret-plan.txt"}
+{"event":"before-tool","session":"s-1","project":"/path/to/app","mode":"build","tool":"write_file","args":{"path":"notes/secret-plan.txt","content":"hello"},"path":"/path/to/app/notes/secret-plan.txt"}
 ```
 
 It answers `{"decision":"refuse","reason":"Please do not write files with secret in the name."}`, and for other writes `{"decision":"allow"}`.
@@ -277,7 +277,7 @@ process.stdin.on("end", () => {
     "trim-spaces": {
       "job": "janitor",
       "command": "node",
-      "args": ["/home/you/.koichi/hooks/trim-spaces.js"],
+      "args": ["/path/to/hooks/trim-spaces.js"],
       "on": ["edit"]
     }
   }
@@ -287,7 +287,7 @@ process.stdin.on("end", () => {
 This hook gets:
 
 ```json
-{"event":"edit","session":"s-1","project":"/home/you/work/app","files":["notes/todo.txt"]}
+{"event":"edit","session":"s-1","project":"/path/to/app","files":["notes/todo.txt"]}
 ```
 
 It prints nothing and exits with code 0.
@@ -307,7 +307,7 @@ function decide(event) {
   "hooks": {
     "ok-markdown": {
       "job": "auto-approve",
-      "script": "/home/you/.koichi/hooks/ok-markdown.js",
+      "script": "/path/to/hooks/ok-markdown.js",
       "tools": ["write_file"]
     }
   }
@@ -317,7 +317,7 @@ function decide(event) {
 This script gets:
 
 ```json
-{"tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/home/you/work/app/notes/plan.md","mode":"build","project":"/home/you/work/app","session":"s-1","category":"writeProject","effectClass":"file_write"}
+{"tool":"write_file","args":{"path":"notes/plan.md","content":"hello"},"path":"/path/to/app/notes/plan.md","mode":"build","project":"/path/to/app","session":"s-1","category":"writeProject","effectClass":"file_write"}
 ```
 
 It answers with the boolean `true` for a Markdown write and `false` or any other value for everything else.

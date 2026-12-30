@@ -72,8 +72,8 @@ function installExample(
   const def = cfg.hooks[hookName]!;
   const target = join(dirs.hooksDir, `${name}.js`);
   writeFileSync(target, example.script, "utf8");
-  if (def.args) def.args = def.args.map((arg) => arg.replace("/home/you/.koichi/hooks", dirs.hooksDir.replaceAll("\\", "/")));
-  if (def.script) def.script = def.script.replace("/home/you/.koichi/hooks", dirs.hooksDir.replaceAll("\\", "/"));
+  if (def.args) def.args = def.args.map((arg) => arg.replace("/path/to/hooks", dirs.hooksDir.replaceAll("\\", "/")));
+  if (def.script) def.script = def.script.replace("/path/to/hooks", dirs.hooksDir.replaceAll("\\", "/"));
   const cfgPath = where === "user" ? userConfigPathForState(dirs.stateDir) : join(dirs.projectRoot, ".koichi", "config.json");
   mkdirSync(dirname(cfgPath), { recursive: true });
   writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
