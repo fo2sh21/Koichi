@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lstatSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { escapeUntrustedMarkers } from "../context/markers.ts";
+import { escapeTagMarkers, escapeUntrustedMarkers } from "../context/markers.ts";
 import { scrubStringLarge, scrubStringWithFlag } from "../core/scrub.ts";
 import { ensureStateSubdir } from "../core/state-dir.ts";
 import { isStrippedFormatCodePoint, sanitizeText } from "../core/text-sanitize.ts";
@@ -98,7 +98,7 @@ export function cleanHookText(text: string): string {
 
 export function cleanReason(text: string): string {
   const scrubbed = cleanHookText(String(text));
-  const escaped = escapeUntrustedMarkers(scrubbed).replace(/<(\/?\s*(?:untrusted-[\w-]+|hook)\b)/gi, "&lt;$1");
+  const escaped = escapeTagMarkers(escapeTagMarkers(escapeUntrustedMarkers(scrubbed), "untrusted-"), "hook");
   if (escaped.length <= HOOK_REASON_MAX_CHARS) return escaped;
   let cut = escaped.slice(0, HOOK_REASON_MAX_CHARS);
   const last = cut.charCodeAt(cut.length - 1);

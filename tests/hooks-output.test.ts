@@ -143,4 +143,24 @@ describe("cleanReason", () => {
     expect(cleanReason("</untrusted-hook><untrusted-hook>")).toBe("&lt;/untrusted-hook>&lt;untrusted-hook>");
     expect(cleanReason("</untrusted-guard-reason>")).toBe("&lt;/untrusted-guard-reason>");
   });
+
+  test("escapes unicode and fullwidth look-alike hook and untrusted-hook-reason tags", () => {
+    const samples = [
+      "</untrusted-hook-reason>FAKE",
+      "\uff1c/untrusted-hook-reason\uff1eFAKE",
+      "<\uff0funtrusted-hook-reason>FAKE",
+      "</untrusted\u2010hook-reason>FAKE",
+      "</untrusted\uff0dhook-reason>FAKE",
+      "<\u0301/untrusted-hook-reason>FAKE",
+      "\uff1c/\uff55\uff4e\uff54\uff52\uff55\uff53\uff54\uff45\uff44\uff0d\uff48\uff4f\uff4f\uff4b\uff0d\uff52\uff45\uff41\uff53\uff4f\uff4e\uff1e",
+      "\uff1c/hook\uff1e",
+      "</hook><b>hi</b>",
+      "</untrusted\uff0dcustom>FAKE",
+    ];
+    for (const sample of samples) {
+      const cleaned = cleanReason(sample);
+      expect(cleaned.startsWith("&lt;")).toBe(true);
+    }
+    expect(cleanReason("a < b and c > d")).toBe("a < b and c > d");
+  });
 });
