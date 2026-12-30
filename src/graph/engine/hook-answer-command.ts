@@ -66,7 +66,14 @@ function isValidPath(val: string, projectRoot?: string, stateDir?: string, harne
   if (val.split(/[\\/]/).includes("..")) return false;
   if (!projectRoot) return !isAbsolute(val) && !/^[A-Za-z]:/.test(val) && !isProtectedPath(val, undefined, stateDir, harnessRoot);
   const abs = resolve(projectRoot, val);
-  return containedIn(resolve(projectRoot), abs) && !hasBadAncestor(abs, projectRoot) && !isProtectedPath(abs, projectRoot, stateDir, harnessRoot);
+  if (!containedIn(resolve(projectRoot), abs) || hasBadAncestor(abs, projectRoot) || isProtectedPath(abs, projectRoot, stateDir, harnessRoot)) {
+    return false;
+  }
+  try {
+    const st = lstatSync(abs);
+    if (st.isFile() && st.nlink > 1) return false;
+  } catch {}
+  return true;
 }
 
 function isExistingRegularFile(val: string, projectRoot?: string, stateDir?: string, harnessRoot?: string): boolean {

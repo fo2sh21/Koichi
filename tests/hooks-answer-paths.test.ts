@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check } from "../src/gateway/chain.ts";
@@ -34,6 +34,37 @@ test("a copy into a folder is checked at the file it lands on", () => {
   expect(stageIsDisallowed(["cp", "link", "sub"], project)).toBe(true);
   expect(stageIsDisallowed(["mv", "link", "sub"], project)).toBe(true);
   expect(stageIsDisallowed(["cp", "a.txt", "sub"], project)).toBe(false);
+});
+
+test("a hardlinked regular file is not answered for run, read, copy source or copy target", () => {
+  const sharedText = join(base, "shared.txt");
+  writeFileSync(sharedText, "shared");
+  linkSync(sharedText, join(project, "hl.txt"));
+  const sharedScript = join(base, "shared-script.js");
+  writeFileSync(sharedScript, "console.log(1);\n");
+  linkSync(sharedScript, join(project, "hl.js"));
+  writeFileSync(join(project, "normal.txt"), "normal");
+  writeFileSync(join(project, "script.js"), "console.log(1);\n");
+
+  for (const argv of [
+    ["node", "hl.js"],
+    ["bun", "hl.js"],
+    ["cat", "hl.txt"],
+    ["cp", "hl.txt", "copy.txt"],
+    ["mv", "hl.txt", "moved.txt"],
+    ["cp", "normal.txt", "hl.txt"],
+    ["mv", "normal.txt", "hl.txt"],
+  ]) {
+    expect(stageIsDisallowed(argv, project), argv.join(" ")).toBe(true);
+  }
+  for (const argv of [
+    ["node", "script.js"],
+    ["cat", "normal.txt"],
+    ["cp", "normal.txt", "copy.txt"],
+    ["ls", "sub"],
+  ]) {
+    expect(stageIsDisallowed(argv, project), argv.join(" ")).toBe(false);
+  }
 });
 
 test("a command started outside the project root folder is not answered", () => {
