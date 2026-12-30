@@ -107,7 +107,7 @@ export function restoreLaterRunWrites(opts: {
       return null;
     }
   };
-  const ops: Array<{ kind: "unlink"; abs: string } | { kind: "write"; abs: string; bytes: Buffer }> = [];
+  const ops: Array<{ kind: "unlink"; abs: string } | { kind: "write"; abs: string; blobRef: string }> = [];
   for (const [abs, seed] of first) {
     const absHash = hashCanonicalPath(abs);
     const expectedPost = latestPost.get(absHash);
@@ -132,25 +132,27 @@ export function restoreLaterRunWrites(opts: {
       if (now === null) throw laterRunRestoreBlocked(abs, "externally deleted before restore");
       if (now !== expectedPost) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
     }
-    let bytes: Buffer | null = null;
-    if (entry?.existed && entry.blobRef) bytes = readBlob(opts.stateDir, entry.blobRef);
-    else if (seed.backupBlobRef) bytes = readBlob(opts.stateDir, seed.backupBlobRef);
-    if (bytes === null) throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
-    ops.push({ kind: "write", abs, bytes });
+    let blobRef: string | null = null;
+    if (entry?.existed && entry.blobRef) blobRef = entry.blobRef;
+    else if (seed.backupBlobRef) blobRef = seed.backupBlobRef;
+    if (blobRef === null) throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
+    readBlob(opts.stateDir, blobRef);
+    ops.push({ kind: "write", abs, blobRef });
     restored.push(abs);
   }
   for (const abs of fromPaths) {
     if (first.has(abs)) continue;
     const entry = byHash.get(hashCanonicalPath(abs));
     if (entry?.existed && entry.blobRef && !existsSync(abs)) {
-      ops.push({ kind: "write", abs, bytes: readBlob(opts.stateDir, entry.blobRef) });
+      readBlob(opts.stateDir, entry.blobRef);
+      ops.push({ kind: "write", abs, blobRef: entry.blobRef });
       restored.push(abs);
     }
   }
   for (const op of ops) {
     checkPathChain(op.abs);
     if (op.kind === "unlink") unlinkSync(op.abs);
-    else writeTmpThenRename(join(dirname(op.abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), op.abs, op.bytes, 0o644);
+    else writeTmpThenRename(join(dirname(op.abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), op.abs, readBlob(opts.stateDir, op.blobRef), 0o644);
   }
   return restored;
 }
