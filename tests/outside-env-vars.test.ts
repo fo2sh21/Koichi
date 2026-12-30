@@ -177,6 +177,14 @@ describe("loader environment variables", () => {
     }
 
     expect(() => look({ MSG: "don't stop" }, "project")).not.toThrow();
+    expect(() => look({ DB_PASSWORD: 'a"b', NOTE: "the boys' room" }, "project")).not.toThrow();
+
+    const quoteName = join(proj, "it'.js");
+    writeFileSync(quoteName, "v1");
+    const literal = `--require ${quoteName} --title 'x`;
+    const beforeQuote = look({ NODE_OPTIONS: literal }, "user").hash;
+    writeFileSync(quoteName, "v2");
+    expect(look({ NODE_OPTIONS: literal }, "user").hash).not.toBe(beforeQuote);
 
     const plainPreload = join(proj, "preload.js");
     writeFileSync(plainPreload, "plain-v1");

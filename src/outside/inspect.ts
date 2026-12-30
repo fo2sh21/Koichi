@@ -159,7 +159,7 @@ function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9]/.test(ch);
 }
 
-function tokenizeEnvValue(value: string): string[] {
+function tokenizeEnvValue(value: string): { tokens: string[]; unclosed: boolean } {
   const tokens: string[] = [];
   let cur = "";
   let inQuote: '"' | "'" | null = null;
@@ -201,12 +201,11 @@ function tokenizeEnvValue(value: string): string[] {
     cur += ch;
     hasToken = true;
   }
-  if (inQuote !== null) throw new Error("unclosed quote");
   if (hasToken) tokens.push(cur);
-  return tokens;
+  return { tokens, unclosed: inQuote !== null };
 }
 
-function envCandidates(value: string): string[] {
+function envCandidates(value: string): { paths: string[]; unclosed: boolean } {
   const out = new Set<string>();
   const add = (raw: string, depth: number): void => {
     const t = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
@@ -221,7 +220,7 @@ function envCandidates(value: string): string[] {
     }
     out.add(t);
     if (depth < 1 && (t.includes('"') || t.includes("'"))) {
-      for (const word of tokenizeEnvValue(t)) if (word !== t) add(word, depth + 1);
+      for (const word of tokenizeEnvValue(t).tokens) if (word !== t) add(word, depth + 1);
     }
     const eq = t.indexOf("=");
     if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1), depth);
@@ -229,8 +228,9 @@ function envCandidates(value: string): string[] {
     if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth);
   };
   add(value, 1);
-  for (const word of tokenizeEnvValue(value)) add(word, 0);
-  return [...out];
+  const { tokens, unclosed } = tokenizeEnvValue(value);
+  for (const word of [...value.split(/\s+/), ...tokens]) add(word, 0);
+  return { paths: [...out], unclosed };
 }
 
 function requirePath(value: string, projectRoot: string | undefined): NamedPath | null {
@@ -401,13 +401,9 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       warnings.push(`variable ${name} can load extra code or settings`);
     }
     if (item.layer === "user" && !loader) continue;
-    let cands: string[];
-    try {
-      cands = envCandidates(value);
-    } catch {
-      throw new OutsideItemError(`variable ${name} has an unclosed quote`);
-    }
-    for (const cand of cands) {
+    const { paths, unclosed } = envCandidates(value);
+    if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
+    for (const cand of paths) {
       let path: NamedPath | null;
       try {
         path = namedPath(cand, item.projectRoot);
