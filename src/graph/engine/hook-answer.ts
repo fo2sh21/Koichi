@@ -7,87 +7,21 @@ import { argsRepeatResults } from "../../gateway/review/untrusted-args.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { askAutoApprove } from "../../hooks/auto-approve.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
-import {
-  isDotGitWritePath,
-  isPolicyWritePath,
-  isSecretPath,
-  isSelfConfigPath,
-  isSelfConfigWritePath,
-  resolveInRoot,
-  type EffectClass,
-} from "../../tools/contracts.ts";
-import { safeCanonicalAbs } from "../../tools/path-policy.ts";
-import { stageIsDisallowed } from "./hook-answer-command.ts";
+import { resolveInRoot, type EffectClass } from "../../tools/contracts.ts";
+import { isProtectedPath, stageIsDisallowed } from "./hook-answer-command.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
 
 const ALLOWED_EFFECT_CLASSES: ReadonlySet<EffectClass> = new Set(["file_write", "process_spawn"]);
 const ALLOWED_PERM_CATEGORIES: ReadonlySet<string> = new Set(["writeProject", "cmd", "cmdReadOnly"]);
 const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file", "hashline_edit", "move_path", "delete_path"]);
-const SKILL_FOLDER_RE = /(^|[\\/])(\.(agents|claude|koichi)[\\/])?skills([\\/]|$)/i;
-const GIT_PUSH_RE = /\bgit\s+(?:-\S+(?:\s+\S+)?\s+)*push\b/i;
-const PACKAGE_SETTINGS_BASENAMES: ReadonlySet<string> = new Set([
-  "package.json",
-  "package-lock.json",
-  "bun.lock",
-  "bun.lockb",
-  "bunfig.toml",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-  "pyproject.toml",
-  "requirements.txt",
-  "cargo.toml",
-  "go.mod",
-  "makefile",
-  "gnumakefile",
-  "agents.md",
-  "claude.md",
-  ".npmrc",
-  ".yarnrc",
-  ".yarnrc.yml",
-  ".gitattributes",
-  ".gitignore",
-  ".gitmodules",
-]);
+const SKILL_FOLDER_RE = /(^|[\s"'/\\=:])(\.(agents|claude|koichi)[\\/])?skills[ .]*(?::[^/\\\s"']*)?([\s"'/\\]|$)/i;
+const GIT_PUSH_RE = /\bgit['"]?\s+(?:['"]?-\S+['"]?(?:\s+['"]?\S+['"]?)?\s+)*['"]?push\b/i;
 
 const PACKAGE_SETTINGS_TEXT_RE =
-  /(^|[\s"'/\\=:])(package\.json|package-lock\.json|bun\.lockb?|bunfig\.toml|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|cargo\.toml|go\.mod|\.npmrc|\.yarnrc(\.yml)?|\.git(attributes|ignore|modules))([\s"'/\\]|$)/i;
+  /(^|[\s"'/\\=:])(package\.json|package-lock\.json|bun\.lockb?|bunfig\.toml|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|cargo\.toml|go\.mod|gnumakefile|makefile|agents\.md|claude\.md|\.npmrc|\.yarnrc(\.yml)?|\.git(attributes|ignore|modules))[ .]*(?::[^/\\\s"']*)?([\s"'/\\]|$)/i;
 
-function normalizeProtectedSegments(p: string): string[] {
-  return p
-    .replace(/\\/g, "/")
-    .split("/")
-    .map((seg, i) => {
-      let s = seg.toLowerCase();
-      if (!(i === 0 && /^[a-z]:$/.test(s))) {
-        const colon = s.indexOf(":");
-        if (colon !== -1) s = s.slice(0, colon);
-      }
-      return s.replace(/[ .]+$/g, "");
-    })
-    .filter((s) => s.length > 0);
-}
-
-function matchesLocalProtected(abs: string): boolean {
-  const segs = normalizeProtectedSegments(abs);
-  if (segs.some((s) => s === "skills")) return true;
-  const base = segs[segs.length - 1];
-  return base !== undefined && PACKAGE_SETTINGS_BASENAMES.has(base);
-}
-
-export function isProtectedPath(abs: string, projectRoot: string, stateDir?: string, harnessRoot?: string): boolean {
-  const resolved = resolve(projectRoot, abs);
-  const canon = safeCanonicalAbs(resolved);
-  for (const target of canon === resolved ? [resolved] : [resolved, canon]) {
-    if (isPolicyWritePath(target, projectRoot, undefined, stateDir)) return true;
-    if (isSelfConfigPath(target, harnessRoot)) return true;
-    if (isSelfConfigWritePath(target, harnessRoot)) return true;
-    if (isDotGitWritePath(target)) return true;
-    if (isSecretPath(target, stateDir)) return true;
-    if (matchesLocalProtected(target)) return true;
-  }
-  return false;
-}
+export { isProtectedPath };
 
 export interface AutoApproveCheckInput {
   readonly verdict: Verdict;
@@ -178,7 +112,7 @@ export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
     if (GIT_PUSH_RE.test(cmd)) return false;
     const parsed = parseCommand(cmd);
     if (!parsed.ok) return false;
-    if (parsed.chain.stages.some((st) => stageIsDisallowed(st.argv, input.projectRoot))) return false;
+    if (parsed.chain.stages.some((st) => stageIsDisallowed(st.argv, input.projectRoot, input.stateDir, input.harnessRoot))) return false;
     if (commandTextNamesPolicy(cmd, parsed.chain)) return false;
     if (SKILL_FOLDER_RE.test(cmd)) return false;
     if (PACKAGE_SETTINGS_TEXT_RE.test(cmd)) return false;

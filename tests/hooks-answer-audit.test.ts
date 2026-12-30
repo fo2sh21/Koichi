@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { check } from "../src/gateway/chain.ts";
 import { effectivePermissions } from "../src/gateway/permissions/effective.ts";
 import { autoApproveMayAnswer } from "../src/graph/engine/hook-answer.ts";
@@ -167,7 +170,6 @@ describe("auto-approve audit on chained and risky commands", () => {
     ["git --no-pager diff", { command: "git --no-pager diff" }],
     ["git add .", { command: "git add ." }],
     ["npm test", { command: "npm test" }],
-    ["npm --silent test", { command: "npm --silent test" }],
     ["npm run build", { command: "npm run build" }],
     ["python -m pytest", { command: "python -m pytest" }],
     ["cargo test", { command: "cargo test" }],
@@ -259,29 +261,35 @@ describe("auto-approve audit on chained and risky commands", () => {
     for (const argv of denyArgvs) {
       expect(stageIsDisallowed(argv), JSON.stringify(argv)).toBe(true);
     }
-    const allowArgvs: string[][] = [
-      ["bun", "test", "./tests/hooks-set.test.ts"],
-      ["bun", "./script.ts"],
-      ["npm", "test"],
-      ["npm", "--silent", "test"],
-      ["npm", "run", "build"],
-      ["pnpm", "test"],
-      ["yarn", "test"],
-      ["node", "./script.js"],
-      ["deno", "run", "./script.ts"],
-      ["git", "status"],
-      ["git", "--no-pager", "diff"],
-      ["git", "add", "."],
-      ["git", "commit", "-m", "x"],
-      ["python", "-m", "pytest"],
-      ["python", "script.py"],
-      ["cargo", "test"],
-      ["go", "test", "./..."],
-      ["dotnet", "test", "--no-restore"],
-      ["tsc", "--noEmit"],
-    ];
-    for (const argv of allowArgvs) {
-      expect(stageIsDisallowed(argv), JSON.stringify(argv)).toBe(false);
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "lma-audit-scripts-")));
+    try {
+      writeFileSync(join(dir, "script.ts"), "export {};\n");
+      writeFileSync(join(dir, "script.js"), "module.exports = {};\n");
+      writeFileSync(join(dir, "script.py"), "pass\n");
+      const allowArgvs: string[][] = [
+        ["bun", "test", "./tests/hooks-set.test.ts"],
+        ["bun", "./script.ts"],
+        ["npm", "test"],
+        ["npm", "run", "build"],
+        ["pnpm", "test"],
+        ["yarn", "test"],
+        ["node", "./script.js"],
+        ["deno", "run", "./script.ts"],
+        ["git", "status"],
+        ["git", "--no-pager", "diff"],
+        ["git", "add", "."],
+        ["python", "-m", "pytest"],
+        ["python", "script.py"],
+        ["cargo", "test"],
+        ["go", "test", "./..."],
+        ["dotnet", "test", "--no-restore"],
+        ["tsc", "--noEmit"],
+      ];
+      for (const argv of allowArgvs) {
+        expect(stageIsDisallowed(argv, dir), JSON.stringify(argv)).toBe(false);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

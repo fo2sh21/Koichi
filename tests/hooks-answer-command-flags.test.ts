@@ -176,70 +176,49 @@ const allowed: string[][] = [
   ["make", "test"],
   ["make", "-j4", "test"],
   ["make", "-j", "4", "test"],
+  ["make", "--jobs=4", "test"],
   ["make", "-n", "test"],
   ["go", "test", "./..."],
   ["go", "test", "-run", "Foo", "-v", "./..."],
-  ["go", "build", "-o", "bin/app", "./cmd/app"],
-  ["go", "test", "-count=1", "./..."],
+  ["go", "test", "-count", "1", "./..."],
   ["rg", "-n", "foo", "src"],
-  ["rg", "-i", "--hidden", "foo", "src"],
   ["rg", "-g", "*.ts", "foo", "src"],
   ["rg", "-e", "foo", "src"],
   ["sort", "file"],
-  ["sort", "-k", "1,1", "-n", "file"],
+  ["sort", "-k", "2", "-n", "file"],
   ["sort", "-r", "file"],
-  ["sort", "--reverse", "file"],
   ["cargo", "test", "-q"],
   ["cargo", "test"],
   ["cargo", "build", "--release"],
   ["cargo", "check", "--workspace"],
   ["npm", "test"],
   ["npm", "run", "build"],
-  ["npm", "run", "test", "--", "--watch=false"],
-  ["npm", "--silent", "test"],
   ["pnpm", "test"],
-  ["yarn", "run", "test", "--", "--watch"],
+  ["yarn", "run", "test"],
   ["bun", "run", "build"],
   ["bun", "test", "./tests/hooks-set.test.ts"],
-  ["bun", "test", "--watch", "./x.test.ts"],
+  ["bun", "test", "--bail", "./x.test.ts"],
   ["mocha", "tests"],
-  ["mocha", "--reporter", "spec", "tests"],
-  ["mocha", "-R", "json", "tests"],
-  ["mocha", "--grep", "foo", "tests"],
-  ["jest", "--runInBand", "tests/foo.test.ts"],
-  ["jest", "--coverage"],
+  ["mocha", "-g", "foo", "tests"],
+  ["jest", "tests/foo.test.ts"],
   ["jest", "-t", "name"],
   ["vitest", "run", "tests/foo.test.ts"],
-  ["vitest", "run", "--coverage"],
-  ["vitest", "-t", "name"],
+  ["vitest", "run", "-t", "name"],
   ["eslint", "src", "--fix"],
   ["eslint", "."],
-  ["eslint", "--max-warnings", "0", "src"],
-  ["eslint", "-f", "json", "src"],
-  ["eslint", "--format=stylish", "src"],
   ["prettier", "--write", "src"],
-  ["prettier", "-c", "."],
   ["prettier", "--check", "src"],
-  ["prettier", "--config-precedence", "cli-override", "src"],
   ["pytest", "-q", "tests"],
   ["pytest", "-k", "foo", "tests"],
-  ["pytest", "-rp", "tests"],
-  ["pytest", "--import-mode=importlib", "tests"],
+  ["pytest", "-vv", "tests"],
+  ["pytest", "--maxfail=2", "tests"],
   ["mypy", "src"],
-  ["mypy", "-m", "pkg"],
-  ["mypy", "--strict", "src"],
   ["ruff", "check", "src"],
   ["ruff", "check", "--fix", "src"],
   ["ruff", "format", "."],
-  ["ruff", "check", "--select", "E,F", "src"],
   ["biome", "check", "src"],
   ["biome", "format", "--write", "src"],
-  ["biome", "lint", "src"],
   ["tsc", "--noEmit"],
-  ["tsc", "-p", "tsconfig.json"],
-  ["tsc", "--project=tsconfig.json"],
-  ["tsc"],
-  ["tsc", "-p", "."],
   ["dotnet", "build", "--no-restore"],
   ["dotnet", "test", "--no-restore"],
   ["python", "-m", "pytest", "-q", "tests"],
@@ -250,15 +229,13 @@ const allowed: string[][] = [
   ["git", "status"],
   ["git", "diff", "--stat"],
   ["git", "log", "--oneline", "-5"],
-  ["git", "grep", "-n", "-e", "-O", "pattern"],
-  ["git", "branch", "--force-with-lease"],
-  ["git", "commit", "-m", "x"],
+  ["git", "grep", "-n", "pattern"],
+  ["git", "branch", "--show-current"],
 ];
 
 const everyday = [
   "npm test",
   "npm run build",
-  "npm run test -- --watch=false",
   "cargo test -q",
   "python -m pytest -q tests",
   "bun test",
@@ -280,10 +257,11 @@ describe("auto-approve command allow-list blocks code-loading forms", () => {
     });
   }
 
-  test("refuses tsc project outside the project root", () => {
+  test("refuses tsc -p and flags outside the allowed row", () => {
     expect(stageIsDisallowed(["tsc", "-p", "../outside/tsconfig.json"], "/repo/project")).toBe(true);
-    expect(stageIsDisallowed(["tsc", "-p", "tsconfig.json"], "/repo/project")).toBe(false);
-    expect(stageIsDisallowed(["tsc", "-p", "/repo/project/tsconfig.json"], "/repo/project")).toBe(false);
+    expect(stageIsDisallowed(["tsc", "-p", "tsconfig.json"], "/repo/project")).toBe(true);
+    expect(stageIsDisallowed(["tsc", "-p", "/repo/project/tsconfig.json"], "/repo/project")).toBe(true);
+    expect(stageIsDisallowed(["tsc", "--noEmit"], "/repo/project")).toBe(false);
   });
 
   test("refuses arguments that may leave the project and keeps ones that stay inside", () => {
@@ -293,7 +271,7 @@ describe("auto-approve command allow-list blocks code-loading forms", () => {
       "cp a src/../../x", "cat ~/.ssh/id_rsa", "cat $HOME/x", "cat %USERPROFILE%/x", "mv a \\\\host\\share",
     ];
     for (const c of leaves) expect(stageIsDisallowed(c.split(" "), "C:/repo/project"), c).toBe(true);
-    const stays = ["go test ./...", "git diff main..topic", "git log main...topic", "rg -n foo$ src", "cat C:/repo/project/a.txt", "sort -o out.txt a.txt", "tsc --outDir=C:/repo/project/dist"];
+    const stays = ["go test ./...", "git diff main..topic", "git log main...topic", "rg -n foo$ src", "cat C:/repo/project/a.txt"];
     if (process.platform === "win32") for (const c of stays) expect(stageIsDisallowed(c.split(" "), "C:/repo/project"), c).toBe(false);
     expect(stageIsDisallowed(["cat", "/repo/project/a.txt"], "/repo/project")).toBe(false);
     expect(stageIsDisallowed(["cat", "/repo/other/a.txt"], "/repo/project")).toBe(true);

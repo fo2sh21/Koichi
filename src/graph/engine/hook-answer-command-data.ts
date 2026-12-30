@@ -1,346 +1,102 @@
-export const GIT_SAFE_BEFORE = [
-  "--no-pager",
-  "-P",
-  "--paginate",
-  "-p",
-  "--no-replace-objects",
-];
+export type ValKind = "number" | "word" | "text" | "path" | "ref" | "script" | "goPkg";
+export type PosMode = "none" | "path" | "ref" | "refOrPath" | "word" | "text" | "script" | "echoText" | "patternThenPath" | "goPkg" | "twoPathsFileSrc";
 
-export const GIT_ALLOWED_SUBS = [
-  "status",
-  "diff",
-  "log",
-  "show",
-  "add",
-  "commit",
-  "blame",
-  "branch",
-  "switch",
-  "checkout",
-  "restore",
-  "tag",
-  "merge",
-  "rev-parse",
-  "ls-files",
-  "grep",
-  "describe",
-  "shortlog",
-];
-
-export const GIT_FORBIDDEN_LONGS = [
-  "config-env",
-  "exec",
-  "exec-path",
-  "extcmd",
-  "open-files-in-pager",
-  "ext-diff",
-  "output",
-  "upload-pack",
-  "git-dir",
-  "work-tree",
-  "namespace",
-  "super-prefix",
-  "attr-source",
-  "pager",
-];
-
-export const GIT_GREP_VALUE_SHORTS = ["e", "f", "m", "A", "B", "C"];
-
-export const GIT_NO_FORCE_SUBS = ["branch", "tag", "checkout"];
-
-export const JS_PM_SAFE_BEFORE = ["--silent", "-s", "--verbose", "--quiet", "-q", "--no-color", "--color"];
-
-export const SCRIPT_NAME_RE = /^[A-Za-z0-9:._/@-]+$/;
-export const BUN_SCRIPT_EXT_RE = /\.(?:[cm]?[jt]sx?)$/i;
-export const PYTHON_ALLOWED_MODULES = ["pytest", "unittest", "mypy", "ruff", "black", "compileall"];
-
-export const CARGO_SAFE_BEFORE = ["-q", "--quiet", "-v", "--verbose", "--offline", "--frozen", "--locked"];
-export const CARGO_ALLOWED_SUBS = ["build", "check", "test", "clippy", "fmt", "doc", "bench"];
-export const GO_ALLOWED_SUBS = ["build", "test", "vet", "fmt"];
-export const DOTNET_ALLOWED_SUBS = ["build", "test"];
-
-export const PLAIN_ALLOWED_TOOLS = [
-  "tsc",
-  "eslint",
-  "prettier",
-  "biome",
-  "vitest",
-  "jest",
-  "mocha",
-  "pytest",
-  "ruff",
-  "black",
-  "mypy",
-  "gofmt",
-  "rustfmt",
-  "make",
-  "ls",
-  "cat",
-  "head",
-  "tail",
-  "wc",
-  "sort",
-  "uniq",
-  "grep",
-  "rg",
-  "echo",
-  "pwd",
-  "mkdir",
-  "touch",
-  "cp",
-  "mv",
-];
-
-export const MAKE_BOOL_FLAGS = [
-  "-n",
-  "--dry-run",
-  "-k",
-  "--keep-going",
-  "-s",
-  "--silent",
-  "--quiet",
-  "-B",
-  "--always-make",
-  "-q",
-  "--question",
-  "-r",
-  "--no-builtin-rules",
-  "-R",
-  "--no-builtin-variables",
-  "--no-print-directory",
-  "--trace",
-  "-w",
-  "--print-directory",
-  "--warn-undefined-variables",
-  "-t",
-  "--touch",
-  "-S",
-  "--no-keep-going",
-  "-d",
-  "--debug",
-  "-v",
-  "--version",
-  "-h",
-  "--help",
-];
-
-export const MAKE_BOOL_SHORTS = "nksBqrRtwSdvh";
-
-export const GO_FLAGS: ReadonlyArray<readonly [string, boolean]> = [
-  ["v", false],
-  ["x", false],
-  ["n", false],
-  ["c", false],
-  ["json", false],
-  ["race", false],
-  ["msan", false],
-  ["asan", false],
-  ["cover", false],
-  ["short", false],
-  ["failfast", false],
-  ["fullpath", false],
-  ["benchmem", false],
-  ["modcacherw", false],
-  ["trimpath", false],
-  ["work", false],
-  ["a", false],
-  ["q", false],
-  ["buildvcs", true],
-  ["run", true],
-  ["skip", true],
-  ["bench", true],
-  ["benchtime", true],
-  ["count", true],
-  ["cpu", true],
-  ["timeout", true],
-  ["parallel", true],
-  ["list", true],
-  ["fuzz", true],
-  ["fuzztime", true],
-  ["fuzzminimizetime", true],
-  ["shuffle", true],
-  ["vet", true],
-  ["covermode", true],
-  ["coverprofile", true],
-  ["coverpkg", true],
-  ["o", true],
-  ["p", true],
-  ["mod", true],
-  ["tags", true],
-  ["buildmode", true],
-  ["installsuffix", true],
-];
-
-export interface AllowSpec {
-  readonly shortBool: string;
-  readonly shortValue: string;
-  readonly longBool: readonly string[];
-  readonly longValue: readonly string[];
-  readonly positional?: (arg: string) => boolean;
+export interface CommandRow {
+  readonly exe: string | readonly string[];
+  readonly sub?: string | readonly string[];
+  readonly exact?: readonly string[];
+  readonly prefix?: readonly string[];
+  readonly bool?: readonly string[];
+  readonly val?: Readonly<Record<string, ValKind>>;
+  readonly eq?: readonly string[];
+  readonly bareNum?: boolean;
+  readonly pos: PosMode;
+  readonly minPos?: number;
+  readonly maxPos?: number;
+  readonly dashDash?: boolean;
+  readonly allowUrlInText?: boolean;
+  readonly require?: readonly string[];
+  readonly runner?: boolean;
 }
 
-export const RG_SPEC: AllowSpec = {
-  shortBool: "nisSwxcLlFoqvHhNUab0IVP",
-  shortValue: "efgtTABCmMdjrE",
-  longBool: [
-    "line-number",
-    "no-line-number",
-    "column",
-    "no-column",
-    "no-heading",
-    "heading",
-    "with-filename",
-    "no-filename",
-    "null",
-    "null-data",
-    "hidden",
-    "no-ignore",
-    "no-ignore-vcs",
-    "no-ignore-parent",
-    "no-ignore-dot",
-    "no-ignore-global",
-    "ignore-case",
-    "case-sensitive",
-    "smart-case",
-    "word-regexp",
-    "fixed-strings",
-    "only-matching",
-    "quiet",
-    "invert-match",
-    "count",
-    "count-matches",
-    "files",
-    "files-with-matches",
-    "files-without-match",
-    "type-list",
-    "follow",
-    "multiline",
-    "multiline-dotall",
-    "pcre2",
-    "no-pcre2",
-    "crlf",
-    "no-messages",
-    "stats",
-    "trim",
-    "passthru",
-    "byte-offset",
-    "json",
-    "vimgrep",
-    "no-config",
-    "text",
-    "unicode",
-    "no-unicode",
-    "require-git",
-    "no-require-git",
-    "one-file-system",
-    "glob-case-insensitive",
-    "no-glob-case-insensitive",
-    "max-columns-preview",
-    "debug",
-    "trace",
-    "version",
-    "help",
-  ],
-  longValue: [
-    "regexp",
-    "file",
-    "glob",
-    "iglob",
-    "type",
-    "type-not",
-    "type-add",
-    "type-clear",
-    "after-context",
-    "before-context",
-    "context",
-    "max-count",
-    "max-depth",
-    "max-columns",
-    "max-filesize",
-    "threads",
-    "encoding",
-    "replace",
-    "color",
-    "colors",
-    "sort",
-    "sortr",
-    "engine",
-    "path-separator",
-    "field-match-separator",
-    "field-context-separator",
-    "context-separator",
-    "ignore-file",
-    "dfa-size-limit",
-    "regex-size-limit",
-  ],
-};
+export const PYTHON_EXES = /^(?:python|py)(?:\d+(?:\.\d+)*)?$/;
+export const LIFECYCLE_SCRIPTS: ReadonlySet<string> = new Set([
+  "preinstall", "install", "postinstall", "preuninstall", "uninstall", "postuninstall",
+  "prepublish", "prepublishonly", "publish", "postpublish", "prepare", "prepack", "postpack",
+  "preversion", "version", "postversion", "dependencies",
+]);
 
-export const SORT_SPEC: AllowSpec = {
-  shortBool: "bdfghiMnRrVcCmsuz",
-  shortValue: "ktoST",
-  longBool: [
-    "ignore-leading-blanks",
-    "dictionary-order",
-    "ignore-case",
-    "general-numeric-sort",
-    "human-numeric-sort",
-    "ignore-nonprinting",
-    "month-sort",
-    "numeric-sort",
-    "random-sort",
-    "reverse",
-    "version-sort",
-    "check",
-    "merge",
-    "stable",
-    "unique",
-    "zero-terminated",
-    "debug",
-    "help",
-    "version",
-  ],
-  longValue: [
-    "key",
-    "field-separator",
-    "buffer-size",
-    "temporary-directory",
-    "output",
-    "batch-size",
-    "parallel",
-    "random-source",
-    "files0-from",
-    "sort",
-  ],
-};
+const GIT_READ_BOOL = ["--stat", "--name-only", "--name-status", "--cached", "--staged", "--oneline", "--graph", "--all", "--decorate", "--no-color", "-p", "--patch", "-w"];
+const SEARCH_BOOL = ["-n", "-i", "-l", "-w", "-c", "-F", "-E", "-r", "-v"];
+const SEARCH_VAL: Readonly<Record<string, ValKind>> = { "-A": "number", "-B": "number", "-C": "number", "-m": "number", "-g": "text", "-t": "word", "-e": "text" };
+const PYTEST_ROW = { bool: ["-q", "-v", "-x", "-s", "--lf", "--ff"], val: { "-k": "text", "-m": "text", "--maxfail": "number" } as const, eq: ["--maxfail"], pos: "path" as const };
+const CARGO_BOOL = ["--release", "--all", "--workspace", "--all-targets", "--all-features", "--offline", "--locked", "-q", "-v"];
+const GO_BOOL = ["-v", "-race", "-short"];
+const GO_VAL: Readonly<Record<string, ValKind>> = { "-run": "text", "-count": "number", "-timeout": "word" };
+const JS_PM = ["npm", "pnpm", "yarn", "bun"];
 
-export const BUN_TEST_SPEC: AllowSpec = {
-  shortBool: "uw",
-  shortValue: "t",
-  longBool: [
-    "watch",
-    "bail",
-    "todo",
-    "only",
-    "coverage",
-    "update-snapshots",
-    "pass-with-no-tests",
-    "concurrent",
-    "randomize",
-    "smol",
-    "no-install",
-    "verbose",
-    "silent",
-  ],
-  longValue: [
-    "timeout",
-    "rerun-each",
-    "coverage-dir",
-    "coverage-reporter",
-    "coverage-threshold",
-    "test-name-pattern",
-    "max-concurrency",
-    "seed",
-    "retry",
-    "filter",
-  ],
-};
+export const COMMAND_ROWS: readonly CommandRow[] = [
+  { exe: ["git", "node", "bun", "cargo", "python", "dotnet"], exact: ["--version"], pos: "none" },
+  { exe: "go", exact: ["version"], pos: "none" },
+
+  { exe: "git", prefix: ["--no-pager"], sub: "status", bool: ["-s", "--short", "-b", "--branch", "--porcelain"], pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: ["diff", "show", "log"], bool: GIT_READ_BOOL, val: { "-n": "number", "-U": "number" }, bareNum: true, pos: "refOrPath", dashDash: true },
+  { exe: "git", prefix: ["--no-pager"], sub: "blame", pos: "path", minPos: 1, maxPos: 1 },
+  { exe: "git", prefix: ["--no-pager"], sub: "ls-files", pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: "rev-parse", bool: ["--show-toplevel", "--abbrev-ref", "--short", "--verify"], pos: "ref" },
+  { exe: "git", prefix: ["--no-pager"], sub: "describe", bool: ["--tags", "--always", "--dirty"], pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: "shortlog", bool: ["-s", "-n", "-e"], pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: "grep", bool: ["-n", "-i", "-l", "-w", "-c", "-F", "-E"], pos: "patternThenPath", minPos: 1, dashDash: true },
+  { exe: "git", prefix: ["--no-pager"], sub: "branch", bool: ["-a", "-r", "-v", "--list", "--show-current"], pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: "tag", bool: ["-l", "--list"], pos: "none" },
+  { exe: "git", prefix: ["--no-pager"], sub: "add", pos: "path", minPos: 1 },
+  { exe: "git", prefix: ["--no-pager"], sub: "switch", val: { "-c": "ref" }, pos: "ref", maxPos: 1 },
+  { exe: "git", prefix: ["--no-pager"], sub: "checkout", val: { "-b": "ref" }, require: ["-b"], pos: "none" },
+
+  { exe: JS_PM, sub: "test", exact: ["test"], pos: "none" },
+  { exe: JS_PM, sub: "run", pos: "script", minPos: 1, maxPos: 1 },
+  { exe: "bun", sub: "test", bool: ["--bail"], val: { "-t": "text", "--timeout": "number" }, eq: ["--timeout"], pos: "path" },
+  { exe: ["bun", "node"], runner: true, pos: "none" },
+  { exe: "deno", sub: "run", runner: true, pos: "none" },
+  { exe: "python", runner: true, pos: "none" },
+
+  { exe: "python", prefix: ["-m"], sub: "pytest", ...PYTEST_ROW },
+  { exe: "python", prefix: ["-m"], sub: "unittest", pos: "word" },
+  { exe: "python", prefix: ["-m"], sub: "mypy", pos: "path" },
+  { exe: "python", prefix: ["-m"], sub: ["ruff", "check"], bool: ["--fix", "--diff"], pos: "path" },
+  { exe: "python", prefix: ["-m"], sub: ["ruff", "format"], bool: ["--check", "--diff"], pos: "path" },
+  { exe: "python", prefix: ["-m"], sub: "black", bool: ["--check", "--diff"], pos: "path" },
+
+  { exe: "pytest", ...PYTEST_ROW },
+  { exe: "mypy", pos: "path" },
+  { exe: "ruff", sub: "check", bool: ["--fix", "--diff"], pos: "path" },
+  { exe: "ruff", sub: "format", bool: ["--check", "--diff"], pos: "path" },
+  { exe: "black", bool: ["--check", "--diff"], pos: "path" },
+  { exe: "gofmt", bool: ["-l", "-w"], pos: "path" },
+  { exe: "rustfmt", bool: ["--check"], pos: "path" },
+  { exe: "eslint", bool: ["--fix"], pos: "path" },
+  { exe: "prettier", bool: ["--check", "--write"], pos: "path" },
+  { exe: "biome", sub: ["check", "format"], bool: ["--write"], pos: "path" },
+
+  { exe: "tsc", bool: ["--noEmit"], require: ["--noEmit"], pos: "none" },
+  { exe: "vitest", sub: "run", val: { "-t": "text" }, pos: "path" },
+  { exe: "jest", val: { "-t": "text" }, pos: "path" },
+  { exe: "mocha", val: { "-g": "text" }, pos: "path" },
+
+  { exe: "cargo", sub: "fmt", bool: [...CARGO_BOOL, "--check"], val: { "-p": "word" }, pos: "none" },
+  { exe: "cargo", sub: "test", bool: CARGO_BOOL, val: { "-p": "word" }, pos: "word", maxPos: 1 },
+  { exe: "cargo", sub: ["build", "check", "clippy", "doc", "bench"], bool: CARGO_BOOL, val: { "-p": "word" }, pos: "none" },
+  { exe: "go", sub: ["build", "test", "vet", "fmt"], bool: GO_BOOL, val: GO_VAL, pos: "goPkg" },
+  { exe: "dotnet", sub: ["build", "test"], bool: ["--no-restore", "--nologo"], val: { "-c": "word" }, require: ["--no-restore"], pos: "path", maxPos: 1 },
+  { exe: "make", bool: ["-k", "-s", "-n"], val: { "-j": "number", "--jobs": "number" }, eq: ["--jobs"], pos: "word" },
+
+  { exe: ["ls", "cat", "head", "tail", "wc"], pos: "path" },
+  { exe: "uniq", pos: "path", maxPos: 1 },
+  { exe: "sort", bool: ["-n", "-r", "-u"], val: { "-k": "number" }, pos: "path" },
+  { exe: ["grep", "rg"], bool: SEARCH_BOOL, val: SEARCH_VAL, pos: "patternThenPath", minPos: 1, dashDash: true, allowUrlInText: true },
+  { exe: "pwd", pos: "none" },
+  { exe: "echo", pos: "echoText" },
+  { exe: "mkdir", bool: ["-p"], pos: "path", minPos: 1 },
+  { exe: "touch", pos: "path", minPos: 1 },
+  { exe: ["cp", "mv"], pos: "twoPathsFileSrc", minPos: 2, maxPos: 2 },
+];
