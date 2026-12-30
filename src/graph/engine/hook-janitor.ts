@@ -1,4 +1,4 @@
-import { relative } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
 import { runJanitors, type JanitorResult } from "../../hooks/janitor.ts";
 import { hashCanonicalPath } from "../../tools/contracts.ts";
@@ -47,7 +47,7 @@ function editedFilesFrom(projectRoot: string, toolName: string, verdictAbs: stri
   const rels: string[] = [];
   for (const abs of raw) {
     const rel = relative(rootReal, abs).replaceAll("\\", "/");
-    if (!rel || rel.startsWith("..") || seen.has(rel)) continue;
+    if (!rel || rel === ".." || rel.startsWith("../") || isAbsolute(rel) || seen.has(rel)) continue;
     seen.add(rel);
     rels.push(rel);
   }

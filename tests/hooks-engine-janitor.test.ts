@@ -313,4 +313,43 @@ describe("engine edit janitor hooks", () => {
     expect(parsed.hooks![0]!.hash).toBe(approved.find((a) => a.name === "j1")!.hash);
     expect(parsed.hooks![1]!.hash).toBe(approved.find((a) => a.name === "j2")!.hash);
   });
+
+  test("passes ..notes.txt to edit janitor while skipping paths outside the project", async () => {
+    const { h, db, registry } = createHarness();
+    const { mkdirSync } = await import("node:fs");
+    const outsideDir = join(h.base, "outside");
+    mkdirSync(outsideDir, { recursive: true });
+    const seenPath = join(h.stateDir, "seen-files.json");
+    const script = h.writeScript(
+      "record-files.js",
+      `const fs = require("node:fs");
+       let s = ""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => {
+         const ev = JSON.parse(s);
+         const prev = fs.existsSync(${JSON.stringify(seenPath)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(seenPath)}, "utf8")) : [];
+         prev.push(ev.files);
+         fs.writeFileSync(${JSON.stringify(seenPath)}, JSON.stringify(prev));
+       });`,
+    );
+    h.writeConfig({ rec: { job: "janitor", command: nodeCmd, args: [script], on: ["edit"] } });
+    h.approveAll();
+    const hooks = h.openHooks(true);
+    const provider = scripted([
+      { proposals: [{ tool: "write_file", args: { path: "..notes.txt", content: "hi\n" } }] },
+      { proposals: [{ tool: "write_file", args: { path: join(outsideDir, "outside.txt"), content: "out\n" } }] },
+      { finalAnswer: "done", stopReason: "completed" },
+    ]);
+    const out = await runGraph(db, "r-dotdot", buildReActGraph({ id: "t", tier: "direct", prompt: "go", verify: { verifierKind: "effects_hash" } }), {
+      mode: "build",
+      alwaysAllow: true,
+      projectRoot: h.projectRoot,
+      outsideRootPolicy: { allowedRoots: [outsideDir], projectRoots: [outsideDir] },
+      stateDir: h.stateDir,
+      registry,
+      provider,
+      model: "stub",
+      hooks,
+    });
+    expect(out.status).toBe("succeeded");
+    expect(JSON.parse(readFileSync(seenPath, "utf8"))).toEqual([["..notes.txt"]]);
+  });
 });
