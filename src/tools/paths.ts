@@ -291,6 +291,17 @@ export function verifyCanonicalExistingChain(rootReal: string, targetLexical: st
   return { ok: true, canonicalTarget: res.canonicalTarget, existed: res.existed };
 }
 
+function expandExistingAncestor(targetAbs: string): string {
+  for (let cur = targetAbs; ; cur = dirname(cur)) {
+    try {
+      lstatSync(cur);
+      return realpath(cur) + targetAbs.slice(cur.length);
+    } catch {
+      if (dirname(cur) === cur) return targetAbs;
+    }
+  }
+}
+
 export function verifyRestorePathChain(
   allRootReals: readonly string[],
   targetAbs: string,
@@ -306,7 +317,8 @@ export function verifyRestorePathChain(
   if (!relSegments) return { ok: false, reason: "path escapes allowed root" };
   const walked = walkRelativeSegmentsInRoot(fsRootReal, relSegments);
   if (!walked.ok) return { ok: false, reason: walked.reason };
-  if (hashCanonicalPath(walked.canonicalTarget) !== hashCanonicalPath(lexicalAbs)) {
+  const comparedTarget = process.platform === "win32" ? expandExistingAncestor(lexicalAbs) : lexicalAbs;
+  if (hashCanonicalPath(walked.canonicalTarget) !== hashCanonicalPath(comparedTarget)) {
     return { ok: false, reason: "canonical target changed" };
   }
   return { ok: true, canonicalTarget: walked.canonicalTarget, existed: walked.existed };
