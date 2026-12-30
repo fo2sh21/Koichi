@@ -7,7 +7,7 @@ import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts
 import { parseHookChangedEvent, resolveHookChangedAbs } from "../../core/store/hook-changes.ts";
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { containedIn, hashCanonicalPath, rootRealOf, verifyCanonicalExistingChain } from "../../tools/paths.ts";
+import { hashCanonicalPath, rootRealOf, verifyRestorePathChain } from "../../tools/paths.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 
 export function laterRunRestoreBlocked(abs: string, reason: string): Error {
@@ -87,10 +87,8 @@ export function restoreLaterRunWrites(opts: {
     manifest.projectRootReal,
     ...(opts.allowedRoots ?? []).map((r) => rootRealOf(r)).filter((x): x is string => Boolean(x)),
   ];
-  const findMatchedRootReal = (abs: string): string =>
-    allRootReals.find((r) => containedIn(r, abs)) ?? manifest.projectRootReal;
   const checkPathChain = (abs: string): void => {
-    const chain = verifyCanonicalExistingChain(findMatchedRootReal(abs), abs);
+    const chain = verifyRestorePathChain(allRootReals, abs);
     if (!chain.ok) throw laterRunRestoreBlocked(abs, chain.reason);
   };
   for (const abs of first.keys()) checkPathChain(abs);

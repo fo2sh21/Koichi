@@ -44,6 +44,7 @@ import {
   resolveInAllowedRoots,
   rootRealOf,
   verifyCanonicalExistingChain,
+  verifyRestorePathChain,
   type Reversibility,
 } from "../tools/contracts.ts";
 import { getTool, type ToolRegistry } from "../tools/registry.ts";
@@ -896,7 +897,7 @@ export async function rollbackToCheckpoint(
         }
       }
 
-      const latestChain = verifyCanonicalExistingChain(findMatchedRootReal(latest.abs), latest.abs);
+      const latestChain = verifyRestorePathChain(allRootReals, latest.abs);
       if (!latestChain.ok) {
         return emitBlocked(`rollback refused unsafe path ${latest.abs}: ${latestChain.reason}`);
       }
@@ -1121,7 +1122,7 @@ export async function rollbackToCheckpoint(
       restoredPaths.push(...restorePlan.map((r) => r.abs));
     } else {
       for (const item of restorePlan) {
-        const chainCheck = verifyCanonicalExistingChain(findMatchedRootReal(item.abs), item.abs);
+        const chainCheck = verifyRestorePathChain(allRootReals, item.abs);
         if (!chainCheck.ok) {
           return emitBlocked(`rollback refused unsafe path ${item.abs}: ${chainCheck.reason}`);
         }
