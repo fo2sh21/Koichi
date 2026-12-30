@@ -67,6 +67,71 @@ test("a hardlinked regular file is not answered for run, read, copy source or co
   }
 });
 
+test("auto-approve does not answer writes to files that run later and still answers ordinary files", () => {
+  const registry = defaultRegistry();
+  const permissions = effectivePermissions(
+    {
+      permissions: {
+        build: {
+          writeProject: "ask",
+          cmd: "ask",
+          cmdReadOnly: "ask",
+          cmdRisky: "ask",
+          network: "ask",
+          publish: "ask",
+          system: "ask",
+          harnessConfig: "ask",
+          writeOutside: "ask",
+          readOutside: "ask",
+          irreversible: "ask",
+        },
+      },
+    },
+    undefined,
+  );
+  const writeAnswered = (path: string): boolean => {
+    const args = { path, content: "x" };
+    const verdict = check("write_file", args, { mode: "build", projectRoot: project, registry, permissions });
+    return autoApproveMayAnswer({
+      verdict, toolName: "write_file", args, mode: "build", attended: true, isMcp: false, projectRoot: project, tainted: false,
+    });
+  };
+  const cmdAnswered = (command: string): boolean => {
+    const args = { command };
+    const verdict = check("run_cmd", args, { mode: "build", projectRoot: project, registry, permissions });
+    return autoApproveMayAnswer({
+      verdict, toolName: "run_cmd", args, mode: "build", attended: true, isMcp: false, projectRoot: project, tainted: false,
+    });
+  };
+
+  for (const path of [
+    ".husky/pre-commit",
+    ".githooks/pre-commit",
+    ".devcontainer/devcontainer.json",
+    ".vscode/tasks.json",
+    ".idea/workspace.xml",
+    ".github/workflows/ci.yml",
+    ".envrc",
+    ".pre-commit-config.yaml",
+    "lefthook.yml",
+    ".lefthook.yml",
+    "lefthook.yaml",
+    ".lefthook.yaml",
+    ".gitlab-ci.yml",
+    ".gitlab-ci.yaml",
+  ]) {
+    expect(writeAnswered(path), path).toBe(false);
+  }
+  expect(cmdAnswered("cp a.txt .husky/pre-commit")).toBe(false);
+  expect(cmdAnswered("cp a.txt .envrc")).toBe(false);
+
+  for (const path of ["notes/todo.md", "conftest.py", "build.rs", "eslint.config.js", ".github/CODEOWNERS"]) {
+    expect(writeAnswered(path), path).toBe(true);
+  }
+  expect(cmdAnswered("cp a.txt notes.txt")).toBe(true);
+  expect(cmdAnswered("cat a.txt")).toBe(true);
+});
+
 test("a command started outside the project root folder is not answered", () => {
   const registry = defaultRegistry();
   const permissions = effectivePermissions({ permissions: { build: { cmd: "ask" } } }, undefined);

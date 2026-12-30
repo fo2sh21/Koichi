@@ -21,7 +21,11 @@ const PROTECTED_BASENAMES: ReadonlySet<string> = new Set([
   "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "requirements.txt", "cargo.toml",
   "go.mod", "makefile", "gnumakefile", "agents.md", "claude.md",
   ".npmrc", ".yarnrc", ".yarnrc.yml", ".gitattributes", ".gitignore", ".gitmodules",
+  ".envrc", ".pre-commit-config.yaml", ".pre-commit-config.yml",
+  "lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml",
+  ".gitlab-ci.yml", ".gitlab-ci.yaml",
 ]);
+const LATER_RUN_FOLDERS: ReadonlySet<string> = new Set([".husky", ".githooks", ".devcontainer", ".vscode", ".idea"]);
 
 function matchesLocalProtected(abs: string): boolean {
   const segs = abs.replace(/\\/g, "/").split("/").map((seg, i) => {
@@ -29,6 +33,7 @@ function matchesLocalProtected(abs: string): boolean {
     if (!(i === 0 && /^[a-z]:$/.test(s))) { const colon = s.indexOf(":"); if (colon !== -1) s = s.slice(0, colon); }
     return s.replace(/[ .]+$/g, "");
   }).filter((s) => s.length > 0);
+  if (segs.some((s, i) => LATER_RUN_FOLDERS.has(s) || (s === ".github" && segs[i + 1] === "workflows"))) return true;
   return segs.includes("skills") || (segs.length > 0 && PROTECTED_BASENAMES.has(segs[segs.length - 1]!));
 }
 
