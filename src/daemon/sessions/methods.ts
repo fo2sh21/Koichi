@@ -305,8 +305,9 @@ export async function handleSessionMethod(
   if (method === "sessions.fork") {
     const p = params as ForkParams;
     const existing = deps.sessions.get(p.sessionId);
-    if (existing && hasActiveSettleJanitor(existing)) await waitSessionSettling(existing);
     const { forkSession } = await import("./fork.ts");
+    if (existing && hasActiveSettleJanitor(existing)) await waitSessionSettling(existing);
+    if (existing && (p.mode ?? "both") === "both") await waitProjectSettleJanitors(deps.sessions, existing.projectRoot);
     return forkSession(deps, ctx, p);
   }
   if (method === "sessions.setMode") {
