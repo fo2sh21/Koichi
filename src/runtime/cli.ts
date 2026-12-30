@@ -857,14 +857,30 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         tool,
         args: parsedArgs,
       });
-      const out = await runGraph(db, runId, manifest, {
-        mode,
-        projectRoot,
-        outsideRootPolicy,
-        alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+      const warnSlice = (w: string): void => console.error(sanitizeCliText(w));
+      const sliceHooks = openEngineHooksForProject({
         stateDir,
-        harnessRoot,
+        projectRoot,
+        onWarning: warnSlice,
       });
+      let out;
+      try {
+        out = await runWithHooksCleanup(sliceHooks, (signal) =>
+          runGraph(db, runId, manifest, {
+            mode,
+            projectRoot,
+            outsideRootPolicy,
+            alwaysAllow: hasFlag("--allow-all") || hasFlag("--always-allow"),
+            stateDir,
+            harnessRoot,
+            ...(sliceHooks ? { hooks: sliceHooks } : {}),
+            ...(signal ? { signal } : {}),
+          }),
+        );
+      } finally {
+        reportHookWarnings(sliceHooks, warnSlice);
+        await closeHooks(sliceHooks);
+      }
       return { exitCode: out.status === "succeeded" ? 0 : 1, output: out };
     }
 
