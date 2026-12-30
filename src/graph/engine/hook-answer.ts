@@ -1,4 +1,5 @@
-import { basename } from "node:path";
+import { lstatSync } from "node:fs";
+import { resolve } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
 import type { Mode, Verdict } from "../../gateway/chain-types.ts";
 import { commandTextNamesPolicy } from "../../gateway/permissions/policy-text.ts";
@@ -6,7 +7,16 @@ import { argsRepeatResults } from "../../gateway/review/untrusted-args.ts";
 import { parseCommand } from "../../tools/run_cmd/parse.ts";
 import { askAutoApprove } from "../../hooks/auto-approve.ts";
 import { MCP_CALL_TOOL, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
-import { isPolicyWritePath, isSecretPath, isSelfConfigPath, type EffectClass } from "../../tools/contracts.ts";
+import {
+  isDotGitWritePath,
+  isPolicyWritePath,
+  isSecretPath,
+  isSelfConfigPath,
+  isSelfConfigWritePath,
+  resolveInRoot,
+  type EffectClass,
+} from "../../tools/contracts.ts";
+import { safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { stageIsDisallowed } from "./hook-answer-command.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
@@ -29,6 +39,9 @@ const PACKAGE_SETTINGS_BASENAMES: ReadonlySet<string> = new Set([
   "cargo.toml",
   "go.mod",
   "makefile",
+  "gnumakefile",
+  "agents.md",
+  "claude.md",
   ".npmrc",
   ".yarnrc",
   ".yarnrc.yml",
@@ -40,12 +53,39 @@ const PACKAGE_SETTINGS_BASENAMES: ReadonlySet<string> = new Set([
 const PACKAGE_SETTINGS_TEXT_RE =
   /(^|[\s"'/\\=:])(package\.json|package-lock\.json|bun\.lockb?|bunfig\.toml|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|cargo\.toml|go\.mod|\.npmrc|\.yarnrc(\.yml)?|\.git(attributes|ignore|modules))([\s"'/\\]|$)/i;
 
-function isProtectedPath(abs: string, projectRoot: string, stateDir?: string, harnessRoot?: string): boolean {
-  if (isPolicyWritePath(abs, projectRoot, undefined, stateDir)) return true;
-  if (isSelfConfigPath(abs, harnessRoot)) return true;
-  if (isSecretPath(abs, stateDir)) return true;
-  if (SKILL_FOLDER_RE.test(abs)) return true;
-  if (PACKAGE_SETTINGS_BASENAMES.has(basename(abs).toLowerCase())) return true;
+function normalizeProtectedSegments(p: string): string[] {
+  return p
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((seg, i) => {
+      let s = seg.toLowerCase();
+      if (!(i === 0 && /^[a-z]:$/.test(s))) {
+        const colon = s.indexOf(":");
+        if (colon !== -1) s = s.slice(0, colon);
+      }
+      return s.replace(/[ .]+$/g, "");
+    })
+    .filter((s) => s.length > 0);
+}
+
+function matchesLocalProtected(abs: string): boolean {
+  const segs = normalizeProtectedSegments(abs);
+  if (segs.some((s) => s === "skills")) return true;
+  const base = segs[segs.length - 1];
+  return base !== undefined && PACKAGE_SETTINGS_BASENAMES.has(base);
+}
+
+export function isProtectedPath(abs: string, projectRoot: string, stateDir?: string, harnessRoot?: string): boolean {
+  const resolved = resolve(projectRoot, abs);
+  const canon = safeCanonicalAbs(resolved);
+  for (const target of canon === resolved ? [resolved] : [resolved, canon]) {
+    if (isPolicyWritePath(target, projectRoot, undefined, stateDir)) return true;
+    if (isSelfConfigPath(target, harnessRoot)) return true;
+    if (isSelfConfigWritePath(target, harnessRoot)) return true;
+    if (isDotGitWritePath(target)) return true;
+    if (isSecretPath(target, stateDir)) return true;
+    if (matchesLocalProtected(target)) return true;
+  }
   return false;
 }
 
@@ -99,6 +139,32 @@ export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
   if (eff === "file_write") {
     if (!FILE_WRITE_TOOLS.has(input.toolName)) return false;
     if (typeof verdict.abs !== "string" || verdict.abs.length === 0) return false;
+    if (input.toolName === "move_path") {
+      const argsObj = typeof input.args === "object" && input.args !== null ? (input.args as Record<string, unknown>) : null;
+      if (
+        !argsObj ||
+        typeof argsObj.from !== "string" ||
+        argsObj.from.length === 0 ||
+        typeof argsObj.to !== "string" ||
+        argsObj.to.length === 0
+      ) {
+        return false;
+      }
+      const fromRes = resolveInRoot(input.projectRoot, argsObj.from);
+      if (fromRes.status !== "ok") return false;
+      const toRes = resolveInRoot(input.projectRoot, argsObj.to);
+      if (toRes.status !== "ok" && toRes.status !== "missing") return false;
+      const fromAbs = fromRes.abs;
+      const toAbs = toRes.status === "ok" ? toRes.abs : resolve(input.projectRoot, argsObj.to);
+      try {
+        const st = lstatSync(fromAbs);
+        if (st.isSymbolicLink() || st.isDirectory()) return false;
+      } catch {
+        return false;
+      }
+      if (isProtectedPath(fromAbs, input.projectRoot, input.stateDir, input.harnessRoot)) return false;
+      if (isProtectedPath(toAbs, input.projectRoot, input.stateDir, input.harnessRoot)) return false;
+    }
     if (isProtectedPath(verdict.abs, input.projectRoot, input.stateDir, input.harnessRoot)) return false;
     return true;
   }

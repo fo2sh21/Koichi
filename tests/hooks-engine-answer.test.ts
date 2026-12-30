@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
 import type { AskScope, Verdict } from "../src/gateway/chain-types.ts";
@@ -280,5 +280,73 @@ describe("engine auto-approve hook", () => {
     const ap = JSON.parse(approved[0]!.payload);
     expect(ap.humanApprovalId).toBeNull();
     expect(String(ap.autoApprovedBy)).toMatch(/^hook:aa:[0-9a-f]{64}$/);
+  });
+
+  test("move_path checks both sides and rejects directories end to end through runGraph", async () => {
+    const { h, registry } = createHarness();
+    const approveScript = h.writeScript("aa.js", `function decide(event) { return event.tool === "move_path"; }`);
+    h.writeConfig({ aa: { job: "auto-approve", script: approveScript } });
+    h.approveAll();
+    const hooks = h.openHooks();
+    const perms = effectivePermissions({ permissions: { build: { writeProject: "ask" } } }, undefined);
+
+    mkdirSync(join(h.projectRoot, "skills", "demo"), { recursive: true });
+    mkdirSync(join(h.projectRoot, "adir"), { recursive: true });
+    writeFileSync(join(h.projectRoot, "a.txt"), "alpha");
+    writeFileSync(join(h.projectRoot, "package.json"), "{}");
+    writeFileSync(join(h.projectRoot, "Makefile"), "all:\n");
+    writeFileSync(join(h.projectRoot, "GNUmakefile"), "all:\n");
+    writeFileSync(join(h.projectRoot, "AGENTS.md"), "# agents\n");
+    writeFileSync(join(h.projectRoot, "CLAUDE.md"), "# claude\n");
+    writeFileSync(join(h.projectRoot, "skills", "demo", "SKILL.md"), "# skill\n");
+    writeFileSync(join(h.projectRoot, "adir", "child.txt"), "child");
+
+    const runMove = async (runId: string, from: string, to: string, overwrite?: boolean) => {
+      const db = openLog(":memory:");
+      dbs.push(db);
+      const args: Record<string, unknown> = { from, to };
+      if (overwrite !== undefined) args.overwrite = overwrite;
+      const provider = scripted([
+        { proposals: [{ tool: "move_path", args }] },
+        { finalAnswer: "done", stopReason: "completed" },
+      ]);
+      return await runGraph(db, runId, buildReActGraph({ id: runId, tier: "direct", prompt: "move", verify: { verifierKind: "effects_hash" } }), {
+        mode: "build",
+        attended: true,
+        permissions: perms,
+        projectRoot: h.projectRoot,
+        stateDir: h.stateDir,
+        registry,
+        provider,
+        model: "stub",
+        hooks,
+      });
+    };
+
+    const blockedMoves: Array<[string, string, boolean?]> = [
+      ["package.json", "notes2.txt"],
+      ["a.txt", "package.json", true],
+      ["Makefile", "m2.txt"],
+      ["GNUmakefile", "gm2.txt"],
+      ["AGENTS.md", "agents2.md"],
+      ["CLAUDE.md", "claude2.md"],
+      ["skills/demo/SKILL.md", "notes3.txt"],
+      ["adir", "bdir"],
+    ];
+    for (let i = 0; i < blockedMoves.length; i++) {
+      const [from, to, overwrite] = blockedMoves[i]!;
+      const out = await runMove(`r-blocked-${i}`, from, to, overwrite);
+      expect(out.events.filter((e) => e.kind === "hook.answered"), `${from} -> ${to}`).toHaveLength(0);
+      expect(existsSync(join(h.projectRoot, from)), `${from} stays`).toBe(true);
+    }
+    expect(existsSync(join(h.projectRoot, "notes2.txt"))).toBe(false);
+    expect(existsSync(join(h.projectRoot, "bdir"))).toBe(false);
+    expect(readFileSync(join(h.projectRoot, "package.json"), "utf8")).toBe("{}");
+
+    const okOut = await runMove("r-allowed", "a.txt", "moved.txt");
+    expect(okOut.status).toBe("succeeded");
+    expect(okOut.events.filter((e) => e.kind === "hook.answered")).toHaveLength(1);
+    expect(existsSync(join(h.projectRoot, "a.txt"))).toBe(false);
+    expect(readFileSync(join(h.projectRoot, "moved.txt"), "utf8")).toBe("alpha");
   });
 });
