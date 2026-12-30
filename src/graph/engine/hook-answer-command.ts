@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { containedIn, isDotGitWritePath, isPolicyWritePath, isSecretPath, isSelfConfigPath, isSelfConfigWritePath } from "../../tools/contracts.ts";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { COMMAND_ROWS, LIFECYCLE_SCRIPTS, PYTHON_EXES, type CommandRow, type ValKind } from "./hook-answer-command-data.ts";
@@ -49,10 +49,13 @@ function hasBadAncestor(abs: string, projectRoot: string): boolean {
   try { rootReal = realpath(projectRoot); } catch { return true; }
   for (let cur = abs; ; cur = dirname(cur)) {
     try {
-      const st = lstatSync(cur);
-      if (!containedIn(rootReal, realpath(cur)) || (cur === abs && st.isSymbolicLink())) return true;
-      return false;
-    } catch { if (dirname(cur) === cur) return true; }
+      if (lstatSync(cur).isSymbolicLink() && cur === abs) return true;
+    } catch {
+      if (dirname(cur) === cur) return true;
+      continue;
+    }
+    // A link whose target is missing exists but has no real path; writing through it lands at the target.
+    try { return !containedIn(rootReal, realpath(cur)); } catch { return true; }
   }
 }
 
@@ -172,7 +175,7 @@ function matchRow(row: CommandRow, exe: string, args: readonly string[], project
   if ((row.minPos !== undefined && totalPos < row.minPos) || (row.maxPos !== undefined && totalPos > row.maxPos)) return false;
   if (row.pos === "none") return pos.length === 0;
   if (row.pos === "echoText") return pos.every((t) => !URL_RE.test(t) && !t.startsWith("-") && !t.startsWith("@") && !t.includes("=") && !SHELL_VAR_RE.test(t) && !t.split(/[\\/]/).includes("..") && !isProtectedPath(t, projectRoot, stateDir, harnessRoot));
-  if (row.pos === "twoPathsFileSrc") return pos.length === 2 && isExistingRegularFile(pos[0]!, projectRoot, stateDir, harnessRoot) && isValidPath(pos[1]!, projectRoot, stateDir, harnessRoot);
+  if (row.pos === "twoPathsFileSrc") return pos.length === 2 && isExistingRegularFile(pos[0]!, projectRoot, stateDir, harnessRoot) && [pos[1]!, join(pos[1]!, basename(pos[0]!))].every((t) => isValidPath(t, projectRoot, stateDir, harnessRoot));
   if (row.pos === "patternThenPath") return (hasE || (pos.length > 0 && isValidValue("text", pos[0]!, row))) && pos.slice(hasE ? 0 : 1).every((t) => isValidPath(t, projectRoot, stateDir, harnessRoot));
   if (row.pos === "refOrPath") return pos.every((t) => !isProtectedPath(t, projectRoot, stateDir, harnessRoot) && (isValidValue("path", t, row, projectRoot, stateDir, harnessRoot) || isValidValue("ref", t, row, projectRoot, stateDir, harnessRoot)));
   return pos.every((t) => isValidValue(row.pos as ValKind, t, row, projectRoot, stateDir, harnessRoot));

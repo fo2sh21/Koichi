@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
 import type { Mode, Verdict } from "../../gateway/chain-types.ts";
 import { commandTextNamesPolicy } from "../../gateway/permissions/policy-text.ts";
@@ -107,6 +107,8 @@ export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
     if (input.toolName !== "run_cmd") return false;
     const argsObj = typeof input.args === "object" && input.args !== null ? (input.args as Record<string, unknown>) : null;
     if (!argsObj || argsObj.background !== undefined) return false;
+    // Path operands are checked from the project root, so a command started elsewhere is not answered.
+    if (argsObj.cwd !== undefined && (typeof argsObj.cwd !== "string" || relative(input.projectRoot, resolve(input.projectRoot, argsObj.cwd)) !== "")) return false;
     const cmd = argsObj.command;
     if (typeof cmd !== "string" || cmd.trim().length === 0) return false;
     if (GIT_PUSH_RE.test(cmd)) return false;
