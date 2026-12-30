@@ -7,7 +7,7 @@ import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts
 import { parseHookChangedEvent, resolveHookChangedAbs } from "../../core/store/hook-changes.ts";
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
-import { hashCanonicalPath } from "../../tools/paths.ts";
+import { containedIn, hashCanonicalPath, rootRealOf, verifyCanonicalExistingChain } from "../../tools/paths.ts";
 import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 
 export function laterRunRestoreBlocked(abs: string, reason: string): Error {
@@ -21,6 +21,7 @@ export function restoreLaterRunWrites(opts: {
   stateDir: string | undefined;
   registry: ToolRegistry;
   untilSeq?: number;
+  allowedRoots?: readonly string[];
 }): string[] {
   const registry = opts.registry;
   const first = new Map<string, { existedBefore: boolean; backupBlobRef: string | null }>();
@@ -82,6 +83,22 @@ export function restoreLaterRunWrites(opts: {
   if (first.size === 0 && fromPaths.size === 0) return [];
   manifest ??= loadCheckpointManifest(opts.stateDir, opts.manifestRef);
   const byHash = new Map(manifest.entries.map((entry) => [entry.absHash, entry]));
+  const allRootReals = [
+    manifest.projectRootReal,
+    ...(opts.allowedRoots ?? []).map((r) => rootRealOf(r)).filter((x): x is string => Boolean(x)),
+  ];
+  const findMatchedRootReal = (abs: string): string =>
+    allRootReals.find((r) => containedIn(r, abs)) ?? manifest.projectRootReal;
+  const checkPathChain = (abs: string): void => {
+    const chain = verifyCanonicalExistingChain(findMatchedRootReal(abs), abs);
+    if (!chain.ok) throw laterRunRestoreBlocked(abs, chain.reason);
+  };
+  for (const abs of first.keys()) checkPathChain(abs);
+  for (const abs of fromPaths) {
+    if (first.has(abs)) continue;
+    const entry = byHash.get(hashCanonicalPath(abs));
+    if (entry?.existed && entry.blobRef && !existsSync(abs)) checkPathChain(abs);
+  }
   const restored: string[] = [];
   const diskSha = (abs: string): string | null => {
     try {
