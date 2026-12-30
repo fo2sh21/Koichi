@@ -246,6 +246,13 @@ export class HookSet {
       }
       for (const [key, info] of valid) {
         if (info.hook.job === "bodyguard") continue;
+        const approvedExact =
+          !damaged &&
+          info.initial !== undefined &&
+          this.sameAsInitial(info.initial, info.hook, info.seen) &&
+          info.seen !== null &&
+          matchingRecords(records, info.owner, info.hook.item.name).some((a) => a.hash === info.seen!.hash);
+        if (approvedExact) continue;
         if (!wasApprovedBodyguard(records, info.owner, info.hook.item.name)) continue;
         const why = info.initial?.job === "bodyguard"
           ? `its job changed from bodyguard to ${info.hook.job}`

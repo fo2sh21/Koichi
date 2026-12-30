@@ -344,4 +344,38 @@ describe("approvals file damage and filters", () => {
     expect(names(set.look("bodyguard", { tool: "run_cmd" }))).toEqual(["guard", "every"]);
     expect(names(set.look("bodyguard", { tool: "read_file" }))).toEqual(["every"]);
   });
+
+  test("an approved exact notify hook works even when another project approved a bodyguard of the same name", () => {
+    const ws = makeWorkspace();
+    const rootA = join(ws.root, "project-a");
+    const rootB = join(ws.root, "project-b");
+    mkdirSync(join(rootA, ".koichi"), { recursive: true });
+    mkdirSync(join(rootB, ".koichi"), { recursive: true });
+    writeFileSync(join(rootA, "guard.js"), "console.log('{\"decision\":\"allow\"}');\n");
+    writeFileSync(join(rootB, "notify.js"), "process.exit(0);\n");
+    writeJson(join(rootA, ".koichi", "config.json"), {
+      hooks: { shared: { job: "bodyguard", command: "node", args: ["./guard.js"] } },
+    });
+    writeJson(join(rootB, ".koichi", "config.json"), {
+      hooks: { shared: { job: "notify", command: "node", args: ["./notify.js"] } },
+    });
+    approveCurrent(ws, "shared", rootA);
+    approveCurrent(ws, "shared", rootB);
+
+    const openAt = (projectRoot: string): HookSet =>
+      HookSet.open({ projectRoot, stateDir: ws.stateDir, launcher: ws.launcher, approvals: ws.approvals, trustedFolder: true })!;
+
+    const setB = openAt(rootB);
+    expect(setB.look("bodyguard", { tool: "write_file" })).toEqual([]);
+    const notifyUses = setB.look("notify");
+    expect(notifyUses).toHaveLength(1);
+    expect(notifyUses[0]!.state).toBe("approved");
+
+    writeJson(join(rootA, ".koichi", "config.json"), {
+      hooks: { shared: { job: "notify", command: "node", args: ["./guard.js"] } },
+    });
+    const unapprovedSwitch = openAt(rootA).look("bodyguard", { tool: "write_file" });
+    expect(unapprovedSwitch).toHaveLength(1);
+    expect(unapprovedSwitch[0]!.state).toBe("changed");
+  });
 });
