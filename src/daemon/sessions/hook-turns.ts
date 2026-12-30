@@ -3,7 +3,7 @@ import { acquireWorkspaceLease, releaseWorkspaceLease, WorkspaceLeaseConflictErr
 import type { EngineHooks } from "../../graph/engine/hook-guard.ts";
 import { recordJanitorChanges, takeJanitorPreSnapshot } from "../../graph/engine/hook-janitor-record.ts";
 import { runJanitors, type JanitorResult } from "../../hooks/janitor.ts";
-import { sendNotify, type NotifyEvent } from "../../hooks/notify.ts";
+import { notifyWaitLimitMs, sendNotify, type NotifyEvent } from "../../hooks/notify.ts";
 import { HOOK_MAX_TIMEOUT_MS, type NotifyMoment } from "../../hooks/types.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import { warnUnapprovedHooks } from "../../runtime/hooks-home.ts";
@@ -24,7 +24,7 @@ interface SessionHookState {
   readonly warnedQuestions: Set<string>;
   readonly pendingNotifies: Set<Promise<void>>;
   readonly notifyControllers: Set<AbortController>;
-  maxNotifyTimeoutMs: number;
+  maxNotifyWaitMs: number;
   settling: SettlingJanitor | null;
 }
 
@@ -38,7 +38,7 @@ function stateFor(session: SessionRecord): SessionHookState {
       warnedQuestions: new Set<string>(),
       pendingNotifies: new Set<Promise<void>>(),
       notifyControllers: new Set<AbortController>(),
-      maxNotifyTimeoutMs: 0,
+      maxNotifyWaitMs: 0,
       settling: null,
     };
     sessionStates.set(session, state);
@@ -54,18 +54,18 @@ function defaultWarn(message: string): void {
   console.error(sanitizeCliText(message));
 }
 
-function maxApprovedNotifyTimeoutMs(hooks: EngineHooks, moment: NotifyMoment): number {
-  let maxMs = 0;
+function approvedNotifyWaitLimitMs(hooks: EngineHooks, moment: NotifyMoment): number {
+  const timeouts: number[] = [];
   try {
     for (const use of hooks.set.look("notify", { moment })) {
-      if (use.state === "approved" && use.hook.timeoutMs > maxMs) {
-        maxMs = use.hook.timeoutMs;
+      if (use.state === "approved" && use.hook.timeoutMs > 0) {
+        timeouts.push(use.hook.timeoutMs);
       }
     }
   } catch {
     return 0;
   }
-  return maxMs;
+  return notifyWaitLimitMs(timeouts);
 }
 
 export function fireSessionNotify(
@@ -77,11 +77,11 @@ export function fireSessionNotify(
   if (!hooks) return;
   const state = stateFor(session);
   warnUnapprovedHooks(hooks, "notify", { moment: event.event, seen: state.seenWarnings, onWarning });
-  const maxMs = maxApprovedNotifyTimeoutMs(hooks, event.event);
-  if (maxMs <= 0) return;
+  const waitLimitMs = approvedNotifyWaitLimitMs(hooks, event.event);
+  if (waitLimitMs <= 0) return;
   const controller = new AbortController();
   state.notifyControllers.add(controller);
-  if (maxMs > state.maxNotifyTimeoutMs) state.maxNotifyTimeoutMs = maxMs;
+  if (waitLimitMs > state.maxNotifyWaitMs) state.maxNotifyWaitMs = waitLimitMs;
   const task = sendNotify(hooks.set, hooks.launcher, event, {
     warn: onWarning,
     signal: controller.signal,
@@ -90,7 +90,7 @@ export function fireSessionNotify(
     .finally(() => {
       state.pendingNotifies.delete(task);
       state.notifyControllers.delete(controller);
-      if (state.pendingNotifies.size === 0) state.maxNotifyTimeoutMs = 0;
+      if (state.pendingNotifies.size === 0) state.maxNotifyWaitMs = 0;
     });
   state.pendingNotifies.add(task);
 }
@@ -346,7 +346,7 @@ export async function waitSessionNotifies(
     await waitSessionSettling(session, timeoutMs);
   }
   if (state.pendingNotifies.size === 0) return { waited };
-  const baseLimit = state.maxNotifyTimeoutMs > 0 ? state.maxNotifyTimeoutMs + 500 : HOOK_MAX_TIMEOUT_MS + 500;
+  const baseLimit = state.maxNotifyWaitMs > 0 ? state.maxNotifyWaitMs : HOOK_MAX_TIMEOUT_MS + 500;
   const cap = Math.min(timeoutMs ?? baseLimit, HOOK_MAX_TIMEOUT_MS + 500);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<void>((resolve) => {

@@ -1,10 +1,25 @@
 import type { OutsideLauncher } from "../outside/launch.ts";
 import { cleanHookText, cleanReason } from "./output.ts";
 import type { HookSet, HookUse } from "./set.ts";
-import type { NotifyMoment } from "./types.ts";
+import { HOOK_MAX_TIMEOUT_MS, type NotifyMoment } from "./types.ts";
 
 export const NOTIFY_TITLE_MAX_CHARS = 200;
 export const NOTIFY_MAX_PARALLEL = 4;
+
+/** Worst-case wall time for notify hooks run in waves of NOTIFY_MAX_PARALLEL, capped at one global limit. */
+export function notifyWaitLimitMs(timeoutsMs: readonly number[]): number {
+  const positive = timeoutsMs.filter((ms) => ms > 0);
+  if (positive.length === 0) return 0;
+  const lanes = Array.from({ length: Math.min(NOTIFY_MAX_PARALLEL, positive.length) }, () => 0);
+  for (const ms of positive) {
+    let best = 0;
+    for (let i = 1; i < lanes.length; i++) {
+      if (lanes[i]! < lanes[best]!) best = i;
+    }
+    lanes[best] = lanes[best]! + ms;
+  }
+  return Math.min(Math.max(...lanes) + 500, HOOK_MAX_TIMEOUT_MS + 500);
+}
 
 export interface NotifyEvent {
   readonly event: NotifyMoment;

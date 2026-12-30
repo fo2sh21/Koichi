@@ -2,8 +2,8 @@ import { readHookConfig } from "../config/hooks.ts";
 import { isFolderTrusted } from "../config/folder-trust.ts";
 import type { EngineHooks } from "../graph/engine/hook-guard.ts";
 import { HookSet } from "../hooks/set.ts";
-import { sendNotify, type NotifyEvent } from "../hooks/notify.ts";
-import { HOOK_MAX_TIMEOUT_MS, type HookJob } from "../hooks/types.ts";
+import { notifyWaitLimitMs, sendNotify, type NotifyEvent } from "../hooks/notify.ts";
+import type { HookJob } from "../hooks/types.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import type { OutsideItem } from "../outside/item.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
@@ -111,16 +111,16 @@ export async function sendCliNotify(
 ): Promise<void> {
   if (!hooks || opts?.signal?.aborted) return;
   warnUnapprovedHooks(hooks, "notify", { moment: event.event, onWarning: opts?.onWarning });
-  let maxMs = 0;
+  const timeouts: number[] = [];
   try {
     for (const use of hooks.set.look("notify", { moment: event.event })) {
-      if (use.state === "approved" && use.hook.timeoutMs > maxMs) maxMs = use.hook.timeoutMs;
+      if (use.state === "approved" && use.hook.timeoutMs > 0) timeouts.push(use.hook.timeoutMs);
     }
   } catch {
     return;
   }
-  if (maxMs <= 0) return;
-  const cap = Math.min(maxMs + 500, HOOK_MAX_TIMEOUT_MS + 500);
+  const cap = notifyWaitLimitMs(timeouts);
+  if (cap <= 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<void>((resolve) => {
     timer = setTimeout(resolve, cap);

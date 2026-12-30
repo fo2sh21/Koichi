@@ -336,4 +336,24 @@ describe("broken config files", () => {
     const cfg = readHookConfig({ projectRoot, stateDir })!;
     expect(cfg.hooks.map((hook) => hook.item.name)).toEqual(["mine"]);
   });
+
+  test("warns on unusual tools entries while still loading the hook", () => {
+    const { projectRoot, stateDir, userPath } = workspace();
+    writeJson(userPath, {
+      hooks: {
+        guard: {
+          job: "bodyguard",
+          command: "node",
+          tools: ["write_file", "my-srv__CamelTool", "WRITE_FILE", "bad-name"],
+        },
+      },
+    });
+    const cfg = readHookConfig({ projectRoot, stateDir })!;
+    expect(cfg.broken).toEqual([]);
+    expect(cfg.hooks).toHaveLength(1);
+    expect(cfg.hooks[0]!.tools).toEqual(["write_file", "my-srv__CamelTool", "WRITE_FILE", "bad-name"]);
+    expect(cfg.warnings).toHaveLength(2);
+    expect(cfg.warnings[0]).toContain("WRITE_FILE");
+    expect(cfg.warnings[1]).toContain("bad-name");
+  });
 });

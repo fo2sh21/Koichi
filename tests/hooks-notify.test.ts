@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { readHookConfig } from "../src/config/hooks.ts";
 import { isPidAlive } from "../src/core/state-dir.ts";
 import { registerLoadedSecret } from "../src/core/scrub.ts";
-import { sendNotify, type NotifyEvent } from "../src/hooks/notify.ts";
+import { notifyWaitLimitMs, sendNotify, type NotifyEvent } from "../src/hooks/notify.ts";
+import { HOOK_MAX_TIMEOUT_MS } from "../src/hooks/types.ts";
 import { HookSet } from "../src/hooks/set.ts";
+import { sendCliNotify } from "../src/runtime/hooks-home.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
 import { OutsideLauncher } from "../src/outside/launch.ts";
@@ -305,4 +307,49 @@ describe("sendNotify", () => {
     expect(warnings).toEqual([]);
     expect(await gone(Number(readFileSync(pidFile, "utf8")))).toBe(true);
   });
+
+  test("notifyWaitLimitMs covers queued waves of four and caps at HOOK_MAX_TIMEOUT_MS + 500", () => {
+    expect(notifyWaitLimitMs([])).toBe(0);
+    expect(notifyWaitLimitMs([2_000])).toBe(2_500);
+    expect(notifyWaitLimitMs([2_000, 2_000, 2_000, 2_000])).toBe(2_500);
+    expect(notifyWaitLimitMs(Array.from({ length: 9 }, () => 2_000))).toBe(6_500);
+    expect(notifyWaitLimitMs(Array.from({ length: 5 }, () => 60_000))).toBe(HOOK_MAX_TIMEOUT_MS + 500);
+  });
+
+  test("sendCliNotify waits through all queued waves of four within the wave cap", async () => {
+    const ws = workspace();
+    const hooks: Record<string, unknown> = {};
+    const script = scriptFile(ws, "wave.js", "process.exit(0);\n");
+    for (let i = 1; i <= 9; i++) {
+      hooks[`w${i}`] = entry(script, { timeoutSeconds: 1 });
+    }
+    writeUser(ws, hooks);
+    for (let i = 1; i <= 9; i++) approve(ws, `w${i}`);
+    const completed: string[] = [];
+    const inspectCache = new Map<string, ReturnType<typeof inspectItem>>();
+    const fakeLauncher = {
+      inspectNow(item: Parameters<typeof inspectItem>[0], projectRoot: string) {
+        let cached = inspectCache.get(item.name);
+        if (!cached) {
+          cached = ws.launcher.inspectNow(item, projectRoot);
+          inspectCache.set(item.name, cached);
+        }
+        return cached;
+      },
+      async run(item: { name: string }) {
+        await new Promise((r) => setTimeout(r, 650));
+        completed.push(item.name);
+        return { hash: "ok", stdout: "", stderr: "", exitCode: 0 };
+      },
+    } as unknown as OutsideLauncher;
+    const fakeSet = HookSet.open({
+      projectRoot: ws.projectRoot,
+      stateDir: ws.stateDir,
+      launcher: fakeLauncher,
+      approvals: ws.approvals,
+      trustedFolder: true,
+    })!;
+    await sendCliNotify({ set: fakeSet, launcher: fakeLauncher, trustedFolder: true }, event(ws));
+    expect(completed).toHaveLength(9);
+  }, 15_000);
 });

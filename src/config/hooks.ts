@@ -14,6 +14,7 @@ import {
   type HookJob,
 } from "../hooks/types.ts";
 import { OUTSIDE_ITEM_NAME, OUTSIDE_NAME_MAX, outsideItem, type OutsideItem, type OutsideLayer } from "../outside/item.ts";
+import { MCP_NAME_SEPARATOR } from "../mcp/types.ts";
 import { parseJsonc } from "./jsonc.ts";
 import { localConfigPath, projectConfigPath } from "./operator.ts";
 import { UNSAFE_KEYS } from "./pricing-config.ts";
@@ -61,6 +62,19 @@ function isPlainObject(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === "object" && raw !== null && !Array.isArray(raw);
 }
 
+const HOOK_TOOL_NAME_RE = /^[a-z][a-z0-9_]*$/;
+
+function isValidHookToolName(entry: string): boolean {
+  if (HOOK_TOOL_NAME_RE.test(entry)) return true;
+  if (/[\x00-\x1f\x7f\s]/.test(entry)) return false;
+  const sep = entry.indexOf(MCP_NAME_SEPARATOR);
+  if (sep <= 0) return false;
+  const server = entry.slice(0, sep);
+  const tool = entry.slice(sep + MCP_NAME_SEPARATOR.length);
+  if (tool.length === 0) return false;
+  return !unsafeName(server) && OUTSIDE_ITEM_NAME.test(server) && server.length <= OUTSIDE_NAME_MAX["mcp-server"];
+}
+
 function parseHookEntry(
   name: string,
   rawEntry: unknown,
@@ -68,6 +82,7 @@ function parseHookEntry(
   layer: OutsideLayer,
   projectRoot: string | undefined,
   broken: BrokenHook[],
+  warnings: string[],
 ): HookDefinition | null {
   const where = `hook ${JSON.stringify(name)} in ${path}`;
   const reject = (error: string): null => {
@@ -117,6 +132,11 @@ function parseHookEntry(
         return reject(`${where}: tools must be a list of tool names`);
       }
       tools = [...(rawTools as string[])];
+      for (const entry of tools) {
+        if (!isValidHookToolName(entry)) {
+          warnings.push(`${where}: tool ${JSON.stringify(entry)} is not a lowercase tool name or MCP tool name (<server>${MCP_NAME_SEPARATOR}<tool>); check the spelling`);
+        }
+      }
     }
   }
   let timeoutMs = HOOK_DEFAULT_TIMEOUT_MS[job];
@@ -179,7 +199,7 @@ function parseLayer(
   let entries = 0;
   for (const [name, rawEntry] of Object.entries(rawHooks)) {
     entries++;
-    const parsed = parseHookEntry(name, rawEntry, path, layer, projectRoot, broken);
+    const parsed = parseHookEntry(name, rawEntry, path, layer, projectRoot, broken, warnings);
     if (parsed) hooks.push(parsed);
   }
   return { path, hooks, broken, entries };
