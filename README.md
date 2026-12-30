@@ -305,6 +305,10 @@ Koichi can use tools from MCP servers that run on this computer or over HTTPS. S
 
 Setup, login, commands, what gets asked in each mode, what "changed" means, limits and what is not supported yet are in [docs/mcp.md](docs/mcp.md).
 
+## Hooks
+
+Hooks are small programs that run at set moments; the four jobs, examples, approval, modes and limits are in [docs/hooks.md](docs/hooks.md).
+
 ## Known limits
 
 - `run_cmd` is **not a sandbox**. Command checks are best effort, so use a container or system permissions for anything that must never be touched. See [the limits in full](docs/reference.md#limits-of-the-command-checks).

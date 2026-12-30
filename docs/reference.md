@@ -58,6 +58,8 @@ A project file never replaces a user server with the same name. Project servers 
 
 For a `url` server, sign in with `koichi mcp login <server>` after approval and remove the stored login with `koichi mcp logout <server>`. The login is kept in the system keychain; other programs running as the same user can read it. A server on a private network address does not work yet. Servers reached over HTTPS refuse private network addresses, plain HTTP outside loopback, and redirects to another host.
 
+Hooks are set in the `hooks` block of the user config or a project config file; see [Hooks](hooks.md) for the four jobs, every config key, examples, approval, modes and limits.
+
 ## Limits of the command checks
 
 Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
