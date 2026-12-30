@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { containedIn, isDotGitWritePath, isPolicyWritePath, isSecretPath, isSelfConfigPath, isSelfConfigWritePath } from "../../tools/contracts.ts";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { COMMAND_ROWS, LIFECYCLE_SCRIPTS, PYTHON_EXES, type CommandRow, type ValKind } from "./hook-answer-command-data.ts";
@@ -27,14 +27,21 @@ const PROTECTED_BASENAMES: ReadonlySet<string> = new Set([
 ]);
 const LATER_RUN_FOLDERS: ReadonlySet<string> = new Set([".husky", ".githooks", ".devcontainer", ".vscode", ".idea"]);
 
-function matchesLocalProtected(abs: string): boolean {
-  const segs = abs.replace(/\\/g, "/").split("/").map((seg, i) => {
-    let s = seg.toLowerCase();
-    if (!(i === 0 && /^[a-z]:$/.test(s))) { const colon = s.indexOf(":"); if (colon !== -1) s = s.slice(0, colon); }
-    return s.replace(/[ .]+$/g, "");
-  }).filter((s) => s.length > 0);
+function matchesLocalProtected(abs: string, projectRoot?: string): boolean {
+  const segments = (value: string): string[] =>
+    value.replace(/\\/g, "/").split("/").map((seg, i) => {
+      let s = seg.toLowerCase();
+      if (!(i === 0 && /^[a-z]:$/.test(s))) { const colon = s.indexOf(":"); if (colon !== -1) s = s.slice(0, colon); }
+      return s.replace(/[ .]+$/g, "");
+    }).filter((s) => s.length > 0);
+  let segs = segments(abs);
+  if (projectRoot) {
+    const rel = relative(resolve(projectRoot), abs);
+    if (rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)) segs = segments(rel);
+  }
   if (segs.some((s, i) => LATER_RUN_FOLDERS.has(s) || (s === ".github" && segs[i + 1] === "workflows"))) return true;
-  return segs.includes("skills") || (segs.length > 0 && PROTECTED_BASENAMES.has(segs[segs.length - 1]!));
+  const skillFolder = segs.some((s, i) => s === "skills" && (i === 0 || segs[i - 1]!.startsWith(".")));
+  return skillFolder || (segs.length > 0 && PROTECTED_BASENAMES.has(segs[segs.length - 1]!));
 }
 
 export function isProtectedPath(abs: string, projectRoot?: string, stateDir?: string, harnessRoot?: string): boolean {
@@ -43,7 +50,7 @@ export function isProtectedPath(abs: string, projectRoot?: string, stateDir?: st
   for (const target of canon === resolved ? [resolved] : [resolved, canon]) {
     if (projectRoot && isPolicyWritePath(target, projectRoot, undefined, stateDir)) return true;
     if (isSelfConfigPath(target, harnessRoot) || isSelfConfigWritePath(target, harnessRoot)) return true;
-    if (isDotGitWritePath(target) || isSecretPath(target, stateDir) || matchesLocalProtected(target)) return true;
+    if (isDotGitWritePath(target) || isSecretPath(target, stateDir) || matchesLocalProtected(target, projectRoot)) return true;
   }
   return false;
 }

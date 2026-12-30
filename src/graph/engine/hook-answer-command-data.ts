@@ -29,7 +29,7 @@ export const LIFECYCLE_SCRIPTS: ReadonlySet<string> = new Set([
 const GIT_READ_BOOL = ["--stat", "--name-only", "--name-status", "--cached", "--staged", "--oneline", "--graph", "--all", "--decorate", "--no-color", "-p", "--patch", "-w"];
 const SEARCH_BOOL = ["-n", "-i", "-l", "-w", "-c", "-F", "-E", "-r", "-v"];
 const SEARCH_VAL: Readonly<Record<string, ValKind>> = { "-A": "number", "-B": "number", "-C": "number", "-m": "number", "-g": "text", "-t": "word", "-e": "text" };
-const PYTEST_ROW = { bool: ["-q", "-v", "-x", "-s", "--lf", "--ff"], val: { "-k": "text", "-m": "text", "--maxfail": "number" } as const, eq: ["--maxfail"], pos: "path" as const };
+const PYTEST_ROW = { bool: ["-q", "-v", "-x", "-s", "--lf", "--ff"], val: { "-k": "text", "-m": "text", "--maxfail": "number", "--tb": "word" } as const, eq: ["--maxfail", "--tb"], pos: "path" as const };
 const CARGO_BOOL = ["--release", "--all", "--workspace", "--all-targets", "--all-features", "--offline", "--locked", "-q", "-v"];
 const GO_BOOL = ["-v", "-race", "-short"];
 const GO_VAL: Readonly<Record<string, ValKind>> = { "-run": "text", "-count": "number", "-timeout": "word" };
@@ -78,7 +78,7 @@ export const COMMAND_ROWS: readonly CommandRow[] = [
   { exe: "prettier", bool: ["--check", "--write"], pos: "path" },
   { exe: "biome", sub: ["check", "format"], bool: ["--write"], pos: "path" },
 
-  { exe: "tsc", bool: ["--noEmit"], require: ["--noEmit"], pos: "none" },
+  { exe: "tsc", bool: ["--noEmit"], val: { "-p": "path" }, require: ["--noEmit"], pos: "none" },
   { exe: "vitest", sub: "run", val: { "-t": "text" }, pos: "path" },
   { exe: "jest", val: { "-t": "text" }, pos: "path" },
   { exe: "mocha", val: { "-g": "text" }, pos: "path" },
@@ -86,11 +86,14 @@ export const COMMAND_ROWS: readonly CommandRow[] = [
   { exe: "cargo", sub: "fmt", bool: [...CARGO_BOOL, "--check"], val: { "-p": "word" }, pos: "none" },
   { exe: "cargo", sub: "test", bool: CARGO_BOOL, val: { "-p": "word" }, pos: "word", maxPos: 1 },
   { exe: "cargo", sub: ["build", "check", "clippy", "doc", "bench"], bool: CARGO_BOOL, val: { "-p": "word" }, pos: "none" },
-  { exe: "go", sub: ["build", "test", "vet", "fmt"], bool: GO_BOOL, val: GO_VAL, pos: "goPkg" },
-  { exe: "dotnet", sub: ["build", "test"], bool: ["--no-restore", "--nologo"], val: { "-c": "word" }, require: ["--no-restore"], pos: "path", maxPos: 1 },
+  { exe: "go", sub: ["build", "test", "vet", "fmt"], bool: GO_BOOL, val: GO_VAL, eq: ["-run", "-count", "-timeout"], pos: "goPkg" },
+  { exe: "dotnet", sub: ["build", "test"], bool: ["--no-restore", "--nologo"], val: { "-c": "word", "--configuration": "word" }, require: ["--no-restore"], pos: "path", maxPos: 1 },
   { exe: "make", bool: ["-k", "-s", "-n"], val: { "-j": "number", "--jobs": "number" }, eq: ["--jobs"], pos: "word" },
 
-  { exe: ["ls", "cat", "head", "tail", "wc"], pos: "path" },
+  { exe: "ls", bool: ["-l", "-a", "-h", "-t", "-r", "-R"], pos: "path" },
+  { exe: "cat", bool: ["-n"], pos: "path" },
+  { exe: ["head", "tail"], val: { "-n": "number" }, bareNum: true, pos: "path" },
+  { exe: "wc", bool: ["-l", "-w", "-c"], pos: "path" },
   { exe: "uniq", pos: "path", maxPos: 1 },
   { exe: "sort", bool: ["-n", "-r", "-u"], val: { "-k": "number" }, pos: "path" },
   { exe: ["grep", "rg"], bool: SEARCH_BOOL, val: SEARCH_VAL, pos: "patternThenPath", minPos: 1, dashDash: true, allowUrlInText: true },

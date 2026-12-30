@@ -15,8 +15,16 @@ import type { RunContext } from "./run-context.ts";
 const ALLOWED_EFFECT_CLASSES: ReadonlySet<EffectClass> = new Set(["file_write", "process_spawn"]);
 const ALLOWED_PERM_CATEGORIES: ReadonlySet<string> = new Set(["writeProject", "cmd", "cmdReadOnly"]);
 const FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(["write_file", "edit_file", "hashline_edit", "move_path", "delete_path"]);
-const SKILL_FOLDER_RE = /(^|[\s"'/\\=:])(\.(agents|claude|koichi)[\\/])?skills[ .]*(?::[^/\\\s"']*)?([\s"'/\\]|$)/i;
+const SKILL_FOLDER_RE = /(^|[\s"'=:])(\.[\\/])?(\.(agents|claude|koichi)[\\/])?skills[ .]*(?::[^/\\\s"']*)?([\s"'/\\]|$)/i;
 const GIT_PUSH_RE = /\bgit['"]?\s+(?:['"]?-\S+['"]?(?:\s+['"]?\S+['"]?)?\s+)*['"]?push\b/i;
+const SEARCH_EXE_RE = /^(?:grep|rg)(?:\.(?:exe|cmd|bat|com))?$/i;
+const GIT_EXE_RE = /^git(?:\.exe)?$/i;
+
+function isSearchStage(argv: readonly string[]): boolean {
+  if (SEARCH_EXE_RE.test(argv[0] ?? "")) return true;
+  if (!GIT_EXE_RE.test(argv[0] ?? "")) return false;
+  return (argv[1] === "--no-pager" ? argv[2] : argv[1]) === "grep";
+}
 
 const PACKAGE_SETTINGS_TEXT_RE =
   /(^|[\s"'/\\=:])(package\.json|package-lock\.json|bun\.lockb?|bunfig\.toml|pnpm-lock\.yaml|yarn\.lock|pyproject\.toml|requirements\.txt|cargo\.toml|go\.mod|gnumakefile|makefile|agents\.md|claude\.md|\.npmrc|\.yarnrc(\.yml)?|\.git(attributes|ignore|modules))[ .]*(?::[^/\\\s"']*)?([\s"'/\\]|$)/i;
@@ -116,8 +124,9 @@ export function autoApproveMayAnswer(input: AutoApproveCheckInput): boolean {
     if (!parsed.ok) return false;
     if (parsed.chain.stages.some((st) => stageIsDisallowed(st.argv, input.projectRoot, input.stateDir, input.harnessRoot))) return false;
     if (commandTextNamesPolicy(cmd, parsed.chain)) return false;
-    if (SKILL_FOLDER_RE.test(cmd)) return false;
-    if (PACKAGE_SETTINGS_TEXT_RE.test(cmd)) return false;
+    const searchOnly = parsed.chain.stages.every((st) => isSearchStage(st.argv));
+    if (!searchOnly && SKILL_FOLDER_RE.test(cmd)) return false;
+    if (!searchOnly && PACKAGE_SETTINGS_TEXT_RE.test(cmd)) return false;
     if (typeof verdict.abs === "string" && verdict.abs.length > 0 && isProtectedPath(verdict.abs, input.projectRoot, input.stateDir, input.harnessRoot)) {
       return false;
     }

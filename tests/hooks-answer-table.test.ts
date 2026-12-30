@@ -444,6 +444,68 @@ describe("auto-approve strict command table", () => {
     }
   });
 
+  test("everyday commands and ordinary source folders named skills are answered", () => {
+    mkdirSync(join(project, "src", "skills"), { recursive: true });
+    writeFileSync(join(project, "src", "skills", "loader.ts"), "export {};\n");
+    const allowedCommands = [
+      "go test -run=TestFoo ./...",
+      "go test -count=1 ./...",
+      "go test -timeout=30s ./...",
+      "dotnet build --no-restore --configuration Release",
+      "ls -la",
+      "ls -lhatrR src",
+      "head -n 20 a.txt",
+      "head -20 a.txt",
+      "tail -n 20 a.txt",
+      "tail -5 a.txt",
+      "wc -l a.txt",
+      "wc -lwc a.txt",
+      "cat -n a.txt",
+      "tsc --noEmit -p tsconfig.json",
+      "pytest --tb=short tests/a.test.ts",
+      "rg 'package.json' src",
+      "rg 'Makefile' src",
+      "rg 'AGENTS.md' src",
+      "rg 'skills' src",
+      "grep 'package.json' src",
+      "grep 'https://' src",
+      "git grep foo src",
+      "cat src/skills/loader.ts",
+      "node src/skills/loader.ts",
+      "cp a.txt src/skills/copied.txt",
+    ];
+    for (const cmd of allowedCommands) expect(probeCmd(cmd), cmd).toBe(true);
+
+    const probeWrite = (path: string): boolean => {
+      const args = { path, content: "x" };
+      const verdict = check("write_file", args, { mode: "build", projectRoot: project, stateDir, harnessRoot, registry, permissions: perms });
+      return autoApproveMayAnswer({
+        verdict, toolName: "write_file", args, mode: "build", attended: true, isMcp: false,
+        projectRoot: project, stateDir, harnessRoot, tainted: false,
+      });
+    };
+    expect(probeWrite("src/skills/loader.ts")).toBe(true);
+    expect(probeWrite("src/utils/skills.ts")).toBe(true);
+    expect(probeWrite("docs/skills.md")).toBe(true);
+    expect(probeWrite("skills/demo/SKILL.md")).toBe(false);
+    expect(probeWrite(".agents/skills/s/SKILL.md")).toBe(false);
+    expect(probeWrite(".claude/skills/s/SKILL.md")).toBe(false);
+
+    for (const cmd of [
+      "grep x package.json",
+      "rg x .claude/skills",
+      "cat skills/demo/SKILL.md",
+      "cat .claude/skills/a.md",
+      "tsc -p tsconfig.json",
+      "tsc --noEmit -p ../outside/tsconfig.json",
+      "ls -laS src",
+      "head -n x a.txt",
+      "pytest --tb=a/b tests/a.test.ts",
+    ]) {
+      expect(probeCmd(cmd), cmd).toBe(false);
+    }
+  });
+
   test("symlink inside project pointing outside is rejected", () => {
     const linkPath = join(project, "link-out.js");
     try {
