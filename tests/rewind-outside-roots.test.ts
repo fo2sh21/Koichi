@@ -266,7 +266,7 @@ describe("rewind over outside-project paths without allowedRoots", () => {
         }),
       );
       expect(rf.ok).toBe(false);
-      expect((rf.error as Error).message).toContain("symlink segment rejected");
+      if (!rf.ok) expect((rf.error as Error).message).toContain("symlink segment rejected");
       expect(existsSync(victimFile)).toBe(true);
       expect(readFileSync(aFile, "utf8")).toBe("a v2\n");
     } finally {
