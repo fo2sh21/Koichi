@@ -173,6 +173,7 @@ export async function waitSessionSettling(session: SessionRecord, timeoutMs?: nu
     const active = state.settling;
     if (timeoutMs === undefined) {
       await active.promise;
+      if (state.settling === active) return;
       continue;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
