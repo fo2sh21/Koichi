@@ -217,4 +217,50 @@ describe("hooks-home", () => {
       await closeHooks(withHooks.execOpts.hooks);
     }
   });
+
+  test("concurrent closeHooks calls wait for the same close and ignore unowned launchers", async () => {
+    const { projectRoot, stateDir } = makeDirs();
+    writeFileSync(join(projectRoot, "n.mjs"), "process.exit(0);\n", "utf8");
+    writeJson(projectConfigPath(projectRoot), {
+      hooks: { ping: { job: "notify", command: "node", args: ["n.mjs"] } },
+    });
+
+    const owned = openEngineHooksForProject({ stateDir, projectRoot })!;
+    let releaseClose!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    const realClose = owned.launcher.close.bind(owned.launcher);
+    let closeCalls = 0;
+    let finished = false;
+    owned.launcher.close = async () => {
+      closeCalls++;
+      await gate;
+      await realClose();
+      finished = true;
+    };
+    const first = closeHooks(owned);
+    const second = closeHooks(owned);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(closeCalls).toBe(1);
+    expect(finished).toBe(false);
+    releaseClose();
+    await Promise.all([first, second]);
+    expect(finished).toBe(true);
+    await closeHooks(owned);
+    expect(closeCalls).toBe(1);
+
+    const approvals = new OutsideApprovals(stateDir);
+    const externalLauncher = new OutsideLauncher({ stateDir, approvals });
+    let externalCloseCalls = 0;
+    const realExternalClose = externalLauncher.close.bind(externalLauncher);
+    externalLauncher.close = async () => {
+      externalCloseCalls++;
+      await realExternalClose();
+    };
+    const unowned = openEngineHooksForProject({ stateDir, projectRoot, approvals, launcher: externalLauncher })!;
+    await closeHooks(unowned);
+    expect(externalCloseCalls).toBe(0);
+    await realExternalClose();
+  });
 });

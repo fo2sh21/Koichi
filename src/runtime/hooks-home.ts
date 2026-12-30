@@ -18,6 +18,7 @@ export interface OpenEngineHooksOptions {
 }
 
 const ownedLaunchers = new WeakSet<OutsideLauncher>();
+const closingLaunchers = new WeakMap<OutsideLauncher, Promise<void>>();
 const reportedWarnings = new WeakMap<HookSet, Set<string>>();
 
 export function hookOutsideItemsForProject(stateDir: string, projectRoot: string): OutsideItem[] {
@@ -169,8 +170,12 @@ export async function sendCliOutcomeNotify(
 
 export async function closeHooks(hooks: EngineHooks | undefined): Promise<void> {
   if (!hooks || !ownedLaunchers.has(hooks.launcher)) return;
-  ownedLaunchers.delete(hooks.launcher);
-  await hooks.launcher.close().catch(() => undefined);
+  let closing = closingLaunchers.get(hooks.launcher);
+  if (!closing) {
+    closing = hooks.launcher.close().catch(() => undefined);
+    closingLaunchers.set(hooks.launcher, closing);
+  }
+  await closing;
 }
 
 export async function runWithHooksCleanup<T>(
