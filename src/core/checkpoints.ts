@@ -896,6 +896,11 @@ export async function rollbackToCheckpoint(
         }
       }
 
+      const latestChain = verifyCanonicalExistingChain(findMatchedRootReal(latest.abs), latest.abs);
+      if (!latestChain.ok) {
+        return emitBlocked(`rollback refused unsafe path ${latest.abs}: ${latestChain.reason}`);
+      }
+
       const restoreTarget: string | null | undefined = ckptEntry
         ? ckptEntry.existed
           ? (ckptEntry.sha256 ?? undefined)
@@ -1115,6 +1120,12 @@ export async function rollbackToCheckpoint(
     if (journalRun) {
       restoredPaths.push(...restorePlan.map((r) => r.abs));
     } else {
+      for (const item of restorePlan) {
+        const chainCheck = verifyCanonicalExistingChain(findMatchedRootReal(item.abs), item.abs);
+        if (!chainCheck.ok) {
+          return emitBlocked(`rollback refused unsafe path ${item.abs}: ${chainCheck.reason}`);
+        }
+      }
       for (const item of restorePlan) {
         if (item.action === "unlink") {
           if (pathPresent(item.abs)) {
