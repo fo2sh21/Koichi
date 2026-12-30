@@ -1,6 +1,6 @@
 import { readHookConfig } from "../config/hooks.ts";
 import { sha256Hex } from "../core/state-dir.ts";
-import type { OutsideApproval, OutsideApprovals } from "../outside/approvals.ts";
+import { outsideApprovalsPath, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
 import type { Inspected } from "../outside/inspect.ts";
 import type { OutsideItem, OutsideLayer } from "../outside/item.ts";
 import type { OutsideLauncher } from "../outside/launch.ts";
@@ -237,6 +237,15 @@ export class HookSet {
 
     if (job === "bodyguard") {
       if (damaged) {
+        for (const layer of unusableLayers) {
+          const owner = ownerOf(layer.layer);
+          add("bodyguard", ownerKey(owner, layer.path), {
+            state: "changed",
+            name: layer.path,
+            hook: null,
+            why: `config file ${layer.path} cannot be used (${layer.reason}) and the approvals file ${outsideApprovalsPath(this.stateDir)} is damaged; repair both files`,
+          });
+        }
         for (const [key, broken] of brokenByKey) {
           if (has("bodyguard", key)) continue;
           const initial = this.initial.get(key);

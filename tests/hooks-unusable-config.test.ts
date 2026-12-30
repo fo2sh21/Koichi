@@ -8,6 +8,7 @@ import { openLog, readRun } from "../src/core/event-log.ts";
 import { userConfigPathForState } from "../src/core/user-config-path.ts";
 import { runGraph } from "../src/graph/executor.ts";
 import { buildDirectGraph } from "../src/graph/nodes.ts";
+import { askGuards } from "../src/hooks/bodyguard.ts";
 import { HookSet } from "../src/hooks/set.ts";
 import { OutsideApprovals, outsideApprovalsPath, type Approver } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
@@ -220,6 +221,80 @@ describe("unusable hook config keeps approved bodyguards", () => {
     writeFileSync(projPath, "{ bad project", "utf8");
     const ownerlessProj = openSet(stateDir, projectRoot, launcher, approvals);
     expect(ownerlessProj.look("bodyguard", { tool: "read_file" })[0]!.state).toBe("changed");
+  });
+
+  test("unusable config with a damaged approvals file refuses tool calls for user and project layers", async () => {
+    for (const layer of ["user", "project"] as const) {
+      const { stateDir, projectRoot, guardScript, approvals, launcher } = setupEnv(`hooks-unusable-damaged-${layer}-`);
+      const cfgPath = layer === "user" ? userConfigPathForState(stateDir) : projectConfigPath(projectRoot);
+      mkdirSync(dirname(cfgPath), { recursive: true });
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ hooks: { "my-guard": { job: "bodyguard", command: "bun", args: [guardScript] } } }),
+        "utf8",
+      );
+      approveAll(stateDir, projectRoot, approvals);
+
+      writeFileSync(cfgPath, "{ broken", "utf8");
+      writeFileSync(outsideApprovalsPath(stateDir), "{ broken approvals", "utf8");
+
+      const set = openSet(stateDir, projectRoot, launcher, approvals);
+      const uses = set.look("bodyguard", { tool: "read_file" });
+      expect(uses).toHaveLength(1);
+      expect(uses[0]!.state).toBe("changed");
+      if (uses[0]!.state === "changed") {
+        expect(uses[0]!.why).toContain(cfgPath);
+        expect(uses[0]!.why).toContain(outsideApprovalsPath(stateDir));
+        expect(uses[0]!.why).toContain("invalid JSON");
+      }
+      const verdict = await askGuards(
+        set,
+        launcher,
+        { sessionId: "s1", projectRoot, mode: "build", tool: "read_file", args: { path: "note.txt" } },
+        { stateDir },
+      );
+      expect(verdict.allow).toBe(false);
+      if (!verdict.allow) expect(verdict.kind).toBe("changed");
+    }
+  });
+
+  test("a damaged approvals file with no unusable layer and no hooks lets calls through", async () => {
+    const { stateDir, projectRoot, guardScript, approvals, launcher } = setupEnv("hooks-unusable-damaged-clean-");
+    writeFileSync(outsideApprovalsPath(stateDir), "{ broken approvals", "utf8");
+    expect(HookSet.open({ stateDir, projectRoot, launcher, approvals, trustedFolder: true })).toBeNull();
+
+    const db = openLog(join(stateDir, "harness.db"));
+    try {
+      writeFileSync(join(projectRoot, "ok.txt"), "safe", "utf8");
+      const hooks = openEngineHooksForProject({ stateDir, projectRoot });
+      expect(hooks).toBeUndefined();
+      const out = await runGraph(
+        db,
+        "run-damaged-no-hooks",
+        buildDirectGraph({ id: "d1", tool: "read_file", args: { path: "ok.txt" } }),
+        { mode: "build", projectRoot, stateDir, ...(hooks ? { hooks } : {}) },
+      );
+      expect(out.status).toBe("succeeded");
+      expect(readRun(db, "run-damaged-no-hooks").some((e) => e.kind === "tool.denied")).toBe(false);
+    } finally {
+      db.close();
+    }
+
+    const onDisk = new OutsideApprovals(stateDir);
+    const launcher2 = new OutsideLauncher({ stateDir, approvals: onDisk });
+    launchers.push(launcher2);
+    const userPath = userConfigPathForState(stateDir);
+    mkdirSync(dirname(userPath), { recursive: true });
+    writeFileSync(userPath, JSON.stringify({ hooks: { ping: { job: "notify", command: process.execPath, args: [guardScript] } } }), "utf8");
+    const set = openSet(stateDir, projectRoot, launcher2, onDisk);
+    expect(set.look("bodyguard", { tool: "read_file" })).toEqual([]);
+    const verdict = await askGuards(
+      set,
+      launcher2,
+      { sessionId: "s1", projectRoot, mode: "build", tool: "read_file", args: { path: "ok.txt" } },
+      { stateDir },
+    );
+    expect(verdict.allow).toBe(true);
   });
 
   test("daemon turn blocks when approved project bodyguard config is corrupt", async () => {

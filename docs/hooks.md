@@ -165,7 +165,7 @@ A changed bodyguard blocks every tool call, including reads. This also holds whe
 - A **notify** hook that crashes, hangs or prints nonsense only warns; the turn and tool calls go on.
 - A **janitor** that crashes or hangs warns and saves its output; the turn goes on. Changes it made before failing are still recorded.
 - An **auto-approve** script that crashes, hangs or returns anything other than exactly `true` gives no answer, so the normal approval is asked.
-- A broken config item is off and listed as broken. A broken or changed hook that was a bodyguard blocks every tool call as described above.
+- A broken config item is off and listed as broken. A broken or changed hook that was a bodyguard blocks every tool call as described above. When a config file cannot be used and the approvals file is damaged at the same time, every tool call is refused until both are repaired.
 
 ## What a hook cannot do
 
