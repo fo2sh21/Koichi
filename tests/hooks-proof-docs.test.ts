@@ -44,7 +44,7 @@ function makeDirs() {
 }
 
 function readExamples(): Record<string, { script: string; config: { hooks: Record<string, { script?: string; args?: string[] }> } }> {
-  const doc = readFileSync(join(import.meta.dir, "..", "docs", "hooks.md"), "utf8");
+  const doc = readFileSync(join(import.meta.dir, "..", "docs", "hooks.md"), "utf8").replace(/\r\n/g, "\n");
   const start = doc.indexOf("\n## Examples\n");
   if (start < 0) throw new Error("docs/hooks.md has no Examples section");
   const after = doc.indexOf("\n## ", start + 1);
