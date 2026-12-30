@@ -148,4 +148,42 @@ describe("loader environment variables", () => {
 
     expect(() => look({ DATA_DIR: "./data" }, "user")).not.toThrow();
   });
+
+  test("parses quoted and escaped paths with spaces in env values and rejects unclosed quotes", () => {
+    const spaceDir = join(base, "dir with spaces");
+    mkdirSync(spaceDir, { recursive: true });
+    const preload = join(spaceDir, "preload.js");
+    const preloadUrl = pathToFileURL(preload).href;
+
+    const forms = [
+      `--require "${preload}"`,
+      `--require="${preload}"`,
+      `--require '${preload}'`,
+      `--import "${preloadUrl}"`,
+      `--import="${preloadUrl}"`,
+      `"--require \\"${preload}\\""`,
+    ];
+    for (const nodeOpts of forms) {
+      writeFileSync(preload, "v1");
+      const first = look({ NODE_OPTIONS: nodeOpts }, "user");
+      expect(first.pins.some((p) => p.includes("preload.js"))).toBe(true);
+      writeFileSync(preload, "v2");
+      const second = look({ NODE_OPTIONS: nodeOpts }, "user");
+      expect(second.hash).not.toBe(first.hash);
+    }
+
+    for (const bad of [`--require "${preload}`, `--require '${preload}`, `--require="${preload}`]) {
+      expect(() => look({ NODE_OPTIONS: bad }, "user")).toThrow("unclosed quote");
+    }
+
+    expect(() => look({ MSG: "don't stop" }, "project")).not.toThrow();
+
+    const plainPreload = join(proj, "preload.js");
+    writeFileSync(plainPreload, "plain-v1");
+    const unquoted = look({ NODE_OPTIONS: `--require ${plainPreload}` }, "user");
+    expect(Object.keys(unquoted.parts).some((k) => k.includes('"') || k.includes("'"))).toBe(false);
+    expect(unquoted.pins.filter((p) => p.includes("preload.js"))).toHaveLength(1);
+    const sameUnquoted = look({ NODE_OPTIONS: `--require ${plainPreload}` }, "user");
+    expect(sameUnquoted.hash).toBe(unquoted.hash);
+  });
 });

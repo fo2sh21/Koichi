@@ -155,27 +155,81 @@ function hasUvScriptDependencies(abs: string): boolean {
   return false;
 }
 
+function isWordChar(ch: string | undefined): boolean {
+  return ch !== undefined && /[A-Za-z0-9]/.test(ch);
+}
+
+function tokenizeEnvValue(value: string): string[] {
+  const tokens: string[] = [];
+  let cur = "";
+  let inQuote: '"' | "'" | null = null;
+  let hasToken = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]!;
+    if (inQuote !== null) {
+      if (ch === "\\" && inQuote === '"' && i + 1 < value.length && (value[i + 1] === '"' || value[i + 1] === "\\")) {
+        cur += value[i + 1]!;
+        i++;
+        continue;
+      }
+      if (ch === inQuote) {
+        inQuote = null;
+        continue;
+      }
+      cur += ch;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < value.length && (value[i + 1] === '"' || value[i + 1] === "'")) {
+      cur += value[i + 1]!;
+      i++;
+      hasToken = true;
+      continue;
+    }
+    if (ch === '"' || (ch === "'" && !(isWordChar(value[i - 1]) && isWordChar(value[i + 1])))) {
+      inQuote = ch;
+      hasToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(cur);
+        cur = "";
+        hasToken = false;
+      }
+      continue;
+    }
+    cur += ch;
+    hasToken = true;
+  }
+  if (inQuote !== null) throw new Error("unclosed quote");
+  if (hasToken) tokens.push(cur);
+  return tokens;
+}
+
 function envCandidates(value: string): string[] {
   const out = new Set<string>();
-  const add = (raw: string): void => {
+  const add = (raw: string, depth: number): void => {
     const t = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
     if (!t) return;
     if (t.includes(";") && !isFileUrl(t)) {
-      for (const part of t.split(";")) if (part !== t) add(part);
+      for (const part of t.split(";")) if (part !== t) add(part, depth);
       return;
     }
     if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
-      for (const part of t.split(":")) if (part !== t) add(part);
+      for (const part of t.split(":")) if (part !== t) add(part, depth);
       return;
     }
     out.add(t);
+    if (depth < 1 && (t.includes('"') || t.includes("'"))) {
+      for (const word of tokenizeEnvValue(t)) if (word !== t) add(word, depth + 1);
+    }
     const eq = t.indexOf("=");
-    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1));
+    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1), depth);
     const glued = /^-[A-Za-z](.+)$/.exec(t);
-    if (glued && isPathStart(glued[1]!)) add(glued[1]!);
+    if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth);
   };
-  add(value);
-  for (const word of value.split(/\s+/)) add(word);
+  add(value, 1);
+  for (const word of tokenizeEnvValue(value)) add(word, 0);
   return [...out];
 }
 
@@ -347,7 +401,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       warnings.push(`variable ${name} can load extra code or settings`);
     }
     if (item.layer === "user" && !loader) continue;
-    for (const cand of envCandidates(value)) {
+    let cands: string[];
+    try {
+      cands = envCandidates(value);
+    } catch {
+      throw new OutsideItemError(`variable ${name} has an unclosed quote`);
+    }
+    for (const cand of cands) {
       let path: NamedPath | null;
       try {
         path = namedPath(cand, item.projectRoot);
