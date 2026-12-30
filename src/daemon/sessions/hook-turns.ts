@@ -7,7 +7,7 @@ import { notifyWaitLimitMs, sendNotify, type NotifyEvent } from "../../hooks/not
 import { HOOK_MAX_TIMEOUT_MS, type NotifyMoment } from "../../hooks/types.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import { warnUnapprovedHooks } from "../../runtime/hooks-home.ts";
-import { norm, rootRealOf } from "../../tools/paths.ts";
+import { containedIn, norm, rootRealOf } from "../../tools/paths.ts";
 import { askTitle } from "../ask-title.ts";
 import { toolTitle } from "../project-items.ts";
 import type { PendingAsk, SessionRecord, SessionStore } from "./store.ts";
@@ -158,10 +158,18 @@ export function hasActiveSettleJanitor(session: SessionRecord): boolean {
   return sessionStates.get(session)?.settling !== null && sessionStates.get(session)?.settling !== undefined;
 }
 
+function projectRootsOverlap(a: string, b: string): boolean {
+  const realA = rootRealOf(a);
+  const realB = rootRealOf(b);
+  if (realA && realB) {
+    return containedIn(realA, realB) || containedIn(realB, realA);
+  }
+  return norm(a) === norm(b);
+}
+
 export async function waitProjectSettleJanitors(sessions: SessionStore, projectRoot: string): Promise<void> {
-  const root = norm(projectRoot);
   for (const live of sessions.liveSessions()) {
-    if (hasActiveSettleJanitor(live) && norm(live.projectRoot) === root) {
+    if (hasActiveSettleJanitor(live) && projectRootsOverlap(live.projectRoot, projectRoot)) {
       await waitSessionSettling(live);
     }
   }

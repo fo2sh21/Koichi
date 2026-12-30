@@ -6,7 +6,7 @@ import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
-import { hasActiveSettleJanitor, stopSessionHookWork, waitProjectSettleJanitors, waitSessionNotifies, waitSessionSettling } from "./sessions/hook-turns.ts";
+import { stopSessionHookWork, waitProjectSettleJanitors, waitSessionNotifies } from "./sessions/hook-turns.ts";
 import { respondApproval, respondAskUser } from "./sessions/approvals.ts";
 import { listHeld, respondHeld } from "./sessions/held.ts";
 import type { HeldRespondParams } from "../protocol/held.ts";
@@ -150,7 +150,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "prompt") {
         const p = params as { sessionId: string; text: string };
         const initial = requireSession(deps, p.sessionId);
-        if (hasActiveSettleJanitor(initial)) await waitSessionSettling(initial);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
         if (p.text.startsWith("//")) {
           const rec = requireSession(deps, p.sessionId);
           if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
@@ -187,8 +187,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       if (method === "turn.steer") {
         const p = params as { sessionId: string; text: string };
         let rec = requireSession(deps, p.sessionId);
-        if (!rec.turn && hasActiveSettleJanitor(rec)) {
-          await waitSessionSettling(rec);
+        if (!rec.turn) {
+          await waitProjectSettleJanitors(opts.sessions, rec.projectRoot);
           rec = requireSession(deps, p.sessionId);
         }
         if (!rec.turn) {
@@ -206,21 +206,24 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
       }
       if (method === "approvals.respond") {
         const p = params as { sessionId: string; askId: string; argHash: string; decision: "once" | "run" | "session" | "session_grant" | "project" | "always" | "deny"; reason?: string; via?: string; autoApprovedBy?: "exec-policy" };
-        const rec = requireSession(deps, p.sessionId);
-        if (hasActiveSettleJanitor(rec)) await waitSessionSettling(rec);
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
         return respondApproval(deps, p, ctx);
       }
       if (method === "held.list") return listHeld(deps, params as { sessionId: string });
       if (method === "held.respond") {
         const p = params as HeldRespondParams;
-        const rec = requireSession(deps, p.sessionId);
-        if (hasActiveSettleJanitor(rec)) await waitSessionSettling(rec);
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
         return respondHeld(deps, p, ctx);
       }
       if (method === "askUser.respond") {
         const p = params as { sessionId: string; askId: string; answer: string; via?: string };
-        const rec = requireSession(deps, p.sessionId);
-        if (hasActiveSettleJanitor(rec)) await waitSessionSettling(rec);
+        const initial = requireSession(deps, p.sessionId);
+        await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        requireSession(deps, p.sessionId);
         return respondAskUser(deps, p, ctx);
       }
       if (method === "sessions.subscribe") {
