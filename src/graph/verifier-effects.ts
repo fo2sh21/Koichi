@@ -11,7 +11,7 @@ import {
   type EffectClass,
 } from "../tools/contracts.ts";
 import { readMovedFiles, unscrubHomeDir } from "../core/checkpoint-multipath.ts";
-import { hookChangedProblemReason, parseHookChangedEvent } from "../core/store/hook-changes.ts";
+import { hookChangedProblemReason, hookChangedWholeUnknown, parseHookChangedEvent } from "../core/store/hook-changes.ts";
 import { readFileTool } from "../tools/read_file.ts";
 import type { RunVerifierOptions } from "./verifier.ts";
 
@@ -116,14 +116,18 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
     }
   }
   if (hookRows.length > 0 && out.length > 0) {
-    const hookByTarget = new Map<string, { seq: number; eventId: number; postSha256: string | null }[]>();
-    const truncatedEvents: { seq: number; eventId: number; reason: string }[] = [];
+    const hookByTarget = new Map<
+      string,
+      { seq: number; eventId: number; postSha256: string | null; unknown: boolean; reason: string }[]
+    >();
+    const wholeUnknownEvents: { seq: number; eventId: number; reason: string }[] = [];
     for (const row of hookRows) {
       if (isSeqRolledBack(row.seq, intervals)) continue;
       const parsed = parseHookChangedEvent(row, { stateDir });
       if (!parsed) continue;
-      if (parsed.truncated || parsed.incomplete) {
-        truncatedEvents.push({ seq: parsed.seq, eventId: parsed.eventId, reason: hookChangedProblemReason(parsed) });
+      const reason = hookChangedProblemReason(parsed);
+      if (hookChangedWholeUnknown(parsed)) {
+        wholeUnknownEvents.push({ seq: parsed.seq, eventId: parsed.eventId, reason });
       }
       for (const file of parsed.files) {
         let list = hookByTarget.get(file.absHash);
@@ -131,29 +135,41 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
           list = [];
           hookByTarget.set(file.absHash, list);
         }
-        list.push({ seq: parsed.seq, eventId: parsed.eventId, postSha256: file.postSha256 });
+        list.push({
+          seq: parsed.seq,
+          eventId: parsed.eventId,
+          postSha256: file.postSha256,
+          unknown: file.unknown === true,
+          reason,
+        });
       }
     }
     for (const eff of out) {
       if (eff.effectClass !== "file_write" && eff.tool !== "write_file") continue;
-      let latestTruncated: { seq: number; eventId: number; reason: string } | undefined;
-      for (const t of truncatedEvents) {
-        if (t.seq > eff.seq) latestTruncated = t;
+      let latestWholeUnknown: { seq: number; eventId: number; reason: string } | undefined;
+      for (const t of wholeUnknownEvents) {
+        if (t.seq > eff.seq) latestWholeUnknown = t;
       }
       const list = eff.targetHash ? hookByTarget.get(eff.targetHash) : undefined;
-      let latestFile: { seq: number; eventId: number; postSha256: string | null } | undefined;
+      let latestFile: { seq: number; eventId: number; postSha256: string | null; unknown: boolean; reason: string } | undefined;
       if (list) {
         for (const item of list) {
           if (item.seq > eff.seq) latestFile = item;
         }
       }
-      if (latestTruncated && (!latestFile || latestTruncated.seq >= latestFile.seq)) {
+      if (latestWholeUnknown && (!latestFile || latestWholeUnknown.seq >= latestFile.seq)) {
         eff.hookChangedUnknown = true;
-        eff.hookChangedEventId = latestTruncated.eventId;
-        eff.hookChangedReason = latestTruncated.reason;
+        eff.hookChangedEventId = latestWholeUnknown.eventId;
+        eff.hookChangedReason = latestWholeUnknown.reason;
       } else if (latestFile) {
-        eff.postSha256 = latestFile.postSha256;
-        eff.hookChangedEventId = latestFile.eventId;
+        if (latestFile.unknown) {
+          eff.hookChangedUnknown = true;
+          eff.hookChangedEventId = latestFile.eventId;
+          eff.hookChangedReason = latestFile.reason;
+        } else {
+          eff.postSha256 = latestFile.postSha256;
+          eff.hookChangedEventId = latestFile.eventId;
+        }
       }
     }
   }

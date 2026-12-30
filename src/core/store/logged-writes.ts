@@ -7,7 +7,7 @@ import { hasMultiPathOutput, multiPathWrites, unscrubHomeDir } from "../checkpoi
 import type { ToolRegistry } from "../../tools/registry.ts";
 import { restoreTool } from "../../tools/restore-tool.ts";
 import { listTreeFiles } from "./diff.ts";
-import { parseHookChangedEvent, resolveHookChangedAbs } from "./hook-changes.ts";
+import { hookChangedWholeUnknown, parseHookChangedEvent, resolveHookChangedAbs } from "./hook-changes.ts";
 export interface LoggedWrite {
   abs: string;
   postSha256: string | null;
@@ -144,15 +144,7 @@ export function collectLoggedWrites(
       if (isSeqRolledBack(r.seq, iv)) continue;
       const parsed = parseHookChangedEvent(r, { stateDir: opts.stateDir });
       if (!parsed) continue;
-      const hasUnknownFile = parsed.files.some((f) => f.unknown === true);
-      const wholeUnknown =
-        parsed.truncated ||
-        (parsed.incomplete === true &&
-          (parsed.incompleteReason === "post_snapshot_failed" ||
-            parsed.incompleteReason === "skipped_list_capped" ||
-            parsed.incompleteReason === undefined ||
-            (parsed.incompleteReason === "unstored_file" && !hasUnknownFile)));
-      if (wholeUnknown) {
+      if (hookChangedWholeUnknown(parsed)) {
         unknownAll = true;
         continue;
       }

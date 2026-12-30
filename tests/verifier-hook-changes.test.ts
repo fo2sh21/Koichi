@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { appendEvent, openLog, setRunStatus, startRun } from "../src/core/event-log.ts";
 import { sha256Hex, writeManifest } from "../src/core/state-dir.ts";
 import { appendHookChanged, HOOK_CHANGED_MAX_FILES } from "../src/core/store/hook-changes.ts";
+import { collectActiveEffectRecords } from "../src/graph/verifier-effects.ts";
 import { executeVerifyNode } from "../src/graph/verifier.ts";
 import { hashCanonicalPath } from "../src/tools/contracts.ts";
 import { defaultRegistry } from "../src/tools/registry.ts";
@@ -176,5 +177,175 @@ describe("effects_hash with hook.changed", () => {
     });
     expect(truncFail.passed).toBe(false);
     expect(truncFail.reason).toContain("exceeded 2000 files");
+  });
+
+  function setupUnknownNeighbour() {
+    const s = setup();
+    const appAbs = join(s.projectRoot, "app.ts");
+    const formatted = "const x = 1;\n";
+    writeFileSync(appAbs, formatted);
+    writeFileSync(join(s.projectRoot, "secret-note.txt"), "redacted\n");
+    logWrite(s.db, s.stateDir, appAbs, sha256Hex("const x=1\n"));
+    appendHookChanged(s.db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "settled",
+      projectRoot: s.projectRoot,
+      stateDir: s.stateDir,
+      files: [
+        { path: "app.ts", postSha256: sha256Hex(formatted) },
+        { path: "secret-note.txt", postSha256: null, unknown: true },
+      ],
+      incomplete: true,
+      incompleteReason: "unstored_file",
+    });
+    return { ...s, appAbs, formatted };
+  }
+
+  test("an unknown file does not make a recorded neighbour unknown", async () => {
+    const { db, projectRoot, stateDir } = setupUnknownNeighbour();
+    const res = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v1",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(res).toMatchObject({ passed: true });
+  });
+
+  test("a recorded neighbour still fails after a hand edit", async () => {
+    const { db, projectRoot, stateDir, appAbs } = setupUnknownNeighbour();
+    writeFileSync(appAbs, "const x = 999;\n");
+    const res = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v1",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(res.passed).toBe(false);
+    expect(res.reason).toContain("effects_hash mismatch");
+  });
+
+  test("an effect on the unknown file fails as unrecorded", async () => {
+    const { db, projectRoot, stateDir } = setup();
+    const secretAbs = join(projectRoot, "secret-note.txt");
+    writeFileSync(secretAbs, "redacted\n");
+    logWrite(db, stateDir, secretAbs, sha256Hex("redacted\n"));
+    const ev = appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "settled",
+      projectRoot,
+      stateDir,
+      files: [{ path: "secret-note.txt", postSha256: null, unknown: true }],
+      incomplete: true,
+      incompleteReason: "unstored_file",
+    });
+    const res = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v1",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(res.passed).toBe(false);
+    expect(res.reason).toContain("unrecorded file hashes");
+    const effect = collectActiveEffectRecords(db, "r1", stateDir).find(
+      (e) => e.targetHash === hashCanonicalPath(secretAbs),
+    );
+    expect(effect?.hookChangedUnknown).toBe(true);
+    expect(effect?.hookChangedEventId).toBe(ev.id);
+    expect(effect?.hookChangedReason).toContain("unrecorded file hashes");
+  });
+
+  test("a truncated event still fails every effect", async () => {
+    const { db, projectRoot, stateDir } = setup();
+    const appAbs = join(projectRoot, "app.ts");
+    const formatted = "const x = 1;\n";
+    writeFileSync(appAbs, formatted);
+    logWrite(db, stateDir, appAbs, sha256Hex("const x=1\n"));
+    const files = [
+      { path: "app.ts", postSha256: sha256Hex(formatted) },
+      ...Array.from({ length: HOOK_CHANGED_MAX_FILES }, (_, i) => ({
+        path: `gen/f-${i}.ts`,
+        postSha256: "a".repeat(64),
+      })),
+    ];
+    appendHookChanged(db, "r1", {
+      hook: "big",
+      hash: "h".repeat(64),
+      when: "settled",
+      projectRoot,
+      stateDir,
+      files,
+    });
+    const res = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v1",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(res.passed).toBe(false);
+    expect(res.reason).toContain("exceeded 2000 files");
+  });
+
+  test("a later recorded hash clears an earlier unknown file", async () => {
+    const { db, projectRoot, stateDir } = setup();
+    const abs = join(projectRoot, "secret-note.txt");
+    writeFileSync(abs, "old\n");
+    logWrite(db, stateDir, abs, sha256Hex("old\n"));
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "settled",
+      projectRoot,
+      stateDir,
+      files: [{ path: "secret-note.txt", postSha256: null, unknown: true }],
+      incomplete: true,
+      incompleteReason: "unstored_file",
+    });
+    const before = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v1",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(before.passed).toBe(false);
+    expect(before.reason).toContain("unrecorded file hashes");
+
+    const recorded = "recorded now\n";
+    writeFileSync(abs, recorded);
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "settled",
+      projectRoot,
+      stateDir,
+      files: [{ path: "secret-note.txt", postSha256: sha256Hex(recorded) }],
+    });
+    const after = await executeVerifyNode({
+      db,
+      runId: "r1",
+      nodeId: "v2",
+      spec: { verifierKind: "effects_hash" },
+      projectRoot,
+      registry: defaultRegistry(),
+      stateDir,
+    });
+    expect(after).toMatchObject({ passed: true });
   });
 });

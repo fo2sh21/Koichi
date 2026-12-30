@@ -212,6 +212,19 @@ export function parseHookChangedEvent(
   };
 }
 
+export function hookChangedWholeUnknown(
+  parsed: Pick<ParsedHookChanged, "truncated" | "incomplete" | "incompleteReason" | "files">,
+): boolean {
+  return (
+    parsed.truncated ||
+    (parsed.incomplete === true &&
+      (parsed.incompleteReason === "post_snapshot_failed" ||
+        parsed.incompleteReason === "skipped_list_capped" ||
+        parsed.incompleteReason === undefined ||
+        (parsed.incompleteReason === "unstored_file" && !parsed.files.some((f) => f.unknown === true))))
+  );
+}
+
 export function hookChangedProblemReason(parsed: Pick<ParsedHookChanged, "truncated" | "incomplete" | "incompleteReason" | "files" | "fileCount">): string {
   if (parsed.truncated) {
     return parsed.fileCount > HOOK_CHANGED_MAX_FILES || parsed.files.length >= HOOK_CHANGED_MAX_FILES

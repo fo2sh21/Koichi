@@ -77,6 +77,7 @@ describe("incomplete and truncated hook.changed never hide user edits", () => {
       expectUnknownAll: boolean;
       expectUnknownHookFile?: string;
       expectReasonSubstring?: string;
+      expectVerifyReasonSubstring?: string;
     }> = [
       {
         name: "secret file (unstored_file with unknown: true)",
@@ -96,6 +97,7 @@ describe("incomplete and truncated hook.changed never hide user edits", () => {
         expectUnknownAll: false,
         expectUnknownHookFile: "secret-note.txt",
         expectReasonSubstring: "unrecorded file hashes",
+        expectVerifyReasonSubstring: "effects_hash mismatch",
       },
       {
         name: "file over snapshot limit (unstored_file with unknown: true)",
@@ -115,6 +117,7 @@ describe("incomplete and truncated hook.changed never hide user edits", () => {
         expectUnknownAll: false,
         expectUnknownHookFile: "huge.bin",
         expectReasonSubstring: "unrecorded file hashes",
+        expectVerifyReasonSubstring: "effects_hash mismatch",
       },
       {
         name: "failed post snapshot (post_snapshot_failed)",
@@ -223,7 +226,7 @@ describe("incomplete and truncated hook.changed never hide user edits", () => {
             stateDir: s.stateDir,
           });
           expect(ver.passed).toBe(false);
-          expect(ver.reason).toContain(c.expectReasonSubstring);
+          expect(ver.reason).toContain(c.expectVerifyReasonSubstring ?? c.expectReasonSubstring);
 
           let rfErr = "";
           try {
