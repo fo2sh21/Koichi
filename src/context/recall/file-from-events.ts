@@ -1,6 +1,6 @@
 import { relative, resolve } from "node:path";
 import { sha256Hex } from "../../core/state-dir.ts";
-import { parseHookChangedEvent } from "../../core/store/hook-changes.ts";
+import { hookChangedProblemReason, parseHookChangedEvent } from "../../core/store/hook-changes.ts";
 import type { FoldEvent } from "../fold/index-build.ts";
 
 export interface FileEventBase {
@@ -117,12 +117,13 @@ export function fileFromEvents(
         Array.isArray(rawFiles) &&
         rawFiles.length === 0 &&
         (declared === undefined || declared === 0);
-      const truncated = !parsed || parsed.truncated || (parsed.files.length === 0 && !emptyOk);
+      const truncated = !parsed || parsed.truncated || parsed.incomplete === true || (parsed.files.length === 0 && !emptyOk);
+      const why = parsed && (parsed.truncated || parsed.incomplete === true) ? hookChangedProblemReason(parsed) : undefined;
       pairs.push({
         seq: e.seq,
         tool: "hook.changed",
         args: {},
-        result: { files: parsed?.files ?? [], truncated },
+        result: { files: parsed?.files ?? [], truncated, ...(why ? { why } : {}) },
       });
       continue;
     }
@@ -167,7 +168,8 @@ export function fileFromEvents(
     }
     if (tool === "hook.changed") {
       if (result["truncated"] === true) {
-        problems.push({ seq, why: `hook.changed at #${seq} had an incomplete file list` });
+        const why = typeof result["why"] === "string" ? result["why"] : "had an incomplete file list";
+        problems.push({ seq, why: `hook.changed at #${seq} ${why}` });
         known = null;
         continue;
       }

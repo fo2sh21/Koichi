@@ -31,9 +31,10 @@ export function collectLoggedWrites(
   runIds: readonly string[],
   afterEventId: number,
   opts: { projectRoot: string; stateDir?: string; registry: ToolRegistry },
-): { writes: Map<string, LoggedWrite>; unknown: Set<string>; unknownAll?: boolean } {
+): { writes: Map<string, LoggedWrite>; unknown: Set<string>; unknownAll?: boolean; unknownHook?: Set<string> } {
   const writes = new Map<string, LoggedWrite>();
   const unknown = new Set<string>();
+  const unknownHook = new Set<string>();
   let unknownAll = false;
   if (runIds.length === 0) return { writes, unknown };
   const rootReal = rootRealOf(opts.projectRoot) ?? opts.projectRoot;
@@ -143,15 +144,27 @@ export function collectLoggedWrites(
       if (isSeqRolledBack(r.seq, iv)) continue;
       const parsed = parseHookChangedEvent(r, { stateDir: opts.stateDir });
       if (!parsed) continue;
-      if (parsed.truncated) {
+      const hasUnknownFile = parsed.files.some((f) => f.unknown === true);
+      const wholeUnknown =
+        parsed.truncated ||
+        (parsed.incomplete === true &&
+          (parsed.incompleteReason === "post_snapshot_failed" ||
+            parsed.incompleteReason === "skipped_list_capped" ||
+            parsed.incompleteReason === undefined ||
+            (parsed.incompleteReason === "unstored_file" && !hasUnknownFile)));
+      if (wholeUnknown) {
         unknownAll = true;
-        writes.clear();
         continue;
       }
       for (const file of parsed.files) {
         const abs = resolveHookChangedAbs(rootReal, file);
         if (!abs) continue;
+        if (file.unknown === true) {
+          unknownHook.add(abs);
+          continue;
+        }
         unknown.delete(abs);
+        unknownHook.delete(abs);
         writes.set(file.absHash, { abs, postSha256: file.postSha256 });
       }
     } else if (r.kind === "rollback.completed") {
@@ -182,5 +195,10 @@ export function collectLoggedWrites(
       }
     }
   }
-  return unknownAll ? { writes, unknown, unknownAll } : { writes, unknown };
+  return {
+    writes,
+    unknown,
+    ...(unknownAll ? { unknownAll } : {}),
+    ...(unknownHook.size > 0 ? { unknownHook } : {}),
+  };
 }

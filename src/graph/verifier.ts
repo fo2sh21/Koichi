@@ -178,7 +178,7 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
     }
     const actualSha = hashed.sha;
     if (!spec.expectedSha256 && targetEffect?.hookChangedUnknown) {
-      return fail(`file_hash cannot verify effect: hook.changed (event ${targetEffect.hookChangedEventId}) exceeded 2000 files`);
+      return fail(`file_hash cannot verify effect: hook.changed (event ${targetEffect.hookChangedEventId}) ${targetEffect.hookChangedReason ?? "exceeded 2000 files"}`);
     }
     const expectedSha = spec.expectedSha256 ?? targetEffect?.postSha256 ?? null;
     if (!expectedSha) return fail("file_hash verifier missing expectedSha256 and target postSha256");
@@ -235,7 +235,7 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
     for (const eff of latestByTarget.values()) {
       if (!eff.abs) return fail(`effects_hash cannot verify effect without path (event ${eff.eventId})`);
       if (eff.hookChangedUnknown) {
-        return fail(`effects_hash cannot verify effect: hook.changed (event ${eff.hookChangedEventId}) exceeded 2000 files`);
+        return fail(`effects_hash cannot verify effect: hook.changed (event ${eff.hookChangedEventId}) ${eff.hookChangedReason ?? "exceeded 2000 files"}`);
       }
       if (eff.postSha256) {
         let hashed: ReturnType<typeof hashRegularFile>;
@@ -312,7 +312,7 @@ export async function executeVerifyNode(optsIn: RunVerifierOptions): Promise<Ver
     }
     const actualSha = sha256Hex(Buffer.from(readRes.content, "utf8"));
     if (targetEffect?.hookChangedUnknown) {
-      return fail(`${spec.verifierKind} cannot verify effect: hook.changed (event ${targetEffect.hookChangedEventId}) exceeded 2000 files`);
+      return fail(`${spec.verifierKind} cannot verify effect: hook.changed (event ${targetEffect.hookChangedEventId}) ${targetEffect.hookChangedReason ?? "exceeded 2000 files"}`);
     }
     if (targetEffect?.postSha256 && actualSha !== targetEffect.postSha256) {
       return fail(`file content drifted from effect postSha256`);

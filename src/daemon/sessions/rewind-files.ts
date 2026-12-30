@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { unscrubHomeDir } from "../../core/checkpoint-multipath.ts";
 import { readRun } from "../../core/event-log.ts";
 import { readBlob, sha256Hex, writeTmpThenRename } from "../../core/state-dir.ts";
-import { parseHookChangedEvent, resolveHookChangedAbs } from "../../core/store/hook-changes.ts";
+import { hookChangedProblemReason, parseHookChangedEvent, resolveHookChangedAbs } from "../../core/store/hook-changes.ts";
 import { loadCheckpointManifest } from "../../core/store/manifest-v2.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { hashCanonicalPath, rootRealOf, verifyRestorePathChain } from "../../tools/paths.ts";
@@ -35,10 +35,10 @@ export function restoreLaterRunWrites(opts: {
       const parsed = parseHookChangedEvent(e, { stateDir: opts.stateDir });
       if (!parsed) continue;
       manifest ??= loadCheckpointManifest(opts.stateDir, opts.manifestRef);
-      if (parsed.truncated) {
+      if (parsed.truncated || parsed.incomplete) {
         throw laterRunRestoreBlocked(
           manifest.projectRootReal,
-          `hook.changed (event ${parsed.eventId}) exceeded 2000 files; file state is unknown`,
+          `hook.changed (event ${parsed.eventId}) ${hookChangedProblemReason(parsed)}; file state is unknown`,
         );
       }
       for (const file of parsed.files) {

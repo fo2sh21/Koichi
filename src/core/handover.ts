@@ -191,11 +191,12 @@ export function buildHandoverSeed(
       const parsed = parseHookChangedEvent(e, { stateDir: opts?.stateDir });
       if (!parsed) continue;
       indexKnownAbs();
-      if (parsed.truncated) {
+      const clearAll = parsed.truncated || parsed.incomplete === true;
+      if (clearAll) {
         for (const k of Object.keys(seed.readSet)) delete seed.readSet[k];
       }
       for (const file of parsed.files) {
-        if (!parsed.truncated) {
+        if (!clearAll) {
           for (const k of Object.keys(seed.readSet)) {
             if (hashCanonicalPath(k) === file.absHash) delete seed.readSet[k];
           }

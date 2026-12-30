@@ -27,7 +27,7 @@ import { buildVerifierRecord, type VerifierInput } from "./verifier-record/recor
 import type { RestoreApplyOpts } from "./store/restore-apply.ts";
 import { snapshotWorkspace, type SnapshotResult } from "./store/snapshot.ts";
 import { findExternalEdits, recordExternalEditCheckpoint } from "./store/external-edits.ts";
-import { parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
+import { hookChangedProblemReason, parseHookChangedEvent, resolveHookChangedAbs } from "./store/hook-changes.ts";
 import { sessionTurnRuns } from "./session-projections.ts";
 import { loadCheckpointManifest } from "./store/manifest-v2.ts";
 import { triggerForLabel, type CheckpointTrigger } from "./checkpoint-columns.ts";
@@ -689,8 +689,8 @@ export async function rollbackToCheckpoint(
       if (e.actor !== "kernel") continue;
       const parsed = parseHookChangedEvent(e, { stateDir: opts.stateDir });
       if (!parsed) continue;
-      if (parsed.truncated && !opts.force) {
-        return emitBlocked(`hook.changed (event ${parsed.eventId}) exceeded 2000 files, so drift cannot be checked`);
+      if ((parsed.truncated || parsed.incomplete) && !opts.force) {
+        return emitBlocked(`hook.changed (event ${parsed.eventId}) ${hookChangedProblemReason(parsed)}, so drift cannot be checked`);
       }
       for (const file of parsed.files) {
         const abs = resolveHookChangedAbs(manifest.projectRootReal, file);

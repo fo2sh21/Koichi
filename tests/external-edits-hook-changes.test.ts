@@ -130,7 +130,7 @@ describe("findExternalEdits and collectLoggedWrites with hook.changed", () => {
 
     const logged = collectLoggedWrites(db, ["r1"], ckpt.eventId, { projectRoot, stateDir, registry });
     expect(logged.unknownAll).toBe(true);
-    expect(logged.writes.size).toBe(0);
+    expect(logged.writes.size).toBe(1);
 
     const snap = snapshotWorkspace({ rootReal: projectRoot, stateDir, noCache: true });
     expect(findExternalEdits(db, { runIds: ["r1"], projectRoot, stateDir, nowTree: snap.treeRef, registry }).paths).toEqual([]);

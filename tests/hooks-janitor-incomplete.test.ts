@@ -68,7 +68,7 @@ describe("incomplete hook.changed records", () => {
     expect(hcEvents).toHaveLength(1);
     const parsed = parseHookChangedEvent(hcEvents[0]!, { stateDir: h.stateDir })!;
     expect(parsed.incomplete).toBe(true);
-    expect(parsed.truncated).toBe(true);
+    expect(parsed.truncated).toBe(false);
     expect(parsed.files.find((f) => f.path === "a.txt")?.unknown).toBe(true);
 
     const effects = collectActiveEffectRecords(db, "r-sec", h.stateDir);
@@ -111,7 +111,7 @@ describe("incomplete hook.changed records", () => {
     expect(hcEvents).toHaveLength(1);
     const parsed = parseHookChangedEvent(hcEvents[0]!, { stateDir: h.stateDir })!;
     expect(parsed.incomplete).toBe(true);
-    expect(parsed.truncated).toBe(true);
+    expect(parsed.truncated).toBe(false);
     expect(parsed.files.find((f) => f.path === "a.txt")?.unknown).toBe(true);
 
     const effects = collectActiveEffectRecords(db, "r-big", h.stateDir);
@@ -139,7 +139,7 @@ describe("incomplete hook.changed records", () => {
     });
     const parsed = parseHookChangedEvent(ev, { stateDir: h.stateDir })!;
     expect(parsed.incomplete).toBe(true);
-    expect(parsed.truncated).toBe(true);
+    expect(parsed.truncated).toBe(false);
     expect(parsed.incompleteReason).toBe("post_snapshot_failed");
 
     const recall = fileFromEvents(readRun(db, "r-inc"), h.projectRoot, "a.txt", ev.seq, { seq: -1, content: "hello\n" }, { stateDir: h.stateDir });

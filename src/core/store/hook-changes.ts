@@ -166,7 +166,7 @@ export function parseHookChangedEvent(
   if (parsed.when !== "edit" && parsed.when !== "settled") return null;
 
   const incomplete = parsed.incomplete === true;
-  let truncated = parsed.truncated === true || incomplete;
+  let truncated = parsed.truncated === true;
   const declaredCount = typeof parsed.fileCount === "number" && Number.isInteger(parsed.fileCount) ? parsed.fileCount : null;
   let files: HookChangedFile[] | null = null;
   let loadedFromManifest = false;
@@ -210,6 +210,21 @@ export function parseHookChangedEvent(
     fileCount: declaredCount ?? files.length,
     ...(typeof parsed.checkpointEventId === "number" ? { checkpointEventId: parsed.checkpointEventId } : {}),
   };
+}
+
+export function hookChangedProblemReason(parsed: Pick<ParsedHookChanged, "truncated" | "incomplete" | "incompleteReason" | "files" | "fileCount">): string {
+  if (parsed.truncated) {
+    return parsed.fileCount > HOOK_CHANGED_MAX_FILES || parsed.files.length >= HOOK_CHANGED_MAX_FILES
+      ? "exceeded 2000 files"
+      : "had a file list that could not be loaded";
+  }
+  if (parsed.incomplete) {
+    if (parsed.incompleteReason === "post_snapshot_failed") return "failed its after-hook snapshot";
+    if (parsed.incompleteReason === "skipped_list_capped") return "had too many skipped files to list";
+    if (parsed.incompleteReason === "unstored_file") return "had unrecorded file hashes";
+    return "was incomplete";
+  }
+  return "had an incomplete file list";
 }
 
 export function resolveHookChangedAbs(rootReal: string, file: HookChangedFile): string | null {

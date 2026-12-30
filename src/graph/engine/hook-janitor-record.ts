@@ -189,7 +189,7 @@ export async function recordJanitorChanges(opts: RecordJanitorChangesOptions): P
           ...(runners ? { hooks: runners } : {}),
           when: opts.when,
           files: recordFiles,
-          ...(incomplete ? { incomplete: true as const, incompleteReason: "unstored_file" } : {}),
+          ...(incomplete ? { incomplete: true as const, incompleteReason: postSkippedCapped ? "skipped_list_capped" : "unstored_file" } : {}),
           projectRoot: opts.projectRoot,
           stateDir: opts.stateDir,
           checkpointEventId: opts.preEventId,

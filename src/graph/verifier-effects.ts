@@ -11,7 +11,7 @@ import {
   type EffectClass,
 } from "../tools/contracts.ts";
 import { readMovedFiles, unscrubHomeDir } from "../core/checkpoint-multipath.ts";
-import { parseHookChangedEvent } from "../core/store/hook-changes.ts";
+import { hookChangedProblemReason, parseHookChangedEvent } from "../core/store/hook-changes.ts";
 import { readFileTool } from "../tools/read_file.ts";
 import type { RunVerifierOptions } from "./verifier.ts";
 
@@ -26,6 +26,7 @@ export interface EffectRecord {
   postSha256: string | null;
   hookChangedUnknown?: boolean;
   hookChangedEventId?: number;
+  hookChangedReason?: string;
   humanApprovalId: string | null;
   policyAllowed: boolean;
 }
@@ -116,12 +117,14 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
   }
   if (hookRows.length > 0 && out.length > 0) {
     const hookByTarget = new Map<string, { seq: number; eventId: number; postSha256: string | null }[]>();
-    const truncatedEvents: { seq: number; eventId: number }[] = [];
+    const truncatedEvents: { seq: number; eventId: number; reason: string }[] = [];
     for (const row of hookRows) {
       if (isSeqRolledBack(row.seq, intervals)) continue;
       const parsed = parseHookChangedEvent(row, { stateDir });
       if (!parsed) continue;
-      if (parsed.truncated) truncatedEvents.push({ seq: parsed.seq, eventId: parsed.eventId });
+      if (parsed.truncated || parsed.incomplete) {
+        truncatedEvents.push({ seq: parsed.seq, eventId: parsed.eventId, reason: hookChangedProblemReason(parsed) });
+      }
       for (const file of parsed.files) {
         let list = hookByTarget.get(file.absHash);
         if (!list) {
@@ -133,7 +136,7 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
     }
     for (const eff of out) {
       if (eff.effectClass !== "file_write" && eff.tool !== "write_file") continue;
-      let latestTruncated: { seq: number; eventId: number } | undefined;
+      let latestTruncated: { seq: number; eventId: number; reason: string } | undefined;
       for (const t of truncatedEvents) {
         if (t.seq > eff.seq) latestTruncated = t;
       }
@@ -147,6 +150,7 @@ export function collectActiveEffectRecords(db: Database, runId: string, stateDir
       if (latestTruncated && (!latestFile || latestTruncated.seq >= latestFile.seq)) {
         eff.hookChangedUnknown = true;
         eff.hookChangedEventId = latestTruncated.eventId;
+        eff.hookChangedReason = latestTruncated.reason;
       } else if (latestFile) {
         eff.postSha256 = latestFile.postSha256;
         eff.hookChangedEventId = latestFile.eventId;

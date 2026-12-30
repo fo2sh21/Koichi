@@ -60,6 +60,12 @@ function touched(
       const rel = relative(rootReal, w.abs);
       if (rel && !rel.startsWith("..")) out.add(rel.split(sep).join("/"));
     }
+    if (res.unknownHook) {
+      for (const abs of res.unknownHook) {
+        const rel = relative(rootReal, abs);
+        if (rel && !rel.startsWith("..")) out.add(rel.split(sep).join("/"));
+      }
+    }
   } catch {}
   return { paths: out, unknownAll };
 }
