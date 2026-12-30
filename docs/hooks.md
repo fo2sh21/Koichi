@@ -128,7 +128,7 @@ Hooks start in a folder in Koichi's state folder, never in the project: package 
 
 ## Approving hooks
 
-Every hook is off until a person with the admin scope approves that exact item. Approval is stored in Koichi's state folder, never in the project. It covers the job, command, arguments, variables, tools, moments, time limit and the files the program starts or runs, such as the script named in `args`, the `script` file, or a preload or module named in a loader variable. Any byte change asks again. One changed byte in the definition or the script turns off exactly that item; the other hooks keep working.
+Every hook is off until a person with the admin scope approves that exact item. Approval is stored in Koichi's state folder, never in the project. It covers the job, command, arguments, variables, tools, moments, time limit and the files the program starts or runs, such as the script named in `args`, the `script` file, or a preload or module named in a loader variable. Any byte change asks again. Files inside a folder named by a loader environment variable (such as `NODE_PATH`) are not covered by the approval; the item's warning names the variable and the folder. Files that a script or program loads itself are likewise not covered. One changed byte in the definition or the script turns off exactly that item; the other hooks keep working.
 
 ```sh
 koichi outside list                 # hook name, job, state and owner

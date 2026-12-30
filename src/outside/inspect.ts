@@ -404,17 +404,15 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   };
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
-    if (loader) {
-      if (item.layer !== "user") {
-        throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
-      }
-      warnings.push(`variable ${name} can load extra code or settings`);
+    if (loader && item.layer !== "user") {
+      throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
     }
     if (item.layer === "user" && !loader) continue;
     const { paths, unclosed } = envCandidates(value);
     if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
     const upper = name.toUpperCase();
     const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
+    const folders: string[] = [];
     for (const cand of paths) {
       let path: NamedPath | null;
       try {
@@ -427,6 +425,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
         continue;
       }
       if (path?.state === "file") addFile(path.label, path.abs, loader);
+      else if (loader && path?.state === "folder" && !folders.includes(path.label)) folders.push(path.label);
+    }
+    if (loader) {
+      const base = `variable ${name} can load extra code or settings`;
+      if (folders.length === 0) warnings.push(base);
+      else if (folders.length === 1) warnings.push(`${base}; files inside the folder ${folders[0]} are not covered by this approval`);
+      else warnings.push(`${base}; files inside the folders ${folders.join(", ")} are not covered by this approval`);
     }
   }
   parts["command"] = sha256Hex(command);

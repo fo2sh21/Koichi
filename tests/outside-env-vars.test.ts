@@ -185,6 +185,22 @@ describe("loader environment variables", () => {
     expect(() => look({ BUN_OPTIONS: "--preload ts-node/register" }, "user")).not.toThrow();
   });
 
+  test("a loader variable naming an existing folder warns once without hashing the folder", () => {
+    const lib = join(proj, "lib");
+    mkdirSync(lib, { recursive: true });
+    const helper = join(lib, "helper.js");
+    writeFileSync(helper, "module.exports = 1;\n");
+    const first = look({ NODE_PATH: lib }, "user");
+    expect(first.warnings).toHaveLength(1);
+    expect(first.warnings[0]).toStartWith("variable NODE_PATH can load extra code or settings");
+    expect(first.warnings[0]).toContain("lib");
+    expect(first.warnings[0]).toContain("not covered");
+    writeFileSync(helper, "module.exports = 2;\n");
+    const second = look({ NODE_PATH: lib }, "user");
+    expect(second.hash).toBe(first.hash);
+    expect(second.pins.some((p) => p.includes("helper.js"))).toBe(false);
+  });
+
   test("parses quoted and escaped paths with spaces in env values and rejects unclosed quotes", () => {
     const spaceDir = join(base, "dir with spaces");
     mkdirSync(spaceDir, { recursive: true });
