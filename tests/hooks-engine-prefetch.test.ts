@@ -78,7 +78,7 @@ describe("batch prefetch with bodyguard hooks", () => {
     expect(startGroupPrefetch(guarded, proposals, [0, 1]).size).toBe(0);
   });
 
-  test("still prefetches tools not covered by an approved guard", () => {
+  test("does not prefetch other tools while a guard is approved", () => {
     const h = makeHookHarness("lma-prefetch-other-");
     harnesses.push(h);
     writeFileSync(join(h.projectRoot, "a.txt"), "hello\n");
@@ -88,7 +88,7 @@ describe("batch prefetch with bodyguard hooks", () => {
     const hooks = h.openHooks();
     const rc = makeRc(h, hooks);
     const proposals = [{ tool: "read_file", args: { path: "a.txt" } }];
-    expect(startGroupPrefetch(rc, proposals, [0]).size).toBe(1);
+    expect(startGroupPrefetch(rc, proposals, [0]).size).toBe(0);
   });
 
   test("does not skip prefetch when guard is new and unapproved", () => {

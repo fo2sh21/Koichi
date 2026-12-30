@@ -17,11 +17,12 @@ export interface EngineHooks {
   readonly trustedFolder: boolean;
 }
 
-export function isToolGuarded(rc: RunContext, toolName: string): boolean {
+/** Any guard counts, whatever its tools: a refused earlier call in the group must not find later ones already run. */
+export function hasActiveGuard(rc: RunContext): boolean {
   const hooks = rc.opts.hooks;
   if (!hooks) return false;
   try {
-    return hooks.set.look("bodyguard", { tool: toolName }).some(
+    return hooks.set.look("bodyguard").some(
       (use) => use.state === "approved" || use.state === "changed",
     );
   } catch {
