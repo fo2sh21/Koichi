@@ -95,6 +95,25 @@ describe("koichi slice hooks", () => {
       expect(existsSync(marker)).toBe(true);
       expect(existsSync(target)).toBe(false);
       expect(res.exitCode).toBe(1);
+
+      writeFileSync(join(projectRoot, "read.txt"), "hello\n");
+      const read = await runCli([
+        "slice",
+        "--state-dir",
+        stateDir,
+        "--project-root",
+        projectRoot,
+        "--run-id",
+        "slice-refuse-read",
+        "--mode",
+        "build",
+        "--tool",
+        "read_file",
+        "--args",
+        JSON.stringify({ path: "read.txt" }),
+      ]);
+      expect(read.exitCode).toBe(1);
+      expect((read.output as { status: string }).status).toBe("failed");
     } finally {
       if (prevCfg === undefined) delete process.env.KOICHI_USER_CONFIG;
       else process.env.KOICHI_USER_CONFIG = prevCfg;

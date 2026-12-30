@@ -6,7 +6,7 @@ import type { OutsideLauncher } from "../../outside/launch.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { pushObservation } from "./observations.ts";
-import { finishInterrupted } from "./outcomes.ts";
+import { failSingleToolDirect, finishInterrupted } from "./outcomes.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
 import type { RunContext } from "./run-context.ts";
 import type { GraphRunOutcome } from "./types.ts";
@@ -155,6 +155,13 @@ export async function runBodyguards(
     noteAppended(rc, items);
   }
   pushObservation(rc.observations, { tool: input.toolName, ok: false, denied: true, error: modelMsg });
+  const directFail = rc.currentCaller?.kind === "script" ? null : failSingleToolDirect(rc, input.nodeId, modelMsg, deniedEv.id);
+  if (directFail) {
+    return {
+      result: { ok: false, denied: true, error: modelMsg, eventId: deniedEv.id, earlyOutcome: directFail },
+      earlyReturn: directFail,
+    };
+  }
   return {
     result: { ok: false, denied: true, error: modelMsg, eventId: deniedEv.id },
   };
