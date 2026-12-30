@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe("same-project settle janitors block file-changing commands", () => {
-  test("rewind.apply, /rewind and files.write wait for another session's settle janitor", async () => {
+  test("rewind.apply, /rewind, sessions.fork and files.write wait for another session's settle janitor", async () => {
     const { stateDir, projectRoot } = makeDirs();
     const target = join(projectRoot, "target.txt");
     writeFileSync(target, "initial\n", "utf8");
@@ -186,8 +186,7 @@ appendFileSync(${JSON.stringify(order)}, "janitor\\n");
       let slashSettled = false;
       const slashP = client.request("prompt", { sessionId: b, text: `/rewind ${ckpt2} both` }).then((r) => ((slashSettled = true), r));
       let helperSettled = false;
-      const boxedRoot = new String(projectRoot) as unknown as string;
-      const helperP = waitProjectSettleJanitors(daemon.sessions, boxedRoot).then(() => {
+      const helperP = waitProjectSettleJanitors(daemon.sessions, projectRoot).then(() => {
         helperSettled = true;
       });
       await new Promise((r) => setTimeout(r, 150));
@@ -202,6 +201,20 @@ appendFileSync(${JSON.stringify(order)}, "janitor\\n");
       rmSync(started, { force: true });
       rmSync(release, { force: true });
       await client.request("prompt", { sessionId: a, text: "a-three" });
+      await waitFor(() => existsSync(started));
+
+      let forkSettled = false;
+      const forkP = client
+        .request<{ session: { sessionId: string } }>("sessions.fork", { sessionId: b, checkpointId: ckpt2, mode: "both" })
+        .then((r) => ((forkSettled = true), r));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(forkSettled).toBe(false);
+      writeFileSync(release, "1");
+      expect((await forkP).session.sessionId).not.toBe(b);
+
+      rmSync(started, { force: true });
+      rmSync(release, { force: true });
+      await client.request("prompt", { sessionId: a, text: "a-four" });
       await waitFor(() => existsSync(started));
 
       let writeSettled = false;

@@ -9,6 +9,7 @@ import { listDetachedProcesses } from "../../tools/run_cmd/bg-store.ts";
 import { listLiveBackgroundRecords } from "../../tools/run_cmd/background.ts";
 import { jsonRpcError } from "./errors.ts";
 import { assertNotBusy, requireSession, type SessionDeps } from "./turns.ts";
+import { waitProjectSettleJanitors } from "./hook-turns.ts";
 import { listHeld } from "./held.ts";
 import { runPermissions } from "./permissions-view.ts";
 import { promptOrigin } from "./provenance.ts";
@@ -166,6 +167,7 @@ export async function handleSlashCommand(
       if (how !== undefined && how !== "conversation" && how !== "files" && how !== "both") {
         throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind <checkpointId> [both|conversation|files]");
       }
+      await waitProjectSettleJanitors(deps.sessions, requireSession(deps, sessionId).projectRoot);
       out = await runRewind(deps, sessionId, id ?? "", how ? { mode: how } : {});
       break;
     }

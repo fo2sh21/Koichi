@@ -8,7 +8,7 @@ import type { DispatcherOptions } from "../dispatch.ts";
 import { isInsideProjects, canonicalProjectDir } from "../project-access.ts";
 import { norm } from "../../tools/paths.ts";
 import { requireSession, sessionRegistry, startTurn, type SessionDeps } from "./turns.ts";
-import { hasActiveSettleJanitor, stopSessionHookWork, stopSessionSettleJanitor, waitSessionSettling } from "./hook-turns.ts";
+import { hasActiveSettleJanitor, stopSessionHookWork, stopSessionSettleJanitor, waitProjectSettleJanitors, waitSessionSettling } from "./hook-turns.ts";
 import { handleSlashCommand, runRewind, SLASH_COMMANDS, type RewindReport } from "./commands.ts";
 import { skillSlashCommands, type SkillSlashCommand } from "./skill-command.ts";
 import { checkpointDiff, checkpointPin, rewindList } from "./checkpoint-methods.ts";
@@ -286,6 +286,7 @@ export async function handleSessionMethod(
     };
     if (p.force === true) requireApproveScope(ctx);
     const report: RewindReport = {};
+    await waitProjectSettleJanitors(deps.sessions, requireSession(deps, p.sessionId).projectRoot);
     await runRewind(deps, p.sessionId, p.checkpointId, {
       ...(p.force !== undefined ? { force: p.force } : {}),
       ...(p.humanApprovalId !== undefined ? { humanApprovalId: p.humanApprovalId } : {}),

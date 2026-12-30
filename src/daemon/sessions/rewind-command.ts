@@ -10,7 +10,6 @@ import { dropAuthorityOffPath } from "./rewind-authority.ts";
 import { sessionBranches } from "../../core/session-branches.ts";
 import { jsonRpcError } from "./errors.ts";
 import { assertNotBusy, requireSession, sessionRegistry, type SessionDeps } from "./turns.ts";
-import { waitProjectSettleJanitors } from "./hook-turns.ts";
 
 export type RewindMode = "both" | "conversation" | "files";
 
@@ -69,7 +68,6 @@ export async function runRewind(
   opts: RewindOptions = {},
 ): Promise<string> {
   const session = requireSession(deps, sessionId);
-  await waitProjectSettleJanitors(deps.sessions, session.projectRoot);
   assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, "/rewind refused while a turn is running");
   if (!/^\d+$/.test(args)) throw jsonRpcError(ERROR_CODES.invalid_params, "/rewind needs a checkpoint id: /rewind <checkpointId>");

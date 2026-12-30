@@ -4,6 +4,7 @@ import { ERROR_CODES } from "../../protocol/errors.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { jsonRpcError } from "./errors.ts";
 import { carryGraphSwitch } from "./graph-switch.ts";
+import { waitProjectSettleJanitors } from "./hook-turns.ts";
 import { requireApproveScope, toSession } from "./methods.ts";
 import { runRewind, type RewindReport } from "./rewind-command.ts";
 import { assertNotBusy, requireSession, type SessionDeps } from "./turns.ts";
@@ -37,7 +38,10 @@ export async function forkSession(deps: SessionDeps, ctx: ConnectionContext, p: 
     throw jsonRpcError(ERROR_CODES.invalid_params, `checkpoint ${p.checkpointId} is not in session ${p.sessionId}`);
   }
   const report: RewindReport = {};
-  if ((p.mode ?? "both") === "both") await runRewind(deps, p.sessionId, p.checkpointId, { mode: "files", report });
+  if ((p.mode ?? "both") === "both") {
+    await waitProjectSettleJanitors(deps.sessions, src.projectRoot);
+    await runRewind(deps, p.sessionId, p.checkpointId, { mode: "files", report });
+  }
   const rec = deps.sessions.create({
     projectRoot: src.projectRoot,
     mode: src.mode,
