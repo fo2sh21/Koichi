@@ -159,11 +159,17 @@ function isWordChar(ch: string | undefined): boolean {
   return ch !== undefined && /[A-Za-z0-9]/.test(ch);
 }
 
-function tokenizeEnvValue(value: string): { tokens: string[]; unclosed: boolean } {
-  const tokens: string[] = [];
+interface EnvToken {
+  readonly text: string;
+  readonly quoted: boolean;
+}
+
+function tokenizeEnvValue(value: string): { tokens: EnvToken[]; unclosed: boolean } {
+  const tokens: EnvToken[] = [];
   let cur = "";
   let inQuote: '"' | "'" | null = null;
   let hasToken = false;
+  let quoted = false;
   for (let i = 0; i < value.length; i++) {
     const ch = value[i]!;
     if (inQuote !== null) {
@@ -188,48 +194,52 @@ function tokenizeEnvValue(value: string): { tokens: string[]; unclosed: boolean 
     if (ch === '"' || (ch === "'" && !(isWordChar(value[i - 1]) && isWordChar(value[i + 1])))) {
       inQuote = ch;
       hasToken = true;
+      quoted = true;
       continue;
     }
     if (/\s/.test(ch)) {
       if (hasToken) {
-        tokens.push(cur);
+        tokens.push({ text: cur, quoted });
         cur = "";
         hasToken = false;
+        quoted = false;
       }
       continue;
     }
     cur += ch;
     hasToken = true;
   }
-  if (hasToken) tokens.push(cur);
+  if (hasToken) tokens.push({ text: cur, quoted });
   return { tokens, unclosed: inQuote !== null };
 }
 
 function envCandidates(value: string): { paths: string[]; unclosed: boolean } {
   const out = new Set<string>();
-  const add = (raw: string, depth: number): void => {
-    const t = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
+  const add = (raw: string, depth: number, quoted = false): void => {
+    const trimmed = raw.trim();
+    const t = trimmed.replace(/^(['"])(.*)\1$/, "$2");
     if (!t) return;
+    const wasQuoted = quoted || t !== trimmed;
     if (t.includes(";") && !isFileUrl(t)) {
       for (const part of t.split(";")) if (part !== t) add(part, depth);
-      return;
-    }
-    if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
+      if (!wasQuoted) return;
+    } else if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
       for (const part of t.split(":")) if (part !== t) add(part, depth);
-      return;
+      if (!wasQuoted) return;
     }
     out.add(t);
     if (depth < 1 && (t.includes('"') || t.includes("'"))) {
-      for (const word of tokenizeEnvValue(t).tokens) if (word !== t) add(word, depth + 1);
+      for (const token of tokenizeEnvValue(t).tokens) if (token.text !== t) add(token.text, depth + 1, token.quoted);
     }
     const eq = t.indexOf("=");
-    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1), depth);
+    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1), depth, wasQuoted);
     const glued = /^-[A-Za-z](.+)$/.exec(t);
-    if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth);
+    if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth, wasQuoted);
   };
   add(value, 1);
   const { tokens, unclosed } = tokenizeEnvValue(value);
-  for (const word of [...value.split(/\s+/), ...tokens]) add(word, 0);
+  for (const word of value.split(/\s+/)) add(word, 0);
+  for (const token of tokens) add(token.text, 0, token.quoted);
   return { paths: [...out], unclosed };
 }
 
@@ -403,10 +413,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (item.layer === "user" && !loader) continue;
     const { paths, unclosed } = envCandidates(value);
     if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
+    const upper = name.toUpperCase();
+    const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
     for (const cand of paths) {
       let path: NamedPath | null;
       try {
         path = namedPath(cand, item.projectRoot);
+        if (requireFallback && (!path || path.state === "missing")) path = requirePath(cand, item.projectRoot) ?? path;
       } catch {
         if (candidateExists(cand, item.projectRoot)) {
           throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
