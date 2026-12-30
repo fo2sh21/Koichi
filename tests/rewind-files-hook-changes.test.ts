@@ -125,6 +125,70 @@ describe("restoreLaterRunWrites with hook.changed", () => {
     expect(existsSync(keepAbs)).toBe(true);
   });
 
+  test("refuses a drifted new file without deleting an earlier clean new file", () => {
+    const { db, projectRoot, stateDir, registry } = setup();
+    writeFileSync(join(projectRoot, "a.ts"), "orig");
+    const ckpt = createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot, stateDir, registry });
+    const safe = join(projectRoot, "safe-new.txt");
+    const drifted = join(projectRoot, "drifted-new.txt");
+    writeFileSync(safe, "safe\n");
+    writeFileSync(drifted, "drifted after turn\n");
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "edit",
+      projectRoot,
+      stateDir,
+      files: [
+        { path: "safe-new.txt", postSha256: sha256Hex("safe\n"), created: true },
+        { path: "drifted-new.txt", postSha256: sha256Hex("original hook bytes\n"), created: true },
+      ],
+    });
+
+    let err: unknown;
+    try {
+      restoreLaterRunWrites({ db, runId: "r1", manifestRef: ckpt.manifestRef, stateDir, registry });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("externally modified after the turn wrote it");
+    expect(readFileSync(safe, "utf8")).toBe("safe\n");
+    expect(readFileSync(drifted, "utf8")).toBe("drifted after turn\n");
+  });
+
+  test("refuses a prepared restore without saved bytes before deleting an earlier clean new file", () => {
+    const { db, projectRoot, stateDir, registry } = setup();
+    writeFileSync(join(projectRoot, "a.ts"), "orig\n");
+    const ckpt = createCheckpoint(db, "r1", { label: "PRE_TURN", projectRoot, stateDir, registry });
+    const target = join(projectRoot, "target.txt");
+    const safe = join(projectRoot, "safe-new.txt");
+    writeFileSync(safe, "safe\n");
+    writeFileSync(target, "edited\n");
+    appendHookChanged(db, "r1", {
+      hook: "fmt",
+      hash: "h".repeat(64),
+      when: "edit",
+      projectRoot,
+      stateDir,
+      files: [
+        { path: "safe-new.txt", postSha256: sha256Hex("safe\n"), created: true },
+        { path: "target.txt", postSha256: sha256Hex("edited\n") },
+      ],
+    });
+
+    let err: unknown;
+    try {
+      restoreLaterRunWrites({ db, runId: "r1", manifestRef: ckpt.manifestRef, stateDir, registry });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("no checkpoint baseline or pre-write backup");
+    expect(readFileSync(safe, "utf8")).toBe("safe\n");
+    expect(readFileSync(target, "utf8")).toBe("edited\n");
+  });
+
   test("blocks when hook.changed exceeded 2000 files", () => {
     const { db, projectRoot, stateDir, registry } = setup();
     writeFileSync(join(projectRoot, "a.ts"), "orig");

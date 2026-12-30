@@ -107,18 +107,12 @@ export function restoreLaterRunWrites(opts: {
       return null;
     }
   };
-  const restoreBytes = (abs: string, blobRef: string): void => {
-    const buf = readBlob(opts.stateDir, blobRef);
-    writeTmpThenRename(join(dirname(abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), abs, buf, 0o644);
-  };
+  const ops: Array<{ kind: "unlink"; abs: string } | { kind: "write"; abs: string; bytes: Buffer }> = [];
   for (const [abs, seed] of first) {
     const absHash = hashCanonicalPath(abs);
     const expectedPost = latestPost.get(absHash);
-    const wantUnlink = (() => {
-      const entry = byHash.get(absHash);
-      if (entry) return entry.existed ? false : true;
-      return !seed.existedBefore;
-    })();
+    const entry = byHash.get(absHash);
+    const wantUnlink = entry ? !entry.existed : !seed.existedBefore;
     if (wantUnlink) {
       if (existsSync(abs)) {
         const now = diskSha(abs);
@@ -126,12 +120,11 @@ export function restoreLaterRunWrites(opts: {
         if (expectedPost === null || now !== expectedPost) {
           throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
         }
-        unlinkSync(abs);
+        ops.push({ kind: "unlink", abs });
       }
       restored.push(abs);
       continue;
     }
-    const entry = byHash.get(absHash);
     if (expectedPost === null) {
       if (existsSync(abs)) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
     } else {
@@ -139,22 +132,25 @@ export function restoreLaterRunWrites(opts: {
       if (now === null) throw laterRunRestoreBlocked(abs, "externally deleted before restore");
       if (now !== expectedPost) throw laterRunRestoreBlocked(abs, "externally modified after the turn wrote it");
     }
-    if (entry?.existed && entry.blobRef) {
-      restoreBytes(abs, entry.blobRef);
-    } else if (seed.backupBlobRef) {
-      restoreBytes(abs, seed.backupBlobRef);
-    } else {
-      throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
-    }
+    let bytes: Buffer | null = null;
+    if (entry?.existed && entry.blobRef) bytes = readBlob(opts.stateDir, entry.blobRef);
+    else if (seed.backupBlobRef) bytes = readBlob(opts.stateDir, seed.backupBlobRef);
+    if (bytes === null) throw laterRunRestoreBlocked(abs, "no checkpoint baseline or pre-write backup");
+    ops.push({ kind: "write", abs, bytes });
     restored.push(abs);
   }
   for (const abs of fromPaths) {
     if (first.has(abs)) continue;
     const entry = byHash.get(hashCanonicalPath(abs));
     if (entry?.existed && entry.blobRef && !existsSync(abs)) {
-      restoreBytes(abs, entry.blobRef);
+      ops.push({ kind: "write", abs, bytes: readBlob(opts.stateDir, entry.blobRef) });
       restored.push(abs);
     }
+  }
+  for (const op of ops) {
+    checkPathChain(op.abs);
+    if (op.kind === "unlink") unlinkSync(op.abs);
+    else writeTmpThenRename(join(dirname(op.abs), `.rewind-${randomBytes(6).toString("hex")}.tmp`), op.abs, op.bytes, 0o644);
   }
   return restored;
 }
