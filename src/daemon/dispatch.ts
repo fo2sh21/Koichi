@@ -194,7 +194,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         if (!rec.turn) {
           const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
-        } else {
+        } else if (p.text.trim().length > 0) {
           rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx) });
         }
         return { sessionId: p.sessionId };
