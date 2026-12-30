@@ -2,7 +2,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { localConfigPath, projectConfigPath } from "../src/config/operator.ts";
+import { userConfigPathForState } from "../src/core/user-config-path.ts";
+import { hookOutsideItemsForProject } from "../src/runtime/hooks-home.ts";
 import { connectLocal, type DaemonClient } from "../src/client/index.ts";
 import { openLog } from "../src/core/event-log.ts";
 import { fingerprint, generateKeyPair } from "../src/daemon/auth/handshake.ts";
@@ -258,5 +261,38 @@ describe("koichi outside", () => {
     expect(text).toContain("a person must answer y at a terminal");
     expect(code).not.toBe(0);
     expect(new OutsideApprovals(stateDir).list()).toEqual([]);
+  });
+
+  test("outside.list reports errors for local and project hooks shadowed by a user hook", () => {
+    const userPath = userConfigPathForState(stateDir);
+    const projPath = projectConfigPath(project);
+    const locPath = localConfigPath(project);
+    mkdirSync(dirname(userPath), { recursive: true });
+    mkdirSync(dirname(projPath), { recursive: true });
+    writeFileSync(join(project, "u.js"), "1");
+    writeFileSync(join(project, "p.js"), "1");
+    writeFileSync(join(project, "l.js"), "1");
+    writeFileSync(userPath, JSON.stringify({ hooks: { clash: { job: "notify", command: "node", args: [join(project, "u.js")] } } }));
+    writeFileSync(locPath, JSON.stringify({ hooks: { clash: { job: "notify", command: "node", args: ["./l.js"] } } }));
+    writeFileSync(projPath, JSON.stringify({ hooks: { clash: { job: "notify", command: "node", args: ["./p.js"] }, solo: { job: "notify", command: "node", args: ["./p.js"] } } }));
+
+    const ctx: ConnectionContext = {
+      connectionId: "c1",
+      channel: "pipe",
+      client: { clientId: "h1", name: "owner", kind: "human", scopes: ["admin"], projects: [] },
+      closed: false,
+      bufferedBytes: () => 0,
+      sendNotification: () => {},
+      close: () => {},
+    };
+    const res = handleOutsideMethod("outside.list", { projectRoot: project }, ctx, {
+      approvals: new OutsideApprovals(stateDir),
+      stateDir,
+      outsideItems: (root) => hookOutsideItemsForProject(stateDir, root),
+    }) as OutsideListResult;
+    expect(res.items.map((i) => i.name)).toEqual(["clash", "solo"]);
+    expect(res.errors).toHaveLength(2);
+    expect(res.errors.some((e) => e.includes(locPath) && e.includes("already has one with that name"))).toBe(true);
+    expect(res.errors.some((e) => e.includes(projPath) && e.includes("already has one with that name"))).toBe(true);
   });
 });

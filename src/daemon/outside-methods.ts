@@ -129,7 +129,14 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
     const existingHooks = new Set(entries.filter((e) => e.wire.kind === "hook").map((e) => e.rawName));
     let used = baseBytes + entries.reduce((sum, e, idx) => sum + jsonBytes(e.wire) + (idx > 0 ? 1 : 0), 0);
     for (const broken of hookCfg?.broken ?? []) {
-      if (existingHooks.has(broken.name)) continue;
+      if (existingHooks.has(broken.name)) {
+        const shownErr = shownText(broken.error);
+        if (!errorWires.includes(shownErr)) {
+          errorWires.push(shownErr);
+          used += jsonBytes(shownErr) + (errorWires.length > 1 ? 1 : 0);
+        }
+        continue;
+      }
       existingHooks.add(broken.name);
       const shownName = shownText(broken.name).slice(0, 64) || "invalid-hook";
       const owner = broken.layer === "user" ? "your own settings" : "this project";
