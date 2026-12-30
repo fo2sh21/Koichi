@@ -217,13 +217,15 @@ export class HookSet {
       }
     }
 
+    const unusableLayers = cfg?.unusable ?? [];
+    const unusableOwners = new Set(unusableLayers.map((layer) => ownerOf(layer.layer)));
     const currentKeys = new Set<string>([...validKeys, ...brokenByKey.keys()]);
     const vanishedKeys = new Set<string>();
     for (const snap of this.initialOrder) {
       const key = ownerKey(snap.owner, snap.name);
       if (currentKeys.has(key)) continue;
       vanishedKeys.add(key);
-      if (snap.job !== null) {
+      if (snap.job !== null && !(snap.job === "bodyguard" && unusableOwners.has(snap.owner))) {
         add(snap.job, key, {
           state: "changed",
           name: snap.name,
@@ -259,6 +261,22 @@ export class HookSet {
           hook: null,
           why: `its definition is broken: ${broken.error}`,
         });
+      }
+      for (const layer of unusableLayers) {
+        const owner = ownerOf(layer.layer);
+        for (const record of records) {
+          if (record.kind !== "hook") continue;
+          if (record.owner !== undefined && record.owner !== owner) continue;
+          if (!approvalWasBodyguard(record)) continue;
+          const key = ownerKey(owner, record.name);
+          if (validKeys.has(key) || has("bodyguard", key)) continue;
+          add("bodyguard", key, {
+            state: "changed",
+            name: record.name,
+            hook: null,
+            why: `config file ${layer.path} cannot be used (${layer.reason}); repair it`,
+          });
+        }
       }
       for (const snap of this.initialOrder) {
         const key = ownerKey(snap.owner, snap.name);

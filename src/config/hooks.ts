@@ -24,6 +24,16 @@ export interface ReadHookConfigOptions {
   readonly stateDir: string;
 }
 
+export interface UnusableHookLayer {
+  readonly layer: OutsideLayer;
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface ReadHookConfigResult extends HookConfig {
+  readonly unusable: readonly UnusableHookLayer[];
+}
+
 interface ParsedLayer {
   readonly path: string;
   readonly hooks: HookDefinition[];
@@ -136,22 +146,32 @@ function parseHookEntry(
   });
 }
 
-function parseLayer(path: string, text: string, layer: OutsideLayer, projectRoot: string | undefined, warnings: string[]): ParsedLayer | null {
+function parseLayer(
+  path: string,
+  text: string,
+  layer: OutsideLayer,
+  projectRoot: string | undefined,
+  warnings: string[],
+  unusable: UnusableHookLayer[],
+): ParsedLayer | null {
   let value: unknown;
   try {
     value = parseJsonc(text);
   } catch {
     warnings.push(`operator config ${path}: invalid JSON, ignored`);
+    unusable.push({ layer, path, reason: "invalid JSON" });
     return null;
   }
   if (!isPlainObject(value)) {
     warnings.push(`operator config ${path}: must be a JSON object, ignored`);
+    unusable.push({ layer, path, reason: "must be a JSON object" });
     return null;
   }
   if (!Object.hasOwn(value, "hooks")) return null;
   const rawHooks = value["hooks"];
   if (!isPlainObject(rawHooks)) {
     warnings.push(`operator config ${path}: hooks must be an object, ignored`);
+    unusable.push({ layer, path, reason: "hooks must be an object" });
     return null;
   }
   const hooks: HookDefinition[] = [];
@@ -165,16 +185,17 @@ function parseLayer(path: string, text: string, layer: OutsideLayer, projectRoot
   return { path, hooks, broken, entries };
 }
 
-function readUserFile(path: string, warnings: string[]): ParsedLayer | null {
+function readUserFile(path: string, warnings: string[], unusable: UnusableHookLayer[]): ParsedLayer | null {
   if (!existsSync(path)) return null;
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch {
     warnings.push(`operator config ${path}: could not be read, ignored`);
+    unusable.push({ layer: "user", path, reason: "could not be read" });
     return null;
   }
-  return parseLayer(path, text, "user", undefined, warnings);
+  return parseLayer(path, text, "user", undefined, warnings, unusable);
 }
 
 function readProjectFile(
@@ -183,11 +204,13 @@ function readProjectFile(
   displayPath: string,
   layer: "local" | "project",
   warnings: string[],
+  unusable: UnusableHookLayer[],
 ): ParsedLayer | null {
   const found = resolveProjectConfig(projectRoot, relPath, displayPath);
   if (found.status === "missing") return null;
   if (found.status === "rejected") {
     warnings.push(found.reason);
+    unusable.push({ layer, path: displayPath, reason: found.reason });
     return null;
   }
   let text: string;
@@ -195,16 +218,18 @@ function readProjectFile(
     text = readFileSync(found.abs, "utf8");
   } catch {
     warnings.push(`operator config ${displayPath}: could not be read, ignored`);
+    unusable.push({ layer, path: displayPath, reason: "could not be read" });
     return null;
   }
-  return parseLayer(displayPath, text, layer, projectRoot, warnings);
+  return parseLayer(displayPath, text, layer, projectRoot, warnings, unusable);
 }
 
-export function readHookConfig(opts: ReadHookConfigOptions): HookConfig | null {
+export function readHookConfig(opts: ReadHookConfigOptions): ReadHookConfigResult | null {
   const warnings: string[] = [];
-  const user = readUserFile(userConfigPathForState(opts.stateDir), warnings);
-  const project = readProjectFile(opts.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(opts.projectRoot), "project", warnings);
-  const local = readProjectFile(opts.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(opts.projectRoot), "local", warnings);
+  const unusable: UnusableHookLayer[] = [];
+  const user = readUserFile(userConfigPathForState(opts.stateDir), warnings, unusable);
+  const project = readProjectFile(opts.projectRoot, join(APP_DIR, "config.json"), projectConfigPath(opts.projectRoot), "project", warnings, unusable);
+  const local = readProjectFile(opts.projectRoot, join(APP_DIR, "config.local.json"), localConfigPath(opts.projectRoot), "local", warnings, unusable);
   const layers = [user, local, project];
   let entries = 0;
   const hooks: HookDefinition[] = [];
@@ -234,10 +259,11 @@ export function readHookConfig(opts: ReadHookConfigOptions): HookConfig | null {
     }
     for (const name of names) if (!claimed.has(name)) claimed.set(name, layer.path);
   }
-  if (entries === 0 && warnings.length === 0) return null;
+  if (entries === 0 && warnings.length === 0 && unusable.length === 0) return null;
   return {
     hooks,
     broken,
     warnings,
+    unusable,
   };
 }
