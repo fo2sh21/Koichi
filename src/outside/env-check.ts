@@ -66,7 +66,7 @@ export interface EnvCheckResult {
   notCovered(what: string, label: string): void;
 }
 
-const ARG_CANDIDATE_LIMIT = 64;
+const ARG_CANDIDATE_LIMIT = 1000;
 const ARG_CANDIDATE_MAX_LENGTH = 4096;
 
 export interface ArgCandidateDeps {
@@ -112,9 +112,11 @@ export function checkArgCandidates(item: OutsideItem, value: string, what: strin
   };
   let count = 0;
   for (const target of envCandidates(value).paths) {
-    if (count >= ARG_CANDIDATE_LIMIT) break;
-    if (target.length === 0 || target.length > ARG_CANDIDATE_MAX_LENGTH) continue;
-    count++;
+    if (target.length > ARG_CANDIDATE_MAX_LENGTH || !/[\\/.]/.test(target)) continue;
+    if (++count > ARG_CANDIDATE_LIMIT) {
+      notCovered(what, "more paths than can be checked");
+      break;
+    }
     if (isTildePath(target)) {
       notCovered(what, target);
       continue;

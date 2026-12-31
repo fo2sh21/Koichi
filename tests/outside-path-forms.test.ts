@@ -524,6 +524,18 @@ describe("lists and JSON in an item's arguments", () => {
     expect(lines).toContain("Warning: argument 2 names a path hidden here, which can change without a new question; list it under code to have it checked");
   });
 
+  test("junk entries before a path in an argument cannot hide it", () => {
+    const w = work();
+    const code = join(w.root, "late.js");
+    writeFileSync(code, "one\n");
+    const words = Array.from({ length: 5000 }, (_, i) => `word${i}`);
+    const late = inspectItem(makeArgs(w, "hook", "project", ["./run.cjs", JSON.stringify([...words, code])]), { projectRoot: w.project });
+    expect(Object.keys(late.parts)).toContain(`file ${slash(code)}`);
+    const paths = Array.from({ length: 1500 }, (_, i) => `./gone/${i}`);
+    const many = inspectItem(makeArgs(w, "hook", "project", ["./run.cjs", JSON.stringify([...paths, code])]), { projectRoot: w.project });
+    expect(many.warnings).toEqual([warningFor("argument 2", "more paths than can be checked")]);
+  });
+
   test.if(process.platform === "win32")("Windows semicolon lists in arguments are still refused", () => {
     const w = work();
     const arg = `${slash(w.root)}/a;${slash(w.root)}/b`;

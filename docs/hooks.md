@@ -137,6 +137,8 @@ A variable value may hold `${NAME}`. The value is filled from the environment on
 
 The path reader has stated limits. It does not expand `~` or shell variables other than `${NAME}`, does not split a `:` list on Windows, ignores a path a program builds while it runs, does not follow glob or regular expression patterns, and does not use Lua's `!` substitution. A path written in one of those forms is not named or covered; list its folder under `code` if it holds code. Device, pipe and network paths such as `C:\logs\NUL` or `\\host\share` are named without being opened. Files a program finds without its settings naming them are not covered.
 
+Lists and JSON inside an argument are read the same way, up to 1,000 path-like entries each. An argument with more is named on the card as holding more paths than can be checked.
+
 The optional `code` setting lists 1 to 20 paths, files or folders, in your own config or a project config. Each file there is covered as code and each folder is covered with all the files inside it; adding, changing or removing any file asks again. Relative paths work as they do in `args`, starting in the project folder. A path in `code` that is missing, larger than the limit, has too many files, or cannot be read makes the hook broken for every job with a command. `code` is refused for a script hook. A path covered by `code` gets no "not covered" warning from a variable or argument that names it or something inside it. The setting itself is part of the approved definition, like any other key.
 
 ```sh
