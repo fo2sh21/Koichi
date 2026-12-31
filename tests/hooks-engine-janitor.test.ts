@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openLog } from "../src/core/event-log.ts";
 import { parseHookChangedEvent } from "../src/core/store/hook-changes.ts";
@@ -172,7 +172,11 @@ describe("engine edit janitor hooks", () => {
     h.approveAll();
     const hooks = h.openHooks(true);
     const ac = new AbortController();
-    setTimeout(() => ac.abort(new Error("user stop")), 300);
+    const started = setInterval(() => {
+      if (!existsSync(join(h.projectRoot, "before-stop.txt"))) return;
+      clearInterval(started);
+      ac.abort(new Error("user stop"));
+    }, 20);
 
     const provider = scripted([
       { proposals: [{ tool: "write_file", args: { path: "a.txt", content: "hi\n" } }] },

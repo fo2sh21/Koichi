@@ -176,7 +176,6 @@ describe("detached children an outside program leaves behind", () => {
       const res = await launcher.run(item, { sessionId: "s1", projectRoot: proj });
       expect(res.stdout.trim()).toBe("guide-done");
       const childPid = readPid(pidFile);
-      expect(alive(childPid)).toBe(true);
       await launcher.close();
       expect(await gone(childPid)).toBe(true);
     } finally {

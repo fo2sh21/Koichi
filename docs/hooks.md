@@ -124,7 +124,7 @@ Hooks go in the `hooks` object of your user config (`~/.koichi/config.json`, or 
 
 A user hook wins over a local or project hook with the same name. A later duplicate is off with an error. A broken item, such as an unknown key, a wrong job spelling, a missing `command` or `script`, or a project auto-approve hook, is off and shown as broken in `koichi outside list`; the other hooks still work. A project cannot add an auto-approve hook or a `script` hook.
 
-Hooks start in a folder in Koichi's state folder, never in the project: package runners look at folders above their working folder. The project path is in the JSON. A program that wants to change the project folder must do so itself. Each hook's output is limited to 1 MB. On Windows, a program started by a hook's own child can survive when that child has already exited, so a hook should wait for what it starts.
+Hooks start in a folder in Koichi's state folder, never in the project: package runners look at folders above their working folder. The project path is in the JSON. A program that wants to change the project folder must do so itself. Each hook's output is limited to 1 MB. On Windows, programs started by a hook are stopped with the hook, except programs that another service starts for it, such as a scheduled task or WMI.
 
 ## Approving hooks
 

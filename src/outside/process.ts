@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { scrubStringWithFlag, secretBoundaryLookahead } from "../core/scrub.ts";
 import { killProcessTree } from "../tools/run_cmd/kill.ts";
+import { jobFor, type WindowsJob } from "./windows-job.ts";
 import { snapshotDescendants, stopOrphansOf, type DescendantSnapshot } from "./windows-orphans.ts";
 
 const STDERR_KEEP = 16_384;
@@ -48,6 +49,7 @@ export class OutsideProcessError extends Error {}
 export class OutsideProcess {
   readonly exited: Promise<void>;
   private readonly child: ChildProcess;
+  private readonly job: WindowsJob | null;
   private readonly startTimer: ReturnType<typeof setTimeout>;
   private readonly waiting = new Set<(error: OutsideProcessError) => void>();
   private readonly watchers = new Set<OutputWatcher>();
@@ -78,8 +80,10 @@ export class OutsideProcess {
       detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"],
     });
+    this.job = process.platform === "win32" && this.child.pid !== undefined ? jobFor(this.child.pid) : null;
     this.exited = new Promise((done) => {
       const end = (why: string): void => {
+        this.job?.terminate();
         clearTimeout(this.startTimer);
         this.fail(why);
         done();
@@ -91,7 +95,9 @@ export class OutsideProcess {
         // Its own children may outlive it; on POSIX they still share its process group.
         if (this.child.pid) {
           if (process.platform === "win32") {
-            if (this.snapshot === null) this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
+            if (this.job !== null) {
+              if (!this.job.terminate()) this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
+            } else if (this.snapshot === null) this.cleanup = stopOrphansOf(this.child.pid, this.startedAt, Date.now());
           } else {
             void killProcessTree([this.child.pid]);
           }
@@ -289,8 +295,8 @@ export class OutsideProcess {
     clearTimeout(this.startTimer);
     const running = this.ended === null && !this.exitSeen && this.child.pid !== undefined;
     if (running && this.child.pid !== undefined) {
-      if (this.trackDescendants) this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
-      if (immediate) this.earlyKill = killProcessTree([this.child.pid]);
+      if (this.trackDescendants && this.job === null) this.snapshot = snapshotDescendants(this.child.pid, this.startedAt);
+      if (immediate) this.earlyKill = this.job === null || !this.job.terminate() ? killProcessTree([this.child.pid]) : Promise.resolve();
     }
     this.fail(why);
     this.exitHold = null;
@@ -309,7 +315,8 @@ export class OutsideProcess {
           this.child.stdin?.end();
         } catch {}
         await this.waitForExitGrace();
-        if (!this.exitSeen && pid !== undefined) await killProcessTree([pid]);
+        const endedByJob = this.job !== null && this.job.terminate();
+        if (!endedByJob && !this.exitSeen && pid !== undefined) await killProcessTree([pid]);
       }
     } else if (wasRunning && pid !== undefined) {
       if (this.earlyKill) await this.earlyKill;
