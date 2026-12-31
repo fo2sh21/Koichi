@@ -233,12 +233,12 @@ export function checkCodeAndEnv(
         if (!abs || !isCoveredByCode(abs)) notCovered(`variable ${name}`, label);
       }
     };
-    const recordFile = (label: string, abs: string, code: boolean, refd: boolean): void => {
+    const recordFile = (label: string, abs: string, code: boolean, refd: boolean, filledList: boolean): void => {
       if (item.layer !== "user" || code) {
         try {
           addFile(label, abs, code);
         } catch (e) {
-          if (item.layer !== "user") {
+          if (item.layer !== "user" && !filledList) {
             if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
             throw e;
           }
@@ -303,7 +303,7 @@ export function checkCodeAndEnv(
             } catch {}
           }
         } catch (e) {
-          if (item.layer !== "user") {
+          if (item.layer !== "user" && !(refd && multiple)) {
             const exists = candidateExists(target, item.projectRoot);
             const ledOut = e instanceof Error && /leads out/.test(e.message);
             if (exists && (!looksExplicit(target) || ledOut)) {
@@ -322,7 +322,7 @@ export function checkCodeAndEnv(
         if (path.state !== "missing") skipCommaParts(target);
         const label = refd ? writtenLabel : path.label;
         if (path.state === "file") {
-          recordFile(label, path.abs, isCodeFile(path.abs), refd);
+          recordFile(label, path.abs, isCodeFile(path.abs), refd, refd && multiple);
         } else if (path.state === "folder") {
           if (!isCoveredByCode(path.abs)) {
             let added = false;

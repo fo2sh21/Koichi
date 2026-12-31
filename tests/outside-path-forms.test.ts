@@ -524,6 +524,17 @@ describe("lists and JSON in an item's arguments", () => {
     expect(lines).toContain("Warning: argument 2 names a path hidden here, which can change without a new question; list it under code to have it checked");
   });
 
+  test("a file too large to hash is named when it comes from a filled list and refused when written alone", () => {
+    const w = work();
+    const big = join(w.root, "big.exe");
+    writeFileSync(big, "");
+    truncateSync(big, 65 * 1024 * 1024);
+    const env = { BIG: slash(big), MANY: `${slash(w.project)};${slash(big)}` };
+    const got = seen(w, "project", { TOOLS: "${MANY}" }, { env });
+    expect(got.warnings).toEqual([warningFor("variable TOOLS", "${MANY} (1)"), warningFor("variable TOOLS", "${MANY} (2)")]);
+    expect(() => seen(w, "project", { TOOLS: "${BIG}" }, { env })).toThrow("variable TOOLS names a file that cannot be checked");
+  });
+
   test("junk entries before a path in an argument cannot hide it", () => {
     const w = work();
     const code = join(w.root, "late.js");
