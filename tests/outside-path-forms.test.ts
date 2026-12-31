@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -533,6 +533,25 @@ describe("lists and JSON in an item's arguments", () => {
     const got = seen(w, "project", { TOOLS: "${MANY}" }, { env });
     expect(got.warnings).toEqual([warningFor("variable TOOLS", "${MANY} (1)"), warningFor("variable TOOLS", "${MANY} (2)")]);
     expect(() => seen(w, "project", { TOOLS: "${BIG}" }, { env })).toThrow("variable TOOLS names a file that cannot be checked");
+  });
+
+  test("a project path that leaves through a link is named wherever it is not refused", () => {
+    const w = work();
+    const outside = join(w.root, "elsewhere");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "a.js"), "one\n");
+    mkdirSync(join(w.project, "sub"));
+    symlinkSync(outside, join(w.project, "sub", "out"), "junction");
+    const env = { MANY: `${slash(w.project)};sub/out/a.js;sub/out` };
+    expect(seen(w, "project", { TOOLS: "${MANY}" }, { env }).warnings).toEqual([1, 2, 3].map((n) => warningFor("variable TOOLS", `\${MANY} (${n})`)));
+    expect(seen(w, "project", { TOOLS: "sub/out" }).warnings).toEqual([warningFor("variable TOOLS", "sub/out")]);
+    expect(() => seen(w, "project", { TOOLS: "sub/out/a.js" })).toThrow("variable TOOLS names a file that cannot be checked");
+    for (const kind of ["hook", "mcp-server"] as const) {
+      for (const path of ["sub/out", "sub/out/a.js"]) {
+        const got = inspectItem(makeArgs(w, kind, "project", [w.script, JSON.stringify({ path })]), { projectRoot: w.project });
+        expect(got.warnings).toEqual([warningFor("argument 2", path)]);
+      }
+    }
   });
 
   test("junk entries before a path in an argument cannot hide it", () => {

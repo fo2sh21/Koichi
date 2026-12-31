@@ -77,8 +77,8 @@ export interface ArgCandidateDeps {
   isCodeFile(abs: string): boolean;
 }
 
-function candidatePath(target: string, item: OutsideItem): NamedPath | null {
-  let path = namedPath(target, item.projectRoot);
+function candidatePath(target: string, item: OutsideItem): NamedPath | "unchecked" | null {
+  const path = namedPath(target, item.projectRoot);
   if (
     !path &&
     item.layer !== "user" &&
@@ -90,8 +90,10 @@ function candidatePath(target: string, item: OutsideItem): NamedPath | null {
   ) {
     try {
       const relative = namedPath(`./${target}`, item.projectRoot);
-      if (relative?.state === "folder") path = relative;
-    } catch {}
+      if (relative?.state === "folder") return relative;
+    } catch {
+      if (candidateExists(target, item.projectRoot)) return "unchecked";
+    }
   }
   return path;
 }
@@ -125,12 +127,16 @@ export function checkArgCandidates(item: OutsideItem, value: string, what: strin
       if (!isCoveredByCode(target)) notCovered(what, shownPathLabel(target));
       continue;
     }
-    let path: NamedPath | null = null;
+    let path: NamedPath | "unchecked" | null = null;
     let threw = false;
     try {
       path = candidatePath(target, item);
     } catch {
       threw = true;
+    }
+    if (path === "unchecked") {
+      notCovered(what, target);
+      continue;
     }
     if (threw || (!path && looksExplicit(target))) {
       nameRefused(target, shownPathLabel(target));
@@ -285,34 +291,26 @@ export function checkCodeAndEnv(
           if (!isCoveredByCode(target)) notCovered(`variable ${name}`, refd ? writtenLabel : shownPathLabel(target));
           continue;
         }
-        let path: NamedPath | null = null;
+        let path: NamedPath | "unchecked" | null = null;
         try {
-          path = namedPath(target, item.projectRoot);
-          if (
-            !path &&
-            item.layer !== "user" &&
-            item.projectRoot &&
-            !isAbsolute(target) &&
-            !isRelativeExplicit(target) &&
-            !/^file:/i.test(target) &&
-            /[\\/]/.test(target)
-          ) {
-            try {
-              const relative = namedPath(`./${target}`, item.projectRoot);
-              if (relative?.state === "folder") path = relative;
-            } catch {}
-          }
+          path = candidatePath(target, item);
         } catch (e) {
-          if (item.layer !== "user" && !(refd && multiple)) {
+          if (item.layer !== "user") {
             const exists = candidateExists(target, item.projectRoot);
             const ledOut = e instanceof Error && /leads out/.test(e.message);
             if (exists && (!looksExplicit(target) || ledOut)) {
-              throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+              if (!(refd && multiple)) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+              notCovered(`variable ${name}`, writtenLabel);
+              continue;
             }
             nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
           } else {
             nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
           }
+          continue;
+        }
+        if (path === "unchecked") {
+          notCovered(`variable ${name}`, refd ? writtenLabel : target);
           continue;
         }
         if (!path) {
