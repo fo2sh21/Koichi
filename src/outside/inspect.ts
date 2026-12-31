@@ -40,6 +40,21 @@ export interface InspectOptions {
   readonly codeFileCache?: Map<string, { signature: string; digest: string }>;
 }
 
+type DigestCache = NonNullable<InspectOptions["codeFileCache"]>;
+const CODE_CACHE_LIMIT = 10_000;
+
+function cachedDigest(abs: string, label: string, maxBytes: number | undefined, cache: DigestCache | undefined): string {
+  if (!cache) return hashFile(abs, maxBytes, label);
+  const st = statSync(abs, { bigint: true });
+  const signature = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  const hit = cache.get(abs);
+  if (hit?.signature === signature) return hit.digest;
+  if (cache.size >= CODE_CACHE_LIMIT) cache.clear();
+  const digest = hashFile(abs, maxBytes, label);
+  cache.set(abs, { signature, digest });
+  return digest;
+}
+
 const INTERPRETER = /^(?:node|bun|deno|ruby|perl|php|java|pythonw?[\d.]*t?|py|bash|sh|zsh|pwsh|powershell|tsx|ts-node)$/;
 const NODE_SCRIPT = /\.[cm]?js$/i;
 // A program can load a script, library or settings file named anywhere in its arguments, so these never count as data.
@@ -115,6 +130,13 @@ const LOADER_ENV_PREFIX = /^(?:BUN_CONFIG_|NPM_CONFIG_|YARN_|PNPM_|UV_|PIP_|DYLD
 const isLoaderEnv = (name: string): boolean => {
   const upper = name.toUpperCase();
   return LOADER_ENV_NAMES.has(upper) || LOADER_ENV_PREFIX.test(upper);
+};
+const GENERAL_FOLDER_ENV_NAMES = new Set([
+  "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PYTHONHOME", "DENO_DIR",
+]);
+const isGeneralFolderEnv = (name: string): boolean => {
+  const upper = name.toUpperCase();
+  return GENERAL_FOLDER_ENV_NAMES.has(upper) || (LOADER_ENV_PREFIX.test(upper) && !upper.startsWith("DYLD_"));
 };
 const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
 const isRunner = (command: string, args: readonly string[]): boolean => packagesOf(command, args).type === "packages";
@@ -373,21 +395,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (!codeFile && opts.codeFileCache) return;
     const key = `file ${label}`;
     const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
-    let digest: string | undefined;
-    const cache = codeFile ? opts.codeFileCache : undefined;
-    if (cache) {
-      const st = statSync(abs, { bigint: true });
-      const signature = `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
-      const hit = cache.get(abs);
-      if (hit?.signature === signature) digest = hit.digest;
-      if (digest === undefined) {
-        if (cache.size >= 1_000) cache.clear();
-        digest = hashFile(abs, maxBytes, label);
-        cache.set(abs, { signature, digest });
-      }
-    } else {
-      digest = hashFile(abs, maxBytes, label);
-    }
+    const digest = cachedDigest(abs, label, maxBytes, codeFile ? opts.codeFileCache : undefined);
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
     if (codeFile) { codeKeys.add(key); dataSeen.delete(label); }
@@ -395,13 +403,17 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const addFolder = (label: string, abs: string, code = false): void => {
     if (!code && ignoreData) return noteData(label);
     const prefix = label === "." ? "" : `${label}/`;
-    for (const [name, hash] of Object.entries(hashFolder(abs))) {
+    const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
+    const cache = code ? opts.codeFileCache : undefined;
+    const entries = hashFolder(abs, (file) => cachedDigest(file, label, maxBytes, cache));
+    for (const [name, hash] of Object.entries(entries)) {
       const key = `file ${prefix}${name}`;
       parts[key] = hash;
       if (code) codeKeys.add(key);
     }
     if (code) for (const seen of [...dataSeen]) if (seen === label || seen.startsWith(prefix)) dataSeen.delete(seen);
   };
+  const coveredFolders = new Set<string>();
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
     if (loader && item.layer !== "user") {
@@ -412,7 +424,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
     const upper = name.toUpperCase();
     const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
-    const folders: string[] = [];
+    const folders: Array<{ label: string; abs: string }> = [];
     for (const cand of paths) {
       let path: NamedPath | null;
       try {
@@ -425,13 +437,34 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
         continue;
       }
       if (path?.state === "file") addFile(path.label, path.abs, loader);
-      else if (loader && path?.state === "folder" && !folders.includes(path.label)) folders.push(path.label);
+      else if (loader && path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
+        folders.push({ label: path.label, abs: path.abs });
+      }
     }
     if (loader) {
+      const uncovered: string[] = [];
+      const general = isGeneralFolderEnv(name);
+      for (const folder of folders) {
+        if (general) {
+          uncovered.push(folder.label);
+          continue;
+        }
+        if (coveredFolders.has(folder.abs)) continue;
+        try {
+          addFolder(folder.label, folder.abs, true);
+          coveredFolders.add(folder.abs);
+        } catch (e) {
+          if (item.kind === "hook") {
+            const reason = e instanceof OutsideItemError ? e.message : "it cannot be read";
+            throw new OutsideItemError(`variable ${name} names the folder ${folder.label}, which cannot be checked: ${reason}`);
+          }
+          uncovered.push(folder.label);
+        }
+      }
       const base = `variable ${name} can load extra code or settings`;
-      if (folders.length === 0) warnings.push(base);
-      else if (folders.length === 1) warnings.push(`${base}; files inside the folder ${folders[0]} are not covered by this approval`);
-      else warnings.push(`${base}; files inside the folders ${folders.join(", ")} are not covered by this approval`);
+      if (uncovered.length === 0) warnings.push(base);
+      else if (uncovered.length === 1) warnings.push(`${base}; files inside the folder ${uncovered[0]} are not covered by this approval`);
+      else warnings.push(`${base}; files inside the folders ${uncovered.join(", ")} are not covered by this approval`);
     }
   }
   parts["command"] = sha256Hex(command);
