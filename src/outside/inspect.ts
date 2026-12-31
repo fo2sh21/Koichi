@@ -1,26 +1,14 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, parse, resolve } from "node:path";
+import { delimiter, isAbsolute, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import {
-  candidateExists,
-  codeSettingError,
-  envCandidates,
-  fillForPath,
-  hasReference,
-  isCodeFolderEnv,
-  isDeviceOrNetworkPath,
-  isGeneralFolderEnv,
-  isLoaderEnv,
-  isPathStart,
-  luaTemplateFolder,
-  shownPathLabel,
-} from "./env-paths.ts";
-import { fileUrlPath, hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
+import { checkCodeAndEnv } from "./env-check.ts";
+import { codeSettingError, isPathStart } from "./env-paths.ts";
+import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
@@ -97,44 +85,6 @@ function isCodeFile(abs: string): boolean {
   }
   return real !== abs && (CODE_FILE.test(real) || startsWithShebang(real));
 }
-const NOT_COVERED = "not covered";
-
-function missingPathHasFolder(abs: string): boolean {
-  if (!isAbsolute(abs)) return false;
-  const parent = dirname(abs);
-  if (resolve(parent) === resolve(parse(parent).root)) return false;
-  try {
-    return statSync(parent).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function looksExplicit(path: string): boolean {
-  return isAbsolute(path) || /^\.{1,2}(?:[\\/]|$)/.test(path) || /^~[\\/]/.test(path) || /^file:/i.test(path);
-}
-
-function isRelativeExplicit(path: string): boolean {
-  return /^\.{1,2}(?:[\\/]|$)/.test(path);
-}
-
-function isTildePath(path: string): boolean {
-  return /^~[\\/]/.test(path);
-}
-
-function explicitAbs(path: string, projectRoot: string | undefined): string | null {
-  if (isFileUrl(path)) {
-    try {
-      return resolve(fileUrlPath(path));
-    } catch {
-      return null;
-    }
-  }
-  if (isAbsolute(path)) return resolve(path);
-  if (projectRoot && isRelativeExplicit(path)) return resolve(projectRoot, path);
-  return null;
-}
-
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
 const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--with-requirements|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
@@ -330,215 +280,12 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     }
     if (code) for (const seen of [...dataSeen]) if (seen === label || seen.startsWith(prefix)) dataSeen.delete(seen);
   };
-  const coveredFolders = new Set<string>();
-  const coveredCodeFiles = new Set<string>();
-  const coveredCodeFolders: string[] = [];
-  const isCoveredByCode = (abs: string): boolean =>
-    coveredCodeFiles.has(abs) || coveredCodeFolders.some((folder) => containedIn(folder, abs));
-  const warnedNotCovered = new Set<string>();
-  const notCovered = (what: string, label: string): void => {
-    parts[`not covered ${label}`] = NOT_COVERED;
-    const key = `${what}\0${label}`;
-    if (warnedNotCovered.has(key)) return;
-    warnedNotCovered.add(key);
-    warnings.push(`${what} names ${label}, which can change without a new question; list it under code to have it checked`);
-  };
-  if ((item.kind === "hook" || item.kind === "mcp-server") && item.settings["code"] !== undefined) {
-    const codePaths = item.settings["code"] as string[];
-    for (const rawPath of codePaths) {
-      let coded: NamedPath | null;
-      try {
-        coded = namedPath(rawPath, item.projectRoot);
-        if (!coded && item.projectRoot && !isAbsolute(rawPath) && !isRelativeExplicit(rawPath) && !/^file:/i.test(rawPath)) {
-          coded = namedPath(`./${rawPath}`, item.projectRoot);
-        }
-      } catch (e) {
-        const reason = e instanceof OutsideItemError ? e.message : "it cannot be checked";
-        throw new OutsideItemError(`code path ${rawPath} cannot be checked: ${reason}`);
-      }
-      if (!coded || coded.state === "missing") throw new OutsideItemError(`code path ${rawPath} was not found`);
-      try {
-        if (coded.state === "file") {
-          addFile(coded.label, coded.abs, true, true);
-          coveredCodeFiles.add(coded.abs);
-        } else {
-          addFolder(coded.label, coded.abs, true);
-          coveredCodeFolders.push(coded.abs);
-        }
-      } catch (e) {
-        const reason = e instanceof OutsideItemError ? e.message : "it cannot be checked";
-        throw new OutsideItemError(`code path ${rawPath} cannot be checked: ${reason}`);
-      }
-    }
-  }
-  for (const [name, value] of Object.entries(item.env)) {
-    const loader = isLoaderEnv(name);
-    const codeFolderEnv = !loader && isCodeFolderEnv(name);
-    if (loader && item.layer !== "user") {
-      throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
-    }
-    const { paths, unclosed } = envCandidates(value);
-    if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
-    const upper = name.toUpperCase();
-    const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
-    const folders: Array<{ label: string; abs: string }> = [];
-    const skipTargets = new Set<string>();
-    const skipCommaParts = (target: string): void => {
-      if (!target.includes(",")) return;
-      for (const part of target.split(",")) {
-        const trimmed = part.trim();
-        if (trimmed && trimmed !== target) skipTargets.add(trimmed);
-      }
-    };
-    const nameFailedExplicit = (target: string, label: string): void => {
-      if (!looksExplicit(target) || luaTemplateFolder(target) !== null) return;
-      if (isTildePath(target) || (item.layer === "user" && isRelativeExplicit(target))) {
-        notCovered(`variable ${name}`, label);
-        return;
-      }
-      const abs = explicitAbs(target, item.projectRoot);
-      if (abs === null || missingPathHasFolder(abs) || candidateExists(target, item.projectRoot)) {
-        if (!abs || !isCoveredByCode(abs)) notCovered(`variable ${name}`, label);
-      }
-    };
-    for (const cand of paths) {
-      const filled = fillForPath(cand, inspectEnv);
-      if (filled === null) continue;
-      const refd = hasReference(cand);
-      const targets = refd ? envCandidates(filled).paths : [filled];
-      const multiple = targets.length > 1;
-      for (let targetIndex = 0; targetIndex < targets.length; targetIndex++) {
-        const target = targets[targetIndex]!;
-        if (skipTargets.has(target)) continue;
-        const writtenLabel = multiple ? `${cand} (${targetIndex + 1})` : cand;
-        if (loader) {
-          let path: NamedPath | null;
-          try {
-            path = namedPath(target, item.projectRoot);
-            if (requireFallback && (!path || path.state === "missing")) path = requirePath(target, item.projectRoot) ?? path;
-          } catch {
-            if (candidateExists(target, item.projectRoot)) {
-              throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-            }
-            continue;
-          }
-          if (path && refd) path = { ...path, label: writtenLabel };
-          if (path && path.state !== "missing") skipCommaParts(target);
-          if (path?.state === "file") addFile(path.label, path.abs, loader);
-          else if (path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
-            folders.push({ label: path.label, abs: path.abs });
-          }
-          continue;
-        }
-        if (isTildePath(target)) {
-          notCovered(`variable ${name}`, refd ? writtenLabel : target);
-          continue;
-        }
-        if (isDeviceOrNetworkPath(target)) {
-          if (!isCoveredByCode(target)) notCovered(`variable ${name}`, refd ? writtenLabel : shownPathLabel(target));
-          continue;
-        }
-        let path: NamedPath | null = null;
-        try {
-          path = namedPath(target, item.projectRoot);
-          if (
-            !path &&
-            item.layer !== "user" &&
-            item.projectRoot &&
-            !isAbsolute(target) &&
-            !isRelativeExplicit(target) &&
-            !/^file:/i.test(target) &&
-            /[\\/]/.test(target)
-          ) {
-            try {
-              const relative = namedPath(`./${target}`, item.projectRoot);
-              if (relative?.state === "folder") path = relative;
-            } catch {}
-          }
-        } catch (e) {
-          if (item.layer !== "user") {
-            const exists = candidateExists(target, item.projectRoot);
-            const ledOut = e instanceof Error && /leads out/.test(e.message);
-            if (exists && (!looksExplicit(target) || ledOut)) {
-              throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-            }
-            nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
-          } else {
-            nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
-          }
-          continue;
-        }
-        if (!path) {
-          if (looksExplicit(target)) nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
-          continue;
-        }
-        if (path.state !== "missing") skipCommaParts(target);
-        const label = refd ? writtenLabel : path.label;
-        if (path.state === "file") {
-          if (isCodeFile(path.abs)) {
-            if (item.layer !== "user") {
-              try {
-                addFile(label, path.abs, true);
-              } catch (e) {
-                if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-                throw e;
-              }
-            } else {
-              try {
-                addFile(label, path.abs, true);
-              } catch {
-                if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
-              }
-            }
-          } else if (item.layer !== "user") {
-            try {
-              addFile(label, path.abs, false);
-            } catch (e) {
-              if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-              throw e;
-            }
-          } else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
-        } else if (path.state === "folder") {
-          if (codeFolderEnv && !isCoveredByCode(path.abs)) {
-            try {
-              addFolder(label, path.abs, true);
-            } catch {
-              notCovered(`variable ${name}`, label);
-            }
-          } else if (!isCoveredByCode(path.abs)) {
-            notCovered(`variable ${name}`, label);
-          }
-        } else if (missingPathHasFolder(path.abs) && !isCoveredByCode(path.abs) && luaTemplateFolder(target) === null) {
-          notCovered(`variable ${name}`, label);
-        }
-      }
-    }
-    if (loader) {
-      const uncovered: string[] = [];
-      const general = isGeneralFolderEnv(name);
-      for (const folder of folders) {
-        if (general) {
-          uncovered.push(folder.label);
-          continue;
-        }
-        if (coveredFolders.has(folder.abs)) continue;
-        try {
-          addFolder(folder.label, folder.abs, true);
-          coveredFolders.add(folder.abs);
-        } catch (e) {
-          if (item.kind === "hook") {
-            const reason = e instanceof OutsideItemError ? e.message : "it cannot be read";
-            throw new OutsideItemError(`variable ${name} names the folder ${folder.label}, which cannot be checked: ${reason}`);
-          }
-          uncovered.push(folder.label);
-        }
-      }
-      const base = `variable ${name} can load extra code or settings`;
-      if (uncovered.length === 0) warnings.push(base);
-      else if (uncovered.length === 1) warnings.push(`${base}; files inside the folder ${uncovered[0]} are not covered by this approval`);
-      else warnings.push(`${base}; files inside the folders ${uncovered.join(", ")} are not covered by this approval`);
-    }
-  }
+  const { isCoveredByCode, notCovered } = checkCodeAndEnv(item, inspectEnv, parts, warnings, {
+    addFile,
+    addFolder,
+    requirePath,
+    isCodeFile,
+  });
   parts["command"] = sha256Hex(command);
   // A well-known runner or interpreter found on the PATH is updated often; the package version or script it runs is the pin.
   if (program.named || !(interpreter || isRunner(command, args))) addFile(program.named?.label ?? `program ${command}`, program.hashed, true);
