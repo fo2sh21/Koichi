@@ -183,6 +183,37 @@ describe("loader folder contents in approvals", () => {
     expect(after.codeHash).not.toBe(before.codeHash);
   });
 
+  test("Python bytecode cache is turned off when a PYTHONPATH folder is set", async () => {
+    const c = setup();
+    writeFileSync(join(c.lib, "helper.py"), "VALUE = 1\n");
+    writeFileSync(c.script, "process.stdout.write(JSON.stringify(process.env));\n");
+    const stateDir = join(c.dir, "state");
+    mkdirSync(stateDir);
+    const approvals = new OutsideApprovals(stateDir);
+    const launcher = new OutsideLauncher({ stateDir, approvals, env: process.env });
+    const runWith = async (name: string, env: Record<string, string>): Promise<Record<string, string | undefined>> => {
+      const item = outsideItem(
+        "mcp-server",
+        name,
+        { command: process.execPath, args: [c.script], env },
+        { layer: "user", definedIn: join(c.dir, "config.json") },
+      );
+      approvals.approve(item, launcher.inspectNow(item, c.project), person);
+      const ran = await launcher.run(item, { sessionId: "s1", projectRoot: c.project });
+      return JSON.parse(ran.stdout) as Record<string, string | undefined>;
+    };
+    try {
+      expect((await runWith("with-path", { PYTHONPATH: c.lib })).PYTHONDONTWRITEBYTECODE).toBe("1");
+      expect((await runWith("own-value", { PYTHONPATH: c.lib, PYTHONDONTWRITEBYTECODE: "0" })).PYTHONDONTWRITEBYTECODE).toBe("0");
+      expect((await runWith("without-path", {})).PYTHONDONTWRITEBYTECODE).toBeUndefined();
+      if (process.platform === "win32") {
+        expect((await runWith("lower-case", { pythonpath: c.lib })).PYTHONDONTWRITEBYTECODE).toBe("1");
+      }
+    } finally {
+      await launcher.close();
+    }
+  });
+
   test("end to end: changing a file in a NODE_PATH folder refuses the approved hook", async () => {
     const c = setup();
     writeFileSync(join(c.lib, "helper.js"), "module.exports = 1;\n");

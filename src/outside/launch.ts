@@ -240,6 +240,10 @@ export class OutsideLauncher {
       if (process.platform === "win32") for (const old of Object.keys(env)) if (old.toLowerCase() === name.toLowerCase()) delete env[old];
       env[name] = filled;
     }
+    // Python would otherwise write __pycache__ into a PYTHONPATH folder, changing the approval by itself.
+    const envName = (name: string): string => (process.platform === "win32" ? name.toLowerCase() : name);
+    const names = new Set(Object.keys(env).map(envName));
+    if (names.has(envName("PYTHONPATH")) && !names.has(envName("PYTHONDONTWRITEBYTECODE"))) env["PYTHONDONTWRITEBYTECODE"] = "1";
     const workDir = ensureStateSubdir(this.opts.stateDir, "outside", `${item.kind}-${item.name}`);
     const started = new OutsideProcess({
       ...seen.start,
