@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sha256Hex } from "../src/core/state-dir.ts";
+import { buildHeaders } from "../src/mcp/http-helpers.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { itemCard } from "../src/outside/card.ts";
 import { envCandidates, isDeviceOrNetworkPath } from "../src/outside/env-paths.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
-import { outsideItem, type OutsideItem } from "../src/outside/item.ts";
+import { fillReferences, outsideItem, type OutsideItem } from "../src/outside/item.ts";
 
 const person: Approver = { clientId: "c1", name: "laptop", kind: "human", scopes: ["admin"] };
 let base: string;
@@ -279,5 +280,45 @@ describe("variable paths across forms", () => {
     const line = changed.lines.find((entry) => entry.startsWith("Changed since your last yes:"))!;
     expect(line).toContain("not covered a path hidden here added");
     expect(line).not.toContain(slash(folder));
+  });
+});
+
+describe("reference lookup by letter case", () => {
+  test("an exact name wins over another letter case", () => {
+    expect(fillReferences("${name}", { name: "exact", NAME: "upper" })).toBe("exact");
+  });
+
+  test.if(process.platform !== "win32")("outside Windows another letter case is not set", () => {
+    expect(() => fillReferences("${NAME}", { name: "lower" })).toThrow("the variable NAME is not set");
+  });
+
+  test.if(process.platform === "win32")("Windows fills references by any letter case for variables, paths and HTTP headers", () => {
+    const w = work();
+    expect(fillReferences("${userprofile}", { USERPROFILE: "D:\\profile\\me" })).toBe("D:\\profile\\me");
+    const headerItem = outsideItem(
+      "mcp-server",
+      "hdr",
+      { url: "https://example.test/mcp", headers: { Authorization: "Bearer ${api_Key}" } },
+      { layer: "user", definedIn: "config.json" },
+    );
+    expect(buildHeaders(headerItem, { API_KEY: "k1" }).headers["Authorization"]).toBe("Bearer k1");
+
+    const home = join(base, `case-${++count}`);
+    const lib = join(home, "lib");
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, "plugin.js"), "module.exports = 1;\n");
+    const item = make(w, "user", { MY_LIB: "${userprofile}/lib" });
+    const refEnv = { USERPROFILE: home };
+    const got = inspectItem(item, { projectRoot: w.project, env: refEnv });
+    expect(got.warnings).toEqual([warningFor("variable MY_LIB", "${userprofile}/lib")]);
+    const lines = cardFor(w, item, refEnv).lines;
+    expect(lines).toContain(`Warning: ${warningFor("variable MY_LIB", "${userprofile}/lib")}`);
+    expect(lines.join("\n")).not.toContain(slash(home));
+
+    const loader = make(w, "user", { NODE_PATH: "${path_list}" }, "hook");
+    const listEnv = { PATH_LIST: `${lib};${join(lib, "plugin.js")}` };
+    const seen = inspectItem(loader, { projectRoot: w.project, env: listEnv });
+    expect(seen.warnings).toEqual(["variable NODE_PATH can load extra code or settings"]);
+    expect(seen.parts["file ${path_list} (1)/plugin.js"]).toBeDefined();
   });
 });

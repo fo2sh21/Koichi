@@ -77,9 +77,24 @@ export function referencedVariables(value: string): string[] {
   return [...value.matchAll(REFERENCE)].map((m) => m[1]!);
 }
 
+export function lookupReference(source: Readonly<Record<string, string | undefined>>, name: string): string | undefined {
+  if (Object.hasOwn(source, name)) {
+    const value = source[name];
+    return typeof value === "string" ? value : undefined;
+  }
+  if (process.platform !== "win32") return undefined;
+  const upper = name.toUpperCase();
+  for (const key of Object.keys(source)) {
+    if (key.toUpperCase() !== upper) continue;
+    const value = source[key];
+    if (typeof value === "string") return value;
+  }
+  return undefined;
+}
+
 export function fillReferences(value: string, source: Readonly<Record<string, string | undefined>>): string {
   return value.replace(REFERENCE, (_, name: string) => {
-    const found = Object.hasOwn(source, name) ? source[name] : undefined;
+    const found = lookupReference(source, name);
     if (found === undefined) throw new OutsideItemError(`the variable ${name} is not set`);
     return found;
   });

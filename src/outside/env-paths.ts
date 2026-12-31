@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { fileUrlPath, isFileUrl } from "./files.ts";
+import { lookupReference } from "./item.ts";
 
 export const LOADER_ENV_NAMES = new Set([
   "NODE_OPTIONS", "NODE_PATH",
@@ -44,8 +45,8 @@ export function hasReference(text: string): boolean {
 export function fillForPath(text: string, env: NodeJS.ProcessEnv): string | null {
   let missing = false;
   const out = text.replace(REFERENCE, (_, name: string) => {
-    const value = Object.hasOwn(env, name) ? env[name] : undefined;
-    if (typeof value !== "string") {
+    const value = lookupReference(env, name);
+    if (value === undefined) {
       missing = true;
       return "";
     }
