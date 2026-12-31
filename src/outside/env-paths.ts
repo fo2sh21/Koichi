@@ -67,7 +67,7 @@ export function codeSettingError(raw: unknown): string | null {
 }
 
 export function isDeviceOrNetworkPath(text: string): boolean {
-  if (/^(?:\\\\|\/\/)[^\\/]/.test(text) || /^\\\\\.\\/.test(text)) return true;
+  if (/^(?:\\\\|\/\/)[A-Za-z0-9._$-]+[\\/][^\\/]+/.test(text)) return true;
   if (text.startsWith("/dev/")) return true;
   for (const segment of text.split(/[\\/]/)) {
     if (!segment) continue;
@@ -157,46 +157,92 @@ export function tokenizeEnvValue(value: string): { tokens: EnvToken[]; unclosed:
   return { tokens, unclosed: inQuote !== null };
 }
 
-function collectJsonStrings(value: unknown, out: string[], depth = 0): void {
-  if (depth > 50) return;
-  if (typeof value === "string") {
-    if (value.length > 0) out.push(value);
-  } else if (Array.isArray(value)) {
-    for (const entry of value) collectJsonStrings(entry, out, depth + 1);
-  } else if (typeof value === "object" && value !== null) {
-    for (const entry of Object.values(value)) collectJsonStrings(entry, out, depth + 1);
+function collectJsonStrings(value: unknown, out: string[]): void {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current === "string") {
+      if (current.length > 0) out.push(current);
+    } else if (Array.isArray(current)) {
+      for (let i = current.length - 1; i >= 0; i--) stack.push(current[i]);
+    } else if (typeof current === "object" && current !== null) {
+      const entries = Object.entries(current);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        stack.push(entries[i]![1]);
+        stack.push(entries[i]![0]);
+      }
+    }
   }
 }
 
-function luaTemplateFolder(text: string): string | null {
+export function luaTemplateFolder(text: string): string | null {
   if (isFileUrl(text) || text.startsWith("-")) return null;
   const q = text.indexOf("?");
   if (q <= 0) return null;
   const before = text.slice(0, q);
   if (!/[\\/]/.test(before) && !isPathStart(before)) return null;
-  const folder = before.replace(/[\\/]+$/, "");
+  const sep = Math.max(before.lastIndexOf("/"), before.lastIndexOf("\\"));
+  const folder = (sep >= 0 ? before.slice(0, sep) : before).replace(/[\\/]+$/, "");
   return folder.length > 0 ? folder : null;
+}
+
+const WEB_URL = /^[A-Za-z][A-Za-z0-9+.-]+:\/\//;
+
+function isWebUrl(text: string): boolean {
+  return WEB_URL.test(text) && !isFileUrl(text);
+}
+
+function splitColonList(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let inUrl = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== ":") continue;
+    if (text[i + 1] === "/" && text[i + 2] === "/") {
+      inUrl = true;
+      i += 2;
+      continue;
+    }
+    if (inUrl) {
+      if (text[i + 1] === "/" && i > start) {
+        parts.push(text.slice(start, i));
+        start = i + 1;
+        inUrl = false;
+      }
+      continue;
+    }
+    parts.push(text.slice(start, i));
+    start = i + 1;
+  }
+  parts.push(text.slice(start));
+  return parts;
 }
 
 export function envCandidates(value: string): { paths: string[]; unclosed: boolean } {
   const out = new Set<string>();
-  const add = (raw: string, depth: number, quoted = false): void => {
+  const add = (raw: string, depth: number, quoted = false, splitCommas = true): void => {
     const trimmed = raw.trim();
     const t = trimmed.replace(/^(['"])(.*)\1$/, "$2");
     if (!t) return;
+    if (isWebUrl(t)) return;
     const wasQuoted = quoted || t !== trimmed;
+    if (splitCommas && t.includes(",") && !isFileUrl(t)) {
+      add(t, depth, wasQuoted, false);
+      for (const part of t.split(",")) if (part !== t) add(part, depth, false);
+      return;
+    }
     if (t.includes(";") && !isFileUrl(t)) {
       for (const part of t.split(";")) if (part !== t) add(part, depth);
       if (!wasQuoted) return;
-    } else if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
-      for (const part of t.split(":")) if (part !== t) add(part, depth);
-      if (!wasQuoted) return;
+    } else if (process.platform !== "win32" && t.includes(":") && !isFileUrl(t)) {
+      const parts = splitColonList(t);
+      if (parts.length > 1) {
+        for (const part of parts) if (part !== t) add(part, depth);
+        if (!wasQuoted) return;
+      }
     }
     const lua = luaTemplateFolder(t);
-    if (lua !== null) {
-      out.add(lua);
-      return;
-    }
+    if (lua !== null) out.add(lua);
     out.add(t);
     if (depth < 1 && (t.includes('"') || t.includes("'"))) {
       for (const token of tokenizeEnvValue(t).tokens) if (token.text !== t) add(token.text, depth + 1, token.quoted);

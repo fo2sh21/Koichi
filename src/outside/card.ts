@@ -132,7 +132,7 @@ function encodeForms(value: string): string[] {
   return [...forms].filter((form) => form.length > 0);
 }
 
-function secretLiterals(item: OutsideItem): Set<string> {
+function secretLiterals(item: OutsideItem, includeEnv = true): Set<string> {
   const literals = new Set<string>();
   const add = (value: string) => {
     for (const part of value.split(REFERENCE_PART)) {
@@ -152,7 +152,7 @@ function secretLiterals(item: OutsideItem): Set<string> {
       for (const [key, entry] of Object.entries(value)) walk(entry, underSecret || SECRET_SETTING.test(key));
     }
   };
-  for (const value of Object.values(item.env)) add(value);
+  if (includeEnv) for (const value of Object.values(item.env)) add(value);
   for (const value of Object.values(item.headers)) add(value);
   if (item.run.type === "http") {
     for (const value of urlSecretValues(item.run.url)) literals.add(value);
@@ -176,8 +176,8 @@ function shownDefinedIn(value: string): string {
   return plainLine(text);
 }
 
-function makeRedactor(item: OutsideItem): Redactor {
-  const literals = [...secretLiterals(item)];
+function makeRedactor(item: OutsideItem, includeEnv = true): Redactor {
+  const literals = [...secretLiterals(item, includeEnv)];
   const short = new Set(literals.filter((literal) => [...literal].length < 4));
   const longForms = new Set<string>();
   for (const literal of literals) {
@@ -238,11 +238,16 @@ function redactProblem(text: string, redactor: Redactor): string {
   return `${redactor.text(body).text}${projectTail}`;
 }
 
-function warningLine(warning: string, redactor: Redactor): string {
+function warningLine(warning: string, redactor: Redactor, hiddenVariables: ReadonlySet<string>, valueRedactor: Redactor): string {
   const named = NAMED_PATH_WARNING.exec(warning);
   if (named) {
     const who = redactor.text(named[2]!).text;
     const label = named[3]!;
+    const hidden =
+      named[1] === "variable"
+        ? hiddenVariables.has(named[2]!)
+        : valueRedactor.text(label).hidden;
+    if (hidden) return `Warning: ${named[1]!} ${who} names a path hidden here, which can change without a new question; list it under code to have it checked`;
     return `Warning: ${named[1]!} ${who} names ${label}, which can change without a new question; list it under code to have it checked`;
   }
   const tail = warning.endsWith(WARNING_TAIL) ? WARNING_TAIL : "";
@@ -411,13 +416,16 @@ function pinLine(pin: string, redactor: Redactor): Shown {
   return redactor.text(pin);
 }
 
-function changedPart(part: string, redactor: Redactor): string {
+function changedPart(part: string, redactor: Redactor, labelHidden: (label: string) => boolean): string {
   const cut = part.lastIndexOf(" ");
   if (cut < 0) return redactor.text(part).text;
   const name = part.slice(0, cut);
   const verb = part.slice(cut + 1);
   if (name === "command" || name === "address") return `${name} ${verb}`;
-  if (name.startsWith("not covered ")) return `${name} ${verb}`;
+  if (name.startsWith("not covered ")) {
+    const label = name.slice("not covered ".length);
+    return labelHidden(label) ? `not covered a path hidden here ${verb}` : `${name} ${verb}`;
+  }
   for (const prefix of PART_PREFIXES) {
     if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length)).text} ${verb}`;
   }
@@ -446,6 +454,25 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     problem = e instanceof Error ? e.message : String(e);
   }
   const redactor = makeRedactor(item);
+  const valueRedactor = makeRedactor(item, false);
+  const hiddenVariables = new Set<string>();
+  for (const [name, value] of Object.entries(item.env)) {
+    if (SECRET_SETTING.test(name) || valueRedactor.text(value).hidden) hiddenVariables.add(name);
+  }
+  const hiddenLabels = new Set<string>();
+  for (const warning of seen?.warnings ?? []) {
+    const named = NAMED_PATH_WARNING.exec(warning);
+    if (!named) continue;
+    const hidden = named[1] === "variable" ? hiddenVariables.has(named[2]!) : valueRedactor.text(named[3]!).hidden;
+    if (hidden) hiddenLabels.add(named[3]!);
+  }
+  const labelHidden = (label: string): boolean => {
+    if (hiddenLabels.has(label) || valueRedactor.text(label).hidden) return true;
+    for (const [name, value] of Object.entries(item.env)) {
+      if (hiddenVariables.has(name) && (value.includes(label) || value.replaceAll("\\", "/").includes(label))) return true;
+    }
+    return false;
+  };
   const nowOwner = item.layer === "user" ? "user" : "project";
   const last = approvals.latest(item.kind, item.name, item.kind === "hook" ? nowOwner : undefined);
   const state: ItemState = !seen ? "broken" : approvals.isApproved(item.kind, item.name, seen.hash) ? "approved" : last ? "changed" : "new";
@@ -474,14 +501,14 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     lines.push(`Fixed to: ${shown.text}`);
     if (shown.hidden) lines.push(hiddenWarning);
   }
-  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor));
+  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor, hiddenVariables, valueRedactor));
   if (seen?.dataFiles?.length) {
     const shown = seen.dataFiles.map((label) => redactor.text(label));
     lines.push(`Data files that may change without asking again: ${shown.map((s) => s.text).join(", ")}`);
     if (shown.some((s) => s.hidden)) lines.push(hiddenWarning);
   }
   if (seen && last && state === "changed") {
-    const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor));
+    const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor, labelHidden));
     if (last.owner && last.owner !== nowOwner) changed.push("who defines it");
     lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
   }

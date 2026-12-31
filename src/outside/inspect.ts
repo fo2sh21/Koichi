@@ -17,9 +17,10 @@ import {
   isGeneralFolderEnv,
   isLoaderEnv,
   isPathStart,
+  luaTemplateFolder,
   shownPathLabel,
 } from "./env-paths.ts";
-import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
+import { fileUrlPath, hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
@@ -110,7 +111,28 @@ function missingPathHasFolder(abs: string): boolean {
 }
 
 function looksExplicit(path: string): boolean {
-  return isAbsolute(path) || /^\.{1,2}(?:[\\/]|$)/.test(path) || /^file:/i.test(path);
+  return isAbsolute(path) || /^\.{1,2}(?:[\\/]|$)/.test(path) || /^~[\\/]/.test(path) || /^file:/i.test(path);
+}
+
+function isRelativeExplicit(path: string): boolean {
+  return /^\.{1,2}(?:[\\/]|$)/.test(path);
+}
+
+function isTildePath(path: string): boolean {
+  return /^~[\\/]/.test(path);
+}
+
+function explicitAbs(path: string, projectRoot: string | undefined): string | null {
+  if (isFileUrl(path)) {
+    try {
+      return resolve(fileUrlPath(path));
+    } catch {
+      return null;
+    }
+  }
+  if (isAbsolute(path)) return resolve(path);
+  if (projectRoot && isRelativeExplicit(path)) return resolve(projectRoot, path);
+  return null;
 }
 
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
@@ -313,8 +335,12 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
   const coveredCodeFolders: string[] = [];
   const isCoveredByCode = (abs: string): boolean =>
     coveredCodeFiles.has(abs) || coveredCodeFolders.some((folder) => containedIn(folder, abs));
+  const warnedNotCovered = new Set<string>();
   const notCovered = (what: string, label: string): void => {
     parts[`not covered ${label}`] = NOT_COVERED;
+    const key = `${what}\0${label}`;
+    if (warnedNotCovered.has(key)) return;
+    warnedNotCovered.add(key);
     warnings.push(`${what} names ${label}, which can change without a new question; list it under code to have it checked`);
   };
   if ((item.kind === "hook" || item.kind === "mcp-server") && item.settings["code"] !== undefined) {
@@ -323,7 +349,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       let coded: NamedPath | null;
       try {
         coded = namedPath(rawPath, item.projectRoot);
-        if (!coded && item.projectRoot && !isAbsolute(rawPath) && !/^\.{1,2}(?:[\\/]|$)/.test(rawPath) && !/^file:/i.test(rawPath)) {
+        if (!coded && item.projectRoot && !isAbsolute(rawPath) && !isRelativeExplicit(rawPath) && !/^file:/i.test(rawPath)) {
           coded = namedPath(`./${rawPath}`, item.projectRoot);
         }
       } catch (e) {
@@ -356,99 +382,135 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     const upper = name.toUpperCase();
     const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
     const folders: Array<{ label: string; abs: string }> = [];
+    const skipTargets = new Set<string>();
+    const skipCommaParts = (target: string): void => {
+      if (!target.includes(",")) return;
+      for (const part of target.split(",")) {
+        const trimmed = part.trim();
+        if (trimmed && trimmed !== target) skipTargets.add(trimmed);
+      }
+    };
+    const nameFailedExplicit = (target: string, label: string): void => {
+      if (!looksExplicit(target) || luaTemplateFolder(target) !== null) return;
+      if (isTildePath(target) || (item.layer === "user" && isRelativeExplicit(target))) {
+        notCovered(`variable ${name}`, label);
+        return;
+      }
+      const abs = explicitAbs(target, item.projectRoot);
+      if (abs === null || missingPathHasFolder(abs) || candidateExists(target, item.projectRoot)) {
+        if (!abs || !isCoveredByCode(abs)) notCovered(`variable ${name}`, label);
+      }
+    };
     for (const cand of paths) {
       const filled = fillForPath(cand, inspectEnv);
       if (filled === null) continue;
       const refd = hasReference(cand);
-      if (loader) {
-        let path: NamedPath | null;
-        try {
-          path = namedPath(filled, item.projectRoot);
-          if (requireFallback && (!path || path.state === "missing")) path = requirePath(filled, item.projectRoot) ?? path;
-        } catch {
-          if (candidateExists(filled, item.projectRoot)) {
-            throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+      const targets = refd ? envCandidates(filled).paths : [filled];
+      const multiple = targets.length > 1;
+      for (let targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+        const target = targets[targetIndex]!;
+        if (skipTargets.has(target)) continue;
+        const writtenLabel = multiple ? `${cand} (${targetIndex + 1})` : cand;
+        if (loader) {
+          let path: NamedPath | null;
+          try {
+            path = namedPath(target, item.projectRoot);
+            if (requireFallback && (!path || path.state === "missing")) path = requirePath(target, item.projectRoot) ?? path;
+          } catch {
+            if (candidateExists(target, item.projectRoot)) {
+              throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+            }
+            continue;
+          }
+          if (path && refd) path = { ...path, label: writtenLabel };
+          if (path && path.state !== "missing") skipCommaParts(target);
+          if (path?.state === "file") addFile(path.label, path.abs, loader);
+          else if (path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
+            folders.push({ label: path.label, abs: path.abs });
           }
           continue;
         }
-        if (path && refd) path = { ...path, label: cand };
-        if (path?.state === "file") addFile(path.label, path.abs, loader);
-        else if (path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
-          folders.push({ label: path.label, abs: path.abs });
+        if (isTildePath(target)) {
+          notCovered(`variable ${name}`, refd ? writtenLabel : target);
+          continue;
         }
-        continue;
-      }
-      if (isDeviceOrNetworkPath(filled)) {
-        if (!isCoveredByCode(filled)) notCovered(`variable ${name}`, refd ? cand : shownPathLabel(filled));
-        continue;
-      }
-      let path: NamedPath | null = null;
-      try {
-        path = namedPath(filled, item.projectRoot);
-        if (
-          !path &&
-          item.layer !== "user" &&
-          item.projectRoot &&
-          !isAbsolute(filled) &&
-          !/^\.{1,2}(?:[\\/]|$)/.test(filled) &&
-          !/^file:/i.test(filled) &&
-          /[\\/]/.test(filled)
-        ) {
-          try {
-            const relative = namedPath(`./${filled}`, item.projectRoot);
-            if (relative?.state === "folder") path = relative;
-          } catch {}
+        if (isDeviceOrNetworkPath(target)) {
+          if (!isCoveredByCode(target)) notCovered(`variable ${name}`, refd ? writtenLabel : shownPathLabel(target));
+          continue;
         }
-      } catch {
-        if (item.layer !== "user") {
-          if (candidateExists(filled, item.projectRoot)) {
-            throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-          }
-          if (looksExplicit(filled) && item.projectRoot) {
-            const abs = /^file:/i.test(filled) ? null : isAbsolute(filled) ? resolve(filled) : resolve(item.projectRoot, filled);
-            if (abs && missingPathHasFolder(abs) && !isCoveredByCode(abs)) notCovered(`variable ${name}`, refd ? cand : shownPathLabel(filled));
-          }
-        }
-        continue;
-      }
-      if (!path) continue;
-      const label = refd ? cand : path.label;
-      if (path.state === "file") {
-        if (isCodeFile(path.abs)) {
-          if (item.layer !== "user") {
+        let path: NamedPath | null = null;
+        try {
+          path = namedPath(target, item.projectRoot);
+          if (
+            !path &&
+            item.layer !== "user" &&
+            item.projectRoot &&
+            !isAbsolute(target) &&
+            !isRelativeExplicit(target) &&
+            !/^file:/i.test(target) &&
+            /[\\/]/.test(target)
+          ) {
             try {
-              addFile(label, path.abs, true);
+              const relative = namedPath(`./${target}`, item.projectRoot);
+              if (relative?.state === "folder") path = relative;
+            } catch {}
+          }
+        } catch (e) {
+          if (item.layer !== "user") {
+            const exists = candidateExists(target, item.projectRoot);
+            const ledOut = e instanceof Error && /leads out/.test(e.message);
+            if (exists && (!looksExplicit(target) || ledOut)) {
+              throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+            }
+            nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
+          } else {
+            nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
+          }
+          continue;
+        }
+        if (!path) {
+          if (looksExplicit(target)) nameFailedExplicit(target, refd ? writtenLabel : shownPathLabel(target));
+          continue;
+        }
+        if (path.state !== "missing") skipCommaParts(target);
+        const label = refd ? writtenLabel : path.label;
+        if (path.state === "file") {
+          if (isCodeFile(path.abs)) {
+            if (item.layer !== "user") {
+              try {
+                addFile(label, path.abs, true);
+              } catch (e) {
+                if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+                throw e;
+              }
+            } else {
+              try {
+                addFile(label, path.abs, true);
+              } catch {
+                if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+              }
+            }
+          } else if (item.layer !== "user") {
+            try {
+              addFile(label, path.abs, false);
             } catch (e) {
               if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
               throw e;
             }
-          } else {
+          } else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+        } else if (path.state === "folder") {
+          if (codeFolderEnv && !isCoveredByCode(path.abs)) {
             try {
-              addFile(label, path.abs, true);
+              addFolder(label, path.abs, true);
             } catch {
-              if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+              notCovered(`variable ${name}`, label);
             }
-          }
-        } else if (item.layer !== "user") {
-          try {
-            addFile(label, path.abs, false);
-          } catch (e) {
-            if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
-            throw e;
-          }
-        } else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
-      } else if (path.state === "folder") {
-        if (codeFolderEnv && !isCoveredByCode(path.abs)) {
-          try {
-            addFolder(label, path.abs, true);
-          } catch {
+          } else if (!isCoveredByCode(path.abs)) {
             notCovered(`variable ${name}`, label);
           }
-        } else if (!isCoveredByCode(path.abs)) {
+        } else if (missingPathHasFolder(path.abs) && !isCoveredByCode(path.abs) && luaTemplateFolder(target) === null) {
           notCovered(`variable ${name}`, label);
         }
-      } else if (missingPathHasFolder(path.abs) && !isCoveredByCode(path.abs)) {
-        notCovered(`variable ${name}`, label);
       }
     }
     if (loader) {
