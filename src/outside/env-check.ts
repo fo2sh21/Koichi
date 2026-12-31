@@ -66,6 +66,90 @@ export interface EnvCheckResult {
   notCovered(what: string, label: string): void;
 }
 
+const ARG_CANDIDATE_LIMIT = 64;
+const ARG_CANDIDATE_MAX_LENGTH = 4096;
+
+export interface ArgCandidateDeps {
+  addFile(label: string, abs: string, code?: boolean, forceLimit?: boolean): void;
+  noteData(label: string): void;
+  notCovered(what: string, label: string): void;
+  isCoveredByCode(abs: string): boolean;
+  isCodeFile(abs: string): boolean;
+}
+
+function candidatePath(target: string, item: OutsideItem): NamedPath | null {
+  let path = namedPath(target, item.projectRoot);
+  if (
+    !path &&
+    item.layer !== "user" &&
+    item.projectRoot &&
+    !isAbsolute(target) &&
+    !isRelativeExplicit(target) &&
+    !isFileUrl(target) &&
+    /[\\/]/.test(target)
+  ) {
+    try {
+      const relative = namedPath(`./${target}`, item.projectRoot);
+      if (relative?.state === "folder") path = relative;
+    } catch {}
+  }
+  return path;
+}
+
+export function checkArgCandidates(item: OutsideItem, value: string, what: string, deps: ArgCandidateDeps): void {
+  const { addFile, noteData, notCovered, isCoveredByCode, isCodeFile } = deps;
+  const nameRefused = (target: string, label: string): void => {
+    const explicit = looksExplicit(target);
+    if (!explicit && !candidateExists(target, item.projectRoot)) return;
+    if (isTildePath(target)) {
+      notCovered(what, label);
+      return;
+    }
+    const abs = explicitAbs(target, item.projectRoot);
+    if (abs === null || !explicit || missingPathHasFolder(abs) || candidateExists(target, item.projectRoot)) {
+      if (!abs || !isCoveredByCode(abs)) notCovered(what, label);
+    }
+  };
+  let count = 0;
+  for (const target of envCandidates(value).paths) {
+    if (count >= ARG_CANDIDATE_LIMIT) break;
+    if (target.length === 0 || target.length > ARG_CANDIDATE_MAX_LENGTH) continue;
+    count++;
+    if (isTildePath(target)) {
+      notCovered(what, target);
+      continue;
+    }
+    if (isDeviceOrNetworkPath(target)) {
+      if (!isCoveredByCode(target)) notCovered(what, shownPathLabel(target));
+      continue;
+    }
+    let path: NamedPath | null = null;
+    let threw = false;
+    try {
+      path = candidatePath(target, item);
+    } catch {
+      threw = true;
+    }
+    if (threw || (!path && looksExplicit(target))) {
+      nameRefused(target, shownPathLabel(target));
+      continue;
+    }
+    if (!path || path.state === "missing" || target === value) continue;
+    if (path.state === "file") {
+      const code = isCodeFile(path.abs);
+      try {
+        addFile(path.label, path.abs, code);
+      } catch {
+        if (!isCoveredByCode(path.abs)) notCovered(what, path.label);
+      }
+      continue;
+    }
+    if (isCoveredByCode(path.abs)) continue;
+    if (item.kind === "mcp-server" && item.layer === "user") noteData(path.label);
+    else notCovered(what, path.label);
+  }
+}
+
 export function checkCodeAndEnv(
   item: OutsideItem,
   inspectEnv: NodeJS.ProcessEnv,

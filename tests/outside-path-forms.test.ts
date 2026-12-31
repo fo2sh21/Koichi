@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,6 +37,12 @@ const slash = (p: string): string => p.replaceAll("\\", "/");
 
 function make(w: Work, layer: "user" | "project", env: Record<string, string>, kind: "hook" | "mcp-server" = "mcp-server"): OutsideItem {
   const raw = { ...(kind === "hook" ? { job: "notify" } : {}), command: w.program, args: [w.script], env };
+  const source = layer === "user" ? { layer, definedIn: "config.json" } : { layer, definedIn: "config.json", projectRoot: w.project };
+  return outsideItem(kind, "forms", raw, source);
+}
+
+function makeArgs(w: Work, kind: "hook" | "mcp-server", layer: "user" | "project", args: string[], env: Record<string, string> = {}): OutsideItem {
+  const raw = { ...(kind === "hook" ? { job: "notify" } : {}), command: w.program, args, env };
   const source = layer === "user" ? { layer, definedIn: "config.json" } : { layer, definedIn: "config.json", projectRoot: w.project };
   return outsideItem(kind, "forms", raw, source);
 }
@@ -320,5 +326,214 @@ describe("reference lookup by letter case", () => {
     const seen = inspectItem(loader, { projectRoot: w.project, env: listEnv });
     expect(seen.warnings).toEqual(["variable NODE_PATH can load extra code or settings"]);
     expect(seen.parts["file ${path_list} (1)/plugin.js"]).toBeDefined();
+  });
+});
+
+describe("lists and JSON in an item's arguments", () => {
+  test("a code file in a JSON argument is hashed as code for every kind and layer", () => {
+    for (const kind of ["hook", "mcp-server"] as const) {
+      for (const layer of ["user", "project"] as const) {
+        const w = work();
+        const lib = join(w.root, "lib");
+        mkdirSync(lib);
+        const code = join(lib, "plugin.js");
+        writeFileSync(code, "module.exports = 1;\n");
+        const item = makeArgs(w, kind, layer, [w.script, JSON.stringify({ entry: code })]);
+        const first = inspectItem(item, { projectRoot: w.project });
+        expect(first.warnings, `${kind} ${layer}`).toEqual([]);
+        expect(first.parts[`file ${slash(code)}`], `${kind} ${layer}`).toBeDefined();
+        expect(Object.keys(first.parts).some((key) => key.startsWith("not covered"))).toBe(false);
+        writeFileSync(code, "module.exports = 2;\n");
+        const second = inspectItem(item, { projectRoot: w.project });
+        expect(second.hash).not.toBe(first.hash);
+        expect(second.codeHash).not.toBe(first.codeHash);
+      }
+    }
+  });
+
+  test("a folder or data file in a JSON argument is hashed or named like a plain argument", () => {
+    for (const kind of ["hook", "mcp-server"] as const) {
+      for (const layer of ["user", "project"] as const) {
+        const w = work();
+        const folder = join(w.root, "plugins");
+        const data = join(w.root, "app.db");
+        mkdirSync(folder);
+        writeFileSync(join(folder, "one.txt"), "1\n");
+        writeFileSync(data, "one\n");
+        const folderItem = makeArgs(w, kind, layer, [w.script, JSON.stringify({ dir: folder })]);
+        const folderSeen = inspectItem(folderItem, { projectRoot: w.project });
+        const label = slash(folder);
+        if (kind === "mcp-server" && layer === "user") {
+          expect(folderSeen.warnings).toEqual([]);
+          expect(folderSeen.dataFiles).toContain(label);
+          expect(cardFor(w, folderItem).lines.some((line) => line.startsWith("Data files that may change") && line.includes(label))).toBe(true);
+        } else {
+          expect(folderSeen.warnings).toEqual([warningFor("argument 2", label)]);
+          expect(folderSeen.parts[`not covered ${label}`]).toBe("not covered");
+          expect(cardFor(w, folderItem).lines).toContain(`Warning: ${warningFor("argument 2", label)}`);
+        }
+        writeFileSync(join(folder, "two.txt"), "2\n");
+        expect(inspectItem(folderItem, { projectRoot: w.project }).hash).toBe(folderSeen.hash);
+
+        const dataItem = makeArgs(w, kind, layer, [w.script, JSON.stringify({ db: data })]);
+        const dataSeen = inspectItem(dataItem, { projectRoot: w.project });
+        const dataLabel = slash(data);
+        if (kind === "mcp-server" && layer === "user") {
+          expect(dataSeen.warnings).toEqual([]);
+          expect(dataSeen.dataFiles).toContain(dataLabel);
+          expect(Object.keys(dataSeen.parts).some((key) => key.includes("app.db"))).toBe(false);
+        } else {
+          expect(dataSeen.warnings).toEqual([]);
+          expect(dataSeen.parts[`file ${dataLabel}`]).toBeDefined();
+          expect(dataSeen.pins.some((pin) => pin.startsWith(`file ${dataLabel} `))).toBe(true);
+        }
+        writeFileSync(data, "two\n");
+        const changedData = inspectItem(dataItem, { projectRoot: w.project });
+        if (kind === "mcp-server" && layer === "user") expect(changedData.hash).toBe(dataSeen.hash);
+        else expect(changedData.hash).not.toBe(dataSeen.hash);
+      }
+    }
+  });
+
+  test("JSON keys and list forms in arguments are read as paths", () => {
+    const w = work();
+    const fromKey = join(w.root, "from-key");
+    mkdirSync(fromKey);
+    const keyItem = makeArgs(w, "hook", "user", [w.script, JSON.stringify({ [fromKey]: true })]);
+    expect(inspectItem(keyItem, { projectRoot: w.project }).warnings).toEqual([warningFor("argument 2", slash(fromKey))]);
+    expect(cardFor(w, keyItem).lines).toContain(`Warning: ${warningFor("argument 2", slash(fromKey))}`);
+
+    mkdirSync(join(w.project, "lib"));
+    mkdirSync(join(w.project, "mod"));
+    const a = join(w.project, "lib", "a.js");
+    const b = join(w.project, "mod", "b.js");
+    writeFileSync(a, "1\n");
+    writeFileSync(b, "1\n");
+    for (const list of ["./lib/a.js;mod/b.js", "./lib/a.js,mod/b.js", JSON.stringify({ paths: `${join(w.project, "lib", "a.js")};${join(w.project, "mod", "b.js")}` })]) {
+      const item = makeArgs(w, "mcp-server", "project", [w.script, list]);
+      const first = inspectItem(item, { projectRoot: w.project });
+      expect(first.warnings, list).toEqual([]);
+      expect(first.parts["file lib/a.js"], list).toBeDefined();
+      expect(first.parts["file mod/b.js"], list).toBeDefined();
+      writeFileSync(b, "2\n");
+      expect(inspectItem(item, { projectRoot: w.project }).hash, list).not.toBe(first.hash);
+      writeFileSync(b, "1\n");
+    }
+  });
+
+  test.if(process.platform !== "win32")("colon lists in arguments are read on Linux", () => {
+    const w = work();
+    const libA = join(w.root, "colonA");
+    const libB = join(w.root, "colonB");
+    mkdirSync(libA);
+    mkdirSync(libB);
+    writeFileSync(join(libA, "a.js"), "1\n");
+    writeFileSync(join(libB, "b.js"), "1\n");
+    const fileList = makeArgs(w, "hook", "user", [w.script, `${libA}/a.js:${libB}/b.js`]);
+    const first = inspectItem(fileList, { projectRoot: w.project });
+    expect(first.warnings).toEqual([]);
+    expect(first.parts[`file ${slash(libA)}/a.js`]).toBeDefined();
+    expect(first.parts[`file ${slash(libB)}/b.js`]).toBeDefined();
+    writeFileSync(join(libB, "b.js"), "2\n");
+    expect(inspectItem(fileList, { projectRoot: w.project }).hash).not.toBe(first.hash);
+
+    const folderList = makeArgs(w, "hook", "user", [w.script, `${libA}:${libB}`]);
+    const folders = inspectItem(folderList, { projectRoot: w.project });
+    expect(folders.warnings).toEqual([warningFor("argument 2", slash(libA)), warningFor("argument 2", slash(libB))]);
+    const lines = cardFor(w, folderList).lines;
+    expect(lines).toContain(`Warning: ${warningFor("argument 2", slash(libA))}`);
+    expect(lines).toContain(`Warning: ${warningFor("argument 2", slash(libB))}`);
+  });
+
+  test("device, network, tilde and refused explicit paths in arguments are named without opening", () => {
+    const w = work();
+    const cases: Array<[string, string]> = [
+      [JSON.stringify({ p: "~/secret-lib" }), "~/secret-lib"],
+      [JSON.stringify({ p: "~\\home-lib" }), "~\\home-lib"],
+      [JSON.stringify({ p: "\\\\.\\pipe\\x" }), "//./pipe/x"],
+      [JSON.stringify({ p: "\\\\no-such-host\\s\\x" }), "//no-such-host/s/x"],
+      [JSON.stringify({ p: "file://other-host/x" }), "file://other-host/x"],
+      ["~/direct-lib", "~/direct-lib"],
+    ];
+    for (const [arg, label] of cases) {
+      for (const kind of ["hook", "mcp-server"] as const) {
+        const item = makeArgs(w, kind, "user", [w.script, arg]);
+        const got = inspectItem(item, { projectRoot: w.project });
+        expect(got.warnings, `${kind} ${arg}`).toEqual([warningFor("argument 2", label)]);
+        expect(got.parts[`not covered ${label}`], `${kind} ${arg}`).toBe("not covered");
+        expect(cardFor(w, item).lines, `${kind} ${arg}`).toContain(`Warning: ${warningFor("argument 2", label)}`);
+      }
+    }
+  });
+
+  test("inline code arguments with quoted paths stay quick and never raise an error", () => {
+    const w = work();
+    const dir = join(w.root, "inline");
+    mkdirSync(dir);
+    const code = join(dir, "plugin.js");
+    const huge = join(dir, "huge.js");
+    writeFileSync(code, "1\n");
+    writeFileSync(huge, "x");
+    truncateSync(huge, 70 * 1024 * 1024);
+    const arg = `const a = '${code}' const b = '${huge}'`;
+    const item = makeArgs(w, "hook", "project", [w.script, arg]);
+    const first = inspectItem(item, { projectRoot: w.project });
+    expect(first.parts[`file ${slash(code)}`]).toBeDefined();
+    expect(first.warnings).toEqual([warningFor("argument 2", slash(huge))]);
+    expect(cardFor(w, item).lines).toContain(`Warning: ${warningFor("argument 2", slash(huge))}`);
+    writeFileSync(code, "2\n");
+    expect(inspectItem(item, { projectRoot: w.project }).hash).not.toBe(first.hash);
+
+    let filler = "";
+    for (let i = 0; filler.length < 64 * 1024; i++) filler += `p${i} = "/no/such/path/${i}.js" `;
+    expect(filler.length).toBeGreaterThanOrEqual(64 * 1024);
+    const bigItem = makeArgs(w, "hook", "project", [w.script, filler]);
+    const started = Date.now();
+    let caught: Error | null = null;
+    try {
+      inspectItem(bigItem, { projectRoot: w.project });
+    } catch (e) {
+      caught = e as Error;
+    }
+    expect(caught).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  test("plain arguments add nothing and a secret argument path stays off the card", () => {
+    for (const arg of ["a;b,c", "https://x.test/a,b", '{"token":"v"}']) {
+      for (const kind of ["hook", "mcp-server"] as const) {
+        for (const layer of ["user", "project"] as const) {
+          const w = work();
+          const item = makeArgs(w, kind, layer, [w.script, arg]);
+          const got = inspectItem(item, { projectRoot: w.project });
+          expect(got.warnings, arg).toEqual([]);
+          const expected = ["argument 1", "argument 2", "command", `file ${slash(w.script)}`, `file ${slash(w.program)}`, ...(kind === "hook" ? ["setting job"] : [])];
+          expect(Object.keys(got.parts).sort(), arg).toEqual(expected.sort());
+        }
+      }
+    }
+    const w = work();
+    const marker = ["private", "arg", "9988"].join("-");
+    const folder = join(w.root, marker);
+    mkdirSync(folder);
+    const item = makeArgs(w, "hook", "user", [w.script, JSON.stringify({ path: folder })], { API_KEY: marker });
+    const got = inspectItem(item, { projectRoot: w.project });
+    expect(got.warnings).toEqual([warningFor("argument 2", slash(folder))]);
+    const lines = cardFor(w, item).lines;
+    expect(lines.join("\n")).not.toContain(marker);
+    expect(lines).toContain("Warning: argument 2 names a path hidden here, which can change without a new question; list it under code to have it checked");
+  });
+
+  test.if(process.platform === "win32")("Windows semicolon lists in arguments are still refused", () => {
+    const w = work();
+    const arg = `${slash(w.root)}/a;${slash(w.root)}/b`;
+    const item = makeArgs(w, "hook", "user", [w.script, arg]);
+    let caught: Error | null = null;
+    try {
+      inspectItem(item, { projectRoot: w.project });
+    } catch (e) {
+      caught = e as Error;
+    }
+    expect(caught?.message).toContain("not allowed in paths");
   });
 });

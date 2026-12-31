@@ -238,7 +238,7 @@ function redactProblem(text: string, redactor: Redactor): string {
   return `${redactor.text(body).text}${projectTail}`;
 }
 
-function warningLine(warning: string, redactor: Redactor, hiddenVariables: ReadonlySet<string>, valueRedactor: Redactor): string {
+function warningLine(warning: string, redactor: Redactor, hiddenVariables: ReadonlySet<string>): string {
   const named = NAMED_PATH_WARNING.exec(warning);
   if (named) {
     const who = redactor.text(named[2]!).text;
@@ -246,7 +246,7 @@ function warningLine(warning: string, redactor: Redactor, hiddenVariables: Reado
     const hidden =
       named[1] === "variable"
         ? hiddenVariables.has(named[2]!)
-        : valueRedactor.text(label).hidden;
+        : redactor.text(label).hidden;
     if (hidden) return `Warning: ${named[1]!} ${who} names a path hidden here, which can change without a new question; list it under code to have it checked`;
     return `Warning: ${named[1]!} ${who} names ${label}, which can change without a new question; list it under code to have it checked`;
   }
@@ -463,7 +463,7 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
   for (const warning of seen?.warnings ?? []) {
     const named = NAMED_PATH_WARNING.exec(warning);
     if (!named) continue;
-    const hidden = named[1] === "variable" ? hiddenVariables.has(named[2]!) : valueRedactor.text(named[3]!).hidden;
+    const hidden = named[1] === "variable" ? hiddenVariables.has(named[2]!) : redactor.text(named[3]!).hidden;
     if (hidden) hiddenLabels.add(named[3]!);
   }
   const labelHidden = (label: string): boolean => {
@@ -501,7 +501,7 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     lines.push(`Fixed to: ${shown.text}`);
     if (shown.hidden) lines.push(hiddenWarning);
   }
-  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor, hiddenVariables, valueRedactor));
+  for (const warning of seen?.warnings ?? []) lines.push(warningLine(warning, redactor, hiddenVariables));
   if (seen?.dataFiles?.length) {
     const shown = seen.dataFiles.map((label) => redactor.text(label));
     lines.push(`Data files that may change without asking again: ${shown.map((s) => s.text).join(", ")}`);

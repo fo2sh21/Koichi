@@ -6,7 +6,7 @@ import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { checkCodeAndEnv } from "./env-check.ts";
+import { checkArgCandidates, checkCodeAndEnv } from "./env-check.ts";
 import { codeSettingError, isPathStart } from "./env-paths.ts";
 import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
@@ -328,7 +328,13 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       } else if (!arg.startsWith("-") && path?.state === "file") beginApp = true;
     }
     if (beginApp) appArgs = true;
-    if (!path) return arg;
+    const checkCandidates = (): void => {
+      checkArgCandidates(item, value, `argument ${i + 1}`, { addFile, noteData, notCovered, isCoveredByCode, isCodeFile });
+    };
+    if (!path) {
+      checkCandidates();
+      return arg;
+    }
     if (path.state === "file") addFile(path.label, path.abs, argCode);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
@@ -336,6 +342,7 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       parts[`path ${path.label}`] = path.state;
       if (path.state === "folder" && !ignoreData && !isCoveredByCode(path.abs)) notCovered(`argument ${i + 1}`, path.label);
     } else noteData(path.label);
+    if (path.state === "missing") checkCandidates();
     if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
