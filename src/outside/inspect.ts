@@ -1,4 +1,4 @@
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { sha256Hex } from "../core/state-dir.ts";
@@ -6,7 +6,8 @@ import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { fileUrlPath, hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
+import { candidateExists, envCandidates, isGeneralFolderEnv, isLoaderEnv, isPathStart } from "./env-paths.ts";
+import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
@@ -111,53 +112,7 @@ function uvScriptArg(args: readonly string[]): string | undefined {
   return undefined;
 }
 const PACKAGE_SCHEME = /^(?:npm|jsr|github|gitlab|bitbucket|git\+|https?|workspace|catalog|patch|portal|link):/i;
-const LOADER_ENV_NAMES = new Set([
-  "NODE_OPTIONS", "NODE_PATH",
-  "BUN_OPTIONS",
-  "DENO_DIR", "DENO_IMPORT_MAP",
-  "PYTHONSTARTUP", "PYTHONPATH", "PYTHONHOME",
-  "RUBYOPT", "RUBYLIB",
-  "PERL5OPT", "PERL5LIB", "PERL5DB",
-  "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH",
-  "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
-  "PATH", "PATHEXT", "COMSPEC",
-  "BASH_ENV",
-  "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
-  "GIT_SSH", "GIT_SSH_COMMAND", "GIT_ASKPASS", "GIT_EXEC_PATH", "GIT_PAGER", "GIT_CORE_PAGER",
-  "GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_EXTERNAL_DIFF", "GIT_TEMPLATE_DIR", "GIT_PROXY_COMMAND", "GIT_HOOKS_PATH",
-]);
-const LOADER_ENV_PREFIX = /^(?:BUN_CONFIG_|NPM_CONFIG_|YARN_|PNPM_|UV_|PIP_|DYLD_|GIT_CONFIG_|COREPACK_|DENO_.*(?:CONFIG|IMPORT_MAP|PRELOAD))/;
-const isLoaderEnv = (name: string): boolean => {
-  const upper = name.toUpperCase();
-  return LOADER_ENV_NAMES.has(upper) || LOADER_ENV_PREFIX.test(upper);
-};
-const GENERAL_FOLDER_ENV_NAMES = new Set([
-  "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PYTHONHOME", "DENO_DIR",
-]);
-const isGeneralFolderEnv = (name: string): boolean => {
-  const upper = name.toUpperCase();
-  return GENERAL_FOLDER_ENV_NAMES.has(upper) || (LOADER_ENV_PREFIX.test(upper) && !upper.startsWith("DYLD_"));
-};
-const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
 const isRunner = (command: string, args: readonly string[]): boolean => packagesOf(command, args).type === "packages";
-
-function candidateExists(cand: string, projectRoot: string | undefined): boolean {
-  let target = cand;
-  if (isFileUrl(cand)) {
-    try {
-      target = fileUrlPath(cand);
-    } catch {
-      return false;
-    }
-  }
-  const abs = isAbsolute(target) ? resolve(target) : projectRoot ? resolve(projectRoot, target) : null;
-  if (!abs) return false;
-  try {
-    return existsSync(abs);
-  } catch {
-    return false;
-  }
-}
 
 function hasUvScriptDependencies(abs: string): boolean {
   if (statSync(abs).size > MAX_PROJECT_FILE_BYTES) return false;
@@ -175,94 +130,6 @@ function hasUvScriptDependencies(abs: string): boolean {
     }
   }
   return false;
-}
-
-function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && /[A-Za-z0-9]/.test(ch);
-}
-
-interface EnvToken {
-  readonly text: string;
-  readonly quoted: boolean;
-}
-
-function tokenizeEnvValue(value: string): { tokens: EnvToken[]; unclosed: boolean } {
-  const tokens: EnvToken[] = [];
-  let cur = "";
-  let inQuote: '"' | "'" | null = null;
-  let hasToken = false;
-  let quoted = false;
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i]!;
-    if (inQuote !== null) {
-      if (ch === "\\" && inQuote === '"' && i + 1 < value.length && (value[i + 1] === '"' || value[i + 1] === "\\")) {
-        cur += value[i + 1]!;
-        i++;
-        continue;
-      }
-      if (ch === inQuote) {
-        inQuote = null;
-        continue;
-      }
-      cur += ch;
-      continue;
-    }
-    if (ch === "\\" && i + 1 < value.length && (value[i + 1] === '"' || value[i + 1] === "'")) {
-      cur += value[i + 1]!;
-      i++;
-      hasToken = true;
-      continue;
-    }
-    if (ch === '"' || (ch === "'" && !(isWordChar(value[i - 1]) && isWordChar(value[i + 1])))) {
-      inQuote = ch;
-      hasToken = true;
-      quoted = true;
-      continue;
-    }
-    if (/\s/.test(ch)) {
-      if (hasToken) {
-        tokens.push({ text: cur, quoted });
-        cur = "";
-        hasToken = false;
-        quoted = false;
-      }
-      continue;
-    }
-    cur += ch;
-    hasToken = true;
-  }
-  if (hasToken) tokens.push({ text: cur, quoted });
-  return { tokens, unclosed: inQuote !== null };
-}
-
-function envCandidates(value: string): { paths: string[]; unclosed: boolean } {
-  const out = new Set<string>();
-  const add = (raw: string, depth: number, quoted = false): void => {
-    const trimmed = raw.trim();
-    const t = trimmed.replace(/^(['"])(.*)\1$/, "$2");
-    if (!t) return;
-    const wasQuoted = quoted || t !== trimmed;
-    if (t.includes(";") && !isFileUrl(t)) {
-      for (const part of t.split(";")) if (part !== t) add(part, depth);
-      if (!wasQuoted) return;
-    } else if (process.platform !== "win32" && t.includes(":") && !/:\/\//.test(t) && !isFileUrl(t)) {
-      for (const part of t.split(":")) if (part !== t) add(part, depth);
-      if (!wasQuoted) return;
-    }
-    out.add(t);
-    if (depth < 1 && (t.includes('"') || t.includes("'"))) {
-      for (const token of tokenizeEnvValue(t).tokens) if (token.text !== t) add(token.text, depth + 1, token.quoted);
-    }
-    const eq = t.indexOf("=");
-    if (eq > 0 && eq < t.length - 1) add(t.slice(eq + 1), depth, wasQuoted);
-    const glued = /^-[A-Za-z](.+)$/.exec(t);
-    if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth, wasQuoted);
-  };
-  add(value, 1);
-  const { tokens, unclosed } = tokenizeEnvValue(value);
-  for (const word of value.split(/\s+/)) add(word, 0);
-  for (const token of tokens) add(token.text, 0, token.quoted);
-  return { paths: [...out], unclosed };
 }
 
 function requirePath(value: string, projectRoot: string | undefined): NamedPath | null {
