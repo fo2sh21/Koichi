@@ -13,6 +13,7 @@ import {
   type HookDefinition,
   type HookJob,
 } from "../hooks/types.ts";
+import { codeSettingError } from "../outside/env-paths.ts";
 import { OUTSIDE_ITEM_NAME, OUTSIDE_NAME_MAX, outsideItem, type OutsideItem, type OutsideLayer } from "../outside/item.ts";
 import { MCP_NAME_SEPARATOR } from "../mcp/types.ts";
 import { parseJsonc } from "./jsonc.ts";
@@ -46,11 +47,11 @@ function unsafeName(name: string): boolean {
   return UNSAFE_KEYS.has(name) || Object.hasOwn(Object.prototype, name);
 }
 
-const ALL_KEYS = new Set(["job", "command", "args", "env", "script", "on", "tools", "timeoutSeconds"]);
+const ALL_KEYS = new Set(["job", "command", "args", "env", "code", "script", "on", "tools", "timeoutSeconds"]);
 const JOB_KEYS: Readonly<Record<HookJob, ReadonlySet<string>>> = {
-  notify: new Set(["job", "command", "args", "env", "on", "timeoutSeconds"]),
-  bodyguard: new Set(["job", "command", "args", "env", "tools", "timeoutSeconds"]),
-  janitor: new Set(["job", "command", "args", "env", "on", "timeoutSeconds"]),
+  notify: new Set(["job", "command", "args", "env", "code", "on", "timeoutSeconds"]),
+  bodyguard: new Set(["job", "command", "args", "env", "code", "tools", "timeoutSeconds"]),
+  janitor: new Set(["job", "command", "args", "env", "code", "on", "timeoutSeconds"]),
   "auto-approve": new Set(["job", "script", "tools"]),
 };
 const DEFAULT_ON: Readonly<Record<"notify" | "janitor", readonly string[]>> = {
@@ -149,6 +150,10 @@ function parseHookEntry(
       }
       timeoutMs = rawTimeout * 1000;
     }
+  }
+  if (rawEntry["code"] !== undefined) {
+    const bad = codeSettingError(rawEntry["code"]);
+    if (bad) return reject(`${where}: ${bad}`);
   }
   let item: OutsideItem;
   try {

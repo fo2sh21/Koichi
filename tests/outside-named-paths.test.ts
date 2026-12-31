@@ -3,6 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, 
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readHookConfig } from "../src/config/hooks.ts";
+import { parseMcpConfig } from "../src/config/mcp.ts";
 import { sha256Hex } from "../src/core/state-dir.ts";
 import { OutsideApprovals, type Approver } from "../src/outside/approvals.ts";
 import { itemCard } from "../src/outside/card.ts";
@@ -228,13 +230,19 @@ describe("path forms, missing relatives and unusual paths", () => {
     }
     if (process.platform !== "win32") {
       const locked = join(w.root, "locked.db");
+      const lockedCode = join(w.root, "locked.js");
       writeFileSync(locked, "data\n");
+      writeFileSync(lockedCode, "code\n");
       chmodSync(locked, 0o000);
+      chmodSync(lockedCode, 0o000);
       try {
         const got = seen(w, "mcp-server", "user", { LOCKED: locked });
         expect(got.warnings).toEqual([warningFor("variable LOCKED", slash(locked))]);
+        const gotCode = seen(w, "mcp-server", "user", { LOCKED_CODE: lockedCode });
+        expect(gotCode.warnings).toEqual([warningFor("variable LOCKED_CODE", slash(lockedCode))]);
       } finally {
         chmodSync(locked, 0o644);
+        chmodSync(lockedCode, 0o644);
       }
     }
   });
@@ -437,3 +445,207 @@ describe("every caller computes the same hash and launch fills from the same sou
 function configurePlugin(path: string): void {
   writeFileSync(path, "module.exports = 1;\n");
 }
+
+describe("the code setting", () => {
+  test("covers files and folders as code, silences the warning and asks on change, add and remove", () => {
+    for (const kind of ["hook", "mcp-server"] as const) {
+      for (const layer of ["user", "project"] as const) {
+        const w = work();
+        const lib = join(w.project, "lib");
+        mkdirSync(lib);
+        writeFileSync(join(lib, "a.js"), "1\n");
+        writeFileSync(join(lib, "b.js"), "1\n");
+        const extra = { code: [layer === "project" ? "./lib" : lib] };
+        const env = { MY_PLUGINS: layer === "project" ? "lib" : lib };
+        const first = seen(w, kind, layer, env, { extra });
+        expect(first.warnings, `${kind} ${layer}`).toEqual([]);
+        expect(Object.keys(first.parts).some((key) => key.startsWith("not covered")), `${kind} ${layer}`).toBe(false);
+        expect(first.parts[`file ${layer === "project" ? "lib" : slash(lib)}/a.js`]).toBeDefined();
+        writeFileSync(join(lib, "a.js"), "2\n");
+        const changed = seen(w, kind, layer, env, { extra });
+        expect(changed.hash).not.toBe(first.hash);
+        expect(changed.codeHash).not.toBe(first.codeHash);
+        writeFileSync(join(lib, "c.js"), "1\n");
+        const added = seen(w, kind, layer, env, { extra });
+        expect(added.hash).not.toBe(changed.hash);
+        rmSync(join(lib, "b.js"));
+        expect(seen(w, kind, layer, env, { extra }).hash).not.toBe(added.hash);
+      }
+    }
+  });
+
+  test("a single code file and a folder argument inside it are covered without a warning", () => {
+    const w = work();
+    const lib = join(w.root, "lib");
+    mkdirSync(lib);
+    const plugin = join(lib, "plugin.js");
+    writeFileSync(plugin, "1\n");
+    const single = make(w, "hook", "user", { PLUGIN: plugin }, { code: [plugin] });
+    const singleSeen = inspectItem(single, { projectRoot: w.project });
+    expect(singleSeen.warnings).toEqual([]);
+    expect(singleSeen.parts[`file ${slash(plugin)}`]).toBeDefined();
+    writeFileSync(plugin, "2\n");
+    expect(inspectItem(single, { projectRoot: w.project }).hash).not.toBe(singleSeen.hash);
+
+    writeFileSync(plugin, "1\n");
+    const item = make(w, "hook", "user", { PLUGIN: plugin }, { code: [lib], args: [w.script, lib] });
+    const first = inspectItem(item, { projectRoot: w.project });
+    expect(first.warnings).toEqual([]);
+    expect(first.parts[`file ${slash(plugin)}`]).toBeDefined();
+    expect(first.parts["path " + slash(lib)]).toBe("folder");
+    expect(first.parts[`not covered ${slash(lib)}`]).toBeUndefined();
+    writeFileSync(plugin, "2\n");
+    const second = inspectItem(item, { projectRoot: w.project });
+    expect(second.hash).not.toBe(first.hash);
+    expect(second.codeHash).not.toBe(first.codeHash);
+  });
+
+  test("a missing, malformed or too large code path makes the item broken with a plain message", () => {
+    const w = work();
+    const missing = join(w.root, "missing.js");
+    for (const kind of ["hook", "mcp-server"] as const) {
+      const gone = make(w, kind, "user", {}, { code: [missing] });
+      let caught: Error | null = null;
+      try {
+        inspectItem(gone, { projectRoot: w.project });
+      } catch (e) {
+        caught = e as Error;
+      }
+      expect(caught?.message).toContain("code path");
+      expect(caught?.message).toContain("was not found");
+      const card = cardFor(w, gone);
+      expect(card.state).toBe("broken");
+      expect(card.lines.some((line) => line.startsWith("Cannot start:") && line.includes("was not found"))).toBe(true);
+    }
+    const huge = join(w.root, "huge.js");
+    writeFileSync(huge, "x");
+    truncateSync(huge, 70 * 1024 * 1024);
+    for (const kind of ["hook", "mcp-server"] as const) {
+      for (const layer of ["user", "project"] as const) {
+        expect(() => inspectItem(make(w, kind, layer, {}, { code: [huge] }), { projectRoot: w.project })).toThrow("larger than 64 MB");
+      }
+    }
+    for (const bad of [[], ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u"], "x", [""]]) {
+      expect(() => inspectItem(make(w, "hook", "user", {}, { code: bad }), { projectRoot: w.project })).toThrow("code");
+    }
+  });
+
+  test("code is refused for script hooks and url servers", () => {
+    const w = work();
+    const script = join(w.root, "decide.js");
+    writeFileSync(script, "function decide() { return true; }\n");
+    const scriptItem = outsideItem("hook", "auto", { job: "auto-approve", script, code: [script] }, { layer: "user", definedIn: "config.json" });
+    expect(() => inspectItem(scriptItem, { projectRoot: w.project })).toThrow("script hook");
+    const urlItem = outsideItem("mcp-server", "remote", { url: "https://example.test/mcp", code: [script] }, { layer: "user", definedIn: "config.json" });
+    expect(() => inspectItem(urlItem, { projectRoot: w.project })).toThrow("url server");
+  });
+
+  test("hook and mcp config accept code and report bad values", () => {
+    const w = work();
+    const lib = join(w.root, "lib");
+    mkdirSync(lib);
+    const userPath = join(w.root, "config.json");
+    writeFileSync(userPath, JSON.stringify({ hooks: {
+      good: { job: "notify", command: "node", code: [lib] },
+      bad: { job: "notify", command: "node", code: [] },
+      auto: { job: "auto-approve", script: w.script, code: [lib] },
+    } }));
+    const hooks = readHookConfig({ stateDir: w.state, projectRoot: w.project })!;
+    expect(hooks.hooks.map((hook) => hook.item.name)).toEqual(["good"]);
+    expect(hooks.hooks[0]!.item.settings["code"]).toEqual([lib]);
+    expect(hooks.broken.find((entry) => entry.name === "bad")!.error).toContain("code");
+    expect(hooks.broken.find((entry) => entry.name === "auto")!.error).toContain("code");
+
+    const warnings: string[] = [];
+    const mcp = parseMcpConfig("config.json", { servers: {
+      good: { command: "node", code: [lib] },
+      bad: { command: "node", code: [] },
+      remote: { url: "https://example.test/mcp", code: [lib] },
+    } }, warnings, "user");
+    expect(mcp.servers.map((entry) => entry.item.name)).toEqual(["good"]);
+    expect(mcp.servers[0]!.item.settings).toEqual({ code: [lib] });
+    expect(mcp.errors).toHaveLength(2);
+    expect(mcp.errors.every((line) => line.includes("code"))).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
+  test("end to end: a changed file behind an invented variable or a code folder refuses the hook", async () => {
+    const w = work();
+    const lib = join(w.root, "lib");
+    mkdirSync(lib);
+    const plugin = join(lib, "plugin.js");
+    writeFileSync(plugin, "module.exports = 1;\n");
+    writeFileSync(w.script, "require(process.env.MY_PLUGIN);\n");
+    const approvals = new OutsideApprovals(w.state);
+    const launcher = new OutsideLauncher({ stateDir: w.state, approvals, env: {} });
+    try {
+      const byFile = outsideItem("hook", "loads-file", {
+        job: "notify", command: process.execPath, args: [w.script], env: { MY_PLUGIN: plugin },
+      }, { layer: "user", definedIn: "config.json" });
+      const seenFile = launcher.inspectNow(byFile, w.project);
+      approvals.approve(byFile, seenFile, person);
+      expect((await launcher.run(byFile, { sessionId: "s1", projectRoot: w.project })).hash).toBe(seenFile.hash);
+      writeFileSync(plugin, "module.exports = 2;\n");
+      const failedFile = await launcher.run(byFile, { sessionId: "s1", projectRoot: w.project }).then(() => "no failure", (e: Error) => e.message);
+      expect(failedFile).toContain("changed since it was approved");
+
+      writeFileSync(plugin, "module.exports = 1;\n");
+      writeFileSync(w.script, "require(process.env.PLUGIN_DIR + '/plugin.js');\n");
+      const byFolder = outsideItem("hook", "loads-folder", {
+        job: "notify", command: process.execPath, args: [w.script], env: { PLUGIN_DIR: lib }, code: [lib],
+      }, { layer: "user", definedIn: "config.json" });
+      const seenFolder = launcher.inspectNow(byFolder, w.project);
+      expect(seenFolder.warnings).toEqual([]);
+      approvals.approve(byFolder, seenFolder, person);
+      expect((await launcher.run(byFolder, { sessionId: "s1", projectRoot: w.project })).hash).toBe(seenFolder.hash);
+      writeFileSync(plugin, "module.exports = 3;\n");
+      const failedFolder = await launcher.run(byFolder, { sessionId: "s1", projectRoot: w.project }).then(() => "no failure", (e: Error) => e.message);
+      expect(failedFolder).toContain("changed since it was approved");
+    } finally {
+      await launcher.close();
+    }
+  });
+
+  test("a warm code file cache still sees a covered file change", () => {
+    const w = work();
+    const lib = join(w.root, "lib");
+    mkdirSync(lib);
+    const plugin = join(lib, "plugin.js");
+    writeFileSync(plugin, "1\n");
+    const item = make(w, "mcp-server", "user", { PLUGIN: plugin }, { code: [lib] });
+    const cache = new Map<string, { signature: string; digest: string }>();
+    const first = inspectItem(item, { projectRoot: w.project, codeFileCache: cache });
+    expect(cache.size).toBeGreaterThan(0);
+    writeFileSync(plugin, "2\n");
+    const warm = inspectItem(item, { projectRoot: w.project, codeFileCache: cache });
+    const fresh = inspectItem(item, { projectRoot: w.project });
+    expect(warm.codeHash).not.toBe(first.codeHash);
+    expect(warm.codeHash).toBe(fresh.codeHash);
+  });
+
+  test("Python bytecode cache is turned off for PYTHONUSERBASE, VIRTUAL_ENV and code", async () => {
+    const w = work();
+    const lib = join(w.root, "lib");
+    mkdirSync(lib);
+    writeFileSync(join(lib, "p.js"), "1\n");
+    writeFileSync(w.script, "process.stdout.write(JSON.stringify(process.env));\n");
+    const approvals = new OutsideApprovals(w.state);
+    const launcher = new OutsideLauncher({ stateDir: w.state, approvals, env: process.env });
+    const runWith = async (name: string, env: Record<string, string>, code?: string[]): Promise<Record<string, string | undefined>> => {
+      const item = outsideItem("mcp-server", name, {
+        command: process.execPath, args: [w.script], env, ...(code ? { code } : {}),
+      }, { layer: "user", definedIn: "config.json" });
+      approvals.approve(item, launcher.inspectNow(item, w.project), person);
+      const ran = await launcher.run(item, { sessionId: "s1", projectRoot: w.project });
+      return JSON.parse(ran.stdout) as Record<string, string | undefined>;
+    };
+    try {
+      expect((await runWith("userbase", { PYTHONUSERBASE: lib })).PYTHONDONTWRITEBYTECODE).toBe("1");
+      expect((await runWith("venv", { VIRTUAL_ENV: lib })).PYTHONDONTWRITEBYTECODE).toBe("1");
+      expect((await runWith("coded", {}, [lib])).PYTHONDONTWRITEBYTECODE).toBe("1");
+      expect((await runWith("plain", {})).PYTHONDONTWRITEBYTECODE).toBeUndefined();
+    } finally {
+      await launcher.close();
+    }
+  });
+});

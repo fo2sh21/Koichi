@@ -117,6 +117,7 @@ Hooks go in the `hooks` object of your user config (`~/.koichi/config.json`, or 
 | `command` | notify, bodyguard, janitor | Program to start. Use the full path for scripts in `args`. |
 | `args` | notify, bodyguard, janitor | List of text arguments. |
 | `env` | notify, bodyguard, janitor | Extra variables. `${NAME}` is filled from your environment at start. Names starting with `KOICHI_` are refused. |
+| `code` | notify, bodyguard, janitor | List of 1 to 20 files or folders to check as code. Relative paths use the project folder. Refused for script hooks. A missing or unreadable path makes the hook broken. |
 | `script` | auto-approve only | Full path of the JavaScript file. User config only, and it replaces `command`. |
 | `on` | notify, janitor | Moments to run. Notify default: `settled`, `failed`, `question`. Janitor default: `edit`. |
 | `tools` | bodyguard, auto-approve | Tool names to cover. Default: every tool. |
@@ -134,7 +135,9 @@ A hook's variables are read for paths whatever the variable is called. A file wh
 
 A variable value may hold `${NAME}`. The value is filled from the environment only to find the path. The card, warnings and errors show the value as written, such as `${MY_LIB}/plugins`, never the filled value, because a filled value may be a secret. Paths in `args` or a variable are read through plain and quoted paths, `;` lists, `:` lists outside Windows, `file:///` addresses, `--flag=path` and `--flag path`, JSON strings and Lua templates before `?` (`/x/?.lua;/x/?/init.lua;;` names the folder `/x`).
 
-The path reader has stated limits. It does not expand `~` or shell variables other than `${NAME}`, does not split a `:` list on Windows, ignores a path a program builds while it runs, does not follow glob or regular expression patterns, and does not use Lua's `!` substitution. A path written in one of those forms is not named or covered; list its folder under `code` if it holds code. Device, pipe and network paths such as `NUL` or `\\host\share` are named without being opened.
+The path reader has stated limits. It does not expand `~` or shell variables other than `${NAME}`, does not split a `:` list on Windows, ignores a path a program builds while it runs, does not follow glob or regular expression patterns, and does not use Lua's `!` substitution. A path written in one of those forms is not named or covered; list its folder under `code` if it holds code. Device, pipe and network paths such as `NUL` or `\\host\share` are named without being opened. Files a program finds without its settings naming them are not covered.
+
+The optional `code` setting lists 1 to 20 paths, files or folders, in your own config or a project config. Each file there is covered as code and each folder is covered with all the files inside it; adding, changing or removing any file asks again. Relative paths work as they do in `args`, starting in the project folder. A path in `code` that is missing, larger than the limit, has too many files, or cannot be read makes the hook broken for every job with a command. `code` is refused for a script hook. A path covered by `code` gets no "not covered" warning from a variable or argument that names it or something inside it. The setting itself is part of the approved definition, like any other key.
 
 ```sh
 koichi outside list                 # hook name, job, state and owner

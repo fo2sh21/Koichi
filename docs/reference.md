@@ -47,6 +47,7 @@ MCP servers are programs on this computer or HTTPS servers that offer tools to K
 | `mcp.servers.<name>.command` | user, project, local | Program to start. Names use lowercase letters, digits and single hyphens, up to 32 characters. |
 | `mcp.servers.<name>.args` | user, project, local | List of text arguments for a program server. |
 | `mcp.servers.<name>.env` | user, project, local | Variables for a program server. `${NAME}` is filled in at start from your own environment. Names starting with `KOICHI_` are refused. |
+| `mcp.servers.<name>.code` | user, project, local | List of 1 to 20 files or folders to check as code for a program server. Relative paths start in the project folder. Refused for a `url` server; a missing or unreadable path makes the server broken. |
 | `mcp.servers.<name>.url` | user, project, local | Address of an HTTPS MCP server. `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A user name, password or `${...}` placeholder in the address is refused. |
 | `mcp.servers.<name>.headers` | user, project, local | Optional header lines for a `url` server, up to 50 entries of at most 8 KB each. `${NAME}` is filled from your environment when Koichi connects. Headers Koichi sets itself are refused. An `Authorization` header means Koichi does not use its own login for that server. |
 | `mcp.servers.<name>.type` | user, project, local | `"stdio"` with a command, or `"http"` / `"streamable-http"` with a url; optional. The old `"sse"` type is refused. Other values give a warning and are ignored. |

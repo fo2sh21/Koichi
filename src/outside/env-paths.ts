@@ -54,6 +54,18 @@ export function fillForPath(text: string, env: NodeJS.ProcessEnv): string | null
   return missing ? null : out;
 }
 
+export const CODE_PATHS_MAX = 20;
+
+export function codeSettingError(raw: unknown): string | null {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > CODE_PATHS_MAX) return `code must be a list of 1 to ${CODE_PATHS_MAX} paths`;
+  for (const entry of raw) {
+    if (typeof entry !== "string" || entry.trim().length === 0 || entry.includes("\0") || /[\r\n]/.test(entry)) {
+      return "each code path must be one line of text";
+    }
+  }
+  return null;
+}
+
 export function isDeviceOrNetworkPath(text: string): boolean {
   if (/^(?:\\\\|\/\/)[^\\/]/.test(text) || /^\\\\\.\\/.test(text)) return true;
   if (text.startsWith("/dev/")) return true;
@@ -196,7 +208,7 @@ export function envCandidates(value: string): { paths: string[]; unclosed: boole
   };
   const trimmed = value.trim();
   let jsonStrings: string[] | null = null;
-  if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith('"')) {
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     try {
       jsonStrings = [];
       collectJsonStrings(JSON.parse(trimmed), jsonStrings);

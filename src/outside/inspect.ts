@@ -8,6 +8,7 @@ import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import {
   candidateExists,
+  codeSettingError,
   envCandidates,
   fillForPath,
   hasReference,
@@ -283,12 +284,12 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     for (const key of codeKeys) if (key === `file ${label}` || key.startsWith(folderPrefix)) return;
     dataSeen.add(label);
   };
-  const addFile = (label: string, abs: string, code = false): void => {
+  const addFile = (label: string, abs: string, code = false, forceLimit = false): void => {
     const codeFile = code || isCodeFile(abs);
     if (!codeFile && ignoreData) return noteData(label);
     if (!codeFile && opts.codeFileCache) return;
     const key = `file ${label}`;
-    const maxBytes = item.layer !== "user" ? MAX_PROJECT_FILE_BYTES : undefined;
+    const maxBytes = item.layer !== "user" || forceLimit ? MAX_PROJECT_FILE_BYTES : undefined;
     const digest = cachedDigest(abs, label, maxBytes, codeFile ? opts.codeFileCache : undefined);
     if (parts[key] === undefined) pins.push(`${key} ${digest.slice(0, 12)}`);
     parts[key] = digest;
@@ -308,11 +309,42 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (code) for (const seen of [...dataSeen]) if (seen === label || seen.startsWith(prefix)) dataSeen.delete(seen);
   };
   const coveredFolders = new Set<string>();
-  const isCoveredByCode = (_abs: string): boolean => false;
+  const coveredCodeFiles = new Set<string>();
+  const coveredCodeFolders: string[] = [];
+  const isCoveredByCode = (abs: string): boolean =>
+    coveredCodeFiles.has(abs) || coveredCodeFolders.some((folder) => containedIn(folder, abs));
   const notCovered = (what: string, label: string): void => {
     parts[`not covered ${label}`] = NOT_COVERED;
     warnings.push(`${what} names ${label}, which can change without a new question; list it under code to have it checked`);
   };
+  if ((item.kind === "hook" || item.kind === "mcp-server") && item.settings["code"] !== undefined) {
+    const codePaths = item.settings["code"] as string[];
+    for (const rawPath of codePaths) {
+      let coded: NamedPath | null;
+      try {
+        coded = namedPath(rawPath, item.projectRoot);
+        if (!coded && item.projectRoot && !isAbsolute(rawPath) && !/^\.{1,2}(?:[\\/]|$)/.test(rawPath) && !/^file:/i.test(rawPath)) {
+          coded = namedPath(`./${rawPath}`, item.projectRoot);
+        }
+      } catch (e) {
+        const reason = e instanceof OutsideItemError ? e.message : "it cannot be checked";
+        throw new OutsideItemError(`code path ${rawPath} cannot be checked: ${reason}`);
+      }
+      if (!coded || coded.state === "missing") throw new OutsideItemError(`code path ${rawPath} was not found`);
+      try {
+        if (coded.state === "file") {
+          addFile(coded.label, coded.abs, true, true);
+          coveredCodeFiles.add(coded.abs);
+        } else {
+          addFolder(coded.label, coded.abs, true);
+          coveredCodeFolders.push(coded.abs);
+        }
+      } catch (e) {
+        const reason = e instanceof OutsideItemError ? e.message : "it cannot be checked";
+        throw new OutsideItemError(`code path ${rawPath} cannot be checked: ${reason}`);
+      }
+    }
+  }
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
     const codeFolderEnv = !loader && isCodeFolderEnv(name);
@@ -382,8 +414,16 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       if (!path) continue;
       const label = refd ? cand : path.label;
       if (path.state === "file") {
-        if (isCodeFile(path.abs)) addFile(label, path.abs, true);
-        else if (item.layer !== "user") addFile(label, path.abs, false);
+        if (isCodeFile(path.abs)) {
+          if (item.layer !== "user") addFile(label, path.abs, true);
+          else {
+            try {
+              addFile(label, path.abs, true);
+            } catch {
+              if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+            }
+          }
+        } else if (item.layer !== "user") addFile(label, path.abs, false);
         else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
       } else if (path.state === "folder") {
         if (codeFolderEnv && !isCoveredByCode(path.abs)) {
@@ -547,6 +587,12 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   let scriptText: string | undefined;
   const roots = item.projectRoot ? [opts.projectRoot, item.projectRoot] : [opts.projectRoot];
   const inspectEnv = envWithoutRoots(opts.env ?? process.env, roots);
+  if ((item.kind === "hook" || item.kind === "mcp-server") && item.settings["code"] !== undefined) {
+    if (item.run.type === "script") throw new OutsideItemError("code is not allowed for a script hook");
+    if (item.run.type === "http") throw new OutsideItemError("code is not allowed for a url server");
+    const bad = codeSettingError(item.settings["code"]);
+    if (bad) throw new OutsideItemError(bad);
+  }
   for (const [name, value] of Object.entries(item.env)) parts[`variable ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.headers)) parts[`header ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.settings)) parts[`setting ${name}`] = sha256Hex(canonical(value));
