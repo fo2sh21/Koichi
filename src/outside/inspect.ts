@@ -415,16 +415,28 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
       const label = refd ? cand : path.label;
       if (path.state === "file") {
         if (isCodeFile(path.abs)) {
-          if (item.layer !== "user") addFile(label, path.abs, true);
-          else {
+          if (item.layer !== "user") {
+            try {
+              addFile(label, path.abs, true);
+            } catch (e) {
+              if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+              throw e;
+            }
+          } else {
             try {
               addFile(label, path.abs, true);
             } catch {
               if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
             }
           }
-        } else if (item.layer !== "user") addFile(label, path.abs, false);
-        else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+        } else if (item.layer !== "user") {
+          try {
+            addFile(label, path.abs, false);
+          } catch (e) {
+            if (refd) throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+            throw e;
+          }
+        } else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
       } else if (path.state === "folder") {
         if (codeFolderEnv && !isCoveredByCode(path.abs)) {
           try {

@@ -348,6 +348,22 @@ describe("references, folder arguments and the card", () => {
     expect(cardText).toContain(`Warning: ${warningFor("variable DB", "${PRIVATE_DIR}/app.db")}`);
     expect(cardText).not.toContain(hidden);
     expect(cardText).not.toContain(image);
+    if (process.platform !== "win32") {
+      const locked = join(image, "locked.js");
+      writeFileSync(locked, "code\n");
+      chmodSync(locked, 0o000);
+      try {
+        let caught: Error | null = null;
+        try {
+          seen(w, "mcp-server", "project", { BAD: "${PRIVATE_DIR}/locked.js" }, { env: refEnv });
+        } catch (e) {
+          caught = e as Error;
+        }
+        expect(caught?.message).toBe("variable BAD names a file that cannot be checked");
+      } finally {
+        chmodSync(locked, 0o644);
+      }
+    }
   });
 
   test("a folder argument is named for a hook and a project server, not for a user's own server", () => {
