@@ -58,6 +58,8 @@ koichi outside approve mcp-server github
 
 You can also approve it from the card Koichi shows when it is needed. For a program server, approving approves starting that program only. For an HTTPS server, approving approves connecting to that address with those headers only; a login is separate. The first call still asks on its own.
 
+For a program server, the variables and arguments are read for paths whatever the variables are called. Code and settings files a variable names (by extension or a `#!` first line) are hashed as code in your own and in project servers, and the folders named by `GEM_PATH`, `GEM_HOME`, `LUA_PATH`, `PSMODULEPATH`, `PYTHONUSERBASE`, `PHP_INI_SCAN_DIR` and `VIRTUAL_ENV` are hashed as code folders. Another folder, a data file in your own server, or a missing path with an existing parent folder is named in a warning on the card and in `koichi mcp list`; it can change without asking again. A project server hashes a data file a variable names, as before. A folder named in `args` gets the same warning, except for your own server where the data files line already says it. `${NAME}` in a variable or header value is filled from your environment at start; on the card and in warnings it stays as written because the filled value may be a secret. The forms read and the stated limits are the same as for hooks; see [Approving hooks](hooks.md#approving-hooks). Use the `code` setting to cover a folder whose contents should be checked.
+
 ## Login
 
 A server that uses OAuth-style login is signed in with a command that needs a person at a terminal:

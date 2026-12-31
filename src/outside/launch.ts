@@ -231,8 +231,8 @@ export class OutsideLauncher {
     const cwd = throughLinks(join(this.opts.stateDir, "outside", `${item.kind}-${item.name}`));
     // Package runners look for settings and packages in the folders above the working folder.
     if (roots.some((root) => containedIn(root, cwd))) throw new OutsideItemError("the state folder is inside the project, so outside programs are off");
-    const source = this.opts.env ?? process.env;
-    const env = childEnv(opts.projectRoot, envWithoutRoots(source, [opts.projectRoot, ...(item.projectRoot ? [item.projectRoot] : [])]));
+    const source = envWithoutRoots(this.opts.env ?? process.env, [opts.projectRoot, ...(item.projectRoot ? [item.projectRoot] : [])]);
+    const env = childEnv(opts.projectRoot, source);
     for (const [name, value] of Object.entries(item.env)) {
       const filled = fillReferences(value, source);
       registerLoadedSecret(filled);

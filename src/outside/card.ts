@@ -38,7 +38,8 @@ const PROBLEM_TAILS = [
   " has no value",
   " has no exact version",
 ];
-const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path "];
+const PART_PREFIXES = ["argument ", "variable ", "header ", "setting ", "file ", "path ", "not covered "];
+const NAMED_PATH_WARNING = /^(variable|argument) (\S+) names (.*), which can change without a new question; list it under code to have it checked$/;
 const HOOK_SUMMARY_KEYS = new Set(["job", "on", "tools", "timeoutSeconds"]);
 const HOOK_DEFAULT_SECONDS: Readonly<Record<string, number>> = { notify: 10, bodyguard: 10, janitor: 30 };
 const SCRIPT_PREVIEW_LINES = 3;
@@ -238,6 +239,12 @@ function redactProblem(text: string, redactor: Redactor): string {
 }
 
 function warningLine(warning: string, redactor: Redactor): string {
+  const named = NAMED_PATH_WARNING.exec(warning);
+  if (named) {
+    const who = redactor.text(named[2]!).text;
+    const label = named[3]!;
+    return `Warning: ${named[1]!} ${who} names ${label}, which can change without a new question; list it under code to have it checked`;
+  }
   const tail = warning.endsWith(WARNING_TAIL) ? WARNING_TAIL : "";
   const body = tail ? warning.slice(0, -WARNING_TAIL.length) : warning;
   return `Warning: ${redactProblem(body, redactor)}${tail}`;
@@ -410,6 +417,7 @@ function changedPart(part: string, redactor: Redactor): string {
   const name = part.slice(0, cut);
   const verb = part.slice(cut + 1);
   if (name === "command" || name === "address") return `${name} ${verb}`;
+  if (name.startsWith("not covered ")) return `${name} ${verb}`;
   for (const prefix of PART_PREFIXES) {
     if (name.startsWith(prefix)) return `${prefix}${redactor.text(name.slice(prefix.length)).text} ${verb}`;
   }

@@ -22,6 +22,10 @@ export const isLoaderEnv = (name: string): boolean => {
   const upper = name.toUpperCase();
   return LOADER_ENV_NAMES.has(upper) || LOADER_ENV_PREFIX.test(upper);
 };
+const CODE_FOLDER_ENV_NAMES = new Set([
+  "GEM_PATH", "GEM_HOME", "LUA_PATH", "PSMODULEPATH", "PYTHONUSERBASE", "PHP_INI_SCAN_DIR", "VIRTUAL_ENV",
+]);
+export const isCodeFolderEnv = (name: string): boolean => CODE_FOLDER_ENV_NAMES.has(name.toUpperCase());
 const GENERAL_FOLDER_ENV_NAMES = new Set([
   "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PYTHONHOME", "DENO_DIR",
 ]);
@@ -30,6 +34,40 @@ export const isGeneralFolderEnv = (name: string): boolean => {
   return GENERAL_FOLDER_ENV_NAMES.has(upper) || (LOADER_ENV_PREFIX.test(upper) && !upper.startsWith("DYLD_"));
 };
 export const isPathStart = (text: string): boolean => /^\.{1,2}(?:[\\/]|$)/.test(text) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text) || isAbsolute(text) || isFileUrl(text);
+
+const REFERENCE = /\$\{([^}]*)\}/g;
+
+export function hasReference(text: string): boolean {
+  return /\$\{[^}]*\}/.test(text);
+}
+
+export function fillForPath(text: string, env: NodeJS.ProcessEnv): string | null {
+  let missing = false;
+  const out = text.replace(REFERENCE, (_, name: string) => {
+    const value = Object.hasOwn(env, name) ? env[name] : undefined;
+    if (typeof value !== "string") {
+      missing = true;
+      return "";
+    }
+    return value;
+  });
+  return missing ? null : out;
+}
+
+export function isDeviceOrNetworkPath(text: string): boolean {
+  if (/^(?:\\\\|\/\/)[^\\/]/.test(text) || /^\\\\\.\\/.test(text)) return true;
+  if (text.startsWith("/dev/")) return true;
+  for (const segment of text.split(/[\\/]/)) {
+    if (!segment) continue;
+    const base = segment.replace(/[ .]+$/, "").split(".")[0]!.toUpperCase();
+    if (/^(?:NUL|CON|PRN|AUX|COM[1-9]|LPT[1-9])$/.test(base)) return true;
+  }
+  return false;
+}
+
+export function shownPathLabel(text: string): string {
+  return text.replaceAll("\\", "/");
+}
 
 export function candidateExists(cand: string, projectRoot: string | undefined): boolean {
   let target = cand;
@@ -107,6 +145,27 @@ export function tokenizeEnvValue(value: string): { tokens: EnvToken[]; unclosed:
   return { tokens, unclosed: inQuote !== null };
 }
 
+function collectJsonStrings(value: unknown, out: string[], depth = 0): void {
+  if (depth > 50) return;
+  if (typeof value === "string") {
+    if (value.length > 0) out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const entry of value) collectJsonStrings(entry, out, depth + 1);
+  } else if (typeof value === "object" && value !== null) {
+    for (const entry of Object.values(value)) collectJsonStrings(entry, out, depth + 1);
+  }
+}
+
+function luaTemplateFolder(text: string): string | null {
+  if (isFileUrl(text) || text.startsWith("-")) return null;
+  const q = text.indexOf("?");
+  if (q <= 0) return null;
+  const before = text.slice(0, q);
+  if (!/[\\/]/.test(before) && !isPathStart(before)) return null;
+  const folder = before.replace(/[\\/]+$/, "");
+  return folder.length > 0 ? folder : null;
+}
+
 export function envCandidates(value: string): { paths: string[]; unclosed: boolean } {
   const out = new Set<string>();
   const add = (raw: string, depth: number, quoted = false): void => {
@@ -121,6 +180,11 @@ export function envCandidates(value: string): { paths: string[]; unclosed: boole
       for (const part of t.split(":")) if (part !== t) add(part, depth);
       if (!wasQuoted) return;
     }
+    const lua = luaTemplateFolder(t);
+    if (lua !== null) {
+      out.add(lua);
+      return;
+    }
     out.add(t);
     if (depth < 1 && (t.includes('"') || t.includes("'"))) {
       for (const token of tokenizeEnvValue(t).tokens) if (token.text !== t) add(token.text, depth + 1, token.quoted);
@@ -130,9 +194,26 @@ export function envCandidates(value: string): { paths: string[]; unclosed: boole
     const glued = /^-[A-Za-z](.+)$/.exec(t);
     if (glued && isPathStart(glued[1]!)) add(glued[1]!, depth, wasQuoted);
   };
-  add(value, 1);
+  const trimmed = value.trim();
+  let jsonStrings: string[] | null = null;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[") || trimmed.startsWith('"')) {
+    try {
+      jsonStrings = [];
+      collectJsonStrings(JSON.parse(trimmed), jsonStrings);
+    } catch {
+      jsonStrings = null;
+    }
+  }
+  if (jsonStrings !== null) {
+    for (const text of jsonStrings) add(text, 0);
+  } else {
+    add(value, 1);
+    for (const word of value.split(/\s+/)) {
+      if (!word || word.includes('"') || word.startsWith("'") || word.endsWith("'")) continue;
+      add(word, 0);
+    }
+  }
   const { tokens, unclosed } = tokenizeEnvValue(value);
-  for (const word of value.split(/\s+/)) add(word, 0);
-  for (const token of tokens) add(token.text, 0, token.quoted);
+  if (jsonStrings === null) for (const token of tokens) add(token.text, 0, token.quoted);
   return { paths: [...out], unclosed };
 }

@@ -1,12 +1,23 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, parse, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { sha256Hex } from "../core/state-dir.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
-import { candidateExists, envCandidates, isGeneralFolderEnv, isLoaderEnv, isPathStart } from "./env-paths.ts";
+import {
+  candidateExists,
+  envCandidates,
+  fillForPath,
+  hasReference,
+  isCodeFolderEnv,
+  isDeviceOrNetworkPath,
+  isGeneralFolderEnv,
+  isLoaderEnv,
+  isPathStart,
+  shownPathLabel,
+} from "./env-paths.ts";
 import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
 import { OutsideItemError, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
@@ -84,6 +95,23 @@ function isCodeFile(abs: string): boolean {
   }
   return real !== abs && (CODE_FILE.test(real) || startsWithShebang(real));
 }
+const NOT_COVERED = "not covered";
+
+function missingPathHasFolder(abs: string): boolean {
+  if (!isAbsolute(abs)) return false;
+  const parent = dirname(abs);
+  if (resolve(parent) === resolve(parse(parent).root)) return false;
+  try {
+    return statSync(parent).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function looksExplicit(path: string): boolean {
+  return isAbsolute(path) || /^\.{1,2}(?:[\\/]|$)/.test(path) || /^file:/i.test(path);
+}
+
 const REQUIRE_PREFIX = /^(?:--require|-r)=?$/;
 const REQUIRE_WORD = /^(?:--require|-r)$/;
 const VALUE_FLAG = /^(?:-c|-r|-I|-M|-W|-X|-C|-m|-jar|--require|--import|--loader|--experimental-loader|--preload|--config|--experimental-config-file|--import-map|--env-file|--env-file-if-exists|--conditions|--inspect-port|--inspect-brk|--title|--redirect-warnings|--openssl-config|--tls-cipher-list|--disable-warning|--max-http-header-size|--cpu-prof-dir|--heap-prof-dir|--report-dir|--report-filename|--diagnostic-dir|--localstorage-file|--test-reporter|--test-name-pattern|--cwd|--from|--with|--with-requirements|--directory|--class-path|--module-path|--add-modules|--add-exports|--add-opens|--location|--cert|--seed|--v8-flags|--log-level|--ext|--lock|--watcher|--root|--include|--exclude|--entrypoint|--outfile|--outdir|--target|--format|--sourcemap|--tsconfig|--packages|--port|--hostname|--envfile)$/i;
@@ -222,8 +250,7 @@ export function envWithoutRoots(env: NodeJS.ProcessEnv, roots: readonly string[]
   return out;
 }
 
-function resolveProgram(command: string, item: OutsideItem, opts: InspectOptions): { file: string; before: string[]; named: NamedPath | null; hashed: string } {
-  const env = envWithoutRoots(opts.env ?? process.env, item.projectRoot ? [item.projectRoot] : []);
+function resolveProgram(command: string, item: OutsideItem, opts: InspectOptions, env: NodeJS.ProcessEnv): { file: string; before: string[]; named: NamedPath | null; hashed: string } {
   if (!/[\\/]/.test(command)) {
     const found = resolveExecutable(command, { projectRoot: opts.projectRoot, env });
     if (found.kind === "refused") throw new OutsideItemError(found.reason);
@@ -242,9 +269,9 @@ function nodeScript(script: string, opts: InspectOptions, env: NodeJS.ProcessEnv
   return { file: node.file, before: [script] };
 }
 
-function inspectProgram(item: OutsideItem, command: string, args: readonly string[], opts: InspectOptions, parts: Record<string, string>, codeKeys: Set<string>) {
+function inspectProgram(item: OutsideItem, command: string, args: readonly string[], opts: InspectOptions, inspectEnv: NodeJS.ProcessEnv, parts: Record<string, string>, codeKeys: Set<string>) {
   const { pins, warnings } = checkPackages(item, command, args);
-  const program = resolveProgram(command, item, opts);
+  const program = resolveProgram(command, item, opts, inspectEnv);
   const programKey = programName(command);
   const interpreter = INTERPRETER.test(programKey);
   const codeProgram = interpreter || (programKey === "uv" && args[0] === "run");
@@ -281,31 +308,95 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (code) for (const seen of [...dataSeen]) if (seen === label || seen.startsWith(prefix)) dataSeen.delete(seen);
   };
   const coveredFolders = new Set<string>();
+  const isCoveredByCode = (_abs: string): boolean => false;
+  const notCovered = (what: string, label: string): void => {
+    parts[`not covered ${label}`] = NOT_COVERED;
+    warnings.push(`${what} names ${label}, which can change without a new question; list it under code to have it checked`);
+  };
   for (const [name, value] of Object.entries(item.env)) {
     const loader = isLoaderEnv(name);
+    const codeFolderEnv = !loader && isCodeFolderEnv(name);
     if (loader && item.layer !== "user") {
       throw new OutsideItemError(`variable ${name} can load extra code or settings and is not allowed in a project item`);
     }
-    if (item.layer === "user" && !loader) continue;
     const { paths, unclosed } = envCandidates(value);
     if (unclosed && loader) throw new OutsideItemError(`variable ${name} has an unclosed quote`);
     const upper = name.toUpperCase();
     const requireFallback = upper === "NODE_OPTIONS" || upper === "BUN_OPTIONS";
     const folders: Array<{ label: string; abs: string }> = [];
     for (const cand of paths) {
-      let path: NamedPath | null;
-      try {
-        path = namedPath(cand, item.projectRoot);
-        if (requireFallback && (!path || path.state === "missing")) path = requirePath(cand, item.projectRoot) ?? path;
-      } catch {
-        if (candidateExists(cand, item.projectRoot)) {
-          throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+      const filled = fillForPath(cand, inspectEnv);
+      if (filled === null) continue;
+      const refd = hasReference(cand);
+      if (loader) {
+        let path: NamedPath | null;
+        try {
+          path = namedPath(filled, item.projectRoot);
+          if (requireFallback && (!path || path.state === "missing")) path = requirePath(filled, item.projectRoot) ?? path;
+        } catch {
+          if (candidateExists(filled, item.projectRoot)) {
+            throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+          }
+          continue;
+        }
+        if (path && refd) path = { ...path, label: cand };
+        if (path?.state === "file") addFile(path.label, path.abs, loader);
+        else if (path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
+          folders.push({ label: path.label, abs: path.abs });
         }
         continue;
       }
-      if (path?.state === "file") addFile(path.label, path.abs, loader);
-      else if (loader && path?.state === "folder" && !folders.some((folder) => folder.abs === path.abs)) {
-        folders.push({ label: path.label, abs: path.abs });
+      if (isDeviceOrNetworkPath(filled)) {
+        if (!isCoveredByCode(filled)) notCovered(`variable ${name}`, refd ? cand : shownPathLabel(filled));
+        continue;
+      }
+      let path: NamedPath | null = null;
+      try {
+        path = namedPath(filled, item.projectRoot);
+        if (
+          !path &&
+          item.layer !== "user" &&
+          item.projectRoot &&
+          !isAbsolute(filled) &&
+          !/^\.{1,2}(?:[\\/]|$)/.test(filled) &&
+          !/^file:/i.test(filled) &&
+          /[\\/]/.test(filled)
+        ) {
+          try {
+            const relative = namedPath(`./${filled}`, item.projectRoot);
+            if (relative?.state === "folder") path = relative;
+          } catch {}
+        }
+      } catch {
+        if (item.layer !== "user") {
+          if (candidateExists(filled, item.projectRoot)) {
+            throw new OutsideItemError(`variable ${name} names a file that cannot be checked`);
+          }
+          if (looksExplicit(filled) && item.projectRoot) {
+            const abs = /^file:/i.test(filled) ? null : isAbsolute(filled) ? resolve(filled) : resolve(item.projectRoot, filled);
+            if (abs && missingPathHasFolder(abs) && !isCoveredByCode(abs)) notCovered(`variable ${name}`, refd ? cand : shownPathLabel(filled));
+          }
+        }
+        continue;
+      }
+      if (!path) continue;
+      const label = refd ? cand : path.label;
+      if (path.state === "file") {
+        if (isCodeFile(path.abs)) addFile(label, path.abs, true);
+        else if (item.layer !== "user") addFile(label, path.abs, false);
+        else if (!isCoveredByCode(path.abs)) notCovered(`variable ${name}`, label);
+      } else if (path.state === "folder") {
+        if (codeFolderEnv && !isCoveredByCode(path.abs)) {
+          try {
+            addFolder(label, path.abs, true);
+          } catch {
+            notCovered(`variable ${name}`, label);
+          }
+        } else if (!isCoveredByCode(path.abs)) {
+          notCovered(`variable ${name}`, label);
+        }
+      } else if (missingPathHasFolder(path.abs) && !isCoveredByCode(path.abs)) {
+        notCovered(`variable ${name}`, label);
       }
     }
     if (loader) {
@@ -380,8 +471,10 @@ function inspectProgram(item: OutsideItem, command: string, args: readonly strin
     if (path.state === "file") addFile(path.label, path.abs, argCode);
     // An interpreter would look for `x.js` or `x/index.js` itself, and that file would be outside the hash.
     else if (!scriptSeen) throw new OutsideItemError(`${arg} must name an existing file`);
-    else if (argCode || !ignoreData || CODE_FILE.test(path.abs)) parts[`path ${path.label}`] = path.state;
-    else noteData(path.label);
+    else if (argCode || !ignoreData || CODE_FILE.test(path.abs)) {
+      parts[`path ${path.label}`] = path.state;
+      if (path.state === "folder" && !ignoreData && !isCoveredByCode(path.abs)) notCovered(`argument ${i + 1}`, path.label);
+    } else noteData(path.label);
     if (path.state === "file" && !prefix && !isValue) scriptSeen = true;
     return isFileUrl(value) ? arg : `${prefix}${path.abs}`;
   });
@@ -452,6 +545,8 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
   let dataFiles: string[] = [];
   let start: ItemStart | undefined;
   let scriptText: string | undefined;
+  const roots = item.projectRoot ? [opts.projectRoot, item.projectRoot] : [opts.projectRoot];
+  const inspectEnv = envWithoutRoots(opts.env ?? process.env, roots);
   for (const [name, value] of Object.entries(item.env)) parts[`variable ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.headers)) parts[`header ${name}`] = sha256Hex(value);
   for (const [name, value] of Object.entries(item.settings)) parts[`setting ${name}`] = sha256Hex(canonical(value));
@@ -465,7 +560,7 @@ export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected 
       codeKeys.add(`file ${name}`);
     }
   }
-  if (item.run.type === "program") ({ pins, warnings, dataFiles, start } = inspectProgram(item, item.run.command, item.run.args, opts, parts, codeKeys));
+  if (item.run.type === "program") ({ pins, warnings, dataFiles, start } = inspectProgram(item, item.run.command, item.run.args, opts, inspectEnv, parts, codeKeys));
   if (item.run.type === "script") {
     const script = readScriptFile(item.run.path, item);
     parts["script"] = script.digest;
