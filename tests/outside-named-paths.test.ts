@@ -223,7 +223,10 @@ describe("path forms, missing relatives and unusual paths", () => {
 
   test("device, pipe, network and unreadable paths are named without a stat or hang", () => {
     const w = work();
-    const values = ["\\\\.\\pipe\\x", "NUL", "\\\\unreachable-host\\share\\file.db"];
+    expect(seen(w, "mcp-server", "user", { ODD_PATH: "NUL" }).warnings).toEqual([]);
+    const listed = seen(w, "mcp-server", "user", { ODD_PATH: `https://x.test/a;${slash(w.root)}` });
+    expect(listed.warnings).toEqual([warningFor("variable ODD_PATH", slash(w.root))]);
+    const values = ["\\\\.\\pipe\\x", ...(process.platform === "win32" ? ["C:\\logs\\NUL"] : []), "\\\\unreachable-host\\share\\file.db"];
     for (const value of values) {
       const got = seen(w, "mcp-server", "user", { ODD_PATH: value });
       expect(got.warnings, value).toEqual([warningFor("variable ODD_PATH", slash(value).replace(/^\/\/\//, "//./"))]);

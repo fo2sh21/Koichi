@@ -70,6 +70,7 @@ export function codeSettingError(raw: unknown): string | null {
 export function isDeviceOrNetworkPath(text: string): boolean {
   if (/^(?:\\\\|\/\/)[A-Za-z0-9._$-]+[\\/][^\\/]+/.test(text)) return true;
   if (text.startsWith("/dev/")) return true;
+  if (process.platform !== "win32" || !/[\\/]/.test(text)) return false;
   for (const segment of text.split(/[\\/]/)) {
     if (!segment) continue;
     const base = segment.replace(/[ .]+$/, "").split(".")[0]!.toUpperCase();
@@ -225,7 +226,6 @@ export function envCandidates(value: string): { paths: string[]; unclosed: boole
     const trimmed = raw.trim();
     const t = trimmed.replace(/^(['"])(.*)\1$/, "$2");
     if (!t) return;
-    if (isWebUrl(t)) return;
     const wasQuoted = quoted || t !== trimmed;
     if (splitCommas && t.includes(",") && !isFileUrl(t)) {
       add(t, depth, wasQuoted, false);
@@ -242,6 +242,7 @@ export function envCandidates(value: string): { paths: string[]; unclosed: boole
         if (!wasQuoted) return;
       }
     }
+    if (isWebUrl(t)) return;
     const lua = luaTemplateFolder(t);
     if (lua !== null) out.add(lua);
     out.add(t);
