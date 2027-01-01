@@ -55,8 +55,21 @@ describe("parseDiagnostic", () => {
     expect(parseDiagnostic({ range: { start: { line: -1, character: 0 } }, severity: 1, message: "x" }, "a.ts")).toBeNull();
     expect(parseDiagnostic({ range: { start: { line: 0, character: 1.5 } }, severity: 1, message: "x" }, "a.ts")).toBeNull();
     expect(parseDiagnostic({ ...base, severity: 1, message: 5 }, "a.ts")).toBeNull();
-    expect(parseDiagnostic({ ...base, severity: 1, message: "x", code: { value: "X" } }, "a.ts")).toBeNull();
     expect(parseDiagnostic({ ...base, severity: 1, message: "x", source: 3 }, "a.ts")).toBeNull();
+    expect(parseDiagnostic({ ...base, severity: 1, message: "x", code: null, source: null }, "a.ts")).toEqual({
+      file: "a.ts",
+      line: 1,
+      column: 1,
+      severity: "error",
+      message: "x",
+    });
+    expect(parseDiagnostic({ ...base, severity: 1, message: "x", code: { value: "X" } }, "a.ts")).toEqual({
+      file: "a.ts",
+      line: 1,
+      column: 1,
+      severity: "error",
+      message: "x",
+    });
   });
 });
 

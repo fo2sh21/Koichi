@@ -43,13 +43,12 @@ export function parseDiagnostic(raw: unknown, file: string): Diagnostic | null {
   else return null;
   if (typeof raw.message !== "string") return null;
   let code: string | undefined;
-  if (raw.code !== undefined) {
+  if (raw.code !== undefined && raw.code !== null) {
     if (typeof raw.code === "string") code = raw.code.length > 0 ? raw.code : undefined;
     else if (typeof raw.code === "number" && Number.isFinite(raw.code)) code = String(raw.code);
-    else return null;
   }
   let source: string | undefined;
-  if (raw.source !== undefined) {
+  if (raw.source !== undefined && raw.source !== null) {
     if (typeof raw.source !== "string") return null;
     source = raw.source.length > 0 ? raw.source : undefined;
   }
