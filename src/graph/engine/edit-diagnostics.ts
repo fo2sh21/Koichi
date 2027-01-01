@@ -1,13 +1,14 @@
 import { extname } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
+import { defaultChooseServerCache, type ChooseServerCache } from "../../index/lsp/choose-cache.ts";
 import { formatDiagnostics } from "../../index/lsp/format.ts";
 import type { BaselineToken, FileChange, LspFailedEvent } from "../../index/lsp/manager-docs.ts";
 import { canonicalRoot } from "../../index/lsp/protocol.ts";
 import { isRowEnabled, serverRow } from "../../index/lsp/registry.ts";
-import { chooseServer } from "../../index/lsp/resolve.ts";
+import type { ChosenServer } from "../../index/lsp/resolve.ts";
 import { formatLspFailedWarning, type EngineLsp } from "../../runtime/lsp-home.ts";
 import { hashCanonicalPath, norm } from "../../tools/contracts.ts";
-import { decideLanguageServer } from "./language-server-ask.ts";
+import { cannotStartLanguageServer, decideLanguageServer } from "./language-server-ask.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -164,6 +165,39 @@ export function reportLspFileChanges(rc: RunContext, changes: readonly FileChang
   } catch {}
 }
 
+function sameArgs(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
+function hasLiveMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenServer): boolean {
+  const rootKey = norm(rootReal);
+  return lsp.manager.status().some(
+    (s) =>
+      s.name === chosen.row.name &&
+      norm(s.root) === rootKey &&
+      (s.state === "ready" || s.state === "starting" || s.state === "backoff") &&
+      s.file === chosen.server.file &&
+      sameArgs(s.args, chosen.server.args),
+  );
+}
+
+function resolveForAction(
+  lsp: EngineLsp,
+  ext: string,
+  rootReal: string,
+  cache: ChooseServerCache,
+): ChosenServer | null {
+  const env = lsp.env ?? process.env;
+  const ctx = { projectRoot: rootReal, env };
+  const lookup = cache.get(ext, lsp.config, ctx);
+  if (!lookup.chosen) return null;
+  if (lookup.fromCache && !hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) {
+    return cache.refresh(ext, lsp.config, ctx);
+  }
+  return lookup.chosen;
+}
+
 export async function beforeEditDiagnostics(
   rc: RunContext,
   input: {
@@ -171,19 +205,19 @@ export async function beforeEditDiagnostics(
     toolName: string;
     abs: string | undefined;
     ensureProposal: () => number;
+    cache?: ChooseServerCache;
   },
 ): Promise<EditDiagnosticsSnapshot | null> {
   try {
     const lsp = rc.opts.lsp;
-    if (!lsp || !rc.opts.stateDir || !input.abs) return null;
-    if (rc.currentCaller?.kind === "script" || rc.opts.heldReplay !== undefined) return null;
+    if (!lsp || !input.abs || rc.opts.heldReplay !== undefined) return null;
     if (!EDIT_TOOLS.has(input.toolName)) return null;
+    if (cannotStartLanguageServer(rc, lsp)) return null;
     const rootReal = canonicalRoot(rc.opts.projectRoot);
     stopDisabledServers(lsp, rootReal);
     const ext = extname(input.abs);
     if (!ext) return null;
-    const env = lsp.env ?? process.env;
-    const chosen = chooseServer(ext, lsp.config, { projectRoot: rootReal, env });
+    const chosen = resolveForAction(lsp, ext, rootReal, input.cache ?? defaultChooseServerCache);
     if (!chosen) return null;
     const decision = decideLanguageServer(rc, {
       nodeId: input.nodeId,
@@ -195,7 +229,7 @@ export async function beforeEditDiagnostics(
     });
     if (decision !== "start") return null;
     lsp.manager.touch({
-      server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir, ...(lsp.env ? { env: lsp.env } : {}) },
+      server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir!, ...(lsp.env ? { env: lsp.env } : {}) },
       root: rootReal,
       abs: input.abs,
     });
@@ -221,6 +255,7 @@ export async function afterEditDiagnostics(
     abs: string | undefined;
     output: unknown;
     ensureProposal: () => number;
+    cache?: ChooseServerCache;
   },
 ): Promise<unknown> {
   try {
@@ -235,13 +270,13 @@ export async function afterEditDiagnostics(
     }
 
     if (input.toolName === "read_file") {
-      if (byScript || rc.opts.heldReplay !== undefined || !input.abs) return input.output;
+      if (rc.opts.heldReplay !== undefined || !input.abs) return input.output;
+      if (cannotStartLanguageServer(rc, lsp)) return input.output;
       const rootReal = canonicalRoot(rc.opts.projectRoot);
       stopDisabledServers(lsp, rootReal);
       const ext = extname(input.abs);
       if (!ext) return input.output;
-      const env = lsp.env ?? process.env;
-      const chosen = chooseServer(ext, lsp.config, { projectRoot: rootReal, env });
+      const chosen = resolveForAction(lsp, ext, rootReal, input.cache ?? defaultChooseServerCache);
       if (!chosen) return input.output;
       const decision = decideLanguageServer(rc, {
         nodeId: input.nodeId,
@@ -275,8 +310,8 @@ export async function afterEditDiagnostics(
 
     if (byScript || !snap) return input.output;
     const rootReal = canonicalRoot(rc.opts.projectRoot);
-    const chosen = chooseServer(extname(snap.abs), lsp.config, { projectRoot: rootReal, env: lsp.env ?? process.env });
-    if (!chosen || chosen.row.name !== snap.serverName) {
+    const row = serverRow(snap.serverName);
+    if (!lsp.config.enabled || !row || !isRowEnabled(row, lsp.config)) {
       stopDisabledServers(lsp, rootReal);
       return input.output;
     }

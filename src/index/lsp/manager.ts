@@ -233,6 +233,8 @@ export class LspManager {
       consecutiveTimeouts: entry.consecutiveTimeouts,
       openDocs: entry.docs.size,
       inFlight: entry.inFlight,
+      file: entry.spec.resolved.file,
+      args: entry.spec.resolved.args,
       ...(entry.lastError === undefined ? {} : { lastError: entry.lastError }),
       ...(entry.client ? { mode: entry.client.mode } : {}),
       lastUsedAt: entry.lastUsedAt,

@@ -106,6 +106,18 @@ function permModeOf(rc: RunContext): PermMode {
   return "build";
 }
 
+export function cannotStartLanguageServer(rc: RunContext, lsp: EngineLsp): boolean {
+  const { opts } = rc;
+  if (!opts.stateDir) return true;
+  if (!lsp.trustedFolder) return true;
+  if (opts.mode === "plan") return true;
+  if (!lsp.config.enabled) return true;
+  if (rc.currentCaller?.kind === "script") return true;
+  const permMode = permModeOf(rc);
+  const cmdValue = opts.permissions?.table[permMode]?.cmd ?? DEFAULT_TABLE[permMode].cmd;
+  return cmdValue === "deny";
+}
+
 export function decideLanguageServer(
   rc: RunContext,
   input: {
@@ -118,16 +130,12 @@ export function decideLanguageServer(
   },
 ): LanguageServerDecision {
   const { opts } = rc;
+  if (cannotStartLanguageServer(rc, input.lsp)) return "never";
   if (!opts.stateDir) return "never";
-  if (!input.lsp.trustedFolder) return "never";
-  if (opts.mode === "plan") return "never";
-  if (!input.lsp.config.enabled) return "never";
   if (!isRowEnabled(input.row, input.lsp.config)) return "never";
-  if (rc.currentCaller?.kind === "script") return "never";
 
   const permMode = permModeOf(rc);
   const cmdValue = opts.permissions?.table[permMode]?.cmd ?? DEFAULT_TABLE[permMode].cmd;
-  if (cmdValue === "deny") return "never";
 
   const rootReal = canonicalRoot(opts.projectRoot);
   const item = languageServerOutsideItem(input.row.name, rootReal, input.resolved, input.lsp.definedIn);

@@ -66,6 +66,8 @@ export interface LspServerStatus {
   readonly consecutiveTimeouts: number;
   readonly openDocs: number;
   readonly inFlight: number;
+  readonly file?: string;
+  readonly args?: readonly string[];
   readonly lastError?: string;
   readonly mode?: "pull" | "push";
   readonly lastUsedAt: number;
