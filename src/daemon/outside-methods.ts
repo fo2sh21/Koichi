@@ -7,6 +7,7 @@ import { inspectItem } from "../outside/inspect.ts";
 import { withoutNameClashes, type OutsideItem } from "../outside/item.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { OutsideApproveParams, OutsideListParams, OutsideRemoveParams, type OutsideApprovalWire, type OutsideItemWire } from "../protocol/outside.ts";
+import { stopServersByName } from "../index/lsp/manager.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import { canonicalProjectDir } from "./project-access.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
@@ -186,7 +187,9 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
   if (method === "outside.remove") {
     const p = parsed(OutsideRemoveParams, params, method);
     if (limited) throw jsonRpcError(ERROR_CODES.forbidden_scope, "an approval counts in every folder, and this client is kept to some of them");
-    return { removed: approvals.remove(p.kind, p.name) };
+    const removed = approvals.remove(p.kind, p.name);
+    if (p.kind === "language-server") void stopServersByName(p.name, "revoked").catch(() => undefined);
+    return { removed };
   }
   throw Object.assign(new Error(`method not implemented: ${method}`), { code: METHOD_NOT_FOUND });
 }

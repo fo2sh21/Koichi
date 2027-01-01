@@ -489,6 +489,22 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     `${item.kind} ${redactor.text(item.name).text}`,
     `Defined in: ${definedIn} (${item.layer === "user" ? "your own settings" : "this project"})`,
   ];
+  if (item.kind === "language-server") {
+    const program = typeof item.settings["program"] === "string" ? item.settings["program"] : "";
+    const root = typeof item.settings["root"] === "string" ? item.settings["root"] : "";
+    const rawArgs = Array.isArray(item.settings["arguments"]) ? item.settings["arguments"].filter((a): a is string => typeof a === "string") : [];
+    if (program) lines.push(`Program: ${redactor.text(program).text}`);
+    if (rawArgs.length > 0) lines.push(`Arguments: ${rawArgs.map((arg) => word(redactor.arg(arg).text)).join(" ")}`);
+    if (root) lines.push(`Project folder: ${redactor.text(root).text}`);
+    if (seen && last && state === "changed") {
+      const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor, labelHidden));
+      lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
+    }
+    if (problem) lines.push(`Cannot start: ${redactProblem(problem, redactor)}`);
+    lines.push("It may run this project's build scripts and use the network on its own.");
+    const rendered = lines.map(plainLine);
+    return { state, ...(seen ? { hash: seen.hash } : {}), lines: rendered };
+  }
   for (const line of [...hookLines(item, redactor), ...whatRuns(item, seen, redactor)]) {
     lines.push(line.text);
     if (line.hidden) lines.push(hiddenWarning);

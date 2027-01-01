@@ -2953,7 +2953,8 @@
               "hook",
               "mcp-server",
               "skill",
-              "guide"
+              "guide",
+              "language-server"
             ],
             "type": "string"
           },
@@ -2996,7 +2997,8 @@
                   "hook",
                   "mcp-server",
                   "skill",
-                  "guide"
+                  "guide",
+                  "language-server"
                 ],
                 "type": "string"
               },
@@ -3059,7 +3061,8 @@
                     "hook",
                     "mcp-server",
                     "skill",
-                    "guide"
+                    "guide",
+                    "language-server"
                   ],
                   "type": "string"
                 },
@@ -3105,7 +3108,8 @@
                     "hook",
                     "mcp-server",
                     "skill",
-                    "guide"
+                    "guide",
+                    "language-server"
                   ],
                   "type": "string"
                 },
@@ -3153,7 +3157,8 @@
               "hook",
               "mcp-server",
               "skill",
-              "guide"
+              "guide",
+              "language-server"
             ],
             "type": "string"
           },

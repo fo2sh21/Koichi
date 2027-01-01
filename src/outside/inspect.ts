@@ -404,8 +404,32 @@ function readScriptFile(rawPath: string, item: OutsideItem): { text: string; dig
   }
 }
 
+function inspectLanguageServer(item: OutsideItem): Inspected {
+  const root = item.settings["root"];
+  const program = item.settings["program"];
+  const rawArgs = item.settings["arguments"];
+  if (typeof root !== "string" || root.length === 0) {
+    throw new OutsideItemError(`language-server ${item.name} is missing its project folder`);
+  }
+  if (typeof program !== "string" || program.length === 0) {
+    throw new OutsideItemError(`language-server ${item.name} is missing its program`);
+  }
+  if (!Array.isArray(rawArgs) || !rawArgs.every((a) => typeof a === "string")) {
+    throw new OutsideItemError(`language-server ${item.name} has invalid arguments`);
+  }
+  const parts: Record<string, string> = {
+    server: sha256Hex(item.name),
+    root: sha256Hex(root),
+    program: sha256Hex(program),
+    arguments: sha256Hex(canonical(rawArgs)),
+  };
+  const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: "user", parts }));
+  return { hash, codeHash: hash, parts, pins: [], warnings: [] };
+}
+
 /** Reads the item as it is on disk now. The approval, the start and the card all use this one answer. */
 export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected {
+  if (item.kind === "language-server") return inspectLanguageServer(item);
   const parts: Record<string, string> = {};
   const codeKeys = new Set<string>();
   let pins: string[] = [];

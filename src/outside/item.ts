@@ -1,4 +1,4 @@
-export const OUTSIDE_KINDS = ["hook", "mcp-server", "skill", "guide"] as const;
+export const OUTSIDE_KINDS = ["hook", "mcp-server", "skill", "guide", "language-server"] as const;
 export type OutsideKind = (typeof OUTSIDE_KINDS)[number];
 
 /** `local` is the project's own config.local.json: it lives in the project folder, so it is trusted no more than the project. */
@@ -34,7 +34,7 @@ export interface ItemSource {
 export class OutsideItemError extends Error {}
 
 export const OUTSIDE_ITEM_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const OUTSIDE_NAME_MAX: Readonly<Record<OutsideKind, number>> = { "mcp-server": 32, skill: 64, hook: 64, guide: 64 };
+export const OUTSIDE_NAME_MAX: Readonly<Record<OutsideKind, number>> = { "mcp-server": 32, skill: 64, hook: 64, guide: 64, "language-server": 64 };
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const REFERENCE = /\$\{([^}]*)\}/g;
@@ -153,6 +153,7 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
   if (source.layer !== "user") {
     if (!source.projectRoot) fail("a project item needs its project folder");
     if (kind === "guide") fail("a project cannot set up a guide program");
+    if (kind === "language-server") fail("a project cannot set up a language server");
     if (kind === "hook" && typeof raw["job"] === "string" && raw["job"].trim().toLowerCase() === "auto-approve") {
       fail("a project cannot set up an auto-approve hook");
     }

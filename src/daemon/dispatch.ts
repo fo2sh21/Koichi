@@ -19,6 +19,7 @@ import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
+import { stopServersByName } from "../index/lsp/manager.ts";
 import { handleOutsideMethod, type OutsideItemSource } from "./outside-methods.ts";
 import { handleSkillsMethod } from "./skills-methods.ts";
 import { assertProjectAccess } from "./project-access.ts";
@@ -129,11 +130,18 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleSkillsMethod(method, params, ctx, { stateDir: opts.stateDir, catalog: opts.catalog, db: opts.db, sessions: opts.sessions });
       }
       if (method.startsWith("outside.")) {
-        return handleOutsideMethod(method, params, ctx, {
+        const res = handleOutsideMethod(method, params, ctx, {
           approvals: outsideApprovals,
           stateDir: opts.stateDir,
           ...(opts.outsideItems ? { outsideItems: opts.outsideItems } : {}),
         });
+        if (method === "outside.remove") {
+          const p = params as { kind?: unknown; name?: unknown } | undefined;
+          if (p?.kind === "language-server" && typeof p.name === "string") {
+            await stopServersByName(p.name, "revoked");
+          }
+        }
+        return res;
       }
       if (method === "files.write") {
         const p = params as { sessionId?: string; projectRoot?: string };
