@@ -146,10 +146,13 @@ After an edit (`write_file`, `edit_file`, `hashline_edit`), Koichi can ask a lan
 | key | default | effect |
 |---|---|---|
 | `codeGraph.lsp.enabled` | on | Turns language server diagnostics on or off. |
+| `codeGraph.lsp.maxServers` | no limit | Most language servers that may run at once: a whole number of 1 or more. User config only; a bad value warns and is ignored. |
 | `codeGraph.lsp.servers.<name>.enabled` | on for tested servers | Turns one server on or off. Untested servers stay off until enabled in your user config. |
 | `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. For TypeScript, name `tsc.exe` or `tsc.js` itself (version 7 or newer), not `node` with a script, because Koichi reads the version from the named program. |
 
-A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning. If your user config sets `codeGraph.enabled` to `false`, project and local files cannot turn language servers back on.
+By default Koichi has no limit on how many language servers run, and stops each one after 10 minutes idle. If `codeGraph.lsp.maxServers` is set and a new server would go over it, Koichi stops the least recently used idle server (unused for at least a minute); if none can be stopped, the new server waits.
+
+A project or local config file may only turn language servers off; `command`, `maxServers` and `enabled: true` in project or local files are ignored with a warning. If your user config sets `codeGraph.enabled` to `false`, project and local files cannot turn language servers back on.
 
 Language servers never start in untrusted folders, in plan mode, or when the `cmd` permission row is `deny`. In build mode (or when `cmd` is `ask`/`review`), Koichi asks once with a non-blocking approval card and lets the edit finish. `koichi outside list`, `koichi outside approve language-server <name>`, and `koichi outside remove language-server <name>` manage approvals, and `koichi doctor env` reports server status without starting any server.
 
