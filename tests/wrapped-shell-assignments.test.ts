@@ -52,6 +52,8 @@ describe("wrapped shell variable assignments are not paths", () => {
       `sh -c "export A=b && cat ${key}"`,
       `sh -c "export A=$(cat ${key})"`,
       `sh -c "A=1 < ${key}"`,
+      `sh -c "${key}"`,
+      `powershell -Command "gc -Path:${key}"`,
     ];
     for (const command of refused) {
       const db = openLog(":memory:");
