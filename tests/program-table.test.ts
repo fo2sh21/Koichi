@@ -8,6 +8,7 @@ import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import type { ConnectionContext } from "../src/daemon/connection.ts";
 import { createDispatcher, type DispatcherOptions } from "../src/daemon/dispatch.ts";
 import { Fanout } from "../src/daemon/fanout.ts";
+import { isHumanOnlyAsk } from "../src/daemon/sessions/provenance.ts";
 import { SessionStore, type ActiveTurn, type PendingAsk } from "../src/daemon/sessions/store.ts";
 import { outsideApprovalsPath } from "../src/outside/approvals.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
@@ -242,7 +243,6 @@ function writeHomeSkill(env: Env): string {
 }
 
 const ROWS: Row[] = [
-  askRow("human-only ask: graph ask node", { kind: "ask_node" }),
   askRow("human-only ask: self_config", { kind: "amendment", tool: "write_file", effectiveEffectClass: "self_config" }),
   askRow("human-only ask: persistent_effect", { kind: "amendment", tool: "run_cmd", effectiveEffectClass: "persistent_effect" }),
   askRow("human-only ask: outside root", { kind: "tool", tool: "write_file", askScope: "outside_root" }),
@@ -343,6 +343,9 @@ const ROWS: Row[] = [
 ];
 
 describe("person-only action table", () => {
+  test("a graph ask node ask is human-only", () => {
+    expect(isHumanOnlyAsk({ askId: "a1", argHash: "h1", proposalEventId: 0, kind: "ask_node" })).toBe(true);
+  });
   for (const row of ROWS) {
     test(row.name, async () => {
       for (const actor of ACTORS) {
