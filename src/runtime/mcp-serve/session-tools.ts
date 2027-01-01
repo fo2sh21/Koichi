@@ -133,6 +133,22 @@ function notAccepted(what: string, outcome?: string): Error {
   return new Error(`${what} was not accepted (${outcome ?? "no longer open"}); it may already be answered`);
 }
 
+async function waitQuestionGone(connection: DaemonConnection, tracker: SessionTracker, askId: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    if (tracker.view.question(askId) === undefined) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return;
+    try {
+      connection.assertTrackerLive(tracker);
+      await connection.waitForEvent(tracker, remaining);
+    } catch {
+      return;
+    }
+    await new Promise<void>((resolveTick) => setImmediate(resolveTick));
+  }
+}
+
 export async function startRun(
   connection: DaemonConnection,
   input: { prompt: string; projectRoot: string; mode?: "plan" | "build" | "smart" | "auto"; model?: string; waitSeconds?: number },
@@ -243,6 +259,7 @@ export async function answerQuestion(
       answer: input.answer,
     });
     if (res.accepted !== true) throw notAccepted(`question ${input.askId}`, res.outcome);
+    await waitQuestionGone(connection, tracker, input.askId);
     return { sessionId: input.sessionId, askId: input.askId, accepted: true };
   }
   if (input.argHash === undefined || input.argHash.length === 0) {
@@ -266,6 +283,7 @@ export async function answerQuestion(
     ...(input.reason !== undefined ? { reason: input.reason } : {}),
   });
   if (res.accepted !== true) throw notAccepted(`question ${input.askId}`, res.outcome);
+  await waitQuestionGone(connection, tracker, input.askId);
   return { sessionId: input.sessionId, askId: input.askId, accepted: true };
 }
 

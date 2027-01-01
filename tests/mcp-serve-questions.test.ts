@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectLocal } from "../src/client/index.ts";
+import type { DaemonConnection, SessionTracker } from "../src/runtime/mcp-serve/daemon.ts";
+import { answerQuestion } from "../src/runtime/mcp-serve/session-tools.ts";
+import { foldEvents } from "../src/runtime/mcp-serve/session-view.ts";
 import { scripted } from "./scripted-provider.ts";
 import { data, errorText, setupServe } from "./mcp-serve-harness.ts";
 
@@ -130,6 +133,42 @@ describe("mcp-serve questions", () => {
     } finally {
       await h.cleanup();
     }
+  });
+
+  test("answer waits for a late ask.resolved event to clear the question", async () => {
+    async function runCase(ask: Record<string, unknown>, input: Record<string, unknown>, respondMethod: string): Promise<void> {
+      const view = foldEvents([
+        { type: "turn.started", turnId: "t1", mode: "build", model: "m" },
+        { ...ask, type: "ask.opened", askId: "p1", turnId: "t1" } as any,
+      ]);
+      const tracker: SessionTracker = { sessionId: "s1", generation: 1, view, caughtUp: true, error: null, waiters: new Set(), version: 0 };
+      let waits = 0;
+      let replied = false;
+      const connection = {
+        async ensureSession() {
+          return tracker;
+        },
+        async request(method: string) {
+          if (method !== respondMethod) throw new Error(`unexpected method ${method}`);
+          return { accepted: true };
+        },
+        async waitForEvent() {
+          waits += 1;
+          if (!replied) {
+            replied = true;
+            view.apply({ type: "ask.resolved", askId: "p1", decision: "approved", by: { clientId: "c1", kind: "human" } });
+            tracker.version += 1;
+          }
+        },
+        assertTrackerLive() {},
+      } as unknown as DaemonConnection;
+      const out = await answerQuestion(connection, { sessionId: "s1", askId: "p1", ...input } as any);
+      expect(out.accepted).toBe(true);
+      expect(waits).toBe(1);
+      expect(view.question("p1")).toBeUndefined();
+    }
+    await runCase({ kind: "ask_user", title: "Pick?", choices: ["A", "B"] }, { answer: "A" }, "askUser.respond");
+    await runCase({ kind: "tool", title: "Run echo", tool: "run_cmd", argHash: "hash-1" }, { argHash: "hash-1", decision: "once" }, "approvals.respond");
   });
 
   test("a question answered by the user meanwhile is seen as finished", async () => {
