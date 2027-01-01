@@ -478,4 +478,39 @@ describe("LspManager", () => {
     mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull"]), root: r2.root, abs: f2 });
     await waitFor(() => mgr.status()[0]?.root.toLowerCase() === r2.root.toLowerCase() && mgr.status()[0]?.state === "ready");
   });
+
+  test("stops and restarts a server silent for hangMs after 3 consecutive timeouts", async () => {
+    const clock = new FakeClock();
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "const a = 1;\n");
+
+    const mgr = makeManager({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      beforeTimeoutMs: 60,
+      consecutiveTimeoutLimit: 3,
+      hangMs: 60_000,
+      backoffMs: () => 25,
+    });
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", "--hang-after-init"]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(mgr.status()[0]?.consecutiveTimeouts).toBe(3);
+
+    clock.advance(59_000);
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(mgr.status()[0]?.state).toBe("ready");
+
+    clock.advance(1_000);
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    await waitFor(() => mgr.status()[0]?.lastError === "stopped answering");
+    expect(mgr.status()[0]?.restarts).toBe(1);
+    clock.advance(25);
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+  });
 });

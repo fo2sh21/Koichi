@@ -38,6 +38,7 @@ export interface LspClientOptions {
   readonly maxDiagnosticsPerFile?: number;
   readonly onExit?: (reason: string) => void;
   readonly onAnswered?: () => void;
+  readonly onOutput?: () => void;
   readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
 }
 
@@ -73,6 +74,7 @@ export class LspClient {
   private readonly maxDiagnosticsPerFile: number;
   private readonly shutdownTimeoutMs: number;
   private readonly onAnswered?: () => void;
+  private readonly onOutput?: () => void;
   private readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
   private readonly pending = new Map<number, PendingRequest>();
   private nextId = 0;
@@ -88,6 +90,7 @@ export class LspClient {
     this.maxDiagnosticsPerFile = opts.maxDiagnosticsPerFile ?? MAX_DIAGNOSTICS_PER_FILE;
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     this.onAnswered = opts.onAnswered;
+    this.onOutput = opts.onOutput;
     this.onPush = opts.onPush;
     this.reader = new LspFrameReader(opts.maxFrameBytes ?? MAX_FRAME_BYTES);
     const cwd = join(opts.stateDir, "lsp-cwd");
@@ -344,6 +347,7 @@ export class LspClient {
   }
 
   private handleOutput(chunk: Buffer): void {
+    this.onOutput?.();
     let messages: unknown[];
     try {
       messages = this.reader.push(chunk);

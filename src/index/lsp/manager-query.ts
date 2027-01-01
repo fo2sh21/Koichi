@@ -20,7 +20,29 @@ export interface QueryConfig {
   readonly beforeTimeoutMs: number;
   readonly afterTimeoutMs: number;
   readonly timeoutLimit: number;
+  readonly hangMs: number;
   readonly nextTokenId: () => number;
+}
+
+function recordTimeout(entry: ServerEntry, nowMs: number): void {
+  if (entry.firstTimeoutAt === null) entry.firstTimeoutAt = nowMs;
+  entry.consecutiveTimeouts++;
+}
+
+function resetTimeouts(entry: ServerEntry): void {
+  entry.consecutiveTimeouts = 0;
+  entry.firstTimeoutAt = null;
+}
+
+function checkSkippedOrHung(cfg: QueryConfig, entry: ServerEntry, client: LspClient, editedAbs: string): boolean {
+  if (entry.consecutiveTimeouts < cfg.timeoutLimit) return false;
+  const silentSince = Math.max(entry.firstTimeoutAt ?? cfg.now(), entry.lastOutputAt);
+  if (cfg.now() - silentSince >= cfg.hangMs) {
+    void client.forceStop("stopped answering").catch(() => undefined);
+    return true;
+  }
+  client.probeDiagnostic(editedAbs);
+  return true;
 }
 
 export function prepareEdited(
@@ -49,10 +71,7 @@ export async function runBefore(
 ): Promise<BaselineToken | null> {
   const synced = prepareEdited(entry, client, loc.rel, loc.absReal, cfg.now());
   if (!synced) return null;
-  if (entry.consecutiveTimeouts >= cfg.timeoutLimit) {
-    client.probeDiagnostic(synced.doc.abs);
-    return null;
-  }
+  if (checkSkippedOrHung(cfg, entry, client, synced.doc.abs)) return null;
   const deadline = cfg.now() + cfg.beforeTimeoutMs;
   const editedRes = await client.diagnosticsFor(synced.doc.abs, {
     timeoutMs: Math.max(0, deadline - cfg.now()),
@@ -61,11 +80,11 @@ export async function runBefore(
     allowCachedPush: !synced.changed,
   });
   if (editedRes.status === "timeout") {
-    entry.consecutiveTimeouts++;
+    recordTimeout(entry, cfg.now());
     return null;
   }
   if (editedRes.status !== "ok") return null;
-  entry.consecutiveTimeouts = 0;
+  resetTimeouts(entry);
   const byFile = new Map<string, { content: string; diagnostics: Diagnostic[] }>();
   const docVersions = new Map<string, number>();
   byFile.set(synced.doc.rel, { content: synced.doc.text, diagnostics: [...editedRes.diagnostics] });
@@ -107,10 +126,7 @@ export async function runAfter(
 ): Promise<NewDiagnosticsResult | null> {
   const synced = prepareEdited(entry, client, loc.rel, loc.absReal, cfg.now());
   if (!synced) return null;
-  if (entry.consecutiveTimeouts >= cfg.timeoutLimit) {
-    client.probeDiagnostic(synced.doc.abs);
-    return null;
-  }
+  if (checkSkippedOrHung(cfg, entry, client, synced.doc.abs)) return null;
   const deadline = cfg.now() + cfg.afterTimeoutMs;
   const editedRes = await client.diagnosticsFor(synced.doc.abs, {
     timeoutMs: Math.max(0, deadline - cfg.now()),
@@ -119,11 +135,11 @@ export async function runAfter(
     allowCachedPush: !synced.changed && synced.doc.text === token.editedContent,
   });
   if (editedRes.status === "timeout") {
-    entry.consecutiveTimeouts++;
+    recordTimeout(entry, cfg.now());
     return null;
   }
   if (editedRes.status !== "ok") return null;
-  entry.consecutiveTimeouts = 0;
+  resetTimeouts(entry);
   const baseEdited = token.byFile.get(synced.doc.rel);
   if (!baseEdited) return null;
   const beforeAll: Diagnostic[] = [...baseEdited.diagnostics];

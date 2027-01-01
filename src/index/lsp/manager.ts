@@ -52,6 +52,7 @@ const DEFAULT_START_LIMIT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 500;
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_EVICT_AFTER_MS = 60_000;
+const DEFAULT_HANG_MS = 60_000;
 const DEFAULT_MAX_RESTARTS = 3;
 const DEFAULT_TIMEOUT_LIMIT = 3;
 
@@ -106,6 +107,7 @@ export class LspManager {
       beforeTimeoutMs: opts.beforeTimeoutMs ?? DEFAULT_BEFORE_TIMEOUT_MS,
       afterTimeoutMs: opts.afterTimeoutMs ?? DEFAULT_AFTER_TIMEOUT_MS,
       timeoutLimit: opts.consecutiveTimeoutLimit ?? DEFAULT_TIMEOUT_LIMIT,
+      hangMs: opts.hangMs ?? DEFAULT_HANG_MS,
       nextTokenId: () => ++this.nextTokenId,
     };
   }
@@ -134,6 +136,8 @@ export class LspManager {
           docs: new Map(),
           restarts: this.restartCounts.get(key) ?? 0,
           consecutiveTimeouts: 0,
+          firstTimeoutAt: null,
+          lastOutputAt: this.now(),
           inFlight: 0,
           lastUsedAt: this.now(),
           intentionalStop: false,
@@ -286,6 +290,9 @@ export class LspManager {
   }
 
   private spawnClient(entry: ServerEntry): void {
+    entry.consecutiveTimeouts = 0;
+    entry.firstTimeoutAt = null;
+    entry.lastOutputAt = this.now();
     let client: LspClient;
     try {
       client = new LspClient({
@@ -296,7 +303,13 @@ export class LspManager {
         env: entry.spec.env,
         startLimitMs: this.startLimitMs,
         shutdownTimeoutMs: this.shutdownTimeoutMs,
-        onAnswered: () => { entry.consecutiveTimeouts = 0; },
+        onAnswered: () => {
+          entry.consecutiveTimeouts = 0;
+          entry.firstTimeoutAt = null;
+        },
+        onOutput: () => {
+          entry.lastOutputAt = this.now();
+        },
         onExit: (reason) => this.handleExit(entry, client, reason),
       });
     } catch (err) {

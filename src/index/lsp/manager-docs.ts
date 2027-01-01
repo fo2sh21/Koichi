@@ -88,6 +88,7 @@ export interface LspManagerOptions {
   readonly shutdownTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
   readonly evictAfterMs?: number;
+  readonly hangMs?: number;
   readonly maxRestarts?: number;
   readonly backoffMs?: (attempt: number) => number;
   readonly consecutiveTimeoutLimit?: number;
@@ -115,6 +116,8 @@ export interface ServerEntry {
   docs: Map<string, TrackedDoc>;
   restarts: number;
   consecutiveTimeouts: number;
+  firstTimeoutAt: number | null;
+  lastOutputAt: number;
   inFlight: number;
   lastUsedAt: number;
   lastError?: string;
