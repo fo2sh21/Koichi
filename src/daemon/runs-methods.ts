@@ -19,10 +19,12 @@ import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import { collectSessionTurnRuns, canonicalProjectDir, isInsideProjects, isSessionTurnRun, recordRunProject, runStartedMeta } from "./project-access.ts";
 import { requireApproveScope } from "./sessions/methods.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
+import { activeTurnCount, assertRunLimit } from "./run-limit.ts";
 
 interface GraphRunEntry {
   controller: AbortController;
   settled: Promise<unknown>;
+  clientId?: string;
 }
 
 const registries = new WeakMap<object, Map<string, GraphRunEntry>>();
@@ -52,6 +54,14 @@ function registryFor(db: object): Map<string, GraphRunEntry> {
     registries.set(db, reg);
   }
   return reg;
+}
+
+export function countActiveGraphRuns(db: object, clientId: string): number {
+  let count = 0;
+  for (const entry of registryFor(db).values()) {
+    if (entry.clientId === clientId) count++;
+  }
+  return count;
 }
 
 export const TERMINAL_RUN_STATUSES = new Set(["succeeded", "failed", "cancelled", "timed_out", "interrupted", "done_unverified"]);
@@ -102,6 +112,10 @@ async function handleRunsStart(
   if (!canonicalRoot) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `projectRoot must be an existing absolute directory: ${String(p.projectRoot)}`);
   }
+  if (ctx.client?.maxRuns !== undefined) {
+    const clientId = ctx.client.clientId;
+    assertRunLimit(ctx.client, activeTurnCount(opts.sessions, clientId) + countActiveGraphRuns(opts.db, clientId));
+  }
   const setup = resolveGraphRunSetup({
     catalog: opts.catalog,
     mode: p.mode,
@@ -149,7 +163,7 @@ async function handleRunsStart(
   if (mcp) runMcpsFor(opts.db).add(mcp);
   const pending = runGraph(opts.db, runId, manifest, { ...setup.execOpts, signal: controller.signal });
   const graphRuns = registryFor(opts.db);
-  graphRuns.set(runId, { controller, settled: pending.then(
+  graphRuns.set(runId, { controller, ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}), settled: pending.then(
     () => undefined,
     () => undefined,
   ) });

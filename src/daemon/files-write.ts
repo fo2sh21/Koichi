@@ -9,6 +9,8 @@ import { clientReadHash } from "./client-reads.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ActiveTurn } from "./sessions/store.ts";
 import { assertNotBusy, logTurnEnded, requireSession, settleTurn, turnExecBase, type SessionDeps } from "./sessions/turns.ts";
+import { countActiveGraphRuns } from "./runs-methods.ts";
+import { activeTurnCount, assertRunLimit } from "./run-limit.ts";
 
 function askError(askId: string): Error {
   return Object.assign(jsonRpcError(ERROR_CODES.invalid_state, `awaiting approval ${askId}`), { data: { askId } });
@@ -33,13 +35,17 @@ export async function handleFilesWrite(
   params: unknown,
   ctx: ConnectionContext,
   deps: SessionDeps,
-  _opts: DispatcherOptions,
+  opts: DispatcherOptions,
 ): Promise<unknown> {
   const parsed = FilesWriteParams.safeParse(params);
   if (!parsed.success) throw jsonRpcError(ERROR_CODES.invalid_params, `invalid files.write params: ${parsed.error.message}`);
   const session = requireSession(deps, parsed.data.sessionId);
   assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
+  if (ctx.client?.maxRuns !== undefined) {
+    const clientId = ctx.client.clientId;
+    assertRunLimit(ctx.client, activeTurnCount(deps.sessions, clientId) + countActiveGraphRuns(opts.db, clientId));
+  }
   const checked = checkReadPath({ path: parsed.data.path }, session.projectRoot, { stateDir: deps.stateDir });
   const seenHash = "abs" in checked ? clientReadHash(deps.db, session.sessionId, ctx, checked.abs) : undefined;
   const begun = deps.sessions.beginTurn(session.sessionId, { fileOp: true });
@@ -54,6 +60,7 @@ export async function handleFilesWrite(
     runId,
     controller,
     phase: "running",
+    ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}),
     pendingAsk: null,
     execBase: { ...turnExecBase(deps, session), turnCheckpoint: true, enforceReadSet: true, approvePlan: true },
     settled: Promise.resolve(),

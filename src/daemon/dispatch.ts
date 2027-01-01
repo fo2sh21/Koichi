@@ -29,7 +29,8 @@ import { assertProjectAccess } from "./project-access.ts";
 import { handleDiffGet } from "./diff.ts";
 import { handleFilesRead } from "./files-read.ts";
 import { handleFilesWrite } from "./files-write.ts";
-import { closeAllRunMcpSets, handleRunsMethod } from "./runs-methods.ts";
+import { closeAllRunMcpSets, countActiveGraphRuns, handleRunsMethod } from "./runs-methods.ts";
+import { activeTurnCount, assertRunLimit } from "./run-limit.ts";
 
 export { jsonRpcError } from "./sessions/errors.ts";
 
@@ -77,6 +78,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
     outsideLauncher,
     ...(opts.providerFactory ? { providerFactory: opts.providerFactory } : {}),
   };
+  function assertStartAllowed(ctx: ConnectionContext): void {
+    const client = ctx.client;
+    if (client?.maxRuns === undefined) return;
+    assertRunLimit(client, activeTurnCount(opts.sessions, client.clientId) + countActiveGraphRuns(opts.db, client.clientId));
+  }
   function track(connectionId: string, sessionId: string, subId: number): void {
     let bySession = owned.get(connectionId);
     if (!bySession) {
@@ -170,7 +176,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         if (p.text.startsWith("//")) {
           const rec = requireSession(deps, p.sessionId);
           if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-          const runId = startTurn(deps, p.sessionId, p.text.slice(1), promptOrigin(ctx), undefined, program);
+          assertStartAllowed(ctx);
+          const runId = startTurn(deps, p.sessionId, p.text.slice(1), promptOrigin(ctx), undefined, program, ctx.client?.clientId);
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
           return { disposition: "started", turnId: runId };
         }
@@ -180,7 +187,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
             const { undoLift, ...skillCall } = out.skillCall;
             let runId: string | null = null;
             try {
-              runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), skillCall, program);
+              assertStartAllowed(ctx);
+              runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), skillCall, program, ctx.client?.clientId);
             } finally {
               if (!runId) undoLift?.();
             }
@@ -191,7 +199,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
         const rec = requireSession(deps, p.sessionId);
         if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-        const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program);
+        assertStartAllowed(ctx);
+        const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program, ctx.client?.clientId);
         if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
         return { disposition: "started", turnId: runId };
       }
@@ -209,7 +218,8 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
         const program = actingProgram(ctx.client);
         if (!rec.turn) {
-          const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program);
+          assertStartAllowed(ctx);
+          const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program, ctx.client?.clientId);
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
         } else if (p.text.trim().length > 0) {
           rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx), ...(program !== undefined ? { program } : {}) });

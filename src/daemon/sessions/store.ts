@@ -61,6 +61,7 @@ export interface ActiveTurn {
   runId: string;
   controller: AbortController;
   phase: "running" | "waiting" | "resuming";
+  clientId?: string;
   pendingAsk: PendingAsk | null;
   execBase: GraphExecutorOptions;
   needsExecBase?: boolean;

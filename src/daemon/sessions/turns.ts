@@ -424,7 +424,9 @@ export function settleTurn(deps: SessionDeps, session: SessionRecord, runId: str
   const restored = restoreUnsent(deps, session, turn);
   if (!restored && outcome.status !== "interrupted") {
     try {
-      if (!drainHeld(deps, session) && session.steerQueue.length > 0) startTurn(deps, session.sessionId, "");
+      if (!drainHeld(deps, session) && session.steerQueue.length > 0) {
+        startTurn(deps, session.sessionId, "", undefined, undefined, undefined, turn.clientId);
+      }
     } catch (e) {
       console.error(`follow-up turn failed for ${session.sessionId}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -532,6 +534,7 @@ export function startTurn(
   extraOrigin: PromptOrigin = "human",
   skillCall?: { name: string; args?: string },
   extraProgram?: string,
+  ownerClientId?: string,
 ): string | null {
   const session = requireSession(deps, sessionId);
   assertNotBusy(session);
@@ -554,7 +557,16 @@ export function startTurn(
   session.pendingCompact = false;
   const runId = begun.runId;
   const controller = new AbortController();
-  const turn: ActiveTurn = { runId, controller, phase: "running", pendingAsk: null, execBase, unsent, settled: Promise.resolve() };
+  const turn: ActiveTurn = {
+    runId,
+    controller,
+    phase: "running",
+    pendingAsk: null,
+    execBase,
+    unsent,
+    settled: Promise.resolve(),
+    ...(ownerClientId !== undefined ? { clientId: ownerClientId } : {}),
+  };
   session.turn = turn;
   const notes = [turnRewindMemory(deps, sessionId, runId, begun), heldNote(deps, session, runId)].filter((n) => n !== undefined);
   const memory = notes.length > 0 ? notes.join("\n\n") : undefined;
