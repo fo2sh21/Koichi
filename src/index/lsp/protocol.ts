@@ -78,16 +78,36 @@ export function uriToAllowedFile(
   uri: string,
   rootReal: string,
   floor: (abs: string) => boolean,
+  canonicalize: (abs: string) => string = safeCanonicalAbs,
 ): { rel: string; key: string } | null {
   if (typeof uri !== "string" || !/^file:/i.test(uri)) return null;
-  let absPath: string;
+  let url: URL;
   try {
-    absPath = resolve(fileURLToPath(uri));
+    url = new URL(uri);
   } catch {
     return null;
   }
-  const real = safeCanonicalAbs(absPath);
-  if (!containedIn(rootReal, real) || !containedIn(rootReal, absPath)) return null;
+  if (url.protocol !== "file:") return null;
+  const host = url.hostname;
+  if (host !== "" && host.toLowerCase() !== "localhost") return null;
+  if (url.pathname.startsWith("//") || url.pathname.startsWith("\\\\") || url.pathname.startsWith("/\\")) return null;
+  let rawPath: string;
+  try {
+    rawPath = fileURLToPath(url);
+  } catch {
+    return null;
+  }
+  if (rawPath.startsWith("//") || rawPath.startsWith("\\\\")) return null;
+  let absPath: string;
+  try {
+    absPath = resolve(rawPath);
+  } catch {
+    return null;
+  }
+  if (absPath.startsWith("//") || absPath.startsWith("\\\\")) return null;
+  if (!containedIn(rootReal, absPath)) return null;
+  const real = canonicalize(absPath);
+  if (!containedIn(rootReal, real)) return null;
   const relRaw = relative(rootReal, real);
   if (relRaw === "" || relRaw.startsWith("..") || relRaw.includes(`..${sep}`)) return null;
   const parts = relRaw.split(sep);

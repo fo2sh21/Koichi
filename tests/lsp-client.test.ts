@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ALLOWED_LSP_METHODS, LspClient } from "../src/index/lsp/client.ts";
+import { uriToAllowedFile } from "../src/index/lsp/protocol.ts";
 
 const FAKE_SERVER = resolve(import.meta.dir, "fixtures", "lsp", "fake-server.mjs");
 const temps: string[] = [];
@@ -257,6 +258,38 @@ describe("LspClient", () => {
     } finally {
       await client2.close();
     }
+  });
+
+  test("refuses remote hosts, device paths, and outside files without touching the disk", () => {
+    const { root, aux } = makeTemp();
+    const inside = join(root, "a.ts");
+    const outside = join(aux, "a.ts");
+    writeFileSync(inside, "const a = 1;\n");
+    writeFileSync(outside, "const a = 1;\n");
+    const rootReal = realpathSync(root);
+    const calls: string[] = [];
+    const record = (abs: string): string => {
+      calls.push(abs);
+      return abs;
+    };
+    const floor = () => false;
+    const refused = [
+      "file://evil.example/share/a.ts",
+      "file:////evil.example/share/a.ts",
+      "file:////host/share/x",
+      "file:///\\\\?\\C:\\a.ts",
+      "file:///%5C%5C%3F%5CC:%5Ca.ts",
+      "file:///\\\\.\\pipe\\x",
+      pathToFileURL(outside).href,
+    ];
+    for (const uri of refused) {
+      expect(uriToAllowedFile(uri, rootReal, floor, record)).toBeNull();
+    }
+    expect(calls).toEqual([]);
+    const allowed = uriToAllowedFile(pathToFileURL(inside).href, rootReal, floor, record);
+    expect(allowed?.rel).toBe("a.ts");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.toLowerCase()).toBe(inside.toLowerCase());
   });
 
   test("stops server on garbage frame, huge frame, and >2000 diagnostics flood", async () => {
