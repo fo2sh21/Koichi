@@ -201,6 +201,7 @@ const PROCESS_SIGNAL_TARGET: SignalCleanupTarget = {
 export function installSignalCleanup(
   close: () => Promise<void>,
   target: SignalCleanupTarget = PROCESS_SIGNAL_TARGET,
+  beforeClose?: () => void,
 ): () => void {
   const handlers = new Map<"SIGINT" | "SIGTERM", () => void>();
   let stopping = false;
@@ -211,6 +212,9 @@ export function installSignalCleanup(
   const onSignal = (signal: "SIGINT" | "SIGTERM"): void => {
     if (stopping) return;
     stopping = true;
+    try {
+      beforeClose?.();
+    } catch {}
     void Promise.resolve()
       .then(close)
       .catch(() => undefined)
@@ -242,9 +246,12 @@ export async function runWithHooksCleanup<T>(
     opts?.lsp?.config.enabled === true ? (opts.closeLanguageServers ?? closeLanguageServers) : undefined;
   if (!hooks) {
     if (!closeServers) return fn(undefined);
-    const remove = installSignalCleanup(closeServers);
+    const controller = new AbortController();
+    const remove = installSignalCleanup(closeServers, opts?.signalTarget ?? PROCESS_SIGNAL_TARGET, () => {
+      controller.abort();
+    });
     try {
-      return await fn(undefined);
+      return await fn(controller.signal);
     } finally {
       remove();
     }
