@@ -102,7 +102,7 @@ function computeDiagnostics(uri, text) {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const match = /BAD:([^\r\n]+)/.exec(line);
+    const match = /\bBAD:([^\r\n]+)/.exec(line);
     if (match) {
       diags.push({
         range: { start: { line: i, character: Math.max(0, match.index) }, end: { line: i, character: line.length } },

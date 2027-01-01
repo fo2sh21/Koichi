@@ -513,4 +513,38 @@ describe("LspManager", () => {
     clock.advance(25);
     await waitFor(() => mgr.status()[0]?.state === "ready");
   });
+
+  test("new ENOENT file gets empty baseline without querying server and reports new and sibling errors", async () => {
+    const { root, state, aux } = makeTemp();
+    const logPath = join(aux, "log.jsonl");
+    const fileA = join(root, "a.ts");
+    const newFile = join(root, "new.ts");
+    const dirTs = join(root, "folder.ts");
+    const missingEnv = join(root, ".env");
+    writeFileSync(fileA, "export const ok = 1;\n");
+    mkdirSync(dirTs);
+
+    const mgr = makeManager();
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", `--log=${logPath}`]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    expect(await mgr.before({ root, abs: dirTs })).toBeNull();
+    expect(await mgr.before({ root, abs: missingEnv })).toBeNull();
+    expect(await mgr.before({ root, abs: join(aux, "outside.ts") })).toBeNull();
+
+    const beforeCount = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean).length;
+    const tok = await mgr.before({ root, abs: newFile });
+    expect(tok).not.toBeNull();
+    expect(tok?.byFile.get("new.ts")?.diagnostics).toEqual([]);
+    expect(tok?.byFile.has("a.ts")).toBe(true);
+    const afterLog = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean).slice(beforeCount);
+    expect(afterLog.filter((l) => l.includes("didOpen"))).toEqual([]);
+
+    writeFileSync(newFile, "// BAD:new file error\n// XBAD:a.ts:broke sibling\n");
+    const res = await mgr.after(tok, { abs: newFile });
+    expect(res?.shown.map((d) => `${d.file}:${d.message}`)).toEqual([
+      "new.ts:new file error",
+      "a.ts:broke sibling",
+    ]);
+  });
 });
