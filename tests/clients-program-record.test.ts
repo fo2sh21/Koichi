@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLog } from "../src/core/event-log.ts";
-import { ClientStore } from "../src/daemon/auth/client-store.ts";
+import { openLog, readRun } from "../src/core/event-log.ts";
+import { ClientStore, CLIENTS_RUN_ID } from "../src/daemon/auth/client-store.ts";
+import { isInsideProjects } from "../src/daemon/project-access.ts";
 import { generateKeyPair } from "../src/daemon/auth/handshake.ts";
 import { startDaemon } from "../src/daemon/server.ts";
 import { connectLocal } from "../src/client/index.ts";
@@ -85,6 +86,62 @@ describe("connected program record", () => {
       writeFileSync(file, JSON.stringify(records));
       const loaded = ClientStore.load(dir, db).store.get(rec.clientId);
       expect(loaded).toMatchObject({ actsAsUser: true, maxRuns: 2 });
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a limited client under the home folder keeps its projects after reload", () => {
+    const dir = makeDir();
+    const db = openLog(":memory:");
+    try {
+      const { store } = ClientStore.load(dir, db);
+      const underHome = join(homedir(), "koichi-nonexistent-client-folder");
+      const rec = store.pair(db, { name: "home-limited", kind: "agent", scopes: ["read"], projects: [underHome], publicKey: generateKeyPair().publicKey, actsAsUser: true });
+      const paired = readRun(db, CLIENTS_RUN_ID).find((e) => e.kind === "client.paired");
+      expect(paired?.payload).not.toContain(homedir());
+      const loaded = ClientStore.load(dir, db);
+      expect(loaded.rejected).toEqual([]);
+      const kept = loaded.store.get(rec.clientId);
+      expect(kept?.projects).toEqual([underHome]);
+      expect(isInsideProjects(join(underHome, "sub"), kept!.projects)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("hand-editing projects to widen them or to empty rejects the record", () => {
+    const dir = makeDir();
+    const db = openLog(":memory:");
+    try {
+      const { store } = ClientStore.load(dir, db);
+      const allowed = join(dir, "allowed");
+      const rec = store.pair(db, { name: "limited", kind: "agent", scopes: ["read"], projects: [allowed], publicKey: generateKeyPair().publicKey });
+      const file = join(dir, "clients.json");
+      for (const projects of [[join(dir, "wider")], []]) {
+        const records = JSON.parse(readFileSync(file, "utf8")) as Array<Record<string, unknown>>;
+        writeFileSync(file, JSON.stringify([{ ...records[0], projects }]));
+        const loaded = ClientStore.load(dir, db);
+        expect(loaded.store.get(rec.clientId)).toBeNull();
+        expect(loaded.rejected.map((r) => r.clientId)).toEqual([rec.clientId]);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a limited client under the home folder can be renamed after reload", () => {
+    const dir = makeDir();
+    const db = openLog(":memory:");
+    try {
+      const { store } = ClientStore.load(dir, db);
+      const underHome = join(homedir(), "koichi-nonexistent-rename-folder");
+      const rec = store.pair(db, { name: "before", kind: "agent", scopes: ["read"], projects: [underHome], publicKey: generateKeyPair().publicKey });
+      const reloaded = ClientStore.load(dir, db).store;
+      reloaded.rename(db, rec.clientId, "after");
+      const again = ClientStore.load(dir, db);
+      expect(again.rejected).toEqual([]);
+      expect(again.store.get(rec.clientId)).toMatchObject({ name: "after", projects: [underHome], kind: "agent", scopes: ["read"] });
     } finally {
       db.close();
     }

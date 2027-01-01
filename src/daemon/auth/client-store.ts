@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, BOOKKEEPING_RUN_IDS, readRun, startRun } from "../../core/event-log.ts";
+import { appendEvent, BOOKKEEPING_RUN_IDS, readRun, scrubSecrets, startRun } from "../../core/event-log.ts";
 import { ensureSafeDir, writeTmpThenRename } from "../../core/state-dir.ts";
 import type { SqlDb } from "../../core/sqlite.ts";
 import { ClientKind, Scope } from "../../protocol/common.ts";
@@ -130,12 +130,20 @@ function validMaxRuns(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
-function verifiedRecord(record: ClientRecord, body: PairedBody): ClientRecord {
+function projectsMatch(fileProjects: unknown, eventProjects: readonly string[]): fileProjects is string[] {
+  if (!Array.isArray(fileProjects) || !fileProjects.every((p) => typeof p === "string")) return false;
+  const scrubbed = scrubSecrets(fileProjects) as string[];
+  return scrubbed.length === eventProjects.length && scrubbed.every((p, i) => p === eventProjects[i]);
+}
+
+function verifiedRecord(record: ClientRecord, body: PairedBody): ClientRecord | null {
   const kind = ClientKind.safeParse(body.kind).success ? (body.kind as ClientKind) : record.kind;
   const parsedScopes = Scope.array().min(1).max(4).safeParse(body.scopes);
   const scopes = parsedScopes.success ? parsedScopes.data : record.scopes;
-  const projects =
-    Array.isArray(body.projects) && body.projects.every((p) => typeof p === "string") ? ([...body.projects] as string[]) : record.projects;
+  const eventProjects =
+    Array.isArray(body.projects) && body.projects.every((p) => typeof p === "string") ? (body.projects as string[]) : null;
+  if (eventProjects !== null && !projectsMatch(record.projects, eventProjects)) return null;
+  const projects = eventProjects !== null ? [...record.projects] : record.projects;
   const createdAt = typeof body.createdAt === "string" && body.createdAt.length > 0 ? body.createdAt : record.createdAt;
   const actsAsUser = kind === "agent" && body.actsAsUser === true && record.actsAsUser === true;
   const maxRuns = actsAsUser ? validMaxRuns(body.maxRuns) : undefined;
@@ -166,7 +174,8 @@ export class ClientStore {
     const rejected: ClientRecord[] = [];
     for (const r of readStored(stateDir)) {
       const body = livePairedBody(db, r.clientId, r.publicKey);
-      if (body !== null) kept.push(verifiedRecord(r, body));
+      const verified = body === null ? null : verifiedRecord(r, body);
+      if (verified !== null) kept.push(verified);
       else rejected.push(r);
     }
     return { store: new ClientStore(stateDir, kept), rejected };
