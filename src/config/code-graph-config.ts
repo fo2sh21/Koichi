@@ -132,15 +132,26 @@ export function mergeCodeGraph(base: CodeGraphConfig | undefined, layer: CodeGra
 }
 
 export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warnings: string[]): CodeGraphConfig {
-  const servers = cfg.lsp?.servers;
-  if (servers === undefined) return cfg;
-  const kept: Record<string, LspServerConfig> = {};
-  for (const [name, s] of Object.entries(servers)) {
-    const { command, ...rest } = s;
-    if (command !== undefined) warnings.push(`operator config ${path}: codeGraph.lsp.servers.${name}.command is only read from the user file, ignored`);
-    kept[name] = rest;
+  const lsp = cfg.lsp;
+  if (lsp === undefined) return cfg;
+  const nextLsp: NonNullable<CodeGraphConfig["lsp"]> = {};
+  if (lsp.enabled === false) nextLsp.enabled = false;
+  else if (lsp.enabled === true) {
+    warnings.push(`operator config ${path}: codeGraph.lsp.enabled: true is only read from the user file, ignored`);
   }
-  return { ...cfg, lsp: { ...cfg.lsp, servers: kept } };
+  if (lsp.servers !== undefined) {
+    const kept: Record<string, LspServerConfig> = {};
+    for (const [name, s] of Object.entries(lsp.servers)) {
+      const { command, enabled, ...rest } = s;
+      if (command !== undefined) warnings.push(`operator config ${path}: codeGraph.lsp.servers.${name}.command is only read from the user file, ignored`);
+      if (enabled === true) {
+        warnings.push(`operator config ${path}: codeGraph.lsp.servers.${name}.enabled: true is only read from the user file, ignored`);
+      }
+      if (enabled === false) kept[name] = { ...rest, enabled: false };
+    }
+    if (Object.keys(kept).length > 0) nextLsp.servers = kept;
+  }
+  return { ...cfg, lsp: nextLsp };
 }
 
 export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: CodeModeConfig | undefined): EffectiveCodeGraph {

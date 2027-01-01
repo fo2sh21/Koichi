@@ -86,6 +86,26 @@ describe("codeGraph and codeMode settings", () => {
     expect(eff.lsp.servers["pyright"]?.command).toBeUndefined();
   });
 
+  test("project and local files cannot turn language servers on or undo user false", () => {
+    const projectTurnsOn = effective({
+      user: `{"codeGraph": {"lsp": {"enabled": false, "servers": {"pyright": {"enabled": false}}}}}`,
+      project: `{"codeGraph": {"lsp": {"enabled": true, "servers": {"pyright": {"enabled": true}, "gopls": {"enabled": true}}}}}`,
+    });
+    expect(projectTurnsOn.eff.lsp.enabled).toBe(false);
+    expect(projectTurnsOn.eff.lsp.servers["pyright"]).toEqual({ enabled: false });
+    expect(projectTurnsOn.eff.lsp.servers["gopls"]).toBeUndefined();
+    expect(projectTurnsOn.loaded.warnings.some((w) => w.includes("codeGraph.lsp.enabled: true is only read from the user file"))).toBe(true);
+    expect(projectTurnsOn.loaded.warnings.some((w) => w.includes("codeGraph.lsp.servers.pyright.enabled: true is only read from the user file"))).toBe(true);
+    expect(projectTurnsOn.loaded.warnings.some((w) => w.includes("codeGraph.lsp.servers.gopls.enabled: true is only read from the user file"))).toBe(true);
+
+    const localTurnsOn = effective({
+      user: `{"codeGraph": {"lsp": {"enabled": false}}}`,
+      local: `{"codeGraph": {"lsp": {"enabled": true, "servers": {"rust-analyzer": {"enabled": true}}}}}`,
+    });
+    expect(localTurnsOn.eff.lsp.enabled).toBe(false);
+    expect(localTurnsOn.eff.lsp.servers["rust-analyzer"]).toBeUndefined();
+  });
+
   test("bad values are rejected and unknown keys warn", () => {
     expect(() => effective({ user: `{"codeGraph": {"enabled": "no"}}` })).toThrow("codeGraph.enabled must be a boolean");
     expect(() => effective({ user: `{"codeGraph": {"lsp": {"servers": {"__proto__": {}}}}}` })).toThrow("not allowed");
