@@ -2,6 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rea
 import { delimiter, isAbsolute, resolve } from "node:path";
 import { TextDecoder } from "node:util";
 import { sha256Hex } from "../core/state-dir.ts";
+import { projectProgramDigest } from "../index/lsp/project-typescript.ts";
 import { containedIn } from "../tools/contracts.ts";
 import { mapMsysWinPath } from "../tools/path-policy.ts";
 import { resolveNodeBin } from "../tools/run_cmd/node-bin.ts";
@@ -423,6 +424,10 @@ function inspectLanguageServer(item: OutsideItem): Inspected {
     program: sha256Hex(program),
     arguments: sha256Hex(canonical(rawArgs)),
   };
+  if (item.settings["fromProject"] === true) {
+    parts["source"] = "project";
+    parts["program file"] = projectProgramDigest(program);
+  }
   const hash = sha256Hex(canonical({ kind: item.kind, name: item.name, owner: "user", parts }));
   return { hash, codeHash: hash, parts, pins: [], warnings: [] };
 }

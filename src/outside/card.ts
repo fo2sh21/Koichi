@@ -13,6 +13,7 @@ export interface ItemCard {
   readonly state: ItemState;
   /** What a yes to this card approves; missing when the item cannot start as it is. */
   readonly hash?: string;
+  readonly programDigest?: string;
   readonly lines: readonly string[];
   /** The full card was too large to show, so only a short refusal is given. */
   readonly tooLarge?: boolean;
@@ -493,9 +494,10 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     .map(([name, value]) => {
       return `Setting: ${redactor.text(name).text} = ${settingJSON(value, SECRET_SETTING.test(name), redactor)}`;
     });
+  const fromProject = item.settings["fromProject"] === true;
   const lines = [
     `${item.kind} ${redactor.text(item.name).text}`,
-    `Defined in: ${definedIn} (${item.layer === "user" ? "your own settings" : "this project"})`,
+    `Defined in: ${fromProject ? "node_modules/typescript" : definedIn} (${fromProject || item.layer !== "user" ? "this project" : "your own settings"})`,
   ];
   if (item.kind === "language-server") {
     const program = typeof item.settings["program"] === "string" ? item.settings["program"] : "";
@@ -504,6 +506,7 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     if (program) lines.push(`Program: ${redactor.text(program).text}`);
     if (rawArgs.length > 0) lines.push(`Arguments: ${rawArgs.map((arg) => word(redactor.arg(arg).text)).join(" ")}`);
     if (root) lines.push(`Project folder: ${redactor.text(root).text}`);
+    if (fromProject) lines.push("This program comes from the project, not from your own install. Koichi asks again if it changes.");
     if (seen && last && state === "changed") {
       const changed = changedParts(last.parts, seen.parts).map((part) => changedPart(part, redactor, labelHidden));
       lines.push(`Changed since your last yes: ${changed.join(", ") || "who defines it"}`);
@@ -511,7 +514,12 @@ export function itemCard(item: OutsideItem, approvals: OutsideApprovals, opts: {
     if (problem) lines.push(`Cannot start: ${redactProblem(problem, redactor)}`);
     lines.push("It may run this project's build scripts and use the network on its own.");
     const rendered = lines.map(plainLine);
-    return { state, ...(seen ? { hash: seen.hash } : {}), lines: rendered };
+    return {
+      state,
+      ...(seen ? { hash: seen.hash } : {}),
+      ...(seen && fromProject && seen.parts["program file"] !== undefined ? { programDigest: seen.parts["program file"] } : {}),
+      lines: rendered,
+    };
   }
   for (const line of [...hookLines(item, redactor), ...whatRuns(item, seen, redactor)]) {
     lines.push(line.text);

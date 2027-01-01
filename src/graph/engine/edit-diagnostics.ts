@@ -8,7 +8,12 @@ import { isRowEnabled, serverRow } from "../../index/lsp/registry.ts";
 import type { ChosenServer } from "../../index/lsp/resolve.ts";
 import { formatLspFailedWarning, type EngineLsp } from "../../runtime/lsp-home.ts";
 import { hashCanonicalPath, norm } from "../../tools/contracts.ts";
-import { cannotStartLanguageServer, decideLanguageServer, peekLanguageServer } from "./language-server-ask.ts";
+import {
+  cannotStartLanguageServer,
+  decideLanguageServer,
+  peekLanguageServer,
+  type LanguageServerDecision,
+} from "./language-server-ask.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import type { RunContext } from "./run-context.ts";
 
@@ -190,6 +195,12 @@ function hasDeadMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenS
   return hasMatchingServer(lsp, rootReal, chosen, ["failed", "backoff"]);
 }
 
+function withDigest(chosen: ChosenServer, digest: string | undefined): ChosenServer {
+  if (chosen.server.fromProject !== true) return chosen;
+  const { digest: _ignored, ...base } = chosen.server;
+  return { row: chosen.row, server: digest === undefined ? base : { ...base, digest } };
+}
+
 function serverToStart(
   rc: RunContext,
   lsp: EngineLsp,
@@ -199,8 +210,8 @@ function serverToStart(
 ): ChosenServer | null {
   const cache = input.cache ?? defaultChooseServerCache;
   const ctx = { projectRoot: rootReal, env: lsp.env ?? process.env };
-  const decide = (chosen: ChosenServer) =>
-    decideLanguageServer(rc, {
+  const decide = (chosen: ChosenServer): ChosenServer | null => {
+    const decision: LanguageServerDecision = decideLanguageServer(rc, {
       nodeId: input.nodeId,
       toolName: input.toolName,
       ensureProposal: input.ensureProposal,
@@ -208,14 +219,17 @@ function serverToStart(
       resolved: chosen.server,
       lsp,
     });
+    if (decision.action !== "start") return null;
+    return withDigest(chosen, decision.digest);
+  };
   const lookup = cache.get(ext, lsp.config, ctx);
   if (!lookup.chosen) return null;
   if (!lookup.fromCache || hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) {
-    return decide(lookup.chosen) === "start" ? lookup.chosen : null;
+    return decide(lookup.chosen);
   }
   if (hasDeadMatchingServer(lsp, rootReal, lookup.chosen)) {
     const remembered = peekLanguageServer(rc, { row: lookup.chosen.row, resolved: lookup.chosen.server, lsp });
-    if (input.fromRead === true && remembered.action === "start") return lookup.chosen;
+    if (input.fromRead === true && remembered.action === "start") return withDigest(lookup.chosen, remembered.digest);
     return null;
   }
   // A remembered lookup must not start a program, ask a question or warn: the one on disk may have changed since.
@@ -223,7 +237,7 @@ function serverToStart(
   if (remembered.action === "no" || remembered.action === "asked") return null;
   const fresh = cache.refresh(ext, lsp.config, ctx);
   if (!fresh) return null;
-  return decide(fresh) === "start" ? fresh : null;
+  return decide(fresh);
 }
 
 export async function beforeEditDiagnostics(

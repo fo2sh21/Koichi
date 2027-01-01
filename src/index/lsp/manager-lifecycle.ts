@@ -1,4 +1,5 @@
 import { LspClient } from "./client.ts";
+import { projectProgramDigest } from "./project-typescript.ts";
 import {
   syncOpenDocs,
   type FileChange,
@@ -55,7 +56,26 @@ export function launchEntry(host: LifecycleHost, entry: ServerEntry): void {
   spawnClient(host, entry);
 }
 
+function projectProgramUnchanged(entry: ServerEntry): boolean {
+  if (entry.spec.resolved.fromProject !== true) return true;
+  const expected = entry.spec.resolved.digest;
+  if (expected === undefined) return false;
+  try {
+    return projectProgramDigest(entry.spec.resolved.program) === expected;
+  } catch {
+    return false;
+  }
+}
+
 function spawnClient(host: LifecycleHost, entry: ServerEntry): void {
+  if (!projectProgramUnchanged(entry)) {
+    entry.intentionalStop = true;
+    entry.state = "stopped";
+    host.clearIdleTimer(entry);
+    host.entries.delete(entry.key);
+    host.restartCounts.delete(entry.key);
+    return;
+  }
   entry.consecutiveTimeouts = 0;
   entry.firstTimeoutAt = null;
   entry.lastOutputAt = host.now();

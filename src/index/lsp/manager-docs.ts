@@ -163,6 +163,8 @@ export function sameLaunchSpec(a: LspLaunchSpec, b: LspLaunchSpec): boolean {
   if (a.resolved.file !== b.resolved.file) return false;
   if (a.resolved.args.length !== b.resolved.args.length) return false;
   if (!a.resolved.args.every((arg, i) => arg === b.resolved.args[i])) return false;
+  if ((a.resolved.fromProject === true) !== (b.resolved.fromProject === true)) return false;
+  if (a.resolved.digest !== b.resolved.digest) return false;
   return sameEnv(a.env, b.env);
 }
 

@@ -3,6 +3,7 @@ import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { containedIn, rootRealOf } from "../../tools/contracts.ts";
 import { resolveNodeBin } from "../../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../../tools/run_cmd/resolve-exe.ts";
+import { isTypeScriptRow, offerProjectTypeScript } from "./project-typescript.ts";
 import {
   isRowEnabled,
   LSP_SERVERS,
@@ -24,6 +25,8 @@ export interface ResolvedServerOk {
   args: string[];
   program: string;
   version?: string;
+  fromProject?: boolean;
+  digest?: string;
 }
 
 export interface ResolvedServerFail {
@@ -52,6 +55,7 @@ export interface ServerListing {
   program?: string;
   version?: string;
   reason?: string;
+  fromProject?: boolean;
 }
 
 const JS_COMMAND = /\.(?:js|mjs|cjs)$/i;
@@ -201,11 +205,12 @@ export function chooseServer(ext: string, config: LspConfigInput | undefined, ct
     const resolved = resolveServer(row, command === undefined ? ctx : { ...ctx, command });
     if (resolved.ok) return { row, server: resolved };
   }
-  return null;
+  return offerProjectTypeScript(config, false, ctx, ext);
 }
 
 export function listServers(config: LspConfigInput | undefined, ctx: ServerContext): ServerListing[] {
   const listings: ServerListing[] = [];
+  const found = new Set<string>();
   for (const row of LSP_SERVERS) {
     if (!isRowEnabled(row, config)) {
       listings.push({ name: row.name, tested: row.tested, status: "disabled" });
@@ -217,6 +222,7 @@ export function listServers(config: LspConfigInput | undefined, ctx: ServerConte
       listings.push({ name: row.name, tested: row.tested, status: "missing", reason: resolved.reason });
       continue;
     }
+    if (isTypeScriptRow(row)) found.add(row.name);
     listings.push({
       name: row.name,
       tested: row.tested,
@@ -224,6 +230,20 @@ export function listServers(config: LspConfigInput | undefined, ctx: ServerConte
       program: resolved.program,
       ...(resolved.version === undefined ? {} : { version: resolved.version }),
     });
+  }
+  const offered = offerProjectTypeScript(config, found.size > 0, ctx);
+  if (offered !== null) {
+    const index = listings.findIndex((entry) => entry.name === offered.row.name);
+    if (index >= 0 && listings[index]?.status !== "found") {
+      listings[index] = {
+        name: offered.row.name,
+        tested: offered.row.tested,
+        status: "found",
+        program: offered.server.program,
+        ...(offered.server.version === undefined ? {} : { version: offered.server.version }),
+        fromProject: true,
+      };
+    }
   }
   return listings;
 }

@@ -19,7 +19,10 @@ import {
 } from "./outside-open-ask.ts";
 import type { RunContext } from "./run-context.ts";
 
-export type LanguageServerDecision = "start" | "asked" | "never";
+export type LanguageServerDecision =
+  | { readonly action: "start"; readonly digest?: string }
+  | { readonly action: "asked" }
+  | { readonly action: "never" };
 
 export interface LanguageServerPeekInput {
   readonly row: LspServerRow;
@@ -28,11 +31,15 @@ export interface LanguageServerPeekInput {
 }
 
 export type LanguageServerPeek =
-  | { readonly action: "start" }
+  | { readonly action: "start"; readonly digest?: string }
   | { readonly action: "asked" }
   | { readonly action: "no" }
   | { readonly action: "would_warn"; readonly ref: OutsideItemRef; readonly message: string }
   | { readonly action: "would_ask"; readonly item: OutsideItem; readonly ref: OutsideItemRef; readonly card: ItemCard };
+
+function startPeek(card: ItemCard): LanguageServerPeek {
+  return { action: "start", ...(card.programDigest === undefined ? {} : { digest: card.programDigest }) };
+}
 
 function parseJson(raw: string): Record<string, unknown> {
   try {
@@ -150,7 +157,7 @@ export function peekLanguageServer(rc: RunContext, input: LanguageServerPeekInpu
     return { action: "no" };
   }
   if (card.state === "broken" || card.tooLarge || !card.hash) return { action: "no" };
-  if (card.state === "approved") return { action: "start" };
+  if (card.state === "approved") return startPeek(card);
 
   const sessionId = opts.sessionId ?? rc.runId;
   if (wasOutsideItemRefused(rc.db, sessionId, rc.runId, "language-server", item.name, card.hash)) {
@@ -158,7 +165,7 @@ export function peekLanguageServer(rc: RunContext, input: LanguageServerPeekInpu
   }
 
   const needsApproval = permMode === "build" || cmdValue === "ask" || cmdValue === "review";
-  if (!needsApproval) return { action: "start" };
+  if (!needsApproval) return startPeek(card);
 
   const ref: OutsideItemRef = { kind: "language-server", name: item.name, hash: card.hash };
   const unattended = opts.attended !== true || opts.sessionId === undefined;
@@ -191,13 +198,15 @@ export function decideLanguageServer(
   },
 ): LanguageServerDecision {
   const peek = peekLanguageServer(rc, input);
-  if (peek.action === "start") return "start";
-  if (peek.action === "asked") return "asked";
-  if (peek.action === "no") return "never";
+  if (peek.action === "start") {
+    return { action: "start", ...(peek.digest === undefined ? {} : { digest: peek.digest }) };
+  }
+  if (peek.action === "asked") return { action: "asked" };
+  if (peek.action === "no") return { action: "never" };
   if (peek.action === "would_warn") {
     const sessionId = rc.opts.sessionId ?? rc.runId;
     warnLspOnce(rc, sessionId, peek.ref, peek.message);
-    return "never";
+    return { action: "never" };
   }
   try {
     holdLspCard(
@@ -208,8 +217,8 @@ export function decideLanguageServer(
       peek.card.lines,
       peek.card.lines.join("\n"),
     );
-    return "asked";
+    return { action: "asked" };
   } catch {
-    return "never";
+    return { action: "never" };
   }
 }
