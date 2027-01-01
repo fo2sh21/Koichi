@@ -176,26 +176,36 @@ function hasLiveMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenS
     (s) =>
       s.name === chosen.row.name &&
       norm(s.root) === rootKey &&
-      (s.state === "ready" || s.state === "starting" || s.state === "backoff") &&
+      s.state !== "stopped" &&
       s.file === chosen.server.file &&
       sameArgs(s.args, chosen.server.args),
   );
 }
 
-function resolveForAction(
+function serverToStart(
+  rc: RunContext,
   lsp: EngineLsp,
-  ext: string,
   rootReal: string,
-  cache: ChooseServerCache,
+  input: { nodeId: string; toolName: string; ensureProposal: () => number; cache?: ChooseServerCache },
+  ext: string,
 ): ChosenServer | null {
-  const env = lsp.env ?? process.env;
-  const ctx = { projectRoot: rootReal, env };
+  const cache = input.cache ?? defaultChooseServerCache;
+  const ctx = { projectRoot: rootReal, env: lsp.env ?? process.env };
+  const allowed = (chosen: ChosenServer): boolean =>
+    decideLanguageServer(rc, {
+      nodeId: input.nodeId,
+      toolName: input.toolName,
+      ensureProposal: input.ensureProposal,
+      row: chosen.row,
+      resolved: chosen.server,
+      lsp,
+    }) === "start";
   const lookup = cache.get(ext, lsp.config, ctx);
-  if (!lookup.chosen) return null;
-  if (lookup.fromCache && !hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) {
-    return cache.refresh(ext, lsp.config, ctx);
-  }
-  return lookup.chosen;
+  if (!lookup.chosen || !allowed(lookup.chosen)) return null;
+  if (!lookup.fromCache || hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) return lookup.chosen;
+  // A remembered lookup must not start a program: the one on disk may have changed since.
+  const fresh = cache.refresh(ext, lsp.config, ctx);
+  return fresh && allowed(fresh) ? fresh : null;
 }
 
 export async function beforeEditDiagnostics(
@@ -212,22 +222,13 @@ export async function beforeEditDiagnostics(
     const lsp = rc.opts.lsp;
     if (!lsp || !input.abs || rc.opts.heldReplay !== undefined) return null;
     if (!EDIT_TOOLS.has(input.toolName)) return null;
-    if (cannotStartLanguageServer(rc, lsp)) return null;
     const rootReal = canonicalRoot(rc.opts.projectRoot);
     stopDisabledServers(lsp, rootReal);
+    if (cannotStartLanguageServer(rc, lsp)) return null;
     const ext = extname(input.abs);
     if (!ext) return null;
-    const chosen = resolveForAction(lsp, ext, rootReal, input.cache ?? defaultChooseServerCache);
+    const chosen = serverToStart(rc, lsp, rootReal, input, ext);
     if (!chosen) return null;
-    const decision = decideLanguageServer(rc, {
-      nodeId: input.nodeId,
-      toolName: input.toolName,
-      ensureProposal: input.ensureProposal,
-      row: chosen.row,
-      resolved: chosen.server,
-      lsp,
-    });
-    if (decision !== "start") return null;
     lsp.manager.touch({
       server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir!, ...(lsp.env ? { env: lsp.env } : {}) },
       root: rootReal,
@@ -271,28 +272,18 @@ export async function afterEditDiagnostics(
 
     if (input.toolName === "read_file") {
       if (rc.opts.heldReplay !== undefined || !input.abs) return input.output;
-      if (cannotStartLanguageServer(rc, lsp)) return input.output;
       const rootReal = canonicalRoot(rc.opts.projectRoot);
       stopDisabledServers(lsp, rootReal);
+      if (cannotStartLanguageServer(rc, lsp)) return input.output;
       const ext = extname(input.abs);
       if (!ext) return input.output;
-      const chosen = resolveForAction(lsp, ext, rootReal, input.cache ?? defaultChooseServerCache);
+      const chosen = serverToStart(rc, lsp, rootReal, input, ext);
       if (!chosen) return input.output;
-      const decision = decideLanguageServer(rc, {
-        nodeId: input.nodeId,
-        toolName: input.toolName,
-        ensureProposal: input.ensureProposal,
-        row: chosen.row,
-        resolved: chosen.server,
-        lsp,
+      lsp.manager.touch({
+        server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir, ...(lsp.env ? { env: lsp.env } : {}) },
+        root: rootReal,
+        abs: input.abs,
       });
-      if (decision === "start") {
-        lsp.manager.touch({
-          server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir, ...(lsp.env ? { env: lsp.env } : {}) },
-          root: rootReal,
-          abs: input.abs,
-        });
-      }
       return input.output;
     }
 

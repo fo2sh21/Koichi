@@ -195,6 +195,68 @@ describe("chooseServer cache", () => {
     expect(calls).toBe(0);
   });
 
+  test("turning the setting off stops a running server at the next read or edit", async () => {
+    const { root, stateDir, fileA, db } = makeEnv();
+    const { handle, touched, stopped } = makeManagerHandle(() => [
+      { name: "tsgo", root, state: "ready", restarts: 0, consecutiveTimeouts: 0, openDocs: 1, inFlight: 0, lastUsedAt: 1 },
+    ]);
+    const lsp: EngineLsp = { config: { enabled: false, servers: {} }, trustedFolder: true, definedIn: "cfg", manager: handle };
+    const rc = makeRc(db, root, stateDir, lsp);
+    await beforeEditDiagnostics(rc, { nodeId: "n1", toolName: "edit_file", abs: fileA, ensureProposal: () => 1 });
+    expect(stopped).toEqual(["tsgo"]);
+    await afterEditDiagnostics(rc, null, { nodeId: "n1", toolName: "read_file", abs: fileA, output: {}, ensureProposal: () => 1 });
+    expect(stopped).toEqual(["tsgo", "tsgo"]);
+    expect(touched).toEqual([]);
+  });
+
+  test("an unapproved or failed server does not repeat the lookup on every read", async () => {
+    const { root, stateDir, fileA, db } = makeEnv();
+    const chosen = chosenFor("/bin/tsgo", ["--lsp", "--stdio"]);
+    let calls = 0;
+    const cache = createChooseServerCache({
+      resolve: () => {
+        calls++;
+        return chosen;
+      },
+    });
+    let statuses: LspServerStatus[] = [];
+    const { handle, touched } = makeManagerHandle(() => statuses);
+    const lsp: EngineLsp = { config: { enabled: true, servers: {} }, trustedFolder: true, definedIn: "cfg", env: { PATH: "/bin" }, manager: handle };
+    const read = (rc: RunContext) =>
+      afterEditDiagnostics(rc, null, { nodeId: "n1", toolName: "read_file", abs: fileA, output: {}, ensureProposal: () => 1, cache });
+
+    const waiting = makeRc(db, root, stateDir, lsp);
+    await read(waiting);
+    await read(waiting);
+    expect(calls).toBe(1);
+    expect(touched).toEqual([]);
+
+    const item = languageServerOutsideItem("tsgo", root, chosen.server, "cfg");
+    new OutsideApprovals(stateDir).approve(item, inspectItem(item, { projectRoot: root }), {
+      clientId: "h1",
+      name: "owner",
+      kind: "human",
+      scopes: ["admin"],
+    });
+    statuses = [
+      {
+        name: "tsgo",
+        root,
+        state: "failed",
+        restarts: 3,
+        consecutiveTimeouts: 0,
+        openDocs: 0,
+        inFlight: 0,
+        file: chosen.server.file,
+        args: chosen.server.args,
+        lastUsedAt: 1,
+      },
+    ];
+    await read(makeRc(db, root, stateDir, lsp, { sessionId: "s2" }));
+    expect(touched).toHaveLength(1);
+    expect(calls).toBe(1);
+  });
+
   test("cached hit refreshes before touch when no live matching server exists, and decides on fresh program", async () => {
     const { root, stateDir, fileA, db } = makeEnv();
     const oldProg = "/bin/tsgo-old";
