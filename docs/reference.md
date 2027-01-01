@@ -61,6 +61,21 @@ For a `url` server, sign in with `koichi mcp login <server>` after approval and 
 
 Hooks are set in the `hooks` block of the user config or a project config file; see [Hooks](hooks.md) for the four jobs, every config key, examples, approval, modes and limits.
 
+## Let another program use Koichi
+
+Another program can use Koichi as you over MCP:
+
+```bash
+koichi connect <name> [--projects a,b] [--scopes a,b] [--max-runs N] [--state-dir DIR]
+koichi disconnect <name>
+```
+
+`koichi connect` asks first and needs a terminal. Connecting a program gives it the same power as you: `<name>` will be able to do everything you can do in Koichi: start runs in any mode, answer every question for you, approve outside programs and change settings. It keeps its private key in Koichi's key store, never prints it, and prints the command and an `mcpServers` block to add Koichi to the other program. That program runs `koichi mcp-serve --program <name>` as a stdio MCP server, which starts the daemon when none runs.
+
+By default the program has all four scopes (`read`, `operate`, `approve`, `admin`), all folders and no run limit. Narrow it with `--scopes a,b`, `--projects a,b` (only those folders), or `--max-runs N` (at most N of its runs may be running at once; two connections of the same program share the limit). Answering or continuing a running turn is never refused. Koichi's own runs cannot use `connect`, `disconnect` or `mcp-serve`.
+
+What the program does is marked with its name: its prompts, answers, approvals and settings changes are recorded as `agent:<name>` where a record has an actor or approver name and carry `program: "<name>"`. A denial says it was denied by `<name>`, acting for the user. Remove it with `koichi disconnect <name>`, which revokes the client, closes its live connections and deletes its stored key. For any other client use `koichi clients revoke <name>`.
+
 ## Limits of the command checks
 
 Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
