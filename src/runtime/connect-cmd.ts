@@ -269,7 +269,7 @@ export async function runConnectCommand(argv: string[], opts: ConnectOptions = {
   io.stdout(`Add Koichi to ${client.name} as an MCP server:\n`);
   io.stdout(`  command: ${command.command}\n`);
   io.stdout(`  args: ${command.args.join(" ")}\n`);
-  io.stdout(`${JSON.stringify({ mcpServers: { [client.name]: { command: command.command, args: command.args } } }, null, 2)}\n`);
+  io.stdout(`${JSON.stringify({ mcpServers: { koichi: { command: command.command, args: command.args } } }, null, 2)}\n`);
   return { exitCode: EXIT_CODES.SUCCESS, output: undefined };
 }
 

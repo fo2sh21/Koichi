@@ -128,6 +128,12 @@ describe("koichi connect and disconnect", () => {
       expect(text).toContain("mcp-serve");
       expect(text).toContain("--program notes");
       expect(text).toContain('"mcpServers"');
+      const block = JSON.parse(text.slice(text.indexOf('{\n  "mcpServers"'))) as {
+        mcpServers: Record<string, { command: string; args: string[] }>;
+      };
+      expect(Object.keys(block.mcpServers)).toEqual(["koichi"]);
+      expect(block.mcpServers["koichi"]?.args).toContain("mcp-serve");
+      expect(block.mcpServers["koichi"]?.args).toContain("notes");
       expect(text).toContain("notes");
       expect(text).not.toContain("--state-dir");
       expect(text).toContain(process.execPath);
