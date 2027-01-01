@@ -21,6 +21,8 @@ function printHelp(): void {
   console.log("  --mode mode      plan, build, smart, or auto");
   console.log("  --help, -h       print this help");
   console.log("  --version, -v    print the version");
+  console.log("  connect <name>   let another program use Koichi as you (asks first)");
+  console.log("  disconnect <name> remove a connected program and its stored key");
   console.log("other subcommands: koichi exec|tui|serve|update|run|resume|audit|replay|doctor|... (see cli.ts)");
 }
 
