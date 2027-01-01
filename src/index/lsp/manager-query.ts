@@ -38,13 +38,21 @@ function resetTimeouts(entry: ServerEntry): void {
   entry.firstTimeoutAt = null;
 }
 
-function checkSkippedOrHung(cfg: QueryConfig, entry: ServerEntry, client: LspClient, editedAbs: string): boolean {
+function stopIfHung(cfg: QueryConfig, entry: ServerEntry, client: LspClient): boolean {
   if (entry.consecutiveTimeouts < cfg.timeoutLimit) return false;
-  const silentSince = Math.max(entry.firstTimeoutAt ?? cfg.now(), entry.lastOutputAt);
-  if (cfg.now() - silentSince >= cfg.hangMs) {
+  const now = cfg.now();
+  const first = entry.firstTimeoutAt ?? now;
+  const silentSince = Math.max(first, entry.lastOutputAt);
+  if (now - silentSince >= cfg.hangMs || now - first >= 5 * cfg.hangMs) {
     void client.forceStop("stopped answering").catch(() => undefined);
     return true;
   }
+  return false;
+}
+
+function checkSkippedOrHung(cfg: QueryConfig, entry: ServerEntry, client: LspClient, editedAbs: string): boolean {
+  if (entry.consecutiveTimeouts < cfg.timeoutLimit) return false;
+  if (stopIfHung(cfg, entry, client)) return true;
   client.probeDiagnostic(editedAbs);
   return true;
 }
@@ -94,8 +102,7 @@ export async function runBefore(
     if (read.reason !== "missing") return null;
     if (!isMissingEnoent(loc.absReal) || !isMissingEnoent(resolve(input.abs))) return null;
     if (entry.consecutiveTimeouts >= cfg.timeoutLimit) {
-      const silentSince = Math.max(entry.firstTimeoutAt ?? cfg.now(), entry.lastOutputAt);
-      if (cfg.now() - silentSince >= cfg.hangMs) void client.forceStop("stopped answering").catch(() => undefined);
+      stopIfHung(cfg, entry, client);
       return null;
     }
     byFile.set(loc.rel, { content: "", diagnostics: [] });
