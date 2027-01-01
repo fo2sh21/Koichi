@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { OutsideProcess } from "../../outside/process.ts";
 import { norm } from "../../tools/contracts.ts";
 import { canonicalFloorChecker, safeCanonicalAbs } from "../../tools/path-policy.ts";
+import { CancelError, RequestTracker } from "./client-requests.ts";
 import type { Diagnostic } from "./diff.ts";
 import { encodeFrame, LspFrameReader, MAX_FRAME_BYTES } from "./framing.ts";
 import {
@@ -42,26 +43,12 @@ export interface LspClientOptions {
   readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
 }
 
-interface PendingRequest {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
-}
-
 interface JsonRpcMessage {
   id?: number | string;
   method?: string;
   params?: unknown;
   result?: unknown;
   error?: { code?: number; message?: string };
-}
-
-class CancelError extends Error {
-  readonly kind: "timeout" | "aborted";
-
-  constructor(kind: "timeout" | "aborted") {
-    super(kind);
-    this.kind = kind;
-  }
 }
 
 export class LspClient {
@@ -76,8 +63,7 @@ export class LspClient {
   private readonly onAnswered?: () => void;
   private readonly onOutput?: () => void;
   private readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
-  private readonly pending = new Map<number, PendingRequest>();
-  private nextId = 0;
+  private readonly requests = new RequestTracker();
   private ready = false;
   private modeValue: "pull" | "push" = "push";
   private exitNotified = false;
@@ -105,7 +91,7 @@ export class LspClient {
     });
     this.exited = this.proc.exited.then(() => {
       const reason = this.proc.endReason ?? "exited";
-      this.failPending(new Error(reason));
+      this.requests.failAll(new Error(reason));
       this.store.wake();
       if (!this.exitNotified) {
         this.exitNotified = true;
@@ -308,57 +294,18 @@ export class LspClient {
   }
 
   private sendRequest(method: AllowedLspMethod, params: unknown): Promise<unknown> {
-    assertAllowedMethod(method);
-    const id = ++this.nextId;
-    return new Promise<unknown>((resolveReq, rejectReq) => {
-      this.pending.set(id, { resolve: resolveReq, reject: rejectReq });
-      try {
-        this.sendRaw({ id, method, params });
-      } catch (err) {
-        this.pending.delete(id);
-        rejectReq(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
+    return this.requests.sendRequest((payload) => this.sendRaw(payload), method, params);
   }
 
   private requestWithTimeout(method: AllowedLspMethod, params: unknown, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
-    assertAllowedMethod(method);
-    if (signal?.aborted) return Promise.reject(new CancelError("aborted"));
-    const id = ++this.nextId;
-    return new Promise<unknown>((resolveReq, rejectReq) => {
-      let settled = false;
-      const done = (fn: () => void): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-        fn();
-      };
-      const cancel = (kind: "timeout" | "aborted"): void =>
-        done(() => {
-          this.pending.delete(id);
-          try {
-            this.sendNotification("$/cancelRequest", { id });
-          } catch {}
-          rejectReq(new CancelError(kind));
-        });
-      const onAbort = (): void => cancel("aborted");
-      const timer = setTimeout(() => cancel("timeout"), Math.max(0, Math.floor(timeoutMs)));
-      timer.unref?.();
-      signal?.addEventListener("abort", onAbort, { once: true });
-      this.pending.set(id, {
-        resolve: (val) => done(() => resolveReq(val)),
-        reject: (err) => done(() => rejectReq(err)),
-      });
-      try {
-        this.sendRaw({ id, method, params });
-      } catch (err) {
-        done(() => {
-          this.pending.delete(id);
-          rejectReq(err instanceof Error ? err : new Error(String(err)));
-        });
-      }
-    });
+    return this.requests.requestWithTimeout(
+      (payload) => this.sendRaw(payload),
+      (id) => this.sendNotification("$/cancelRequest", { id }),
+      method,
+      params,
+      timeoutMs,
+      signal,
+    );
   }
 
   private handleOutput(chunk: Buffer): void {
@@ -388,15 +335,7 @@ export class LspClient {
       return;
     }
     if (typeof msg.id === "number") {
-      const waiter = this.pending.get(msg.id);
-      if (waiter) {
-        this.pending.delete(msg.id);
-        if (msg.error) waiter.reject(new Error(msg.error.message ?? "LSP error"));
-        else {
-          this.onAnswered?.();
-          waiter.resolve(msg.result);
-        }
-      }
+      this.requests.handleReply(msg.id, msg.error, msg.result, this.onAnswered);
     }
   }
 
@@ -414,10 +353,5 @@ export class LspClient {
     if (!this.store.recordPush(allowed.key, version, parsed)) return;
     this.onAnswered?.();
     this.onPush?.(allowed.key, parsed, version);
-  }
-
-  private failPending(error: Error): void {
-    for (const waiter of this.pending.values()) waiter.reject(error);
-    this.pending.clear();
   }
 }
