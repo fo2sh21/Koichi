@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { scripted } from "./scripted-provider.ts";
 import { data, errorText, setupServe } from "./mcp-serve-harness.ts";
@@ -65,6 +66,41 @@ describe("mcp-serve tools", () => {
       expect((listed.sessions as any[]).some((s) => s.sessionId === sessionId)).toBe(true);
       const other = data(await h.value().call("list_sessions", { projectRoot: join(h.base, "elsewhere") }));
       expect(other.sessions).toEqual([]);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  test("list_sessions with projectRoot pages past sessions from other folders", async () => {
+    const h = await setupServe(() => scripted([final("unused")]));
+    try {
+      const conn = h.value().connection;
+      const other = join(h.base, "other");
+      mkdirSync(other, { recursive: true });
+      const mine: string[] = [];
+      const theirs: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const created = await conn.request<{ session: { sessionId: string } }>("sessions.create", {
+          projectRoot: h.root,
+          mode: "build",
+          attended: true,
+        });
+        mine.push(created.session.sessionId);
+      }
+      for (let i = 0; i < 6; i++) {
+        const created = await conn.request<{ session: { sessionId: string } }>("sessions.create", {
+          projectRoot: other,
+          mode: "build",
+          attended: true,
+        });
+        theirs.push(created.session.sessionId);
+      }
+      expect(new Set(mine).size).toBe(3);
+      expect(new Set(theirs).size).toBe(6);
+      const limited = data(await h.value().call("list_sessions", { projectRoot: h.root, limit: 2 }));
+      expect((limited.sessions as any[]).map((s) => s.sessionId)).toEqual([mine[2], mine[1]]);
+      const all = data(await h.value().call("list_sessions", { projectRoot: h.root }));
+      expect((all.sessions as any[]).map((s) => s.sessionId)).toEqual([...mine].reverse());
     } finally {
       await h.cleanup();
     }

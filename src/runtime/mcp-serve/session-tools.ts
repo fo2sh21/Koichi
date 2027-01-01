@@ -327,20 +327,33 @@ export async function listSessions(
   connection: DaemonConnection,
   input: { projectRoot?: string; limit?: number },
 ): Promise<{ sessions: Record<string, unknown>[] }> {
-  const res = await connection.request<{ sessions: Record<string, unknown>[] }>("sessions.list", {
-    ...(input.limit !== undefined ? { limit: input.limit } : {}),
-  });
-  let rows = res.sessions;
-  if (input.projectRoot !== undefined) {
-    const want = resolve(input.projectRoot);
-    const same = (a: unknown): boolean => {
-      if (typeof a !== "string") return false;
-      const have = resolve(a);
-      return process.platform === "win32" ? have.toLowerCase() === want.toLowerCase() : have === want;
-    };
-    rows = rows.filter((row) => same(row["projectRoot"]));
+  if (input.projectRoot === undefined) {
+    const res = await connection.request<{ sessions: Record<string, unknown>[] }>("sessions.list", {
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    });
+    return { sessions: res.sessions };
   }
-  return { sessions: rows };
+  const want = resolve(input.projectRoot);
+  const same = (a: unknown): boolean => {
+    if (typeof a !== "string") return false;
+    const have = resolve(a);
+    return process.platform === "win32" ? have.toLowerCase() === want.toLowerCase() : have === want;
+  };
+  const wantCount = input.limit ?? 100;
+  const matches: Record<string, unknown>[] = [];
+  let before: string | undefined;
+  for (;;) {
+    const res = await connection.request<{ sessions: Record<string, unknown>[]; next?: string }>("sessions.list", {
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...(before !== undefined ? { before } : {}),
+    });
+    for (const row of res.sessions) {
+      if (same(row["projectRoot"])) matches.push(row);
+      if (matches.length >= wantCount) return { sessions: matches };
+    }
+    if (res.next === undefined) return { sessions: matches };
+    before = res.next;
+  }
 }
 
 export async function readSession(
