@@ -259,7 +259,7 @@ export async function runAfter(
         afterAll.push(...res.diagnostics);
       }
     }
-    return newDiagnostics(beforeAll, afterAll, doc.rel);
+    return newDiagnostics(beforeAll, afterAll, doc.rel, { before: baseEdited.content, after: doc.text });
   }
 
   for (const rel of token.scope) {
@@ -281,5 +281,5 @@ export async function runAfter(
     beforeAll.push(...base.diagnostics);
     afterAll.push(...res.diagnostics);
   }
-  return newDiagnostics(beforeAll, afterAll, doc.rel);
+  return newDiagnostics(beforeAll, afterAll, doc.rel, { before: baseEdited.content, after: doc.text });
 }

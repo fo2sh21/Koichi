@@ -1,3 +1,5 @@
+import { lineLayout, pickOldInstances, type TextChange } from "./diff-pick.ts";
+
 export type DiagnosticSeverity = "error" | "warning";
 
 export interface Diagnostic {
@@ -99,21 +101,37 @@ export function newDiagnostics(
   before: readonly Diagnostic[],
   after: readonly Diagnostic[],
   editedFile?: string,
+  texts?: TextChange,
 ): NewDiagnosticsResult {
-  const remaining = new Map<string, number>();
+  const layout = lineLayout(texts);
+  const editedFolded = editedFile === undefined ? undefined : foldFile(editedFile);
+  const beforeByKey = new Map<string, Diagnostic[]>();
   for (const d of before) {
     const key = diagnosticKey(d);
-    remaining.set(key, (remaining.get(key) ?? 0) + 1);
+    const group = beforeByKey.get(key);
+    if (group === undefined) beforeByKey.set(key, [d]);
+    else group.push(d);
   }
-  const added: Diagnostic[] = [];
+  const afterByKey = new Map<string, Diagnostic[]>();
   for (const d of after) {
     const key = diagnosticKey(d);
-    const count = remaining.get(key) ?? 0;
-    if (count > 0) {
-      remaining.set(key, count - 1);
+    const group = afterByKey.get(key);
+    if (group === undefined) afterByKey.set(key, [d]);
+    else group.push(d);
+  }
+  const added: Diagnostic[] = [];
+  for (const [key, afterGroup] of afterByKey) {
+    const beforeGroup = beforeByKey.get(key);
+    if (beforeGroup === undefined) {
+      added.push(...afterGroup);
       continue;
     }
-    added.push(d);
+    if (afterGroup.length <= beforeGroup.length) continue;
+    const inEdited = editedFolded !== undefined && foldFile(afterGroup[0].file) === editedFolded;
+    const old = pickOldInstances(beforeGroup, afterGroup, inEdited, layout);
+    for (let i = 0; i < afterGroup.length; i++) {
+      if (!old[i]) added.push(afterGroup[i]);
+    }
   }
   added.sort(compareDiagnostics(editedFile));
   return {
