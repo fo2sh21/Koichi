@@ -18,7 +18,7 @@ export function encodeFrame(message: unknown): Buffer {
   return Buffer.concat([header, body]);
 }
 
-function parseContentLength(headerText: string): number {
+function parseContentLength(headerText: string, maxBytes: number): number {
   let contentLength: number | null = null;
   const lines = headerText.split("\r\n");
   for (const line of lines) {
@@ -34,7 +34,7 @@ function parseContentLength(headerText: string): number {
       if (!/^\d+$/.test(value)) throw new LspFrameError(`invalid Content-Length header: ${value}`);
       const parsed = Number(value);
       if (!Number.isSafeInteger(parsed)) throw new LspFrameError(`invalid Content-Length header: ${value}`);
-      if (parsed > MAX_FRAME_BYTES) throw new LspFrameError(`frame exceeds ${MAX_FRAME_BYTES} byte limit`);
+      if (parsed > maxBytes) throw new LspFrameError(`frame exceeds ${maxBytes} byte limit`);
       contentLength = parsed;
     }
   }
@@ -43,7 +43,8 @@ function parseContentLength(headerText: string): number {
 }
 
 export class LspFrameReader {
-  private buf: Buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private buffered = 0;
   private pendingLength: number | null = null;
   private readonly maxBytes: number;
   private readonly utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -55,19 +56,21 @@ export class LspFrameReader {
   push(chunk: Buffer | Uint8Array): unknown[] {
     const incoming = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     if (incoming.length > 0) {
-      this.buf = this.buf.length === 0 ? Buffer.from(incoming) : Buffer.concat([this.buf, incoming]);
+      this.chunks.push(Buffer.from(incoming));
+      this.buffered += incoming.length;
     }
     const messages: unknown[] = [];
     for (;;) {
       if (this.pendingLength === null) {
-        const end = this.buf.indexOf(HEADER_END);
+        const header = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks, this.buffered);
+        const end = header.indexOf(HEADER_END);
         if (end < 0) {
-          if (this.buf.length > MAX_HEADER_BYTES) {
+          if (this.buffered > MAX_HEADER_BYTES) {
             this.reset();
             throw new LspFrameError(`header exceeds ${MAX_HEADER_BYTES} byte limit`);
           }
-          const bareLf = this.buf.indexOf(0x0a);
-          if (bareLf >= 0 && (bareLf === 0 || this.buf[bareLf - 1] !== 0x0d)) {
+          const bareLf = header.indexOf(0x0a);
+          if (bareLf >= 0 && (bareLf === 0 || header[bareLf - 1] !== 0x0d)) {
             this.reset();
             throw new LspFrameError("malformed header line ending in LSP frame");
           }
@@ -77,24 +80,25 @@ export class LspFrameReader {
           this.reset();
           throw new LspFrameError(`header exceeds ${MAX_HEADER_BYTES} byte limit`);
         }
-        const headerText = this.buf.subarray(0, end).toString("latin1");
+        const headerText = header.subarray(0, end).toString("latin1");
         let length: number;
         try {
-          length = parseContentLength(headerText);
+          length = parseContentLength(headerText, this.maxBytes);
         } catch (err) {
           this.reset();
           throw err;
         }
-        if (length > this.maxBytes) {
-          this.reset();
-          throw new LspFrameError(`frame exceeds ${this.maxBytes} byte limit`);
-        }
         this.pendingLength = length;
-        this.buf = this.buf.subarray(end + HEADER_END.length);
+        const rest = header.subarray(end + HEADER_END.length);
+        this.chunks = rest.length > 0 ? [rest] : [];
+        this.buffered = rest.length;
       }
-      if (this.buf.length < this.pendingLength) return messages;
-      const bodyBytes = this.buf.subarray(0, this.pendingLength);
-      this.buf = this.buf.subarray(this.pendingLength);
+      if (this.buffered < this.pendingLength) return messages;
+      const all = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks, this.buffered);
+      const bodyBytes = all.subarray(0, this.pendingLength);
+      const rest = all.subarray(this.pendingLength);
+      this.chunks = rest.length > 0 ? [rest] : [];
+      this.buffered = rest.length;
       this.pendingLength = null;
       let text: string;
       try {
@@ -119,7 +123,8 @@ export class LspFrameReader {
   }
 
   private reset(): void {
-    this.buf = Buffer.alloc(0);
+    this.chunks = [];
+    this.buffered = 0;
     this.pendingLength = null;
   }
 }

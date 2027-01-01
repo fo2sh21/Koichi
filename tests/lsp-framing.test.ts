@@ -71,4 +71,37 @@ describe("LSP framing", () => {
     const arrayJson = Buffer.from("Content-Length: 2\r\n\r\n[]", "utf8");
     expect(() => new LspFrameReader().push(arrayJson)).toThrow(LspFrameError);
   });
+
+  test("reads a four megabyte frame in small chunks without joining the whole buffer each time", () => {
+    const overhead = Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "" }), "utf8");
+    const message = { jsonrpc: "2.0", id: 1, result: "x".repeat(MAX_FRAME_BYTES - overhead - 16) };
+    const frame = encodeFrame(message);
+    const original = Buffer.concat;
+    let joined = 0;
+    Buffer.concat = ((list: readonly Uint8Array[], totalLength?: number) => {
+      let bytes = 0;
+      for (const item of list) bytes += item.length;
+      joined += bytes;
+      if (joined > frame.length * 2) throw new Error("joined the buffer on every chunk");
+      return original(list as readonly Buffer[], totalLength);
+    }) as typeof Buffer.concat;
+    try {
+      const reader = new LspFrameReader();
+      const out: unknown[] = [];
+      for (let i = 0; i < frame.length; i += 64) {
+        out.push(...reader.push(frame.subarray(i, Math.min(frame.length, i + 64))));
+      }
+      expect(out).toEqual([message]);
+      expect(joined).toBeLessThanOrEqual(frame.length * 2);
+    } finally {
+      Buffer.concat = original;
+    }
+  });
+
+  test("uses the reader limit in the Content-Length check", () => {
+    const larger = new LspFrameReader(MAX_FRAME_BYTES + 100);
+    expect(larger.push(Buffer.from(`Content-Length: ${MAX_FRAME_BYTES + 50}\r\n\r\n`, "ascii"))).toEqual([]);
+    const smaller = new LspFrameReader(100);
+    expect(() => smaller.push(Buffer.from("Content-Length: 101\r\n\r\n", "ascii"))).toThrow("frame exceeds 100 byte limit");
+  });
 });
