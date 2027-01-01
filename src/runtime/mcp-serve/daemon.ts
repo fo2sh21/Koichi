@@ -22,6 +22,7 @@ interface ConnectDaemonFn {
     credential: Credential | undefined,
     onChild: (child: ChildProcess) => void,
     info?: ClientInfo,
+    onNote?: (message: string) => void,
     options?: { startWithCredential?: boolean },
   ): Promise<DaemonClient>;
 }
@@ -79,6 +80,7 @@ export class DaemonConnection {
         this.credential,
         () => undefined,
         this.info,
+        undefined,
         { startWithCredential: true },
       );
     } catch (e) {

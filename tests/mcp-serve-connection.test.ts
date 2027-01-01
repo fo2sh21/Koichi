@@ -86,9 +86,9 @@ describe("mcp-serve daemon connection", () => {
         stateDir,
         credential: loaded.credential,
         info: INFO,
-        connect: (stateDirArg, noDaemon, credential, onChild, info, options) => {
+        connect: (stateDirArg, noDaemon, credential, onChild, info, onNote, options) => {
           connects += 1;
-          return connectDaemon(stateDirArg, noDaemon, credential, onChild, info, options);
+          return connectDaemon(stateDirArg, noDaemon, credential, onChild, info, onNote, options);
         },
       });
       user = await connectLocal({ stateDir }, { name: "human-test", version: "0", kind: "human" });
