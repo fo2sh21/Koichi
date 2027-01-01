@@ -739,6 +739,20 @@ describe("LspManager", () => {
     expect(failedEvents).toEqual([]);
   });
 
+  test("filesChanged over 1000 entries does not revive a failed server", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    const mgr = makeManager({ maxRestarts: 0 });
+    const spec = makeLaunch(state, ["--mode=pull", "--crash-after-init"]);
+    mgr.touch({ server: spec, root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "failed");
+
+    mgr.filesChanged(root, Array.from({ length: 1001 }, (_, i) => ({ abs: join(root, `f${i}.ts`), type: "changed" as const })));
+    mgr.touch({ server: spec, root, abs: fileA });
+    expect(mgr.status().map((s) => s.state)).toEqual(["failed"]);
+  });
+
   test("queues filesChanged while starting and flushes on ready, stopping cleanly over 1000 queued", async () => {
     const { root, state, aux } = makeTemp();
     const logPath = join(aux, "queued.jsonl");

@@ -204,7 +204,7 @@ export class LspManager {
       const rootKey = norm(canonicalRoot(root));
       if (changes.length > MAX_FILES_CHANGED) {
         for (const entry of [...this.entries.values()]) {
-          if (norm(entry.root) !== rootKey) continue;
+          if (norm(entry.root) !== rootKey || entry.state === "failed") continue;
           void this.disposeEntry(entry, "many files changed", true).catch(() => undefined);
         }
         return;
