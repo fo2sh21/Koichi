@@ -95,6 +95,19 @@ function projectSingle(row: LogEvent, payload: Record<string, unknown>, opts: Pr
       return { type: "session.updated", fields: { archived: true } };
     case "session.unarchived":
       return { type: "session.updated", fields: { archived: false } };
+    case "session.rewound": {
+      if (typeof payload.runId !== "string" || typeof payload.cutSeq !== "number") return null;
+      return {
+        type: "session.updated",
+        fields: {
+          rewound: {
+            turnId: payload.runId,
+            cutSeq: payload.cutSeq,
+            ...(typeof payload.cutEventId === "number" ? { cutEventId: payload.cutEventId } : {}),
+          },
+        },
+      };
+    }
     case "command.output": {
       if (typeof payload.name !== "string" || typeof payload.text !== "string") return null;
       return {

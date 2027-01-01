@@ -49,7 +49,7 @@ function rewindConversation(
     deps.db,
     sessionId,
     "session.rewound",
-    { checkpointId, runId: ckpt.run_id, cutSeq: seq?.seq ?? -1, restoredPaths: [], mode: "conversation" },
+    { checkpointId, runId: ckpt.run_id, cutSeq: seq?.seq ?? -1, cutEventId: ckpt.event_id, restoredPaths: [], mode: "conversation" },
     { actor: "kernel" },
   );
   dropAuthorityOffPath(deps.db, sessionId, session);
@@ -204,7 +204,7 @@ async function restoreFilesAndRewind(
     deps.db,
     sessionId,
     "session.rewound",
-    { checkpointId, runId: ckpt.run_id, cutSeq, restoredPaths: restored },
+    { checkpointId, runId: ckpt.run_id, cutSeq, cutEventId: ckpt.event_id, restoredPaths: restored },
     { actor: "kernel" },
   );
   dropAuthorityOffPath(deps.db, sessionId, session);

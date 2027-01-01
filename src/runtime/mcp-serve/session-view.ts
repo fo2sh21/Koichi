@@ -71,6 +71,54 @@ function stringField(item: object, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+interface RewindMarker {
+  turnId: string;
+  cutSeq: number;
+  cutEventId?: number;
+}
+
+interface HistoryEntry {
+  item: EventItem;
+  cursor?: number;
+}
+
+function rewindMarkerOf(item: EventItem): RewindMarker | null {
+  if (item.type !== "session.updated") return null;
+  const rewound = (item.fields as Record<string, unknown>)["rewound"];
+  if (typeof rewound !== "object" || rewound === null) return null;
+  const rec = rewound as Record<string, unknown>;
+  if (typeof rec["turnId"] !== "string" || typeof rec["cutSeq"] !== "number") return null;
+  return {
+    turnId: rec["turnId"],
+    cutSeq: rec["cutSeq"],
+    ...(typeof rec["cutEventId"] === "number" ? { cutEventId: rec["cutEventId"] } : {}),
+  };
+}
+
+function turnNumberOf(turnId: string): number | null {
+  const m = /-t(\d+)$/.exec(turnId) ?? /^t(\d+)$/.exec(turnId);
+  return m ? Number(m[1]) : null;
+}
+
+function itemTurnId(item: EventItem): string | undefined {
+  const turnId = (item as { turnId?: unknown }).turnId;
+  return typeof turnId === "string" ? turnId : undefined;
+}
+
+function cutByRewind(item: EventItem, cursor: number | undefined, marker: RewindMarker): boolean {
+  if (item.type === "command.output") return false;
+  const turnId = itemTurnId(item);
+  if (turnId === undefined) return false;
+  if (turnId === marker.turnId) {
+    if (item.type === "turn.started") return true;
+    if (marker.cutEventId !== undefined && cursor !== undefined) return cursor >= marker.cutEventId;
+    return true;
+  }
+  const itemTurn = turnNumberOf(turnId);
+  const ckptTurn = turnNumberOf(marker.turnId);
+  return itemTurn !== null && ckptTurn !== null && itemTurn > ckptTurn;
+}
+
 export class SessionView {
   turnId: string | undefined;
   turnEnded: "succeeded" | "failed" | "done_unverified" | "interrupted" | "paused" | undefined;
@@ -79,9 +127,31 @@ export class SessionView {
   lastCursor = 0;
   private readonly openQuestions = new Map<string, AskRecord>();
   private readonly chat: ChatMessage[] = [];
+  private history: HistoryEntry[] = [];
 
   apply(item: EventItem, cursor?: number): void {
     if (typeof cursor === "number" && cursor > this.lastCursor) this.lastCursor = cursor;
+    const marker = rewindMarkerOf(item);
+    if (marker !== null) {
+      this.history = this.history.filter((entry) => !cutByRewind(entry.item, entry.cursor, marker));
+      this.reset();
+      for (const entry of this.history) this.applyItem(entry.item);
+      return;
+    }
+    this.history.push({ item, ...(cursor !== undefined ? { cursor } : {}) });
+    this.applyItem(item);
+  }
+
+  private reset(): void {
+    this.turnId = undefined;
+    this.turnEnded = undefined;
+    this.reason = undefined;
+    this.answer = undefined;
+    this.openQuestions.clear();
+    this.chat.length = 0;
+  }
+
+  private applyItem(item: EventItem): void {
     switch (item.type) {
       case "turn.started":
         this.startTurn(item.turnId);

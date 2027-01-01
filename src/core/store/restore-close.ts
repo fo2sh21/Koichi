@@ -68,8 +68,8 @@ export function appendRestoreClosingEvents(db: Database, j: RestoreJournal): str
   const meta = parseClosingMeta(j.meta);
   if (!meta) throw new Error(`restore journal ${j.id} has no usable closing meta`);
   const row = db
-    .query("SELECT c.run_id, c.label, c.tree_ref, e.seq FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.id = ?")
-    .get(meta.checkpointId) as { run_id: string; label: string; tree_ref: string | null; seq: number } | null;
+    .query("SELECT c.run_id, c.label, c.tree_ref, e.seq, e.id AS event_id FROM checkpoints c JOIN events e ON e.id = c.event_id WHERE c.id = ?")
+    .get(meta.checkpointId) as { run_id: string; label: string; tree_ref: string | null; seq: number; event_id: number } | null;
   if (!row || !row.tree_ref) throw new Error(`restore target checkpoint ${meta.checkpointId} not found`);
   const restoredPaths = journalRestoredPaths(j);
   const restoredPathHashes = restoredPaths.map((p) => hashCanonicalPath(p));
@@ -106,6 +106,7 @@ export function appendRestoreClosingEvents(db: Database, j: RestoreJournal): str
         checkpointId: meta.checkpointId,
         runId: row.run_id,
         cutSeq: row.seq,
+        cutEventId: row.event_id,
         restoredPaths,
         journalId: j.id,
         preRestoreCheckpointId: meta.preRestoreCheckpointId,
