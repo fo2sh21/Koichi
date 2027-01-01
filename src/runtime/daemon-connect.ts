@@ -38,9 +38,10 @@ function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function readLiveHolder(stateDir: string | undefined): DaemonLockRecord | null {
+function readLiveHolder(stateDir: string | undefined, child: ChildProcess, exited: boolean): DaemonLockRecord | null {
   const found = readDaemonLockRecord(stateDir);
   if (found === null) return null;
+  if (!exited && found.record.pid === child.pid) return found.record;
   return isDaemonLockRecordLive(found.record) ? found.record : null;
 }
 
@@ -118,9 +119,14 @@ export async function connectDaemon(
       `Could not start Koichi's background process: ${errorMessage(e)}. Check the log at ${logPath}.`,
     );
   }
-  const childState: { exited: boolean; spawnError: Error | null } = { exited: false, spawnError: null };
+  const childState: { exited: boolean; exitedAt: number; spawnError: Error | null } = {
+    exited: false,
+    exitedAt: 0,
+    spawnError: null,
+  };
   const onExit = (): void => {
     childState.exited = true;
+    childState.exitedAt = now();
   };
   const onError = (e: Error): void => {
     childState.spawnError = e;
@@ -145,9 +151,9 @@ export async function connectDaemon(
           `Could not start Koichi's background process: ${spawnError.message}. Check the log at ${logPath}.`,
         );
       }
-      let holder = readLiveHolder(stateDir);
+      let holder = readLiveHolder(stateDir, child, childState.exited);
       if (holder === null && childState.exited) {
-        holder = readLiveHolder(stateDir);
+        holder = readLiveHolder(stateDir, child, true);
         if (holder === null) {
           throw new DaemonConnectError(`Koichi stopped while starting. Check the log at ${logPath} and try again.`);
         }
@@ -166,9 +172,7 @@ export async function connectDaemon(
       if (
         holder !== null &&
         childState.exited &&
-        typeof holder.createdAtMs === "number" &&
-        Number.isFinite(holder.createdAtMs) &&
-        after - holder.createdAtMs >= HOLDER_UNRESPONSIVE_MS
+        after - childState.exitedAt >= HOLDER_UNRESPONSIVE_MS
       ) {
         throw new DaemonConnectError(
           `Koichi is running but not answering. Close the stuck background process and try again; its log is at ${logPath}.`,

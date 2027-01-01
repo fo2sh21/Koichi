@@ -174,7 +174,7 @@ describe("daemon connect", () => {
     }
   });
 
-  test("a live holder that does not answer fails fifteen seconds after its lock appeared", async () => {
+  test("a live holder that does not answer fails fifteen seconds after our child gave up", async () => {
     const dir = freshStateDir();
     const child = fakeChild();
     const base = Date.now();
@@ -195,7 +195,7 @@ describe("daemon connect", () => {
       expect((err as Error).message).toContain("running but not answering");
       expect((err as Error).message).toContain(daemonLogPath(dir));
       expect((err as Error).message).not.toContain("exec:");
-      expect(nowMs - base).toBeGreaterThanOrEqual(15000);
+      expect(nowMs - base).toBeGreaterThanOrEqual(16000);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

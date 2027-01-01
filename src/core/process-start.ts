@@ -23,7 +23,8 @@ function linuxStartMs(pid: number): number | null {
 }
 
 function macStartMs(pid: number): number | null {
-  const res = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+  const res = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+    env: { ...process.env, LC_ALL: "C" },
     encoding: "utf8",
     timeout: 5000,
     windowsHide: true,
