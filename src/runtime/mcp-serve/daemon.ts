@@ -12,6 +12,7 @@ export interface SessionTracker {
   caughtUp: boolean;
   error: Error | null;
   readonly waiters: Set<() => void>;
+  version: number;
 }
 
 interface ConnectDaemonFn {
@@ -127,6 +128,7 @@ export class DaemonConnection {
   }
 
   private notifyTracker(tracker: SessionTracker): void {
+    tracker.version += 1;
     const waiters = [...tracker.waiters];
     tracker.waiters.clear();
     for (const wake of waiters) wake();
@@ -158,6 +160,7 @@ export class DaemonConnection {
       caughtUp: false,
       error: null,
       waiters: new Set(),
+      version: 0,
     };
     this.trackers.set(sessionId, tracker);
     try {

@@ -17,18 +17,6 @@ export interface QuestionView {
   options?: string[];
 }
 
-export interface HeldView {
-  heldId: string;
-  title: string;
-  text: string;
-  tool: string;
-  reason: string;
-  argHash: string;
-  humanOnly: boolean;
-  irreversible?: boolean;
-  recheck?: boolean;
-}
-
 export interface ChatMessage {
   role: "user" | "assistant";
   text: string;
@@ -92,7 +80,6 @@ export class SessionView {
   checks: Checks | undefined;
   lastCursor = 0;
   private readonly openQuestions = new Map<string, AskRecord>();
-  private readonly openHeld = new Map<string, HeldView>();
   private readonly chat: ChatMessage[] = [];
 
   apply(item: EventItem, cursor?: number): void {
@@ -137,24 +124,6 @@ export class SessionView {
         }
         break;
       }
-      case "action.held": {
-        if (this.turnId === undefined) this.turnId = item.turnId;
-        this.openHeld.set(item.heldId, {
-          heldId: item.heldId,
-          title: item.title,
-          text: displayText(item.title, item.reason),
-          tool: item.tool,
-          reason: item.reason,
-          argHash: item.argHash,
-          humanOnly: item.humanOnly,
-          ...(item.irreversible === true ? { irreversible: true } : {}),
-          ...(item.recheck === true ? { recheck: true } : {}),
-        });
-        break;
-      }
-      case "held.answered":
-        this.openHeld.delete(item.heldId);
-        break;
       case "verifier":
         if (this.turnId === undefined || this.turnId === item.turnId) {
           this.checks = item.passed ? "passed" : "failed";
@@ -197,7 +166,7 @@ export class SessionView {
 
   runState(): RunState {
     if (this.turnId === undefined) return "idle";
-    if (this.openQuestions.size > 0 || this.openHeld.size > 0) return "needs_answer";
+    if (this.openQuestions.size > 0) return "needs_answer";
     if (this.turnEnded === undefined) return "running";
     if (this.turnEnded === "succeeded" || this.turnEnded === "done_unverified") return "finished";
     if (this.turnEnded === "interrupted") return "stopped";
@@ -232,15 +201,6 @@ export class SessionView {
       ...(decisions !== undefined ? { decisions } : {}),
       ...(ask.choices !== undefined && ask.choices.length > 0 ? { options: ask.choices } : {}),
     };
-  }
-
-  held(): HeldView[] {
-    return [...this.openHeld.values()].map((h) => ({ ...h }));
-  }
-
-  heldAction(heldId: string): HeldView | undefined {
-    const h = this.openHeld.get(heldId);
-    return h ? { ...h } : undefined;
   }
 
   messages(): ChatMessage[] {

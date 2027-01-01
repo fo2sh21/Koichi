@@ -158,12 +158,9 @@ describe("session view fold", () => {
     expect(preview.questions()[0]!.text).toContain("+line");
   });
 
-  test("held actions need an answer until answered, and a new turn resets the turn fields", () => {
+  test("held events are ignored by the view, and a new turn resets the turn fields", () => {
     const view = foldEvents([started(), heldOpened("h1")]);
-    expect(view.runState()).toBe("needs_answer");
-    expect(view.held()).toEqual([
-      { heldId: "h1", title: "Run ls", text: "Run ls\nneeds a person", tool: "run_cmd", reason: "needs a person", argHash: "held-hash", humanOnly: true },
-    ]);
+    expect(view.runState()).toBe("running");
     view.apply({
       type: "held.answered",
       heldId: "h1",
@@ -171,7 +168,6 @@ describe("session view fold", () => {
       by: { clientId: "user", kind: "human" },
     });
     expect(view.runState()).toBe("running");
-    expect(view.held()).toEqual([]);
     view.apply(user("more", "t1"));
     view.apply(assistant("answer one", "t1"));
     view.apply(ended("succeeded", "t1"));

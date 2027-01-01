@@ -169,6 +169,78 @@ describe("mcp-serve run control", () => {
     }
   });
 
+  test("a running turn with a held action waits, then needs an answer, then runs the held call", async () => {
+    let outside = "";
+    let agentCalls = 0;
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const provider: Provider = {
+      id: "smart-gate",
+      capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
+      async *send(req) {
+        const body = JSON.stringify(req.body ?? {});
+        if (body.includes("You review one proposed tool call")) {
+          for (const e of stubTurn({ text: JSON.stringify({ verdict: "hold", reason: "needs a person" }), usage: { inputTokens: 1, outputTokens: 1 } })) yield e;
+          return;
+        }
+        agentCalls += 1;
+        if (agentCalls === 1) {
+          for (const e of stubTurn({
+            calls: [{ id: "c1", name: "write_file", args: { path: outside, content: "held-outside" } }],
+            usage: { inputTokens: 1, outputTokens: 1 },
+          })) yield e;
+          return;
+        }
+        await gate;
+        for (const e of stubTurn({ text: "finished smart turn", usage: { inputTokens: 1, outputTokens: 1 } })) yield e;
+      },
+    };
+    const h = await setupServe(() => provider);
+    try {
+      outside = join(h.base, "held-outside.txt");
+      const started = data(await h.value().call("start_run", { prompt: "write outside", projectRoot: h.root, mode: "smart", waitSeconds: 0 }));
+      const sessionId = started.sessionId as string;
+      let held: any[] = [];
+      let state = "";
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const checked = data(await h.value().call("check_run", { sessionId, waitSeconds: 0.05 }));
+        state = checked.state as string;
+        held = (checked.held as any[]) ?? [];
+        if (state === "running" && held.length === 1) break;
+      }
+      expect(state).toBe("running");
+      expect(held).toHaveLength(1);
+      expect(held[0].state).toBe("waiting");
+      expect(typeof held[0].detail).toBe("string");
+      expect(held[0].detail.length).toBeGreaterThan(0);
+      const began = Date.now();
+      const waited = data(await h.value().call("check_run", { sessionId, waitSeconds: 0.25 }));
+      expect(Date.now() - began).toBeGreaterThanOrEqual(200);
+      expect(waited.state).toBe("running");
+      expect((waited.held as any[])[0].state).toBe("waiting");
+      expect(
+        await errorText(h.value().call("answer_held", { sessionId, heldId: "h999999", argHash: held[0].argHash, decision: "yes" })),
+      ).toContain("not waiting");
+      release();
+      const afterTurn = data(await h.value().call("check_run", { sessionId, waitSeconds: 5 }));
+      expect(afterTurn.state).toBe("needs_answer");
+      const waiting = (afterTurn.held as any[])[0];
+      expect(waiting).toMatchObject({ heldId: held[0].heldId, state: "waiting" });
+      expect(existsSync(outside)).toBe(false);
+      const answered = data(await h.value().call("answer_held", { sessionId, heldId: waiting.heldId, argHash: waiting.argHash, decision: "yes" }));
+      expect(answered).toMatchObject({ sessionId, heldId: waiting.heldId, accepted: true });
+      const done = data(await h.value().call("check_run", { sessionId, waitSeconds: 5 }));
+      expect(done.state).toBe("finished");
+      expect(done.held).toBeUndefined();
+      expect(readFileSync(outside, "utf8")).toBe("held-outside");
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   test("a disconnected program gets a readable tool error", async () => {
     const h = await setupServe(() => scripted([final("ok")]));
     try {

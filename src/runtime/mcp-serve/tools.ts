@@ -52,6 +52,8 @@ const HeldOut = z.object({
   humanOnly: z.boolean(),
   irreversible: z.boolean().optional(),
   recheck: z.boolean().optional(),
+  detail: z.string(),
+  state: z.enum(["waiting", "approved", "running"]),
 });
 
 const StateOut = z.object({

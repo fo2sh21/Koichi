@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { DaemonConnection, SessionTracker } from "./daemon.ts";
-import type { Checks, Decision, HeldView, QuestionView, RunState } from "./session-view.ts";
+import { currentRunState, heldRunState, listHeld, toHeldView, type HeldView } from "./held.ts";
+import type { Checks, Decision, QuestionView, RunState } from "./session-view.ts";
 
 export const DEFAULT_WAIT_SECONDS = 20;
 export const MAX_WAIT_SECONDS = 50;
@@ -71,13 +72,13 @@ function waitMs(waitSeconds: number | undefined): number {
 async function buildState(connection: DaemonConnection, tracker: SessionTracker, opts: BuildStateOptions = {}): Promise<StateOutput> {
   const view = tracker.view;
   const got = await connection.request<{ session: { costUsd?: unknown } }>("sessions.get", { sessionId: tracker.sessionId });
-  const state = opts.stateOverride ?? view.runState();
+  const held = await listHeld(connection, tracker.sessionId);
+  const state = opts.stateOverride ?? heldRunState(view.runState(), held);
   const out: StateOutput = { sessionId: tracker.sessionId, state };
   if (typeof got.session.costUsd === "number") out.costUsd = got.session.costUsd;
   const questions = view.questions();
   if (questions.length > 0) out.questions = questions;
-  const held = view.held();
-  if (held.length > 0) out.held = held;
+  if (held.length > 0) out.held = held.map(toHeldView);
   if (opts.steered !== undefined) out.steered = opts.steered;
   if (!opts.hideTurnFields) {
     if (view.answer !== undefined) out.answer = view.answer;
@@ -103,6 +104,7 @@ interface WaitOptions {
   waitSeconds?: number;
   signal?: AbortSignal;
   optimisticRunning?: () => boolean;
+  stateOf?: () => Promise<RunState>;
   done: (state: RunState, optimistic: boolean) => boolean;
   deadlineMs?: number;
 }
@@ -115,11 +117,13 @@ async function waitForState(
   const deadline = Date.now() + (opts.deadlineMs ?? waitMs(opts.waitSeconds));
   for (;;) {
     connection.assertTrackerLive(tracker);
+    const version = tracker.version;
     const optimistic = opts.optimisticRunning?.() === true;
-    const state: RunState = optimistic ? "running" : tracker.view.runState();
+    const state: RunState = optimistic ? "running" : opts.stateOf ? await opts.stateOf() : tracker.view.runState();
     if (opts.done(state, optimistic)) return { state, optimistic };
     const remaining = deadline - Date.now();
     if (remaining <= 0 || opts.signal?.aborted === true) return { state, optimistic };
+    if (tracker.version !== version) continue;
     await connection.waitForEvent(tracker, remaining, opts.signal);
     await new Promise<void>((resolveTick) => setImmediate(resolveTick));
   }
@@ -155,6 +159,7 @@ export async function startRun(
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),
     ...(signal !== undefined ? { signal } : {}),
     optimisticRunning,
+    stateOf: () => currentRunState(connection, tracker),
     done: (state) => state !== "running",
   });
   return await buildState(connection, tracker, {
@@ -177,6 +182,7 @@ export async function sendMessage(
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),
     ...(signal !== undefined ? { signal } : {}),
     ...(optimisticRunning !== undefined ? { optimisticRunning } : {}),
+    stateOf: () => currentRunState(connection, tracker),
     done: (state) => state !== "running",
   });
   return await buildState(connection, tracker, {
@@ -194,6 +200,7 @@ export async function checkRun(
   const waited = await waitForState(connection, tracker, {
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),
     ...(signal !== undefined ? { signal } : {}),
+    stateOf: () => currentRunState(connection, tracker),
     done: (state) => state !== "running",
   });
   return await buildState(connection, tracker);
@@ -266,10 +273,12 @@ export async function answerHeld(
   connection: DaemonConnection,
   input: { sessionId: string; heldId: string; argHash: string; decision: "yes" | "no"; reason?: string },
 ): Promise<AnswerHeldOutput> {
-  const tracker = await connection.ensureSession(input.sessionId);
-  const held = tracker.view.heldAction(input.heldId);
-  if (!held) throw new Error(`held action ${input.heldId} is not waiting; it may already be answered`);
-  if (held.argHash !== input.argHash) throw new Error("argHash does not match the held action shown");
+  const held = await listHeld(connection, input.sessionId);
+  const action = held.find((h) => h.heldId === input.heldId);
+  if (!action || action.state !== "waiting") {
+    throw new Error(`held action ${input.heldId} is not waiting; it may already be answered`);
+  }
+  if (action.argHash !== input.argHash) throw new Error("argHash does not match the held action shown");
   const res = await connection.request<{ results?: { heldId: string; outcome: string }[] }>("held.respond", {
     sessionId: input.sessionId,
     answers: [
