@@ -1,15 +1,8 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hashFile, MAX_PROJECT_FILE_BYTES } from "../../outside/files.ts";
-import {
-  isRowEnabled,
-  rowsForExtension,
-  serverConfigOf,
-  serverRow,
-  type LspConfigInput,
-  type LspServerRow,
-} from "./registry.ts";
-import type { ChosenServer, ResolvedServerOk, ServerContext } from "./resolve.ts";
+import { type LspServerRow } from "./registry.ts";
+import type { ResolvedServerOk } from "./resolve.ts";
 
 export function isTypeScriptRow(row: LspServerRow): boolean {
   return row.languages.some((lang) => lang.ext === "ts");
@@ -88,20 +81,4 @@ export function findProjectTypeScript(projectRoot: string, row: LspServerRow): R
 
 export function projectProgramDigest(program: string): string {
   return hashFile(program, MAX_PROJECT_FILE_BYTES * 2);
-}
-
-export function offerProjectTypeScript(
-  config: LspConfigInput | undefined,
-  anyTypeScriptFromUser: boolean,
-  ctx: ServerContext,
-  ext?: string,
-): ChosenServer | null {
-  if (anyTypeScriptFromUser) return null;
-  const row = serverRow("typescript");
-  if (row === undefined) return null;
-  if (ext !== undefined && !rowsForExtension(ext).some((r) => r.name === row.name)) return null;
-  if (!isRowEnabled(row, config)) return null;
-  if (serverConfigOf(config, row.name)?.command !== undefined) return null;
-  const server = findProjectTypeScript(ctx.projectRoot, row);
-  return server === null ? null : { row, server };
 }

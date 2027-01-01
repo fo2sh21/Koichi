@@ -14,9 +14,8 @@ import {
   type LspFailedEvent,
 } from "../index/lsp/manager.ts";
 import { canonicalRoot } from "../index/lsp/protocol.ts";
-import { isTypeScriptRow, offerProjectTypeScript } from "../index/lsp/project-typescript.ts";
 import { isRowEnabled, LSP_SERVERS, serverConfigOf } from "../index/lsp/registry.ts";
-import { resolveServer, type ResolvedServerOk } from "../index/lsp/resolve.ts";
+import { offerProjectTypeScript, resolveServer, type ResolvedServerOk } from "../index/lsp/resolve.ts";
 import { outsideItem, type OutsideItem } from "../outside/item.ts";
 
 export interface LspManagerHandle {
@@ -100,16 +99,14 @@ export function lspOutsideItemsForProject(
     const env = opts?.env ?? process.env;
     const ctx = { projectRoot: rootReal, env };
     const resolvedRows = new Map<string, ResolvedServerOk>();
-    let anyTypeScript = false;
     for (const row of LSP_SERVERS) {
       if (!isRowEnabled(row, lsp)) continue;
       const command = serverConfigOf(lsp, row.name)?.command;
       const resolved = resolveServer(row, command === undefined ? ctx : { ...ctx, command });
       if (!resolved.ok) continue;
       resolvedRows.set(row.name, resolved);
-      if (isTypeScriptRow(row)) anyTypeScript = true;
     }
-    const offered = offerProjectTypeScript(lsp, anyTypeScript, ctx);
+    const offered = offerProjectTypeScript(lsp, ctx);
     const items: OutsideItem[] = [];
     for (const row of LSP_SERVERS) {
       const resolved = resolvedRows.get(row.name);

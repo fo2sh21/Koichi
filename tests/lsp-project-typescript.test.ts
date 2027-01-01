@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
 import { projectConfigPath } from "../src/config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../src/config/trust.ts";
 import { trustFolder } from "../src/config/folder-trust.ts";
@@ -196,17 +197,68 @@ describe("project TypeScript order and listings", () => {
     expect(listing?.fromProject).toBeUndefined();
   });
 
-  test("a disabled typescript row is not used, but disabling tsgo still allows typescript", () => {
-    const { root, bin } = scratch();
+  test("a broken user command for any TypeScript row does not fall back to the project copy", () => {
+    for (const name of ["tsgo", "typescript-language-server"]) {
+      const { base, root } = scratch();
+      plainProject(root);
+      const config = { servers: { [name]: { command: [join(base, `missing-${name}`)] } } };
+      expect(chooseServer("ts", config, { projectRoot: root, env: { PATH: "" } })).toBeNull();
+      const listing = listServers(config, { projectRoot: root, env: { PATH: "" } }).find((r) => r.name === "typescript");
+      expect(listing?.status).toBe("missing");
+      expect(listing?.fromProject).toBeUndefined();
+    }
+  });
+
+  test("outside items do not offer the project copy when a user command for tsgo is broken", () => {
+    const { base, root, stateDir, userPath } = scratch();
     plainProject(root);
-    pathStub(bin, "tsgo");
+    const raw = JSON.stringify({ codeGraph: { lsp: { servers: { tsgo: { command: [join(base, "missing-tsgo")] } } } } });
+    writeFileSync(userPath, raw, "utf8");
+    const items = lspOutsideItemsForProject(stateDir, root, { userPath, env: { PATH: "" } });
+    expect(items.some((i) => i.name === "typescript")).toBe(false);
+  });
+
+  test("a disabled typescript row is not used, and disabling tsgo without a user install still allows typescript", () => {
+    const { root } = scratch();
+    plainProject(root);
     expect(chooseServer("ts", { servers: { typescript: { enabled: false } } }, { projectRoot: root, env: { PATH: "" } })).toBeNull();
     const listing = listServers({ servers: { typescript: { enabled: false } } }, { projectRoot: root, env: { PATH: "" } }).find((r) => r.name === "typescript");
     expect(listing?.status).toBe("disabled");
 
-    const chosen = chooseServer("ts", { servers: { tsgo: { enabled: false } } }, { projectRoot: root, env: { PATH: bin } });
+    const chosen = chooseServer("ts", { servers: { tsgo: { enabled: false } } }, { projectRoot: root, env: { PATH: "" } });
     expect(chosen?.row.name).toBe("typescript");
     expect(chosen?.server.fromProject).toBe(true);
+  });
+
+  test("switching tsgo off does not let the project copy replace the user's own install", () => {
+    const { root, bin } = scratch();
+    plainProject(root);
+    pathStub(bin, "tsgo");
+    expect(chooseServer("ts", { servers: { tsgo: { enabled: false } } }, { projectRoot: root, env: { PATH: bin } })).toBeNull();
+    const listing = listServers({ servers: { tsgo: { enabled: false } } }, { projectRoot: root, env: { PATH: bin } }).find((r) => r.name === "typescript");
+    expect(listing?.status).toBe("missing");
+    expect(listing?.fromProject).toBeUndefined();
+  });
+
+  test("a project config that switches tsgo off does not let the project copy replace the user's own install", () => {
+    const { root, bin, stateDir, userPath } = scratch();
+    plainProject(root);
+    pathStub(bin, "tsgo");
+    trustFolder(stateDir, root);
+    const cfgPath = projectConfigPath(root);
+    mkdirSync(join(root, ".koichi"), { recursive: true });
+    const raw = JSON.stringify({ codeGraph: { lsp: { servers: { tsgo: { enabled: false } } } } });
+    writeFileSync(cfgPath, raw, "utf8");
+    trustProjectConfig(stateDir, root, sha256Hex(raw));
+    const loaded = loadOperatorConfig({ stateDir, projectRoot: root, userPath });
+    const lsp = effectiveCodeGraph(loaded.config.codeGraph, loaded.config.codeMode).lsp;
+    const env = { PATH: bin };
+    expect(chooseServer("ts", lsp, { projectRoot: root, env })).toBeNull();
+    const listing = listServers(lsp, { projectRoot: root, env }).find((r) => r.name === "typescript");
+    expect(listing?.status).toBe("missing");
+    expect(listing?.fromProject).toBeUndefined();
+    const items = lspOutsideItemsForProject(stateDir, root, { userPath, env });
+    expect(items.some((i) => i.name === "typescript")).toBe(false);
   });
 
   test("listServers, lspOutsideItemsForProject and chooseServer agree", () => {

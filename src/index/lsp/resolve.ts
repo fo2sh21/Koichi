@@ -3,12 +3,13 @@ import { dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { containedIn, rootRealOf } from "../../tools/contracts.ts";
 import { resolveNodeBin } from "../../tools/run_cmd/node-bin.ts";
 import { resolveExecutable } from "../../tools/run_cmd/resolve-exe.ts";
-import { isTypeScriptRow, offerProjectTypeScript } from "./project-typescript.ts";
+import { findProjectTypeScript, isTypeScriptRow } from "./project-typescript.ts";
 import {
   isRowEnabled,
   LSP_SERVERS,
   rowsForExtension,
   serverConfigOf,
+  serverRow,
   type LspConfigInput,
   type LspServerRow,
 } from "./registry.ts";
@@ -197,6 +198,23 @@ export function resolveServer(row: LspServerRow, ctx: ResolveContext): ResolvedS
   return withVersionCheck(row, { file: exe.path, args: [...row.args], program: exe.path }, version);
 }
 
+export function offerProjectTypeScript(
+  config: LspConfigInput | undefined,
+  ctx: ServerContext,
+  ext?: string,
+): ChosenServer | null {
+  const row = serverRow("typescript");
+  if (row === undefined) return null;
+  if (ext !== undefined && !rowsForExtension(ext).some((r) => r.name === row.name)) return null;
+  if (!isRowEnabled(row, config)) return null;
+  for (const tsRow of LSP_SERVERS.filter(isTypeScriptRow)) {
+    if (serverConfigOf(config, tsRow.name)?.command !== undefined) return null;
+    if (resolveServer(tsRow, ctx).ok) return null;
+  }
+  const server = findProjectTypeScript(ctx.projectRoot, row);
+  return server === null ? null : { row, server };
+}
+
 export function chooseServer(ext: string, config: LspConfigInput | undefined, ctx: ServerContext): ChosenServer | null {
   const rows = rowsForExtension(ext).sort((a, b) => a.priority - b.priority);
   for (const row of rows) {
@@ -205,12 +223,11 @@ export function chooseServer(ext: string, config: LspConfigInput | undefined, ct
     const resolved = resolveServer(row, command === undefined ? ctx : { ...ctx, command });
     if (resolved.ok) return { row, server: resolved };
   }
-  return offerProjectTypeScript(config, false, ctx, ext);
+  return offerProjectTypeScript(config, ctx, ext);
 }
 
 export function listServers(config: LspConfigInput | undefined, ctx: ServerContext): ServerListing[] {
   const listings: ServerListing[] = [];
-  const found = new Set<string>();
   for (const row of LSP_SERVERS) {
     if (!isRowEnabled(row, config)) {
       listings.push({ name: row.name, tested: row.tested, status: "disabled" });
@@ -222,7 +239,6 @@ export function listServers(config: LspConfigInput | undefined, ctx: ServerConte
       listings.push({ name: row.name, tested: row.tested, status: "missing", reason: resolved.reason });
       continue;
     }
-    if (isTypeScriptRow(row)) found.add(row.name);
     listings.push({
       name: row.name,
       tested: row.tested,
@@ -231,7 +247,7 @@ export function listServers(config: LspConfigInput | undefined, ctx: ServerConte
       ...(resolved.version === undefined ? {} : { version: resolved.version }),
     });
   }
-  const offered = offerProjectTypeScript(config, found.size > 0, ctx);
+  const offered = offerProjectTypeScript(config, ctx);
   if (offered !== null) {
     const index = listings.findIndex((entry) => entry.name === offered.row.name);
     if (index >= 0 && listings[index]?.status !== "found") {
