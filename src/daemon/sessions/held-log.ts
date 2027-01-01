@@ -14,7 +14,7 @@ export interface HeldCall {
   irreversible: boolean;
   recheck: boolean;
   payload: Record<string, unknown>;
-  answer?: { decision: "yes" | "no"; reason?: string; clientId: string | null; seq: number };
+  answer?: { decision: "yes" | "no"; reason?: string; clientId: string | null; program?: string; seq: number };
   /** The run that carried out a yes. */
   startedIn?: string;
   startedSeq?: number;
@@ -113,11 +113,12 @@ export function readHeld(db: Database, sessionId: string): HeldCall[] {
       call.startedSeq = row.seq;
       continue;
     }
-    const by = p["provenance"] as { clientId?: unknown } | undefined;
+    const by = p["provenance"] as { clientId?: unknown; program?: unknown } | undefined;
     call.answer = {
       decision: p["decision"] === "yes" ? "yes" : "no",
       ...(typeof p["reason"] === "string" ? { reason: p["reason"] } : {}),
       clientId: typeof by?.clientId === "string" ? by.clientId : null,
+      ...(typeof by?.program === "string" && by.program.length > 0 ? { program: by.program } : {}),
       seq: row.seq,
     };
   }

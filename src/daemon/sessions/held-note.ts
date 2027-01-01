@@ -23,19 +23,20 @@ function saveOutput(session: SessionRecord, call: HeldCall, output: unknown): st
 }
 
 function outcomeText(deps: SessionDeps, session: SessionRecord, call: HeldCall): string {
+  const who = call.answer?.program !== undefined ? `the program ${call.answer.program}, acting for the user,` : "the person";
   if (call.answer?.decision === "no") {
-    return `the person said NO${call.answer.reason ? `: ${JSON.stringify(call.answer.reason)}` : ""}. It was not run. Do not retry it or work around it.`;
+    return `${who} said NO${call.answer.reason ? `: ${JSON.stringify(call.answer.reason)}` : ""}. It was not run. Do not retry it or work around it.`;
   }
-  if (call.startedSeq === undefined) return "the person said yes. It has not run yet; it runs by itself after this turn.";
-  if (!call.startedIn) return "the person said yes, but the stored call could no longer be rebuilt exactly, so it was not run. Make the call again if it is still needed.";
+  if (call.startedSeq === undefined) return `${who} said yes. It has not run yet; it runs by itself after this turn.`;
+  if (!call.startedIn) return `${who} said yes, but the stored call could no longer be rebuilt exactly, so it was not run. Make the call again if it is still needed.`;
   const last = deps.db
     .query("SELECT kind, payload FROM events WHERE run_id = ? AND kind IN ('tool.result', 'tool.denied', 'action.held') ORDER BY seq DESC LIMIT 1")
     .get(call.startedIn) as { kind: string; payload: string } | null;
-  if (!last) return "the person said yes, but the run was cut off. It may have run partly; check before going on.";
+  if (!last) return `${who} said yes, but the run was cut off. It may have run partly; check before going on.`;
   const p = JSON.parse(last.payload) as { ok?: unknown; output?: unknown; error?: unknown };
-  if (last.kind === "action.held") return "the person said yes, but what it relies on had changed by then, so it was not run and waits for the person again.";
-  if (last.kind === "tool.denied") return "the person said yes, but it was refused when it came to run, so it was not run.";
-  return `the person said yes. It ran and ${p.ok === true ? "succeeded" : "FAILED"}.${saveOutput(session, call, p.output ?? p.error)}`;
+  if (last.kind === "action.held") return `${who} said yes, but what it relies on had changed by then, so it was not run and waits for the person again.`;
+  if (last.kind === "tool.denied") return `${who} said yes, but it was refused when it came to run, so it was not run.`;
+  return `${who} said yes. It ran and ${p.ok === true ? "succeeded" : "FAILED"}.${saveOutput(session, call, p.output ?? p.error)}`;
 }
 
 /** What became of held calls since the last turn the agent saw, so it does not guess or retry them. */
