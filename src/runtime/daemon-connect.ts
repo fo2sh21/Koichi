@@ -6,6 +6,7 @@ import { defaultStateDir } from "../core/state-dir.ts";
 import { isCompiled } from "./compiled.ts";
 import { KOICHI_VERSION } from "./version.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
+import { daemonLogPath } from "../daemon/daemon-log.ts";
 import { readDaemonEndpoint } from "../daemon/endpoint.ts";
 import type { Credential } from "../daemon/auth/credential.ts";
 
@@ -48,7 +49,9 @@ async function startDaemonAndConnect(
         rethrowAuthError(e);
       }
     }
-    if (Date.now() >= deadline) throw new Error("exec: could not connect to daemon");
+    if (Date.now() >= deadline) {
+      throw new Error(`exec: could not connect to daemon; its log is at ${daemonLogPath(stateDir)}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }

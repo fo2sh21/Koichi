@@ -48,6 +48,7 @@ import { runRunDiff } from "./run-diff.ts";
 import { runStoreCommand } from "./store-cmd.ts";
 import { runDoctorEnvCommand } from "./doctor/env/runner.ts";
 import { runServeCommand } from "../daemon/serve.ts";
+import { withServeLog } from "./serve-log.ts";
 import { recoverRestoreJournals, recoverRestoreJournalsForPath } from "../core/store/restore-startup.ts";
 import { EFFECT_CLASS_RANK, SECRET_VALUE_PATTERNS, effectClassOf, type EffectClass, type ToolDef } from "../tools/contracts.ts";
 import { REWRITE_KINDS } from "../core/transcript.ts";
@@ -946,7 +947,8 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
 }
 
 if (import.meta.main) {
-  runCli(process.argv.slice(2))
+  const argv = process.argv.slice(2);
+  withServeLog(argv, () => runCli(argv))
     .then(({ exitCode, output }) => {
       if (output !== undefined) console.log(typeof output === "string" ? sanitizeCliText(output) : JSON.stringify(output, null, 2));
       process.exit(exitCode);

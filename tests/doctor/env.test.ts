@@ -34,6 +34,7 @@ function baseCtx(overrides: Partial<EnvContext> = {}): EnvContext {
     defaultModel: () => "deepseek-v4.1-flash",
     lock: { present: false, path: "/tmp/lma-doctor-env-test/state/locks/daemon.lock", endpoint: null, pid: null, alive: false, corrupt: false },
     ping: { attempted: false, ok: false, latencyMs: null, error: null },
+    daemonLog: { path: "/tmp/lma-doctor-env-test/state/logs/daemon.log", recentErrors: 0, lastError: null },
     clients: { storeError: null, storePath: "/tmp/lma-doctor-env-test/state/clients.json", store: [], pairedLive: [], pairedIds: new Set(), logError: null, logUnavailable: false },
     openTui: { cmd: "bun", args: ["-e", "probe"], cwd: "/tmp/lma-doctor-env-test" },
     spawn: () => okSpawn(),
@@ -129,7 +130,18 @@ describe("doctor env daemon", () => {
     );
     const e = checks.find((c) => c.code === "daemon-ping-failed");
     expect(e?.level).toBe("error");
+    expect(e?.fix).toContain("logs/daemon.log");
     expect(envExitCode(checks)).toBe(1);
+  });
+
+  test("logged daemon errors warn with the last one and the log path", () => {
+    const lastError = { t: "2026-01-02T03:04:05.000Z", pid: 9, level: "error" as const, msg: "daemon crashed: boom\n    at body.ts" };
+    const checks = runDaemonChecks(baseCtx({ daemonLog: { path: "/s/logs/daemon.log", recentErrors: 2, lastError } }));
+    const w = checks.find((c) => c.code === "daemon-log-errors");
+    expect(w?.level).toBe("warn");
+    expect(w?.message).toBe("2 errors logged in the last 24 hours, last at 2026-01-02T03:04:05.000Z: daemon crashed: boom");
+    expect(w?.fix).toBe("read /s/logs/daemon.log");
+    expect(envExitCode(checks)).toBe(0);
   });
 
   test("stored client without pairing is an error; log-only client warns", () => {

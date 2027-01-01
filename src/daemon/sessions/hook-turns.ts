@@ -51,7 +51,7 @@ export function hookWarningSetFor(session: SessionRecord): Set<string> {
 }
 
 function defaultWarn(message: string): void {
-  console.error(sanitizeCliText(message));
+  console.warn(sanitizeCliText(message));
 }
 
 function approvedNotifyWaitLimitMs(hooks: EngineHooks, moment: NotifyMoment): number {

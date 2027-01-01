@@ -50,8 +50,12 @@ export async function koichiMain(argv: string[]): Promise<number> {
       return await runTuiCommand(argv.map((a) => (a === "-c" ? "--continue" : a)));
     }
     if (argv[0] === "tui") return await runTuiCommand(argv.slice(1));
-    const [{ runCli }, { sanitizeCliText }] = await Promise.all([import("./cli.ts"), import("./cli-sanitize.ts")]);
-    const { exitCode, output } = await runCli(argv);
+    const [{ runCli }, { sanitizeCliText }, { withServeLog }] = await Promise.all([
+      import("./cli.ts"),
+      import("./cli-sanitize.ts"),
+      import("./serve-log.ts"),
+    ]);
+    const { exitCode, output } = await withServeLog(argv, () => runCli(argv));
     if (output !== undefined) console.log(typeof output === "string" ? sanitizeCliText(output) : JSON.stringify(output, null, 2));
     return exitCode;
   } catch (e) {
