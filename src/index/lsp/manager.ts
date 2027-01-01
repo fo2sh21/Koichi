@@ -2,11 +2,10 @@ import { norm } from "../../tools/contracts.ts";
 import { canonicalFloorChecker } from "../../tools/path-policy.ts";
 import { readIndexable } from "../listing.ts";
 import { LspClient } from "./client.ts";
-import { newDiagnostics, type Diagnostic, type NewDiagnosticsResult } from "./diff.ts";
+import type { NewDiagnosticsResult } from "./diff.ts";
 import {
   CHANGE_TYPE_CODE,
   closeDoc,
-  otherOpenDocs,
   relInsideRoot,
   sendDocState,
   serverKeyOf,
@@ -26,8 +25,8 @@ import {
   type ServerEntry,
   type TimerHandle,
   type TouchInput,
-  type TrackedDoc,
 } from "./manager-docs.ts";
+import { runAfter, runBefore, type QueryConfig } from "./manager-query.ts";
 import { canonicalRoot } from "./protocol.ts";
 
 export type {
@@ -74,16 +73,13 @@ export class LspManager {
   private readonly setTimer: (fn: () => void, ms: number) => TimerHandle;
   private readonly clearTimer: (handle: TimerHandle) => void;
   private readonly maxServers: number;
-  private readonly maxOpenDocs: number;
-  private readonly beforeTimeoutMs: number;
-  private readonly afterTimeoutMs: number;
   private readonly startLimitMs: number;
   private readonly shutdownTimeoutMs: number;
   private readonly idleTimeoutMs: number;
   private readonly maxRestarts: number;
   private readonly backoffMs: (attempt: number) => number;
-  private readonly timeoutLimit: number;
   private readonly onEvent?: (event: LspFailedEvent) => void;
+  private readonly queryConfig: QueryConfig;
   private readonly entries = new Map<string, ServerEntry>();
   private readonly stopping = new Set<Promise<void>>();
   private nextTokenId = 0;
@@ -94,16 +90,20 @@ export class LspManager {
     this.setTimer = opts.setTimer ?? defaultSetTimer;
     this.clearTimer = opts.clearTimer ?? defaultClearTimer;
     this.maxServers = opts.maxServers ?? DEFAULT_MAX_SERVERS;
-    this.maxOpenDocs = opts.maxOpenDocs ?? DEFAULT_MAX_OPEN_DOCS;
-    this.beforeTimeoutMs = opts.beforeTimeoutMs ?? DEFAULT_BEFORE_TIMEOUT_MS;
-    this.afterTimeoutMs = opts.afterTimeoutMs ?? DEFAULT_AFTER_TIMEOUT_MS;
     this.startLimitMs = opts.startLimitMs ?? DEFAULT_START_LIMIT_MS;
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     this.idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
     this.maxRestarts = opts.maxRestarts ?? DEFAULT_MAX_RESTARTS;
     this.backoffMs = opts.backoffMs ?? defaultBackoff;
-    this.timeoutLimit = opts.consecutiveTimeoutLimit ?? DEFAULT_TIMEOUT_LIMIT;
     this.onEvent = opts.onEvent;
+    this.queryConfig = {
+      now: this.now,
+      maxOpenDocs: opts.maxOpenDocs ?? DEFAULT_MAX_OPEN_DOCS,
+      beforeTimeoutMs: opts.beforeTimeoutMs ?? DEFAULT_BEFORE_TIMEOUT_MS,
+      afterTimeoutMs: opts.afterTimeoutMs ?? DEFAULT_AFTER_TIMEOUT_MS,
+      timeoutLimit: opts.consecutiveTimeoutLimit ?? DEFAULT_TIMEOUT_LIMIT,
+      nextTokenId: () => ++this.nextTokenId,
+    };
   }
 
   touch(input: TouchInput): void {
@@ -156,56 +156,7 @@ export class LspManager {
       if (!entry || entry.state !== "ready" || !entry.client?.isReady) return null;
       const loc = relInsideRoot(rootReal, input.abs, entry.floor);
       if (!loc) return null;
-      return await this.withInFlight(entry, async (client) => {
-        const synced = this.prepareEdited(entry, client, loc.rel, loc.absReal);
-        if (!synced) return null;
-        if (entry.consecutiveTimeouts >= this.timeoutLimit) {
-          client.probeDiagnostic(synced.doc.abs);
-          return null;
-        }
-        const deadline = this.now() + this.beforeTimeoutMs;
-        const editedRes = await client.diagnosticsFor(synced.doc.abs, {
-          timeoutMs: Math.max(0, deadline - this.now()),
-          signal: input.signal,
-          expectedVersion: client.versionOf(synced.doc.abs),
-          allowCachedPush: !synced.changed,
-        });
-        if (editedRes.status === "timeout") {
-          entry.consecutiveTimeouts++;
-          return null;
-        }
-        if (editedRes.status !== "ok") return null;
-        entry.consecutiveTimeouts = 0;
-        const byFile = new Map<string, { content: string; diagnostics: Diagnostic[] }>();
-        const docVersions = new Map<string, number>();
-        byFile.set(synced.doc.rel, { content: synced.doc.text, diagnostics: [...editedRes.diagnostics] });
-        docVersions.set(synced.doc.rel, synced.doc.changeCount);
-        const scope = [synced.doc.rel];
-        for (const sibling of otherOpenDocs(entry, synced.doc.rel, this.maxOpenDocs)) {
-          if (input.signal?.aborted || this.now() >= deadline) break;
-          const res = await client.diagnosticsFor(sibling.abs, {
-            timeoutMs: Math.max(0, deadline - this.now()),
-            signal: input.signal,
-            expectedVersion: client.versionOf(sibling.abs),
-            allowCachedPush: true,
-          });
-          if (res.status !== "ok") continue;
-          byFile.set(sibling.rel, { content: sibling.text, diagnostics: [...res.diagnostics] });
-          docVersions.set(sibling.rel, sibling.changeCount);
-          scope.push(sibling.rel);
-        }
-        return {
-          id: ++this.nextTokenId,
-          serverKey: entry.key,
-          root: entry.root,
-          editedRel: synced.doc.rel,
-          editedContent: synced.doc.text,
-          scope,
-          byFile,
-          docVersions,
-          createdAt: this.now(),
-        };
-      });
+      return await this.withInFlight(entry, (client) => runBefore(this.queryConfig, entry, client, loc, input));
     } catch {
       return null;
     }
@@ -218,51 +169,7 @@ export class LspManager {
       if (!entry || entry.state !== "ready" || !entry.client?.isReady) return null;
       const loc = relInsideRoot(entry.root, input.abs, entry.floor);
       if (!loc || loc.rel !== token.editedRel) return null;
-      return await this.withInFlight(entry, async (client) => {
-        const synced = this.prepareEdited(entry, client, loc.rel, loc.absReal);
-        if (!synced) return null;
-        if (entry.consecutiveTimeouts >= this.timeoutLimit) {
-          client.probeDiagnostic(synced.doc.abs);
-          return null;
-        }
-        const deadline = this.now() + this.afterTimeoutMs;
-        const editedRes = await client.diagnosticsFor(synced.doc.abs, {
-          timeoutMs: Math.max(0, deadline - this.now()),
-          signal: input.signal,
-          expectedVersion: client.versionOf(synced.doc.abs),
-          allowCachedPush: !synced.changed && synced.doc.text === token.editedContent,
-        });
-        if (editedRes.status === "timeout") {
-          entry.consecutiveTimeouts++;
-          return null;
-        }
-        if (editedRes.status !== "ok") return null;
-        entry.consecutiveTimeouts = 0;
-        const baseEdited = token.byFile.get(synced.doc.rel);
-        if (!baseEdited) return null;
-        const beforeAll: Diagnostic[] = [...baseEdited.diagnostics];
-        const afterAll: Diagnostic[] = [...editedRes.diagnostics];
-        for (const rel of token.scope) {
-          if (rel === synced.doc.rel) continue;
-          if (input.signal?.aborted || this.now() >= deadline) break;
-          const doc = entry.docs.get(rel);
-          const base = token.byFile.get(rel);
-          const expectedCount = token.docVersions.get(rel);
-          if (!doc || !base || doc.changeCount !== expectedCount || doc.text !== base.content) continue;
-          const res = await client.diagnosticsFor(doc.abs, {
-            timeoutMs: Math.max(0, deadline - this.now()),
-            signal: input.signal,
-            expectedVersion: client.versionOf(doc.abs),
-            allowCachedPush: true,
-          });
-          if (res.status !== "ok") continue;
-          const afterDoc = entry.docs.get(rel);
-          if (!afterDoc || afterDoc.changeCount !== expectedCount || afterDoc.text !== base.content) continue;
-          beforeAll.push(...base.diagnostics);
-          afterAll.push(...res.diagnostics);
-        }
-        return newDiagnostics(beforeAll, afterAll, synced.doc.rel);
-      });
+      return await this.withInFlight(entry, (client) => runAfter(this.queryConfig, entry, client, token, loc, input));
     } catch {
       return null;
     }
@@ -324,17 +231,6 @@ export class LspManager {
       entry.lastUsedAt = this.now();
       this.resetIdleTimer(entry);
     }
-  }
-
-  private prepareEdited(entry: ServerEntry, client: LspClient, rel: string, absReal: string): { doc: TrackedDoc; changed: boolean } | null {
-    syncOpenDocs(entry, client);
-    const read = readIndexable(entry.root, rel, { stateDir: entry.spec.stateDir });
-    if (!read.ok) {
-      closeDoc(entry, client, rel);
-      return null;
-    }
-    const doc = trackDoc(entry, rel, absReal, read.text, this.now());
-    return { doc, changed: sendDocState(client, doc) };
   }
 
   private pickEntryForFile(rootReal: string, abs: string): ServerEntry | undefined {

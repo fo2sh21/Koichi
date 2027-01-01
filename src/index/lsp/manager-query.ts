@@ -1,0 +1,151 @@
+import { readIndexable } from "../listing.ts";
+import type { LspClient } from "./client.ts";
+import { newDiagnostics, type Diagnostic, type NewDiagnosticsResult } from "./diff.ts";
+import {
+  closeDoc,
+  otherOpenDocs,
+  sendDocState,
+  syncOpenDocs,
+  trackDoc,
+  type AfterInput,
+  type BaselineToken,
+  type BeforeInput,
+  type ServerEntry,
+  type TrackedDoc,
+} from "./manager-docs.ts";
+
+export interface QueryConfig {
+  readonly now: () => number;
+  readonly maxOpenDocs: number;
+  readonly beforeTimeoutMs: number;
+  readonly afterTimeoutMs: number;
+  readonly timeoutLimit: number;
+  readonly nextTokenId: () => number;
+}
+
+export function prepareEdited(
+  entry: ServerEntry,
+  client: LspClient,
+  rel: string,
+  absReal: string,
+  nowMs: number,
+): { doc: TrackedDoc; changed: boolean } | null {
+  syncOpenDocs(entry, client);
+  const read = readIndexable(entry.root, rel, { stateDir: entry.spec.stateDir });
+  if (!read.ok) {
+    closeDoc(entry, client, rel);
+    return null;
+  }
+  const doc = trackDoc(entry, rel, absReal, read.text, nowMs);
+  return { doc, changed: sendDocState(client, doc) };
+}
+
+export async function runBefore(
+  cfg: QueryConfig,
+  entry: ServerEntry,
+  client: LspClient,
+  loc: { rel: string; absReal: string },
+  input: BeforeInput,
+): Promise<BaselineToken | null> {
+  const synced = prepareEdited(entry, client, loc.rel, loc.absReal, cfg.now());
+  if (!synced) return null;
+  if (entry.consecutiveTimeouts >= cfg.timeoutLimit) {
+    client.probeDiagnostic(synced.doc.abs);
+    return null;
+  }
+  const deadline = cfg.now() + cfg.beforeTimeoutMs;
+  const editedRes = await client.diagnosticsFor(synced.doc.abs, {
+    timeoutMs: Math.max(0, deadline - cfg.now()),
+    signal: input.signal,
+    expectedVersion: client.versionOf(synced.doc.abs),
+    allowCachedPush: !synced.changed,
+  });
+  if (editedRes.status === "timeout") {
+    entry.consecutiveTimeouts++;
+    return null;
+  }
+  if (editedRes.status !== "ok") return null;
+  entry.consecutiveTimeouts = 0;
+  const byFile = new Map<string, { content: string; diagnostics: Diagnostic[] }>();
+  const docVersions = new Map<string, number>();
+  byFile.set(synced.doc.rel, { content: synced.doc.text, diagnostics: [...editedRes.diagnostics] });
+  docVersions.set(synced.doc.rel, synced.doc.changeCount);
+  const scope = [synced.doc.rel];
+  for (const sibling of otherOpenDocs(entry, synced.doc.rel, cfg.maxOpenDocs)) {
+    if (input.signal?.aborted || cfg.now() >= deadline) break;
+    const res = await client.diagnosticsFor(sibling.abs, {
+      timeoutMs: Math.max(0, deadline - cfg.now()),
+      signal: input.signal,
+      expectedVersion: client.versionOf(sibling.abs),
+      allowCachedPush: true,
+    });
+    if (res.status !== "ok") continue;
+    byFile.set(sibling.rel, { content: sibling.text, diagnostics: [...res.diagnostics] });
+    docVersions.set(sibling.rel, sibling.changeCount);
+    scope.push(sibling.rel);
+  }
+  return {
+    id: cfg.nextTokenId(),
+    serverKey: entry.key,
+    root: entry.root,
+    editedRel: synced.doc.rel,
+    editedContent: synced.doc.text,
+    scope,
+    byFile,
+    docVersions,
+    createdAt: cfg.now(),
+  };
+}
+
+export async function runAfter(
+  cfg: QueryConfig,
+  entry: ServerEntry,
+  client: LspClient,
+  token: BaselineToken,
+  loc: { rel: string; absReal: string },
+  input: AfterInput,
+): Promise<NewDiagnosticsResult | null> {
+  const synced = prepareEdited(entry, client, loc.rel, loc.absReal, cfg.now());
+  if (!synced) return null;
+  if (entry.consecutiveTimeouts >= cfg.timeoutLimit) {
+    client.probeDiagnostic(synced.doc.abs);
+    return null;
+  }
+  const deadline = cfg.now() + cfg.afterTimeoutMs;
+  const editedRes = await client.diagnosticsFor(synced.doc.abs, {
+    timeoutMs: Math.max(0, deadline - cfg.now()),
+    signal: input.signal,
+    expectedVersion: client.versionOf(synced.doc.abs),
+    allowCachedPush: !synced.changed && synced.doc.text === token.editedContent,
+  });
+  if (editedRes.status === "timeout") {
+    entry.consecutiveTimeouts++;
+    return null;
+  }
+  if (editedRes.status !== "ok") return null;
+  entry.consecutiveTimeouts = 0;
+  const baseEdited = token.byFile.get(synced.doc.rel);
+  if (!baseEdited) return null;
+  const beforeAll: Diagnostic[] = [...baseEdited.diagnostics];
+  const afterAll: Diagnostic[] = [...editedRes.diagnostics];
+  for (const rel of token.scope) {
+    if (rel === synced.doc.rel) continue;
+    if (input.signal?.aborted || cfg.now() >= deadline) break;
+    const doc = entry.docs.get(rel);
+    const base = token.byFile.get(rel);
+    const expectedCount = token.docVersions.get(rel);
+    if (!doc || !base || doc.changeCount !== expectedCount || doc.text !== base.content) continue;
+    const res = await client.diagnosticsFor(doc.abs, {
+      timeoutMs: Math.max(0, deadline - cfg.now()),
+      signal: input.signal,
+      expectedVersion: client.versionOf(doc.abs),
+      allowCachedPush: true,
+    });
+    if (res.status !== "ok") continue;
+    const afterDoc = entry.docs.get(rel);
+    if (!afterDoc || afterDoc.changeCount !== expectedCount || afterDoc.text !== base.content) continue;
+    beforeAll.push(...base.diagnostics);
+    afterAll.push(...res.diagnostics);
+  }
+  return newDiagnostics(beforeAll, afterAll, synced.doc.rel);
+}
