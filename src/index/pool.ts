@@ -8,15 +8,18 @@ export interface ParsePool {
   readonly workers: number;
 }
 
-interface Pending {
+interface Job {
+  id: number;
+  lang: string;
+  text: string;
   resolve(x: Extraction): void;
   reject(e: Error): void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 interface Slot {
   worker: Worker;
-  pending: Map<number, Pending>;
+  job?: Job;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export function defaultWorkers(): number {
@@ -32,57 +35,72 @@ export function createParsePool(opts: { workers?: number; timeoutMs?: number } =
   if (n <= 0 || typeof Worker === "undefined") return inProcess();
   const timeoutMs = opts.timeoutMs ?? 20_000;
   const url = workerUrl("src/index/parse-worker.ts", new URL("./parse-worker.ts", import.meta.url));
-  const slots: (Slot | undefined)[] = new Array(n).fill(undefined);
+  const slots = new Set<Slot>();
+  const queue: Job[] = [];
   let nextId = 0;
-  let turn = 0;
   let closed = false;
 
-  const fail = (i: number, why: string): void => {
-    const slot = slots[i];
-    if (!slot) return;
-    slots[i] = undefined;
-    slot.worker.terminate();
-    for (const p of slot.pending.values()) {
-      clearTimeout(p.timer);
-      p.reject(new Error(why));
-    }
+  const release = (slot: Slot): Job | undefined => {
+    const job = slot.job;
+    clearTimeout(slot.timer);
+    slot.job = undefined;
+    return job;
   };
 
-  const spawn = (i: number): Slot => {
-    const worker = new Worker(url);
-    const slot: Slot = { worker, pending: new Map() };
-    worker.onmessage = (ev: MessageEvent<{ id: number; result?: Extraction; error?: string }>) => {
-      const p = slot.pending.get(ev.data.id);
-      if (!p) return;
-      slot.pending.delete(ev.data.id);
-      clearTimeout(p.timer);
-      if (ev.data.result) p.resolve(ev.data.result);
-      else p.reject(new Error(ev.data.error ?? "parse failed"));
+  const fail = (slot: Slot, why: string): void => {
+    if (!slots.delete(slot)) return;
+    const job = release(slot);
+    slot.worker.terminate();
+    job?.reject(new Error(why));
+    pump();
+  };
+
+  const spawn = (): Slot => {
+    const slot: Slot = { worker: new Worker(url) };
+    slot.worker.onmessage = (ev: MessageEvent<{ id: number; result?: Extraction; error?: string }>) => {
+      if (slot.job?.id !== ev.data.id) return;
+      const job = release(slot)!;
+      if (ev.data.result) job.resolve(ev.data.result);
+      else job.reject(new Error(ev.data.error ?? "parse failed"));
+      pump();
     };
-    worker.onerror = (ev) => {
+    slot.worker.onerror = (ev) => {
       ev.preventDefault?.();
-      fail(i, `parse worker crashed: ${ev.message}`);
+      fail(slot, `parse worker crashed: ${ev.message}`);
     };
-    slots[i] = slot;
+    slots.add(slot);
     return slot;
+  };
+
+  const freeSlot = (): Slot | undefined => {
+    for (const slot of slots) if (!slot.job) return slot;
+    return slots.size < n ? spawn() : undefined;
+  };
+
+  const pump = (): void => {
+    while (queue.length > 0) {
+      const slot = freeSlot();
+      if (!slot) return;
+      const job = queue.shift()!;
+      slot.job = job;
+      slot.timer = setTimeout(() => fail(slot, `parse timed out after ${timeoutMs} ms`), timeoutMs);
+      slot.worker.postMessage({ id: job.id, lang: job.lang, text: job.text });
+    }
   };
 
   return {
     workers: n,
     parse(lang, text) {
       if (closed) return Promise.reject(new Error("parse pool closed"));
-      const i = turn++ % n;
-      const slot = slots[i] ?? spawn(i);
-      const id = nextId++;
       return new Promise<Extraction>((resolve, reject) => {
-        const timer = setTimeout(() => fail(i, `parse timed out after ${timeoutMs} ms`), timeoutMs);
-        slot.pending.set(id, { resolve, reject, timer });
-        slot.worker.postMessage({ id, lang, text });
+        queue.push({ id: nextId++, lang, text, resolve, reject });
+        pump();
       });
     },
     close() {
       closed = true;
-      for (let i = 0; i < n; i++) fail(i, "parse pool closed");
+      for (const job of queue.splice(0)) job.reject(new Error("parse pool closed"));
+      for (const slot of [...slots]) fail(slot, "parse pool closed");
     },
   };
 }

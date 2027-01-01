@@ -30,6 +30,25 @@ test("a timed-out parse rejects and a closed pool refuses work", async () => {
   }
 });
 
+test("a timed-out parse does not take queued parses down with it", async () => {
+  const pool = createParsePool({ workers: 1, timeoutMs: 2_000 });
+  try {
+    const big = pool.parse("typescript", "export function f() { return g(1); }\n".repeat(150_000));
+    const queued = pool.parse("typescript", SRC);
+    await expect(big).rejects.toThrow(/timed out/);
+    expect(await queued).toEqual(await extract("typescript", SRC));
+  } finally {
+    pool.close();
+  }
+});
+
+test("closing rejects running and queued parses", async () => {
+  const pool = createParsePool({ workers: 1 });
+  const got = Promise.allSettled([pool.parse("typescript", SRC), pool.parse("typescript", SRC)]);
+  pool.close();
+  expect((await got).map((r) => r.status === "rejected" && String(r.reason))).toEqual(["Error: parse pool closed", "Error: parse pool closed"]);
+});
+
 test("an unknown language rejects without killing the worker", async () => {
   const pool = createParsePool({ workers: 1 });
   try {
