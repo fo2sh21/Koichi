@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openLog, startRun } from "../src/core/event-log.ts";
 import { effectivePermissions } from "../src/gateway/permissions/effective.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
-import { afterEditDiagnostics, beforeEditDiagnostics } from "../src/graph/engine/edit-diagnostics.ts";
+import { afterEditDiagnostics, beforeEditDiagnostics, reportLspFileChanges } from "../src/graph/engine/edit-diagnostics.ts";
 import { RunContext } from "../src/graph/engine/run-context.ts";
 import { buildDirectGraph } from "../src/graph/nodes.ts";
 import { createChooseServerCache } from "../src/index/lsp/choose-cache.ts";
@@ -305,5 +305,32 @@ describe("chooseServer cache", () => {
     await afterEditDiagnostics(disabledRc, snap, { nodeId: "n2", toolName: "edit_file", abs: fileA, output: fakeOut, ensureProposal: () => 1, cache });
     expect(calls).toBe(0);
     expect(stopped).toEqual(["tsgo"]);
+  });
+
+  test("reportLspFileChanges forwards changes while a server is starting", () => {
+    const { root, stateDir, fileA, db } = makeEnv();
+    const sent: Array<{ abs: string; type: string }> = [];
+    const { handle: baseHandle } = makeManagerHandle(() => [
+      {
+        name: "tsgo",
+        root,
+        state: "starting",
+        restarts: 0,
+        consecutiveTimeouts: 0,
+        openDocs: 0,
+        inFlight: 0,
+        lastUsedAt: 1,
+      },
+    ]);
+    const handle: LspManagerHandle = {
+      ...baseHandle,
+      filesChanged: (_root, changes) => {
+        sent.push(...changes);
+      },
+    };
+    const lsp: EngineLsp = { config: { enabled: true, servers: {} }, trustedFolder: true, definedIn: "cfg", manager: handle };
+    const rc = makeRc(db, root, stateDir, lsp);
+    reportLspFileChanges(rc, [{ abs: fileA, type: "created" }]);
+    expect(sent).toEqual([{ abs: fileA, type: "created" }]);
   });
 });

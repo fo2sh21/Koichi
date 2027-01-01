@@ -103,10 +103,10 @@ export function attachLspFailureWarnings(rc: RunContext): () => void {
   }
 }
 
-function hasReadyLspForRoot(lsp: EngineLsp, projectRoot: string): boolean {
+function hasActiveLspForRoot(lsp: EngineLsp, projectRoot: string): boolean {
   try {
     const rootKey = norm(canonicalRoot(projectRoot));
-    return lsp.manager.status().some((s) => norm(s.root) === rootKey && s.state === "ready");
+    return lsp.manager.status().some((s) => norm(s.root) === rootKey && (s.state === "ready" || s.state === "starting"));
   } catch {
     return false;
   }
@@ -160,7 +160,7 @@ export function reportLspFileChanges(rc: RunContext, changes: readonly FileChang
   try {
     const lsp = rc.opts.lsp;
     if (!lsp || changes.length === 0) return;
-    if (!hasReadyLspForRoot(lsp, rc.opts.projectRoot)) return;
+    if (!hasActiveLspForRoot(lsp, rc.opts.projectRoot)) return;
     lsp.manager.filesChanged(canonicalRoot(rc.opts.projectRoot), changes);
   } catch {}
 }

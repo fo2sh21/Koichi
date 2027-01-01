@@ -738,4 +738,45 @@ describe("LspManager", () => {
     expect(mgr.status().find((s) => s.root === a.root)?.restarts).toBe(0);
     expect(failedEvents).toEqual([]);
   });
+
+  test("queues filesChanged while starting and flushes on ready, stopping cleanly over 1000 queued", async () => {
+    const { root, state, aux } = makeTemp();
+    const logPath = join(aux, "queued.jsonl");
+    const fileA = join(root, "a.ts");
+    const fileNew = join(root, "created.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    writeFileSync(fileNew, "export const c = 1;\n");
+
+    const failedEvents: LspFailedEvent[] = [];
+    const mgr = makeManager({ onEvent: (e) => failedEvents.push(e) });
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", `--log=${logPath}`]), root, abs: fileA });
+    expect(mgr.status()[0]?.state).toBe("starting");
+    mgr.filesChanged(root, [{ abs: fileNew, type: "created" }]);
+
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    await waitFor(() => {
+      if (!existsSync(logPath)) return false;
+      const lines = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean);
+      const watched = lines.findIndex((l) => l.includes("workspace/didChangeWatchedFiles"));
+      return watched >= 0;
+    });
+    const lines = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean);
+    const watchedIdx = lines.findIndex((l) => l.includes("workspace/didChangeWatchedFiles"));
+    const openIdx = lines.findIndex((l) => l.includes("textDocument/didOpen"));
+    expect(watchedIdx).toBeGreaterThanOrEqual(0);
+    expect(openIdx).toBeGreaterThan(watchedIdx);
+    await mgr.close();
+
+    // Overflowing the 1000 cap across multiple calls while starting stops cleanly without restart or failure.
+    const mgr2 = makeManager({ onEvent: (e) => failedEvents.push(e) });
+    mgr2.touch({ server: makeLaunch(state, ["--mode=pull"]), root, abs: fileA });
+    expect(mgr2.status()[0]?.state).toBe("starting");
+    const batch1 = Array.from({ length: 600 }, (_, i) => ({ abs: join(root, `a${i}.ts`), type: "created" as const }));
+    const batch2 = Array.from({ length: 401 }, (_, i) => ({ abs: join(root, `b${i}.ts`), type: "created" as const }));
+    mgr2.filesChanged(root, batch1);
+    expect(mgr2.status()[0]?.state).toBe("starting");
+    mgr2.filesChanged(root, batch2);
+    expect(mgr2.status()).toEqual([]);
+    expect(failedEvents).toEqual([]);
+  });
 });

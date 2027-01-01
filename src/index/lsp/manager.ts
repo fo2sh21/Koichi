@@ -145,6 +145,7 @@ export class LspManager {
           state: "stopped",
           client: null,
           docs: new Map(),
+          pendingChanges: [],
           restarts: this.restartCounts.get(key) ?? 0,
           consecutiveTimeouts: 0,
           firstTimeoutAt: null,
@@ -208,8 +209,18 @@ export class LspManager {
         }
         return;
       }
-      for (const entry of this.entries.values()) {
-        if (norm(entry.root) !== rootKey || entry.state !== "ready" || !entry.client?.isReady) continue;
+      for (const entry of [...this.entries.values()]) {
+        if (norm(entry.root) !== rootKey) continue;
+        if (entry.state === "starting") {
+          if (entry.pendingChanges.length + changes.length > MAX_FILES_CHANGED) {
+            entry.pendingChanges.length = 0;
+            void this.disposeEntry(entry, "many files changed", true).catch(() => undefined);
+            continue;
+          }
+          entry.pendingChanges.push(...changes);
+          continue;
+        }
+        if (entry.state !== "ready" || !entry.client?.isReady) continue;
         this.sendWatchedChanges(entry, entry.client, changes);
       }
     } catch {}
@@ -361,6 +372,10 @@ export class LspManager {
           entry.lastUsedAt = this.now();
           this.resetIdleTimer(entry);
           for (const doc of entry.docs.values()) doc.openedOnClient = false;
+          if (entry.pendingChanges.length > 0) {
+            const pending = entry.pendingChanges.splice(0);
+            this.sendWatchedChanges(entry, client, pending);
+          }
           syncOpenDocs(entry, client);
         } catch (err) {
           if (entry.client === client && !entry.intentionalStop) {
@@ -433,6 +448,7 @@ export class LspManager {
 
   private disposeEntry(entry: ServerEntry, reason: string, remove: boolean): Promise<void> {
     entry.intentionalStop = true;
+    entry.pendingChanges.length = 0;
     this.clearIdleTimer(entry);
     if (entry.backoffTimer !== null) {
       this.clearTimer(entry.backoffTimer);

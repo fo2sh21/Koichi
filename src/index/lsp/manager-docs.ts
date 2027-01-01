@@ -123,6 +123,7 @@ export interface ServerEntry {
   state: LspServerState;
   client: LspClient | null;
   docs: Map<string, TrackedDoc>;
+  pendingChanges: FileChange[];
   restarts: number;
   consecutiveTimeouts: number;
   firstTimeoutAt: number | null;
