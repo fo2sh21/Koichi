@@ -255,30 +255,45 @@ export class LspManager {
   private launch(entry: ServerEntry): void {
     entry.state = "starting";
     entry.intentionalStop = false;
-    const client = new LspClient({
-      file: entry.spec.resolved.file,
-      args: entry.spec.resolved.args,
-      projectRoot: entry.root,
-      stateDir: entry.spec.stateDir,
-      env: entry.spec.env,
-      startLimitMs: this.startLimitMs,
-      shutdownTimeoutMs: this.shutdownTimeoutMs,
-      onAnswered: () => { entry.consecutiveTimeouts = 0; },
-      onExit: (reason) => this.handleExit(entry, client, reason),
-    });
+    let client: LspClient;
+    try {
+      client = new LspClient({
+        file: entry.spec.resolved.file,
+        args: entry.spec.resolved.args,
+        projectRoot: entry.root,
+        stateDir: entry.spec.stateDir,
+        env: entry.spec.env,
+        startLimitMs: this.startLimitMs,
+        shutdownTimeoutMs: this.shutdownTimeoutMs,
+        onAnswered: () => { entry.consecutiveTimeouts = 0; },
+        onExit: (reason) => this.handleExit(entry, client, reason),
+      });
+    } catch (err) {
+      this.recordFailure(entry, err instanceof Error ? err.message : String(err));
+      return;
+    }
     entry.client = client;
     void client.initialize().then(
       () => {
-        if (entry.client !== client || entry.intentionalStop || this.closed) return void client.close();
-        entry.state = "ready";
-        entry.lastUsedAt = this.now();
-        this.resetIdleTimer(entry);
-        for (const doc of entry.docs.values()) doc.openedOnClient = false;
-        syncOpenDocs(entry, client);
+        try {
+          if (entry.client !== client || entry.intentionalStop || this.closed) {
+            void client.close().catch(() => undefined);
+            return;
+          }
+          entry.state = "ready";
+          entry.lastUsedAt = this.now();
+          this.resetIdleTimer(entry);
+          for (const doc of entry.docs.values()) doc.openedOnClient = false;
+          syncOpenDocs(entry, client);
+        } catch (err) {
+          if (entry.client === client && !entry.intentionalStop) {
+            void client.forceStop(err instanceof Error ? err.message : String(err)).catch(() => undefined);
+          }
+        }
       },
       (err) => {
         if (entry.client === client && !entry.intentionalStop) {
-          void client.forceStop(err instanceof Error ? err.message : String(err));
+          void client.forceStop(err instanceof Error ? err.message : String(err)).catch(() => undefined);
         }
       },
     );
@@ -292,6 +307,10 @@ export class LspManager {
       entry.state = "stopped";
       return;
     }
+    this.recordFailure(entry, reason);
+  }
+
+  private recordFailure(entry: ServerEntry, reason: string): void {
     entry.restarts++;
     entry.lastError = reason;
     if (entry.restarts > this.maxRestarts) {
@@ -301,20 +320,26 @@ export class LspManager {
     }
     entry.state = "backoff";
     entry.backoffTimer = this.setTimer(() => {
-      entry.backoffTimer = null;
-      if (this.closed || entry.intentionalStop || entry.state !== "backoff") return;
-      if (!this.ensureRoom()) { entry.state = "stopped"; return; }
-      this.launch(entry);
+      try {
+        entry.backoffTimer = null;
+        if (this.closed || entry.intentionalStop || entry.state !== "backoff") return;
+        if (!this.ensureRoom()) { entry.state = "stopped"; return; }
+        this.launch(entry);
+      } catch (err) {
+        this.recordFailure(entry, err instanceof Error ? err.message : String(err));
+      }
     }, this.backoffMs(entry.restarts));
   }
 
   private resetIdleTimer(entry: ServerEntry): void {
     this.clearIdleTimer(entry);
     entry.idleTimer = this.setTimer(() => {
-      entry.idleTimer = null;
-      if (entry.state !== "ready" || entry.inFlight > 0) return;
-      if (this.now() - entry.lastUsedAt < this.idleTimeoutMs) return this.resetIdleTimer(entry);
-      void this.disposeEntry(entry, "idle", true);
+      try {
+        entry.idleTimer = null;
+        if (entry.state !== "ready" || entry.inFlight > 0) return;
+        if (this.now() - entry.lastUsedAt < this.idleTimeoutMs) return this.resetIdleTimer(entry);
+        void this.disposeEntry(entry, "idle", true);
+      } catch {}
     }, this.idleTimeoutMs);
   }
 

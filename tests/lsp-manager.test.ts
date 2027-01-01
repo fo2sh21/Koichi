@@ -350,4 +350,24 @@ describe("LspManager", () => {
     await closeLanguageServers();
     expect(singletonStatus()).toEqual([]);
   });
+
+  test("launch throw inside touch and backoff timer retries cleanly then marks failed", async () => {
+    const { root, aux } = makeTemp();
+    const badStateDir = join(aux, "not-a-dir");
+    writeFileSync(badStateDir, "file");
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "const a = 1;\n");
+    const events: LspFailedEvent[] = [];
+    const mgr = makeManager({
+      maxRestarts: 3,
+      backoffMs: () => 10,
+      onEvent: (e) => events.push(e),
+    });
+
+    mgr.touch({ server: makeLaunch(badStateDir, ["--mode=pull"]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "failed", 2000);
+    expect(mgr.status()[0]?.restarts).toBe(4);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.type).toBe("failed");
+  });
 });
