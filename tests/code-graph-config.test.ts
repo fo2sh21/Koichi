@@ -123,6 +123,31 @@ describe("codeGraph and codeMode settings", () => {
     expect(projectTurnsOffLsp.eff.lsp.enabled).toBe(false);
   });
 
+  test("user maxServers is kept and a bad value warns and counts as not set", () => {
+    const good = effective({ user: `{"codeGraph": {"lsp": {"maxServers": 3}}}` });
+    expect(good.eff.lsp.maxServers).toBe(3);
+    expect(good.loaded.warnings.filter((w) => w.includes("maxServers"))).toHaveLength(0);
+    for (const bad of [0, -1, 1.5, "2", true, null, 1e30]) {
+      const { eff, loaded } = effective({ user: JSON.stringify({ codeGraph: { lsp: { maxServers: bad } } }) });
+      expect(eff.lsp.maxServers).toBeUndefined();
+      expect("maxServers" in eff.lsp).toBe(false);
+      expect(loaded.warnings.some((w) => w.includes("codeGraph.lsp.maxServers must be a whole number of 1 or more, ignored"))).toBe(true);
+    }
+  });
+
+  test("project and local files cannot set maxServers", () => {
+    const fromProject = effective({
+      user: `{"codeGraph": {"lsp": {"maxServers": 4}}}`,
+      project: `{"codeGraph": {"lsp": {"maxServers": 1}}}`,
+    });
+    expect(fromProject.eff.lsp.maxServers).toBe(4);
+    expect(fromProject.loaded.warnings.some((w) => w.includes("codeGraph.lsp.maxServers is only read from the user file, ignored"))).toBe(true);
+
+    const fromLocal = effective({ local: `{"codeGraph": {"lsp": {"maxServers": 2}}}` });
+    expect(fromLocal.eff.lsp.maxServers).toBeUndefined();
+    expect(fromLocal.loaded.warnings.some((w) => w.includes("codeGraph.lsp.maxServers is only read from the user file, ignored"))).toBe(true);
+  });
+
   test("bad values are rejected and unknown keys warn", () => {
     expect(() => effective({ user: `{"codeGraph": {"enabled": "no"}}` })).toThrow("codeGraph.enabled must be a boolean");
     expect(() => effective({ user: `{"codeGraph": {"lsp": {"servers": {"__proto__": {}}}}}` })).toThrow("not allowed");

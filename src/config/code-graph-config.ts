@@ -25,7 +25,7 @@ export interface CodeGraphConfig {
   listCheck?: boolean;
   cleanFailures?: boolean;
   breakPoints?: boolean;
-  lsp?: { enabled?: boolean; servers?: Record<string, LspServerConfig> };
+  lsp?: { enabled?: boolean; maxServers?: number; servers?: Record<string, LspServerConfig> };
 }
 
 export interface CodeModeConfig {
@@ -53,7 +53,7 @@ export interface EffectiveCodeGraph {
   listCheck?: true;
   cleanFailures?: true;
   breakPoints?: true;
-  lsp: { enabled: boolean; servers: Record<string, LspServerConfig> };
+  lsp: { enabled: boolean; maxServers?: number; servers: Record<string, LspServerConfig> };
   codeMode: boolean;
 }
 
@@ -101,7 +101,10 @@ export function parseCodeGraph(path: string, raw: unknown, warnings: string[]): 
       const lsp: NonNullable<CodeGraphConfig["lsp"]> = {};
       for (const [lf, lv] of Object.entries(asObject(path, "codeGraph.lsp", value))) {
         if (lf === "enabled") lsp.enabled = asBool(path, "codeGraph.lsp.enabled", lv);
-        else if (lf === "servers") lsp.servers = parseServers(path, lv, warnings);
+        else if (lf === "maxServers") {
+          if (typeof lv === "number" && Number.isSafeInteger(lv) && lv >= 1) lsp.maxServers = lv;
+          else warnings.push(`operator config ${path}: codeGraph.lsp.maxServers must be a whole number of 1 or more, ignored`);
+        } else if (lf === "servers") lsp.servers = parseServers(path, lv, warnings);
         else warnings.push(`operator config ${path}: unknown key "codeGraph.lsp.${lf}" ignored`);
       }
       out.lsp = lsp;
@@ -141,6 +144,9 @@ export function stripProjectOnlyUnsafe(cfg: CodeGraphConfig, path: string, warni
   if (lsp.enabled === false) nextLsp.enabled = false;
   else if (lsp.enabled === true) {
     warnings.push(`operator config ${path}: codeGraph.lsp.enabled: true is only read from the user file, ignored`);
+  }
+  if (lsp.maxServers !== undefined) {
+    warnings.push(`operator config ${path}: codeGraph.lsp.maxServers is only read from the user file, ignored`);
   }
   if (lsp.servers !== undefined) {
     const kept: Record<string, LspServerConfig> = {};
@@ -182,7 +188,7 @@ export function effectiveCodeGraph(graph: CodeGraphConfig | undefined, mode: Cod
     ...(enabled && graph?.listCheck === true ? { listCheck: true as const } : {}),
     ...(enabled && graph?.cleanFailures === true ? { cleanFailures: true as const } : {}),
     ...(enabled && graph?.breakPoints === true ? { breakPoints: true as const } : {}),
-    lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), servers: graph?.lsp?.servers ?? {} },
+    lsp: { enabled: enabled && (graph?.lsp?.enabled ?? true), ...(graph?.lsp?.maxServers !== undefined ? { maxServers: graph.lsp.maxServers } : {}), servers: graph?.lsp?.servers ?? {} },
     codeMode: mode?.enabled ?? true,
   };
 }
