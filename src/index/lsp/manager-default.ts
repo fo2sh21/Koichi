@@ -11,6 +11,7 @@ import type {
 import { LspManager } from "./manager.ts";
 
 let defaultManager: LspManager | null = null;
+let closingDefault: Promise<void> | null = null;
 const defaultListeners = new Set<(event: LspFailedEvent) => void>();
 
 function emitDefaultEvent(event: LspFailedEvent): void {
@@ -33,7 +34,10 @@ export function onLanguageServerEvent(listener: (event: LspFailedEvent) => void)
   };
 }
 
-export const touch = (input: TouchInput): void => ensureDefault().touch(input);
+export const touch = (input: TouchInput): void => {
+  if (closingDefault) return;
+  ensureDefault().touch(input);
+};
 export const before = (input: BeforeInput): Promise<BaselineToken | null> =>
   defaultManager ? defaultManager.before(input) : Promise.resolve(null);
 export const after = (token: BaselineToken | null | undefined, input: AfterInput): Promise<NewDiagnosticsResult | null> =>
@@ -46,8 +50,19 @@ export const stopServer = (name: string, root: string, reason?: string): Promise
 export const stopServersByName = (name: string, reason?: string): Promise<void> =>
   defaultManager ? defaultManager.stopServersByName(name, reason) : Promise.resolve();
 export const status = (): LspServerStatus[] => (defaultManager ? defaultManager.status() : []);
-export const closeLanguageServers = async (): Promise<void> => {
+export function closeLanguageServers(): Promise<void> {
+  if (closingDefault) return closingDefault;
   const mgr = defaultManager;
   defaultManager = null;
-  if (mgr) await mgr.close();
-};
+  let closing: Promise<void>;
+  try {
+    closing = mgr ? mgr.close() : Promise.resolve();
+  } catch (err) {
+    closing = Promise.reject(err);
+  }
+  const shared = closing.finally(() => {
+    if (closingDefault === shared) closingDefault = null;
+  });
+  closingDefault = shared;
+  return shared;
+}

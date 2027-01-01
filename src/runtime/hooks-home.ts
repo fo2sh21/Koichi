@@ -230,6 +230,7 @@ export function installSignalCleanup(
 export interface RunWithHooksCleanupOptions {
   lsp?: Pick<EngineLsp, "config"> | undefined;
   closeLanguageServers?: () => Promise<void>;
+  signalTarget?: SignalCleanupTarget;
 }
 
 export async function runWithHooksCleanup<T>(
@@ -249,18 +250,25 @@ export async function runWithHooksCleanup<T>(
     }
   }
   const controller = new AbortController();
+  const target = opts?.signalTarget ?? PROCESS_SIGNAL_TARGET;
+  let serversClosing: Promise<void> | undefined;
   const stop = (): void => {
     controller.abort();
     void closeHooks(hooks);
-    if (closeServers) void closeServers().catch(() => undefined);
+    if (closeServers && !serversClosing) {
+      serversClosing = Promise.resolve()
+        .then(closeServers)
+        .catch(() => undefined);
+    }
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  target.on("SIGINT", stop);
+  target.on("SIGTERM", stop);
   try {
     return await fn(controller.signal);
   } finally {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
+    target.off("SIGINT", stop);
+    target.off("SIGTERM", stop);
     await closeHooks(hooks);
+    if (serversClosing) await serversClosing;
   }
 }
