@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
 import { shellInlineScript } from "./keystore-unwrap.ts";
 import { scriptNamesKeyFolder } from "./key-folder-text.ts";
 import { resolveOperandAbs, isWinSlashSwitch, stageOperandCandidates } from "./operands.ts";
@@ -8,6 +10,17 @@ import { walkCommandArgvs } from "./write-targets.ts";
 
 const SHELL_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const DECLARATION_WORDS = new Set(["export", "declare", "typeset", "local", "readonly", "env", "set"]);
+
+function homeRelative(value: string): string | null {
+  const match = /^(?:~|\$HOME(?![A-Za-z0-9_])|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE(?![A-Za-z0-9_]))/i.exec(value);
+  if (!match) return null;
+  const rest = value.slice(match[0].length);
+  return rest.length === 0 || rest[0] === "/" || rest[0] === "\\" ? rest : null;
+}
+
+function isAbsOrHomePath(value: string): boolean {
+  return isAbsolute(value) || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\") || homeRelative(value) !== null;
+}
 
 function withoutShellAssignments(innerArgv: readonly string[]): string[] {
   let start = 0;
@@ -49,7 +62,17 @@ export function wrappedSecretDenyReason(
     const attachedValues = candidateArgv.slice(1).flatMap((word) => {
       const eq = word.indexOf("=");
       const flagValue = /^-[A-Za-z]+:(.+)$/.exec(word)?.[1];
-      return [...(eq > 0 ? [word.slice(eq + 1)] : []), ...(flagValue !== undefined ? [flagValue] : [])];
+      const singleDash = word.startsWith("-") && !word.startsWith("--");
+      const eqValues: string[] = [];
+      if (eq > 0) {
+        const value = word.slice(eq + 1);
+        if (!singleDash) eqValues.push(value);
+        else if (isAbsOrHomePath(value)) {
+          const rest = homeRelative(value);
+          eqValues.push(rest !== null ? homedir() + rest.replace(/\\/g, "/") : value);
+        }
+      }
+      return [...eqValues, ...(flagValue !== undefined ? [flagValue] : [])];
     });
     const candidates = [
       ...stageOperandCandidates(checkedExe, candidateArgv),
