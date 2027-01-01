@@ -45,6 +45,22 @@ function sweepStaleRun(deps: SessionDeps, session: SessionRecord, runId: string)
   endOrphaned(deps.db, runId);
 }
 
+function pausedOwnerClientId(deps: SessionDeps, sessionId: string, runId: string): string | undefined {
+  try {
+    const rows = deps.db
+      .query("SELECT payload FROM events WHERE run_id = ? AND kind = 'session.turn_started' ORDER BY seq DESC")
+      .all(sessionId) as { payload: string }[];
+    for (const row of rows) {
+      try {
+        const p = JSON.parse(row.payload) as { runId?: unknown; clientId?: unknown };
+        if (p.runId !== runId) continue;
+        return typeof p.clientId === "string" && p.clientId.length > 0 ? p.clientId : undefined;
+      } catch {}
+    }
+  } catch {}
+  return undefined;
+}
+
 function recoverPausedLatest(deps: SessionDeps, session: SessionRecord, runId: string): void {
   const pendingAsk = extractPendingAsk(deps.db, runId);
   if (!pendingAsk) {
@@ -57,10 +73,12 @@ function recoverPausedLatest(deps: SessionDeps, session: SessionRecord, runId: s
   } catch (e) {
     logRecoveryFailure(session.sessionId, e);
   }
+  const clientId = pausedOwnerClientId(deps, session.sessionId, runId);
   const turn = {
     runId,
     controller: new AbortController(),
     phase: "waiting" as const,
+    ...(clientId !== undefined ? { clientId } : {}),
     pendingAsk,
     execBase: execBase ?? ({} as GraphExecutorOptions),
     ...(execBase ? {} : { needsExecBase: true }),

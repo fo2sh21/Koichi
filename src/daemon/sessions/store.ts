@@ -356,7 +356,7 @@ export class SessionStore implements SessionResolver {
     );
   }
 
-  beginTurn(sessionId: string, opts?: { fileOp?: boolean }): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {
+  beginTurn(sessionId: string, opts?: { fileOp?: boolean; clientId?: string }): { runId: string; turn: number; previousRunId: string | null; handoverUntilSeq?: number } {
     const rec = this.get(sessionId);
     if (!rec) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     let control: ReturnType<typeof readRun> = [];
@@ -406,7 +406,7 @@ export class SessionStore implements SessionResolver {
     } catch {}
     const turn = sessionMaxTurn(this.db, sessionId) + 1;
     const runId = `${sessionId}-t${turn}`;
-    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn, ...(opts?.fileOp === true ? { fileOp: true } : {}) }, { actor: "kernel" });
+    appendEvent(this.db, sessionId, "session.turn_started", { runId, turn, ...(opts?.fileOp === true ? { fileOp: true } : {}), ...(opts?.clientId !== undefined ? { clientId: opts.clientId } : {}) }, { actor: "kernel" });
     const updated = this.refresh(rec);
     if (!updated) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${sessionId}`);
     return { runId, turn, previousRunId: handoverFrom, ...(handoverUntilSeq === undefined ? {} : { handoverUntilSeq }) };

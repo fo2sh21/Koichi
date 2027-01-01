@@ -558,7 +558,7 @@ export function startTurn(
     compact: forceCompaction,
     message: extraText.length > 0 ? { text: extraText, origin: extraOrigin, ...(extraProgram !== undefined ? { program: extraProgram } : {}) } : null,
   };
-  const begun = deps.sessions.beginTurn(sessionId);
+  const begun = deps.sessions.beginTurn(sessionId, ownerClientId !== undefined ? { clientId: ownerClientId } : undefined);
   session.btwNotes = [];
   session.steerQueue = [];
   session.pendingCompact = false;
