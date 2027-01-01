@@ -176,7 +176,7 @@ describe("mcp-serve run control", () => {
       const started = data(await h.value().call("start_run", { prompt: "hi", projectRoot: h.root }));
       expect(started.state).toBe("stopped");
       expect(started.checks).toBeUndefined();
-      expect(String(started.reason)).toContain("provider_error");
+      expect(started.reason).toBe("paused (spend_limit): Spend limit reached; send a message to carry on");
       const checked = data(await h.value().call("check_run", { sessionId: started.sessionId, waitSeconds: 0 }));
       expect(checked).toMatchObject({ state: "stopped", reason: started.reason });
     } finally {
