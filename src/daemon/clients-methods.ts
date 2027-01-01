@@ -1,5 +1,6 @@
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { ClientsAddParams, ClientsListParams, ClientsRenameParams, ClientsRevokeParams } from "../protocol/clients.ts";
+import { programKeyName } from "./auth/program-credential.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
 import { isInsideProjects } from "./project-access.ts";
@@ -71,11 +72,15 @@ export async function handleClientsMethod(
   }
   if (method === "clients.revoke") {
     const p = parseOrInvalid(params, (raw) => ClientsRevokeParams.parse(raw), method);
+    const target = store.get(p.client) ?? store.list().find((r) => r.name === p.client);
     let clientId: string;
     try {
       clientId = store.revoke(opts.db, p.client);
     } catch (e) {
       throw mapStoreError(e);
+    }
+    if (target?.kind === "agent" && target.actsAsUser === true && opts.keyBackend !== undefined) {
+      await opts.keyBackend.delete(programKeyName(clientId)).catch(() => undefined);
     }
     const close = opts.closeClient;
     opts.markClientRevoked?.(clientId);

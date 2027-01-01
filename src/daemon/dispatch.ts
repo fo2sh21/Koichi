@@ -17,6 +17,7 @@ import { handleSessionMethod, isSessionMethod } from "./sessions/methods.ts";
 import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ClientStore } from "./auth/client-store.ts";
+import type { KeyBackend } from "./auth/key-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
 import { handleFoldersMethod } from "./folders-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
@@ -43,6 +44,7 @@ export interface DispatcherOptions {
   catalog: ToolCatalog;
   outsideItems?: OutsideItemSource;
   clients?: ClientStore | null;
+  keyBackend?: KeyBackend;
   closeClient?: (clientId: string) => void;
   markClientRevoked?: (clientId: string) => void;
 }

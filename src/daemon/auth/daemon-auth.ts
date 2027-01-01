@@ -9,6 +9,7 @@ export interface DaemonAuthSetup {
   auth: ConnectionAuth;
   clients: ClientStore;
   host: HostIdentity;
+  backend: KeyBackend;
 }
 
 export const MAX_AUTH_FAILURE_EVENTS = 100;
@@ -58,5 +59,5 @@ export async function setupDaemonAuth(opts: {
     ...(opts.unauthTimeoutMs !== undefined ? { unauthTimeoutMs: opts.unauthTimeoutMs } : {}),
     ...(opts.onAuthenticated ? { onAuthenticated: opts.onAuthenticated } : {}),
   };
-  return { auth, clients, host };
+  return { auth, clients, host, backend };
 }

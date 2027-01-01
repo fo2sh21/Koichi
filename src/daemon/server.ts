@@ -90,6 +90,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     get clients() {
       return daemonAuth ? daemonAuth.clients : null;
     },
+    get keyBackend() {
+      return daemonAuth ? daemonAuth.backend : undefined;
+    },
     closeClient: (clientId: string) => closeClient(clientId),
   });
 
