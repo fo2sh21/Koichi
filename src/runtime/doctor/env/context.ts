@@ -8,6 +8,9 @@ import { dirname, join, resolve } from "node:path";
 import { connect } from "node:net";
 import { USER_CONFIG_ENV } from "../../../core/app-name.ts";
 import { existingStateSubdir, isLockProcessRecordAlive } from "../../../core/state-dir.ts";
+import { effectiveCodeGraph } from "../../../config/code-graph-config.ts";
+import { status as lspStatus } from "../../../index/lsp/manager.ts";
+import { listServers } from "../../../index/lsp/resolve.ts";
 import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
 import { loadOperatorConfig } from "../../../config/trust.ts";
 import { pairedKeyMatches } from "../../../daemon/auth/handshake.ts";
@@ -378,6 +381,21 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
     ping,
     clients,
     openTui,
+    lsp: (() => {
+      const lspCfg = effectiveCodeGraph(fileConfig?.codeGraph, fileConfig?.codeMode).lsp;
+      const rootForLsp = projectRoot ?? process.cwd();
+      return {
+        listings: listServers(lspCfg, { projectRoot: rootForLsp, env }),
+        configured: Object.keys(lspCfg.servers),
+        failed: lspStatus()
+          .filter((s) => s.state === "failed")
+          .map((s) => ({
+            name: s.name,
+            restarts: s.restarts,
+            ...(s.lastError !== undefined ? { reason: s.lastError } : {}),
+          })),
+      };
+    })(),
     spawn,
     now,
     probeUnicode: probeUnicodeReal,

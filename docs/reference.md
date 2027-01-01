@@ -122,3 +122,33 @@ Every measured run used a soft window of 200k or less, and the 100k runs above k
 - `/graph on` and `/graph off`: give the agent the code-graph tools for this session, or take them away, from your next message. An approved project policy file is tied to the set of tools it was approved with, so it stops applying while the set differs; the command tells you when that happens.
 
 A report is shown to you and handed to the agent with your next message, marked as project data. Only a person can run `/graph`, and `on` and `off` need a client that may approve.
+
+## Language server diagnostics
+
+After an edit (`write_file`, `edit_file`, `hashline_edit`), Koichi can ask a language server for new errors and warnings and add them to the edit's result. Only problems that were absent before the edit are shown (up to 10, errors first), wrapped in `<untrusted-diagnostics>`.
+
+```json
+{
+  "codeGraph": {
+    "lsp": {
+      "enabled": true,
+      "servers": {
+        "pyright": {
+          "enabled": true,
+          "command": ["/abs/path/to/pyright-langserver", "--stdio"]
+        }
+      }
+    }
+  }
+}
+```
+
+| key | default | effect |
+|---|---|---|
+| `codeGraph.lsp.enabled` | on | Turns language server diagnostics on or off. |
+| `codeGraph.lsp.servers.<name>.enabled` | on for tested servers | Turns one server on or off. Untested servers stay off until enabled in your user config. |
+| `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. |
+
+A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning.
+
+Language servers never start in untrusted folders, in plan mode, or when the `cmd` permission row is `deny`. In build mode (or when `cmd` is `ask`/`review`), Koichi asks once with a non-blocking approval card and lets the edit finish. `koichi outside list`, `koichi outside approve language-server <name>`, and `koichi outside remove language-server <name>` manage approvals, and `koichi doctor env` reports server status without starting any server.

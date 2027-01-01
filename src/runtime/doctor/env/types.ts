@@ -1,3 +1,4 @@
+import type { ServerListing } from "../../../index/lsp/resolve.ts";
 import type { WindowView } from "./windows.ts";
 
 export type EnvLevel = "ok" | "warn" | "error";
@@ -94,6 +95,11 @@ export interface EnvContext {
   ping: DaemonPing;
   clients: ClientConsistency;
   openTui: OpenTuiProbe | null;
+  lsp?: {
+    listings: ServerListing[];
+    configured: string[];
+    failed: { name: string; reason?: string; restarts: number }[];
+  };
   spawn: (cmd: string, args: string[], opts: SpawnOptions) => SpawnResult;
   now: () => number;
   probeUnicode: () => Promise<UnicodeProbeResult>;
