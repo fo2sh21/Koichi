@@ -19,7 +19,7 @@ export interface AllowedBy {
 export interface AllowedTool {
   tool: string;
   defHash: string;
-  by: { clientId: string; name: string; program?: string };
+  by: { clientId: string; name: string; program?: string; actsAsUser?: true };
   at: string;
 }
 
@@ -36,7 +36,12 @@ const MAX_HASH_CHARS = 200;
 const LOCK_FILE = "mcp-allowed.lock";
 const LOCK_MESSAGE = "the always-allow list is locked by another Koichi process; try again in a moment";
 
-const BySchema = z.strictObject({ clientId: z.string(), name: z.string(), program: z.string().min(1).max(256).optional() });
+const BySchema = z.strictObject({
+  clientId: z.string(),
+  name: z.string(),
+  program: z.string().min(1).max(256).optional(),
+  actsAsUser: z.literal(true).optional(),
+});
 const EntrySchema = z.object({
   tool: z.string().min(1).max(MAX_TOOL_CHARS),
   defHash: z.string().min(1).max(MAX_HASH_CHARS),
@@ -81,7 +86,7 @@ function writeState(path: string, state: FileState): void {
   writeTmpThenRename(tmp, path, data, 0o600);
 }
 
-function checkBy(by: AllowedBy): { clientId: string; name: string; program?: string } {
+function checkBy(by: AllowedBy): { clientId: string; name: string; program?: string; actsAsUser?: true } {
   if (!by || typeof by !== "object" || typeof by.clientId !== "string" || typeof by.name !== "string") {
     throw new Error("the person allowing a tool is not known");
   }
@@ -92,7 +97,7 @@ function checkBy(by: AllowedBy): { clientId: string; name: string; program?: str
     throw new NotAPersonError("Only a person with no folder limit can always allow a server tool.");
   }
   const program = actingProgram(by);
-  return { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) };
+  return { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program, actsAsUser: true as const } : {}) };
 }
 
 function checkTool(tool: unknown): string {

@@ -216,6 +216,13 @@ export async function handleSlashCommand(
         ...(program !== undefined ? { program } : {}),
       });
   }
-  appendEvent(deps.db, sessionId, "command.output", { name: `/${name}`, text: out }, { actor: "kernel" });
+  const program = actingProgram(ctx?.client);
+  appendEvent(
+    deps.db,
+    sessionId,
+    "command.output",
+    { name: `/${name}`, text: out, ...(program !== undefined ? { program } : {}) },
+    { actor: "kernel" },
+  );
   return { name: `/${name}`, text: out };
 }

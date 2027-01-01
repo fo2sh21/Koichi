@@ -40,6 +40,7 @@ const StoredBy = z.strictObject({
   clientId: z.string(),
   name: z.string(),
   program: z.string().min(1).max(256).optional(),
+  actsAsUser: z.literal(true).optional(),
 });
 const StoredChoice = z.strictObject({
   a: StoredVersion,
@@ -138,7 +139,7 @@ export class SkillSettingsStore {
       const entry = {
         key: wanted,
         setting: mergeSetting(old, change),
-        ...(program !== undefined ? { by: { clientId: by.clientId, name: by.name, program } } : {}),
+        ...(program !== undefined ? { by: { clientId: by.clientId, name: by.name, program, actsAsUser: true as const } } : {}),
       };
       const settings =
         index >= 0
@@ -171,7 +172,7 @@ export class SkillSettingsStore {
       a: version(low),
       b: version(high),
       winner: sameKey(kw, keyOf(low)) ? "a" : "b",
-      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) },
+      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program, actsAsUser: true as const } : {}) },
       at: new Date().toISOString(),
     };
     this.store.update(this.lock, (current) => {

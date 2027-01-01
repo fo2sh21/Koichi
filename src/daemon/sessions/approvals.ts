@@ -160,7 +160,7 @@ export async function respondApproval(
   if (!pend || params.askId !== pend.askId || params.argHash !== pend.argHash) {
     return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   }
-  if (pend.kind !== "tool" && pend.kind !== "amendment" && pend.kind !== "verification") {
+  if (pend.kind !== "tool" && pend.kind !== "amendment" && pend.kind !== "verification" && pend.kind !== "ask_node") {
     return refuseAnswer(deps, session, params.askId, "stale", provenance, ctx);
   }
   if (params.decision === "project") {

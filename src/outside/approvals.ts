@@ -26,7 +26,12 @@ const Approval = z.strictObject({
   /** Hashes only: a later card names the part that changed, and no configured value is stored. */
   parts: z.record(z.string(), z.string()),
   pins: z.array(z.string()),
-  by: z.strictObject({ clientId: z.string(), name: z.string(), program: z.string().min(1).max(256).optional() }),
+  by: z.strictObject({
+    clientId: z.string(),
+    name: z.string(),
+    program: z.string().min(1).max(256).optional(),
+    actsAsUser: z.literal(true).optional(),
+  }),
   at: z.string(),
 });
 const Store = z.strictObject({ version: z.literal(1), approvals: z.array(Approval) });
@@ -84,7 +89,7 @@ export class OutsideApprovals {
       owner: item.layer === "user" ? "user" : "project",
       parts: { ...seen.parts },
       pins: [...seen.pins],
-      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) },
+      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program, actsAsUser: true as const } : {}) },
       at: this.now().toISOString(),
     };
     let checked: OutsideApproval;
