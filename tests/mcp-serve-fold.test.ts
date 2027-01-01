@@ -66,6 +66,17 @@ describe("session view fold", () => {
     expect((view as unknown as Record<string, unknown>).checks).toBeUndefined();
   });
 
+  test("a succeeded turn does not keep a reason", () => {
+    const view = foldEvents([
+      started(),
+      assistant("the whole answer"),
+      { type: "turn.ended", turnId: "t1", status: "succeeded", reason: "the whole answer" },
+    ]);
+    expect(view.runState()).toBe("finished");
+    expect(view.answer).toBe("the whole answer");
+    expect(view.reason).toBeUndefined();
+  });
+
   test("turn end reason stays until a new turn starts or the turn continues", () => {
     const failed = foldEvents([
       started(),

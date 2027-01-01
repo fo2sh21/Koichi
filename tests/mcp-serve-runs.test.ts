@@ -25,6 +25,21 @@ function hangingProvider(): Provider {
 }
 
 describe("mcp-serve run control", () => {
+  test("a succeeded turn has an answer and no reason", async () => {
+    const provider = scripted([final("whole answer")]);
+    const h = await setupServe(() => provider);
+    try {
+      const started = data(await h.value().call("start_run", { prompt: "hi", projectRoot: h.root }));
+      expect(started).toMatchObject({ state: "finished", answer: "whole answer" });
+      expect("reason" in started).toBe(false);
+      const checked = data(await h.value().call("check_run", { sessionId: started.sessionId, waitSeconds: 0 }));
+      expect(checked).toMatchObject({ state: "finished", answer: "whole answer" });
+      expect("reason" in checked).toBe(false);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   test("follow-up after finish starts a new turn", async () => {
     const provider = scripted([final("first answer"), final("second answer")]);
     const h = await setupServe(() => provider);

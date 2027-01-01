@@ -126,7 +126,7 @@ export class SessionView {
         if (this.turnId === undefined) this.turnId = item.turnId;
         if (this.turnId !== item.turnId) break;
         this.turnEnded = item.status;
-        this.reason = item.reason;
+        this.reason = item.status === "succeeded" ? undefined : item.reason;
         if (item.status !== "paused") this.clearQuestionsForTurn(item.turnId);
         break;
       }
