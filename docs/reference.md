@@ -90,7 +90,7 @@ The MCP server offers these tools (each answer has `structuredContent` and the s
 | `answer` | `sessionId`, `askId`, `argHash?`, `decision?`, `answer?`, `reason?` | Answers an open approval (`approvals.respond`) or `ask_user` question (`askUser.respond`). Approvals need `argHash` and a decision the question allows. |
 | `answer_held` | `sessionId`, `heldId`, `argHash`, `decision`, `reason?` | Answers a held action listed by `check_run` (`held.respond`). |
 | `stop_run` | `sessionId` | Stops the current run. |
-| `list_sessions` | `projectRoot?`, `limit?` | Lists sessions, optionally for one folder. |
+| `list_sessions` | `projectRoot?`, `limit?` | Lists sessions, optionally for one folder. It counts every turn a session has run and its full cost, including turns later removed by a rewind. |
 | `read_session` | `sessionId`, `cursor?`, `limit?` | Reads the conversation, oldest first, in pages (`nextCursor`). |
 | `settings` | `action`, plus that action's fields | Does one user settings action: `folders.add`, `outside.list`/`approve`/`remove`, `sessions.setMode`/`setModel`, `models.list`, `skills.list`/`set`/`accept`/`pick`, `ledger.list`/`remove`/`confirm`. No client actions. |
 
