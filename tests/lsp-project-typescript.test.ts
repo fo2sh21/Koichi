@@ -12,6 +12,8 @@ import { OutsideApprovals } from "../src/outside/approvals.ts";
 import { itemCard } from "../src/outside/card.ts";
 import { hashFile, MAX_PROJECT_FILE_BYTES } from "../src/outside/files.ts";
 import { inspectItem } from "../src/outside/inspect.ts";
+import { runLspChecks } from "../src/runtime/doctor/env/lsp.ts";
+import type { EnvContext } from "../src/runtime/doctor/env/types.ts";
 import { languageServerOutsideItem, lspOutsideItemsForProject } from "../src/runtime/lsp-home.ts";
 
 const EXE = process.platform === "win32" ? ".EXE" : "";
@@ -248,6 +250,19 @@ describe("project TypeScript order and listings", () => {
     const item = items.find((i) => i.name === "typescript");
     expect(item?.run.type === "program" ? item.run.command : undefined).toBe(realpathSync.native(program));
     expect(item?.settings["fromProject"]).toBe(true);
+  });
+
+  test("doctor says the found TypeScript is the project's copy and needs a trusted folder", () => {
+    const { root } = scratch();
+    plainProject(root);
+    const listings = listServers({}, { projectRoot: root, env: { PATH: "" } });
+    const checks = runLspChecks({
+      lsp: { listings, configured: [], failed: [] },
+    } as unknown as EnvContext);
+    const found = checks.find((c) => c.code === "lsp-found" && c.message.includes("language server typescript"));
+    expect(found?.message).toContain("the project's copy");
+    expect(found?.message).toContain("used only after the folder is trusted");
+    expect(checks.some((c) => c.message === "language server typescript: missing")).toBe(false);
   });
 });
 

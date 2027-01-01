@@ -35,7 +35,9 @@ export function runLspChecks(ctx: EnvContext): EnvCheck[] {
         group: "setup",
         level: "ok",
         code: "lsp-found",
-        message: `language server ${row.name}${version}${tag}: found (${row.program})`,
+        message: row.fromProject
+          ? `language server ${row.name}${version}${tag}: found (${row.program}; the project's copy, used only after the folder is trusted)`
+          : `language server ${row.name}${version}${tag}: found (${row.program})`,
       });
       continue;
     }
