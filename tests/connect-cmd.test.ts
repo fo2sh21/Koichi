@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectLocal, type DaemonClient } from "../src/client/index.ts";
@@ -149,6 +149,8 @@ describe("koichi connect and disconnect", () => {
       const questions: string[] = [];
       const p1 = join(h.base, "p1");
       const p2 = join(h.base, "p2");
+      mkdirSync(p1, { recursive: true });
+      mkdirSync(p2, { recursive: true });
       const res = await runConnectCommand(
         ["linked", "--projects", `${p1},${p2}`, "--scopes", "read,operate", "--max-runs", "2", "--state-dir", h.stateDir],
         {
@@ -175,6 +177,34 @@ describe("koichi connect and disconnect", () => {
       });
       expect(out.join("")).toContain("--state-dir");
       expect(out.join("")).toContain("--program linked");
+    } finally {
+      await close(h);
+    }
+  });
+
+  test("--projects refuses a path that is not an existing folder before asking", async () => {
+    const h = await harness();
+    try {
+      const missing = join(h.base, "no-such-folder");
+      const notDir = join(h.base, "not-a-folder.txt");
+      writeFileSync(notDir, "x");
+      for (const bad of [missing, notDir]) {
+        const { err, io } = capture();
+        let asked = false;
+        const res = await runConnectCommand(["badproj", "--projects", bad], {
+          stateDir: h.stateDir,
+          io,
+          isTTY: true,
+          confirm: async () => {
+            asked = true;
+            return true;
+          },
+        });
+        expect(res.exitCode).toBe(3);
+        expect(asked).toBe(false);
+        expect(err.join("")).toContain(bad);
+        expect((await listClients(h.stateDir)).map((c) => c.name)).not.toContain("badproj");
+      }
     } finally {
       await close(h);
     }

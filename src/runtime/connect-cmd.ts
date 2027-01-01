@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClientInfo, DaemonClient } from "../client/types.ts";
@@ -114,6 +114,15 @@ function parseConnect(argv: string[]): { ok: true; value: ParsedConnect } | { ok
       .filter((s) => s.length > 0);
     if (parts.length === 0) return { ok: false, message: `--projects needs one or more folders\n${CONNECT_USAGE}` };
     projects = parts.map((p) => resolve(p));
+    for (const folder of projects) {
+      let isFolder = false;
+      try {
+        isFolder = statSync(folder).isDirectory();
+      } catch {
+        isFolder = false;
+      }
+      if (!isFolder) return { ok: false, message: `--projects path is not an existing folder: ${folder}` };
+    }
   }
   let maxRuns: number | undefined;
   const maxRaw = values["--max-runs"];
