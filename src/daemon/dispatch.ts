@@ -221,10 +221,12 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           assertStartAllowed(ctx);
           const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program, ctx.client?.clientId);
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
-        } else if (p.text.trim().length > 0) {
+          return { sessionId: p.sessionId, disposition: "started", turnId: runId };
+        }
+        if (p.text.trim().length > 0) {
           rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx), ...(program !== undefined ? { program } : {}) });
         }
-        return { sessionId: p.sessionId };
+        return { sessionId: p.sessionId, disposition: "steered", turnId: rec.turn.runId };
       }
       if (method === "turn.btw") {
         const p = params as { sessionId: string; text: string };

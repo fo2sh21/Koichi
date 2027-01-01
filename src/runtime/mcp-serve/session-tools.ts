@@ -190,10 +190,20 @@ export async function sendMessage(
 ): Promise<StateOutput> {
   const before = await connection.ensureSession(input.sessionId);
   const beforeTurnId = before.view.turnId;
-  const steered = before.view.isTurnActive();
-  await connection.request("turn.steer", { sessionId: input.sessionId, text: input.text });
+  const beforeActive = before.view.isTurnActive();
+  const res = await connection.request<{ disposition?: unknown; turnId?: unknown }>("turn.steer", {
+    sessionId: input.sessionId,
+    text: input.text,
+  });
   const tracker = await connection.ensureSession(input.sessionId);
-  const optimisticRunning = steered ? undefined : (): boolean => tracker.view.turnId === beforeTurnId;
+  const disposition = res.disposition === "started" || res.disposition === "steered" ? res.disposition : undefined;
+  const steered = disposition !== undefined ? disposition === "steered" : beforeActive;
+  const startedTurnId = disposition === "started" && typeof res.turnId === "string" ? res.turnId : undefined;
+  const optimisticRunning = steered
+    ? undefined
+    : startedTurnId !== undefined
+      ? (): boolean => tracker.view.turnId !== startedTurnId
+      : (): boolean => tracker.view.turnId === beforeTurnId;
   const waited = await waitForState(connection, tracker, {
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),
     ...(signal !== undefined ? { signal } : {}),

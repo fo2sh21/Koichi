@@ -18,7 +18,11 @@ export const TurnSteerParams = z.strictObject({
   sessionId: SessionId,
   text: z.string().min(1).max(1000000),
 });
-export const TurnSteerResult = z.strictObject({ sessionId: SessionId });
+export const TurnSteerResult = z.strictObject({
+  sessionId: SessionId,
+  disposition: z.enum(["started", "steered"]).optional(),
+  turnId: TurnId.optional(),
+});
 
 export const TurnBtwParams = z.strictObject({
   sessionId: SessionId,

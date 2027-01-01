@@ -5927,7 +5927,19 @@
       "result": {
         "additionalProperties": false,
         "properties": {
+          "disposition": {
+            "enum": [
+              "started",
+              "steered"
+            ],
+            "type": "string"
+          },
           "sessionId": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "turnId": {
             "maxLength": 256,
             "minLength": 1,
             "type": "string"
