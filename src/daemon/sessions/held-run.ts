@@ -63,6 +63,7 @@ function startHeld(deps: SessionDeps, session: SessionRecord, call: HeldCall, ar
     runId,
     controller,
     phase: "running",
+    ...(typeof call.answer?.clientId === "string" ? { clientId: call.answer.clientId } : {}),
     pendingAsk: null,
     execBase: {
       ...base,
