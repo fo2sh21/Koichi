@@ -6,6 +6,7 @@ export interface ParsePool {
   parse(lang: string, text: string): Promise<Extraction>;
   close(): void;
   readonly workers: number;
+  readonly live: number;
 }
 
 interface Job {
@@ -27,16 +28,18 @@ export function defaultWorkers(): number {
 }
 
 function inProcess(): ParsePool {
-  return { parse: extract, close: () => {}, workers: 0 };
+  return { parse: extract, close: () => {}, workers: 0, live: 0 };
 }
 
-export function createParsePool(opts: { workers?: number; timeoutMs?: number } = {}): ParsePool {
+export function createParsePool(opts: { workers?: number; timeoutMs?: number; idleMs?: number } = {}): ParsePool {
   const n = opts.workers ?? defaultWorkers();
   if (n <= 0 || typeof Worker === "undefined") return inProcess();
   const timeoutMs = opts.timeoutMs ?? 20_000;
+  const idleMs = opts.idleMs ?? 5_000;
   const url = workerUrl("src/index/parse-worker.ts", new URL("./parse-worker.ts", import.meta.url));
   const slots = new Set<Slot>();
   const queue: Job[] = [];
+  let idle: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
   let closed = false;
 
@@ -77,7 +80,13 @@ export function createParsePool(opts: { workers?: number; timeoutMs?: number } =
     return slots.size < n ? spawn() : undefined;
   };
 
+  const closeIdle = (): void => {
+    for (const slot of slots) slot.worker.terminate();
+    slots.clear();
+  };
+
   const pump = (): void => {
+    clearTimeout(idle);
     while (queue.length > 0) {
       const slot = freeSlot();
       if (!slot) return;
@@ -86,10 +95,16 @@ export function createParsePool(opts: { workers?: number; timeoutMs?: number } =
       slot.timer = setTimeout(() => fail(slot, `parse timed out after ${timeoutMs} ms`), timeoutMs);
       slot.worker.postMessage({ id: job.id, lang: job.lang, text: job.text });
     }
+    if (slots.size === 0 || [...slots].some((slot) => slot.job)) return;
+    idle = setTimeout(closeIdle, idleMs);
+    idle.unref?.();
   };
 
   return {
     workers: n,
+    get live() {
+      return slots.size;
+    },
     parse(lang, text) {
       if (closed) return Promise.reject(new Error("parse pool closed"));
       return new Promise<Extraction>((resolve, reject) => {
