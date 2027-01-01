@@ -21,6 +21,10 @@ Koichi reads its operator config from `~/.koichi/config.json` (override with `KO
 
 Other keys cover fallbacks, approvals, permissions, quota limits, pricing and tool output budgets (see `src/config/operator.ts`). Run `koichi doctor` to check the setup.
 
+## Daemon log
+
+The background daemon writes its errors, warnings and crashes to `logs/daemon.log` in the state folder, one JSON record per line, with known secret formats removed. At 1 MB the file moves to `daemon.log.1`, replacing the older copy. `koichi doctor env` shows how many errors were logged in the last 24 hours and the latest one. The log never leaves your machine.
+
 ## Skills, guides and nested instructions
 
 Skills live in `.agents/skills` or `.claude/skills`, in your home and in trusted project folders. The `skills` block of the user config sets the check model and the optional hint; `guides` in the user config adds programs that print their own guide. See [Skills, guides and folder instructions](skills.md) for where skills come from, trusting a folder, what the check does and does not promise, settings, same-job pairs, `/name`, scripts and approval, guides, nested `AGENTS.md` files, what unattended runs do, limits and known limits. The [guide for skill writers](skills.md#a-short-guide-for-skill-writers) and [testing a skill](skills.md#testing-a-skill) are in the same page.

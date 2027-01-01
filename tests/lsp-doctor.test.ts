@@ -21,6 +21,7 @@ function fakeCtx(lsp: EnvContext["lsp"]): EnvContext {
     defaultModel: () => null,
     lock: { present: false, path: "/state/locks/daemon.lock", endpoint: null, pid: null, alive: false, corrupt: false },
     ping: { attempted: false, ok: false, latencyMs: null, error: null },
+    daemonLog: { path: "/state/logs/daemon.log", recentErrors: 0, lastError: null },
     clients: { storeError: null, storePath: "/state/clients.json", store: [], pairedLive: [], pairedIds: new Set(), logError: null, logUnavailable: false },
     openTui: null,
     lsp,

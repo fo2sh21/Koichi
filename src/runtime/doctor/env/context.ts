@@ -13,6 +13,7 @@ import { status as lspStatus } from "../../../index/lsp/manager.ts";
 import { listServers } from "../../../index/lsp/resolve.ts";
 import { readConfigFile, type OperatorConfig, type ProviderConfig } from "../../../config/operator.ts";
 import { loadOperatorConfig } from "../../../config/trust.ts";
+import { readDaemonLog } from "../../../daemon/daemon-log.ts";
 import { pairedKeyMatches } from "../../../daemon/auth/handshake.ts";
 import { scrubSecrets } from "../../../core/event-log.ts";
 import { windowView } from "./windows.ts";
@@ -379,6 +380,7 @@ export async function collectRealEnvContext(deps: RealEnvDeps): Promise<EnvConte
     },
     lock,
     ping,
+    daemonLog: readDaemonLog(deps.stateDir, now()),
     clients,
     openTui,
     lsp: (() => {

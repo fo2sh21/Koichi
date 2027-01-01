@@ -1,3 +1,4 @@
+import type { DaemonLogView } from "../../../daemon/daemon-log.ts";
 import type { ServerListing } from "../../../index/lsp/resolve.ts";
 import type { WindowView } from "./windows.ts";
 
@@ -93,6 +94,7 @@ export interface EnvContext {
   contextWindow?: (providerName: string) => WindowView | null;
   lock: DaemonLockState;
   ping: DaemonPing;
+  daemonLog: DaemonLogView;
   clients: ClientConsistency;
   openTui: OpenTuiProbe | null;
   lsp?: {
