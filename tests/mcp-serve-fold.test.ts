@@ -10,6 +10,13 @@ const ended = (status: "succeeded" | "failed" | "done_unverified" | "interrupted
   turnId,
   status,
 });
+const verifier = (passed: boolean, turnId = "t1"): EventItem => ({
+  type: "verifier",
+  turnId,
+  itemId: "v1",
+  passed,
+  detail: passed ? "ok" : "mismatch",
+});
 const askOpened = (overrides: Record<string, unknown> = {}): EventItem =>
   ({
     type: "ask.opened",
@@ -35,7 +42,7 @@ const heldOpened = (heldId = "h1"): EventItem => ({
 
 describe("session view fold", () => {
   test("idle until a turn starts, then folds answer, checks and conversation", () => {
-    const view = foldEvents([started(), user("do it"), assistant("first"), assistant("last"), ended("succeeded")]);
+    const view = foldEvents([started(), user("do it"), assistant("first"), assistant("last"), verifier(true), ended("succeeded")]);
     expect(view.runState()).toBe("finished");
     expect(view.answer).toBe("last");
     expect(view.checks).toBe("passed");
@@ -50,11 +57,22 @@ describe("session view fold", () => {
   test("done_unverified and failed turns map to checks and state", () => {
     expect(foldEvents([started(), ended("done_unverified")]).checks).toBe("not_verified");
     const failed = foldEvents([started(), ended("failed")]);
-    expect(failed.checks).toBe("failed");
+    expect(failed.checks).toBeUndefined();
     expect(failed.runState()).toBe("failed");
     const stopped = foldEvents([started(), ended("interrupted")]);
     expect(stopped.runState()).toBe("stopped");
     expect(stopped.checks).toBeUndefined();
+  });
+
+  test("checks come only from the latest verifier event of the turn", () => {
+    expect(foldEvents([started(), assistant("plain chat"), ended("succeeded")]).checks).toBeUndefined();
+    expect(foldEvents([started(), verifier(true), ended("succeeded")]).checks).toBe("passed");
+    expect(foldEvents([started(), verifier(false), ended("succeeded")]).checks).toBe("failed");
+    expect(foldEvents([started(), verifier(true), verifier(false), ended("failed")]).checks).toBe("failed");
+    expect(foldEvents([started(), verifier(true), ended("failed")]).checks).toBe("passed");
+    expect(foldEvents([started(), verifier(true), ended("done_unverified")]).checks).toBe("not_verified");
+    expect(foldEvents([started(), verifier(true), verifier(false)]).checks).toBe("failed");
+    expect(foldEvents([started(), verifier(false, "other"), ended("succeeded")]).checks).toBeUndefined();
   });
 
   test("an open ask needs an answer, and answering resumes the same turn", () => {

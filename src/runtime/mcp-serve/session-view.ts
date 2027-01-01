@@ -160,10 +160,7 @@ export class SessionView {
         if (this.turnId === undefined) this.turnId = item.turnId;
         if (this.turnId !== item.turnId) break;
         this.turnEnded = item.status;
-        if (item.status === "succeeded") this.checks = "passed";
-        else if (item.status === "done_unverified") this.checks = "not_verified";
-        else if (item.status === "failed") this.checks = "failed";
-        else if (item.status === "interrupted") this.checks = undefined;
+        if (item.status === "done_unverified") this.checks = "not_verified";
         if (item.status !== "paused") this.clearQuestionsForTurn(item.turnId);
         break;
       }
