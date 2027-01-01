@@ -42,6 +42,7 @@ export interface AfterInput {
 export interface BaselineToken {
   readonly id: number;
   readonly serverKey: string;
+  readonly entryId: number;
   readonly root: string;
   readonly editedRel: string;
   readonly editedContent: string;
@@ -108,6 +109,7 @@ export interface TrackedDoc {
 }
 
 export interface ServerEntry {
+  id: number;
   key: string;
   spec: LspLaunchSpec;
   root: string;
@@ -135,6 +137,25 @@ export const CHANGE_TYPE_CODE: Readonly<Record<FileChangeType, 1 | 2 | 3>> = {
 
 export function serverKeyOf(name: string, rootReal: string): string {
   return `${name}\n${norm(rootReal)}`;
+}
+
+function sameEnv(a: Record<string, string | undefined> | undefined, b: Record<string, string | undefined> | undefined): boolean {
+  const entries = (env: Record<string, string | undefined> | undefined) =>
+    Object.entries(env ?? {})
+      .filter(([, v]) => v !== undefined)
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0));
+  const ae = entries(a);
+  const be = entries(b);
+  if (ae.length !== be.length) return false;
+  return ae.every(([k, v], i) => k === be[i]![0] && v === be[i]![1]);
+}
+
+export function sameLaunchSpec(a: LspLaunchSpec, b: LspLaunchSpec): boolean {
+  if (a.stateDir !== b.stateDir) return false;
+  if (a.resolved.file !== b.resolved.file) return false;
+  if (a.resolved.args.length !== b.resolved.args.length) return false;
+  if (!a.resolved.args.every((arg, i) => arg === b.resolved.args[i])) return false;
+  return sameEnv(a.env, b.env);
 }
 
 export function relInsideRoot(rootReal: string, abs: string, floor: (p: string) => boolean): { rel: string; absReal: string } | null {

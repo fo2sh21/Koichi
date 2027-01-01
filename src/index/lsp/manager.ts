@@ -7,6 +7,7 @@ import {
   CHANGE_TYPE_CODE,
   closeDoc,
   relInsideRoot,
+  sameLaunchSpec,
   sendDocState,
   serverKeyOf,
   supportsExt,
@@ -88,6 +89,7 @@ export class LspManager {
   private readonly restartCounts = new Map<string, number>();
   private readonly stopping = new Set<Promise<void>>();
   private nextTokenId = 0;
+  private nextEntryId = 0;
   private closed = false;
 
   constructor(opts: LspManagerOptions = {}) {
@@ -125,10 +127,16 @@ export class LspManager {
       const read = readIndexable(rootReal, loc.rel, { stateDir: input.server.stateDir });
       if (!read.ok) return;
       let entry = this.entries.get(key);
+      if (entry && !sameLaunchSpec(entry.spec, input.server)) {
+        this.restartCounts.delete(key);
+        void this.disposeEntry(entry, "launch spec changed", true);
+        entry = undefined;
+      }
       if (entry?.state === "failed") return;
       if (!entry) {
         if (!this.ensureRoom()) return;
         entry = {
+          id: ++this.nextEntryId,
           key,
           spec: input.server,
           root: rootReal,
@@ -176,7 +184,7 @@ export class LspManager {
     try {
       if (!token || this.closed || input.signal?.aborted) return null;
       const entry = this.entries.get(token.serverKey);
-      if (!entry || entry.state !== "ready" || !entry.client?.isReady) return null;
+      if (!entry || entry.id !== token.entryId || entry.state !== "ready" || !entry.client?.isReady) return null;
       const loc = relInsideRoot(entry.root, input.abs, entry.floor);
       if (!loc || loc.rel !== token.editedRel) return null;
       return await this.withInFlight(entry, (client) => runAfter(this.queryConfig, entry, client, token, loc, input));

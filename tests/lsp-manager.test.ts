@@ -644,4 +644,34 @@ describe("LspManager", () => {
     await singletonStopServersByName("tsgo", "revoked");
     expect(singletonStatus()).toEqual([]);
   });
+
+  test("touch replaces server and resets restart count when launch spec changes", async () => {
+    const { root, state, aux } = makeTemp();
+    const fileA = join(root, "a.ts");
+    const pid1 = join(aux, "pid1.txt");
+    const pid2 = join(aux, "pid2.txt");
+    writeFileSync(fileA, "export const a = 1;\n");
+    const mgr = makeManager({ backoffMs: () => 10, maxRestarts: 2 });
+
+    const crashSpec = makeLaunch(state, ["--crash", `--pid-out=${pid1}`]);
+    mgr.touch({ server: crashSpec, root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "failed");
+    expect(mgr.status()[0]?.restarts).toBe(3);
+
+    const goodSpec = makeLaunch(state, ["--mode=pull", `--pid-out=${pid2}`]);
+    mgr.touch({ server: goodSpec, root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    expect(mgr.status()[0]?.restarts).toBe(0);
+    const oldPid = Number(readFileSync(pid2, "utf8").trim());
+    const tok = await mgr.before({ root, abs: fileA });
+    expect(tok).not.toBeNull();
+
+    const envSpec: LspLaunchSpec = {
+      ...goodSpec,
+      env: { ...process.env, PATH: process.env.PATH ?? "" },
+    };
+    mgr.touch({ server: envSpec, root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready" && !isPidAlive(oldPid));
+    expect(await mgr.after(tok, { abs: fileA })).toBeNull();
+  });
 });

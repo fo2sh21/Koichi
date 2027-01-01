@@ -136,6 +136,7 @@ export async function runBefore(
   return {
     id: cfg.nextTokenId(),
     serverKey: entry.key,
+    entryId: entry.id,
     root: entry.root,
     editedRel: loc.rel,
     editedContent,
