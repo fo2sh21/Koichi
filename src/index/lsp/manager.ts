@@ -3,8 +3,8 @@ import { canonicalFloorChecker } from "../../tools/path-policy.ts";
 import { readIndexable } from "../listing.ts";
 import { LspClient } from "./client.ts";
 import type { NewDiagnosticsResult } from "./diff.ts";
+import { lastChangePerPath, sendWatchedChanges } from "./manager-changes.ts";
 import {
-  CHANGE_TYPE_CODE,
   closeDoc,
   relInsideRoot,
   sameLaunchSpec,
@@ -219,32 +219,24 @@ export class LspManager {
         }
         return;
       }
+      const incoming = lastChangePerPath(changes);
       for (const entry of [...this.entries.values()]) {
         if (norm(entry.root) !== rootKey) continue;
         if (entry.state === "starting") {
-          if (entry.pendingChanges.length + changes.length > MAX_FILES_CHANGED) {
+          const merged = lastChangePerPath([...entry.pendingChanges, ...incoming]);
+          if (merged.length > MAX_FILES_CHANGED) {
             entry.pendingChanges.length = 0;
             void this.disposeEntry(entry, "many files changed", true).catch(() => undefined);
             continue;
           }
-          entry.pendingChanges.push(...changes);
+          entry.pendingChanges.length = 0;
+          entry.pendingChanges.push(...merged);
           continue;
         }
         if (entry.state !== "ready" || !entry.client?.isReady) continue;
-        this.sendWatchedChanges(entry, entry.client, changes);
+        sendWatchedChanges(entry, entry.client, incoming);
       }
     } catch {}
-  }
-
-  private sendWatchedChanges(entry: ServerEntry, client: LspClient, changes: readonly FileChange[]): void {
-    const valid: Array<{ abs: string; type: 1 | 2 | 3 }> = [];
-    for (const change of changes) {
-      const loc = relInsideRoot(entry.root, change.abs, entry.floor);
-      if (!loc) continue;
-      if (change.type === "deleted") closeDoc(entry, client, loc.rel);
-      valid.push({ abs: loc.absReal, type: CHANGE_TYPE_CODE[change.type] });
-    }
-    if (valid.length > 0) client.didChangeWatchedFiles(valid);
   }
 
   async stopServer(name: string, root: string, reason = "stopped"): Promise<void> {
@@ -346,7 +338,7 @@ export class LspManager {
       rememberFailedSpec: (entry) => this.lastSpecs.set(entry.key, entry.spec),
       resetIdleTimer: (entry) => this.resetIdleTimer(entry),
       clearIdleTimer: (entry) => this.clearIdleTimer(entry),
-      sendWatchedChanges: (entry, client, changes) => this.sendWatchedChanges(entry, client, changes),
+      sendWatchedChanges: (entry, client, changes) => sendWatchedChanges(entry, client, changes),
     };
   }
 
