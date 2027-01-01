@@ -48,6 +48,18 @@ function childError(state: { spawnError: Error | null }): Error | null {
   return state.spawnError;
 }
 
+function privateHolderError(holder: DaemonLockRecord): DaemonConnectError {
+  return new DaemonConnectError(
+    `A private Koichi (process ${holder.pid}, started with --no-daemon) is using this state folder. Close it or use another --state-dir.`,
+  );
+}
+
+function rejectPrivateHolder(stateDir: string | undefined): void {
+  const found = readDaemonLockRecord(stateDir);
+  if (found === null || found.record.endpoint !== "stdio") return;
+  if (isDaemonLockRecordLive(found.record)) throw privateHolderError(found.record);
+}
+
 export async function connectDaemon(
   stateDir: string | undefined,
   noDaemon: boolean,
@@ -57,6 +69,7 @@ export async function connectDaemon(
   onNote?: (message: string) => void,
   options: DaemonConnectOptions = {},
 ): Promise<DaemonClient> {
+  rejectPrivateHolder(stateDir);
   if (noDaemon) {
     const child = spawn(process.execPath, serveArgv(["--stdio", "--state-dir", stateDir ?? defaultStateDir()]), {
       stdio: ["pipe", "pipe", "ignore"],
@@ -85,6 +98,7 @@ export async function connectDaemon(
   } catch (e) {
     rethrowAuthError(e);
   }
+  rejectPrivateHolder(stateDir);
   const now = options.now ?? Date.now;
   const delay =
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -137,6 +151,9 @@ export async function connectDaemon(
         if (holder === null) {
           throw new DaemonConnectError(`Koichi stopped while starting. Check the log at ${logPath} and try again.`);
         }
+      }
+      if (holder !== null && holder.endpoint === "stdio") {
+        throw privateHolderError(holder);
       }
       if (holder !== null) {
         try {

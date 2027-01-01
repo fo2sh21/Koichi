@@ -49,6 +49,18 @@ function writeLiveRecord(dir: string, endpoint: string, createdAtMs: number): vo
   );
 }
 
+async function spawnSleeper(): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.once("spawn", () => resolve());
+    child.once("error", reject);
+  });
+  return child;
+}
+
 describe("daemon connect", () => {
   test("keeps waiting past ten seconds for a slow daemon start", async () => {
     const dir = freshStateDir();
@@ -211,6 +223,114 @@ describe("daemon connect", () => {
       expect((err as Error).message).toContain(daemonLogPath(dir));
       expect((err as Error).message).not.toContain("exec:");
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a live private holder is refused before starting a child", async () => {
+    const dir = freshStateDir();
+    const child = fakeChild();
+    let spawns = 0;
+    let delays = 0;
+    writeLiveRecord(dir, "stdio", Date.now());
+    try {
+      const err = await rejection(
+        connectDaemon(dir, false, undefined, () => {}, undefined, undefined, {
+          spawn: ((...args: Parameters<typeof spawn>) => {
+            spawns++;
+            return spawnOf(child)(...args);
+          }) as typeof spawn,
+          delay: async () => {
+            delays++;
+          },
+        }),
+      );
+      expect(err).toBeInstanceOf(DaemonConnectError);
+      expect((err as Error).message).toContain(`private Koichi (process ${process.pid}, started with --no-daemon)`);
+      expect((err as Error).message).toContain("using this state folder");
+      expect((err as Error).message).toContain("Close it or use another --state-dir");
+      expect((err as Error).message).not.toContain("exec:");
+      expect(spawns).toBe(0);
+      expect(delays).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a private holder that appears after the child starts is refused at once", async () => {
+    const dir = freshStateDir();
+    const child = fakeChild();
+    let spawns = 0;
+    let delays = 0;
+    try {
+      const err = await rejection(
+        connectDaemon(dir, false, undefined, () => {}, undefined, undefined, {
+          spawn: ((...args: Parameters<typeof spawn>) => {
+            spawns++;
+            return spawnOf(child)(...args);
+          }) as typeof spawn,
+          delay: async () => {
+            delays++;
+            writeLiveRecord(dir, "stdio", Date.now());
+          },
+        }),
+      );
+      expect(err).toBeInstanceOf(DaemonConnectError);
+      expect((err as Error).message).toContain(`private Koichi (process ${process.pid}, started with --no-daemon)`);
+      expect((err as Error).message).toContain("using this state folder");
+      expect((err as Error).message).toContain("Close it or use another --state-dir");
+      expect((err as Error).message).not.toContain("exec:");
+      expect(spawns).toBe(1);
+      expect(delays).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a stale private holder whose pid was reused does not refuse", async () => {
+    const dir = freshStateDir();
+    const child = fakeChild();
+    const started: { daemon: Daemon | null; db: ReturnType<typeof openLog> | null } = {
+      daemon: null,
+      db: null,
+    };
+    let sleeper: ChildProcess | null = null;
+    let spawns = 0;
+    try {
+      sleeper = await spawnSleeper();
+      const paths = initStateDir(dir);
+      writeFileSync(
+        join(paths.locksDir, "daemon.lock"),
+        JSON.stringify({
+          pid: sleeper.pid,
+          ...getHostBootIdentity(),
+          processStartToken: "old-holder",
+          endpoint: "stdio",
+          createdAtMs: Date.now() - 60_000,
+        }),
+      );
+      const client = await connectDaemon(dir, false, undefined, () => {}, undefined, undefined, {
+        spawn: ((...args: Parameters<typeof spawn>) => {
+          spawns++;
+          return spawnOf(child)(...args);
+        }) as typeof spawn,
+        delay: async () => {
+          if (started.daemon === null) {
+            started.db = openLog(":memory:");
+            started.daemon = await startDaemon({ catalog: defaultCatalog(), stateDir: dir, db: started.db });
+          }
+        },
+      });
+      try {
+        expect(spawns).toBe(1);
+        expect(typeof client.close).toBe("function");
+      } finally {
+        await client.close();
+      }
+    } finally {
+      sleeper?.kill();
+      if (started.daemon) await started.daemon.close();
+      started.db?.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
