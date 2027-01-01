@@ -189,6 +189,7 @@ export interface TranscriptItemMeta {
   toolCallIds?: string[];
   humanText?: string;
   program?: string;
+  programText?: string;
 }
 
 export interface StoredTranscriptItems {
@@ -220,6 +221,15 @@ export function ingestTranscriptItems(
     human = scrubbed.kind === "user_text" ? scrubbed.text : "";
   }
   const program = promptParts?.find((p) => p.program !== undefined)?.program;
+  let programText: string | undefined;
+  if (program !== undefined && promptParts?.some((p) => p.program !== program) === true) {
+    const text = promptParts
+      .filter((p) => p.program === program)
+      .map((p) => p.text)
+      .join("\n\n");
+    const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
+    programText = scrubbed.kind === "user_text" ? scrubbed.text : "";
+  }
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
   entries.forEach(({ source, item: raw }, idx) => {
     const s = scrubTranscriptItem(raw);
@@ -230,7 +240,10 @@ export function ingestTranscriptItems(
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
     if (human !== undefined && s.item.kind === "user_text" && source === "user") meta.humanText = human;
-    if (program !== undefined && s.item.kind === "user_text" && source === "user") meta.program = program;
+    if (program !== undefined && s.item.kind === "user_text" && source === "user") {
+      meta.program = program;
+      if (programText !== undefined) meta.programText = programText;
+    }
     out.items.push(s.item);
     out.meta.push(meta);
   });
@@ -240,7 +253,7 @@ export function ingestTranscriptItems(
 function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: string): void {
   const wanted = new Set<string>();
   for (const m of meta) {
-    if (m.itemKind === "user_text" && m.source === "user" && m.humanText === undefined) wanted.add(m.blobRef);
+    if (m.itemKind === "user_text" && m.source === "user" && (m.humanText === undefined || m.program === undefined)) wanted.add(m.blobRef);
   }
   if (wanted.size === 0) return;
   const rows = db
@@ -248,6 +261,7 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     .all(fromRunId) as { payload: string }[];
   const human = new Set<string>();
   const found = new Map<string, string>();
+  const programs = new Map<string, { program: string; programText?: string }>();
   for (const r of rows) {
     let items: unknown;
     try {
@@ -257,17 +271,28 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     }
     if (!Array.isArray(items)) continue;
     for (const raw of items) {
-      const m = raw as { itemKind?: unknown; source?: unknown; blobRef?: unknown; humanText?: unknown };
+      const m = raw as { itemKind?: unknown; source?: unknown; blobRef?: unknown; humanText?: unknown; program?: unknown; programText?: unknown };
       if (m?.itemKind !== "user_text" || m.source !== "user" || typeof m.blobRef !== "string" || !wanted.has(m.blobRef)) continue;
       if (typeof m.humanText === "string") found.set(m.blobRef, m.humanText);
       else human.add(m.blobRef);
+      if (typeof m.program === "string") {
+        programs.set(m.blobRef, { program: m.program, ...(typeof m.programText === "string" ? { programText: m.programText } : {}) });
+      }
     }
   }
   for (const m of meta) {
-    if (m.itemKind !== "user_text" || m.source !== "user" || m.humanText !== undefined) continue;
-    if (human.has(m.blobRef)) continue;
-    const text = found.get(m.blobRef);
-    if (text !== undefined) m.humanText = text;
+    if (m.itemKind !== "user_text" || m.source !== "user") continue;
+    if (m.humanText === undefined && !human.has(m.blobRef)) {
+      const text = found.get(m.blobRef);
+      if (text !== undefined) m.humanText = text;
+    }
+    if (m.program === undefined) {
+      const old = programs.get(m.blobRef);
+      if (old !== undefined) {
+        m.program = old.program;
+        if (old.programText !== undefined) m.programText = old.programText;
+      }
+    }
   }
 }
 
