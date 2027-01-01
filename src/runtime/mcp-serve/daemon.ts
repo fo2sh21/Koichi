@@ -29,6 +29,14 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+function connectErrorMessage(e: unknown): string {
+  const raw = messageOf(e);
+  if (/authentication failed|unauthorized|client revoked|unknown client/i.test(raw)) {
+    return `cannot connect to the daemon: the program is disconnected or was revoked (${raw})`;
+  }
+  return `cannot connect to the daemon: ${raw}`;
+}
+
 export class DaemonConnection {
   private readonly stateDir: string;
   private readonly credential: Credential;
@@ -73,7 +81,7 @@ export class DaemonConnection {
         { startWithCredential: true },
       );
     } catch (e) {
-      throw new Error(`cannot connect to the daemon: ${messageOf(e)}`);
+      throw new Error(connectErrorMessage(e));
     }
     if (this.closing) {
       await client.close().catch(() => undefined);
