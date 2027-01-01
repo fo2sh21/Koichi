@@ -1,7 +1,7 @@
 import { effectiveCodeGraph, type EffectiveCodeGraph } from "../config/code-graph-config.ts";
 import { isFolderTrusted } from "../config/folder-trust.ts";
-import { userConfigPath } from "../config/operator.ts";
 import { loadOperatorConfig } from "../config/trust.ts";
+import { userConfigPathForState } from "../core/user-config-path.ts";
 import {
   after,
   before,
@@ -89,12 +89,9 @@ export function lspOutsideItemsForProject(
   opts?: { userPath?: string; env?: Record<string, string | undefined> },
 ): OutsideItem[] {
   try {
-    const definedIn = opts?.userPath ?? userConfigPath();
-    const loaded = loadOperatorConfig({
-      stateDir,
-      projectRoot,
-      ...(opts?.userPath !== undefined ? { userPath: opts.userPath } : {}),
-    });
+    const userPath = opts?.userPath ?? userConfigPathForState(stateDir);
+    const definedIn = userPath;
+    const loaded = loadOperatorConfig({ stateDir, projectRoot, userPath });
     const lsp = effectiveCodeGraph(loaded.config.codeGraph, loaded.config.codeMode).lsp;
     if (!lsp.enabled) return [];
     const rootReal = canonicalRoot(projectRoot);
@@ -114,18 +111,15 @@ export function lspOutsideItemsForProject(
 }
 
 export function openEngineLspForProject(opts: OpenEngineLspOptions): EngineLsp | undefined {
-  const definedIn = opts.userPath ?? userConfigPath();
+  const userPath = opts.userPath ?? userConfigPathForState(opts.stateDir);
+  const definedIn = userPath;
   const trustedFolder = isFolderTrusted(opts.stateDir, opts.projectRoot);
   let lsp: EffectiveCodeGraph["lsp"];
   if (opts.codeGraph !== undefined) {
     lsp = opts.codeGraph.lsp;
   } else {
     try {
-      const loaded = loadOperatorConfig({
-        stateDir: opts.stateDir,
-        projectRoot: opts.projectRoot,
-        ...(opts.userPath !== undefined ? { userPath: opts.userPath } : {}),
-      });
+      const loaded = loadOperatorConfig({ stateDir: opts.stateDir, projectRoot: opts.projectRoot, userPath });
       for (const warning of loaded.warnings) {
         if (warning.includes("codeGraph.lsp")) {
           try {
