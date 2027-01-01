@@ -146,6 +146,32 @@ export function isHarnessCli(argv: readonly string[], cwdAbs?: string): boolean 
   return harnessCliIndex(argv, cwdAbs) >= 0;
 }
 
+const OWN_COMMANDS = new Set(["mcp-serve", "connect", "disconnect"]);
+const CLI_VALUE_FLAGS = new Set(["--state-dir", "--project-root", "--harness-root", "--allowed-roots", "--db"]);
+
+function cliSubcommand(argv: readonly string[], cliIndex: number): string | null {
+  for (let i = cliIndex + 1; i < argv.length; i++) {
+    const token = argv[i]!;
+    if (token === "--") return null;
+    if (token.startsWith("-")) {
+      if (CLI_VALUE_FLAGS.has(token)) i++;
+      continue;
+    }
+    return token;
+  }
+  return null;
+}
+
+export function koichiOwnCommand(argv: readonly string[], cwdAbs?: string): string | null {
+  for (const candidate of [argv, ...wrappedArgvs(argv)]) {
+    const idx = harnessCliIndex(candidate, cwdAbs);
+    if (idx < 0) continue;
+    const sub = cliSubcommand(candidate, idx);
+    if (sub !== null && OWN_COMMANDS.has(sub)) return sub;
+  }
+  return null;
+}
+
 function stripWinTrailing(p: string): string {
   if (process.platform !== "win32") return p;
   return p
@@ -228,6 +254,8 @@ export function channelDenyReason(
     }
     const cliIdx = harnessCliIndex(candidate, cwd ?? undefined);
     if (cliIdx >= 0 && !npmValidatedTails.has(JSON.stringify(candidate))) {
+      const own = cliSubcommand(candidate, cliIdx);
+      if (own !== null && OWN_COMMANDS.has(own)) return `run_cmd may not run koichi ${own}`;
       const isNpm = cleanExeBase(candidate[0]!) === "npm";
       // Inline code is what runs here, so cli.ts is only an argument; first place only, where the flag cannot be another flag's value.
       let flagStart = runsInlineCode(candidate) ? 3 : cliIdx + 1;
