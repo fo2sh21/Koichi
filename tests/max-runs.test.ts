@@ -163,6 +163,8 @@ describe("connected program run limit", () => {
 
       await program.connections[0]!.request("runs.cancel", { runId: first.runId });
       await waitUntil("first run cleaned up", () => countActiveGraphRuns(hub.db, program.clientId) === 0);
+      const ended = hub.db.query("SELECT payload FROM events WHERE run_id = ? AND kind = 'run.interrupted'").get(first.runId) as { payload: string };
+      expect(JSON.parse(ended.payload)).toMatchObject({ program: "limitedruns" });
       const second = await program.connections[1]!.request<{ runId: string }>("runs.start", {
         manifest: loopManifest(),
         mode: "build",

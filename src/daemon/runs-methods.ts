@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { finishRun } from "../core/event-log.ts";
+import { actingProgram } from "../core/person.ts";
 import { runGraph } from "../graph/executor.ts";
 import { desugarManifest } from "../graph/desugar.ts";
 import { parseManifest } from "../graph/manifest-schema.ts";
@@ -23,6 +24,7 @@ import { activeTurnCount, assertRunLimit } from "./run-limit.ts";
 
 interface GraphRunEntry {
   controller: AbortController;
+  stoppedByProgram?: string;
   settled: Promise<unknown>;
   clientId?: string;
 }
@@ -161,7 +163,11 @@ async function handleRunsStart(
   const controller = new AbortController();
   const mcp = setup.execOpts.mcp;
   if (mcp) runMcpsFor(opts.db).add(mcp);
-  const pending = runGraph(opts.db, runId, manifest, { ...setup.execOpts, signal: controller.signal });
+  const pending = runGraph(opts.db, runId, manifest, {
+    ...setup.execOpts,
+    signal: controller.signal,
+    stoppedByProgram: () => registryFor(opts.db).get(runId)?.stoppedByProgram,
+  });
   const graphRuns = registryFor(opts.db);
   graphRuns.set(runId, { controller, ...(ctx.client !== null ? { clientId: ctx.client.clientId } : {}), settled: pending.then(
     () => undefined,
@@ -200,7 +206,7 @@ async function handleRunsList(params: unknown, ctx: ConnectionContext, opts: Dis
   return { runs };
 }
 
-async function handleRunsCancel(params: unknown, _ctx: ConnectionContext, opts: DispatcherOptions): Promise<unknown> {
+async function handleRunsCancel(params: unknown, ctx: ConnectionContext, opts: DispatcherOptions): Promise<unknown> {
   const p = params as { runId: string };
   const row = opts.db.query("SELECT status FROM runs WHERE id = ?").get(p.runId) as { status: string } | null;
   if (!row) throw jsonRpcError(ERROR_CODES.not_found, `unknown run: ${p.runId}`);
@@ -209,11 +215,14 @@ async function handleRunsCancel(params: unknown, _ctx: ConnectionContext, opts: 
     throw jsonRpcError(ERROR_CODES.invalid_state, `run ${p.runId} is already ${row.status}`);
   }
   const entry = registryFor(opts.db).get(p.runId);
+  const program = actingProgram(ctx.client);
+  const stopped = { reason: "interrupted", ...(program !== undefined ? { program } : {}) };
   if (entry) {
+    if (!entry.controller.signal.aborted && program !== undefined) entry.stoppedByProgram = program;
     entry.controller.abort();
     if (row.status === "paused") {
       try {
-        finishRun(opts.db, p.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
+        finishRun(opts.db, p.runId, "run.interrupted", stopped, "interrupted", { actor: "user" });
       } catch {
         const cur = opts.db.query("SELECT status FROM runs WHERE id = ?").get(p.runId) as { status: string } | null;
         throw jsonRpcError(ERROR_CODES.invalid_state, `run ${p.runId} is already ${cur?.status ?? "finished"}`);
@@ -223,7 +232,7 @@ async function handleRunsCancel(params: unknown, _ctx: ConnectionContext, opts: 
   }
   if (row.status === "paused") {
     try {
-      finishRun(opts.db, p.runId, "run.interrupted", { reason: "interrupted" }, "interrupted", { actor: "user" });
+      finishRun(opts.db, p.runId, "run.interrupted", stopped, "interrupted", { actor: "user" });
     } catch {
       const cur = opts.db.query("SELECT status FROM runs WHERE id = ?").get(p.runId) as { status: string } | null;
       throw jsonRpcError(ERROR_CODES.invalid_state, `run ${p.runId} is already ${cur?.status ?? "finished"}`);
