@@ -80,12 +80,30 @@ export function ensureClientsRun(db: SqlDb): void {
   }
 }
 
-function readStored(stateDir: string): ClientRecord[] {
+function damagedFile(target: string, reason: string): Error {
+  return new Error(
+    `clients.json is damaged: ${target} (${reason}). Restore it from a backup, or move it away and connect your programs again.`,
+  );
+}
+
+export function readStored(stateDir: string): ClientRecord[] {
   const target = storePath(stateDir);
   if (!existsSync(target)) return [];
-  const raw = JSON.parse(readFileSync(target, "utf8")) as unknown;
-  if (!Array.isArray(raw)) throw new Error(`invalid client store: ${target}`);
-  return raw as ClientRecord[];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(target, "utf8"));
+  } catch (e) {
+    const reason = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim() || "invalid JSON";
+    throw damagedFile(target, reason);
+  }
+  if (!Array.isArray(parsed)) throw damagedFile(target, "its contents are not a list");
+  for (let i = 0; i < parsed.length; i++) {
+    const entry = parsed[i] as unknown;
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+      throw damagedFile(target, `entry ${i + 1} is not an object`);
+    }
+  }
+  return parsed as ClientRecord[];
 }
 
 export type ClientStoreWriter = (stateDir: string, records: ClientRecord[]) => void;

@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readStored } from "./client-store.ts";
 import { parseCredential, type Credential } from "./credential.ts";
 import { defaultKeyBackend, type KeyBackend } from "./key-store.ts";
 
@@ -27,16 +26,13 @@ export async function loadProgramCredential(
   name: string,
   backend?: KeyBackend,
 ): Promise<ProgramCredentialResult> {
-  let raw: unknown;
+  let raw: StoredRecord[];
   try {
-    raw = JSON.parse(readFileSync(join(stateDir, "clients.json"), "utf8"));
-  } catch {
-    return { ok: false, error: `no connected program named "${name}"; ${connectHint(name)}` };
+    raw = readStored(stateDir) as unknown as StoredRecord[];
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
-  if (!Array.isArray(raw)) {
-    return { ok: false, error: `no connected program named "${name}"; ${connectHint(name)}` };
-  }
-  const rec = (raw as StoredRecord[]).find((r) => typeof r === "object" && r !== null && r.name === name);
+  const rec = raw.find((r) => typeof r === "object" && r !== null && r.name === name);
   if (!rec || rec.kind !== "agent" || rec.actsAsUser !== true || typeof rec.clientId !== "string" || rec.clientId.length === 0) {
     return { ok: false, error: `no connected program named "${name}"; ${connectHint(name)}` };
   }
