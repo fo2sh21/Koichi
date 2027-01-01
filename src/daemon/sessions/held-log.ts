@@ -126,8 +126,10 @@ export function readHeld(db: Database, sessionId: string): HeldCall[] {
 
 export function isHeldHookQuestion(call: HeldCall): boolean {
   const raw = call.payload["outsideItem"];
-  if (typeof raw === "object" && raw !== null && (raw as { kind?: unknown }).kind === "hook") return true;
-  return parseOutsideItemRef(raw)?.kind === "hook";
+  const kind = typeof raw === "object" && raw !== null ? (raw as { kind?: unknown }).kind : undefined;
+  if (kind === "hook" || kind === "language-server") return true;
+  const parsed = parseOutsideItemRef(raw)?.kind;
+  return parsed === "hook" || parsed === "language-server";
 }
 
 export function stillOpen(call: HeldCall): boolean {

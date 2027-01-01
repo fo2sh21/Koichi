@@ -558,7 +558,7 @@ export async function resumeGraph(
           askAnswer = opts.answer;
         } else {
           const pending = persisted.cursor.pendingProposal;
-          const isHookCard = pending.outsideItem?.kind === "hook";
+          const isHookCard = pending.outsideItem?.kind === "hook" || pending.outsideItem?.kind === "language-server";
           if (opts.denyAsk) {
             if (isHookCard) {
               withLogWriteRetry("ask.resolved.hook_refused", () =>

@@ -5,6 +5,7 @@ import { skillOutsideItemsForProject } from "../../runtime/skills-home.ts";
 import { guideOutsideItemsForState } from "../../runtime/guides-home.ts";
 import { mcpOutsideItemsForState } from "../../runtime/mcp-home.ts";
 import { hookOutsideItemsForProject } from "../../runtime/hooks-home.ts";
+import { lspOutsideItemsForProject } from "../../runtime/lsp-home.ts";
 import type { HeldAction, HeldOutcome, HeldRespondParams, HeldRespondResult } from "../../protocol/held.ts";
 import type { ConnectionContext } from "../connection.ts";
 import { formatApprovalCard, cleanCardLine } from "../card-title.ts";
@@ -46,13 +47,15 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     typeof call.payload["mcpDefHash"] === "string" && call.payload["mcpDefHash"].length > 0 ? call.payload["mcpDefHash"] : null;
   const rawCard = Array.isArray(call.payload["card"]) ? (call.payload["card"] as unknown[]) : [];
   const isHook = outsideRef?.kind === "hook";
+  const isLsp = outsideRef?.kind === "language-server";
+  const isQuestion = isHook || isLsp;
   const card =
-    rawCard.some((line) => typeof line === "string") && (isHook || outsideRef?.kind === "mcp-server" || mcpDefHash !== null)
-      ? formatApprovalCard(rawCard, { hash: isHook || outsideRef?.kind === "mcp-server" ? null : mcpDefHash })
+    rawCard.some((line) => typeof line === "string") && (isQuestion || outsideRef?.kind === "mcp-server" || mcpDefHash !== null)
+      ? formatApprovalCard(rawCard, { hash: isQuestion || outsideRef?.kind === "mcp-server" ? null : mcpDefHash })
       : undefined;
-  const argsDetail = isHook ? "" : proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : "";
+  const argsDetail = isQuestion ? "" : proposal ? heldDetail(exactArgs(deps, call) ?? proposal.args) : "";
   const detail =
-    isHook
+    isQuestion
       ? (card ?? "")
       : card !== undefined
         ? argumentsWereShortened(card) && argsDetail.length > 0
@@ -63,10 +66,12 @@ function toWire(deps: SessionDeps, call: HeldCall, running: boolean): HeldAction
     heldId: wireHeldId(call.id),
     turnId: call.runId,
     itemId: String(call.proposalId),
-    tool: isHook ? "hook" : clip(call.tool, 256),
+    tool: isHook ? "hook" : isLsp ? "language-server" : clip(call.tool, 256),
     title: isHook
       ? clip(`Hook ${outsideRef.name} needs approval`, 4096)
-      : clip(askTitle(call.tool, proposal ? toolTitle(call.tool, proposal.args) : "", scope), 4096),
+      : isLsp
+        ? clip(`Language server ${outsideRef.name} needs approval`, 4096)
+        : clip(askTitle(call.tool, proposal ? toolTitle(call.tool, proposal.args) : "", scope), 4096),
     argHash: call.argHash,
     reason: clip(scrubText(call.reason), 4096),
     humanOnly: call.humanOnly,
@@ -125,6 +130,7 @@ export function respondHeld(deps: SessionDeps, params: HeldRespondParams, ctx: C
             ...guideOutsideItemsForState(deps.stateDir),
             ...mcpOutsideItemsForState(deps.stateDir, session.projectRoot),
             ...hookOutsideItemsForProject(deps.stateDir, session.projectRoot),
+            ...lspOutsideItemsForProject(deps.stateDir, session.projectRoot),
           ];
       const approved = approveOutsideItemFromClient({
         stateDir: deps.stateDir,
