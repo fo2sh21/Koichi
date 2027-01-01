@@ -60,7 +60,9 @@ export function saveCursorAndPause(
     ...(rc.todo.length > 0 ? { todo: rc.todo.map((t) => ({ ...t })) } : {}),
     ...(rc.pendingToolsets.length > 0 ? { pendingToolsets: [...rc.pendingToolsets] } : {}),
     ...(rc.activeToolsets.length > 0 ? { activeToolsets: [...rc.activeToolsets] } : {}),
-    ...(persisted.promptParts && persisted.promptParts.length > 0 ? { promptParts: persisted.promptParts.map((p) => ({ text: p.text, origin: p.origin })) } : {}),
+    ...(persisted.promptParts && persisted.promptParts.length > 0
+      ? { promptParts: persisted.promptParts.map((p) => ({ text: p.text, origin: p.origin, ...(p.program !== undefined ? { program: p.program } : {}) })) }
+      : {}),
     cursor: {
       currentNodeId: savedTopNodeId,
       frames: savedTopFrames,

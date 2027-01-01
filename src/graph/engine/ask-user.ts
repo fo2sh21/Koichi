@@ -17,12 +17,17 @@ export const ASK_USER_ANSWER_CONTENT = "The user answered; their reply follows."
 export const USER_DENIAL_CONTENT = "denied by the user; the tool did not run. Their instructions follow.";
 
 export function appendUserDenial(rc: RunContext, toolCallId: string, note: string): void {
+  const content =
+    rc.program !== undefined
+      ? `denied by ${rc.program}, acting for the user; the tool did not run. Their instructions follow.`
+      : USER_DENIAL_CONTENT;
   const entries: TranscriptEntry[] = [
-    { source: "harness", item: { kind: "tool_result", toolCallId, ok: false, content: USER_DENIAL_CONTENT } },
+    { source: "harness", item: { kind: "tool_result", toolCallId, ok: false, content } },
     { source: "user", item: { kind: "user_text", text: note } },
   ];
   withEventTransaction(rc.db, () => {
-    const stored = ingestTranscriptItems(rc.db, entries);
+    const parts = rc.program !== undefined ? [{ text: note, origin: "human" as const, program: rc.program }] : undefined;
+    const stored = ingestTranscriptItems(rc.db, entries, parts);
     appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
     noteAppended(rc, stored.items);
   });
@@ -62,9 +67,10 @@ export function maybeRecordAskUserAnswer(
   const text = typeof answer === "string" ? answer : JSON.stringify(answer ?? null);
   entries.push({ source: "user", item: { kind: "user_text", text } });
   withEventTransaction(rc.db, () => {
-    const stored = ingestTranscriptItems(rc.db, entries, [{ text, origin: rc.answerOrigin }]);
+    const parts = [{ text, origin: rc.answerOrigin, ...(rc.program !== undefined ? { program: rc.program } : {}) }];
+    const stored = ingestTranscriptItems(rc.db, entries, parts);
     const event = appendEvent(rc.db, rc.runId, "transcript.append", { items: stored.meta }, { actor: "kernel" });
-    recordUserRules(rc, event.seq, entries, stored.items, [{ text, origin: rc.answerOrigin }]);
+    recordUserRules(rc, event.seq, entries, stored.items, parts);
     noteAppended(rc, stored.items);
   });
   rc.consecutiveFailures = 0;

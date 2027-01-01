@@ -97,20 +97,39 @@ export function retireLedgerEntry(
   scope: LedgerScope,
   id: string,
   by: "user" | "instruction_file",
+  program?: string,
 ): LedgerEntry | null {
   const state = readLedger(db, scope);
   const cur = state.active.find((e) => e.id === id) ?? (by === "user" ? state.proposed.find((e) => e.id === id) : undefined);
   if (!cur) return null;
   if (by === "instruction_file" && (cur.source !== "instruction_file" || cur.confirmed)) return null;
-  appendEvent(db, writeRunId, "constraint.retired", { id, by }, { actor: "kernel" });
+  appendEvent(
+    db,
+    writeRunId,
+    "constraint.retired",
+    { id, by, ...(program !== undefined ? { program } : {}) },
+    { actor: "kernel" },
+  );
   return cur;
 }
 
-export function confirmLedgerEntry(db: Database, writeRunId: string, scope: LedgerScope, id: string): LedgerEntry | null {
+export function confirmLedgerEntry(
+  db: Database,
+  writeRunId: string,
+  scope: LedgerScope,
+  id: string,
+  program?: string,
+): LedgerEntry | null {
   const state = readLedger(db, scope);
   const cur = state.active.find((e) => e.id === id) ?? state.proposed.find((e) => e.id === id);
   if (!cur) return null;
   if (cur.confirmed === true) return cur;
-  appendEvent(db, writeRunId, "constraint.confirmed", { id, by: "user" }, { actor: "kernel" });
+  appendEvent(
+    db,
+    writeRunId,
+    "constraint.confirmed",
+    { id, by: "user", ...(program !== undefined ? { program } : {}) },
+    { actor: "kernel" },
+  );
   return { ...cur, confirmed: true };
 }

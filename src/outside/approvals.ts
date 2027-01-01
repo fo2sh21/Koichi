@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { countsAsPerson } from "../core/person.ts";
+import { actingProgram, countsAsPerson } from "../core/person.ts";
 import { writeTmpThenRename } from "../core/state-dir.ts";
 import { withApprovalsLock } from "./approvals-lock.ts";
 import type { Inspected } from "./inspect.ts";
@@ -26,7 +26,7 @@ const Approval = z.strictObject({
   /** Hashes only: a later card names the part that changed, and no configured value is stored. */
   parts: z.record(z.string(), z.string()),
   pins: z.array(z.string()),
-  by: z.strictObject({ clientId: z.string(), name: z.string() }),
+  by: z.strictObject({ clientId: z.string(), name: z.string(), program: z.string().min(1).max(256).optional() }),
   at: z.string(),
 });
 const Store = z.strictObject({ version: z.literal(1), approvals: z.array(Approval) });
@@ -76,6 +76,7 @@ export class OutsideApprovals {
     if (!countsAsPerson(by) || !by.scopes.includes("admin")) {
       throw new NotAPersonError("only a person's client with the admin scope can approve an outside program");
     }
+    const program = actingProgram(by);
     const approval: OutsideApproval = {
       kind: item.kind,
       name: item.name,
@@ -83,7 +84,7 @@ export class OutsideApprovals {
       owner: item.layer === "user" ? "user" : "project",
       parts: { ...seen.parts },
       pins: [...seen.pins],
-      by: { clientId: by.clientId, name: by.name },
+      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) },
       at: this.now().toISOString(),
     };
     let checked: OutsideApproval;

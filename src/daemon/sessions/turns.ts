@@ -254,13 +254,22 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
   };
 }
 
-export function buildPrompt(session: SessionRecord, extra: string, extraOrigin: PromptOrigin = "human"): { text: string; parts: PromptPart[] } {
+export function buildPrompt(
+  session: SessionRecord,
+  extra: string,
+  extraOrigin: PromptOrigin = "human",
+  extraProgram?: string,
+): { text: string; parts: PromptPart[] } {
   const notes = session.btwNotes.map((n) => ({ ...n, text: `<btw>\n${n.text}\n</btw>` }));
   const steers = session.steerQueue;
   const chunks = notes.map((n) => n.text);
   if (steers.length > 0) chunks.push(steers.map((s) => s.text).join("\n"));
   if (extra.length > 0) chunks.push(extra);
-  const parts = [...notes, ...steers, ...(extra.length > 0 ? [{ text: extra, origin: extraOrigin }] : [])];
+  const parts = [
+    ...notes,
+    ...steers,
+    ...(extra.length > 0 ? [{ text: extra, origin: extraOrigin, ...(extraProgram !== undefined ? { program: extraProgram } : {}) }] : []),
+  ];
   return { text: chunks.join("\n\n"), parts };
 }
 
@@ -516,11 +525,18 @@ function turnRewindMemory(
   }
 }
 
-export function startTurn(deps: SessionDeps, sessionId: string, extraText: string, extraOrigin: PromptOrigin = "human", skillCall?: { name: string; args?: string }): string | null {
+export function startTurn(
+  deps: SessionDeps,
+  sessionId: string,
+  extraText: string,
+  extraOrigin: PromptOrigin = "human",
+  skillCall?: { name: string; args?: string },
+  extraProgram?: string,
+): string | null {
   const session = requireSession(deps, sessionId);
   assertNotBusy(session);
   if (session.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${session.turn.runId} is running`);
-  const built = buildPrompt(session, extraText, extraOrigin);
+  const built = buildPrompt(session, extraText, extraOrigin, extraProgram);
   const text = built.text;
   if (text.trim().length === 0) return null;
   deps.sessions.ensureTitle(sessionId, extraText.length > 0 ? extraText : text);
@@ -530,7 +546,7 @@ export function startTurn(deps: SessionDeps, sessionId: string, extraText: strin
     notes: session.btwNotes.map((n) => ({ ...n })),
     steers: session.steerQueue.map((s) => ({ ...s })),
     compact: forceCompaction,
-    message: extraText.length > 0 ? { text: extraText, origin: extraOrigin } : null,
+    message: extraText.length > 0 ? { text: extraText, origin: extraOrigin, ...(extraProgram !== undefined ? { program: extraProgram } : {}) } : null,
   };
   const begun = deps.sessions.beginTurn(sessionId);
   session.btwNotes = [];

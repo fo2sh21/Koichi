@@ -108,6 +108,7 @@ export function recordUserRules(
   if (!ledgerEnabled(rc)) return;
   const fromAgent = promptParts?.some((p) => p.origin === "agent") === true;
   const text = fromAgent ? humanText(promptParts!) : "";
+  const program = promptParts?.find((p) => p.program !== undefined)?.program;
   let chainSeq: number | undefined;
   entries.forEach((entry, i) => {
     const item = stored[i];
@@ -115,7 +116,12 @@ export function recordUserRules(
     const body = fromAgent ? text : item.text;
     for (const rule of extractUserRules(body, USER_RULES_PER_MESSAGE)) {
       chainSeq ??= chainSeqOf(rc.db, rc.runId, seq);
-      addLedgerEntry(rc.db, rc.runId, { runId: rc.runId }, { kind: "rule", text: rule, source: "user_message", seq: chainSeq });
+      addLedgerEntry(
+        rc.db,
+        rc.runId,
+        { runId: rc.runId },
+        { kind: "rule", text: rule, source: "user_message", seq: chainSeq, ...(program !== undefined ? { program } : {}) },
+      );
     }
   });
 }

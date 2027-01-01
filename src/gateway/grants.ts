@@ -14,6 +14,7 @@ export interface GrantRecord {
   argHash?: string;
   taint: boolean;
   registryVersion: string;
+  program?: string;
 }
 
 export interface DenialRecord {
@@ -23,11 +24,13 @@ export interface DenialRecord {
   registryVersion: string;
   note?: string;
   human?: boolean;
+  program?: string;
 }
 
 export interface DenialNote {
   note?: string;
   human?: boolean;
+  program?: string;
 }
 
 export interface GrantRow {
@@ -99,6 +102,7 @@ export function recordGrant(db: Database, runId: string, grant: GrantRecord, act
       ...(argHashValue !== undefined ? { argHash: argHashValue } : {}),
       taint: grant.taint,
       registryVersion,
+      ...(grant.program !== undefined ? { program: grant.program } : {}),
     },
     { actor },
   );
@@ -113,7 +117,15 @@ export function recordDenial(db: Database, runId: string, denial: DenialRecord, 
     db,
     runId,
     "grant.denied",
-    { tool, grantKey, argHash: argHashValue, registryVersion, ...(denial.note ? { note: denial.note } : {}), ...(denial.human !== undefined ? { human: denial.human } : {}) },
+    {
+      tool,
+      grantKey,
+      argHash: argHashValue,
+      registryVersion,
+      ...(denial.note ? { note: denial.note } : {}),
+      ...(denial.human !== undefined ? { human: denial.human } : {}),
+      ...(denial.program !== undefined ? { program: denial.program } : {}),
+    },
     { actor },
   );
 }
@@ -203,6 +215,7 @@ interface LatestDenial {
   seq: number;
   note?: string;
   human?: boolean;
+  program?: string;
 }
 
 function latestDenial(db: Database, runId: string, grantKey: string, hash: string): LatestDenial | null {
@@ -210,9 +223,9 @@ function latestDenial(db: Database, runId: string, grantKey: string, hash: strin
     .query("SELECT seq, payload FROM events WHERE run_id = ? AND kind = 'grant.denied' ORDER BY seq DESC")
     .all(runId) as { seq: number; payload: string }[];
   for (const row of rows) {
-    let p: { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+    let p: { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown; program?: unknown };
     try {
-      p = JSON.parse(row.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown };
+      p = JSON.parse(row.payload) as { grantKey?: unknown; argHash?: unknown; note?: unknown; human?: unknown; program?: unknown };
     } catch {
       continue;
     }
@@ -221,6 +234,7 @@ function latestDenial(db: Database, runId: string, grantKey: string, hash: strin
         seq: row.seq,
         ...(typeof p.note === "string" && p.note.length > 0 ? { note: p.note } : {}),
         ...(typeof p.human === "boolean" ? { human: p.human } : {}),
+        ...(typeof p.program === "string" && p.program.length > 0 ? { program: p.program } : {}),
       };
     }
   }
@@ -277,6 +291,7 @@ export function denialNote(db: Database, runId: string, grantKey: string, hash: 
   return {
     ...(denial.note !== undefined ? { note: denial.note } : {}),
     ...(denial.human !== undefined ? { human: denial.human } : {}),
+    ...(denial.program !== undefined ? { program: denial.program } : {}),
   };
 }
 
@@ -298,6 +313,10 @@ export function runAlwaysAllow(db: Database, runId: string, registryVersion: str
 export const USER_DENIED_NO_NOTE = "denied by the user. Do not retry this call; continue another way, or ask the user what they want instead.";
 
 export function denialReason(denial: DenialNote | undefined): string {
+  if (denial?.program !== undefined) {
+    if (denial.note !== undefined) return `denied by ${denial.program}, acting for the user: ${denial.note}`;
+    return `denied by ${denial.program}, acting for the user. Do not retry this call; continue another way, or ask the user what they want instead.`;
+  }
   if (denial?.note !== undefined) return denial.human === true ? `denied by the user: ${denial.note}` : `denied by an agent client: ${denial.note}`;
   if (denial?.human === true) return USER_DENIED_NO_NOTE;
   if (denial?.human === false) return "denied by an agent client. Do not retry this call.";

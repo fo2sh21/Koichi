@@ -3,6 +3,7 @@ import { ERROR_CODES } from "../protocol/errors.ts";
 import { DeltaParams } from "../protocol/events.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import type { Fanout, FanoutSink, SessionResolver } from "./fanout.ts";
+import { actingProgram } from "../core/person.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import type { Provider } from "../providers/types.ts";
 import { interruptTurn, requireSession, startTurn, type SessionDeps } from "./sessions/turns.ts";
@@ -163,10 +164,11 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         const p = params as { sessionId: string; text: string };
         const initial = requireSession(deps, p.sessionId);
         await waitProjectSettleJanitors(opts.sessions, initial.projectRoot);
+        const program = actingProgram(ctx.client);
         if (p.text.startsWith("//")) {
           const rec = requireSession(deps, p.sessionId);
           if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-          const runId = startTurn(deps, p.sessionId, p.text.slice(1), promptOrigin(ctx));
+          const runId = startTurn(deps, p.sessionId, p.text.slice(1), promptOrigin(ctx), undefined, program);
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
           return { disposition: "started", turnId: runId };
         }
@@ -176,7 +178,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
             const { undoLift, ...skillCall } = out.skillCall;
             let runId: string | null = null;
             try {
-              runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), skillCall);
+              runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), skillCall, program);
             } finally {
               if (!runId) undoLift?.();
             }
@@ -187,7 +189,7 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         }
         const rec = requireSession(deps, p.sessionId);
         if (rec.turn) throw jsonRpcError(ERROR_CODES.invalid_state, `turn ${rec.turn.runId} is running`);
-        const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
+        const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program);
         if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `prompt produced no turn for session ${p.sessionId}`);
         return { disposition: "started", turnId: runId };
       }
@@ -203,17 +205,19 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
           await waitProjectSettleJanitors(opts.sessions, rec.projectRoot);
           rec = requireSession(deps, p.sessionId);
         }
+        const program = actingProgram(ctx.client);
         if (!rec.turn) {
-          const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx));
+          const runId = startTurn(deps, p.sessionId, p.text, promptOrigin(ctx), undefined, program);
           if (!runId) throw jsonRpcError(ERROR_CODES.invalid_state, `steer produced no turn for session ${p.sessionId}`);
         } else if (p.text.trim().length > 0) {
-          rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx) });
+          rec.steerQueue.push({ text: p.text, origin: promptOrigin(ctx), ...(program !== undefined ? { program } : {}) });
         }
         return { sessionId: p.sessionId };
       }
       if (method === "turn.btw") {
         const p = params as { sessionId: string; text: string };
-        requireSession(deps, p.sessionId).btwNotes.push({ text: p.text, origin: promptOrigin(ctx) });
+        const program = actingProgram(ctx.client);
+        requireSession(deps, p.sessionId).btwNotes.push({ text: p.text, origin: promptOrigin(ctx), ...(program !== undefined ? { program } : {}) });
         return { sessionId: p.sessionId };
       }
       if (method === "approvals.respond") {

@@ -445,6 +445,7 @@ export async function dispatchSingleTool(
         ...(verdict.grantEventId !== undefined ? { grantEventId: verdict.grantEventId } : {}),
         ...(verdict.policyGrant ? { policyGrant: verdict.policyGrant } : {}),
         ...(verdict.permission ? { permission: verdict.permission } : {}),
+        ...(rc.program !== undefined ? { program: rc.program } : {}),
         ...(rc.currentCaller?.kind === "script" ? { caller: rc.currentCaller } : {}),
       },
       { parentId: proposalId, actor: "kernel" },

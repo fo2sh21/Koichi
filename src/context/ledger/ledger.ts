@@ -10,6 +10,7 @@ export interface LedgerEntry {
   path?: string;
   topic?: string;
   confirmed?: true;
+  program?: string;
 }
 
 export interface LedgerEvent {
@@ -34,7 +35,7 @@ function parse(payload: string): Record<string, unknown> | null {
 }
 
 function asEntry(p: Record<string, unknown>): LedgerEntry | null {
-  const { id, kind, text, source, seq, path, topic, confirmed } = p;
+  const { id, kind, text, source, seq, path, topic, confirmed, program } = p;
   if (typeof id !== "string" || typeof text !== "string" || typeof seq !== "number") return null;
   if (typeof kind !== "string" || !KINDS.has(kind) || typeof source !== "string" || !SOURCES.has(source)) return null;
   return {
@@ -46,6 +47,7 @@ function asEntry(p: Record<string, unknown>): LedgerEntry | null {
     ...(typeof path === "string" ? { path } : {}),
     ...(typeof topic === "string" ? { topic } : {}),
     ...(confirmed === true ? { confirmed: true as const } : {}),
+    ...(typeof program === "string" && program.length > 0 ? { program } : {}),
   };
 }
 
@@ -112,15 +114,16 @@ export function nextLedgerId(state: LedgerState): string {
 }
 
 function provenance(e: LedgerEntry): string {
+  const who = e.program !== undefined ? `${e.program}, acting for the user` : "the user";
   switch (e.source) {
     case "user_message":
-      return `set by the user at #${e.seq}; only the user retires it`;
+      return `set by ${who} at #${e.seq}; only the user retires it`;
     case "note_decision":
-      return `said by the user at #${e.seq}, recorded with note_decision; only the user retires it`;
+      return `said by ${who} at #${e.seq}, recorded with note_decision; only the user retires it`;
     case "auto_extract":
-      return `said by the user at #${e.seq}, picked out at compaction; only the user retires it`;
+      return `said by ${who} at #${e.seq}, picked out at compaction; only the user retires it`;
     case "slash":
-      return `set by the user with /${e.kind === "rule" ? "rule" : "decide"}; only the user retires it`;
+      return `set by ${who} with /${e.kind === "rule" ? "rule" : "decide"}; only the user retires it`;
     case "instruction_file":
       return e.confirmed
         ? `from the project file ${e.path ?? "?"} and confirmed by the user; only the user retires it`

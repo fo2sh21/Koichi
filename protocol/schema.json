@@ -1226,6 +1226,11 @@
                     "maxItems": 32,
                     "type": "array"
                   },
+                  "program": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "text": {
                     "type": "string"
                   },
@@ -2821,6 +2826,11 @@
                   "type": "string"
                 },
                 "path": {
+                  "type": "string"
+                },
+                "program": {
+                  "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 "proposed": {

@@ -136,6 +136,7 @@ export type PromptOrigin = "human" | "agent";
 export interface PromptPart {
   text: string;
   origin: PromptOrigin;
+  program?: string;
 }
 
 export interface GraphExecutorOptions {
@@ -244,6 +245,8 @@ export interface ResumeGraphOptions extends Omit<GraphExecutorOptions, "approveP
   onRunGrant?: (grant: GrantRecord) => void;
   /** Approver identity for resuming a paused outside-item (`skill` / `guide`) approval ask. */
   outsideApprover?: OutsideApproverLike;
+  /** Connected program that answered or approved this resume. */
+  program?: string;
 }
 
 export interface GraphRunOutcome {

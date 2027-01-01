@@ -22,6 +22,7 @@ export const UserMessage = z.strictObject({
   turnId: TurnId,
   text: z.string(),
   attachments: z.array(Attachment).max(32).optional(),
+  program: z.string().min(1).max(256).optional(),
 });
 
 export const AssistantMessage = z.strictObject({

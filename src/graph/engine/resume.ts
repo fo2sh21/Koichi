@@ -102,6 +102,7 @@ export async function resumeGraph(
   optsIn: ResumeGraphOptions,
 ): Promise<GraphRunOutcome> {
   const opts = withEntryRegistry({ ...optsIn, stateDir: optsIn.stateDir ?? defaultStateDir() });
+  const programField = opts.program !== undefined ? { program: opts.program } : {};
   const row = db.query("SELECT status, tier FROM runs WHERE id = ?").get(runId) as { status: string; tier: string } | null;
   if (!row) throw new Error(`run not found: ${runId}`);
   if (row.status !== "paused") {
@@ -381,7 +382,7 @@ export async function resumeGraph(
     } else if (lastPauseReason === "awaiting-amendment" && !opts.approveAmendment && opts.denyAsk && desugared.tier !== "auto" && persisted.cursor.pendingProposal !== null) {
       const pending = persisted.cursor.pendingProposal;
       withLogWriteRetry("grant.denied", () =>
-        denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
+        denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman, opts.program),
       );
     } else if (lastPauseReason === "awaiting-amendment") {
       if (!opts.approveAmendment) {
@@ -491,9 +492,10 @@ export async function resumeGraph(
           runId,
           "plan.amendment_approved",
           {
-            approvedBy: "user",
+            approvedBy: opts.program !== undefined ? `agent:${opts.program}` : "user",
             humanApprovalId: generatedAmendId,
             updatedEnvelope: persisted.planEnvelope,
+            ...programField,
           },
           { actor: "user" },
         ),
@@ -523,6 +525,7 @@ export async function resumeGraph(
             resumedFromBreaker: lastPauseReason,
             ...(opts.answer !== undefined ? { answer: opts.answer } : {}),
             ...(opts.humanApprovalId ? { humanApprovalId: opts.humanApprovalId } : {}),
+            ...programField,
           },
           { actor: "user" },
         ),
@@ -553,7 +556,7 @@ export async function resumeGraph(
             throw new Error(`run ${runId} is paused on ask_user: pass answer to resume`);
           }
           withLogWriteRetry("ask.resolved.ask_user", () =>
-            appendEvent(db, runId, "ask.resolved", { answer: opts.answer }, { actor: "user" }),
+            appendEvent(db, runId, "ask.resolved", { answer: opts.answer, ...programField }, { actor: "user" }),
           );
           askAnswer = opts.answer;
         } else {
@@ -571,13 +574,14 @@ export async function resumeGraph(
                     refusedBy: "person",
                     outsideItem: pending.outsideItem,
                     ...(opts.denyReason ? { reason: opts.denyReason } : {}),
+                    ...programField,
                   },
                   { actor: "user" },
                 ),
               );
             } else {
               withLogWriteRetry("grant.denied", () =>
-                denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman),
+                denyPendingAsk(db, runId, pending, resumeGrantContext(db, runId, opts, persisted.planEnvelope, persisted.activeToolsets), opts.denyReason, opts.denyHuman, opts.program),
               );
               if (pending.outsideItem) {
                 withLogWriteRetry("tool.denied.outside_item", () =>
@@ -591,6 +595,7 @@ export async function resumeGraph(
                       reason: opts.denyReason ?? "refused by person",
                       refusedBy: "person",
                       outsideItem: pending.outsideItem,
+                      ...programField,
                     },
                     { parentId: pending.proposalEventId, actor: "kernel" },
                   ),
@@ -605,7 +610,7 @@ export async function resumeGraph(
               grantForResume(db, runId, pending, opts, persisted.planEnvelope, persisted.activeToolsets);
             }
             withLogWriteRetry("ask.resolved.tool", () =>
-              appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId }, { actor: "user" }),
+              appendEvent(db, runId, "ask.resolved", { humanApprovalId: opts.humanApprovalId, ...programField }, { actor: "user" }),
             );
           }
         }
@@ -620,7 +625,7 @@ export async function resumeGraph(
               db,
               runId,
               "ask.resolved",
-              { rejectedUnverifiedEffectIds: unverifiedIds },
+              { rejectedUnverifiedEffectIds: unverifiedIds, ...programField },
               { actor: "user" },
             ),
           );
@@ -654,7 +659,7 @@ export async function resumeGraph(
             db,
             runId,
             "ask.resolved",
-            { humanApprovalId: opts.humanApprovalId, ackUnverifiedEffectIds: unverifiedIds },
+            { humanApprovalId: opts.humanApprovalId, ackUnverifiedEffectIds: unverifiedIds, ...programField },
             { actor: "user" },
           ),
         );
@@ -672,6 +677,7 @@ export async function resumeGraph(
             {
               ...(opts.answer !== undefined ? { answer: opts.answer } : {}),
               ...(opts.humanApprovalId ? { humanApprovalId: opts.humanApprovalId } : {}),
+              ...programField,
             },
             { actor: "user" },
           ),
@@ -707,6 +713,7 @@ export async function resumeGraph(
       amendmentApproved,
       askAnswer,
       ...(opts.answerOrigin !== undefined ? { answerOrigin: opts.answerOrigin } : {}),
+      ...(opts.program !== undefined ? { program: opts.program } : {}),
       ...(denyNote !== undefined ? { denyNote } : {}),
       ...(opts.outsideApprover !== undefined ? { outsideApprover: opts.outsideApprover } : {}),
       ...(resumeOutsideHash !== undefined ? { outsideShownHash: resumeOutsideHash } : {}),

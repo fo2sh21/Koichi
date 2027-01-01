@@ -114,6 +114,7 @@ export interface ResumeContext {
   amendmentApproved?: boolean;
   askAnswer?: unknown;
   answerOrigin?: PromptOrigin;
+  program?: string;
   denyNote?: string;
   heldLease?: AcquiredWorkspaceLease | null;
   /** Told to the agent before its first turn after the resume. */
@@ -157,6 +158,7 @@ export class RunContext {
   singleUseOutsideHash: string | undefined;
   singleUseAskAnswer: unknown;
   readonly answerOrigin: PromptOrigin;
+  readonly program: string | undefined;
   singleUseDenyNote: string | undefined;
   currentCaller?: Caller;
   lastProgressAtMs: number;
@@ -215,6 +217,7 @@ export class RunContext {
     this.singleUseOutsideHash = resumeCtx.outsideShownHash;
     this.singleUseAskAnswer = resumeCtx.askAnswer;
     this.answerOrigin = resumeCtx.answerOrigin ?? "human";
+    this.program = resumeCtx.program;
     this.singleUseDenyNote = resumeCtx.denyNote;
     for (const text of resumeCtx.notes ?? []) this.pendingNotes.push({ source: "harness", item: { kind: "note", text } });
     this.activeSubgraphs = (persisted.cursor.subgraphStack ?? []).map(cloneSubStackFrame);

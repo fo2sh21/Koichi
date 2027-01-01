@@ -13,6 +13,7 @@ export const LedgerEntry = z.strictObject({
   path: z.string().optional(),
   topic: z.string().optional(),
   confirmed: z.boolean().optional(),
+  program: z.string().min(1).max(256).optional(),
   proposed: z.boolean().optional(),
   stale: z.boolean().optional(),
   note: z.string().optional(),

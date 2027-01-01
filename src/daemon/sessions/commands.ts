@@ -1,5 +1,5 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
-import { countsAsPerson } from "../../core/person.ts";
+import { actingProgram, countsAsPerson } from "../../core/person.ts";
 import { askIdAtPause, askIdBeforeRow } from "../ask-id.ts";
 import { projectEvents } from "../project.ts";
 import { runRewind } from "./rewind-command.ts";
@@ -193,7 +193,8 @@ export async function handleSlashCommand(
     }
     case "btw": {
       if (args.length === 0) throw jsonRpcError(ERROR_CODES.invalid_params, "/btw needs text: /btw <text>");
-      requireSession(deps, sessionId).btwNotes.push({ text: args, origin: promptOrigin(ctx) });
+      const program = actingProgram(ctx?.client);
+      requireSession(deps, sessionId).btwNotes.push({ text: args, origin: promptOrigin(ctx), ...(program !== undefined ? { program } : {}) });
       out = "Noted for the next turn.";
       break;
     }
@@ -208,7 +209,12 @@ export async function handleSlashCommand(
         return { name: `/${name}`, text: "", skillCall };
       }
       if (LEDGER_WRITE_COMMANDS.has(name)) requireLedgerApproval(ctx, name);
-      out = runLedgerCommand(deps.db, sessionId, name, args, { projectRoot: session.projectRoot, stateDir: deps.stateDir });
+      const program = actingProgram(ctx?.client);
+      out = runLedgerCommand(deps.db, sessionId, name, args, {
+        projectRoot: session.projectRoot,
+        stateDir: deps.stateDir,
+        ...(program !== undefined ? { program } : {}),
+      });
   }
   appendEvent(deps.db, sessionId, "command.output", { name: `/${name}`, text: out }, { actor: "kernel" });
   return { name: `/${name}`, text: out };

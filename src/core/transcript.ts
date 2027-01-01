@@ -188,6 +188,7 @@ export interface TranscriptItemMeta {
   toolCallId?: string;
   toolCallIds?: string[];
   humanText?: string;
+  program?: string;
 }
 
 export interface StoredTranscriptItems {
@@ -218,6 +219,7 @@ export function ingestTranscriptItems(
     const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
     human = scrubbed.kind === "user_text" ? scrubbed.text : "";
   }
+  const program = promptParts?.find((p) => p.program !== undefined)?.program;
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
   entries.forEach(({ source, item: raw }, idx) => {
     const s = scrubTranscriptItem(raw);
@@ -228,6 +230,7 @@ export function ingestTranscriptItems(
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
     if (human !== undefined && s.item.kind === "user_text" && source === "user") meta.humanText = human;
+    if (program !== undefined && s.item.kind === "user_text" && source === "user") meta.program = program;
     out.items.push(s.item);
     out.meta.push(meta);
   });

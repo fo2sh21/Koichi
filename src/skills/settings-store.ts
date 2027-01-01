@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import { countsAsPerson } from "../core/person.ts";
+import { actingProgram, countsAsPerson } from "../core/person.ts";
 import { NotAPersonError, type Approver } from "../outside/approvals.ts";
 import { safeCanonicalAbs } from "../tools/path-policy.ts";
 import { norm } from "../tools/paths.ts";
@@ -36,17 +36,22 @@ const Setting = z.strictObject({
 });
 
 const StoredVersion = z.strictObject({ key: Key, hash: Hash });
+const StoredBy = z.strictObject({
+  clientId: z.string(),
+  name: z.string(),
+  program: z.string().min(1).max(256).optional(),
+});
 const StoredChoice = z.strictObject({
   a: StoredVersion,
   b: StoredVersion,
   winner: z.enum(["a", "b"]),
-  by: z.strictObject({ clientId: z.string(), name: z.string() }),
+  by: StoredBy,
   at: z.string(),
 });
 
 const State = z.strictObject({
   version: z.literal(1),
-  settings: z.array(z.strictObject({ key: Key, setting: Setting })),
+  settings: z.array(z.strictObject({ key: Key, setting: Setting, by: StoredBy.optional() })),
   choices: z.array(StoredChoice),
 });
 
@@ -126,10 +131,15 @@ export class SkillSettingsStore {
   set(key: SkillKey, change: Partial<SkillSetting>, by: Approver): SkillSetting {
     requireAdmin(by);
     const wanted = keyOf(key);
+    const program = actingProgram(by);
     const state = this.store.update(this.lock, (current) => {
       const index = current.settings.findIndex((entry) => sameKey(entry.key, wanted));
       const old = index >= 0 ? current.settings[index]!.setting : {};
-      const entry = { key: wanted, setting: mergeSetting(old, change) };
+      const entry = {
+        key: wanted,
+        setting: mergeSetting(old, change),
+        ...(program !== undefined ? { by: { clientId: by.clientId, name: by.name, program } } : {}),
+      };
       const settings =
         index >= 0
           ? current.settings.map((item, i) => (i === index ? entry : item))
@@ -156,11 +166,12 @@ export class SkillSettingsStore {
       throw new Error("The picked skill is not one of the two skills.");
     }
     const [low, high] = keyOrder(ka, kb) <= 0 ? [a, b] : [b, a];
+    const program = actingProgram(by);
     const entry: z.infer<typeof StoredChoice> = {
       a: version(low),
       b: version(high),
       winner: sameKey(kw, keyOf(low)) ? "a" : "b",
-      by: { clientId: by.clientId, name: by.name },
+      by: { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) },
       at: new Date().toISOString(),
     };
     this.store.update(this.lock, (current) => {

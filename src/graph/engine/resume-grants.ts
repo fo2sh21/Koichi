@@ -24,6 +24,7 @@ export interface PendingGrantContext {
   permissions?: MergedPermissions;
   constraints?: readonly ConstraintSpec[];
   activeToolsets?: readonly string[];
+  program?: string;
 }
 
 export function resumeGrantContext(db: Database, runId: string, opts: ResolvedResumeOptions, planEnvelope: PlanEnvelope, activeToolsets?: readonly string[]): PendingGrantContext {
@@ -40,6 +41,7 @@ export function resumeGrantContext(db: Database, runId: string, opts: ResolvedRe
     planEnvelope,
     constraints: getPinnedConstraints(db, runId),
     ...(activeToolsets ? { activeToolsets } : {}),
+    ...(opts.program !== undefined ? { program: opts.program } : {}),
   };
 }
 
@@ -93,11 +95,32 @@ export function pendingGrantKey(
   return { grantKey, hash: argHash(pending.tool, args) };
 }
 
-export function denyPendingAsk(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext, note?: string, human?: boolean): void {
+export function denyPendingAsk(
+  db: Database,
+  runId: string,
+  pending: PendingProposalState,
+  ctx: PendingGrantContext,
+  note?: string,
+  human?: boolean,
+  program?: string,
+): void {
   const registry = ctx.registry;
   const { grantKey, hash } = pendingGrantKey(db, runId, pending, ctx);
-  recordDenial(db, runId, { tool: pending.tool, grantKey, argHash: hash, registryVersion: registry.version, ...(note ? { note } : {}), ...(human !== undefined ? { human } : {}) }, "user");
-  appendEvent(db, runId, "ask.resolved", { denied: true }, { actor: "user" });
+  recordDenial(
+    db,
+    runId,
+    {
+      tool: pending.tool,
+      grantKey,
+      argHash: hash,
+      registryVersion: registry.version,
+      ...(note ? { note } : {}),
+      ...(human !== undefined ? { human } : {}),
+      ...(program !== undefined ? { program } : {}),
+    },
+    "user",
+  );
+  appendEvent(db, runId, "ask.resolved", { denied: true, ...(program !== undefined ? { program } : {}) }, { actor: "user" });
 }
 
 export function grantPendingRunScope(db: Database, runId: string, pending: PendingProposalState, ctx: PendingGrantContext): GrantRecord | null {
@@ -112,7 +135,14 @@ export function grantPendingRunScope(db: Database, runId: string, pending: Pendi
   };
   if (ledgerBreach(rc, pending.tool, args) !== null) return null;
   const grantKey = verdict.classification?.grantKey ?? pending.tool;
-  const grant: GrantRecord = { scope: "run", tool: pending.tool, grantKey, taint: false, registryVersion: registry.version };
+  const grant: GrantRecord = {
+    scope: "run",
+    tool: pending.tool,
+    grantKey,
+    taint: false,
+    registryVersion: registry.version,
+    ...(ctx.program !== undefined ? { program: ctx.program } : {}),
+  };
   recordGrant(db, runId, grant, "user");
   return grant;
 }

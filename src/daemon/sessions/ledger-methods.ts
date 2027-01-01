@@ -1,6 +1,6 @@
 import { activeBranchSpans, confirmLedgerEntry, ledgerScopeForSession, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
 import type { LedgerEntry } from "../../context/ledger/ledger.ts";
-import { countsAsPerson } from "../../core/person.ts";
+import { actingProgram, countsAsPerson } from "../../core/person.ts";
 import { inSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -72,12 +72,13 @@ export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: stri
   requireHumanClient(ctx);
   requireIdleTurn(deps, p.sessionId);
   const scope = scopeOf(deps, p.sessionId);
+  const program = actingProgram(ctx?.client);
   const state = readLedger(deps.db, scope);
   const cur = state.active.find((e) => e.id === p.id);
   if (!cur) {
     const proposal = state.proposed.find((e) => e.id === p.id);
     if (proposal) {
-      retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user");
+      retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user", program);
       return { sessionId: p.sessionId, id: p.id };
     }
     throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
@@ -85,7 +86,7 @@ export function ledgerRemove(deps: SessionDeps, p: { sessionId: string; id: stri
   if (cur.source === "instruction_file" && !cur.confirmed) {
     throw jsonRpcError(ERROR_CODES.invalid_params, `${p.id} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
   }
-  retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user");
+  retireLedgerEntry(deps.db, p.sessionId, scope, p.id, "user", program);
   return { sessionId: p.sessionId, id: p.id };
 }
 
@@ -93,7 +94,8 @@ export function ledgerConfirm(deps: SessionDeps, p: { sessionId: string; id: str
   requireHumanClient(ctx);
   requireIdleTurn(deps, p.sessionId);
   const scope = scopeOf(deps, p.sessionId);
-  const done = confirmLedgerEntry(deps.db, p.sessionId, scope, p.id);
+  const program = actingProgram(ctx?.client);
+  const done = confirmLedgerEntry(deps.db, p.sessionId, scope, p.id, program);
   if (!done) throw jsonRpcError(ERROR_CODES.not_found, `no pinned entry ${p.id}`);
   return { sessionId: p.sessionId, id: p.id, confirmed: true as const };
 }

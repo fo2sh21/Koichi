@@ -58,7 +58,7 @@ export function runLedgerCommand(
   sessionId: string,
   name: string,
   args: string,
-  opts?: StaleRuleOptions,
+  opts?: StaleRuleOptions & { program?: string },
 ): string {
   const scope = ledgerScopeForSession(db, sessionId);
   if (name === "rules") {
@@ -75,13 +75,19 @@ export function runLedgerCommand(
     if (cur?.source === "instruction_file" && !cur.confirmed) {
       throw jsonRpcError(ERROR_CODES.invalid_params, `${args} comes from ${cur.path ?? "a project file"}; edit that file to remove it`);
     }
-    const gone = retireLedgerEntry(db, sessionId, scope, args, "user");
+    const gone = retireLedgerEntry(db, sessionId, scope, args, "user", opts?.program);
     if (!gone) throw jsonRpcError(ERROR_CODES.invalid_params, `no pinned entry ${args}; /rules lists them`);
     return `Retired ${gone.id}.`;
   }
   const kind = name === "rule" ? "rule" : "decision";
   const text = String(scrubSecrets(args) ?? "").trim();
   if (text === "") throw jsonRpcError(ERROR_CODES.invalid_params, `/${name} needs text: /${name} <text>`);
-  const { entry, added } = addLedgerEntry(db, sessionId, scope, { kind, text, source: "slash", seq: nextSeq(db, sessionId) });
+  const { entry, added } = addLedgerEntry(db, sessionId, scope, {
+    kind,
+    text,
+    source: "slash",
+    seq: nextSeq(db, sessionId),
+    ...(opts?.program !== undefined ? { program: opts.program } : {}),
+  });
   return added ? `Pinned ${entry.id}. It is sent with the next turn.` : `Already pinned as ${entry.id}.`;
 }

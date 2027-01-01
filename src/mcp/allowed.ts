@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { countsAsPerson } from "../core/person.ts";
+import { actingProgram, countsAsPerson } from "../core/person.ts";
 import { writeTmpThenRename } from "../core/state-dir.ts";
 import { NotAPersonError } from "../outside/approvals.ts";
 import { withStateLock } from "../outside/approvals-lock.ts";
@@ -19,7 +19,7 @@ export interface AllowedBy {
 export interface AllowedTool {
   tool: string;
   defHash: string;
-  by: { clientId: string; name: string };
+  by: { clientId: string; name: string; program?: string };
   at: string;
 }
 
@@ -36,7 +36,7 @@ const MAX_HASH_CHARS = 200;
 const LOCK_FILE = "mcp-allowed.lock";
 const LOCK_MESSAGE = "the always-allow list is locked by another Koichi process; try again in a moment";
 
-const BySchema = z.strictObject({ clientId: z.string(), name: z.string() });
+const BySchema = z.strictObject({ clientId: z.string(), name: z.string(), program: z.string().min(1).max(256).optional() });
 const EntrySchema = z.object({
   tool: z.string().min(1).max(MAX_TOOL_CHARS),
   defHash: z.string().min(1).max(MAX_HASH_CHARS),
@@ -81,7 +81,7 @@ function writeState(path: string, state: FileState): void {
   writeTmpThenRename(tmp, path, data, 0o600);
 }
 
-function checkBy(by: AllowedBy): { clientId: string; name: string } {
+function checkBy(by: AllowedBy): { clientId: string; name: string; program?: string } {
   if (!by || typeof by !== "object" || typeof by.clientId !== "string" || typeof by.name !== "string") {
     throw new Error("the person allowing a tool is not known");
   }
@@ -91,7 +91,8 @@ function checkBy(by: AllowedBy): { clientId: string; name: string } {
   if (by.projects !== undefined && by.projects.length > 0) {
     throw new NotAPersonError("Only a person with no folder limit can always allow a server tool.");
   }
-  return { clientId: by.clientId, name: by.name };
+  const program = actingProgram(by);
+  return { clientId: by.clientId, name: by.name, ...(program !== undefined ? { program } : {}) };
 }
 
 function checkTool(tool: unknown): string {

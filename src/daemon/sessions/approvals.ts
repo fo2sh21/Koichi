@@ -47,6 +47,7 @@ type ResumeOpts = {
   rejectUnverified?: true;
   answer?: unknown;
   answerOrigin?: PromptOrigin;
+  program?: string;
   outsideApprover?: OutsideApproverLike;
 };
 
@@ -305,10 +306,16 @@ export async function respondApproval(
   }
   resumeWaitingTurn(deps, session, params.askId, {
     ...(params.decision === "deny"
-      ? { denyAsk: true as const, ...(params.reason ? { denyReason: params.reason } : {}), denyHuman: provenance.human }
+      ? {
+          denyAsk: true as const,
+          ...(params.reason ? { denyReason: params.reason } : {}),
+          denyHuman: provenance.human,
+          ...(provenance.program !== undefined ? { program: provenance.program } : {}),
+        }
       : {
           humanApprovalId: answererId(ctx, params.askId),
           ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
+          ...(provenance.program !== undefined ? { program: provenance.program } : {}),
           ...(pend.outsideItem && ctx.client ? { outsideApprover: ctx.client } : {}),
         }),
     ...(params.decision === "run" && !pend.outsideItem ? { grantScope: "run" as const } : {}),
@@ -337,7 +344,11 @@ export async function respondAskUser(
   ensureTurnExecBase(deps, session, turn);
   logAnswer(deps, turn.runId, params.askId, "answered", provenance);
   session.answeredAsks.add(params.askId);
-  resumeWaitingTurn(deps, session, params.askId, { answer: params.answer, answerOrigin: provenance.human ? "human" : "agent" });
+  resumeWaitingTurn(deps, session, params.askId, {
+    answer: params.answer,
+    answerOrigin: provenance.human ? "human" : "agent",
+    ...(provenance.program !== undefined ? { program: provenance.program } : {}),
+  });
   return { accepted: true };
 }
 
@@ -368,6 +379,7 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   session.answeredAsks.add(pend.askId);
   resumeWaitingTurn(deps, session, pend.askId, {
     humanApprovalId: `session:${session.sessionId}:${pend.askId}`,
+    ...(provenance.program !== undefined ? { program: provenance.program } : {}),
     ...(pend.kind === "amendment" ? { approveAmendment: true as const } : {}),
   });
   return true;
