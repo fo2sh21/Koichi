@@ -57,6 +57,7 @@ const DEFAULT_EVICT_AFTER_MS = 60_000;
 const DEFAULT_HANG_MS = 60_000;
 const DEFAULT_MAX_RESTARTS = 3;
 const DEFAULT_TIMEOUT_LIMIT = 3;
+const MAX_FILES_CHANGED = 1000;
 
 function defaultSetTimer(fn: () => void, ms: number): TimerHandle {
   const timer = setTimeout(fn, Math.max(0, Math.floor(ms)));
@@ -200,18 +201,29 @@ export class LspManager {
   filesChanged(root: string, changes: readonly FileChange[]): void {
     try {
       const rootKey = norm(canonicalRoot(root));
+      if (changes.length > MAX_FILES_CHANGED) {
+        for (const entry of [...this.entries.values()]) {
+          if (norm(entry.root) !== rootKey) continue;
+          void this.disposeEntry(entry, "many files changed", true).catch(() => undefined);
+        }
+        return;
+      }
       for (const entry of this.entries.values()) {
         if (norm(entry.root) !== rootKey || entry.state !== "ready" || !entry.client?.isReady) continue;
-        const valid: Array<{ abs: string; type: 1 | 2 | 3 }> = [];
-        for (const change of changes) {
-          const loc = relInsideRoot(entry.root, change.abs, entry.floor);
-          if (!loc) continue;
-          if (change.type === "deleted") closeDoc(entry, entry.client, loc.rel);
-          valid.push({ abs: loc.absReal, type: CHANGE_TYPE_CODE[change.type] });
-        }
-        if (valid.length > 0) entry.client.didChangeWatchedFiles(valid);
+        this.sendWatchedChanges(entry, entry.client, changes);
       }
     } catch {}
+  }
+
+  private sendWatchedChanges(entry: ServerEntry, client: LspClient, changes: readonly FileChange[]): void {
+    const valid: Array<{ abs: string; type: 1 | 2 | 3 }> = [];
+    for (const change of changes) {
+      const loc = relInsideRoot(entry.root, change.abs, entry.floor);
+      if (!loc) continue;
+      if (change.type === "deleted") closeDoc(entry, client, loc.rel);
+      valid.push({ abs: loc.absReal, type: CHANGE_TYPE_CODE[change.type] });
+    }
+    if (valid.length > 0) client.didChangeWatchedFiles(valid);
   }
 
   async stopServer(name: string, root: string, reason = "stopped"): Promise<void> {
@@ -431,7 +443,10 @@ export class LspManager {
     entry.client = null;
     entry.state = "stopped";
     if (!client) return Promise.resolve();
-    const stop = reason === "closed" || reason === "idle" || reason === "evicted" ? client.close() : client.forceStop(reason);
+    const stop =
+      reason === "closed" || reason === "idle" || reason === "evicted" || reason === "many files changed"
+        ? client.close()
+        : client.forceStop(reason);
     const task = stop.catch(() => undefined);
     this.stopping.add(task);
     void task.finally(() => this.stopping.delete(task));

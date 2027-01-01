@@ -714,4 +714,28 @@ describe("LspManager", () => {
     const res = await mgr.after(tok, { abs: fileA, serverName: "typescript" });
     expect(res?.shown.map((d) => d.message)).toEqual(["oops"]);
   });
+
+  test("filesChanged over 1000 entries stops that root server cleanly without counting as a restart or failure", async () => {
+    const a = makeTemp();
+    const b = makeTemp();
+    const fileA = join(a.root, "a.ts");
+    const fileB = join(b.root, "b.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    writeFileSync(fileB, "export const b = 1;\n");
+    const failedEvents: LspFailedEvent[] = [];
+    const mgr = makeManager({ onEvent: (e) => failedEvents.push(e) });
+    mgr.touch({ server: makeLaunch(a.state, ["--mode=pull"], "tsgo"), root: a.root, abs: fileA });
+    mgr.touch({ server: makeLaunch(b.state, ["--mode=pull"], "tsgo"), root: b.root, abs: fileB });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 2);
+
+    const many = Array.from({ length: 1001 }, (_, i) => ({ abs: join(a.root, `f${i}.ts`), type: "changed" as const }));
+    mgr.filesChanged(a.root, many);
+    expect(mgr.status().map((s) => s.root)).toEqual([b.root]);
+    expect(failedEvents).toEqual([]);
+
+    mgr.touch({ server: makeLaunch(a.state, ["--mode=pull"], "tsgo"), root: a.root, abs: fileA });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 2);
+    expect(mgr.status().find((s) => s.root === a.root)?.restarts).toBe(0);
+    expect(failedEvents).toEqual([]);
+  });
 });
