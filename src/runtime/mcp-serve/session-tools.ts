@@ -139,6 +139,14 @@ function notAccepted(what: string, outcome?: string): Error {
   return new Error(`${what} was not accepted (${outcome ?? "no longer open"}); it may already be answered`);
 }
 
+function optimisticUntilSeen(tracker: SessionTracker, turnId: string): () => boolean {
+  let seen = false;
+  return () => {
+    seen ||= tracker.view.turnId === turnId || tracker.view.wasTurnCutByRewind(turnId);
+    return !seen;
+  };
+}
+
 async function waitQuestionGone(connection: DaemonConnection, tracker: SessionTracker, askId: string): Promise<void> {
   const deadline = Date.now() + 5000;
   for (;;) {
@@ -176,7 +184,7 @@ export async function startRun(
     return await buildState(connection, tracker);
   }
   const expectedTurnId = prompted.turnId;
-  const optimisticRunning = (): boolean => tracker.view.turnId !== expectedTurnId;
+  const optimisticRunning = optimisticUntilSeen(tracker, expectedTurnId);
   const waited = await waitForState(connection, tracker, {
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),
     ...(signal !== undefined ? { signal } : {}),
@@ -208,7 +216,7 @@ export async function sendMessage(
   const optimisticRunning = steered
     ? undefined
     : startedTurnId !== undefined
-      ? (): boolean => tracker.view.turnId !== startedTurnId
+      ? optimisticUntilSeen(tracker, startedTurnId)
       : (): boolean => tracker.view.turnId === beforeTurnId;
   const waited = await waitForState(connection, tracker, {
     ...(input.waitSeconds !== undefined ? { waitSeconds: input.waitSeconds } : {}),

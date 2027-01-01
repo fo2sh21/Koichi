@@ -129,12 +129,18 @@ export class SessionView {
   lastCursor = 0;
   private readonly openQuestions = new Map<string, AskRecord>();
   private readonly chat: ChatMessage[] = [];
+  private readonly cutTurns = new Set<string>();
   private history: HistoryEntry[] = [];
 
   apply(item: EventItem, cursor?: number): void {
     if (typeof cursor === "number" && cursor > this.lastCursor) this.lastCursor = cursor;
     const marker = rewindMarkerOf(item);
     if (marker !== null) {
+      for (const entry of this.history) {
+        const turnId = itemTurnId(entry.item);
+        if (turnId !== undefined && cutByRewind(entry.item, entry.cursor, marker)) this.cutTurns.add(turnId);
+      }
+      this.cutTurns.add(marker.turnId);
       this.history = this.history.filter((entry) => !cutByRewind(entry.item, entry.cursor, marker));
       this.reset();
       for (const entry of this.history) this.applyItem(entry.item);
@@ -143,6 +149,10 @@ export class SessionView {
     }
     if (REPLAYED.has(item.type)) this.history.push({ item, ...(cursor !== undefined ? { cursor } : {}) });
     this.applyItem(item);
+  }
+
+  wasTurnCutByRewind(turnId: string): boolean {
+    return this.cutTurns.has(turnId);
   }
 
   private reset(): void {
