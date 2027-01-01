@@ -108,7 +108,8 @@ export function appendToolResult(
       const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
       if (scrubbed.kind === "tool_result") {
         const { handle, tool } = latestToolResultHandle(rc);
-        const keep = tool === "edit_file" || tool === "write_file" ? ["newProblems"] : undefined;
+        const keep =
+          tool === "edit_file" || tool === "write_file" || tool === "hashline_edit" ? ["newProblems"] : undefined;
         const fits = (t: string): boolean => encodedItemBytes(toolCallId, ok, escapeMarkers(t)) <= budget;
         text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content), {
           fits,

@@ -54,8 +54,8 @@ describe("appendToolResult keeps newProblems for file edits only", () => {
     }
   }
 
-  test("edit_file and write_file keep newProblems whole", () => {
-    for (const tool of ["edit_file", "write_file"]) {
+  test("edit_file, write_file and hashline_edit keep newProblems whole", () => {
+    for (const tool of ["edit_file", "write_file", "hashline_edit"]) {
       const parsed = stored(tool);
       expect(parsed.newProblems).toBe(DIAG_TEXT);
       expect(parsed.diff).toContain("[output spilled: ");
@@ -63,7 +63,7 @@ describe("appendToolResult keeps newProblems for file edits only", () => {
   });
 
   test("other tools and MCP tools still shorten newProblems", () => {
-    for (const tool of ["read_file", "hashline_edit", "srv__edit_file", "mcp_call"]) {
+    for (const tool of ["read_file", "srv__edit_file", "mcp_call"]) {
       const parsed = stored(tool);
       expect(parsed.newProblems).not.toBe(DIAG_TEXT);
       expect(parsed.newProblems).not.toContain("_TAIL");
