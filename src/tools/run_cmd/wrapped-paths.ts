@@ -67,9 +67,10 @@ export function wrappedSecretDenyReason(
     const attachedValues = candidateArgv.slice(1).flatMap((word) => {
       const eq = word.indexOf("=");
       const flagValue = /^-[A-Za-z]+:(.+)$/.exec(word)?.[1];
-      const singleDash = word.startsWith("-") && !word.startsWith("--");
+      const singleDash = word.startsWith("-");
       const eqValues: string[] = [];
-      if (eq > 0) {
+      // stageOperandCandidates reads `--flag=value`, and knows which git flags hold text instead of a path.
+      if (eq > 0 && !word.startsWith("--")) {
         const value = word.slice(eq + 1);
         if (!singleDash) eqValues.push(value);
         else if (isAbsOrHomePath(value)) {
