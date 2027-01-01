@@ -147,7 +147,7 @@ After an edit (`write_file`, `edit_file`, `hashline_edit`), Koichi can ask a lan
 |---|---|---|
 | `codeGraph.lsp.enabled` | on | Turns language server diagnostics on or off. |
 | `codeGraph.lsp.servers.<name>.enabled` | on for tested servers | Turns one server on or off. Untested servers stay off until enabled in your user config. |
-| `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. |
+| `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. For TypeScript, name `tsc.exe` or `tsc.js` itself (version 7 or newer), not `node` with a script, because Koichi reads the version from the named program. |
 
 A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning. If your user config sets `codeGraph.enabled` to `false`, project and local files cannot turn language servers back on.
 
