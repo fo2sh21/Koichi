@@ -16,6 +16,7 @@ const mode = flagValue("mode") ?? "pull";
 const logPath = flagValue("log");
 const envOutPath = flagValue("env-out");
 const cwdOutPath = flagValue("cwd-out");
+const pidOutPath = flagValue("pid-out");
 const countFile = flagValue("count-file");
 const delayAfterInitMs = Number(flagValue("delay-after-init-ms") ?? "0");
 const slowOn = flagValue("slow-on");
@@ -47,6 +48,7 @@ if (countFile) {
 
 if (envOutPath) writeFileSync(envOutPath, JSON.stringify(process.env), "utf8");
 if (cwdOutPath) writeFileSync(cwdOutPath, process.cwd(), "utf8");
+if (pidOutPath) writeFileSync(pidOutPath, String(process.pid), "utf8");
 
 if (crash) process.exit(1);
 

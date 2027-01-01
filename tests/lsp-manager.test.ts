@@ -1,0 +1,321 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createLspManager, type LspFailedEvent, type LspLaunchSpec, type LspManager, type TimerHandle } from "../src/index/lsp/manager.ts";
+import { serverRow } from "../src/index/lsp/registry.ts";
+
+const FAKE_SERVER = resolve(import.meta.dir, "fixtures", "lsp", "fake-server.mjs");
+const temps: string[] = [];
+const managers: LspManager[] = [];
+
+function makeTemp(): { root: string; state: string; aux: string } {
+  const base = mkdtempSync(join(tmpdir(), "koichi-lsp-mgr-"));
+  temps.push(base);
+  const root = join(base, "proj");
+  const state = join(base, "state");
+  const aux = join(base, "aux");
+  for (const d of [root, state, aux]) mkdirSync(d, { recursive: true });
+  return { root, state, aux };
+}
+
+function makeLaunch(stateDir: string, extraArgs: string[], rowName = "tsgo"): LspLaunchSpec {
+  const row = serverRow(rowName)!;
+  return {
+    row,
+    resolved: {
+      ok: true,
+      file: process.execPath,
+      args: [FAKE_SERVER, ...extraArgs],
+      program: FAKE_SERVER,
+    },
+    stateDir,
+  };
+}
+
+function makeManager(opts?: Parameters<typeof createLspManager>[0]): LspManager {
+  const m = createLspManager(opts);
+  managers.push(m);
+  return m;
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error("timed out waiting for condition");
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+class FakeClock {
+  nowMs = 1_000;
+  private nextId = 1;
+  private timers = new Map<number, { at: number; fn: () => void }>();
+
+  now = (): number => this.nowMs;
+
+  setTimer = (fn: () => void, ms: number): TimerHandle => {
+    const id = this.nextId++;
+    this.timers.set(id, { at: this.nowMs + Math.max(0, ms), fn });
+    return id;
+  };
+
+  clearTimer = (handle: TimerHandle): void => {
+    this.timers.delete(handle as number);
+  };
+
+  advance(ms: number): void {
+    this.nowMs += ms;
+    const due = [...this.timers.entries()].filter(([, t]) => t.at <= this.nowMs).sort((a, b) => a[1].at - b[1].at);
+    for (const [id, timer] of due) {
+      if (!this.timers.has(id)) continue;
+      this.timers.delete(id);
+      timer.fn();
+    }
+  }
+}
+
+afterEach(async () => {
+  while (managers.length > 0) await managers.pop()!.close();
+  while (temps.length > 0) rmSync(temps.pop()!, { recursive: true, force: true });
+});
+
+describe("LspManager", () => {
+  for (const mode of ["pull", "push", "push-noversion"] as const) {
+    test(`reports only new diagnostics and ignores line shifts (${mode})`, async () => {
+      const { root, state } = makeTemp();
+      const fileA = join(root, "a.ts");
+      writeFileSync(fileA, "const a = 1; // BAD:old err\n");
+      const mgr = makeManager();
+      mgr.touch({ server: makeLaunch(state, [`--mode=${mode}`]), root, abs: fileA });
+      await waitFor(() => mgr.status().some((s) => s.state === "ready"));
+
+      const tok1 = await mgr.before({ root, abs: fileA });
+      expect(tok1).not.toBeNull();
+      writeFileSync(fileA, "\n\nconst a = 1; // BAD:old err\n");
+      const shifted = await mgr.after(tok1, { abs: fileA });
+      expect(shifted).toEqual({ shown: [], more: 0 });
+
+      const tok2 = await mgr.before({ root, abs: fileA });
+      expect(tok2).not.toBeNull();
+      writeFileSync(fileA, "\n\nconst a = 1; // BAD:old err\nconst b = 2; // BAD:new err\n");
+      const added = await mgr.after(tok2, { abs: fileA });
+      expect(added?.more).toBe(0);
+      expect(added?.shown.map((d) => d.message)).toEqual(["new err"]);
+    });
+  }
+
+  test("returns null with no baseline and does not wait when server is not ready", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "const x = 1; // BAD:preexisting\n");
+    const mgr = makeManager({ startLimitMs: 2000 });
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(await mgr.after(null, { abs: fileA })).toBeNull();
+
+    mgr.touch({ server: makeLaunch(state, ["--hang"]), root, abs: fileA });
+    const t0 = Date.now();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(150);
+  });
+
+  test("before and after timeouts return null and keep server usable", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "// SLOW\n");
+    const mgr = makeManager({ beforeTimeoutMs: 120, afterTimeoutMs: 150 });
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=600"]), root, abs: fileA });
+    await waitFor(() => mgr.status().some((s) => s.state === "ready"));
+
+    const timedOut = await mgr.before({ root, abs: fileA });
+    expect(timedOut).toBeNull();
+    expect(mgr.status()[0]!.state).toBe("ready");
+
+    writeFileSync(fileA, "const ok = 1;\n");
+    const recovered = await mgr.before({ root, abs: fileA });
+    expect(recovered).not.toBeNull();
+    writeFileSync(fileA, "const ok = 1; // BAD:boom\n");
+    const res = await mgr.after(recovered, { abs: fileA });
+    expect(res?.shown.map((d) => d.message)).toEqual(["boom"]);
+  });
+
+  test("skips waiting after 3 consecutive timeouts until server answers again", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "// SLOW\n");
+    const mgr = makeManager({ beforeTimeoutMs: 100, consecutiveTimeoutLimit: 3 });
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=400"]), root, abs: fileA });
+    await waitFor(() => mgr.status().some((s) => s.state === "ready"));
+
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(mgr.status()[0]!.consecutiveTimeouts).toBe(3);
+
+    const t0 = Date.now();
+    expect(await mgr.before({ root, abs: fileA })).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(60);
+
+    writeFileSync(fileA, "const fast = 1;\n");
+    await mgr.before({ root, abs: fileA });
+    await waitFor(() => mgr.status()[0]!.consecutiveTimeouts === 0);
+    const tok = await mgr.before({ root, abs: fileA });
+    expect(tok).not.toBeNull();
+  });
+
+  test("hang restarts 3 times with backoff then marks server failed once", async () => {
+    const { root, state, aux } = makeTemp();
+    const fileA = join(root, "a.ts");
+    const countFile = join(aux, "starts.txt");
+    writeFileSync(fileA, "const a = 1;\n");
+    const events: LspFailedEvent[] = [];
+    const mgr = makeManager({
+      startLimitMs: 120,
+      maxRestarts: 3,
+      backoffMs: () => 20,
+      onEvent: (e) => events.push(e),
+    });
+    mgr.touch({ server: makeLaunch(state, ["--hang", `--count-file=${countFile}`]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "failed", 5000);
+    expect(Number(readFileSync(countFile, "utf8").trim())).toBe(4);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.type).toBe("failed");
+
+    mgr.touch({ server: makeLaunch(state, ["--hang", `--count-file=${countFile}`]), root, abs: fileA });
+    expect(Number(readFileSync(countFile, "utf8").trim())).toBe(4);
+  });
+
+  test("evicts oldest idle server for third server, never a busy one", async () => {
+    const r1 = makeTemp();
+    const r2 = makeTemp();
+    const r3 = makeTemp();
+    const f1 = join(r1.root, "a.ts");
+    const f2 = join(r2.root, "a.ts");
+    const f3 = join(r3.root, "a.ts");
+    writeFileSync(f1, "// SLOW\n");
+    writeFileSync(f2, "// SLOW\n");
+    writeFileSync(f3, "const x = 1;\n");
+
+    const mgr = makeManager({ maxServers: 2, beforeTimeoutMs: 300 });
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=450"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 1);
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=450"]), root: r2.root, abs: f2 });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 2);
+
+    const b1 = mgr.before({ root: r1.root, abs: f1 });
+    const b2 = mgr.before({ root: r2.root, abs: f2 });
+    await waitFor(() => mgr.status().filter((s) => s.inFlight > 0).length === 2);
+    mgr.touch({ server: makeLaunch(r3.state, ["--mode=pull"]), root: r3.root, abs: f3 });
+    expect(mgr.status().some((s) => s.root.toLowerCase() === r3.root.toLowerCase())).toBe(false);
+    await Promise.all([b1, b2]);
+
+    writeFileSync(f1, "const done = 1;\n");
+    writeFileSync(f2, "const done = 2;\n");
+    await mgr.before({ root: r2.root, abs: f2 });
+    mgr.touch({ server: makeLaunch(r3.state, ["--mode=pull"]), root: r3.root, abs: f3 });
+    await waitFor(() => mgr.status().some((s) => s.root.toLowerCase() === r3.root.toLowerCase() && s.state === "ready"));
+    expect(mgr.status().filter((s) => s.state === "ready" || s.state === "starting")).toHaveLength(2);
+    expect(mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase())).toBe(false);
+    expect(mgr.status().some((s) => s.root.toLowerCase() === r2.root.toLowerCase())).toBe(true);
+  });
+
+  test("stops idle server after 10 minutes on fake clock", async () => {
+    const clock = new FakeClock();
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "const a = 1;\n");
+    const mgr = makeManager({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      idleTimeoutMs: 10 * 60 * 1000,
+    });
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull"]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    clock.advance(9 * 60 * 1000);
+    expect(mgr.status()[0]?.state).toBe("ready");
+    clock.advance(60 * 1000);
+    expect(mgr.status()).toEqual([]);
+  });
+
+  test("syncs external disk changes and isolates concurrent edits", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    const fileB = join(root, "b.ts");
+    writeFileSync(fileA, "const a = 1;\n");
+    writeFileSync(fileB, "const b = 1;\n");
+    const mgr = makeManager();
+    const spec = makeLaunch(state, ["--mode=pull"]);
+    mgr.touch({ server: spec, root, abs: fileA });
+    mgr.touch({ server: spec, root, abs: fileB });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    writeFileSync(fileB, "const b = 1; // BAD:external\n");
+    const tokA = await mgr.before({ root, abs: fileA });
+    const tokB = await mgr.before({ root, abs: fileB });
+    expect(tokA).not.toBeNull();
+    expect(tokB).not.toBeNull();
+
+    writeFileSync(fileB, "const b = 1; // BAD:external\nconst c = 2; // BAD:from b\n");
+    writeFileSync(fileA, "const a = 1; // BAD:from a\n");
+    const [resA, resB] = await Promise.all([
+      mgr.after(tokA, { abs: fileA }),
+      mgr.after(tokB, { abs: fileB }),
+    ]);
+    expect(resA?.shown.map((d) => d.message)).toEqual(["from a"]);
+    expect(resB?.shown.map((d) => d.message)).toEqual(["from b"]);
+  });
+
+  test("never sends binary or .env files and leaves no process alive after close", async () => {
+    const { root, state, aux } = makeTemp();
+    const envFile = join(root, ".env");
+    const binFile = join(root, "bin.ts");
+    const okFile = join(root, "ok.ts");
+    const pidFile = join(aux, "pid.txt");
+    writeFileSync(envFile, "SECRET=1\n");
+    writeFileSync(binFile, Buffer.from([0, 1, 2, 3]));
+    writeFileSync(okFile, "const ok = 1;\n");
+
+    const mgr = makeManager();
+    const spec = makeLaunch(state, ["--mode=pull", `--pid-out=${pidFile}`]);
+    mgr.touch({ server: spec, root, abs: envFile });
+    mgr.touch({ server: spec, root, abs: binFile });
+    expect(mgr.status()).toEqual([]);
+
+    mgr.touch({ server: spec, root, abs: okFile });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    expect(pid).toBeGreaterThan(0);
+    mgr.filesChanged(root, [{ abs: okFile, type: "deleted" }]);
+    expect(mgr.status()[0]?.openDocs).toBe(0);
+    await mgr.close();
+    expect(mgr.status()).toEqual([]);
+    expect(isPidAlive(pid)).toBe(false);
+  });
+
+  test("stopServer stops a running server and leaves no orphaned child process", async () => {
+    const { root, state, aux } = makeTemp();
+    const fileA = join(root, "a.ts");
+    const pidFile = join(aux, "pid.txt");
+    writeFileSync(fileA, "const a = 1;\n");
+    const mgr = makeManager();
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull", `--pid-out=${pidFile}`]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    expect(pid).toBeGreaterThan(0);
+    await mgr.stopServer("tsgo", root, "approval revoked");
+    expect(mgr.status()).toEqual([]);
+    expect(isPidAlive(pid)).toBe(false);
+  });
+});
