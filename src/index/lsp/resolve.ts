@@ -170,6 +170,10 @@ export function resolveServer(row: LspServerRow, ctx: ResolveContext): ResolvedS
   if (ctx.command !== undefined) return resolveConfiguredCommand(row, ctx.command, ctx);
   const exe = resolveExecutable(row.program, { projectRoot: ctx.projectRoot, env: ctx.env });
   if (exe.kind === "refused") return fail(exe.reason);
+  const found = exe.kind === "node-shim" ? exe.script : exe.path;
+  if (isInsideProject(ctx.projectRoot, found, realPathOf(found))) {
+    return fail(`${found} leads into the project and cannot run as a language server`);
+  }
   if (exe.kind === "node-shim") {
     const nodeBin = resolveNodeBin(ctx.projectRoot, ctx.env);
     if (!nodeBin.ok) return fail(nodeBin.reason);

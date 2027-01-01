@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { LSP_SERVERS, serverRow } from "../src/index/lsp/registry.ts";
@@ -208,6 +208,20 @@ describe("resolveServer", () => {
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("inside the project");
+  });
+
+  test("a globally installed program whose package is linked into the project is not used", () => {
+    const { base, root, bin } = scratch();
+    installNodePackage(base, bin, "pyright-langserver", { version: "1.0.0" });
+    const env = { PATH: [bin, process.env.PATH ?? ""].join(delimiter), PATHEXT: ".EXE;.CMD" };
+    expect(resolveServer(serverRow("pyright")!, { projectRoot: root, env }).ok).toBe(true);
+    const pkg = join(base, "pkg-pyright-langserver");
+    const inner = join(root, "pkg");
+    renameSync(pkg, inner);
+    symlinkSync(inner, pkg, process.platform === "win32" ? "junction" : "dir");
+    const r = resolveServer(serverRow("pyright")!, { projectRoot: root, env });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("into the project");
   });
 
   test("refuses a batch command with a plain reason", () => {
