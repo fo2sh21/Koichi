@@ -1,5 +1,6 @@
 import { ERROR_CODES } from "../protocol/errors.ts";
 import { ClientsAddParams, ClientsListParams, ClientsRenameParams, ClientsRevokeParams } from "../protocol/clients.ts";
+import { actingProgram } from "../core/person.ts";
 import { programKeyName } from "./auth/program-credential.ts";
 import { METHOD_NOT_FOUND, type ConnectionContext } from "./connection.ts";
 import type { DispatcherOptions } from "./dispatch.ts";
@@ -33,6 +34,7 @@ export async function handleClientsMethod(
   if (ctx.client && ctx.client.projects.length > 0 && (method === "clients.list" || method === "clients.revoke" || method === "clients.rename")) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, "client administration counts in every folder, and this client is kept to some of them");
   }
+  const program = actingProgram(ctx.client);
   if (method === "clients.list") {
     parseOrInvalid(params, (raw) => ClientsListParams.parse(raw), method);
     return { clients: store.list() };
@@ -67,7 +69,7 @@ export async function handleClientsMethod(
         publicKey: p.publicKey,
         ...(p.actsAsUser !== undefined ? { actsAsUser: p.actsAsUser } : {}),
         ...(p.maxRuns !== undefined ? { maxRuns: p.maxRuns } : {}),
-      });
+      }, program);
       return { client: record };
     } catch (e) {
       throw mapStoreError(e);
@@ -78,7 +80,7 @@ export async function handleClientsMethod(
     const target = store.get(p.client) ?? store.list().find((r) => r.name === p.client);
     let clientId: string;
     try {
-      clientId = store.revoke(opts.db, p.client);
+      clientId = store.revoke(opts.db, p.client, program);
     } catch (e) {
       throw mapStoreError(e);
     }
@@ -99,7 +101,7 @@ export async function handleClientsMethod(
   if (method === "clients.rename") {
     const p = parseOrInvalid(params, (raw) => ClientsRenameParams.parse(raw), method);
     try {
-      const record = store.rename(opts.db, p.client, p.name);
+      const record = store.rename(opts.db, p.client, p.name, program);
       return { client: record };
     } catch (e) {
       throw mapStoreError(e);

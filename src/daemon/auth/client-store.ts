@@ -200,7 +200,7 @@ export class ClientStore {
     return null;
   }
 
-  pair(db: SqlDb, input: PairInput): ClientRecord {
+  pair(db: SqlDb, input: PairInput, program?: string): ClientRecord {
     if (!NAME_RE.test(input.name)) throw new Error(`invalid client name: ${input.name}`);
     const kind = ClientKind.parse(input.kind);
     const scopes = zScopes(input.scopes);
@@ -227,23 +227,23 @@ export class ClientStore {
       ...(input.maxRuns !== undefined ? { maxRuns: input.maxRuns } : {}),
     };
     ensureClientsRun(db);
-    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey) }, { actor: "user" });
+    appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey), ...(program !== undefined ? { program } : {}) }, { actor: "user" });
     this.records.set(record.clientId, record);
     writeStored(this.stateDir, this.list());
     return record;
   }
 
-  revoke(db: SqlDb, clientIdOrName: string): string {
+  revoke(db: SqlDb, clientIdOrName: string, program?: string): string {
     const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
     if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
     ensureClientsRun(db);
-    appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name }, { actor: "user" });
+    appendEvent(db, CLIENTS_RUN_ID, "client.revoked", { clientId: found.clientId, name: found.name, ...(program !== undefined ? { program } : {}) }, { actor: "user" });
     this.records.delete(found.clientId);
     writeStored(this.stateDir, this.list());
     return found.clientId;
   }
 
-  rename(db: SqlDb, clientIdOrName: string, newName: string): ClientRecord {
+  rename(db: SqlDb, clientIdOrName: string, newName: string, program?: string): ClientRecord {
     if (!NAME_RE.test(newName)) throw new Error(`invalid client name: ${newName}`);
     const found = this.records.get(clientIdOrName) ?? this.byName(clientIdOrName);
     if (!found) throw new Error(`unknown client: ${clientIdOrName}`);
@@ -258,7 +258,7 @@ export class ClientStore {
       db,
       CLIENTS_RUN_ID,
       "client.renamed",
-      { clientId: found.clientId, oldName, newName },
+      { clientId: found.clientId, oldName, newName, ...(program !== undefined ? { program } : {}) },
       { actor: "user" },
     );
     return updated;
