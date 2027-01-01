@@ -128,6 +128,11 @@ function isInsideProject(projectRoot: string, own: string, real: string): boolea
   return roots.some((root) => containedIn(root, own) || containedIn(root, real));
 }
 
+function nodeBinRefusal(projectRoot: string, file: string): ResolvedServerFail | null {
+  if (!isInsideProject(projectRoot, file, realPathOf(file))) return null;
+  return fail(`${file} leads into the project and cannot run as a language server`);
+}
+
 function resolveConfiguredCommand(
   row: LspServerRow,
   command: readonly string[],
@@ -161,6 +166,8 @@ function resolveConfiguredCommand(
   if (JS_COMMAND.test(abs)) {
     const nodeBin = resolveNodeBin(ctx.projectRoot, ctx.env);
     if (!nodeBin.ok) return fail(nodeBin.reason);
+    const nodeRefused = nodeBinRefusal(ctx.projectRoot, nodeBin.file);
+    if (nodeRefused) return nodeRefused;
     return withVersionCheck(row, { file: nodeBin.file, args: [abs, ...extra], program: abs }, packageVersion(real));
   }
   return withVersionCheck(row, { file: abs, args: extra, program: abs }, packageVersion(real));
@@ -177,6 +184,8 @@ export function resolveServer(row: LspServerRow, ctx: ResolveContext): ResolvedS
   if (exe.kind === "node-shim") {
     const nodeBin = resolveNodeBin(ctx.projectRoot, ctx.env);
     if (!nodeBin.ok) return fail(nodeBin.reason);
+    const nodeRefused = nodeBinRefusal(ctx.projectRoot, nodeBin.file);
+    if (nodeRefused) return nodeRefused;
     const version = packageVersion(exe.script);
     return withVersionCheck(row, { file: nodeBin.file, args: [exe.script, ...row.args], program: exe.script }, version);
   }
