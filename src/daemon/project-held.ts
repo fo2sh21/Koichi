@@ -28,12 +28,17 @@ export function projectActionHeld(row: LogEvent, payload: Record<string, unknown
 }
 
 export function projectHeldAnswered(payload: Record<string, unknown>): EventItem | null {
-  const by = payload["provenance"] as { clientId?: unknown; kind?: unknown } | undefined;
+  const by = payload["provenance"] as { clientId?: unknown; kind?: unknown; program?: unknown; human?: unknown } | undefined;
+  const program = typeof by?.program === "string" && by.program.length > 0 ? by.program : undefined;
   return finish({
     type: "held.answered",
     heldId: wireHeldId(Number(payload["heldId"])),
     decision: payload["decision"],
-    by: { clientId: typeof by?.clientId === "string" ? by.clientId : "user", kind: by?.kind === "agent" ? "agent" : "human" },
+    by: {
+      clientId: typeof by?.clientId === "string" ? by.clientId : "user",
+      kind: by?.kind === "agent" ? "agent" : "human",
+      ...(program !== undefined ? { program, ...(by?.human === true ? { actsAsUser: true as const } : {}) } : {}),
+    },
     ...(typeof payload["reason"] === "string" ? { reason: payload["reason"] } : {}),
   });
 }

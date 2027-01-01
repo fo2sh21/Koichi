@@ -1,4 +1,5 @@
 import { appendEvent } from "../../core/event-log.ts";
+import { countsAsPerson } from "../../core/person.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import type { Verdict } from "../../gateway/chain-types.ts";
 import { OutsideApprovals, type Approver } from "../../outside/approvals.ts";
@@ -35,7 +36,7 @@ export const OUTSIDE_APPROVER_RULE_MESSAGE =
 /** Exact same rule as daemon `outside.approve`: human, admin scope, no folder limit. */
 export function canApproveOutsideItem(client: OutsideApproverLike | null | undefined): client is OutsideApproverLike {
   if (!client) return false;
-  if (client.kind !== "human") return false;
+  if (!countsAsPerson(client)) return false;
   if (!client.scopes.includes("admin")) return false;
   if ((client.projects?.length ?? 0) > 0) return false;
   return true;

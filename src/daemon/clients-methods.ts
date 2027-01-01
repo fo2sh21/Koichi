@@ -36,6 +36,14 @@ export async function handleClientsMethod(
   if (method === "clients.add") {
     const p = parseOrInvalid(params, (raw) => ClientsAddParams.parse(raw), method);
     const caller = ctx.client;
+    if (p.actsAsUser === true || p.maxRuns !== undefined) {
+      if (!caller || caller.kind !== "human" || !caller.scopes.includes("admin") || caller.projects.length > 0) {
+        throw jsonRpcError(
+          ERROR_CODES.forbidden_scope,
+          "only a person's client with the admin scope and no folder limit can add a connected program",
+        );
+      }
+    }
     if (caller) {
       if (p.kind === "human" && caller.kind !== "human") throw jsonRpcError(ERROR_CODES.forbidden_scope, "an agent may not add a human client");
       if (p.scopes.some((scope) => !caller.scopes.includes(scope))) throw jsonRpcError(ERROR_CODES.forbidden_scope, "a client may not be given scopes you do not have");

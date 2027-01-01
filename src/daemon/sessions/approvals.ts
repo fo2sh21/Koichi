@@ -228,11 +228,9 @@ export async function respondApproval(
         tool: pend.tool,
         defHash: pend.mcpDefHash,
         by: {
-          clientId: ctx.client!.clientId,
-          name: ctx.client!.name,
-          kind: ctx.client!.kind,
-          scopes: ctx.client!.scopes,
-          projects: ctx.client!.projects,
+          ...ctx.client!,
+          scopes: [...ctx.client!.scopes],
+          projects: [...ctx.client!.projects],
         },
       });
     } catch (e) {
@@ -294,6 +292,7 @@ export async function respondApproval(
         kind: provenance.kind,
         channel: provenance.channel,
         human: provenance.human,
+        ...(provenance.program !== undefined ? { program: provenance.program, actsAsUser: true } : {}),
         ...(pend.mcpDefHash !== undefined ? { mcpDefHash: pend.mcpDefHash } : {}),
       });
     }
@@ -357,7 +356,14 @@ export function applySessionAllow(deps: SessionDeps, session: SessionRecord): bo
   if ((allow.mcpDefHash !== undefined || pend.mcpDefHash !== undefined) && allow.mcpDefHash !== pend.mcpDefHash) return false;
   if (!proposal || repeatRefused(sessionRegistry(deps, session), pend, proposal)) return false;
   ensureTurnExecBase(deps, session, turn);
-  const provenance: AnswerProvenance = { clientId: allow.clientId, kind: allow.kind, channel: allow.channel, human: allow.human, via: "session-allow" };
+  const provenance: AnswerProvenance = {
+    clientId: allow.clientId,
+    kind: allow.kind,
+    channel: allow.channel,
+    human: allow.human,
+    ...(allow.program !== undefined ? { program: allow.program } : {}),
+    via: "session-allow",
+  };
   appendEvent(deps.db, turn.runId, "approval.answered", { askId: pend.askId, decision: "session", provenance, sessionAllowFrom: allow.askId }, { actor: "user" });
   session.answeredAsks.add(pend.askId);
   resumeWaitingTurn(deps, session, pend.askId, {

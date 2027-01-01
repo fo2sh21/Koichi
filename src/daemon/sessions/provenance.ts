@@ -1,4 +1,5 @@
 import type { ConnectionContext } from "../connection.ts";
+import { actingProgram, countsAsPerson } from "../../core/person.ts";
 import type { PromptOrigin } from "../../graph/engine/types.ts";
 import { MCP_CALL_TOOL, MCP_NAME_SEPARATOR, MCP_SEARCH_TOOL } from "../../mcp/types.ts";
 import { classifyContext, runClassify } from "../../gateway/classify.ts";
@@ -7,7 +8,7 @@ import { getTool, type ToolRegistry } from "../../tools/registry.ts";
 import type { PendingAsk } from "./store.ts";
 
 export function promptOrigin(ctx?: Pick<ConnectionContext, "client">): PromptOrigin {
-  return ctx?.client?.kind === "agent" ? "agent" : "human";
+  return ctx?.client && !countsAsPerson(ctx.client) ? "agent" : "human";
 }
 
 export interface AnswerProvenance {
@@ -15,6 +16,7 @@ export interface AnswerProvenance {
   kind: "human" | "agent" | null;
   channel: "pipe" | "stdio";
   human: boolean;
+  program?: string;
   via?: string;
   autoApprovedBy?: "exec-policy";
 }
@@ -24,13 +26,16 @@ export function buildProvenance(
   opts: { via?: string; autoApprovedBy?: "exec-policy" },
 ): AnswerProvenance {
   const kind = ctx.client?.kind ?? null;
-  const autoApprovedBy = ctx.client?.kind === "agent" ? undefined : opts.autoApprovedBy;
-  const human = kind !== "agent" && autoApprovedBy === undefined;
+  const person = ctx.client === null || countsAsPerson(ctx.client);
+  const autoApprovedBy = person ? opts.autoApprovedBy : undefined;
+  const human = person && autoApprovedBy === undefined;
+  const program = actingProgram(ctx.client);
   return {
     clientId: ctx.client?.clientId ?? null,
     kind,
     channel: ctx.channel,
     human,
+    ...(program !== undefined ? { program } : {}),
     ...(opts.via !== undefined ? { via: opts.via } : {}),
     ...(autoApprovedBy !== undefined ? { autoApprovedBy } : {}),
   };
@@ -127,10 +132,10 @@ export function isHumanOnlyAsk(pend: PendingAsk, registry?: ToolRegistry, hint?:
 
 export function mayAnswerRunCmdAmendment(
   ask: { kind: string; tool?: string; effectClass?: string; outsideRoot?: boolean },
-  provenance: Pick<AnswerProvenance, "kind" | "autoApprovedBy">,
+  provenance: Pick<AnswerProvenance, "kind" | "autoApprovedBy" | "program">,
 ): boolean {
   if (ask.kind !== "amendment" || ask.tool !== "run_cmd" || ask.outsideRoot === true) return false;
-  const agentAnswer = provenance.kind === "agent" && provenance.autoApprovedBy === undefined;
+  const agentAnswer = provenance.kind === "agent" && provenance.program === undefined && provenance.autoApprovedBy === undefined;
   const execPolicy = provenance.kind !== "agent" && provenance.autoApprovedBy === "exec-policy";
   if (!agentAnswer && !execPolicy) return false;
   const effectClass = ask.effectClass;

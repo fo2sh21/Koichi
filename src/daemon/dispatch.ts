@@ -17,6 +17,7 @@ import { handleSlashCommand, isSlashCommand } from "./sessions/commands.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { ClientStore } from "./auth/client-store.ts";
 import { handleClientsMethod } from "./clients-methods.ts";
+import { handleFoldersMethod } from "./folders-methods.ts";
 import { OutsideApprovals } from "../outside/approvals.ts";
 import { OutsideLauncher } from "../outside/launch.ts";
 import { stopServersByName } from "../index/lsp/manager.ts";
@@ -126,6 +127,9 @@ export function createDispatcher(opts: DispatcherOptions): Dispatcher {
         return handleClientsMethod(method, params, ctx, { ...opts, markClientRevoked });
       }
       assertProjectAccess(method, params, ctx, deps);
+      if (method === "folders.add") {
+        return handleFoldersMethod(method, params, ctx, { stateDir: opts.stateDir, db: opts.db, sessions: opts.sessions });
+      }
       if (method.startsWith("skills.")) {
         return handleSkillsMethod(method, params, ctx, { stateDir: opts.stateDir, catalog: opts.catalog, db: opts.db, sessions: opts.sessions });
       }

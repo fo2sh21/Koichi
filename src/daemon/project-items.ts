@@ -98,9 +98,13 @@ export function toolTitle(tool: string, args: unknown): string {
   return tool;
 }
 
-function byFor(actor: Actor): { clientId: string; kind: "human" | "agent" } {
-  if (actor === "user") return { clientId: "user", kind: "human" };
-  return { clientId: actor, kind: "agent" };
+function byFor(
+  actor: Actor,
+  program?: unknown,
+): { clientId: string; kind: "human" | "agent"; program?: string; actsAsUser?: true } {
+  const named = typeof program === "string" && program.length > 0 ? program : undefined;
+  if (actor === "user") return { clientId: "user", kind: "human", ...(named !== undefined ? { program: named, actsAsUser: true as const } : {}) };
+  return { clientId: actor, kind: "agent", ...(named !== undefined ? { program: named, actsAsUser: true as const } : {}) };
 }
 
 export function finish(item: unknown): EventItem | null {
@@ -188,7 +192,7 @@ export function projectToolDenied(row: LogEvent, payload: Record<string, unknown
     type: "ask.resolved",
     askId: resolutionAskId(row, payload, opts),
     decision: "denied",
-    by: byFor(row.actor),
+    by: byFor(row.actor, payload["program"]),
     ...(reason.length > 0 ? { reason } : {}),
   });
 }
@@ -199,7 +203,7 @@ export function projectToolApproved(row: LogEvent, payload: Record<string, unkno
     type: "ask.resolved",
     askId: resolutionAskId(row, payload, opts),
     decision: "approved",
-    by: byFor(row.actor),
+    by: byFor(row.actor, payload["program"]),
   });
 }
 
@@ -340,15 +344,15 @@ export function projectAskResolved(row: LogEvent, payload: Record<string, unknow
       type: "ask.resolved",
       askId,
       decision: "denied",
-      by: byFor(row.actor),
+      by: byFor(row.actor, payload["program"]),
       ...(reason.length > 0 ? { reason } : {}),
     });
   }
   if (strField(payload, "humanApprovalId") !== null) {
-    return finish({ type: "ask.resolved", askId, decision: "approved", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId, decision: "approved", by: byFor(row.actor, payload["program"]) });
   }
   if ("answer" in payload) {
-    return finish({ type: "ask.resolved", askId, decision: "answered", by: byFor(row.actor) });
+    return finish({ type: "ask.resolved", askId, decision: "answered", by: byFor(row.actor, payload["program"]) });
   }
   return null;
 }

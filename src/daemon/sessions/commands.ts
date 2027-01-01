@@ -1,4 +1,5 @@
 import { appendEvent, readRun, scrubSecrets } from "../../core/event-log.ts";
+import { countsAsPerson } from "../../core/person.ts";
 import { askIdAtPause, askIdBeforeRow } from "../ask-id.ts";
 import { projectEvents } from "../project.ts";
 import { runRewind } from "./rewind-command.ts";
@@ -24,7 +25,7 @@ function requireLedgerApproval(ctx: Pick<ConnectionContext, "client"> | undefine
   if (ctx?.client && !ctx.client.scopes.includes("approve")) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, `/${name} requires scope "approve"`);
   }
-  if (ctx?.client?.kind === "agent") {
+  if (ctx?.client && !countsAsPerson(ctx.client)) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, `only a human client can run /${name}`);
   }
 }

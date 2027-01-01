@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
+import { countsAsPerson } from "../core/person.ts";
 import { NotAPersonError, type Approver } from "../outside/approvals.ts";
 import { safeCanonicalAbs } from "../tools/path-policy.ts";
 import { norm } from "../tools/paths.ts";
@@ -87,7 +88,7 @@ function sameKeyPair(aLow: SkillKey, aHigh: SkillKey, bLow: SkillKey, bHigh: Ski
 }
 
 function requireAdmin(by: Approver): void {
-  if (by.kind !== "human" || !by.scopes.includes("admin")) {
+  if (!countsAsPerson(by) || !by.scopes.includes("admin")) {
     throw new NotAPersonError("Only a person with admin access can change skill settings.");
   }
 }

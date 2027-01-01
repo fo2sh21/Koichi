@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { countsAsPerson } from "../core/person.ts";
 import { writeTmpThenRename } from "../core/state-dir.ts";
 import { NotAPersonError } from "../outside/approvals.ts";
 import { withStateLock } from "../outside/approvals-lock.ts";
@@ -12,6 +13,7 @@ export interface AllowedBy {
   kind: "human" | "agent";
   scopes: readonly string[];
   projects?: readonly string[];
+  actsAsUser?: boolean;
 }
 
 export interface AllowedTool {
@@ -83,7 +85,7 @@ function checkBy(by: AllowedBy): { clientId: string; name: string } {
   if (!by || typeof by !== "object" || typeof by.clientId !== "string" || typeof by.name !== "string") {
     throw new Error("the person allowing a tool is not known");
   }
-  if (by.kind !== "human" || !Array.isArray(by.scopes) || !by.scopes.includes("admin")) {
+  if (!countsAsPerson(by) || !Array.isArray(by.scopes) || !by.scopes.includes("admin")) {
     throw new NotAPersonError("Only a person with admin access can always allow a server tool.");
   }
   if (by.projects !== undefined && by.projects.length > 0) {

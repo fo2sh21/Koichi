@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { z } from "zod";
 import { unscrubHomeDir } from "../core/checkpoint-multipath.ts";
+import { countsAsPerson } from "../core/person.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import {
@@ -63,7 +64,7 @@ function openSet(opts: SkillsMethodsOptions, projectRoot: string, attended: bool
 function requireAdminPerson(ctx: ConnectionContext): AuthedClient {
   const client = ctx.client;
   if (!client) throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a signed-in person's client can change skills");
-  if (client.kind !== "human" || !client.scopes.includes("admin")) {
+  if (!countsAsPerson(client) || !client.scopes.includes("admin")) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a person's client with admin access can change skills");
   }
   if ((client.projects?.length ?? 0) > 0) {
@@ -73,7 +74,7 @@ function requireAdminPerson(ctx: ConnectionContext): AuthedClient {
 }
 
 function approverOf(client: AuthedClient) {
-  return { clientId: client.clientId, name: client.name, kind: client.kind, scopes: [...client.scopes] };
+  return { ...client, scopes: [...client.scopes] };
 }
 
 function listResult(opts: SkillsMethodsOptions, p: z.infer<typeof SkillsListParams>, ctx: ConnectionContext): SkillsListResult {

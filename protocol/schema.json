@@ -1558,6 +1558,10 @@
                   "by": {
                     "additionalProperties": false,
                     "properties": {
+                      "actsAsUser": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "clientId": {
                         "maxLength": 256,
                         "minLength": 1,
@@ -1568,6 +1572,11 @@
                           "human",
                           "agent"
                         ],
+                        "type": "string"
+                      },
+                      "program": {
+                        "maxLength": 256,
+                        "minLength": 1,
                         "type": "string"
                       }
                     },
@@ -1669,6 +1678,10 @@
                   "by": {
                     "additionalProperties": false,
                     "properties": {
+                      "actsAsUser": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "clientId": {
                         "maxLength": 256,
                         "minLength": 1,
@@ -1679,6 +1692,11 @@
                           "human",
                           "agent"
                         ],
+                        "type": "string"
+                      },
+                      "program": {
+                        "maxLength": 256,
+                        "minLength": 1,
                         "type": "string"
                       }
                     },

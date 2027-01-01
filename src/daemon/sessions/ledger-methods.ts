@@ -1,5 +1,6 @@
 import { activeBranchSpans, confirmLedgerEntry, ledgerScopeForSession, readLedger, retireLedgerEntry, type LedgerScope } from "../../context/ledger/store.ts";
 import type { LedgerEntry } from "../../context/ledger/ledger.ts";
+import { countsAsPerson } from "../../core/person.ts";
 import { inSpan } from "../../core/session-branches.ts";
 import type { SqlDb as Database } from "../../core/sqlite.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
@@ -9,7 +10,7 @@ import { requireSession, type SessionDeps } from "./turns.ts";
 import { staleRuleNote } from "./ledger-staleness.ts";
 
 function requireHumanClient(ctx: Pick<ConnectionContext, "client"> | undefined): void {
-  if (ctx?.client?.kind === "agent") {
+  if (ctx?.client && !countsAsPerson(ctx.client)) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, `only a human client can confirm or retire pinned entries`);
   }
 }

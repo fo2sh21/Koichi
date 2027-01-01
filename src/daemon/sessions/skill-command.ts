@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { countsAsPerson } from "../../core/person.ts";
 import { scrubStringWithFlag } from "../../core/scrub.ts";
 import { ERROR_CODES } from "../../protocol/errors.ts";
 import { openSkillSet } from "../../runtime/skills-home.ts";
@@ -70,7 +71,7 @@ export function resolveSkillCall(
   if (!skill) {
     const untrusted = skills.warnings().some((w) => w.message.includes("not trusted"));
     if (untrusted && projectSkillFile(session.projectRoot, name)) {
-      if (ctx?.client?.kind !== "human") {
+      if (!ctx?.client || !countsAsPerson(ctx.client)) {
         throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a human client can run a skill with /name");
       }
       throw jsonRpcError(
@@ -80,7 +81,7 @@ export function resolveSkillCall(
     }
     throw jsonRpcError(ERROR_CODES.invalid_params, `unknown command: /${safeSkillLine(name)}`);
   }
-  if (!ctx?.client || ctx.client.kind !== "human") {
+  if (!ctx?.client || !countsAsPerson(ctx.client)) {
     throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a human client can run a skill with /name");
   }
   let status = skills.status(name)!;

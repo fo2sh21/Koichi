@@ -23,7 +23,12 @@ export const HeldAnswered = z.strictObject({
   type: z.literal("held.answered"),
   heldId: HeldId,
   decision: z.enum(["yes", "no"]),
-  by: z.strictObject({ clientId: ClientId, kind: ClientKind }),
+  by: z.strictObject({
+    clientId: ClientId,
+    kind: ClientKind,
+    program: z.string().min(1).max(256).optional(),
+    actsAsUser: z.literal(true).optional(),
+  }),
   reason: z.string().min(1).max(4096).optional(),
 });
 

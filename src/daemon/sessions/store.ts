@@ -45,6 +45,8 @@ export interface SessionAllow {
   kind: "human" | "agent" | null;
   channel: "pipe" | "stdio";
   human: boolean;
+  program?: string;
+  actsAsUser?: boolean;
   mcpDefHash?: string;
 }
 

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { countsAsPerson } from "../core/person.ts";
 import { writeTmpThenRename } from "../core/state-dir.ts";
 import { withApprovalsLock } from "./approvals-lock.ts";
 import type { Inspected } from "./inspect.ts";
@@ -12,6 +13,7 @@ export interface Approver {
   readonly name: string;
   readonly kind: "human" | "agent";
   readonly scopes: readonly string[];
+  readonly actsAsUser?: boolean;
 }
 
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -71,7 +73,7 @@ export class OutsideApprovals {
   }
 
   approve(item: OutsideItem, seen: Inspected, by: Approver): OutsideApproval {
-    if (by.kind !== "human" || !by.scopes.includes("admin")) {
+    if (!countsAsPerson(by) || !by.scopes.includes("admin")) {
       throw new NotAPersonError("only a person's client with the admin scope can approve an outside program");
     }
     const approval: OutsideApproval = {

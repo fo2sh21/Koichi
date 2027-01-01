@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import { readHookConfig } from "../config/hooks.ts";
+import { countsAsPerson } from "../core/person.ts";
 import { scrubSecretValuesOnlyWithFlag } from "../core/scrub.ts";
 import { NotAPersonError, type OutsideApproval, type OutsideApprovals } from "../outside/approvals.ts";
 import { itemCard, listTooLongCard, plainLine } from "../outside/card.ts";
@@ -186,6 +187,7 @@ function answer(method: string, params: unknown, ctx: ConnectionContext, opts: O
   }
   if (method === "outside.remove") {
     const p = parsed(OutsideRemoveParams, params, method);
+    if (!ctx.client || !countsAsPerson(ctx.client)) throw new NotAPersonError("only a person's client can remove an outside approval");
     if (limited) throw jsonRpcError(ERROR_CODES.forbidden_scope, "an approval counts in every folder, and this client is kept to some of them");
     const removed = approvals.remove(p.kind, p.name);
     if (p.kind === "language-server") void stopServersByName(p.name, "revoked").catch(() => undefined);

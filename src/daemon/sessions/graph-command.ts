@@ -1,4 +1,5 @@
 import { scrubSecrets } from "../../core/event-log.ts";
+import { countsAsPerson } from "../../core/person.ts";
 import { loadProjectPolicy } from "../../gateway/policy.ts";
 import { graphReport } from "../../index/graph-report.ts";
 import { indexServiceFor } from "../../index/services.ts";
@@ -19,7 +20,7 @@ export const GRAPH_COMMAND = {
 const NOTE_HEAD = "Code graph report the user asked for with";
 
 export async function runGraphCommand(deps: SessionDeps, sessionId: string, args: string, ctx?: Pick<ConnectionContext, "client">): Promise<string> {
-  if (ctx?.client?.kind === "agent") throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a human client can run /graph");
+  if (ctx?.client && !countsAsPerson(ctx.client)) throw jsonRpcError(ERROR_CODES.forbidden_scope, "only a human client can run /graph");
   const session = requireSession(deps, sessionId);
   const { projectRoot } = session;
   const loaded = loadCliConfigOrError(deps.stateDir, projectRoot, deps.catalog.knownTools);
