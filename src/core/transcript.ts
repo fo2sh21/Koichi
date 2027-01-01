@@ -4,6 +4,7 @@ import type { SqlDb as Database } from "./sqlite.ts";
 import { containsSecretValue } from "./state-dir.ts";
 import type { GraphManifestSpec } from "../graph/nodes.ts";
 import type { PromptPart } from "../graph/engine/types.ts";
+import { programAttribution, readProgramParts, type ProgramPart } from "./program-attribution.ts";
 
 export type ReasoningField = "reasoning_content" | "reasoning" | "thinking" | "redacted_thinking";
 
@@ -190,6 +191,7 @@ export interface TranscriptItemMeta {
   humanText?: string;
   program?: string;
   programText?: string;
+  programParts?: ProgramPart[];
 }
 
 export interface StoredTranscriptItems {
@@ -220,16 +222,10 @@ export function ingestTranscriptItems(
     const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
     human = scrubbed.kind === "user_text" ? scrubbed.text : "";
   }
-  const program = promptParts?.find((p) => p.program !== undefined)?.program;
-  let programText: string | undefined;
-  if (program !== undefined && promptParts?.some((p) => p.program !== program) === true) {
-    const text = promptParts
-      .filter((p) => p.program === program)
-      .map((p) => p.text)
-      .join("\n\n");
+  const attribution = programAttribution(promptParts, (text) => {
     const scrubbed = scrubTranscriptItem({ kind: "user_text", text }).item;
-    programText = scrubbed.kind === "user_text" ? scrubbed.text : "";
-  }
+    return scrubbed.kind === "user_text" ? scrubbed.text : "";
+  });
   const out: StoredTranscriptItems = { items: [], meta: [], secretFound: false, reasoningDropped: false };
   entries.forEach(({ source, item: raw }, idx) => {
     const s = scrubTranscriptItem(raw);
@@ -240,9 +236,10 @@ export function ingestTranscriptItems(
     if (s.item.kind === "tool_result") meta.toolCallId = s.item.toolCallId;
     if (s.item.kind === "assistant" && s.item.toolCalls.length > 0) meta.toolCallIds = s.item.toolCalls.map((c) => c.id);
     if (human !== undefined && s.item.kind === "user_text" && source === "user") meta.humanText = human;
-    if (program !== undefined && s.item.kind === "user_text" && source === "user") {
-      meta.program = program;
-      if (programText !== undefined) meta.programText = programText;
+    if (attribution.program !== undefined && s.item.kind === "user_text" && source === "user") {
+      meta.program = attribution.program;
+      if (attribution.programText !== undefined) meta.programText = attribution.programText;
+      if (attribution.programParts !== undefined) meta.programParts = attribution.programParts.map((p) => ({ ...p }));
     }
     out.items.push(s.item);
     out.meta.push(meta);
@@ -261,7 +258,7 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     .all(fromRunId) as { payload: string }[];
   const human = new Set<string>();
   const found = new Map<string, string>();
-  const programs = new Map<string, { program?: string; programText?: string }[]>();
+  const programs = new Map<string, { program?: string; programText?: string; programParts?: ProgramPart[] }[]>();
   for (const r of rows) {
     let items: unknown;
     try {
@@ -271,12 +268,17 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     }
     if (!Array.isArray(items)) continue;
     for (const raw of items) {
-      const m = raw as { itemKind?: unknown; source?: unknown; blobRef?: unknown; humanText?: unknown; program?: unknown; programText?: unknown };
+      const m = raw as { itemKind?: unknown; source?: unknown; blobRef?: unknown; humanText?: unknown; program?: unknown; programText?: unknown; programParts?: unknown };
       if (m?.itemKind !== "user_text" || m.source !== "user" || typeof m.blobRef !== "string" || !wanted.has(m.blobRef)) continue;
       if (typeof m.humanText === "string") found.set(m.blobRef, m.humanText);
       else human.add(m.blobRef);
       const sent = programs.get(m.blobRef) ?? [];
-      sent.push(typeof m.program === "string" ? { program: m.program, ...(typeof m.programText === "string" ? { programText: m.programText } : {}) } : {});
+      const parts = readProgramParts(m.programParts);
+      sent.push(
+        typeof m.program === "string"
+          ? { program: m.program, ...(typeof m.programText === "string" ? { programText: m.programText } : {}), ...(parts !== undefined ? { programParts: parts } : {}) }
+          : {},
+      );
       programs.set(m.blobRef, sent);
     }
   }
@@ -291,6 +293,7 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     if (m.program === undefined && old?.program !== undefined) {
       m.program = old.program;
       if (old.programText !== undefined) m.programText = old.programText;
+      if (old.programParts !== undefined) m.programParts = old.programParts.map((p) => ({ ...p }));
     }
   }
 }
