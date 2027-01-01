@@ -173,6 +173,35 @@ describe("folder trust and record stores accept a connected program", () => {
     }
   });
 
+  test("folders.add refuses a folder outside a limited client's projects", async () => {
+    const h = await start();
+    try {
+      const allowed = join(h.dir, "allowed");
+      const inner = join(allowed, "inner");
+      const outside = join(h.dir, "outside");
+      for (const d of [allowed, inner, outside]) mkdirSync(d, { recursive: true });
+      const all = ["read", "operate", "approve", "admin"];
+      const limitedPerson = await addClient(h.person, h.dir, "limited-person", "human", all, { projects: [allowed] });
+      const limitedProgram = await addClient(h.person, h.dir, "limited-program", "agent", all, { actsAsUser: true, projects: [allowed] });
+      try {
+        for (const client of [limitedPerson, limitedProgram]) {
+          const { session } = await client.request<{ session: { sessionId: string } }>("sessions.create", { projectRoot: allowed, mode: "build" });
+          expect(await codeOf(client.request("folders.add", { sessionId: session.sessionId, path: outside }))).toBe(ERROR_CODES.forbidden_scope);
+          expect(isFolderTrusted(h.dir, outside)).toBe(false);
+          await client.request("folders.add", { sessionId: session.sessionId, path: inner });
+          expect(isFolderTrusted(h.dir, inner)).toBe(true);
+        }
+      } finally {
+        await limitedPerson.close();
+        await limitedProgram.close();
+      }
+    } finally {
+      await h.person.close();
+      await h.daemon.close();
+      h.db.close();
+    }
+  });
+
   test("outside approvals, always-allow and skill settings accept the flag", () => {
     const dir = makeDir();
     const person = { clientId: "c1", name: "laptop", kind: "human" as const, scopes: ["admin"] };

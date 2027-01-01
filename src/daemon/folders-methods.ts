@@ -5,7 +5,7 @@ import type { SqlDb as Database } from "../core/sqlite.ts";
 import { FoldersAddParams } from "../protocol/files.ts";
 import { ERROR_CODES } from "../protocol/errors.ts";
 import type { ConnectionContext } from "./connection.ts";
-import { canonicalProjectDir } from "./project-access.ts";
+import { canonicalProjectDir, isInsideProjects } from "./project-access.ts";
 import { jsonRpcError } from "./sessions/errors.ts";
 import type { SessionStore } from "./sessions/store.ts";
 
@@ -37,6 +37,9 @@ export function handleFoldersMethod(
   if (!opts.sessions.get(p.sessionId)) throw jsonRpcError(ERROR_CODES.not_found, `unknown session: ${p.sessionId}`);
   const root = canonicalProjectDir(p.path);
   if (root === null) throw jsonRpcError(ERROR_CODES.invalid_params, `not a folder: ${p.path}`);
+  if (client.projects.length > 0 && !isInsideProjects(root, client.projects)) {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, `folder ${p.path} is outside this client's projects`);
+  }
   try {
     trustFolder(opts.stateDir, root);
   } catch (e) {
