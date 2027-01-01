@@ -24,7 +24,6 @@ describe("mcp-serve settings", () => {
         "skills.set",
         "skills.accept",
         "skills.pick",
-        "permissions.revoke",
         "ledger.list",
         "ledger.remove",
         "ledger.confirm",

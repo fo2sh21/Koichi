@@ -104,7 +104,6 @@ const SettingsIn = z.object({
   layer: z.enum(["user", "project"]).optional(),
   winner: PickSkillRef.optional(),
   loser: PickSkillRef.optional(),
-  grantEventId: z.string().optional(),
   id: z.string().optional(),
 });
 
@@ -237,7 +236,7 @@ export function createKoichiMcpServer(connection: DaemonConnection): McpServer {
   server.registerTool(
     "settings",
     {
-      description: "Do a permitted settings action: folders, outside items, mode, model, skills, permissions or ledger.",
+      description: "Do a permitted settings action: folders, outside items, mode, model, skills or ledger.",
       inputSchema: SettingsIn,
       outputSchema: SettingsOut,
     },

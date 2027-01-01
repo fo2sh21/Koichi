@@ -12,7 +12,6 @@ export const SETTINGS_ACTIONS = [
   "skills.set",
   "skills.accept",
   "skills.pick",
-  "permissions.revoke",
   "ledger.list",
   "ledger.remove",
   "ledger.confirm",
@@ -37,7 +36,6 @@ export interface SettingsInput {
   layer?: "user" | "project";
   winner?: { name: string; layer?: "user" | "project"; hash?: string };
   loser?: { name: string; layer?: "user" | "project"; hash?: string };
-  grantEventId?: string;
   id?: string;
 }
 
@@ -128,14 +126,6 @@ function settingsParams(input: SettingsInput): { method: SettingsAction; params:
           projectRoot: need(input.projectRoot, action, "projectRoot"),
           winner: need(input.winner, action, "winner"),
           loser: need(input.loser, action, "loser"),
-        },
-      };
-    case "permissions.revoke":
-      return {
-        method: action,
-        params: {
-          sessionId: need(input.sessionId, action, "sessionId"),
-          grantEventId: need(input.grantEventId, action, "grantEventId"),
         },
       };
     case "ledger.list":
