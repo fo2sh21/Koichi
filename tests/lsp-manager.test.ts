@@ -13,6 +13,7 @@ import {
   type LspManager,
   type TimerHandle,
 } from "../src/index/lsp/manager.ts";
+import { relInsideRoot } from "../src/index/lsp/manager-docs.ts";
 import { serverRow } from "../src/index/lsp/registry.ts";
 
 const FAKE_SERVER = resolve(import.meta.dir, "fixtures", "lsp", "fake-server.mjs");
@@ -592,5 +593,18 @@ describe("LspManager", () => {
     const res = await mgr.after(tok, { abs: fileA });
     expect(Date.now() - t0).toBeLessThan(220);
     expect(res?.shown).toEqual([]);
+  });
+
+  test("relInsideRoot refuses paths outside root including other Windows drives", () => {
+    const { root } = makeTemp();
+    const neverFloor = () => false;
+    expect(relInsideRoot(root, join(root, "a.ts"), neverFloor)?.rel).toBe("a.ts");
+    expect(relInsideRoot(root, root, neverFloor)).toBeNull();
+    if (process.platform === "win32") {
+      const otherDrive = root[0]?.toUpperCase() === "C" ? "Z:\\other\\a.ts" : "C:\\other\\a.ts";
+      expect(relInsideRoot(root, otherDrive, neverFloor)).toBeNull();
+    } else {
+      expect(relInsideRoot(root, "/other/a.ts", neverFloor)).toBeNull();
+    }
   });
 });

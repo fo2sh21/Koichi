@@ -1,5 +1,5 @@
-import { extname, relative, resolve, sep } from "node:path";
-import { norm } from "../../tools/contracts.ts";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { containedIn, norm } from "../../tools/contracts.ts";
 import { safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { FLOOR_DIRS, readIndexable } from "../listing.ts";
 import type { LspClient } from "./client.ts";
@@ -140,8 +140,9 @@ export function serverKeyOf(name: string, rootReal: string): string {
 export function relInsideRoot(rootReal: string, abs: string, floor: (p: string) => boolean): { rel: string; absReal: string } | null {
   const resolved = resolve(abs);
   const absReal = safeCanonicalAbs(resolved);
+  if (!containedIn(rootReal, absReal)) return null;
   const relRaw = relative(rootReal, absReal);
-  if (relRaw === "" || relRaw.startsWith("..") || relRaw.includes(`..${sep}`)) return null;
+  if (relRaw === "" || isAbsolute(relRaw) || relRaw.startsWith("..") || relRaw.includes(`..${sep}`)) return null;
   const parts = relRaw.split(sep);
   if (parts.some((p) => FLOOR_DIRS.has(p.toLowerCase()))) return null;
   if (floor(absReal) || floor(resolved)) return null;
