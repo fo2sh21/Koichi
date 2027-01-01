@@ -6,7 +6,7 @@ import { actingProgram, countsAsPerson } from "../core/person.ts";
 import { writeTmpThenRename } from "../core/state-dir.ts";
 import { withApprovalsLock } from "./approvals-lock.ts";
 import type { Inspected } from "./inspect.ts";
-import { OUTSIDE_KINDS, type OutsideItem, type OutsideKind } from "./item.ts";
+import { OUTSIDE_KINDS, OutsideItemError, ownProgramReason, type OutsideItem, type OutsideKind } from "./item.ts";
 
 export interface Approver {
   readonly clientId: string;
@@ -81,6 +81,8 @@ export class OutsideApprovals {
     if (!countsAsPerson(by) || !by.scopes.includes("admin")) {
       throw new NotAPersonError("only a person's client with the admin scope can approve an outside program");
     }
+    const ownReason = ownProgramReason(item.kind, item.run, item.projectRoot);
+    if (ownReason !== null) throw new OutsideItemError(ownReason);
     const program = actingProgram(by);
     const approval: OutsideApproval = {
       kind: item.kind,

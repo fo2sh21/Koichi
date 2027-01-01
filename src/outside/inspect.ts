@@ -10,7 +10,7 @@ import { resolveExecutable } from "../tools/run_cmd/resolve-exe.ts";
 import { checkArgCandidates, checkCodeAndEnv } from "./env-check.ts";
 import { codeSettingError, isPathStart } from "./env-paths.ts";
 import { hashFile, hashFolder, isFileUrl, MAX_PROJECT_FILE_BYTES, namedPath, type NamedPath } from "./files.ts";
-import { OutsideItemError, type OutsideItem } from "./item.ts";
+import { OutsideItemError, ownProgramReason, type OutsideItem } from "./item.ts";
 import { packagesOf, programName, shownPackageSpec } from "./packages.ts";
 
 export interface ItemStart {
@@ -434,6 +434,8 @@ function inspectLanguageServer(item: OutsideItem): Inspected {
 
 /** Reads the item as it is on disk now. The approval, the start and the card all use this one answer. */
 export function inspectItem(item: OutsideItem, opts: InspectOptions): Inspected {
+  const ownReason = ownProgramReason(item.kind, item.run, item.projectRoot ?? opts.projectRoot);
+  if (ownReason !== null) throw new OutsideItemError(ownReason);
   if (item.kind === "language-server") return inspectLanguageServer(item);
   const parts: Record<string, string> = {};
   const codeKeys = new Set<string>();

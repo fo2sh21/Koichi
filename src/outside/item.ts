@@ -1,3 +1,5 @@
+import { koichiOwnCommand } from "../tools/run_cmd/channel-deny.ts";
+
 export const OUTSIDE_KINDS = ["hook", "mcp-server", "skill", "guide", "language-server"] as const;
 export type OutsideKind = (typeof OUTSIDE_KINDS)[number];
 
@@ -9,6 +11,19 @@ export type OutsideRun =
   | { readonly type: "http"; readonly url: string }
   | { readonly type: "folder"; readonly path: string }
   | { readonly type: "script"; readonly path: string };
+
+const OWN_LABELS: Partial<Record<OutsideKind, string>> = {
+  "mcp-server": "MCP server",
+  hook: "hook",
+  "language-server": "language server",
+};
+
+export function ownProgramReason(kind: OutsideKind, run: OutsideRun, cwdAbs?: string): string | null {
+  const label = OWN_LABELS[kind];
+  if (label === undefined || run.type !== "program") return null;
+  const own = koichiOwnCommand([run.command, ...run.args], cwdAbs);
+  return own === null ? null : `Koichi cannot be its own ${label} (${own})`;
+}
 
 export interface OutsideItem {
   readonly kind: OutsideKind;
@@ -189,6 +204,8 @@ export function outsideItem(kind: OutsideKind, name: string, raw: unknown, sourc
       run = { type: "folder", path: text(folder, "folder") };
     }
   }
+  const ownReason = ownProgramReason(kind, run, source.projectRoot);
+  if (ownReason !== null) fail(ownReason);
   return Object.freeze({
     kind,
     name,
