@@ -697,4 +697,21 @@ describe("LspManager", () => {
     const matched = await mgr.after(tokNew, { abs: newFile, preSha256: null });
     expect(matched?.shown.map((d) => d.message)).toEqual(["boom"]);
   });
+
+  test("before and after respect serverName so a second server for the same file type never answers", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    const mgr = makeManager();
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull"], "typescript"), root, abs: fileA });
+    await waitFor(() => mgr.status().some((s) => s.name === "typescript" && s.state === "ready"));
+
+    expect(await mgr.before({ root, abs: fileA, serverName: "tsgo" })).toBeNull();
+    const tok = await mgr.before({ root, abs: fileA, serverName: "typescript" });
+    expect(tok).not.toBeNull();
+    writeFileSync(fileA, "// BAD:oops\n");
+    expect(await mgr.after(tok, { abs: fileA, serverName: "tsgo" })).toBeNull();
+    const res = await mgr.after(tok, { abs: fileA, serverName: "typescript" });
+    expect(res?.shown.map((d) => d.message)).toEqual(["oops"]);
+  });
 });

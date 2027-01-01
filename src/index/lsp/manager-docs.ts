@@ -31,11 +31,13 @@ export interface TouchInput {
 export interface BeforeInput {
   readonly root: string;
   readonly abs: string;
+  readonly serverName?: string;
   readonly signal?: AbortSignal;
 }
 
 export interface AfterInput {
   readonly abs: string;
+  readonly serverName?: string;
   readonly signal?: AbortSignal;
   readonly preContent?: string;
   readonly preSha256?: string | null;

@@ -170,7 +170,10 @@ export class LspManager {
     try {
       if (this.closed || input.signal?.aborted) return null;
       const rootReal = canonicalRoot(input.root);
-      const entry = this.pickEntryForFile(rootReal, input.abs);
+      const entry =
+        input.serverName !== undefined
+          ? this.entries.get(serverKeyOf(input.serverName, rootReal))
+          : this.pickEntryForFile(rootReal, input.abs);
       if (!entry || entry.state !== "ready" || !entry.client?.isReady) return null;
       const loc = relInsideRoot(rootReal, input.abs, entry.floor);
       if (!loc) return null;
@@ -185,6 +188,7 @@ export class LspManager {
       if (!token || this.closed || input.signal?.aborted) return null;
       const entry = this.entries.get(token.serverKey);
       if (!entry || entry.id !== token.entryId || entry.state !== "ready" || !entry.client?.isReady) return null;
+      if (input.serverName !== undefined && entry.spec.row.name !== input.serverName) return null;
       const loc = relInsideRoot(entry.root, input.abs, entry.floor);
       if (!loc || loc.rel !== token.editedRel) return null;
       return await this.withInFlight(entry, (client) => runAfter(this.queryConfig, entry, client, token, loc, input));
