@@ -10,6 +10,7 @@ import { budgetStatus, openLog, readRun, rebuildProjections } from "../core/even
 import { verifyProjections } from "../core/projections.ts";
 import { createCheckpoint, rollbackToCheckpoint } from "../core/checkpoints.ts";
 import { defaultStateDir } from "../core/state-dir.ts";
+import { markInside } from "../core/inside.ts";
 import { check, setAlwaysAllow, type OutsideRootPolicy } from "../gateway/gateway.ts";
 import { loadProjectPolicy } from "../gateway/policy.ts";
 import { effectivePermissions } from "../gateway/permissions/effective.ts";
@@ -592,6 +593,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "run") {
+      markInside(stateDir);
       const manifestPath = args[1];
       if (!manifestPath) {
         throw new Error(
@@ -647,6 +649,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "resume") {
+      markInside(stateDir);
       const runId = args[1];
       if (!runId) throw new Error("usage: cli.ts resume <runId> [flags]");
       const approvePlan = hasFlag("--approve-plan");
@@ -856,6 +859,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "slice") {
+      markInside(stateDir);
       const runId = getFlag("--run-id") ?? `slice-${Date.now()}`;
       const tool = getFlag("--tool") ?? "read_file";
       const toolArgsRaw = getFlag("--args") ?? '{"path":"package.json"}';
@@ -901,6 +905,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     if (cmd === "serve") {
+      markInside(stateDir);
       return await runServeCommand({
         catalog,
         db,

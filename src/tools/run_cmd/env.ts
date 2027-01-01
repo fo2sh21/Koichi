@@ -22,6 +22,7 @@ const ALLOW = new Set([
   "LANG",
   "LC_ALL",
   "PSMODULEPATH",
+  "KOICHI_INSIDE",
 ]);
 
 export function childEnv(
