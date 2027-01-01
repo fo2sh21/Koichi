@@ -170,23 +170,31 @@ function sameArgs(a: readonly string[] | undefined, b: readonly string[]): boole
   return a.every((v, i) => v === b[i]);
 }
 
-function hasLiveMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenServer): boolean {
+function hasMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenServer, states: readonly string[]): boolean {
   const rootKey = norm(rootReal);
   return lsp.manager.status().some(
     (s) =>
       s.name === chosen.row.name &&
       norm(s.root) === rootKey &&
-      s.state !== "stopped" &&
+      states.includes(s.state) &&
       s.file === chosen.server.file &&
       sameArgs(s.args, chosen.server.args),
   );
+}
+
+function hasLiveMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenServer): boolean {
+  return hasMatchingServer(lsp, rootReal, chosen, ["ready", "starting"]);
+}
+
+function hasDeadMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenServer): boolean {
+  return hasMatchingServer(lsp, rootReal, chosen, ["failed", "backoff"]);
 }
 
 function serverToStart(
   rc: RunContext,
   lsp: EngineLsp,
   rootReal: string,
-  input: { nodeId: string; toolName: string; ensureProposal: () => number; cache?: ChooseServerCache },
+  input: { nodeId: string; toolName: string; ensureProposal: () => number; cache?: ChooseServerCache; fromRead?: boolean },
   ext: string,
 ): ChosenServer | null {
   const cache = input.cache ?? defaultChooseServerCache;
@@ -204,6 +212,11 @@ function serverToStart(
   if (!lookup.chosen) return null;
   if (!lookup.fromCache || hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) {
     return decide(lookup.chosen) === "start" ? lookup.chosen : null;
+  }
+  if (hasDeadMatchingServer(lsp, rootReal, lookup.chosen)) {
+    const remembered = peekLanguageServer(rc, { row: lookup.chosen.row, resolved: lookup.chosen.server, lsp });
+    if (input.fromRead === true && remembered.action === "start") return lookup.chosen;
+    return null;
   }
   // A remembered lookup must not start a program, ask a question or warn: the one on disk may have changed since.
   const remembered = peekLanguageServer(rc, { row: lookup.chosen.row, resolved: lookup.chosen.server, lsp });
@@ -282,7 +295,7 @@ export async function afterEditDiagnostics(
       if (cannotStartLanguageServer(rc, lsp)) return input.output;
       const ext = extname(input.abs);
       if (!ext) return input.output;
-      const chosen = serverToStart(rc, lsp, rootReal, input, ext);
+      const chosen = serverToStart(rc, lsp, rootReal, { ...input, fromRead: true }, ext);
       if (!chosen) return input.output;
       lsp.manager.touch({
         server: { row: chosen.row, resolved: chosen.server, stateDir: rc.opts.stateDir, ...(lsp.env ? { env: lsp.env } : {}) },
