@@ -88,6 +88,7 @@ export class LspManager {
   private readonly queryConfig: QueryConfig;
   private readonly entries = new Map<string, ServerEntry>();
   private readonly restartCounts = new Map<string, number>();
+  private readonly lastSpecs = new Map<string, LspLaunchSpec>();
   private readonly stopping = new Set<Promise<void>>();
   private nextTokenId = 0;
   private nextEntryId = 0;
@@ -130,11 +131,18 @@ export class LspManager {
       let entry = this.entries.get(key);
       if (entry && !sameLaunchSpec(entry.spec, input.server)) {
         this.restartCounts.delete(key);
+        this.lastSpecs.delete(key);
         void this.disposeEntry(entry, "launch spec changed", true);
         entry = undefined;
       }
       if (entry?.state === "failed") return;
       if (!entry) {
+        const knownSpec = this.lastSpecs.get(key);
+        if (knownSpec && !sameLaunchSpec(knownSpec, input.server)) {
+          this.restartCounts.delete(key);
+          this.lastSpecs.delete(key);
+        }
+        if ((this.restartCounts.get(key) ?? 0) > this.maxRestarts) return;
         if (!this.ensureRoom()) return;
         entry = {
           id: ++this.nextEntryId,
@@ -247,6 +255,15 @@ export class LspManager {
   async stopServersByName(name: string, reason = "stopped"): Promise<void> {
     const matches = [...this.entries.values()].filter((e) => e.spec.row.name === name);
     await Promise.all(matches.map((entry) => this.disposeEntry(entry, reason, true)));
+    if (reason === "revoked") {
+      const prefix = `${name}\n`;
+      for (const key of [...this.restartCounts.keys()]) {
+        if (key.startsWith(prefix)) this.restartCounts.delete(key);
+      }
+      for (const key of [...this.lastSpecs.keys()]) {
+        if (key.startsWith(prefix)) this.lastSpecs.delete(key);
+      }
+    }
   }
 
   status(): LspServerStatus[] {
@@ -271,6 +288,7 @@ export class LspManager {
     const all = [...this.entries.values()];
     this.entries.clear();
     this.restartCounts.clear();
+    this.lastSpecs.clear();
     await Promise.all([...all.map((e) => this.disposeEntry(e, "closed", true)), ...this.stopping]);
   }
 
@@ -325,6 +343,7 @@ export class LspManager {
       stopping: this.stopping,
       isClosed: () => this.closed,
       ensureRoom: (exclude) => this.ensureRoom(exclude),
+      rememberFailedSpec: (entry) => this.lastSpecs.set(entry.key, entry.spec),
       resetIdleTimer: (entry) => this.resetIdleTimer(entry),
       clearIdleTimer: (entry) => this.clearIdleTimer(entry),
       sendWatchedChanges: (entry, client, changes) => this.sendWatchedChanges(entry, client, changes),

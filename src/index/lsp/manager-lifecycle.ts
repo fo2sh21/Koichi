@@ -20,6 +20,7 @@ export interface LifecycleHost {
   readonly stopping: Set<Promise<void>>;
   isClosed(): boolean;
   ensureRoom(exclude?: ServerEntry): boolean;
+  rememberFailedSpec(entry: ServerEntry): void;
   resetIdleTimer(entry: ServerEntry): void;
   clearIdleTimer(entry: ServerEntry): void;
   sendWatchedChanges(entry: ServerEntry, client: LspClient, changes: readonly FileChange[]): void;
@@ -129,6 +130,7 @@ function recordEntryFailure(host: LifecycleHost, entry: ServerEntry, reason: str
   entry.lastError = reason;
   if (entry.restarts > host.maxRestarts) {
     entry.state = "failed";
+    host.rememberFailedSpec(entry);
     host.onEvent?.({ type: "failed", name: entry.spec.row.name, root: entry.root, reason, restarts: entry.restarts });
     return;
   }
