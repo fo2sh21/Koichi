@@ -183,7 +183,7 @@ function heldRow(decision: "yes" | "no"): Row {
     name: `held item ${decision}`,
     agent: decision === "no" ? "allowed" : "refused",
     agentRefusal: "outcome",
-    programLog: decision === "yes" ? "record" : "record",
+    programLog: "record",
     async run(env, actor) {
       const sid = await createSession(env);
       const begun = env.sessions.beginTurn(sid);
@@ -261,6 +261,7 @@ const ROWS: Row[] = [
   {
     name: "outside item remove",
     programLog: "none",
+    agent: "allowed",
     async run(env, actor) {
       const item = tableItem(env.root);
       const seen = inspectItem(item, { projectRoot: env.root });
