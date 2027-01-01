@@ -1231,6 +1231,30 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "programParts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "program": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "program",
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "programText": {
+                    "type": "string"
+                  },
                   "text": {
                     "type": "string"
                   },

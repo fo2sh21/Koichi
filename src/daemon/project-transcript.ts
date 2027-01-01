@@ -1,4 +1,5 @@
 import type { LogEvent } from "../core/event-log.ts";
+import { readProgramParts } from "../core/program-attribution.ts";
 import type { EventItem } from "../protocol/events.ts";
 import { clip, finish, scrubText } from "./project-items.ts";
 import type { ProjectOptions } from "./project.ts";
@@ -59,13 +60,26 @@ export function projectTranscriptAppend(
     const idx = (meta as Record<string, unknown>)["idx"];
     const rawProgram = (meta as Record<string, unknown>)["program"];
     const program = typeof rawProgram === "string" && rawProgram.length > 0 ? clip(scrubText(rawProgram), 256) : undefined;
+    const rawProgramText = (meta as Record<string, unknown>)["programText"];
+    const programText =
+      typeof rawProgramText === "string" && rawProgramText.length > 0 ? clip(scrubText(rawProgramText), 65536) : undefined;
+    const programParts = readProgramParts((meta as Record<string, unknown>)["programParts"])
+      ?.map((part) => ({ program: clip(scrubText(part.program), 256), text: clip(scrubText(part.text), 65536) }))
+      .filter((part) => part.program.length > 0 && part.text.length > 0);
     const itemId = `${row.id}:${typeof idx === "number" ? idx : 0}`;
     for (const piece of transcriptPieces(decoded)) {
       const text = clip(scrubText(piece.text), 65536);
       if (!text) continue;
       const item =
         piece.kind === "user"
-          ? finish({ type: "user_message", turnId: row.run_id, text, ...(program !== undefined ? { program } : {}) })
+          ? finish({
+              type: "user_message",
+              turnId: row.run_id,
+              text,
+              ...(program !== undefined ? { program } : {}),
+              ...(programText !== undefined ? { programText } : {}),
+              ...(programParts !== undefined && programParts.length > 0 ? { programParts } : {}),
+            })
           : finish({ type: piece.kind === "assistant" ? "assistant_message" : "reasoning", turnId: row.run_id, itemId: piece.kind === "assistant" ? itemId : `${itemId}:r`, text });
       if (item) out.push(item);
     }

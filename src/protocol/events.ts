@@ -23,6 +23,8 @@ export const UserMessage = z.strictObject({
   text: z.string(),
   attachments: z.array(Attachment).max(32).optional(),
   program: z.string().min(1).max(256).optional(),
+  programText: z.string().optional(),
+  programParts: z.array(z.strictObject({ program: z.string().min(1).max(256), text: z.string() })).optional(),
 });
 
 export const AssistantMessage = z.strictObject({
