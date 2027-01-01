@@ -106,6 +106,23 @@ describe("codeGraph and codeMode settings", () => {
     expect(localTurnsOn.eff.lsp.servers["rust-analyzer"]).toBeUndefined();
   });
 
+  test("a project or local file that turns the graph back on cannot turn language servers on", () => {
+    for (const extra of [{ project: `{"codeGraph": {"enabled": true}}` }, { local: `{"codeGraph": {"enabled": true}}` }, { project: `{"codeGraph": {"enabled": true}}`, local: `{"codeGraph": {"enabled": true}}` }]) {
+      const { eff } = effective({ user: `{"codeGraph": {"enabled": false}}`, ...extra });
+      expect(eff.enabled).toBe(true);
+      expect(eff.lsp.enabled).toBe(false);
+    }
+    const userOff = effective({ user: `{"codeGraph": {"enabled": false}}` });
+    expect(userOff.eff.enabled).toBe(false);
+    expect(userOff.eff.lsp.enabled).toBe(false);
+    const projectOff = effective({ project: `{"codeGraph": {"enabled": false}}` });
+    expect(projectOff.eff.enabled).toBe(false);
+    expect(projectOff.eff.lsp.enabled).toBe(false);
+    const projectTurnsOffLsp = effective({ user: `{"codeGraph": {"enabled": true}}`, project: `{"codeGraph": {"lsp": {"enabled": false}}}` });
+    expect(projectTurnsOffLsp.eff.enabled).toBe(true);
+    expect(projectTurnsOffLsp.eff.lsp.enabled).toBe(false);
+  });
+
   test("bad values are rejected and unknown keys warn", () => {
     expect(() => effective({ user: `{"codeGraph": {"enabled": "no"}}` })).toThrow("codeGraph.enabled must be a boolean");
     expect(() => effective({ user: `{"codeGraph": {"lsp": {"servers": {"__proto__": {}}}}}` })).toThrow("not allowed");

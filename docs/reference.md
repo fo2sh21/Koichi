@@ -149,6 +149,6 @@ After an edit (`write_file`, `edit_file`, `hashline_edit`), Koichi can ask a lan
 | `codeGraph.lsp.servers.<name>.enabled` | on for tested servers | Turns one server on or off. Untested servers stay off until enabled in your user config. |
 | `codeGraph.lsp.servers.<name>.command` | found on `PATH` | The whole command line: the program's absolute path, then every argument (usually `--stdio`). Programs inside the project folder are refused. |
 
-A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning.
+A project or local config file may only turn language servers off; `command` and `enabled: true` in project or local files are ignored with a warning. If your user config sets `codeGraph.enabled` to `false`, project and local files cannot turn language servers back on.
 
 Language servers never start in untrusted folders, in plan mode, or when the `cmd` permission row is `deny`. In build mode (or when `cmd` is `ask`/`review`), Koichi asks once with a non-blocking approval card and lets the edit finish. `koichi outside list`, `koichi outside approve language-server <name>`, and `koichi outside remove language-server <name>` manage approvals, and `koichi doctor env` reports server status without starting any server.

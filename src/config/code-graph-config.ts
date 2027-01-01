@@ -128,6 +128,9 @@ export function mergeCodeGraph(base: CodeGraphConfig | undefined, layer: CodeGra
     }
     out.lsp = { ...base?.lsp, ...layer.lsp, servers };
   }
+  if (base?.enabled === false && layer.enabled === true) {
+    out.lsp = { ...out.lsp, enabled: false };
+  }
   return out;
 }
 
