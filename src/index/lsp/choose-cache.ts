@@ -32,15 +32,20 @@ function canonicalJson(value: unknown): string {
   );
 }
 
-function envValue(env: Record<string, string | undefined>, name: string): string {
-  if (Object.hasOwn(env, name) && env[name] !== undefined) return env[name]!;
-  if (process.platform === "win32") {
+export function envCacheKey(
+  env: Record<string, string | undefined>,
+  name: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32") {
     const upper = name.toUpperCase();
+    const parts: string[][] = [];
     for (const [k, v] of Object.entries(env)) {
-      if (k.toUpperCase() === upper && v !== undefined) return v;
+      if (k.toUpperCase() === upper && v !== undefined) parts.push([k, v]);
     }
+    return JSON.stringify(parts);
   }
-  return "";
+  return env[name] ?? "";
 }
 
 function cacheKey(
@@ -48,8 +53,8 @@ function cacheKey(
   config: LspConfigInput | undefined,
   ctx: { projectRoot: string; env: Record<string, string | undefined> },
 ): string {
-  const pathVal = envValue(ctx.env, "PATH");
-  const pathextVal = envValue(ctx.env, "PATHEXT");
+  const pathVal = envCacheKey(ctx.env, "PATH");
+  const pathextVal = envCacheKey(ctx.env, "PATHEXT");
   return `${normalizeExtension(ext)}\0${norm(ctx.projectRoot)}\0${pathVal}\0${pathextVal}\0${canonicalJson(config ?? null)}`;
 }
 
