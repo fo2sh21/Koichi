@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import type { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,6 +53,50 @@ describe("mcp-serve daemon connection", () => {
     };
     const err = await errorOf(connectDaemon(stateDir, false, credential, () => {}, INFO));
     expect(err instanceof Error ? err.message : String(err)).toContain("no daemon running");
+  });
+
+  test("starts a stopped daemon and connects as the program", async () => {
+    const base = scratch();
+    const stateDir = join(base, "state");
+    process.env.KOICHI_KEY_DIR = join(base, "keys");
+    const db = openLog(":memory:");
+    const start = (): Promise<Daemon> => startDaemon({ catalog: defaultCatalog(), stateDir, db });
+    let daemon: Daemon | null = await start();
+    let client: DaemonClient | null = null;
+    try {
+      await runConnectCommand(["prog"], {
+        stateDir,
+        io: { stdout: () => {}, stderr: () => {} },
+        isTTY: true,
+        confirm: async () => true,
+      });
+      const loaded = await loadProgramCredential(stateDir, "prog");
+      if (!loaded.ok) throw new Error(loaded.error);
+      await daemon.close();
+      daemon = null;
+      const child = Object.assign(new EventEmitter(), { unref: () => undefined });
+      let spawned = 0;
+      client = await connectDaemon(stateDir, false, loaded.credential, () => {}, INFO, undefined, {
+        startWithCredential: true,
+        spawn: (() => {
+          spawned += 1;
+          return child;
+        }) as unknown as typeof spawn,
+        delay: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          daemon ??= await start().catch((e: NodeJS.ErrnoException) => {
+            if (e.code === "EADDRINUSE") return null;
+            throw e;
+          });
+        },
+      });
+      expect(spawned).toBe(1);
+      expect(client.auth?.clientId).toBe(loaded.credential.clientId);
+    } finally {
+      await client?.close();
+      await daemon?.close();
+      db.close();
+    }
   });
 
   test("connects on first use and replays a finished session into the fold", async () => {
