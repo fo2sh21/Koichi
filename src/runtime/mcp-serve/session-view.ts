@@ -71,6 +71,8 @@ function stringField(item: object, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+const REPLAYED: ReadonlySet<EventItem["type"]> = new Set(["turn.started", "user_message", "assistant_message", "ask.opened", "ask.resolved", "turn.ended"]);
+
 interface RewindMarker {
   turnId: string;
   cutSeq: number;
@@ -115,8 +117,8 @@ function cutByRewind(item: EventItem, cursor: number | undefined, marker: Rewind
     return true;
   }
   const itemTurn = turnNumberOf(turnId);
-  const ckptTurn = turnNumberOf(marker.turnId);
-  return itemTurn !== null && ckptTurn !== null && itemTurn > ckptTurn;
+  const ckptTurn = turnNumberOf(marker.turnId) ?? 0;
+  return itemTurn !== null && itemTurn > ckptTurn;
 }
 
 export class SessionView {
@@ -138,7 +140,7 @@ export class SessionView {
       for (const entry of this.history) this.applyItem(entry.item);
       return;
     }
-    this.history.push({ item, ...(cursor !== undefined ? { cursor } : {}) });
+    if (REPLAYED.has(item.type)) this.history.push({ item, ...(cursor !== undefined ? { cursor } : {}) });
     this.applyItem(item);
   }
 
