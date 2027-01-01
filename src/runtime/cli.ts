@@ -56,6 +56,7 @@ import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
 import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify } from "./hooks-home.ts";
 import { closeIndexServices } from "../index/services.ts";
+import { closeLanguageServers } from "../index/lsp/manager.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
 
 export type AuditToolSet = ToolRegistry | Readonly<Record<string, ToolDef>>;
@@ -913,6 +914,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     );
   } finally {
     await closeIndexServices().catch(() => undefined);
+    await closeLanguageServers().catch(() => undefined);
     db.close();
     if (snapshotDir) rmSync(snapshotDir, { recursive: true, force: true });
   }

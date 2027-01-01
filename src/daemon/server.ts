@@ -1,6 +1,7 @@
 import type { ToolCatalog } from "../tools/catalog.ts";
 import { join } from "node:path";
 import { closeIndexServices } from "../index/services.ts";
+import { closeLanguageServers } from "../index/lsp/manager.ts";
 import { closeWorkspaceWatchers } from "../core/store/watcher.ts";
 import { openLog } from "../core/event-log.ts";
 import type { SqlDb as Database } from "../core/sqlite.ts";
@@ -207,6 +208,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<Daemon> {
     await stopAllGraphRuns(db, 5000);
     await dispatcher.close().catch(() => undefined);
     await closeIndexServices().catch(() => undefined);
+    await closeLanguageServers().catch(() => undefined);
     closeWorkspaceWatchers();
     fanout.close();
     for (const ch of [...channels]) {
