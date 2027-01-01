@@ -1,15 +1,19 @@
 import { extname } from "node:path";
 import { appendEvent } from "../../core/event-log.ts";
+import { DEFAULT_TABLE } from "../../gateway/permissions/table.ts";
 import { defaultChooseServerCache, type ChooseServerCache } from "../../index/lsp/choose-cache.ts";
 import { formatDiagnostics } from "../../index/lsp/format.ts";
 import type { BaselineToken, FileChange, LspFailedEvent } from "../../index/lsp/manager-docs.ts";
 import { canonicalRoot } from "../../index/lsp/protocol.ts";
 import { isRowEnabled, serverRow } from "../../index/lsp/registry.ts";
 import type { ChosenServer } from "../../index/lsp/resolve.ts";
-import { formatLspFailedWarning, type EngineLsp } from "../../runtime/lsp-home.ts";
+import { OutsideApprovals } from "../../outside/approvals.ts";
+import { itemCard } from "../../outside/card.ts";
+import { formatLspFailedWarning, languageServerOutsideItem, type EngineLsp } from "../../runtime/lsp-home.ts";
 import { hashCanonicalPath, norm } from "../../tools/contracts.ts";
 import { cannotStartLanguageServer, decideLanguageServer } from "./language-server-ask.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
+import { alreadyWarnedOutsideItem, parseOutsideItemRef, wasOutsideItemRefused } from "./outside-open-ask.ts";
 import type { RunContext } from "./run-context.ts";
 
 const EDIT_TOOLS = new Set(["write_file", "edit_file", "hashline_edit"]);
@@ -182,6 +186,78 @@ function hasLiveMatchingServer(lsp: EngineLsp, rootReal: string, chosen: ChosenS
   );
 }
 
+function lspWasAsked(rc: RunContext, sessionId: string, name: string, hash: string): boolean {
+  try {
+    const rows = rc.db
+      .query(
+        `SELECT payload FROM events
+         WHERE kind IN ('run.paused', 'action.held')
+           AND (run_id = ?1 OR run_id = ?2 OR run_id IN (SELECT turn_run_id FROM proj_session_runs WHERE run_id = ?1))`,
+      )
+      .all(sessionId, rc.runId) as { payload: string }[];
+    return rows.some((r) => {
+      try {
+        const payload = JSON.parse(r.payload) as Record<string, unknown>;
+        const ref = parseOutsideItemRef(payload["outsideItem"]);
+        return ref !== undefined && ref.kind === "language-server" && ref.name === name && ref.hash === hash;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+function permModeOf(rc: RunContext): "plan" | "auto" | "smart" | "build" {
+  if (rc.opts.mode === "plan") return "plan";
+  if (rc.desugared.tier === "auto") return "auto";
+  if (rc.opts.smart === true) return "smart";
+  return "build";
+}
+
+function needsFreshLookup(rc: RunContext, lsp: EngineLsp, rootReal: string, chosen: ChosenServer): boolean {
+  if (!isRowEnabled(chosen.row, lsp.config)) return false;
+  const stateDir = rc.opts.stateDir;
+  if (!stateDir) return false;
+  let name: string;
+  let hash: string;
+  try {
+    const item = languageServerOutsideItem(chosen.row.name, rootReal, chosen.server, lsp.definedIn);
+    const card = itemCard(item, new OutsideApprovals(stateDir), { projectRoot: rootReal });
+    if (card.state === "broken" || card.tooLarge || !card.hash) return false;
+    if (card.state === "approved") return true;
+    name = item.name;
+    hash = card.hash;
+  } catch {
+    return false;
+  }
+  const sessionId = rc.opts.sessionId ?? rc.runId;
+  if (wasOutsideItemRefused(rc.db, sessionId, rc.runId, "language-server", name, hash)) return false;
+  const permMode = permModeOf(rc);
+  const cmdValue = rc.opts.permissions?.table[permMode]?.cmd ?? DEFAULT_TABLE[permMode].cmd;
+  if (permMode !== "build" && cmdValue !== "ask" && cmdValue !== "review") return true;
+  if (rc.opts.attended !== true || rc.opts.sessionId === undefined) {
+    return !alreadyWarnedOutsideItem(rc.db, sessionId, rc.runId, "language-server", name, hash);
+  }
+  return !lspWasAsked(rc, sessionId, name, hash);
+}
+
+const plainNoByRc = new WeakMap<RunContext, Set<string>>();
+
+function resolutionKey(rootReal: string, chosen: ChosenServer): string {
+  return JSON.stringify([rootReal, chosen.row.name, chosen.server.file, chosen.server.program, chosen.server.args]);
+}
+
+function markPlainNo(rc: RunContext, rootReal: string, chosen: ChosenServer): void {
+  let keys = plainNoByRc.get(rc);
+  if (!keys) {
+    keys = new Set();
+    plainNoByRc.set(rc, keys);
+  }
+  keys.add(resolutionKey(rootReal, chosen));
+}
+
 function serverToStart(
   rc: RunContext,
   lsp: EngineLsp,
@@ -191,7 +267,7 @@ function serverToStart(
 ): ChosenServer | null {
   const cache = input.cache ?? defaultChooseServerCache;
   const ctx = { projectRoot: rootReal, env: lsp.env ?? process.env };
-  const allowed = (chosen: ChosenServer): boolean =>
+  const decide = (chosen: ChosenServer) =>
     decideLanguageServer(rc, {
       nodeId: input.nodeId,
       toolName: input.toolName,
@@ -199,13 +275,24 @@ function serverToStart(
       row: chosen.row,
       resolved: chosen.server,
       lsp,
-    }) === "start";
+    });
   const lookup = cache.get(ext, lsp.config, ctx);
-  if (!lookup.chosen || !allowed(lookup.chosen)) return null;
-  if (!lookup.fromCache || hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) return lookup.chosen;
-  // A remembered lookup must not start a program: the one on disk may have changed since.
+  if (!lookup.chosen) return null;
+  if (!lookup.fromCache || hasLiveMatchingServer(lsp, rootReal, lookup.chosen)) {
+    const decision = decide(lookup.chosen);
+    if (decision === "start") return lookup.chosen;
+    if (decision === "never" && lookup.fromCache === false) markPlainNo(rc, rootReal, lookup.chosen);
+    return null;
+  }
+  if (plainNoByRc.get(rc)?.has(resolutionKey(rootReal, lookup.chosen))) return null;
+  // A remembered lookup must not start a program, ask a question or warn: the one on disk may have changed since.
+  if (!needsFreshLookup(rc, lsp, rootReal, lookup.chosen)) return null;
   const fresh = cache.refresh(ext, lsp.config, ctx);
-  return fresh && allowed(fresh) ? fresh : null;
+  if (!fresh) return null;
+  const decision = decide(fresh);
+  if (decision === "start") return fresh;
+  if (decision === "never") markPlainNo(rc, rootReal, fresh);
+  return null;
 }
 
 export async function beforeEditDiagnostics(
