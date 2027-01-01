@@ -12,10 +12,15 @@ const SHELL_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const DECLARATION_WORDS = new Set(["export", "declare", "typeset", "local", "readonly", "env", "set"]);
 
 function homeRelative(value: string): string | null {
-  const match = /^(?:~|\$HOME(?![A-Za-z0-9_])|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE(?![A-Za-z0-9_]))/i.exec(value);
+  const match = /^(?:~|\$(?:env:)?(?:HOME|USERPROFILE)(?![A-Za-z0-9_])|\$\{(?:env:)?(?:HOME|USERPROFILE)\}|%USERPROFILE%)/i.exec(value);
   if (!match) return null;
   const rest = value.slice(match[0].length);
   return rest.length === 0 || rest[0] === "/" || rest[0] === "\\" ? rest : null;
+}
+
+// `-Dconfig=app.db` is a normal option, so a relative value is not refused for its database ending alone.
+function withoutDatabaseEnding(value: string): string {
+  return value.replace(/\.db(?:-wal|-shm)?$/i, "");
 }
 
 function isAbsOrHomePath(value: string): boolean {
@@ -70,7 +75,7 @@ export function wrappedSecretDenyReason(
         else if (isAbsOrHomePath(value)) {
           const rest = homeRelative(value);
           eqValues.push(rest !== null ? homedir() + rest.replace(/\\/g, "/") : value);
-        }
+        } else eqValues.push(withoutDatabaseEnding(value));
       }
       return [...eqValues, ...(flagValue !== undefined ? [flagValue] : [])];
     });

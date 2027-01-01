@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { openLog, startRun } from "../src/core/event-log.ts";
 import { check } from "../src/gateway/chain.ts";
 import { optsOf, scratch, withKeyDir, withPath } from "./keystore-fixture.ts";
@@ -31,7 +31,6 @@ describe("single-dash options with = values", () => {
       `tool -x=app.db`,
       `sh -c "java -Dconfig=app.db -jar app.jar"`,
       `sh -c "mvn -Ddb=test.db test"`,
-      `sh -c "tool -x=app.db"`,
       `cmd /c "java -Dconfig=app.db -jar app.jar"`,
       `powershell -Command "java -Dconfig=app.db -jar app.jar"`,
     ];
@@ -39,6 +38,22 @@ describe("single-dash options with = values", () => {
       for (const command of commands) {
         const v = verdict(s, command);
         expect({ command, verdict: v.verdict }).not.toMatchObject({ verdict: "deny" });
+      }
+    });
+  });
+
+  test("relative secret names and key folder paths are refused, directly and inside a shell", () => {
+    const s = scratch(dirs, [...STUBS, "age"], "wrapped-dash-relative-");
+    const key = relative(s.root, join(s.keyDir, "program-abc")).replace(/\\/g, "/");
+    const plain = [`age -i=id_rsa`, `tool -k=.env`, `tool -k=certs/server.pem`, `tool -k=.ssh/app.db`, `tool -k=${key}`, `tool -k=${key}.db`];
+    withKeyDir(s.keyDir, () => {
+      for (const command of [...plain, ...plain.map((c) => `bash -c "${c}"`), `bash -c "tool -x=app.db"`]) {
+        const v = verdict(s, command);
+        expect({ command, verdict: v.verdict, reason: v.reason }).toEqual({
+          command,
+          verdict: "deny",
+          reason: "secret path refused",
+        });
       }
     });
   });
@@ -97,6 +112,10 @@ describe("single-dash options with = values", () => {
       `tool -x=~/${rel}/keys/program-abc`,
       `bash -c 'java -Dx=~/${rel}/keys/program-abc -jar app.jar'`,
       `sh -c 'tool -x=\${HOME}/${rel}/keys/program-abc'`,
+      `bash -c 'tool -x=$USERPROFILE/${rel}/keys/program-abc'`,
+      `bash -c 'a=("\${USERPROFILE}/${rel}/keys/program-abc"); cat "\${a[0]}"'`,
+      `powershell -Command '$a="$env:HOME/${rel}/keys/program-abc"; gc $a'`,
+      `powershell -Command '$a="\${env:USERPROFILE}/${rel}/keys/program-abc"; gc $a'`,
       `powershell -Command '$a="x"; tool -x=$env:USERPROFILE/${rel}/keys/program-abc'`,
     ];
     withKeyDir(keyDir, () => {

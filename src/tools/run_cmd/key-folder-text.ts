@@ -27,6 +27,11 @@ function addFolderVariants(base: string, lower: boolean, out: Set<string>): void
       `\${HOME}/${rel}`,
       `%USERPROFILE%/${rel}`,
       `$env:USERPROFILE/${rel}`,
+      `\${env:USERPROFILE}/${rel}`,
+      `$env:HOME/${rel}`,
+      `\${env:HOME}/${rel}`,
+      `$USERPROFILE/${rel}`,
+      `\${USERPROFILE}/${rel}`,
     ]) {
       out.add(normalize(form, lower));
     }
