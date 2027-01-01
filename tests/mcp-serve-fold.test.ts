@@ -75,6 +75,28 @@ describe("session view fold", () => {
     expect(foldEvents([started(), verifier(false, "other"), ended("succeeded")]).checks).toBeUndefined();
   });
 
+  test("turn end reason stays until a new turn starts or the turn continues", () => {
+    const failed = foldEvents([
+      started(),
+      { type: "turn.ended", turnId: "t1", status: "failed", reason: "model error" },
+    ]);
+    expect(failed.reason).toBe("model error");
+    expect(failed.runState()).toBe("failed");
+    const next = new SessionView();
+    next.apply(started());
+    next.apply({ type: "turn.ended", turnId: "t1", status: "failed", reason: "model error" });
+    next.apply(started("t2"));
+    expect(next.reason).toBeUndefined();
+    const paused = new SessionView();
+    paused.apply(started());
+    paused.apply(askOpened());
+    paused.apply({ type: "turn.ended", turnId: "t1", status: "paused", reason: "waiting for answer" });
+    expect(paused.reason).toBe("waiting for answer");
+    paused.apply({ type: "ask.resolved", askId: "p1", decision: "approved", by: { clientId: "user", kind: "human" } });
+    expect(paused.reason).toBeUndefined();
+    expect(paused.runState()).toBe("running");
+  });
+
   test("an open ask needs an answer, and answering resumes the same turn", () => {
     const view = foldEvents([started(), askOpened()]);
     expect(view.runState()).toBe("needs_answer");

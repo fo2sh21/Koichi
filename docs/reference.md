@@ -90,7 +90,7 @@ The MCP server offers these tools (each answer has `structuredContent` and the s
 | `read_session` | `sessionId`, `cursor?`, `limit?` | Reads the conversation, oldest first, in pages (`nextCursor`). |
 | `settings` | `action`, plus that action's fields | Does one user settings action: `folders.add`, `outside.list`/`approve`/`remove`, `sessions.setMode`/`setModel`, `models.list`, `skills.list`/`set`/`accept`/`pick`, `permissions.revoke`, `ledger.list`/`remove`/`confirm`. No client actions. |
 
-`start_run`, `send_message` and `check_run` return `sessionId`, `state` (`running`, `needs_answer`, `finished`, `stopped`, `failed` or `idle`), and when known `answer`, `checks` (`passed` or `failed` from the turn's latest verifier step, `not_verified` for an unverified turn, or absent when nothing was checked), `changedFiles` (path, added, removed; at most 200, then `changedFilesTotal`), `questions`, `held` and `costUsd`. `waitSeconds` is 0 to 50, default 20. A cancelled call stops waiting and does not stop the run.
+`start_run`, `send_message` and `check_run` return `sessionId`, `state` (`running`, `needs_answer`, `finished`, `stopped`, `failed` or `idle`), and when known `answer`, `reason` (why a failed, stopped or paused turn ended), `checks` (`passed` or `failed` from the turn's latest verifier step, `not_verified` for an unverified turn, or absent when nothing was checked), `changedFiles` (path, added, removed; at most 200, then `changedFilesTotal`), `questions`, `held` and `costUsd`. `waitSeconds` is 0 to 50, default 20. A cancelled call stops waiting and does not stop the run.
 
 ## Limits of the command checks
 

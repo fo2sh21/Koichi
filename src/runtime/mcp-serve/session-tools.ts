@@ -15,6 +15,7 @@ export interface StateOutput {
   sessionId: string;
   state: RunState;
   answer?: string;
+  reason?: string;
   checks?: Checks;
   changedFiles?: ChangedFile[];
   changedFilesTotal?: number;
@@ -80,6 +81,7 @@ async function buildState(connection: DaemonConnection, tracker: SessionTracker,
   if (opts.steered !== undefined) out.steered = opts.steered;
   if (!opts.hideTurnFields) {
     if (view.answer !== undefined) out.answer = view.answer;
+    if (view.reason !== undefined) out.reason = view.reason;
     if (view.checks !== undefined) out.checks = view.checks;
     if (view.turnId !== undefined && state !== "running" && state !== "idle") {
       const diff = await connection.request<{ files: { path: string; added: number; removed: number }[] }>("diff.get", {

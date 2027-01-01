@@ -148,6 +148,27 @@ describe("mcp-serve run control", () => {
     }
   });
 
+  test("a stopped turn reports its reason and no checks", async () => {
+    const provider: Provider = {
+      id: "fail",
+      capabilities: { streaming: true, streamingToolCalls: true, passBack: "none" },
+      async *send() {
+        yield { type: "error", kind: "spend_limit", message: "Spend limit reached", fallbackEligible: false, attempts: 1 } as const;
+      },
+    };
+    const h = await setupServe(() => provider);
+    try {
+      const started = data(await h.value().call("start_run", { prompt: "hi", projectRoot: h.root }));
+      expect(started.state).toBe("stopped");
+      expect(started.checks).toBeUndefined();
+      expect(String(started.reason)).toContain("provider_error");
+      const checked = data(await h.value().call("check_run", { sessionId: started.sessionId, waitSeconds: 0 }));
+      expect(checked).toMatchObject({ state: "stopped", reason: started.reason });
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   test("a disconnected program gets a readable tool error", async () => {
     const h = await setupServe(() => scripted([final("ok")]));
     try {

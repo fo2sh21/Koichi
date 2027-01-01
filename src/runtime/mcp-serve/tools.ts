@@ -58,6 +58,7 @@ const StateOut = z.object({
   sessionId: z.string(),
   state: z.enum(["running", "needs_answer", "finished", "stopped", "failed", "idle"]),
   answer: z.string().optional(),
+  reason: z.string().optional(),
   checks: z.enum(["passed", "not_verified", "failed"]).optional(),
   changedFiles: z.array(ChangedFileOut).optional(),
   changedFilesTotal: z.number().int().optional(),

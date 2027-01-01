@@ -87,6 +87,7 @@ function stringField(item: object, key: string): string | undefined {
 export class SessionView {
   turnId: string | undefined;
   turnEnded: "succeeded" | "failed" | "done_unverified" | "interrupted" | "paused" | undefined;
+  reason: string | undefined;
   answer: string | undefined;
   checks: Checks | undefined;
   lastCursor = 0;
@@ -130,7 +131,10 @@ export class SessionView {
       }
       case "ask.resolved": {
         this.openQuestions.delete(item.askId);
-        if (this.openQuestions.size === 0 && this.turnEnded === "paused") this.turnEnded = undefined;
+        if (this.openQuestions.size === 0 && this.turnEnded === "paused") {
+          this.turnEnded = undefined;
+          this.reason = undefined;
+        }
         break;
       }
       case "action.held": {
@@ -160,6 +164,7 @@ export class SessionView {
         if (this.turnId === undefined) this.turnId = item.turnId;
         if (this.turnId !== item.turnId) break;
         this.turnEnded = item.status;
+        this.reason = item.reason;
         if (item.status === "done_unverified") this.checks = "not_verified";
         if (item.status !== "paused") this.clearQuestionsForTurn(item.turnId);
         break;
@@ -173,6 +178,7 @@ export class SessionView {
     if (this.turnId === turnId) return;
     this.turnId = turnId;
     this.turnEnded = undefined;
+    this.reason = undefined;
     this.answer = undefined;
     this.checks = undefined;
     this.openQuestions.clear();
