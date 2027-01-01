@@ -61,6 +61,18 @@ async function waitFor(predicate: () => boolean, timeoutMs = 4000): Promise<void
   throw new Error("timed out waiting for condition");
 }
 
+function logHasMethod(logPath: string, method: string): boolean {
+  if (!existsSync(logPath)) return false;
+  const lines = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean);
+  return lines.some((line) => {
+    try {
+      return (JSON.parse(line) as { method?: string }).method === method;
+    } catch {
+      return false;
+    }
+  });
+}
+
 function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -530,6 +542,7 @@ describe("LspManager", () => {
     const mgr = makeManager();
     mgr.touch({ server: makeLaunch(state, ["--mode=pull", `--log=${logPath}`]), root, abs: fileA });
     await waitFor(() => mgr.status()[0]?.state === "ready");
+    await waitFor(() => logHasMethod(logPath, "textDocument/didOpen"));
 
     expect(await mgr.before({ root, abs: dirTs })).toBeNull();
     expect(await mgr.before({ root, abs: missingEnv })).toBeNull();
@@ -768,12 +781,8 @@ describe("LspManager", () => {
     mgr.filesChanged(root, [{ abs: fileNew, type: "created" }]);
 
     await waitFor(() => mgr.status()[0]?.state === "ready");
-    await waitFor(() => {
-      if (!existsSync(logPath)) return false;
-      const lines = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean);
-      const watched = lines.findIndex((l) => l.includes("workspace/didChangeWatchedFiles"));
-      return watched >= 0;
-    });
+    await waitFor(() => logHasMethod(logPath, "workspace/didChangeWatchedFiles"));
+    await waitFor(() => logHasMethod(logPath, "textDocument/didOpen"));
     const lines = readFileSync(logPath, "utf8").trim().split(/\r?\n/).filter(Boolean);
     const watchedIdx = lines.findIndex((l) => l.includes("workspace/didChangeWatchedFiles"));
     const openIdx = lines.findIndex((l) => l.includes("textDocument/didOpen"));
