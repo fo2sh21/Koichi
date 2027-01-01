@@ -21,12 +21,45 @@ function rethrowAuthError(e: unknown): void {
   if (e instanceof ClientRpcError && e.code !== ERROR_CODES.not_found) throw e;
 }
 
+export interface ConnectDaemonOptions {
+  startWithCredential?: boolean;
+}
+
+async function startDaemonAndConnect(
+  stateDir: string | undefined,
+  info: ClientInfo,
+  credential: Credential | undefined,
+): Promise<DaemonClient> {
+  const child = spawn(
+    process.execPath,
+    serveArgv(["--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"]),
+    { detached: true, stdio: "ignore" },
+  );
+  child.on("error", () => undefined);
+  child.unref();
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    if (readDaemonEndpoint(stateDir) !== null) {
+      try {
+        return credential !== undefined
+          ? await connectLocal({ stateDir, credential }, info)
+          : await connectLocal({ stateDir }, info);
+      } catch (e) {
+        rethrowAuthError(e);
+      }
+    }
+    if (Date.now() >= deadline) throw new Error("exec: could not connect to daemon");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 export async function connectDaemon(
   stateDir: string | undefined,
   noDaemon: boolean,
   credential: Credential | undefined,
   onChild: (child: ChildProcess) => void,
   info: ClientInfo = CLIENT_INFO,
+  options: ConnectDaemonOptions = {},
 ): Promise<DaemonClient> {
   if (noDaemon) {
     const child = spawn(process.execPath, serveArgv(["--stdio", "--state-dir", stateDir ?? defaultStateDir()]), {
@@ -49,30 +82,20 @@ export async function connectDaemon(
     });
   }
   if (credential !== undefined) {
-    return connectLocal({ stateDir, credential }, info);
+    if (options.startWithCredential !== true) {
+      return connectLocal({ stateDir, credential }, info);
+    }
+    try {
+      return await connectLocal({ stateDir, credential }, info);
+    } catch (e) {
+      rethrowAuthError(e);
+    }
+    return await startDaemonAndConnect(stateDir, info, credential);
   }
   try {
     return await connectLocal({ stateDir }, info);
   } catch (e) {
     rethrowAuthError(e);
   }
-  const child = spawn(
-    process.execPath,
-    serveArgv(["--state-dir", stateDir ?? defaultStateDir(), "--idle-exit-ms", "60000"]),
-    { detached: true, stdio: "ignore" },
-  );
-  child.on("error", () => undefined);
-  child.unref();
-  const deadline = Date.now() + 10000;
-  for (;;) {
-    if (readDaemonEndpoint(stateDir) !== null) {
-      try {
-        return await connectLocal({ stateDir }, info);
-      } catch (e) {
-        rethrowAuthError(e);
-      }
-    }
-    if (Date.now() >= deadline) throw new Error("exec: could not connect to daemon");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  return await startDaemonAndConnect(stateDir, info, undefined);
 }
