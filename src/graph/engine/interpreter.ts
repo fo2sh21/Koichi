@@ -22,6 +22,7 @@ import {
 } from "../runtime.ts";
 import { executeVerifyNode } from "../verifier.ts";
 import { cleanupRunBackgroundAtEnd } from "./background-cleanup.ts";
+import { attachLspFailureWarnings } from "./edit-diagnostics.ts";
 
 import type { CursorFrame, GraphExecutorOptions, ResolvedExecutorOptions, GraphRunOutcome, PersistedGraphState } from "./types.ts";
 import {
@@ -112,6 +113,7 @@ export async function executeFromState(
   const dispatchSingleTool = bindRc(rc, dispatch.dispatchSingleTool);
 
   const dispatchBatch = bindRc(rc, batch.dispatchBatch);
+  const detachLspWarnings = attachLspFailureWarnings(rc);
 
   try {
     try {
@@ -793,6 +795,7 @@ export async function executeFromState(
       throw err;
     }
   } finally {
+    detachLspWarnings();
     releaseActiveLeaseSafe();
     await cleanupRunBackgroundAtEnd(db, runId);
     if (opts.stateDir) {

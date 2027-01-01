@@ -18,7 +18,9 @@ import type { ModelToolProposal } from "../nodes.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { handleBreakerTrigger, runWithInactivityTimeout, toolIdleBound } from "./guards.ts";
 import { recordToolReadSet } from "../../tools/read-set.ts";
+import { existsSync } from "node:fs";
 import { afterCodeGraphTool } from "./code-graph-hooks.ts";
+import { afterEditDiagnostics, beforeEditDiagnostics, reportLspFileChanges, type EditDiagnosticsSnapshot } from "./edit-diagnostics.ts";
 import { readSetForDispatch } from "./read-set-scope.ts";
 import { ASK_USER_TOOL, maybePauseForAskUser, maybeRecordAskUserAnswer } from "./ask-user.ts";
 import { appendToolResult, noteAppended } from "./provider-turn.ts";
@@ -52,7 +54,7 @@ import { secondChance } from "./second-chance.ts";
 import { commitToolResult } from "./dispatch-commit.ts";
 import { capEventOutput } from "./event-output-cap.ts";
 import {
-  diffPrePostTrees,
+  diffPrePostTreeChanges,
   diffWorkspaceAgainstCheckpoint,
   isForegroundRunCmdArgs,
   testCommandVerifier,
@@ -169,7 +171,8 @@ export async function dispatchSingleTool(
   // R2: an answer to an MCP server card never answers the call itself; skills and guides behave as before.
   const isMcpServerResume = isResumingMcpServerCard(db, runId, outsideShownHashToUse, approvalToUse);
   const isHookCardResume = opts.hooks !== undefined && isResumingOutsideCard(db, runId, "hook", outsideShownHashToUse, approvalToUse);
-  const callApprovalId = isMcpServerResume || isHookCardResume ? undefined : approvalToUse;
+  const isLspCardResume = opts.lsp !== undefined && isResumingOutsideCard(db, runId, "language-server", outsideShownHashToUse, approvalToUse);
+  const callApprovalId = isMcpServerResume || isHookCardResume || isLspCardResume ? undefined : approvalToUse;
 
   const toolsetError = toolsetRequestError(rc, toolName, frozenArgs);
   const gateCheck = (): Verdict => toolsetError !== null
@@ -458,6 +461,7 @@ export async function dispatchSingleTool(
   let output: unknown;
   let skillOpened: { name: string; hash: string; who: SkillOpenWho } | undefined;
   let authoredSnap: AuthoredWriteSnapshot | null = null;
+  let diagSnap: EditDiagnosticsSnapshot | null = null;
   let preExecManifestRef: string | null = null;
   const effectiveAllowedRoots = verdict.planCarve
     ? [verdict.planCarve]
@@ -543,6 +547,7 @@ export async function dispatchSingleTool(
       ...(opts.skills ? { authoredStore: opts.skills.authoredStore } : {}),
       onWarning: warnAuthored,
     });
+    diagSnap = await beforeEditDiagnostics(rc, { nodeId, toolName, abs: verdict.abs, ensureProposal });
     output = await runWithInactivityTimeout(rc, `tool(${toolName})`, (watchSignal) => {
       const toolSignal = AbortSignal.any(rc.opts.signal ? [watchSignal, rc.opts.signal] : [watchSignal]);
       const mcpCtx = buildMcpToolContext(rc, nodeId, def, toolSignal);
@@ -764,6 +769,7 @@ export async function dispatchSingleTool(
       proposalId: proposalEventId,
     });
   }
+  output = await afterEditDiagnostics(rc, diagSnap, { nodeId, toolName, abs: verdict.abs, output, ensureProposal });
 
   const committed = commitToolResult({
     rc,
@@ -838,10 +844,11 @@ export async function dispatchSingleTool(
     }
     if (toolName === "run_cmd" && isForegroundRunCmdArgs(frozenArgs)) {
       try {
-        const viaTrees =
+        const treeChanges =
           postTree === null
             ? null
-            : diffPrePostTrees({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+            : diffPrePostTreeChanges({ stateDir: opts.stateDir, preManifestRef: preExecManifestRef, postTree });
+        const viaTrees = treeChanges === null ? null : treeChanges.map((c) => c.abs);
         if (viaTrees !== null && viaTrees.length === 0) {
           recordNoChange(rc, nodeId, resEv.id, verdict.effectiveEffectClass ?? def.effectClass, {
             outsideWrite: verdict.classification?.outsideWrite,
@@ -849,14 +856,18 @@ export async function dispatchSingleTool(
             command: (frozenArgs as { command?: unknown }).command,
           });
         }
-        for (const abs of viaTrees ??
+        const changedAbs =
+          viaTrees ??
           diffWorkspaceAgainstCheckpoint({
             stateDir: opts.stateDir,
             manifestRef: preExecManifestRef,
             harnessRoot: opts.harnessRoot,
-          })) {
-          rc.modelWritten.add(abs);
-        }
+          });
+        for (const abs of changedAbs) rc.modelWritten.add(abs);
+        reportLspFileChanges(
+          rc,
+          treeChanges ?? changedAbs.map((abs) => ({ abs, type: existsSync(abs) ? ("changed" as const) : ("deleted" as const) })),
+        );
       } catch {}
     }
   }

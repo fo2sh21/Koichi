@@ -5,6 +5,8 @@ import { hashCanonicalPath } from "../../tools/contracts.ts";
 import { rootRealOf } from "../../tools/paths.ts";
 import type { ToolDispatchResult } from "../runtime.ts";
 import { recordJanitorChanges, takeJanitorPreSnapshot } from "./hook-janitor-record.ts";
+import { reportLspFileChanges } from "./edit-diagnostics.ts";
+import type { FileChange } from "../../index/lsp/manager-docs.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
 import { recordModelWrittenPaths } from "./model-written.ts";
 import { finishInterrupted } from "./outcomes.ts";
@@ -168,6 +170,7 @@ export async function runEditJanitors(
     }
   }
 
+  const lspChanges: FileChange[] = [];
   const recorded = await recordJanitorChanges({
     db: rc.db,
     runId: rc.runId,
@@ -183,12 +186,14 @@ export async function runEditJanitors(
     preEventId: pre.preEventId,
     results,
     onWarn,
-    onFileChanged: (abs) => {
+    onFileChanged: (abs, type) => {
+      lspChanges.push({ abs, type });
       recordModelWrittenPaths(rc.modelWritten, "write_file", abs, {});
       dropFromReadSet(rc.readSet, abs);
     },
     onClearReadSet: () => clearReadSet(rc.readSet),
   });
+  reportLspFileChanges(rc, lspChanges);
 
   if (recorded.postFailed) {
     rc.pendingNotes.push({

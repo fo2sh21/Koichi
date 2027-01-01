@@ -55,6 +55,7 @@ import { openSkillSet } from "./skills-home.ts";
 import { openGuideSet } from "./guides-home.ts";
 import { openMcpSetForProject, reportMcpWarnings, runWithMcpCleanup } from "./mcp-home.ts";
 import { closeHooks, openEngineHooksForProject, reportHookWarnings, runWithHooksCleanup, sendCliOutcomeNotify } from "./hooks-home.ts";
+import { openEngineLspForProject } from "./lsp-home.ts";
 import { closeIndexServices } from "../index/services.ts";
 import { closeLanguageServers } from "../index/lsp/manager.ts";
 import { defaultRegistry, type ToolRegistry } from "../tools/registry.ts";
@@ -694,6 +695,12 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         projectRoot,
         onWarning: warnResumeMcp,
       });
+      const resumeLsp = openEngineLspForProject({
+        stateDir,
+        projectRoot,
+        codeGraph: effectiveCodeGraph(op.codeGraph, op.codeMode),
+        onWarning: warnResumeMcp,
+      });
       const policy = loadProjectPolicy(stateDir, projectRoot, resumeGuideReg.version);
       if (policy.status === "ignored") console.error(sanitizeCliText(`policy .koichi/policy.json ignored: ${policy.reason}; run 'policy approve' to use it`));
       let res;
@@ -712,6 +719,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
               ...(resumeGuides ? { guides: resumeGuides } : {}),
               ...(resumeMcp ? { mcp: resumeMcp } : {}),
               ...(resumeHooks ? { hooks: resumeHooks } : {}),
+              ...(resumeLsp ? { lsp: resumeLsp } : {}),
               ...(signal ? { signal } : {}),
               attended: false,
               approvePlan,
@@ -864,6 +872,11 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
         projectRoot,
         onWarning: warnSlice,
       });
+      const sliceLsp = openEngineLspForProject({
+        stateDir,
+        projectRoot,
+        onWarning: warnSlice,
+      });
       let out;
       try {
         out = await runWithHooksCleanup(sliceHooks, (signal) =>
@@ -875,6 +888,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
             stateDir,
             harnessRoot,
             ...(sliceHooks ? { hooks: sliceHooks } : {}),
+            ...(sliceLsp ? { lsp: sliceLsp } : {}),
             ...(signal ? { signal } : {}),
           }),
         );

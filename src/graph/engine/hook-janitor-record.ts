@@ -77,7 +77,7 @@ export interface RecordJanitorChangesOptions {
   readonly preEventId: number;
   readonly results: readonly JanitorResult[];
   readonly onWarn: (message: string, extra?: Record<string, unknown>) => void;
-  readonly onFileChanged?: (abs: string) => void;
+  readonly onFileChanged?: (abs: string, type: "created" | "changed" | "deleted") => void;
   readonly onClearReadSet?: () => void;
 }
 
@@ -153,7 +153,8 @@ export async function recordJanitorChanges(opts: RecordJanitorChangesOptions): P
     for (const c of changes) {
       const abs = join(opts.rootReal, ...c.rel.split("/"));
       const key = normRelKey(c.rel);
-      opts.onFileChanged?.(abs);
+      const changeType = c.before === null ? "created" : c.after === null ? "deleted" : "changed";
+      opts.onFileChanged?.(abs, changeType);
       if (c.after?.kind === "s" || postSecretSet.has(key)) {
         incomplete = true;
         recordFiles.push({ path: c.rel, postSha256: null, unknown: true });

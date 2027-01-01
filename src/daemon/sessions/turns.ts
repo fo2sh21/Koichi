@@ -13,6 +13,7 @@ import { openSkillSet } from "../../runtime/skills-home.ts";
 import { loadUserGuides, openGuideSet } from "../../runtime/guides-home.ts";
 import { createSessionMcp, loadMcpConfigForProject, reportMcpWarnings } from "../../runtime/mcp-home.ts";
 import { openEngineHooksForProject } from "../../runtime/hooks-home.ts";
+import { openEngineLspForProject } from "../../runtime/lsp-home.ts";
 import { abortSessionSettleJanitor, hookWarningSetFor, notifyQuestion, notifyTurnDone, settleAndNotifyTurnDone } from "./hook-turns.ts";
 import { sanitizeCliText } from "../../runtime/cli-sanitize.ts";
 import type { GuidesConfig } from "../../config/guides.ts";
@@ -171,6 +172,14 @@ function sessionHooks(deps: SessionDeps, session: SessionRecord) {
   });
 }
 
+function sessionLsp(deps: SessionDeps, session: SessionRecord) {
+  return openEngineLspForProject({
+    stateDir: deps.stateDir,
+    projectRoot: session.projectRoot,
+    onWarning: (w) => console.error(sanitizeCliText(w)),
+  });
+}
+
 function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: { keepNotices?: boolean }): GraphExecutorOptions & { registry: ToolRegistry } {
   const scratchDir = ensureScratchDir(session.sessionId);
   const outsideRootPolicy = { allowedRoots: [scratchDir], projectRoots: [scratchDir] };
@@ -180,6 +189,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     const { guides, registry: guideReg } = sessionGuides(deps, skillReg, loadUserGuides(deps.stateDir));
     const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
     const hooks = sessionHooks(deps, session);
+    const lsp = sessionLsp(deps, session);
     const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
     return {
       mode: execMode(session),
@@ -194,6 +204,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
       ...(guides ? { guides } : {}),
       ...(mcp ? { mcp } : {}),
       ...(hooks ? { hooks } : {}),
+      ...(lsp ? { lsp } : {}),
       attended,
       outsideRootPolicy,
       scratchDir,
@@ -211,6 +222,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
   );
   const { mcp, registry } = ensureSessionMcp(deps, session, guideReg);
   const hooks = sessionHooks(deps, session);
+  const lsp = sessionLsp(deps, session);
   const policy = loadProjectPolicy(deps.stateDir, session.projectRoot, guideReg.version);
   const permissions = effectivePermissions(live.op, policy.status === "approved" ? policy.permissions : undefined);
   return {
@@ -227,6 +239,7 @@ function turnExecOpts(deps: SessionDeps, session: SessionRecord, refreshOpts?: {
     ...(guides ? { guides } : {}),
     ...(mcp ? { mcp } : {}),
     ...(hooks ? { hooks } : {}),
+    ...(lsp ? { lsp } : {}),
     attended,
     ...live.modelOpts,
     ...(live.quota ? { quota: live.quota } : {}),
