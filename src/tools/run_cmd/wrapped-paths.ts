@@ -1,4 +1,5 @@
 import { shellInlineScript } from "./keystore-unwrap.ts";
+import { scriptNamesKeyFolder } from "./key-folder-text.ts";
 import { resolveOperandAbs, isWinSlashSwitch, stageOperandCandidates } from "./operands.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
 import { exeBaseOf } from "./table.ts";
@@ -40,6 +41,10 @@ export function wrappedSecretDenyReason(
       if (!resolved.criticalMsys) innerWriteAbs.add(resolved.abs);
     }
     const script = shellInlineScript(checkedArgv);
+    if (script !== null && scriptNamesKeyFolder(script)) {
+      denied = "secret path refused";
+      return;
+    }
     const candidateArgv = script === null ? checkedArgv : checkedArgv.filter((word) => word !== script);
     const attachedValues = candidateArgv.slice(1).flatMap((word) => {
       const eq = word.indexOf("=");
