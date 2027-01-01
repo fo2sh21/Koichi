@@ -158,6 +158,7 @@ export class DiagnosticStore {
     const prev = this.docs.get(key);
     const doc: DocRecord = { version: (prev?.version ?? 0) + 1, changeSeq: ++this.seq, uri: prev?.uri ?? fallbackUri };
     this.docs.set(key, doc);
+    this.lastPull.delete(key);
     return doc;
   }
 
@@ -188,6 +189,7 @@ export class DiagnosticStore {
   recordPush(key: string, version: number | undefined, diagnostics: Diagnostic[]): boolean {
     const doc = this.docs.get(key);
     // Ignore pushes explicitly tagged for a version older than what we sent.
+    if (version !== undefined && doc !== undefined && version > doc.version) return false;
     if (version !== undefined && doc !== undefined && version < doc.version) return false;
     const prev = this.pushes.get(key);
     if (version !== undefined && prev?.version !== undefined && version < prev.version) return false;

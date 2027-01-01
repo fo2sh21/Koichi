@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ALLOWED_LSP_METHODS, LspClient } from "../src/index/lsp/client.ts";
-import { uriToAllowedFile } from "../src/index/lsp/protocol.ts";
+import { uriToAllowedFile, DiagnosticStore } from "../src/index/lsp/protocol.ts";
 
 const FAKE_SERVER = resolve(import.meta.dir, "fixtures", "lsp", "fake-server.mjs");
 const temps: string[] = [];
@@ -257,6 +257,100 @@ describe("LspClient", () => {
       expect(seen.every((k) => !k.includes(".env"))).toBe(true);
     } finally {
       await client2.close();
+    }
+  });
+
+  test("clears the pull cache on change and refuses a future push version", () => {
+    const store = new DiagnosticStore();
+    const key = "k";
+    store.open(key, "file:///a.ts");
+    const parsed = [{ file: "a.ts", line: 1, column: 1, severity: "error" as const, message: "old" }];
+    store.setPull(key, parsed);
+    store.change(key, "file:///a.ts");
+    expect(store.getPull(key)).toBeUndefined();
+    expect(store.recordPush(key, 99, parsed)).toBe(false);
+    expect(store.latestPush(key)).toBeUndefined();
+    expect(store.recordPush(key, 2, parsed)).toBe(true);
+    expect(store.latestPush(key)).toEqual(parsed);
+  });
+
+  test("ignores publishDiagnostics for files that are not open on the client", async () => {
+    const { root, state, aux } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "ok\n");
+    const script = join(aux, "ghost-push.mjs");
+    writeFileSync(
+      script,
+      `
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+const root = process.argv[2];
+let buf = Buffer.alloc(0);
+function send(msg) {
+  const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...msg }), "utf8");
+  process.stdout.write("Content-Length: " + body.length + "\\r\\n\\r\\n");
+  process.stdout.write(body);
+}
+function push(uri, version, message) {
+  send({
+    method: "textDocument/publishDiagnostics",
+    params: {
+      uri,
+      version,
+      diagnostics: [
+        { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity: 1, message },
+      ],
+    },
+  });
+}
+process.stdin.on("data", (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  for (;;) {
+    const end = buf.indexOf("\\r\\n\\r\\n");
+    if (end < 0) return;
+    const match = /Content-Length:\\s*(\\d+)/i.exec(buf.subarray(0, end).toString("latin1"));
+    if (!match) return;
+    const len = Number(match[1]);
+    if (buf.length < end + 4 + len) return;
+    const msg = JSON.parse(buf.subarray(end + 4, end + 4 + len).toString("utf8"));
+    buf = buf.subarray(end + 4 + len);
+    if (msg.method === "initialize") {
+      send({ id: msg.id, result: { capabilities: { textDocumentSync: 1 } } });
+    } else if (msg.method === "textDocument/didOpen") {
+      push(pathToFileURL(join(root, "ghost.ts")).href, 1, "ghost error");
+      push(msg.params.textDocument.uri, 1, "open message");
+    } else if (msg.method === "shutdown") {
+      send({ id: msg.id, result: null });
+    } else if (msg.method === "exit") {
+      process.exit(0);
+    }
+  }
+});
+`,
+      "utf8",
+    );
+    const answered: number[] = [];
+    const seen: string[] = [];
+    const client = new LspClient({
+      file: process.execPath,
+      args: [script, root],
+      projectRoot: root,
+      stateDir: state,
+      onAnswered: () => answered.push(1),
+      onPush: (key) => seen.push(key),
+    });
+    try {
+      await client.initialize();
+      answered.length = 0;
+      client.didOpen(fileA, "typescript", "ok\n");
+      await waitFor(() => seen.length > 0);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain("a.ts");
+      expect(answered).toHaveLength(1);
+      expect(client.latestPush(join(root, "ghost.ts"))).toBeUndefined();
+    } finally {
+      await client.close();
     }
   });
 

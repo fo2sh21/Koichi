@@ -402,12 +402,13 @@ export class LspClient {
 
   private handlePublishDiagnostics(params: unknown): void {
     if (!isRecord(params) || typeof params.uri !== "string" || !Array.isArray(params.diagnostics)) return;
+    const allowed = uriToAllowedFile(params.uri, this.rootReal, this.floor);
+    if (!allowed) return;
+    if (!this.store.docs.has(allowed.key)) return;
     if (params.diagnostics.length > this.maxDiagnosticsPerFile) {
       void this.proc.stop(`too many diagnostics (${params.diagnostics.length})`);
       return;
     }
-    const allowed = uriToAllowedFile(params.uri, this.rootReal, this.floor);
-    if (!allowed) return;
     const version = typeof params.version === "number" && Number.isInteger(params.version) ? params.version : undefined;
     const parsed = parseDiagnosticList(params.diagnostics, allowed.rel);
     if (!this.store.recordPush(allowed.key, version, parsed)) return;
