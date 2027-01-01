@@ -24,7 +24,7 @@ import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
 import { runCmdWriteTargetDetails } from "./write-targets.ts";
-import { wrappedSecretDenyReason } from "./wrapped-secret.ts";
+import { wrappedSecretDenyReason } from "./wrapped-paths.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 import { foldCommandOutput, runRunCmd } from "./exec.ts";
 import { DEFAULT_STALL_SECONDS, DEFAULT_TIMEOUT_SECONDS, MAX_LIMIT_SECONDS } from "./limits.ts";
