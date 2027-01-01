@@ -138,6 +138,7 @@ export class SessionView {
       this.history = this.history.filter((entry) => !cutByRewind(entry.item, entry.cursor, marker));
       this.reset();
       for (const entry of this.history) this.applyItem(entry.item);
+      this.settleRewindReplay();
       return;
     }
     if (REPLAYED.has(item.type)) this.history.push({ item, ...(cursor !== undefined ? { cursor } : {}) });
@@ -151,6 +152,14 @@ export class SessionView {
     this.answer = undefined;
     this.openQuestions.clear();
     this.chat.length = 0;
+  }
+
+  private settleRewindReplay(): void {
+    if (this.turnId === undefined || this.turnEnded !== undefined) return;
+    this.turnId = undefined;
+    this.reason = undefined;
+    this.answer = undefined;
+    this.openQuestions.clear();
   }
 
   private applyItem(item: EventItem): void {
