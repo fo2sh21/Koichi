@@ -140,7 +140,7 @@ function ensureSessionMcp(
 ) {
   const warnings: string[] = [];
   const config = loadMcpConfigForProject(deps.stateDir, session.projectRoot, { warnings });
-  for (const w of warnings) console.error(sanitizeCliText(w));
+  for (const w of warnings) console.warn(sanitizeCliText(w));
   for (const err of config.errors) console.error(sanitizeCliText(err));
   if (config.servers.length === 0) {
     session.mcp?.sync(config);
@@ -157,7 +157,7 @@ function ensureSessionMcp(
     session.mcp.sync(config);
   }
   const registry = deps.catalog.withMcp(guideReg, session.mcp);
-  reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
+  reportMcpWarnings(session.mcp, (w) => console.warn(sanitizeCliText(w)));
   return { mcp: session.mcp, registry };
 }
 
@@ -168,7 +168,7 @@ function sessionHooks(deps: SessionDeps, session: SessionRecord) {
     ...(deps.outsideApprovals ? { approvals: deps.outsideApprovals } : {}),
     ...(deps.outsideLauncher ? { launcher: deps.outsideLauncher } : {}),
     seenWarnings: hookWarningSetFor(session),
-    onWarning: (w) => console.error(sanitizeCliText(w)),
+    onWarning: (w) => console.warn(sanitizeCliText(w)),
   });
 }
 
@@ -176,7 +176,7 @@ function sessionLsp(deps: SessionDeps, session: SessionRecord) {
   return openEngineLspForProject({
     stateDir: deps.stateDir,
     projectRoot: session.projectRoot,
-    onWarning: (w) => console.error(sanitizeCliText(w)),
+    onWarning: (w) => console.warn(sanitizeCliText(w)),
   });
 }
 
@@ -494,7 +494,7 @@ async function runTurn(
       }
     }
   } finally {
-    reportMcpWarnings(session.mcp, (w) => console.error(sanitizeCliText(w)));
+    reportMcpWarnings(session.mcp, (w) => console.warn(sanitizeCliText(w)));
   }
 }
 

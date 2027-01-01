@@ -46,11 +46,26 @@ export function runDaemonChecks(ctx: EnvContext): EnvCheck[] {
       level: "error",
       code: "daemon-ping-failed",
       message: `lock claims pid ${lock.pid} but ping failed: ${ctx.ping.error ?? "unknown error"}`,
-      fix: `check the daemon logs; remove ${lock.path} if the process is gone`,
+      fix: `read ${ctx.daemonLog.path}; remove ${lock.path} if the process is gone`,
     });
   }
-  checks.push(...runClientConsistencyChecks(ctx));
+  checks.push(...runDaemonLogChecks(ctx), ...runClientConsistencyChecks(ctx));
   return checks;
+}
+
+function runDaemonLogChecks(ctx: EnvContext): EnvCheck[] {
+  const { path, recentErrors, lastError } = ctx.daemonLog;
+  if (!lastError) return [];
+  const summary = lastError.msg.split("\n")[0]!.slice(0, 200);
+  return [
+    {
+      group: "daemon",
+      level: "warn",
+      code: "daemon-log-errors",
+      message: `${recentErrors} ${recentErrors === 1 ? "error" : "errors"} logged in the last 24 hours, last at ${lastError.t}: ${summary}`,
+      fix: `read ${path}`,
+    },
+  ];
 }
 
 function eventKey(clientId: string, publicKey: string): string {

@@ -7,6 +7,9 @@ import {
   isLockProcessRecordAlive,
   type BootProcessIdentity,
 } from "../core/state-dir.ts";
+import { getProcessStartTimeMs } from "../core/process-start.ts";
+
+const PROCESS_START_SKEW_MS = 5000;
 
 export interface DaemonLockRecord extends BootProcessIdentity {
   endpoint: string;
@@ -17,6 +20,32 @@ export interface DaemonLock {
   lockPath: string;
   record: DaemonLockRecord;
   release(): void;
+}
+
+export interface DaemonLockLiveOptions {
+  readonly processStartMs?: (pid: number) => number | null;
+}
+
+export class DaemonAlreadyRunningError extends Error {}
+
+function parseLockRecord(raw: string): DaemonLockRecord | null {
+  try {
+    const record = JSON.parse(raw) as DaemonLockRecord;
+    if (typeof record.pid !== "number" || typeof record.endpoint !== "string") return null;
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export function isDaemonLockRecordLive(record: DaemonLockRecord, opts: DaemonLockLiveOptions = {}): boolean {
+  if (!isLockProcessRecordAlive(record)) return false;
+  if (typeof record.pid !== "number") return false;
+  if (typeof record.createdAtMs !== "number" || !Number.isFinite(record.createdAtMs)) return true;
+  const lookup = opts.processStartMs ?? getProcessStartTimeMs;
+  const startedMs = lookup(record.pid);
+  if (startedMs === null) return true;
+  return startedMs <= record.createdAtMs + PROCESS_START_SKEW_MS;
 }
 
 export function readDaemonLockRecord(
@@ -30,13 +59,8 @@ export function readDaemonLockRecord(
   } catch {
     return null;
   }
-  try {
-    const record = JSON.parse(raw) as DaemonLockRecord;
-    if (typeof record.pid !== "number" || typeof record.endpoint !== "string") return null;
-    return { lockPath, record };
-  } catch {
-    return null;
-  }
+  const record = parseLockRecord(raw);
+  return record === null ? null : { lockPath, record };
 }
 
 function writeLockFile(lockPath: string, record: DaemonLockRecord): void {
@@ -48,7 +72,11 @@ function writeLockFile(lockPath: string, record: DaemonLockRecord): void {
   }
 }
 
-export function acquireDaemonLock(stateDirInput: string | undefined, endpoint: string): DaemonLock {
+export function acquireDaemonLock(
+  stateDirInput: string | undefined,
+  endpoint: string,
+  opts: DaemonLockLiveOptions = {},
+): DaemonLock {
   const paths = initStateDir(stateDirInput);
   const lockPath = join(paths.locksDir, "daemon.lock");
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -83,13 +111,25 @@ export function acquireDaemonLock(stateDirInput: string | undefined, endpoint: s
       const code = (e as NodeJS.ErrnoException | null)?.code;
       if (code !== "EEXIST") throw e;
     }
-    const found = readDaemonLockRecord(stateDirInput);
-    if (found && isLockProcessRecordAlive(found.record)) {
-      throw new Error(`daemon already running (pid ${found.record.pid}, endpoint ${found.record.endpoint})`);
-    }
+    let rawBefore: string | null = null;
     try {
-      unlinkSync(lockPath);
+      rawBefore = readFileSync(lockPath, "utf8");
     } catch {}
+    const found = rawBefore === null ? null : parseLockRecord(rawBefore);
+    if (found !== null && isDaemonLockRecordLive(found, opts)) {
+      throw new DaemonAlreadyRunningError(
+        `daemon already running (pid ${found.pid}, endpoint ${found.endpoint})`,
+      );
+    }
+    let rawNow: string | null = null;
+    try {
+      rawNow = readFileSync(lockPath, "utf8");
+    } catch {}
+    if (rawBefore !== null && rawNow === rawBefore) {
+      try {
+        unlinkSync(lockPath);
+      } catch {}
+    }
   }
   throw new Error("daemon lock is contended: could not acquire after stale-lock cleanup");
 }
