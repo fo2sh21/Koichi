@@ -53,6 +53,8 @@ export async function handleClientsMethod(
         scopes: [...p.scopes],
         ...(p.projects !== undefined ? { projects: [...p.projects] } : {}),
         publicKey: p.publicKey,
+        ...(p.actsAsUser !== undefined ? { actsAsUser: p.actsAsUser } : {}),
+        ...(p.maxRuns !== undefined ? { maxRuns: p.maxRuns } : {}),
       });
       return { client: record };
     } catch (e) {

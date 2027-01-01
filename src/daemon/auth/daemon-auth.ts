@@ -44,6 +44,8 @@ export async function setupDaemonAuth(opts: {
         scopes: [...r.scopes],
         projects: [...r.projects],
         publicKey: r.publicKey,
+        ...(r.actsAsUser === true ? { actsAsUser: true as const } : {}),
+        ...(r.maxRuns !== undefined ? { maxRuns: r.maxRuns } : {}),
       };
     },
     onAuthFailed: (clientId, reason) => {

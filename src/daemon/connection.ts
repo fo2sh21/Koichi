@@ -31,6 +31,8 @@ export interface AuthedClient {
   kind: "human" | "agent";
   scopes: Scope[];
   projects: string[];
+  actsAsUser?: true;
+  maxRuns?: number;
 }
 
 export type AuthFailureReason = "unknown_client" | "bad_signature";
@@ -258,6 +260,8 @@ export function createConnection(channel: Channel, handlers: ConnectionHandlers)
         kind: record.kind,
         scopes: [...record.scopes],
         projects: [...record.projects],
+        ...(record.actsAsUser === true ? { actsAsUser: true as const } : {}),
+        ...(record.maxRuns !== undefined ? { maxRuns: record.maxRuns } : {}),
       };
       clearUnauthTimer();
       send(id, { result: { clientId: authed.clientId, scopes: authed.scopes, projects: authed.projects } });

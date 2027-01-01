@@ -32,6 +32,8 @@ export interface ClientRecord {
   projects: string[];
   publicKey: string;
   createdAt: string;
+  actsAsUser?: true;
+  maxRuns?: number;
 }
 
 export interface PairInput {
@@ -40,6 +42,8 @@ export interface PairInput {
   scopes: Scope[];
   projects?: string[];
   publicKey: string;
+  actsAsUser?: true;
+  maxRuns?: number;
 }
 
 const NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
@@ -99,25 +103,53 @@ function eventBody(payload: string): PairedBody | null {
   }
 }
 
-function pairedAndLive(db: SqlDb, clientId: string, publicKey: string): boolean {
+function livePairedBody(db: SqlDb, clientId: string, publicKey: string): PairedBody | null {
   let events: { kind: string; payload: string; seq: number }[];
   try {
     events = readRun(db, CLIENTS_RUN_ID) as unknown as typeof events;
   } catch {
-    return false;
+    return null;
   }
   let pairedSeq: number | null = null;
+  let paired: PairedBody | null = null;
   for (const e of events) {
     if (e.kind !== "client.paired" && e.kind !== "client.revoked") continue;
     const body = eventBody(e.payload);
     if (!body || body.clientId !== clientId) continue;
     if (e.kind === "client.paired" && pairedKeyMatches(body, publicKey)) {
       pairedSeq = e.seq;
+      paired = body;
     } else if (e.kind === "client.revoked" && pairedSeq !== null && e.seq > pairedSeq) {
-      return false;
+      return null;
     }
   }
-  return pairedSeq !== null;
+  return paired;
+}
+
+function validMaxRuns(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
+}
+
+function verifiedRecord(record: ClientRecord, body: PairedBody): ClientRecord {
+  const kind = ClientKind.safeParse(body.kind).success ? (body.kind as ClientKind) : record.kind;
+  const parsedScopes = Scope.array().min(1).max(4).safeParse(body.scopes);
+  const scopes = parsedScopes.success ? parsedScopes.data : record.scopes;
+  const projects =
+    Array.isArray(body.projects) && body.projects.every((p) => typeof p === "string") ? ([...body.projects] as string[]) : record.projects;
+  const createdAt = typeof body.createdAt === "string" && body.createdAt.length > 0 ? body.createdAt : record.createdAt;
+  const actsAsUser = kind === "agent" && body.actsAsUser === true && record.actsAsUser === true;
+  const maxRuns = actsAsUser ? validMaxRuns(body.maxRuns) : undefined;
+  return {
+    clientId: record.clientId,
+    name: record.name,
+    kind,
+    scopes,
+    projects,
+    publicKey: record.publicKey,
+    createdAt,
+    ...(actsAsUser ? { actsAsUser: true as const } : {}),
+    ...(maxRuns !== undefined ? { maxRuns } : {}),
+  };
 }
 
 export class ClientStore {
@@ -133,7 +165,8 @@ export class ClientStore {
     const kept: ClientRecord[] = [];
     const rejected: ClientRecord[] = [];
     for (const r of readStored(stateDir)) {
-      if (pairedAndLive(db, r.clientId, r.publicKey)) kept.push(r);
+      const body = livePairedBody(db, r.clientId, r.publicKey);
+      if (body !== null) kept.push(verifiedRecord(r, body));
       else rejected.push(r);
     }
     return { store: new ClientStore(stateDir, kept), rejected };
@@ -163,6 +196,12 @@ export class ClientStore {
     const kind = ClientKind.parse(input.kind);
     const scopes = zScopes(input.scopes);
     checkedPublicKey(input.publicKey);
+    if (input.actsAsUser !== undefined && input.actsAsUser !== true) throw new Error("actsAsUser must be true when set");
+    if (input.actsAsUser === true && kind !== "agent") throw new Error("actsAsUser is only valid for agent clients");
+    if (input.maxRuns !== undefined) {
+      if (input.actsAsUser !== true) throw new Error("maxRuns is only valid with actsAsUser");
+      if (!Number.isInteger(input.maxRuns) || input.maxRuns < 1) throw new Error("maxRuns must be a whole number of 1 or more");
+    }
     if (this.byName(input.name)) throw new Error(`duplicate client name: ${input.name}`);
     for (const r of this.records.values()) {
       if (r.publicKey === input.publicKey) throw new Error("duplicate client public key");
@@ -175,6 +214,8 @@ export class ClientStore {
       projects: input.projects ?? [],
       publicKey: input.publicKey,
       createdAt: new Date().toISOString(),
+      ...(input.actsAsUser === true ? { actsAsUser: true as const } : {}),
+      ...(input.maxRuns !== undefined ? { maxRuns: input.maxRuns } : {}),
     };
     ensureClientsRun(db);
     appendEvent(db, CLIENTS_RUN_ID, "client.paired", { ...record, publicKeyFingerprint: fingerprint(record.publicKey) }, { actor: "user" });

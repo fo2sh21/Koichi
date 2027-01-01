@@ -70,6 +70,8 @@ interface ClientRecordView {
   scopes: string[];
   projects: string[];
   createdAt: string;
+  actsAsUser?: true;
+  maxRuns?: number;
 }
 
 async function withClient(
@@ -180,9 +182,11 @@ async function runList(
         io.stdout(`${JSON.stringify(res, null, 2)}\n`);
         return;
       }
-      const lines = ["name kind scopes projects created"];
+      const lines = ["name kind actsAsUser maxRuns scopes projects created"];
       for (const c of res.clients) {
-        lines.push(`${c.name} ${c.kind} ${c.scopes.join(",")} ${c.projects.length > 0 ? c.projects.join(",") : "-"} ${c.createdAt}`);
+        lines.push(
+          `${c.name} ${c.kind} ${c.actsAsUser === true ? "true" : "false"} ${c.maxRuns ?? "-"} ${c.scopes.join(",")} ${c.projects.length > 0 ? c.projects.join(",") : "-"} ${c.createdAt}`,
+        );
       }
       io.stdout(`${lines.join("\n")}\n`);
     })) ?? { exitCode: EXIT_CODES.SUCCESS, output: undefined }

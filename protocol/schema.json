@@ -384,12 +384,21 @@
       "params": {
         "additionalProperties": false,
         "properties": {
+          "actsAsUser": {
+            "const": true,
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "human",
               "agent"
             ],
             "type": "string"
+          },
+          "maxRuns": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
           },
           "name": {
             "maxLength": 64,
@@ -438,6 +447,10 @@
           "client": {
             "additionalProperties": false,
             "properties": {
+              "actsAsUser": {
+                "const": true,
+                "type": "boolean"
+              },
               "clientId": {
                 "maxLength": 256,
                 "minLength": 1,
@@ -454,6 +467,11 @@
                   "agent"
                 ],
                 "type": "string"
+              },
+              "maxRuns": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
               },
               "name": {
                 "maxLength": 64,
@@ -520,6 +538,10 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "actsAsUser": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "clientId": {
                   "maxLength": 256,
                   "minLength": 1,
@@ -536,6 +558,11 @@
                     "agent"
                   ],
                   "type": "string"
+                },
+                "maxRuns": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
                 },
                 "name": {
                   "maxLength": 64,
@@ -619,6 +646,10 @@
           "client": {
             "additionalProperties": false,
             "properties": {
+              "actsAsUser": {
+                "const": true,
+                "type": "boolean"
+              },
               "clientId": {
                 "maxLength": 256,
                 "minLength": 1,
@@ -635,6 +666,11 @@
                   "agent"
                 ],
                 "type": "string"
+              },
+              "maxRuns": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
               },
               "name": {
                 "maxLength": 64,

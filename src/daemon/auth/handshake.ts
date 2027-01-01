@@ -29,6 +29,13 @@ export interface PairedBody {
   clientId?: unknown;
   publicKey?: unknown;
   publicKeyFingerprint?: unknown;
+  name?: unknown;
+  kind?: unknown;
+  scopes?: unknown;
+  projects?: unknown;
+  createdAt?: unknown;
+  actsAsUser?: unknown;
+  maxRuns?: unknown;
 }
 
 // A random public key can look like a secret, and the log redacts it. The fingerprint is hex and survives.
