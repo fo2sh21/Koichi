@@ -24,6 +24,7 @@ import { keystoreRawDenyReason } from "./keystore-deny.ts";
 import { classifyCommand } from "./classify.ts";
 import { stageWriteTargets } from "./stage-write-targets.ts";
 import { runCmdWriteTargetDetails } from "./write-targets.ts";
+import { shellInlineScript } from "./keystore-unwrap.ts";
 import { wrappedSecretDenyReason } from "./wrapped-paths.ts";
 import { gateWriteTargets } from "./write-programs.ts";
 import { foldCommandOutput, runRunCmd } from "./exec.ts";
@@ -283,7 +284,8 @@ function checkRunCmd(
       if (resolved.criticalMsys) return { reason: `critical OS/user path denied: ${t}` };
       writeAbs.add(resolved.abs);
     }
-    const candidates = [...stageOperandCandidates(exeBase, stage.argv), ...writeTargets];
+    const script = shellInlineScript(stage.argv);
+    const candidates = [...stageOperandCandidates(exeBase, stage.argv).filter((c) => c !== script), ...writeTargets];
     for (const c of candidates) {
       if (c.length === 0 || seen.has(c)) continue;
       seen.add(c);
