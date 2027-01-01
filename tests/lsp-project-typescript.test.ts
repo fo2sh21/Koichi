@@ -160,6 +160,21 @@ describe("project TypeScript discovery", () => {
     writePackage(join(root, "node_modules", "typescript"), "typescript", "7.0.2");
     expect(chooseServer("ts", {}, { projectRoot: root, env: { PATH: "" } })).toBeNull();
   });
+
+  test("does not use a project TypeScript whose package.json is over 1 MB or not a regular file", () => {
+    const { root } = scratch();
+    plainProject(root);
+    const pkgPath = join(root, "node_modules", "typescript", "package.json");
+    writeFileSync(pkgPath, JSON.stringify({ name: "typescript", version: "7.0.2", padding: "x".repeat(1024 * 1024) }), "utf8");
+    expect(chooseServer("ts", {}, { projectRoot: root, env: { PATH: "" } })).toBeNull();
+    const listing = listServers({}, { projectRoot: root, env: { PATH: "" } }).find((r) => r.name === "typescript");
+    expect(listing?.status).toBe("missing");
+    expect(listing?.fromProject).toBeUndefined();
+
+    rmSync(pkgPath);
+    mkdirSync(pkgPath);
+    expect(chooseServer("ts", {}, { projectRoot: root, env: { PATH: "" } })).toBeNull();
+  });
 });
 
 describe("project TypeScript order and listings", () => {

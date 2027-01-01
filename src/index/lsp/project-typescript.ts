@@ -20,8 +20,11 @@ function realPath(path: string): string | null {
 }
 
 function packageJson(dir: string): Record<string, unknown> | null {
+  const path = join(dir, "package.json");
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return null;
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>;
     }
