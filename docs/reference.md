@@ -76,6 +76,22 @@ By default the program has all four scopes (`read`, `operate`, `approve`, `admin
 
 What the program does is marked with its name: its prompts, answers, approvals and settings changes are recorded as `agent:<name>` where a record has an actor or approver name and carry `program: "<name>"`. A denial says it was denied by `<name>`, acting for the user. Remove it with `koichi disconnect <name>`, which revokes the client, closes its live connections and deletes its stored key. For any other client use `koichi clients revoke <name>`.
 
+The MCP server offers these tools (each answer has `structuredContent` and the same JSON as text):
+
+| tool | arguments | what it does |
+|---|---|---|
+| `start_run` | `prompt`, `projectRoot`, `mode?`, `model?`, `waitSeconds?` | Starts a run in the folder (`attended: true`; default mode `build`) and waits for it to finish or ask a question. |
+| `send_message` | `sessionId`, `text`, `waitSeconds?` | Continues a session after it finished or stopped; steers a running turn (`steered: true`). |
+| `check_run` | `sessionId`, `waitSeconds?` | Returns the current state, waiting while the run is running. |
+| `answer` | `sessionId`, `askId`, `argHash?`, `decision?`, `answer?`, `reason?` | Answers an open approval (`approvals.respond`) or `ask_user` question (`askUser.respond`). Approvals need `argHash` and a decision the question allows. |
+| `answer_held` | `sessionId`, `heldId`, `argHash`, `decision`, `reason?` | Answers a held action listed by `check_run` (`held.respond`). |
+| `stop_run` | `sessionId` | Stops the current run. |
+| `list_sessions` | `projectRoot?`, `limit?` | Lists sessions, optionally for one folder. |
+| `read_session` | `sessionId`, `cursor?`, `limit?` | Reads the conversation, oldest first, in pages (`nextCursor`). |
+| `settings` | `action`, plus that action's fields | Does one user settings action: `folders.add`, `outside.list`/`approve`/`remove`, `sessions.setMode`/`setModel`, `models.list`, `skills.list`/`set`/`accept`/`pick`, `permissions.revoke`, `ledger.list`/`remove`/`confirm`. No client actions. |
+
+`start_run`, `send_message` and `check_run` return `sessionId`, `state` (`running`, `needs_answer`, `finished`, `stopped`, `failed` or `idle`), and when known `answer`, `checks` (`passed`, `not_verified` or `failed`), `changedFiles` (path, added, removed; at most 200, then `changedFilesTotal`), `questions`, `held` and `costUsd`. `waitSeconds` is 0 to 50, default 20. A cancelled call stops waiting and does not stop the run.
+
 ## Limits of the command checks
 
 Koichi reads each `run_cmd` command before it runs, to stop writes to paths that a confirmed rule protects and to stop reads of the system keystore. These two checks are best effort. They know the common programs, shell wrappers and inline-code flags, but a program they don't know, or a script that builds a path or name while it runs, can get past them. Koichi does not block a command only because it can't fully read it.
