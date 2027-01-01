@@ -87,6 +87,7 @@ export interface LspManagerOptions {
   readonly startLimitMs?: number;
   readonly shutdownTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
+  readonly evictAfterMs?: number;
   readonly maxRestarts?: number;
   readonly backoffMs?: (attempt: number) => number;
   readonly consecutiveTimeoutLimit?: number;

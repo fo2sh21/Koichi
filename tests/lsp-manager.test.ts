@@ -217,7 +217,7 @@ describe("LspManager", () => {
     writeFileSync(f2, "// SLOW\n");
     writeFileSync(f3, "const x = 1;\n");
 
-    const mgr = makeManager({ maxServers: 2, beforeTimeoutMs: 300 });
+    const mgr = makeManager({ maxServers: 2, beforeTimeoutMs: 300, evictAfterMs: 0 });
     mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=450"]), root: r1.root, abs: f1 });
     await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 1);
     mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=450"]), root: r2.root, abs: f2 });
@@ -371,40 +371,35 @@ describe("LspManager", () => {
     expect(events[0]!.type).toBe("failed");
   });
 
-  test("backoff with no room removes entry and keeps restart count across relaunch and idle stop", async () => {
+  test("backoff entry counts toward limit and keeps restart count across eviction and idle stop", async () => {
     const clock = new FakeClock();
     const r1 = makeTemp();
     const r2 = makeTemp();
-    const r3 = makeTemp();
     const f1 = join(r1.root, "a.ts");
     const f2 = join(r2.root, "a.ts");
-    const f3 = join(r3.root, "a.ts");
     writeFileSync(f1, "const a = 1;\n");
-    writeFileSync(f2, "// SLOW\n");
-    writeFileSync(f3, "// SLOW\n");
+    writeFileSync(f2, "const b = 1;\n");
 
     const mgr = makeManager({
       now: clock.now,
       setTimer: clock.setTimer,
       clearTimer: clock.clearTimer,
-      maxServers: 2,
-      beforeTimeoutMs: 400,
+      maxServers: 1,
+      evictAfterMs: 60_000,
       idleTimeoutMs: 10 * 60 * 1000,
-      backoffMs: () => 50,
+      backoffMs: () => 120_000,
     });
     mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--crash-after-init"]), root: r1.root, abs: f1 });
     await waitFor(() => mgr.status().some((s) => s.state === "backoff" && s.restarts === 1));
 
-    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=500"]), root: r2.root, abs: f2 });
-    mgr.touch({ server: makeLaunch(r3.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=500"]), root: r3.root, abs: f3 });
-    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 2);
+    // While r1 is in backoff and recently used, it reserves the slot so r2 cannot start yet.
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull"]), root: r2.root, abs: f2 });
+    expect(mgr.status().map((s) => s.root.toLowerCase())).toEqual([r1.root.toLowerCase()]);
 
-    const b2 = mgr.before({ root: r2.root, abs: f2 });
-    const b3 = mgr.before({ root: r3.root, abs: f3 });
-    await waitFor(() => mgr.status().filter((s) => s.inFlight > 0).length === 2);
-    clock.advance(50);
-    expect(mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase())).toBe(false);
-    await Promise.all([b2, b3]);
+    // Once r1 has been unused for evictAfterMs, r2 evicts it, and r1 keeps restarts === 1.
+    clock.advance(60_000);
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull"]), root: r2.root, abs: f2 });
+    await waitFor(() => mgr.status().some((s) => s.root.toLowerCase() === r2.root.toLowerCase() && s.state === "ready"));
 
     await mgr.stopServer("tsgo", r2.root, "done");
     mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull"]), root: r1.root, abs: f1 });
@@ -428,7 +423,7 @@ describe("LspManager", () => {
     writeFileSync(f1, "const a = 1;\n");
     writeFileSync(f2, "const b = 1;\n");
 
-    const mgr = makeManager({ maxServers: 1, shutdownTimeoutMs: 1000 });
+    const mgr = makeManager({ maxServers: 1, shutdownTimeoutMs: 1000, evictAfterMs: 0 });
     mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--slow-shutdown-ms=250", `--pid-out=${pid1File}`]), root: r1.root, abs: f1 });
     await waitFor(() => mgr.status()[0]?.state === "ready");
     const pid1 = Number(readFileSync(pid1File, "utf8").trim());
@@ -454,5 +449,33 @@ describe("LspManager", () => {
     await mgr.stopServer("tsgo", r3.root, "revoked");
     await waitFor(() => mgr.status().length === 0, 2000);
     expect(existsSync(pid3File)).toBe(false);
+  });
+
+  test("does not evict an idle server used less than evictAfterMs ago", async () => {
+    const clock = new FakeClock();
+    const r1 = makeTemp();
+    const r2 = makeTemp();
+    const f1 = join(r1.root, "a.ts");
+    const f2 = join(r2.root, "a.ts");
+    writeFileSync(f1, "const a = 1;\n");
+    writeFileSync(f2, "const b = 1;\n");
+
+    const mgr = makeManager({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      maxServers: 1,
+      evictAfterMs: 60_000,
+    });
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    clock.advance(59_000);
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull"]), root: r2.root, abs: f2 });
+    expect(mgr.status().map((s) => s.root.toLowerCase())).toEqual([r1.root.toLowerCase()]);
+
+    clock.advance(1_000);
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull"]), root: r2.root, abs: f2 });
+    await waitFor(() => mgr.status()[0]?.root.toLowerCase() === r2.root.toLowerCase() && mgr.status()[0]?.state === "ready");
   });
 });

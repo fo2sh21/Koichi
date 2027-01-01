@@ -51,6 +51,7 @@ const DEFAULT_AFTER_TIMEOUT_MS = 1500;
 const DEFAULT_START_LIMIT_MS = 15_000;
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 500;
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const DEFAULT_EVICT_AFTER_MS = 60_000;
 const DEFAULT_MAX_RESTARTS = 3;
 const DEFAULT_TIMEOUT_LIMIT = 3;
 
@@ -76,6 +77,7 @@ export class LspManager {
   private readonly startLimitMs: number;
   private readonly shutdownTimeoutMs: number;
   private readonly idleTimeoutMs: number;
+  private readonly evictAfterMs: number;
   private readonly maxRestarts: number;
   private readonly backoffMs: (attempt: number) => number;
   private readonly onEvent?: (event: LspFailedEvent) => void;
@@ -94,6 +96,7 @@ export class LspManager {
     this.startLimitMs = opts.startLimitMs ?? DEFAULT_START_LIMIT_MS;
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     this.idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+    this.evictAfterMs = opts.evictAfterMs ?? DEFAULT_EVICT_AFTER_MS;
     this.maxRestarts = opts.maxRestarts ?? DEFAULT_MAX_RESTARTS;
     this.backoffMs = opts.backoffMs ?? defaultBackoff;
     this.onEvent = opts.onEvent;
@@ -250,7 +253,9 @@ export class LspManager {
       (e) => e !== exclude && (e.state === "starting" || e.state === "ready" || e.state === "backoff"),
     );
     if (slots.length < this.maxServers) return true;
-    const victim = slots.filter((e) => e.inFlight === 0).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+    const victim = slots
+      .filter((e) => e.inFlight === 0 && this.now() - e.lastUsedAt >= this.evictAfterMs)
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
     if (!victim) return false;
     void this.disposeEntry(victim, "evicted", true);
     return true;
