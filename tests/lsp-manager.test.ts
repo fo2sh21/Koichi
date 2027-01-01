@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -416,5 +416,43 @@ describe("LspManager", () => {
     mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull"]), root: r1.root, abs: f1 });
     await waitFor(() => mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase() && s.state === "ready"));
     expect(mgr.status().find((s) => s.root.toLowerCase() === r1.root.toLowerCase())?.restarts).toBe(1);
+  });
+
+  test("waits for evicted server to exit before starting replacement and cancels if stopped while waiting", async () => {
+    const r1 = makeTemp();
+    const r2 = makeTemp();
+    const f1 = join(r1.root, "a.ts");
+    const f2 = join(r2.root, "a.ts");
+    const pid1File = join(r1.aux, "pid1.txt");
+    const pid2File = join(r2.aux, "pid2.txt");
+    writeFileSync(f1, "const a = 1;\n");
+    writeFileSync(f2, "const b = 1;\n");
+
+    const mgr = makeManager({ maxServers: 1, shutdownTimeoutMs: 1000 });
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--slow-shutdown-ms=250", `--pid-out=${pid1File}`]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    const pid1 = Number(readFileSync(pid1File, "utf8").trim());
+
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull", `--pid-out=${pid2File}`]), root: r2.root, abs: f2 });
+    expect(mgr.status()[0]?.state).toBe("starting");
+    expect(isPidAlive(pid1)).toBe(true);
+    expect(existsSync(pid2File)).toBe(false);
+
+    await waitFor(() => existsSync(pid2File), 3000);
+    expect(isPidAlive(pid1)).toBe(false);
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    const r3 = makeTemp();
+    const f3 = join(r3.root, "a.ts");
+    const pid3File = join(r3.aux, "pid3.txt");
+    writeFileSync(f3, "const c = 1;\n");
+    await mgr.stopServer("tsgo", r2.root, "reset");
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--slow-shutdown-ms=250"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+    mgr.touch({ server: makeLaunch(r3.state, ["--mode=pull", `--pid-out=${pid3File}`]), root: r3.root, abs: f3 });
+    expect(mgr.status()[0]?.state).toBe("starting");
+    await mgr.stopServer("tsgo", r3.root, "revoked");
+    await waitFor(() => mgr.status().length === 0, 2000);
+    expect(existsSync(pid3File)).toBe(false);
   });
 });

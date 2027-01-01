@@ -245,10 +245,12 @@ export class LspManager {
     return best;
   }
 
-  private ensureRoom(): boolean {
-    const live = [...this.entries.values()].filter((e) => e.client !== null);
-    if (live.length < this.maxServers) return true;
-    const victim = live.filter((e) => e.inFlight === 0).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
+  private ensureRoom(exclude?: ServerEntry): boolean {
+    const slots = [...this.entries.values()].filter(
+      (e) => e !== exclude && (e.state === "starting" || e.state === "ready" || e.state === "backoff"),
+    );
+    if (slots.length < this.maxServers) return true;
+    const victim = slots.filter((e) => e.inFlight === 0).sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
     if (!victim) return false;
     void this.disposeEntry(victim, "evicted", true);
     return true;
@@ -257,6 +259,28 @@ export class LspManager {
   private launch(entry: ServerEntry): void {
     entry.state = "starting";
     entry.intentionalStop = false;
+    if (this.stopping.size > 0) {
+      const wait = Promise.all([...this.stopping]);
+      void wait.then(() => {
+        try {
+          if (this.closed || entry.intentionalStop || this.entries.get(entry.key) !== entry || entry.state !== "starting") {
+            return;
+          }
+          if (this.stopping.size > 0) {
+            this.launch(entry);
+            return;
+          }
+          this.spawnClient(entry);
+        } catch (err) {
+          this.recordFailure(entry, err instanceof Error ? err.message : String(err));
+        }
+      });
+      return;
+    }
+    this.spawnClient(entry);
+  }
+
+  private spawnClient(entry: ServerEntry): void {
     let client: LspClient;
     try {
       client = new LspClient({
@@ -326,7 +350,7 @@ export class LspManager {
       try {
         entry.backoffTimer = null;
         if (this.closed || entry.intentionalStop || entry.state !== "backoff") return;
-        if (!this.ensureRoom()) {
+        if (!this.ensureRoom(entry)) {
           this.entries.delete(entry.key);
           entry.state = "stopped";
           return;

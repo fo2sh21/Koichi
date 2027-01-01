@@ -19,6 +19,7 @@ const cwdOutPath = flagValue("cwd-out");
 const pidOutPath = flagValue("pid-out");
 const countFile = flagValue("count-file");
 const delayAfterInitMs = Number(flagValue("delay-after-init-ms") ?? "0");
+const slowShutdownMs = Number(flagValue("slow-shutdown-ms") ?? "0");
 const slowOn = flagValue("slow-on");
 const slowMs = Number(flagValue("slow-ms") ?? "0");
 const crashOn = flagValue("crash-on");
@@ -342,7 +343,8 @@ function handleMessage(msg) {
       return;
     }
     case "shutdown": {
-      send({ id: msg.id, result: null });
+      if (slowShutdownMs > 0) setTimeout(() => send({ id: msg.id, result: null }), slowShutdownMs);
+      else send({ id: msg.id, result: null });
       return;
     }
     case "exit": {
