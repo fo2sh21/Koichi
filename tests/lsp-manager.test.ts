@@ -275,6 +275,22 @@ describe("LspManager", () => {
     expect(mgr.status()).toEqual([]);
   });
 
+  test("keeps four servers for different roots without a maxServers setting", async () => {
+    const roots = [makeTemp(), makeTemp(), makeTemp(), makeTemp()];
+    const files = roots.map((r, i) => {
+      const file = join(r.root, `f${i}.ts`);
+      writeFileSync(file, `const v${i} = ${i};\n`);
+      return file;
+    });
+    const mgr = makeManager();
+    roots.forEach((r, i) => {
+      mgr.touch({ server: makeLaunch(r.state, ["--mode=pull"]), root: r.root, abs: files[i]! });
+    });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 4);
+    expect(mgr.status().map((s) => s.state)).toEqual(["ready", "ready", "ready", "ready"]);
+    expect(new Set(mgr.status().map((s) => s.root.toLowerCase())).size).toBe(4);
+  });
+
   test("syncs external disk changes and isolates concurrent edits", async () => {
     const { root, state } = makeTemp();
     const fileA = join(root, "a.ts");

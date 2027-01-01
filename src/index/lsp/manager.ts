@@ -45,7 +45,7 @@ export type {
   TouchInput,
 };
 
-const DEFAULT_MAX_SERVERS = 2;
+let defaultMaxServers: number | undefined;
 const DEFAULT_MAX_OPEN_DOCS = 8;
 const DEFAULT_BEFORE_TIMEOUT_MS = 500;
 const DEFAULT_AFTER_TIMEOUT_MS = 1500;
@@ -77,7 +77,7 @@ export class LspManager {
   private readonly now: () => number;
   private readonly setTimer: (fn: () => void, ms: number) => TimerHandle;
   private readonly clearTimer: (handle: TimerHandle) => void;
-  private readonly maxServers: number;
+  private readonly maxServers: number | undefined;
   private readonly startLimitMs: number;
   private readonly shutdownTimeoutMs: number;
   private readonly idleTimeoutMs: number;
@@ -98,7 +98,7 @@ export class LspManager {
     this.now = opts.now ?? Date.now;
     this.setTimer = opts.setTimer ?? defaultSetTimer;
     this.clearTimer = opts.clearTimer ?? defaultClearTimer;
-    this.maxServers = opts.maxServers ?? DEFAULT_MAX_SERVERS;
+    this.maxServers = opts.maxServers;
     this.startLimitMs = opts.startLimitMs ?? DEFAULT_START_LIMIT_MS;
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     this.idleTimeoutMs = opts.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
@@ -309,10 +309,11 @@ export class LspManager {
   }
 
   private ensureRoom(exclude?: ServerEntry): boolean {
+    const limit = this.maxServers ?? defaultMaxServers;
     const slots = [...this.entries.values()].filter(
       (e) => e !== exclude && (e.state === "starting" || e.state === "ready" || e.state === "backoff"),
     );
-    if (slots.length < this.maxServers) return true;
+    if (limit === undefined || slots.length < limit) return true;
     const victim = slots
       .filter((e) => e.inFlight === 0 && this.now() - e.lastUsedAt >= this.evictAfterMs)
       .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0];
@@ -384,18 +385,12 @@ export class LspManager {
   }
 }
 
+export function setDefaultMaxServers(maxServers: number | undefined): void {
+  defaultMaxServers = maxServers;
+}
+
 export function createLspManager(opts?: LspManagerOptions): LspManager {
   return new LspManager(opts);
 }
 
-export {
-  touch,
-  before,
-  after,
-  filesChanged,
-  stopServer,
-  stopServersByName,
-  status,
-  closeLanguageServers,
-  onLanguageServerEvent,
-} from "./manager-default.ts";
+export { touch, before, after, filesChanged, stopServer, stopServersByName, status, closeLanguageServers, onLanguageServerEvent } from "./manager-default.ts";
