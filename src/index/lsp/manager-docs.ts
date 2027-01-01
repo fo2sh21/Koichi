@@ -37,6 +37,8 @@ export interface BeforeInput {
 export interface AfterInput {
   readonly abs: string;
   readonly signal?: AbortSignal;
+  readonly preContent?: string;
+  readonly preSha256?: string | null;
 }
 
 export interface BaselineToken {

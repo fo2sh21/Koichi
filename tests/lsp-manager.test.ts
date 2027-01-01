@@ -674,4 +674,27 @@ describe("LspManager", () => {
     await waitFor(() => mgr.status()[0]?.state === "ready" && !isPidAlive(oldPid));
     expect(await mgr.after(tok, { abs: fileA })).toBeNull();
   });
+
+  test("after returns null when preContent or preSha256 disagrees with baseline editedContent", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    const newFile = join(root, "new.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    const mgr = makeManager();
+    mgr.touch({ server: makeLaunch(state, ["--mode=pull"]), root, abs: fileA });
+    await waitFor(() => mgr.status()[0]?.state === "ready");
+
+    const tok = await mgr.before({ root, abs: fileA });
+    expect(tok).not.toBeNull();
+    writeFileSync(fileA, "// BAD:boom\n");
+    expect(await mgr.after(tok, { abs: fileA, preContent: "export const a = 2;\n" })).toBeNull();
+    expect(await mgr.after(tok, { abs: fileA, preSha256: null })).toBeNull();
+
+    const tokNew = await mgr.before({ root, abs: newFile });
+    expect(tokNew).not.toBeNull();
+    writeFileSync(newFile, "// BAD:boom\n");
+    expect(await mgr.after(tokNew, { abs: newFile, preSha256: "0".repeat(64) })).toBeNull();
+    const matched = await mgr.after(tokNew, { abs: newFile, preSha256: null });
+    expect(matched?.shown.map((d) => d.message)).toEqual(["boom"]);
+  });
 });

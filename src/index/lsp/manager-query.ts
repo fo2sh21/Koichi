@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
+import { sha256Hex } from "../../core/state-dir.ts";
 import { readIndexable } from "../listing.ts";
 import type { LspClient } from "./client.ts";
 import { newDiagnostics, type Diagnostic, type NewDiagnosticsResult } from "./diff.ts";
@@ -155,6 +156,14 @@ export async function runAfter(
   loc: { rel: string; absReal: string },
   input: AfterInput,
 ): Promise<NewDiagnosticsResult | null> {
+  if (input.preContent !== undefined && input.preContent !== token.editedContent) return null;
+  if (input.preSha256 !== undefined) {
+    const expected =
+      token.editedContent === "" && token.docVersions.get(token.editedRel) === 0
+        ? null
+        : sha256Hex(Buffer.from(token.editedContent, "utf8"));
+    if (input.preSha256 !== expected) return null;
+  }
   syncOpenDocs(entry, client, loc.rel);
   const read = readIndexable(entry.root, loc.rel, { stateDir: entry.spec.stateDir });
   if (!read.ok) {
