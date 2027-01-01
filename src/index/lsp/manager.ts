@@ -11,7 +11,6 @@ import {
   sendDocState,
   serverKeyOf,
   supportsExt,
-  syncOpenDocs,
   trackDoc,
   type AfterInput,
   type BaselineToken,
@@ -27,6 +26,7 @@ import {
   type TimerHandle,
   type TouchInput,
 } from "./manager-docs.ts";
+import { launchEntry, type LifecycleHost } from "./manager-lifecycle.ts";
 import { runAfter, runBefore, type QueryConfig } from "./manager-query.ts";
 import { canonicalRoot } from "./protocol.ts";
 
@@ -158,7 +158,7 @@ export class LspManager {
         };
         this.entries.set(key, entry);
         trackDoc(entry, loc.rel, loc.absReal, read.text, this.now());
-        this.launch(entry);
+        launchEntry(this.lifecycleHost(), entry);
         return;
       }
       entry.lastUsedAt = this.now();
@@ -311,123 +311,24 @@ export class LspManager {
     return true;
   }
 
-  private launch(entry: ServerEntry): void {
-    entry.state = "starting";
-    entry.intentionalStop = false;
-    if (this.stopping.size > 0) {
-      const wait = Promise.all([...this.stopping]);
-      void wait.then(() => {
-        try {
-          if (this.closed || entry.intentionalStop || this.entries.get(entry.key) !== entry || entry.state !== "starting") {
-            return;
-          }
-          if (this.stopping.size > 0) {
-            this.launch(entry);
-            return;
-          }
-          this.spawnClient(entry);
-        } catch (err) {
-          this.recordFailure(entry, err instanceof Error ? err.message : String(err));
-        }
-      });
-      return;
-    }
-    this.spawnClient(entry);
-  }
-
-  private spawnClient(entry: ServerEntry): void {
-    entry.consecutiveTimeouts = 0;
-    entry.firstTimeoutAt = null;
-    entry.lastOutputAt = this.now();
-    let client: LspClient;
-    try {
-      client = new LspClient({
-        file: entry.spec.resolved.file,
-        args: entry.spec.resolved.args,
-        projectRoot: entry.root,
-        stateDir: entry.spec.stateDir,
-        env: entry.spec.env,
-        startLimitMs: this.startLimitMs,
-        shutdownTimeoutMs: this.shutdownTimeoutMs,
-        onAnswered: () => {
-          entry.consecutiveTimeouts = 0;
-          entry.firstTimeoutAt = null;
-        },
-        onOutput: () => {
-          entry.lastOutputAt = this.now();
-        },
-        onExit: (reason) => this.handleExit(entry, client, reason),
-      });
-    } catch (err) {
-      this.recordFailure(entry, err instanceof Error ? err.message : String(err));
-      return;
-    }
-    entry.client = client;
-    void client.initialize().then(
-      () => {
-        try {
-          if (entry.client !== client || entry.intentionalStop || this.closed) {
-            void client.close().catch(() => undefined);
-            return;
-          }
-          entry.state = "ready";
-          entry.lastUsedAt = this.now();
-          this.resetIdleTimer(entry);
-          for (const doc of entry.docs.values()) doc.openedOnClient = false;
-          if (entry.pendingChanges.length > 0) {
-            const pending = entry.pendingChanges.splice(0);
-            this.sendWatchedChanges(entry, client, pending);
-          }
-          syncOpenDocs(entry, client);
-        } catch (err) {
-          if (entry.client === client && !entry.intentionalStop) {
-            void client.forceStop(err instanceof Error ? err.message : String(err)).catch(() => undefined);
-          }
-        }
-      },
-      (err) => {
-        if (entry.client === client && !entry.intentionalStop) {
-          void client.forceStop(err instanceof Error ? err.message : String(err)).catch(() => undefined);
-        }
-      },
-    );
-  }
-
-  private handleExit(entry: ServerEntry, client: LspClient, reason: string): void {
-    if (entry.client !== client) return;
-    entry.client = null;
-    this.clearIdleTimer(entry);
-    if (entry.intentionalStop || this.closed) {
-      entry.state = "stopped";
-      return;
-    }
-    this.recordFailure(entry, reason);
-  }
-
-  private recordFailure(entry: ServerEntry, reason: string): void {
-    entry.restarts++;
-    this.restartCounts.set(entry.key, entry.restarts);
-    entry.lastError = reason;
-    if (entry.restarts > this.maxRestarts) {
-      entry.state = "failed";
-      this.onEvent?.({ type: "failed", name: entry.spec.row.name, root: entry.root, reason, restarts: entry.restarts });
-      return;
-    }
-    entry.state = "backoff";
-    entry.backoffTimer = this.setTimer(() => {
-      try {
-        entry.backoffTimer = null;
-        if (this.closed || entry.intentionalStop || entry.state !== "backoff") return;
-        if (!this.ensureRoom(entry)) {
-          this.entries.delete(entry.key);
-          entry.state = "stopped";
-          return;
-        }
-        this.launch(entry);
-      } catch (err) {
-        this.recordFailure(entry, err instanceof Error ? err.message : String(err));
-      }
-    }, this.backoffMs(entry.restarts));
+  private lifecycleHost(): LifecycleHost {
+    return {
+      now: this.now,
+      setTimer: this.setTimer,
+      startLimitMs: this.startLimitMs,
+      shutdownTimeoutMs: this.shutdownTimeoutMs,
+      maxRestarts: this.maxRestarts,
+      backoffMs: this.backoffMs,
+      onEvent: this.onEvent,
+      entries: this.entries,
+      restartCounts: this.restartCounts,
+      stopping: this.stopping,
+      isClosed: () => this.closed,
+      ensureRoom: (exclude) => this.ensureRoom(exclude),
+      resetIdleTimer: (entry) => this.resetIdleTimer(entry),
+      clearIdleTimer: (entry) => this.clearIdleTimer(entry),
+      sendWatchedChanges: (entry, client, changes) => this.sendWatchedChanges(entry, client, changes),
+    };
   }
 
   private resetIdleTimer(entry: ServerEntry): void {
@@ -476,40 +377,14 @@ export function createLspManager(opts?: LspManagerOptions): LspManager {
   return new LspManager(opts);
 }
 
-let defaultManager: LspManager | null = null;
-const defaultListeners = new Set<(event: LspFailedEvent) => void>();
-function emitDefaultEvent(event: LspFailedEvent): void {
-  for (const listener of [...defaultListeners]) {
-    try {
-      listener(event);
-    } catch {}
-  }
-}
-function ensureDefault(): LspManager {
-  if (!defaultManager) defaultManager = new LspManager({ onEvent: emitDefaultEvent });
-  return defaultManager;
-}
-export function onLanguageServerEvent(listener: (event: LspFailedEvent) => void): () => void {
-  defaultListeners.add(listener);
-  return () => {
-    defaultListeners.delete(listener);
-  };
-}
-export const touch = (input: TouchInput): void => ensureDefault().touch(input);
-export const before = (input: BeforeInput): Promise<BaselineToken | null> =>
-  defaultManager ? defaultManager.before(input) : Promise.resolve(null);
-export const after = (token: BaselineToken | null | undefined, input: AfterInput): Promise<NewDiagnosticsResult | null> =>
-  defaultManager ? defaultManager.after(token, input) : Promise.resolve(null);
-export const filesChanged = (root: string, changes: readonly FileChange[]): void => {
-  defaultManager?.filesChanged(root, changes);
-};
-export const stopServer = (name: string, root: string, reason?: string): Promise<void> =>
-  defaultManager ? defaultManager.stopServer(name, root, reason) : Promise.resolve();
-export const stopServersByName = (name: string, reason?: string): Promise<void> =>
-  defaultManager ? defaultManager.stopServersByName(name, reason) : Promise.resolve();
-export const status = (): LspServerStatus[] => (defaultManager ? defaultManager.status() : []);
-export const closeLanguageServers = async (): Promise<void> => {
-  const mgr = defaultManager;
-  defaultManager = null;
-  if (mgr) await mgr.close();
-};
+export {
+  touch,
+  before,
+  after,
+  filesChanged,
+  stopServer,
+  stopServersByName,
+  status,
+  closeLanguageServers,
+  onLanguageServerEvent,
+} from "./manager-default.ts";
