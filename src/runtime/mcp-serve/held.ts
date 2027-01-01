@@ -42,6 +42,7 @@ export function toHeldView(h: HeldAction): HeldView {
 }
 
 export function heldRunState(base: RunState, held: readonly HeldAction[]): RunState {
+  if (base === "needs_answer") return "needs_answer";
   if (held.some((h) => h.state === "approved" || h.state === "running")) return "running";
   if (base === "running") return "running";
   if (held.some((h) => h.state === "waiting")) return "needs_answer";
