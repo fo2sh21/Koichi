@@ -2,7 +2,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createLspManager, type LspFailedEvent, type LspLaunchSpec, type LspManager, type TimerHandle } from "../src/index/lsp/manager.ts";
+import {
+  closeLanguageServers,
+  createLspManager,
+  filesChanged as singletonFilesChanged,
+  status as singletonStatus,
+  touch as singletonTouch,
+  type LspFailedEvent,
+  type LspLaunchSpec,
+  type LspManager,
+  type TimerHandle,
+} from "../src/index/lsp/manager.ts";
 import { serverRow } from "../src/index/lsp/registry.ts";
 
 const FAKE_SERVER = resolve(import.meta.dir, "fixtures", "lsp", "fake-server.mjs");
@@ -86,6 +96,7 @@ class FakeClock {
 }
 
 afterEach(async () => {
+  await closeLanguageServers();
   while (managers.length > 0) await managers.pop()!.close();
   while (temps.length > 0) rmSync(temps.pop()!, { recursive: true, force: true });
 });
@@ -317,5 +328,26 @@ describe("LspManager", () => {
     await mgr.stopServer("tsgo", root, "approval revoked");
     expect(mgr.status()).toEqual([]);
     expect(isPidAlive(pid)).toBe(false);
+  });
+
+  test("singleton manager accepts new touch after closeLanguageServers without creating on status or filesChanged", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "const a = 1;\n");
+    expect(singletonStatus()).toEqual([]);
+    singletonFilesChanged(root, [{ abs: fileA, type: "changed" }]);
+    expect(singletonStatus()).toEqual([]);
+
+    singletonTouch({ server: makeLaunch(state, ["--mode=pull"]), root, abs: fileA });
+    await waitFor(() => singletonStatus()[0]?.state === "ready");
+    await closeLanguageServers();
+    expect(singletonStatus()).toEqual([]);
+    singletonFilesChanged(root, [{ abs: fileA, type: "changed" }]);
+    expect(singletonStatus()).toEqual([]);
+
+    singletonTouch({ server: makeLaunch(state, ["--mode=pull"]), root, abs: fileA });
+    await waitFor(() => singletonStatus()[0]?.state === "ready");
+    await closeLanguageServers();
+    expect(singletonStatus()).toEqual([]);
   });
 });

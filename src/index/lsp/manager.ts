@@ -348,12 +348,24 @@ export function createLspManager(opts?: LspManagerOptions): LspManager {
   return new LspManager(opts);
 }
 
-const defaultManager = new LspManager();
-export const touch = (input: TouchInput): void => defaultManager.touch(input);
-export const before = (input: BeforeInput): Promise<BaselineToken | null> => defaultManager.before(input);
+let defaultManager: LspManager | null = null;
+function ensureDefault(): LspManager {
+  if (!defaultManager) defaultManager = new LspManager();
+  return defaultManager;
+}
+export const touch = (input: TouchInput): void => ensureDefault().touch(input);
+export const before = (input: BeforeInput): Promise<BaselineToken | null> =>
+  defaultManager ? defaultManager.before(input) : Promise.resolve(null);
 export const after = (token: BaselineToken | null | undefined, input: AfterInput): Promise<NewDiagnosticsResult | null> =>
-  defaultManager.after(token, input);
-export const filesChanged = (root: string, changes: readonly FileChange[]): void => defaultManager.filesChanged(root, changes);
-export const stopServer = (name: string, root: string, reason?: string): Promise<void> => defaultManager.stopServer(name, root, reason);
-export const status = (): LspServerStatus[] => defaultManager.status();
-export const closeLanguageServers = (): Promise<void> => defaultManager.close();
+  defaultManager ? defaultManager.after(token, input) : Promise.resolve(null);
+export const filesChanged = (root: string, changes: readonly FileChange[]): void => {
+  defaultManager?.filesChanged(root, changes);
+};
+export const stopServer = (name: string, root: string, reason?: string): Promise<void> =>
+  defaultManager ? defaultManager.stopServer(name, root, reason) : Promise.resolve();
+export const status = (): LspServerStatus[] => (defaultManager ? defaultManager.status() : []);
+export const closeLanguageServers = async (): Promise<void> => {
+  const mgr = defaultManager;
+  defaultManager = null;
+  if (mgr) await mgr.close();
+};
