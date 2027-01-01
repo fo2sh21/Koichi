@@ -29,6 +29,8 @@ export interface SpillOptions {
   /** What context_expand takes to show the whole output. */
   handle?: string;
   partial?: boolean;
+  /** Top-level JSON fields kept whole while any limit step fits; shortened like other fields only if none does. */
+  keep?: readonly string[];
   /** Limits get tighter until this accepts the text; the tightest text is returned if none does. Lists of records are not tightened. */
   fits?: (text: string) => boolean;
 }
@@ -111,8 +113,21 @@ export function spill(text: string, blobRef?: string, opts?: SpillOptions): stri
   const entries = Object.entries(parsed);
   if (!entries.some(([, v]) => isLong(v))) return elide(formatJsonLines(parsed), blobRef, { ...opts, fits: undefined });
   const partial = "truncated" in parsed && parsed.truncated === true;
-  return firstFitting(
-    (limits) => JSON.stringify(Object.fromEntries(entries.map(([k, v]) => [k, isLong(v) ? elideTo(v, limits, blobRef, { ...opts, partial }) : v]))),
-    opts?.fits,
-  );
+  const keepNames = new Set(opts?.keep ?? []);
+  const render = (limits: Limits, keepWhole: boolean): string =>
+    JSON.stringify(
+      Object.fromEntries(
+        entries.map(([k, v]) => [k, isLong(v) && !(keepWhole && keepNames.has(k)) ? elideTo(v, limits, blobRef, { ...opts, partial }) : v]),
+      ),
+    );
+  if (entries.some(([k, v]) => keepNames.has(k) && isLong(v))) {
+    const fits = opts?.fits;
+    const whole = render(FULL, true);
+    if (!fits || fits(whole)) return whole;
+    for (const limits of TIGHTER) {
+      const candidate = render(limits, true);
+      if (fits(candidate)) return candidate;
+    }
+  }
+  return firstFitting((limits) => render(limits, false), opts?.fits);
 }

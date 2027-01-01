@@ -48,12 +48,20 @@ function fitEncodedBudget(text: string, toolCallId: string, ok: boolean, budget:
   return text.slice(0, lo);
 }
 
-function latestToolResultHandle(rc: RunContext): string | undefined {
-  const row = rc.db.query("SELECT seq, kind FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1").get(rc.runId) as
-    | { seq?: unknown; kind?: unknown }
+function latestToolResultHandle(rc: RunContext): { handle: string | undefined; tool: string | undefined } {
+  const row = rc.db.query("SELECT seq, kind, payload FROM events WHERE run_id = ? ORDER BY seq DESC LIMIT 1").get(rc.runId) as
+    | { seq?: unknown; kind?: unknown; payload?: unknown }
     | null
     | undefined;
-  return row && row.kind === "tool.result" && typeof row.seq === "number" ? `o${row.seq}` : undefined;
+  if (!row || row.kind !== "tool.result") return { handle: undefined, tool: undefined };
+  let tool: string | undefined;
+  if (typeof row.payload === "string") {
+    try {
+      const payload = JSON.parse(row.payload) as Record<string, unknown>;
+      if (typeof payload["tool"] === "string") tool = payload["tool"];
+    } catch {}
+  }
+  return { handle: typeof row.seq === "number" ? `o${row.seq}` : undefined, tool };
 }
 
 function compactSpillStub(chars: number, handle: string | undefined): string {
@@ -99,11 +107,13 @@ export function appendToolResult(
     if (encodedItemBytes(toolCallId, ok, text) > budget) {
       const scrubbed = scrubTranscriptItem({ kind: "tool_result", toolCallId, ok, content: text }).item;
       if (scrubbed.kind === "tool_result") {
-        const handle = latestToolResultHandle(rc);
+        const { handle, tool } = latestToolResultHandle(rc);
+        const keep = tool === "edit_file" || tool === "write_file" ? ["newProblems"] : undefined;
         const fits = (t: string): boolean => encodedItemBytes(toolCallId, ok, escapeMarkers(t)) <= budget;
         text = spill(scrubbed.content, storeDbBlob(rc.db, scrubbed.content), {
           fits,
           ...(handle && rc.opts.registry?.tools.has("context_expand") ? { handle } : {}),
+          ...(keep ? { keep } : {}),
         });
         if (!fits(text)) {
           const stub = tightSpillStub(scrubbed.content.length, handle, toolCallId, ok, budget);
