@@ -30,6 +30,9 @@ export async function handleClientsMethod(
   if (store === null || store === undefined) {
     throw jsonRpcError(ERROR_CODES.invalid_state, "client auth is off");
   }
+  if (ctx.client && ctx.client.projects.length > 0 && (method === "clients.list" || method === "clients.revoke" || method === "clients.rename")) {
+    throw jsonRpcError(ERROR_CODES.forbidden_scope, "client administration counts in every folder, and this client is kept to some of them");
+  }
   if (method === "clients.list") {
     parseOrInvalid(params, (raw) => ClientsListParams.parse(raw), method);
     return { clients: store.list() };
