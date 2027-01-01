@@ -217,19 +217,21 @@ export function trackDoc(entry: ServerEntry, rel: string, abs: string, text: str
   return created;
 }
 
-export function sendDocState(client: LspClient, doc: TrackedDoc): boolean {
+export type DocStateOutcome = "unchanged" | "changed" | "not sent";
+
+export function sendDocState(client: LspClient, doc: TrackedDoc): DocStateOutcome {
   if (!doc.openedOnClient) {
-    client.didOpen(doc.abs, doc.languageId, doc.text);
+    if (client.didOpen(doc.abs, doc.languageId, doc.text) === "not sent") return "not sent";
     doc.openedOnClient = true;
     doc.lastSentCount = doc.changeCount;
-    return true;
+    return "changed";
   }
   if (doc.lastSentCount !== doc.changeCount) {
-    client.didChange(doc.abs, doc.text);
+    if (client.didChange(doc.abs, doc.text) === 0) return "not sent";
     doc.lastSentCount = doc.changeCount;
-    return true;
+    return "changed";
   }
-  return false;
+  return "unchanged";
 }
 
 export function syncOpenDocs(entry: ServerEntry, client: LspClient, skipRel?: string): void {
@@ -244,7 +246,7 @@ export function syncOpenDocs(entry: ServerEntry, client: LspClient, skipRel?: st
       doc.text = read.text;
       doc.changeCount++;
     }
-    sendDocState(client, doc);
+    if (sendDocState(client, doc) === "not sent") closeDoc(entry, client, doc.rel);
   }
 }
 

@@ -71,7 +71,12 @@ export function prepareEdited(
     return null;
   }
   const doc = trackDoc(entry, rel, absReal, read.text, nowMs);
-  return { doc, changed: sendDocState(client, doc) };
+  const outcome = sendDocState(client, doc);
+  if (outcome === "not sent") {
+    closeDoc(entry, client, rel);
+    return null;
+  }
+  return { doc, changed: outcome === "changed" };
 }
 
 function isMissingEnoent(abs: string): boolean {
@@ -109,13 +114,17 @@ export async function runBefore(
     docVersions.set(loc.rel, 0);
   } else {
     const doc = trackDoc(entry, loc.rel, loc.absReal, read.text, cfg.now());
-    const changed = sendDocState(client, doc);
+    const outcome = sendDocState(client, doc);
+    if (outcome === "not sent") {
+      closeDoc(entry, client, doc.rel);
+      return null;
+    }
     if (checkSkippedOrHung(cfg, entry, client, doc.abs)) return null;
     const editedRes = await client.diagnosticsFor(doc.abs, {
       timeoutMs: Math.max(0, deadline - cfg.now()),
       signal: input.signal,
       expectedVersion: client.versionOf(doc.abs),
-      allowCachedPush: !changed,
+      allowCachedPush: outcome !== "changed",
     });
     if (editedRes.status === "timeout") {
       recordTimeout(entry, cfg.now());
@@ -196,7 +205,12 @@ export async function runAfter(
       });
     }
   }
-  const changed = sendDocState(client, doc);
+  const outcome = sendDocState(client, doc);
+  if (outcome === "not sent") {
+    closeDoc(entry, client, doc.rel);
+    return null;
+  }
+  const changed = outcome === "changed";
   if (checkSkippedOrHung(cfg, entry, client, doc.abs)) return null;
   const deadline = cfg.now() + cfg.afterTimeoutMs;
   const editedRes = await client.diagnosticsFor(doc.abs, {

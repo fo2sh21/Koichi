@@ -164,7 +164,9 @@ export class LspManager {
       entry.lastUsedAt = this.now();
       this.resetIdleTimer(entry);
       const doc = trackDoc(entry, loc.rel, loc.absReal, read.text, this.now());
-      if (entry.state === "ready" && entry.client?.isReady) sendDocState(entry.client, doc);
+      if (entry.state === "ready" && entry.client?.isReady) {
+        if (sendDocState(entry.client, doc) === "not sent") closeDoc(entry, entry.client, doc.rel);
+      }
     } catch {}
   }
 

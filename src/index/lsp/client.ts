@@ -6,7 +6,7 @@ import { norm } from "../../tools/contracts.ts";
 import { canonicalFloorChecker, safeCanonicalAbs } from "../../tools/path-policy.ts";
 import { CancelError, RequestTracker } from "./client-requests.ts";
 import type { Diagnostic } from "./diff.ts";
-import { encodeFrame, LspFrameReader, MAX_FRAME_BYTES } from "./framing.ts";
+import { encodeFrame, LspFrameError, LspFrameReader, MAX_FRAME_BYTES } from "./framing.ts";
 import {
   ALLOWED_LSP_METHODS,
   assertAllowedMethod,
@@ -162,19 +162,40 @@ export class LspClient {
     this.proc.ready();
   }
 
-  didOpen(abs: string, languageId: string, text: string): void {
-    const doc = this.store.open(this.keyOf(abs), this.fileUri(abs));
-    this.sendNotification("textDocument/didOpen", {
-      textDocument: { uri: doc.uri, languageId, version: doc.version, text },
-    });
+  didOpen(abs: string, languageId: string, text: string): "sent" | "not sent" {
+    const key = this.keyOf(abs);
+    const uri = this.fileUri(abs);
+    let frame: Buffer;
+    try {
+      frame = this.encodeNotification("textDocument/didOpen", {
+        textDocument: { uri, languageId, version: 1, text },
+      });
+    } catch (err) {
+      if (err instanceof LspFrameError) return "not sent";
+      throw err;
+    }
+    this.store.open(key, uri);
+    this.proc.write(frame.toString("utf8"));
+    return "sent";
   }
 
   didChange(abs: string, text: string): number {
-    const doc = this.store.change(this.keyOf(abs), this.fileUri(abs));
-    this.sendNotification("textDocument/didChange", {
-      textDocument: { uri: doc.uri, version: doc.version },
-      contentChanges: [{ text }],
-    });
+    const key = this.keyOf(abs);
+    const prev = this.store.docs.get(key);
+    const version = (prev?.version ?? 0) + 1;
+    const uri = prev?.uri ?? this.fileUri(abs);
+    let frame: Buffer;
+    try {
+      frame = this.encodeNotification("textDocument/didChange", {
+        textDocument: { uri, version },
+        contentChanges: [{ text }],
+      });
+    } catch (err) {
+      if (err instanceof LspFrameError) return 0;
+      throw err;
+    }
+    const doc = this.store.change(key, uri);
+    this.proc.write(frame.toString("utf8"));
     return doc.version;
   }
 
@@ -286,11 +307,15 @@ export class LspClient {
     this.proc.write(encodeFrame({ jsonrpc: "2.0", ...payload }).toString("utf8"));
   }
 
-  private sendNotification(method: AllowedLspMethod, params: unknown): void {
+  private encodeNotification(method: AllowedLspMethod, params: unknown): Buffer {
     assertAllowedMethod(method);
-    const msg: Record<string, unknown> = { method };
+    const msg: Record<string, unknown> = { jsonrpc: "2.0", method };
     if (params !== undefined) msg.params = params;
-    this.sendRaw(msg);
+    return encodeFrame(msg);
+  }
+
+  private sendNotification(method: AllowedLspMethod, params: unknown): void {
+    this.proc.write(this.encodeNotification(method, params).toString("utf8"));
   }
 
   private sendRequest(method: AllowedLspMethod, params: unknown): Promise<unknown> {
