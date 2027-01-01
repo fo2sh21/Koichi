@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { EngineHooks } from "../src/graph/engine/hook-guard.ts";
 import { runWithHooksCleanup, type SignalCleanupTarget } from "../src/runtime/hooks-home.ts";
 
 function makeSignalTarget() {
@@ -93,4 +94,19 @@ describe("no-hooks signal cleanup aborts the run first", () => {
     expect(fake.count("SIGINT")).toBe(0);
     expect(fake.count("SIGTERM")).toBe(0);
   });
+});
+
+test("with hooks a second Ctrl+C is left to end the process", async () => {
+  const fake = makeSignalTarget();
+  await runWithHooksCleanup(
+    {} as EngineHooks,
+    async () => {
+      expect(fake.count("SIGINT")).toBe(1);
+      fake.emit("SIGINT");
+      expect(fake.count("SIGINT")).toBe(0);
+      expect(fake.count("SIGTERM")).toBe(1);
+    },
+    { signalTarget: fake.target },
+  );
+  expect(fake.count("SIGTERM")).toBe(0);
 });

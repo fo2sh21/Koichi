@@ -268,13 +268,22 @@ export async function runWithHooksCleanup<T>(
         .catch(() => undefined);
     }
   };
-  target.on("SIGINT", stop);
-  target.on("SIGTERM", stop);
+  // Each handler goes after its first signal, so a second Ctrl+C still ends a run that ignores the abort.
+  const onInt = (): void => {
+    target.off("SIGINT", onInt);
+    stop();
+  };
+  const onTerm = (): void => {
+    target.off("SIGTERM", onTerm);
+    stop();
+  };
+  target.on("SIGINT", onInt);
+  target.on("SIGTERM", onTerm);
   try {
     return await fn(controller.signal);
   } finally {
-    target.off("SIGINT", stop);
-    target.off("SIGTERM", stop);
+    target.off("SIGINT", onInt);
+    target.off("SIGTERM", onTerm);
     await closeHooks(hooks);
     if (serversClosing) await serversClosing;
   }
