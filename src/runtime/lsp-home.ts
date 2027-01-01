@@ -7,6 +7,7 @@ import {
   before,
   filesChanged,
   onLanguageServerEvent,
+  setDefaultMaxServers,
   status,
   stopServer,
   stopServersByName,
@@ -143,9 +144,11 @@ export function openEngineLspForProject(opts: OpenEngineLspOptions): EngineLsp |
       }
       lsp = effectiveCodeGraph(loaded.config.codeGraph, loaded.config.codeMode).lsp;
     } catch {
+      setDefaultMaxServers(undefined);
       return undefined;
     }
   }
+  setDefaultMaxServers(lsp.maxServers);
   return {
     config: lsp,
     trustedFolder,
