@@ -71,6 +71,16 @@ describe("parseDiagnostic", () => {
       message: "x",
     });
   });
+
+  test("counts a missing severity as an error", () => {
+    expect(parseDiagnostic({ range: { start: { line: 0, character: 0 } }, message: "x" }, "a.ts")).toEqual({
+      file: "a.ts",
+      line: 1,
+      column: 1,
+      severity: "error",
+      message: "x",
+    });
+  });
 });
 
 describe("newDiagnostics", () => {
@@ -128,6 +138,24 @@ describe("newDiagnostics", () => {
     expect(text).toContain("This edit caused 12 new problems:");
     expect(text).toContain("and 2 more");
     expect(text.split("\n")[0]).toBe("This edit caused 12 new problems:");
+  });
+
+  test("treats CRLF and LF in a message as the same", () => {
+    const result = newDiagnostics(
+      [diag({ message: "line1\r\nline2" })],
+      [diag({ message: "line1\nline2" })],
+      "src/a.ts",
+    );
+    expect(result).toEqual({ shown: [], more: 0 });
+  });
+
+  test("compares file names without case on Windows", () => {
+    const shown = newDiagnostics(
+      [diag({ file: "src/Foo.ts" })],
+      [diag({ file: "src/foo.ts" })],
+      "src/foo.ts",
+    ).shown;
+    expect(shown).toHaveLength(process.platform === "win32" ? 0 : 1);
   });
 });
 

@@ -29,6 +29,11 @@ export function normalizeDiagnosticFile(file: string): string {
   return file.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
 }
 
+function foldFile(file: string): string {
+  const normalized = normalizeDiagnosticFile(file);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
 export function parseDiagnostic(raw: unknown, file: string): Diagnostic | null {
   if (typeof file !== "string" || file.length === 0) return null;
   if (!isRecord(raw)) return null;
@@ -38,7 +43,7 @@ export function parseDiagnostic(raw: unknown, file: string): Diagnostic | null {
   if (!isRecord(start)) return null;
   if (!isPositionNumber(start.line) || !isPositionNumber(start.character)) return null;
   let severity: DiagnosticSeverity;
-  if (raw.severity === 1) severity = "error";
+  if (raw.severity === 1 || raw.severity === undefined || raw.severity === null) severity = "error";
   else if (raw.severity === 2) severity = "warning";
   else return null;
   if (typeof raw.message !== "string") return null;
@@ -64,23 +69,31 @@ export function parseDiagnostic(raw: unknown, file: string): Diagnostic | null {
 }
 
 function diagnosticKey(d: Diagnostic): string {
-  return JSON.stringify([normalizeDiagnosticFile(d.file), d.severity, d.code ?? null, d.source ?? null, d.message]);
+  return JSON.stringify([
+    foldFile(d.file),
+    d.severity,
+    d.code ?? null,
+    d.source ?? null,
+    d.message.replace(/\r\n/g, "\n"),
+  ]);
 }
 
 function compareDiagnostics(editedFile: string | undefined) {
-  const edited = editedFile === undefined ? undefined : normalizeDiagnosticFile(editedFile);
+  const edited = editedFile === undefined ? undefined : foldFile(editedFile);
   return (a: Diagnostic, b: Diagnostic): number => {
     const severityA = a.severity === "error" ? 0 : 1;
     const severityB = b.severity === "error" ? 0 : 1;
     if (severityA !== severityB) return severityA - severityB;
     if (edited !== undefined) {
-      const editedA = normalizeDiagnosticFile(a.file) === edited ? 0 : 1;
-      const editedB = normalizeDiagnosticFile(b.file) === edited ? 0 : 1;
+      const editedA = foldFile(a.file) === edited ? 0 : 1;
+      const editedB = foldFile(b.file) === edited ? 0 : 1;
       if (editedA !== editedB) return editedA - editedB;
     }
     if (a.line !== b.line) return a.line - b.line;
     if (a.column !== b.column) return a.column - b.column;
-    if (a.file !== b.file) return a.file < b.file ? -1 : 1;
+    const fileA = foldFile(a.file);
+    const fileB = foldFile(b.file);
+    if (fileA !== fileB) return fileA < fileB ? -1 : 1;
     return 0;
   };
 }
