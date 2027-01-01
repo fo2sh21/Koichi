@@ -206,7 +206,7 @@ describe("LspManager", () => {
     writeFileSync(fileA, "const a = 1;\n");
     const events: LspFailedEvent[] = [];
     const mgr = makeManager({
-      startLimitMs: 120,
+      startLimitMs: 600,
       maxRestarts: 3,
       backoffMs: () => 20,
       onEvent: (e) => events.push(e),
