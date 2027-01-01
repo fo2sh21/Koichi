@@ -4,6 +4,8 @@ import { hashFile, MAX_PROJECT_FILE_BYTES } from "../../outside/files.ts";
 import { type LspServerRow } from "./registry.ts";
 import type { ResolvedServerOk } from "./resolve.ts";
 
+export const MAX_PROJECT_PROGRAM_BYTES = MAX_PROJECT_FILE_BYTES * 2;
+
 export function isTypeScriptRow(row: LspServerRow): boolean {
   return row.languages.some((lang) => lang.ext === "ts");
 }
@@ -75,7 +77,8 @@ export function findProjectTypeScript(projectRoot: string, row: LspServerRow): R
   const program = realPath(join(platformReal, "lib", programName));
   if (program === null) return null;
   try {
-    if (!statSync(program).isFile()) return null;
+    const stat = statSync(program);
+    if (!stat.isFile() || stat.size > MAX_PROJECT_PROGRAM_BYTES) return null;
   } catch {
     return null;
   }
@@ -83,5 +86,5 @@ export function findProjectTypeScript(projectRoot: string, row: LspServerRow): R
 }
 
 export function projectProgramDigest(program: string): string {
-  return hashFile(program, MAX_PROJECT_FILE_BYTES * 2);
+  return hashFile(program, MAX_PROJECT_PROGRAM_BYTES);
 }

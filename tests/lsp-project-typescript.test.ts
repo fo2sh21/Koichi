@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { effectiveCodeGraph } from "../src/config/code-graph-config.ts";
@@ -7,6 +7,7 @@ import { projectConfigPath } from "../src/config/operator.ts";
 import { loadOperatorConfig, trustProjectConfig } from "../src/config/trust.ts";
 import { trustFolder } from "../src/config/folder-trust.ts";
 import { sha256Hex } from "../src/core/state-dir.ts";
+import { MAX_PROJECT_PROGRAM_BYTES } from "../src/index/lsp/project-typescript.ts";
 import { serverRow } from "../src/index/lsp/registry.ts";
 import { chooseServer, listServers, resolveServer } from "../src/index/lsp/resolve.ts";
 import { OutsideApprovals } from "../src/outside/approvals.ts";
@@ -174,6 +175,16 @@ describe("project TypeScript discovery", () => {
     rmSync(pkgPath);
     mkdirSync(pkgPath);
     expect(chooseServer("ts", {}, { projectRoot: root, env: { PATH: "" } })).toBeNull();
+  });
+
+  test("does not use a project TypeScript program larger than the program limit", () => {
+    const { root } = scratch();
+    const { program } = plainProject(root);
+    truncateSync(program, MAX_PROJECT_PROGRAM_BYTES + 1);
+    expect(chooseServer("ts", {}, { projectRoot: root, env: { PATH: "" } })).toBeNull();
+    const listing = listServers({}, { projectRoot: root, env: { PATH: "" } }).find((r) => r.name === "typescript");
+    expect(listing?.status).toBe("missing");
+    expect(listing?.fromProject).toBeUndefined();
   });
 });
 
