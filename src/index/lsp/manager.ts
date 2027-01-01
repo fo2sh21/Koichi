@@ -81,6 +81,7 @@ export class LspManager {
   private readonly onEvent?: (event: LspFailedEvent) => void;
   private readonly queryConfig: QueryConfig;
   private readonly entries = new Map<string, ServerEntry>();
+  private readonly restartCounts = new Map<string, number>();
   private readonly stopping = new Set<Promise<void>>();
   private nextTokenId = 0;
   private closed = false;
@@ -128,7 +129,7 @@ export class LspManager {
           state: "stopped",
           client: null,
           docs: new Map(),
-          restarts: 0,
+          restarts: this.restartCounts.get(key) ?? 0,
           consecutiveTimeouts: 0,
           inFlight: 0,
           lastUsedAt: this.now(),
@@ -216,6 +217,7 @@ export class LspManager {
     this.closed = true;
     const all = [...this.entries.values()];
     this.entries.clear();
+    this.restartCounts.clear();
     await Promise.all([...all.map((e) => this.disposeEntry(e, "closed", true)), ...this.stopping]);
   }
 
@@ -312,6 +314,7 @@ export class LspManager {
 
   private recordFailure(entry: ServerEntry, reason: string): void {
     entry.restarts++;
+    this.restartCounts.set(entry.key, entry.restarts);
     entry.lastError = reason;
     if (entry.restarts > this.maxRestarts) {
       entry.state = "failed";
@@ -323,7 +326,11 @@ export class LspManager {
       try {
         entry.backoffTimer = null;
         if (this.closed || entry.intentionalStop || entry.state !== "backoff") return;
-        if (!this.ensureRoom()) { entry.state = "stopped"; return; }
+        if (!this.ensureRoom()) {
+          this.entries.delete(entry.key);
+          entry.state = "stopped";
+          return;
+        }
         this.launch(entry);
       } catch (err) {
         this.recordFailure(entry, err instanceof Error ? err.message : String(err));

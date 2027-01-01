@@ -370,4 +370,51 @@ describe("LspManager", () => {
     expect(events).toHaveLength(1);
     expect(events[0]!.type).toBe("failed");
   });
+
+  test("backoff with no room removes entry and keeps restart count across relaunch and idle stop", async () => {
+    const clock = new FakeClock();
+    const r1 = makeTemp();
+    const r2 = makeTemp();
+    const r3 = makeTemp();
+    const f1 = join(r1.root, "a.ts");
+    const f2 = join(r2.root, "a.ts");
+    const f3 = join(r3.root, "a.ts");
+    writeFileSync(f1, "const a = 1;\n");
+    writeFileSync(f2, "// SLOW\n");
+    writeFileSync(f3, "// SLOW\n");
+
+    const mgr = makeManager({
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+      maxServers: 2,
+      beforeTimeoutMs: 400,
+      idleTimeoutMs: 10 * 60 * 1000,
+      backoffMs: () => 50,
+    });
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull", "--crash-after-init"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status().some((s) => s.state === "backoff" && s.restarts === 1));
+
+    mgr.touch({ server: makeLaunch(r2.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=500"]), root: r2.root, abs: f2 });
+    mgr.touch({ server: makeLaunch(r3.state, ["--mode=pull", "--slow-on=SLOW", "--slow-ms=500"]), root: r3.root, abs: f3 });
+    await waitFor(() => mgr.status().filter((s) => s.state === "ready").length === 2);
+
+    const b2 = mgr.before({ root: r2.root, abs: f2 });
+    const b3 = mgr.before({ root: r3.root, abs: f3 });
+    await waitFor(() => mgr.status().filter((s) => s.inFlight > 0).length === 2);
+    clock.advance(50);
+    expect(mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase())).toBe(false);
+    await Promise.all([b2, b3]);
+
+    await mgr.stopServer("tsgo", r2.root, "done");
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase() && s.state === "ready"));
+    expect(mgr.status().find((s) => s.root.toLowerCase() === r1.root.toLowerCase())?.restarts).toBe(1);
+
+    clock.advance(10 * 60 * 1000);
+    expect(mgr.status()).toEqual([]);
+    mgr.touch({ server: makeLaunch(r1.state, ["--mode=pull"]), root: r1.root, abs: f1 });
+    await waitFor(() => mgr.status().some((s) => s.root.toLowerCase() === r1.root.toLowerCase() && s.state === "ready"));
+    expect(mgr.status().find((s) => s.root.toLowerCase() === r1.root.toLowerCase())?.restarts).toBe(1);
+  });
 });
