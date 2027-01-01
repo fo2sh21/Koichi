@@ -65,6 +65,23 @@ describe("transcript metadata for merged program prompts", () => {
     }
   });
 
+  test("the same words from a program and then a person keep their own senders", () => {
+    const db = openLog(":memory:");
+    try {
+      startRun(db, "r1");
+      startRun(db, "r2");
+      const entry = { source: "user" as const, item: { kind: "user_text" as const, text: "continue" } };
+      const fromProgram = ingestTranscriptItems(db, [entry], [{ text: "continue", origin: "human", program: "prog" }]);
+      const fromPerson = ingestTranscriptItems(db, [entry], [{ text: "continue", origin: "human" }]);
+      appendEvent(db, "r1", "transcript.append", { items: [...fromProgram.meta, ...fromPerson.meta] }, { actor: "kernel" });
+      const both = appendTranscript(db, "r2", [entry, entry], "r1").stored.meta;
+      expect(both.map((m) => m.program)).toEqual(["prog", undefined]);
+      expect(appendTranscript(db, "r2", [entry], "r1").stored.meta[0]?.program).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
   test("handover restores program, programText and humanText together", () => {
     const db = openLog(":memory:");
     try {

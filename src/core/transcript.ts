@@ -253,7 +253,7 @@ export function ingestTranscriptItems(
 function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: string): void {
   const wanted = new Set<string>();
   for (const m of meta) {
-    if (m.itemKind === "user_text" && m.source === "user" && (m.humanText === undefined || m.program === undefined)) wanted.add(m.blobRef);
+    if (m.itemKind === "user_text" && m.source === "user") wanted.add(m.blobRef);
   }
   if (wanted.size === 0) return;
   const rows = db
@@ -261,7 +261,7 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
     .all(fromRunId) as { payload: string }[];
   const human = new Set<string>();
   const found = new Map<string, string>();
-  const programs = new Map<string, { program: string; programText?: string }>();
+  const programs = new Map<string, { program?: string; programText?: string }[]>();
   for (const r of rows) {
     let items: unknown;
     try {
@@ -275,23 +275,22 @@ function restoreHumanText(db: Database, meta: TranscriptItemMeta[], fromRunId: s
       if (m?.itemKind !== "user_text" || m.source !== "user" || typeof m.blobRef !== "string" || !wanted.has(m.blobRef)) continue;
       if (typeof m.humanText === "string") found.set(m.blobRef, m.humanText);
       else human.add(m.blobRef);
-      if (typeof m.program === "string") {
-        programs.set(m.blobRef, { program: m.program, ...(typeof m.programText === "string" ? { programText: m.programText } : {}) });
-      }
+      const sent = programs.get(m.blobRef) ?? [];
+      sent.push(typeof m.program === "string" ? { program: m.program, ...(typeof m.programText === "string" ? { programText: m.programText } : {}) } : {});
+      programs.set(m.blobRef, sent);
     }
   }
-  for (const m of meta) {
+  // The same words can come from a person and from a program, so equal texts are matched in order, newest first.
+  for (const m of [...meta].reverse()) {
     if (m.itemKind !== "user_text" || m.source !== "user") continue;
     if (m.humanText === undefined && !human.has(m.blobRef)) {
       const text = found.get(m.blobRef);
       if (text !== undefined) m.humanText = text;
     }
-    if (m.program === undefined) {
-      const old = programs.get(m.blobRef);
-      if (old !== undefined) {
-        m.program = old.program;
-        if (old.programText !== undefined) m.programText = old.programText;
-      }
+    const old = programs.get(m.blobRef)?.pop();
+    if (m.program === undefined && old?.program !== undefined) {
+      m.program = old.program;
+      if (old.programText !== undefined) m.programText = old.programText;
     }
   }
 }
