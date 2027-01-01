@@ -31,6 +31,7 @@ import { runQuotaCommand } from "./quota-cmd.ts";
 import { sanitizeCliText } from "./cli-sanitize.ts";
 import { runClientsCommand } from "./clients-cmd.ts";
 import { runConnectCommand, runDisconnectCommand } from "./connect-cmd.ts";
+import { runMcpServeCommand } from "./mcp-serve/command.ts";
 import { runOutsideCommand } from "./outside-cmd.ts";
 import { runMcpCommand } from "./mcp-command.ts";
 import { runSkillsTestCommand } from "./skills-test-cmd.ts";
@@ -423,6 +424,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
   }
   if (args[0] === "connect") return runConnectCommand(args.slice(1), { stateDir });
   if (args[0] === "disconnect") return runDisconnectCommand(args.slice(1), { stateDir });
+  if (args[0] === "mcp-serve") return runMcpServeCommand(args.slice(1), { stateDir });
   // Audit, replay, doctor, and update must not create or migrate anything on their own.
   const readOnlyCmd =
     ["audit", "replay", "doctor", "update"].includes(args[0] ?? "") ||
@@ -933,7 +935,7 @@ export async function runCli(argv: string[]): Promise<{ exitCode: number; output
     }
 
     throw new Error(
-      `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | index | procs | calibrate | slice | serve | grants | connect | disconnect`,
+      `unknown cli command '${String(cmd)}': expected exec | tui | update | run | replay | audit | doctor | checkpoint | rollback | resume | set-always-allow | trust | quota | pricing | index | procs | calibrate | slice | serve | grants | connect | disconnect | mcp-serve`,
     );
   } finally {
     await closeIndexServices().catch(() => undefined);

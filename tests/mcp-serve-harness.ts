@@ -39,7 +39,7 @@ export interface Harness {
 
 export async function setupServe(
   providerFactory: () => Provider,
-  program: { name?: string; args?: string[] } = {},
+  program: { name?: string; args?: string[]; idleExitMs?: number } = {},
 ): Promise<Harness> {
   const base = mkdtempSync(join(tmpdir(), "lma-mcp-serve-"));
   const root = join(base, "proj");
@@ -58,6 +58,7 @@ export async function setupServe(
     db,
     providerFactory,
     pollMs: 10,
+    ...(program.idleExitMs !== undefined ? { idleExitMs: program.idleExitMs } : {}),
   });
   const name = program.name ?? "prog";
   const connected = await runConnectCommand([name, ...(program.args ?? [])], {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readDaemonEndpoint } from "../src/daemon/endpoint.ts";
 import { createStubProvider, stubTurn } from "../src/providers/stub.ts";
 import type { Provider } from "../src/providers/types.ts";
 import { runDisconnectCommand } from "../src/runtime/connect-cmd.ts";
@@ -158,6 +159,55 @@ describe("mcp-serve run control", () => {
       expect(text).toMatch(/cannot connect|authentication|revoked|disconnected|connection to the daemon/i);
     } finally {
       await h.cleanup();
+    }
+  });
+
+  test("an idle-exit daemon stays alive after mcp-serve closes while a turn works or waits", async () => {
+    async function checkAlive(waitMs: number, h: Awaited<ReturnType<typeof setupServe>>): Promise<void> {
+      const deadline = Date.now() + waitMs;
+      while (Date.now() < deadline) {
+        expect(readDaemonEndpoint(h.stateDir)).not.toBeNull();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+    const waiting = await setupServe(
+      () =>
+        scripted((turn) =>
+          turn === 0
+            ? {
+                proposals: [{ tool: "ask_user", args: { question: "Pause?", options: ["yes", "no"] } }],
+                stopReason: "continue",
+                tokensIn: 1,
+                tokensOut: 1,
+              }
+            : final("after"),
+        ),
+      { idleExitMs: 40 },
+    );
+    try {
+      const started = data(await waiting.value().call("start_run", { prompt: "ask", projectRoot: waiting.root }));
+      expect(started.state).toBe("needs_answer");
+      const inst = waiting.value();
+      await inst.client.close();
+      await inst.server.close();
+      await inst.connection.close();
+      await checkAlive(220, waiting);
+    } finally {
+      await waiting.cleanup();
+    }
+    const working = await setupServe(() => hangingProvider(), { idleExitMs: 40 });
+    try {
+      const started = data(
+        await working.value().call("start_run", { prompt: "work", projectRoot: working.root, waitSeconds: 0 }),
+      );
+      expect(started.state).toBe("running");
+      const inst = working.value();
+      await inst.client.close();
+      await inst.server.close();
+      await inst.connection.close();
+      await checkAlive(220, working);
+    } finally {
+      await working.cleanup();
     }
   });
 
