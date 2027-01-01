@@ -31,7 +31,7 @@ Seven milestones are built, and the last digit counts them. The bigger half of t
 | Smart mode, where a second model reviews risky calls | Working, being extended |
 | Skills and guides | Working |
 | MCP servers on this computer and over HTTPS | Working |
-| Hooks and language servers | Next, not built yet |
+| Hooks and language servers | Working |
 | Teams of agents, custom workflows, many devices | Planned, not built yet |
 
 ## What works today
@@ -229,12 +229,11 @@ You describe the work and set the limits. A team of agents then does it across y
 
 None of that is built yet. The rough order:
 
-1. Hooks and language servers.
-2. Teams of agents that split work, run in parallel and check each other.
-3. An operating-system sandbox around commands.
-4. A research worker, and picking the right model for each job.
-5. Custom workflows you define and rerun, plus plugins.
-6. Learning from past runs, a desktop app, and oversight for many agents on many devices.
+1. Teams of agents that split work, run in parallel and check each other.
+2. An operating-system sandbox around commands.
+3. A research worker, and picking the right model for each job.
+4. Custom workflows you define and rerun, plus plugins.
+5. Learning from past runs, a desktop app, and oversight for many agents on many devices.
 
 `1.0.0` is for when that works.
 
