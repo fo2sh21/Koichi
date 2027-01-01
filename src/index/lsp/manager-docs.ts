@@ -128,6 +128,7 @@ export interface ServerEntry {
   consecutiveTimeouts: number;
   firstTimeoutAt: number | null;
   lastOutputAt: number;
+  lastProgressAt?: number | null;
   inFlight: number;
   lastUsedAt: number;
   lastError?: string;

@@ -41,6 +41,7 @@ export interface LspClientOptions {
   readonly onExit?: (reason: string) => void;
   readonly onAnswered?: () => void;
   readonly onOutput?: () => void;
+  readonly onProgress?: () => void;
   readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
 }
 
@@ -63,6 +64,7 @@ export class LspClient {
   private readonly shutdownTimeoutMs: number;
   private readonly onAnswered?: () => void;
   private readonly onOutput?: () => void;
+  private readonly onProgress?: () => void;
   private readonly onPush?: (key: string, diagnostics: readonly Diagnostic[], version: number | undefined) => void;
   private readonly requests = new RequestTracker();
   private ready = false;
@@ -78,6 +80,7 @@ export class LspClient {
     this.shutdownTimeoutMs = opts.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
     this.onAnswered = opts.onAnswered;
     this.onOutput = opts.onOutput;
+    this.onProgress = opts.onProgress;
     this.onPush = opts.onPush;
     this.reader = new LspFrameReader(opts.maxFrameBytes ?? MAX_FRAME_BYTES);
     const cwd = join(opts.stateDir, "lsp-cwd");
@@ -359,6 +362,7 @@ export class LspClient {
     }
     if (typeof msg.method === "string") {
       if (msg.method === "textDocument/publishDiagnostics") this.handlePublishDiagnostics(msg.params);
+      else if (msg.method === "$/progress") this.onProgress?.();
       return;
     }
     if (typeof msg.id === "number") {

@@ -38,12 +38,18 @@ function resetTimeouts(entry: ServerEntry): void {
   entry.firstTimeoutAt = null;
 }
 
+export const HUNG_STOP_WINDOWS = 5;
+export const PROGRESS_STOP_WINDOWS = 30;
+
 function stopIfHung(cfg: QueryConfig, entry: ServerEntry, client: LspClient): boolean {
   if (entry.consecutiveTimeouts < cfg.timeoutLimit) return false;
   const now = cfg.now();
   const first = entry.firstTimeoutAt ?? now;
   const silentSince = Math.max(first, entry.lastOutputAt);
-  if (now - silentSince >= cfg.hangMs || now - first >= 5 * cfg.hangMs) {
+  const lastProgress = entry.lastProgressAt ?? null;
+  const progressRecent = lastProgress !== null && now - lastProgress < cfg.hangMs;
+  const limit = progressRecent ? PROGRESS_STOP_WINDOWS : HUNG_STOP_WINDOWS;
+  if (now - silentSince >= cfg.hangMs || now - first >= limit * cfg.hangMs) {
     void client.forceStop("stopped answering").catch(() => undefined);
     return true;
   }

@@ -59,6 +59,7 @@ function spawnClient(host: LifecycleHost, entry: ServerEntry): void {
   entry.consecutiveTimeouts = 0;
   entry.firstTimeoutAt = null;
   entry.lastOutputAt = host.now();
+  entry.lastProgressAt = null;
   let client: LspClient;
   try {
     client = new LspClient({
@@ -75,6 +76,9 @@ function spawnClient(host: LifecycleHost, entry: ServerEntry): void {
       },
       onOutput: () => {
         entry.lastOutputAt = host.now();
+      },
+      onProgress: () => {
+        entry.lastProgressAt = host.now();
       },
       onExit: (reason) => handleClientExit(host, entry, client, reason),
     });
