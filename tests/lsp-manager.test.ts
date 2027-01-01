@@ -6,7 +6,9 @@ import {
   closeLanguageServers,
   createLspManager,
   filesChanged as singletonFilesChanged,
+  onLanguageServerEvent,
   status as singletonStatus,
+  stopServersByName as singletonStopServersByName,
   touch as singletonTouch,
   type LspFailedEvent,
   type LspLaunchSpec,
@@ -606,5 +608,40 @@ describe("LspManager", () => {
     } else {
       expect(relInsideRoot(root, "/other/a.ts", neverFloor)).toBeNull();
     }
+  });
+
+  test("default manager event listener survives closeLanguageServers and unsubscribes cleanly", async () => {
+    const { root, state } = makeTemp();
+    const fileA = join(root, "a.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    const events: LspFailedEvent[] = [];
+    const off = onLanguageServerEvent((e) => events.push(e));
+    try {
+      await closeLanguageServers();
+      singletonTouch({ server: makeLaunch(state, ["--crash"]), root, abs: fileA });
+      await waitFor(() => events.length === 1, 12_000);
+      expect(events[0]?.name).toBe("tsgo");
+      off();
+      await closeLanguageServers();
+      singletonTouch({ server: makeLaunch(state, ["--crash"]), root, abs: fileA });
+      await waitFor(() => singletonStatus().some((s) => s.state === "failed"), 12_000);
+      expect(events).toHaveLength(1);
+    } finally {
+      off();
+    }
+  }, 25_000);
+
+  test("stopServersByName stops matching servers across roots", async () => {
+    const a = makeTemp();
+    const b = makeTemp();
+    const fileA = join(a.root, "a.ts");
+    const fileB = join(b.root, "b.ts");
+    writeFileSync(fileA, "export const a = 1;\n");
+    writeFileSync(fileB, "export const b = 1;\n");
+    singletonTouch({ server: makeLaunch(a.state, ["--mode=pull"], "tsgo"), root: a.root, abs: fileA });
+    singletonTouch({ server: makeLaunch(b.state, ["--mode=pull"], "tsgo"), root: b.root, abs: fileB });
+    await waitFor(() => singletonStatus().filter((s) => s.state === "ready").length === 2);
+    await singletonStopServersByName("tsgo", "revoked");
+    expect(singletonStatus()).toEqual([]);
   });
 });
