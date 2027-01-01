@@ -10,7 +10,7 @@ const final = (text: string) => ({ finalAnswer: text, stopReason: "completed" as
 const savedKey = process.env.OPENCODE_GO_API_KEY;
 afterEach(() => {
   if (savedKey === undefined) delete process.env.OPENCODE_GO_API_KEY;
-  else process.env.OPENCODE_GO_API_KEY = savedKey;
+  else process.env["OPENCODE_GO_API_KEY"] = savedKey;
 });
 
 function rows(db: ReturnType<typeof import("../src/core/event-log.ts").openLog>, kinds: string[]): { kind: string; actor: string; payload: Record<string, any> }[] {
@@ -32,7 +32,7 @@ async function waitUntil(what: string, check: () => boolean, timeoutMs = 5000): 
 
 describe("connected program session records", () => {
   test("mode and model changes name the program", async () => {
-    process.env.OPENCODE_GO_API_KEY = ["test", "key"].join("-");
+    process.env["OPENCODE_GO_API_KEY"] = ["test", "key"].join("-");
     const h = await setupServe(() => scripted([final("ok")]));
     try {
       const started = data(await h.value().call("start_run", { prompt: "hi", projectRoot: h.root }));
