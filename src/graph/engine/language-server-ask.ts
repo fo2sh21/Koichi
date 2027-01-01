@@ -7,7 +7,7 @@ import { canonicalRoot } from "../../index/lsp/protocol.ts";
 import { isRowEnabled, type LspServerRow } from "../../index/lsp/registry.ts";
 import type { ResolvedServerOk } from "../../index/lsp/resolve.ts";
 import { OutsideApprovals } from "../../outside/approvals.ts";
-import { itemCard } from "../../outside/card.ts";
+import { itemCard, type ItemCard } from "../../outside/card.ts";
 import type { OutsideItem } from "../../outside/item.ts";
 import { languageServerOutsideItem, type EngineLsp } from "../../runtime/lsp-home.ts";
 import { withLogWriteRetry } from "./log-retry.ts";
@@ -20,6 +20,19 @@ import {
 import type { RunContext } from "./run-context.ts";
 
 export type LanguageServerDecision = "start" | "asked" | "never";
+
+export interface LanguageServerPeekInput {
+  readonly row: LspServerRow;
+  readonly resolved: ResolvedServerOk;
+  readonly lsp: EngineLsp;
+}
+
+export type LanguageServerPeek =
+  | { readonly action: "start" }
+  | { readonly action: "asked" }
+  | { readonly action: "no" }
+  | { readonly action: "would_warn"; readonly ref: OutsideItemRef; readonly message: string }
+  | { readonly action: "would_ask"; readonly item: OutsideItem; readonly ref: OutsideItemRef; readonly card: ItemCard };
 
 function parseJson(raw: string): Record<string, unknown> {
   try {
@@ -118,6 +131,54 @@ export function cannotStartLanguageServer(rc: RunContext, lsp: EngineLsp): boole
   return cmdValue === "deny";
 }
 
+export function peekLanguageServer(rc: RunContext, input: LanguageServerPeekInput): LanguageServerPeek {
+  const { opts } = rc;
+  if (cannotStartLanguageServer(rc, input.lsp)) return { action: "no" };
+  if (!opts.stateDir) return { action: "no" };
+  if (!isRowEnabled(input.row, input.lsp.config)) return { action: "no" };
+
+  const permMode = permModeOf(rc);
+  const cmdValue = opts.permissions?.table[permMode]?.cmd ?? DEFAULT_TABLE[permMode].cmd;
+
+  const rootReal = canonicalRoot(opts.projectRoot);
+  const item = languageServerOutsideItem(input.row.name, rootReal, input.resolved, input.lsp.definedIn);
+  let card: ItemCard;
+  try {
+    const approvals = new OutsideApprovals(opts.stateDir);
+    card = itemCard(item, approvals, { projectRoot: rootReal });
+  } catch {
+    return { action: "no" };
+  }
+  if (card.state === "broken" || card.tooLarge || !card.hash) return { action: "no" };
+  if (card.state === "approved") return { action: "start" };
+
+  const sessionId = opts.sessionId ?? rc.runId;
+  if (wasOutsideItemRefused(rc.db, sessionId, rc.runId, "language-server", item.name, card.hash)) {
+    return { action: "no" };
+  }
+
+  const needsApproval = permMode === "build" || cmdValue === "ask" || cmdValue === "review";
+  if (!needsApproval) return { action: "start" };
+
+  const ref: OutsideItemRef = { kind: "language-server", name: item.name, hash: card.hash };
+  const unattended = opts.attended !== true || opts.sessionId === undefined;
+  if (unattended) {
+    if (alreadyWarnedOutsideItem(rc.db, sessionId, rc.runId, "language-server", ref.name, ref.hash)) {
+      return { action: "no" };
+    }
+    return {
+      action: "would_warn",
+      ref,
+      message: `language server ${item.name} needs approval and is off; run "koichi outside approve language-server ${item.name}"`,
+    };
+  }
+
+  if (wasLspAsked(rc.db, sessionId, rc.runId, item.name, card.hash)) {
+    return { action: "asked" };
+  }
+  return { action: "would_ask", item, ref, card };
+}
+
 export function decideLanguageServer(
   rc: RunContext,
   input: {
@@ -129,58 +190,23 @@ export function decideLanguageServer(
     lsp: EngineLsp;
   },
 ): LanguageServerDecision {
-  const { opts } = rc;
-  if (cannotStartLanguageServer(rc, input.lsp)) return "never";
-  if (!opts.stateDir) return "never";
-  if (!isRowEnabled(input.row, input.lsp.config)) return "never";
-
-  const permMode = permModeOf(rc);
-  const cmdValue = opts.permissions?.table[permMode]?.cmd ?? DEFAULT_TABLE[permMode].cmd;
-
-  const rootReal = canonicalRoot(opts.projectRoot);
-  const item = languageServerOutsideItem(input.row.name, rootReal, input.resolved, input.lsp.definedIn);
-  let card;
-  try {
-    const approvals = new OutsideApprovals(opts.stateDir);
-    card = itemCard(item, approvals, { projectRoot: rootReal });
-  } catch {
+  const peek = peekLanguageServer(rc, input);
+  if (peek.action === "start") return "start";
+  if (peek.action === "asked") return "asked";
+  if (peek.action === "no") return "never";
+  if (peek.action === "would_warn") {
+    const sessionId = rc.opts.sessionId ?? rc.runId;
+    warnLspOnce(rc, sessionId, peek.ref, peek.message);
     return "never";
   }
-  if (card.state === "broken" || card.tooLarge || !card.hash) return "never";
-  if (card.state === "approved") return "start";
-
-  const sessionId = opts.sessionId ?? rc.runId;
-  if (wasOutsideItemRefused(rc.db, sessionId, rc.runId, "language-server", item.name, card.hash)) {
-    return "never";
-  }
-
-  const needsApproval = permMode === "build" || cmdValue === "ask" || cmdValue === "review";
-  if (!needsApproval) return "start";
-
-  const ref: OutsideItemRef = { kind: "language-server", name: item.name, hash: card.hash };
-  const unattended = opts.attended !== true || opts.sessionId === undefined;
-  if (unattended) {
-    warnLspOnce(
-      rc,
-      sessionId,
-      ref,
-      `language server ${item.name} needs approval and is off; run "koichi outside approve language-server ${item.name}"`,
-    );
-    return "never";
-  }
-
-  if (wasLspAsked(rc.db, sessionId, rc.runId, item.name, card.hash)) {
-    return "asked";
-  }
-
   try {
     holdLspCard(
       rc,
       { nodeId: input.nodeId, toolName: input.toolName, proposalId: input.ensureProposal() },
-      item,
-      ref,
-      card.lines,
-      card.lines.join("\n"),
+      peek.item,
+      peek.ref,
+      peek.card.lines,
+      peek.card.lines.join("\n"),
     );
     return "asked";
   } catch {

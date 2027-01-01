@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLog, startRun } from "../src/core/event-log.ts";
+import { appendEvent, openLog, startRun } from "../src/core/event-log.ts";
 import { effectivePermissions } from "../src/gateway/permissions/effective.ts";
 import { desugarManifest } from "../src/graph/desugar.ts";
 import { afterEditDiagnostics, beforeEditDiagnostics, reportLspFileChanges } from "../src/graph/engine/edit-diagnostics.ts";
@@ -222,8 +222,9 @@ describe("chooseServer cache", () => {
     let statuses: LspServerStatus[] = [];
     const { handle, touched } = makeManagerHandle(() => statuses);
     const lsp: EngineLsp = { config: { enabled: true, servers: {} }, trustedFolder: true, definedIn: "cfg", env: { PATH: "/bin" }, manager: handle };
+    const { id: proposalId } = appendEvent(db, "r1", "tool.proposed", { tool: "read_file" }, { actor: "model" });
     const read = (rc: RunContext) =>
-      afterEditDiagnostics(rc, null, { nodeId: "n1", toolName: "read_file", abs: fileA, output: {}, ensureProposal: () => 1, cache });
+      afterEditDiagnostics(rc, null, { nodeId: "n1", toolName: "read_file", abs: fileA, output: {}, ensureProposal: () => proposalId, cache });
 
     const waiting = makeRc(db, root, stateDir, lsp);
     await read(waiting);
@@ -314,6 +315,39 @@ describe("chooseServer cache", () => {
     await afterEditDiagnostics(rc, null, { nodeId: "n3", toolName: "read_file", abs: fileA, output: {}, ensureProposal: () => 1, cache });
     expect(calls).toBe(2);
     expect(touched).toEqual([`${oldProg} --lsp --stdio`, `${oldProg} --lsp --stdio`]);
+  });
+
+  test("an unattended warning does not stop a later edit in the same run after approval", async () => {
+    const { root, stateDir, fileA, db } = makeEnv();
+    const chosen = chosenFor("/bin/tsgo", ["--lsp", "--stdio"]);
+    let calls = 0;
+    const cache = createChooseServerCache({
+      resolve: () => {
+        calls++;
+        return chosen;
+      },
+    });
+    const { handle, touched } = makeManagerHandle(() => []);
+    const lsp: EngineLsp = { config: { enabled: true, servers: {} }, trustedFolder: true, definedIn: "cfg", env: { PATH: "/bin" }, manager: handle };
+    const rc = makeRc(db, root, stateDir, lsp, { attended: false });
+    const edit = (nodeId: string) =>
+      beforeEditDiagnostics(rc, { nodeId, toolName: "edit_file", abs: fileA, ensureProposal: () => 1, cache });
+
+    await edit("n1");
+    const warns = db.query("SELECT payload FROM events WHERE kind = 'loop.warn'").all() as { payload: string }[];
+    expect(warns).toHaveLength(1);
+    expect(touched).toEqual([]);
+
+    const item = languageServerOutsideItem("tsgo", root, chosen.server, "cfg");
+    new OutsideApprovals(stateDir).approve(item, inspectItem(item, { projectRoot: root }), {
+      clientId: "h1",
+      name: "owner",
+      kind: "human",
+      scopes: ["admin"],
+    });
+    await edit("n2");
+    expect(touched).toEqual(["/bin/tsgo --lsp --stdio"]);
+    expect(calls).toBe(2);
   });
 
   test("afterEditDiagnostics does not perform a second lookup", async () => {
